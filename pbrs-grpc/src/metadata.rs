@@ -454,16 +454,15 @@ impl Metadata {
     /// This does not enforce the `-bin` suffix; it attempts to decode the
     /// stored header value for any non-reserved name.
     ///
-    /// Only the first stored value is inspected. If it cannot be decoded,
-    /// this returns `None` even if a later value can be decoded.
+    /// For a comma-joined binary header, this reads the first logical value.
+    /// If the first value cannot be decoded, this returns `None`.
     /// [`Self::get_all_bin`] skips values that cannot be decoded.
     #[must_use]
     pub fn get_bin(&self, key: &str) -> Option<Vec<u8>> {
         if is_reserved(key) {
             return None;
         }
-        let raw = self.headers().get(key)?.to_str().ok()?;
-        decode_base64(raw)
+        binary_values(self.headers().get(key)?, has_binary_suffix(key)).next()?
     }
 
     /// Every value for `key` as ASCII text, in insertion order.
@@ -488,12 +487,9 @@ impl Metadata {
     /// cannot be decoded are skipped, and reserved keys yield nothing. Like
     /// [`Self::get_bin`], this decodes values regardless of the suffix.
     pub fn get_all_bin(&self, key: &str) -> impl Iterator<Item = Vec<u8>> + '_ + use<'_> {
-        let skip = is_reserved(key);
-        self.headers()
-            .get_all(key)
-            .iter()
-            .filter(move |_| !skip)
-            .filter_map(|value| decode_base64(value.to_str().ok()?))
+        let binary = has_binary_suffix(key);
+        self.get_all_raw(key)
+            .flat_map(move |value| binary_values(value, binary).flatten())
     }
 
     /// Whether `key` has an ASCII value. Reserved names are never present.
@@ -628,13 +624,14 @@ impl Metadata {
 
     /// Every `-bin` entry, base64-decoded.
     pub fn iter_bin(&self) -> impl Iterator<Item = (&str, Vec<u8>)> + '_ {
-        self.headers().iter().filter_map(|(name, value)| {
-            let key = name.as_str();
-            if is_reserved(key) || !key.ends_with("-bin") {
-                return None;
-            }
-            Some((key, decode_base64(value.to_str().ok()?)?))
-        })
+        self.headers()
+            .iter()
+            .filter(|(name, _)| name.as_str().ends_with("-bin") && !is_reserved(name.as_str()))
+            .flat_map(|(name, value)| {
+                binary_values(value, true)
+                    .flatten()
+                    .map(move |bytes| (name.as_str(), bytes))
+            })
     }
 
     /// Take ownership of a received header map.
@@ -746,13 +743,24 @@ fn is_reserved(key: &str) -> bool {
         || key.eq_ignore_ascii_case("content-length")
 }
 
-/// Accept padded and unpadded standard base64. Peers disagree on padding;
-/// outbound `-bin` values are unpadded, inbound either form is accepted.
-pub(crate) fn decode_base64(raw: &str) -> Option<Vec<u8>> {
-    match STANDARD_NO_PAD.decode(raw) {
-        Ok(bytes) => Some(bytes),
-        Err(_) => STANDARD.decode(raw).ok(),
-    }
+// HTTP/2 intermediaries may join repeated binary metadata with a comma.
+// Preserve first-value failure semantics and the legacy whole-value ASCII lookup.
+fn binary_values(value: &HeaderValue, binary: bool) -> impl Iterator<Item = Option<Vec<u8>>> + '_ {
+    value
+        .as_bytes()
+        .split(move |byte| binary && *byte == b',')
+        .map(move |part| {
+            let raw = if binary { part.trim_ascii() } else { part };
+            decode_base64(raw)
+        })
+}
+
+pub(crate) fn decode_base64(raw: impl AsRef<[u8]>) -> Option<Vec<u8>> {
+    let bytes = raw.as_ref();
+    STANDARD_NO_PAD
+        .decode(bytes)
+        .or_else(|_| STANDARD.decode(bytes))
+        .ok()
 }
 
 #[cfg(test)]
@@ -1309,6 +1317,21 @@ mod tests {
         assert_eq!(md.iter().collect::<Vec<_>>(), vec![("plain", "v")]);
         let bins: Vec<_> = md.iter_bin().collect();
         assert_eq!(bins, vec![("blob-bin", b"raw".to_vec())]);
+    }
+
+    #[test]
+    fn joined_binary_fields_preserve_logical_values() {
+        let mut raw = HeaderMap::new();
+        raw.append("blob-bin", HeaderValue::from_static("AQ==, Ag,,!"));
+        raw.append("blob-bin", HeaderValue::from_static("Aw"));
+        raw.append("plain", HeaderValue::from_static("AQ,Ag"));
+        let md = Metadata::from_headers(&raw);
+        let values = vec![vec![1], vec![2], vec![], vec![3]];
+        assert_eq!(md.get_bin("BLOB-BIN"), Some(vec![1]));
+        assert_eq!(md.get_all_bin("Blob-Bin").collect::<Vec<_>>(), values);
+        assert_eq!(md.iter_bin().map(|(_, v)| v).collect::<Vec<_>>(), values);
+        assert_eq!(md.get_bin("plain"), None);
+        assert_eq!(md.get("blob-bin"), Some("AQ==, Ag,,!"));
     }
 
     #[test]

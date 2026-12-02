@@ -28,7 +28,7 @@ The matrix covers cross-language (`A`) and protocol-level (`G`) proposals in
 | A61 | IPv4/IPv6 dualstack backends | shipped | Hostname resolution plus Happy-Eyeballs racing: 250ms-staggered full dials, fast-failure advance, first READY wins, family interleave after shuffle (CH-04). No RFC-6724 sort in the DNS resolver; no channel-arg delay knob. |
 | A101 | SNI setting and SNI/SAN validation | partial | `ClientTls` constructors take an explicit server name for SNI and certificate verification, independent of the dial address. xDS-driven name handling is not implemented. |
 | A105 | `max_concurrent_streams` connection scaling | planned | Grow the pool when the server lowers the stream cap. |
-| G1 | True binary metadata | shipped | `-bin` values base64 on the wire, padded/unpadded accepted; official `custom_metadata` passes both directions against grpc-go and pinned C++ (`grpc/grpc@d1487957`, CH-09). |
+| G1 | True binary metadata | boundary | [Draft extension](https://github.com/grpc/proposal/blob/master/G1-true-binary-metadata.md): negotiation of setting `0xfe03` and NUL-prefixed wire values are absent. CH-09 tested ordinary base64 metadata with grpc-go and C++. The [base protocol](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md#requests) permits comma-joined binary headers. |
 
 ## Name resolution, balancing, routing
 

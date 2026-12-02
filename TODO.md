@@ -20,6 +20,31 @@ means its recorded deliverable was accepted; it does not certify the whole
 product. Older [foundation cards](docs/plan/tasks.json) remain authoritative
 where they have not been handed to newer cards.
 
+## Production gRPC target
+
+Build the fastest fully featured production gRPC client and server, with
+applicable gRFC and official SDK feature parity. A substantial transport lead
+over Tonic is a goal. The [release TCP results](docs/benchmarks/release-v0.2.2.md#grpc-over-tcp)
+remain workload-specific. Use the [full gRFC inventory](docs/grfc.md) and
+[pinned peer cases](tests/interop/cases.json) alongside this priority matrix.
+
+| Capability | Current evidence | Next qualification |
+|---|---|---|
+| Standard binary metadata | Implemented. CH-09 recorded ordinary echoes against Go and C++ in both directions. Joined header values now have a registry-h2-to-native unary regression in `interop_assertions`. grpcio 1.86.0 echoed an ordinary binary value with the native server, but its own server returned INTERNAL for a raw `AQ==,Ag` field. | Exercise joined initial metadata and trailers across a proxy in both directions. |
+| G1 negotiated binary metadata | Missing. Draft G1 specifies HTTP/2 setting `0xfe03` and NUL-prefixed values. Ordinary base64 echoes exercise the default protocol. | Establish a supporting official peer and deployment need before implementing the draft extension. |
+| A6 retries | Partial. Unary retry and pre-commit server-stream retry ship. See the [retry contract](docs/retry-contract.md). | Qualify streaming replay and throttling separately. |
+| A51 ORCA | Implemented and tested. CH-06 records grpc-go wire goldens and per-call and out-of-band support. | Retain both directions when changing load-report encoding. |
+| Language-specific and governance proposals | Not applicable to cross-language wire parity. | Track applicable Rust SDK APIs separately in the [parity audit](docs/parity.md). |
+
+For each client comparison hold the server and codec fixed. For each server
+comparison hold the client and codec fixed. Alternate native and Tonic runs
+over TCP with the same host, build flags, payload, concurrency, TLS mode,
+flow-control settings and warmup. Record throughput, p50/p99, endpoint CPU
+per RPC and allocation count/bytes per RPC for unary and streaming. Retain
+raw paired samples, source revisions and losses. Run allocation instrumentation
+separately from timing. Report codec-only and whole-stack results separately.
+Record validated user-visible changes under Unreleased for the next crate update.
+
 ## Start here
 
 Run these from the repository root:

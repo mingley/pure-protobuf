@@ -5954,7 +5954,7 @@
     "pbrs-grpc/src/tcp.rs",
     "pbrs-grpc/tests/proxy.rs"
    ],
-   "deliverable": "Implement A1 HTTP CONNECT (HTTPS_PROXY/NO_PROXY), A18 TCP_USER_TIMEOUT on Linux, and interop-verified true binary metadata (G1).",
+   "deliverable": "Implement A1 HTTP CONNECT (HTTPS_PROXY/NO_PROXY), A18 TCP_USER_TIMEOUT on Linux, and verify standard base64 binary metadata interoperability. Draft G1 negotiation remains outside this card.",
    "accept": [
     "Proxy tunneling works through a test proxy with TLS end-to-end; A18 option applied and tested on Linux.",
     "Binary metadata round-trips with Go and C++ peers."
@@ -5973,7 +5973,7 @@
    "evidence": [
     "proxy.rs (A1 CONNECT, NO_PROXY, basic auth) + tcp.rs per-dial consult + tests/proxy.rs 7/7 (incl TLS end-to-end through proxy); lib unit proxy:: 3 passed",
     "A18: PBRS_TCP_USER_TIMEOUT_MS applied on every dial via Linux-only raw setsockopt (proxy::set_user_timeout/get_user_timeout round-trip test on Linux); pure-rust audit still pure (libc is Linux-only FFI bindings)",
-    "G1: custom_metadata passes both directions vs grpc-go (DoCustomMetadata -> pbrs server; pbrs client -> Go NewTestServer, throwaway /tmp/go-custom-md probes) and vs pinned C++ peer (grpc-interop-cpp.sh custom_metadata: kernel_client_to_cpp_server + cpp_client_to_kernel_server passed, grpc/grpc@d1487957)",
+    "Standard base64 metadata: custom_metadata passes both directions vs grpc-go (DoCustomMetadata -> pbrs server; pbrs client -> Go NewTestServer, throwaway /tmp/go-custom-md probes) and vs pinned C++ peer (grpc-interop-cpp.sh custom_metadata: kernel_client_to_cpp_server + cpp_client_to_kernel_server passed, grpc/grpc@d1487957)",
     "boundaries (CH-09b): no ChannelConfig surface for proxy/user-timeout yet (env-only); Linux user-timeout test runs in CI (this host is macOS)"
    ]
   },

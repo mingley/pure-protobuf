@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Decode repeated binary gRPC metadata when an HTTP intermediary joins the
+  values with commas. Decoded iteration preserves their wire order.
+
 - Reduce the cost of encoding streaming replies and uploads by keeping the
   batch buffer in place between messages. Failed encodes still roll back.
 - Send an eligible native protobuf prefix and large shared field in one HTTP/2

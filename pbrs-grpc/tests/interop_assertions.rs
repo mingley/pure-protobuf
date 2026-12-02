@@ -777,6 +777,36 @@ async fn empty_stream_fails_on_unexpected_message() {
 }
 
 #[tokio::test]
+async fn custom_metadata_joined_by_http_intermediary() {
+    let (addr, _server) = spawn_test_server(InteropTestService).await;
+    let tcp = tokio::net::TcpStream::connect(addr).await.expect("connect");
+    let (mut client, connection) = h2::client::handshake(tcp).await.expect("HTTP/2");
+    let _driver = ServerGuard(tokio::spawn(async move {
+        connection.await.expect("peer");
+    }));
+    let request = http::Request::post(format!("http://{addr}/grpc.testing.TestService/UnaryCall"))
+        .header("content-type", "application/grpc")
+        .header("te", "trailers")
+        .header("x-grpc-test-echo-trailing-bin", "AQ==, Ag")
+        .body(())
+        .expect("request");
+    let (response, mut send) = client.send_request(request, false).expect("send headers");
+    send.send_data(bytes::Bytes::from_static(&[0; 5]), true)
+        .expect("empty protobuf");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let mut body = response.await.expect("response").into_body();
+        while let Some(frame) = body.data().await {
+            frame.expect("DATA");
+        }
+        let trailers = body.trailers().await.expect("trailers").expect("status");
+        assert_eq!(trailers["grpc-status"], "0");
+        assert_eq!(trailers["x-grpc-test-echo-trailing-bin"], "AQ");
+    })
+    .await
+    .expect("unary timeout");
+}
+
+#[tokio::test]
 async fn custom_metadata_fails_when_trailing_metadata_leaked_into_headers() {
     let (addr, _guard) = spawn_test_server(LeakedTrailingMetadataService).await;
     let client = connect_client(addr).await;
