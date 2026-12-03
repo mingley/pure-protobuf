@@ -51,9 +51,11 @@ tests/fixtures/edition2024/
 │   ├── inheritance.json
 │   ├── visibility.json
 │   └── extensions.json
-├── reference/              # Opt-in v36.1 generated/dynamic C++ wire reference
+├── reference/              # Opt-in C++ and Python upb CLOSED-enum peers
 │   ├── roundtrip.cc        # Opt-in generated/dynamic C++ re-encode driver
-│   └── observed.txt        # Generated and dynamic parse/re-encode observations
+│   ├── observed.txt        # C++ v36.1 generated and dynamic observations
+│   ├── upb.py              # Python upb parse, edit and reserialize checks
+│   └── upb.txt             # Wire observations from two pinned upb releases
 ├── test_reference.py       # Offline SHA-256 and nine-vector integrity checks
 └── rejected/               # Schemas rejected by upstream protoc & Edition 2024 specification
     ├── README.md
@@ -82,7 +84,7 @@ tests/fixtures/edition2024/
 | `proto/legacy_style.proto` | `edition2024.legacy` | File-level `STYLE_LEGACY` inherited by unconventional message, field, and nested names. |
 | `proto/maps.proto` | `edition2024.map_cases` | `map<string, string>` verifies both key and value UTF-8 independently of the outer map field. |
 | `proto/maps_none.proto` | `edition2024.map_none` | File-level `utf8_validation = NONE` inherited by both map entry strings. |
-| `proto/closed_enum.proto` | `cg14.reference` | Independent C++ v36.1 reference for packed and expanded repeated CLOSED enums, negative/high-bit unknown values and map-entry rejection; generation by pbrs remains unsupported. |
+| `proto/closed_enum.proto` | `cg14.reference` | C++ v36.1 and Python upb references for packed and expanded repeated CLOSED enums, negative/high-bit unknowns and rejected map entries. pbrs codegen rejects these fields. |
 
 The supplemental `fds/cg14_preview.fds` contains these three schemas and the
 already vendored `vendor/google/rust/test/extensions.proto` (under the descriptor
@@ -141,18 +143,54 @@ cmp tests/fixtures/edition2024/reference/observed.txt \
   target/cg14-reference-proof/observed.txt
 ```
 
-The offline default CI runs `test_reference.py` and refuses changed descriptor
-or observation bytes without matching checked hashes. That integrity check
-does not compile this optional C++ reference or qualify new codegen support. Generated and
-dynamic C++ use the same library, not independent runtimes: packed negative
-unknown `-1` re-encodes as a ten-byte unknown varint, while an earlier unpinned
-Python 6.33.1 probe produced five bytes. Unknown packed values also move after
-the known packed field, and unknown CLOSED map entries are retained as entire
-unknown entry bytes. C++ wire output is not established as universal upb/Rust
-behavior. pbrs rejects repeated/map CLOSED codegen pending a reviewed
-cross-runtime contract and original shared/conformance proof. The plugin
-advertises `maximum_edition=1001` for the other qualified Edition 2024
-features; see the [semantic contract](../../../docs/edition-2024.md).
+### Python upb peer and the repeated/map CLOSED codegen gap
+
+All nine inputs produce the same known repeated values, in order, and the same
+typed map and marker in C++ v36.1 and Python upb 6.33.1 and 7.36.1. Both upb
+releases demote unknown repeated values to individual varints and retain each
+rejected map entry with its key. The two rejected entries for key 1 survive an
+edit of that key and another parse. An open-enum reader sees the same
+logical values in all three outputs. The collection behavior follows the
+[upstream enum guide](https://protobuf.dev/programming-guides/enum/#implications-of-closed-enums).
+
+The unknown varints emitted by each runtime explain the byte differences.
+
+| Unknown on input | C++ v36.1 | upb 6.33.1 | upb 7.36.1 |
+|---|---|---|---|
+| Packed `-1` in 10 bytes | 10 bytes | 5 bytes | 10 bytes |
+| Unpacked `-1` in 10 bytes | 10 bytes | 10 bytes | 10 bytes |
+| Packed or unpacked `0x80000000` | Sign-extended to 10 bytes | 5 bytes | 5 bytes |
+| Packed `0x100000002` | `2` | `2` | `0x100000002` |
+| Map entry with value `0x100000002` | `2` inside the entry | `0x100000002` inside the entry | `0x100000002` inside the entry |
+
+The checked C++ and upb outputs match byte for byte on four of nine inputs with
+upb 6.33.1 and five of nine with 7.36.1. To qualify pbrs, the generated Rust
+consumer must preserve the typed and unknown fields through edits and pass the
+applicable original shared/conformance cases. Repeated/map CLOSED codegen is
+still excluded. [Edition 2024 semantic contract](../../../docs/edition-2024.md)
+
+Reproduce from the repository root on Linux x86-64. The hashes select the
+official manylinux2014 upb wheels used on CPython 3.12.14. The two environments
+are isolated from site packages. [6.33.1 release files](https://pypi.org/project/protobuf/6.33.1/#files),
+[7.36.1 release files](https://pypi.org/project/protobuf/7.36.1/#files)
+
+```sh
+fixture=tests/fixtures/edition2024
+proof=$(mktemp -d)
+while read -r version digest; do
+  printf 'protobuf==%s --hash=sha256:%s\n' "$version" "$digest" |
+    python3 -m pip install --index-url https://pypi.org/simple --only-binary=:all: \
+      --no-deps --require-hashes --target "$proof/$version" -r /dev/stdin
+  PYTHONPATH="$proof/$version" python3 -B -S "$fixture/reference/upb.py" >> "$proof/upb.txt"
+done <<'WHEELS'
+6.33.1 8fd7d5e0eb08cd5b87fd3df49bc193f5cfd778701f47e11d127d0afc6c39f1d1
+7.36.1 97198b77e369a0abd8e262b8f6c7266c55ddb796a3a12c76d7b8881188ed83aa
+WHEELS
+cmp "$fixture/reference/upb.txt" "$proof/upb.txt"
+```
+
+Run `python3 -B tests/fixtures/edition2024/test_reference.py` for the offline
+integrity check. It uses Python's standard library and the checked files.
 
 ---
 

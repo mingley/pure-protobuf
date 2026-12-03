@@ -1,0 +1,20 @@
+protobuf=6.33.1 runtime=upb
+packed_negative wire=0a02000108ffffffff0f cpp=different
+unpacked_negative wire=08ffffffffffffffffff01 cpp=same
+packed_highbit32 wire=0a020001088080808008 cpp=different
+unpacked_highbit32 wire=088080808008 cpp=different
+packed_highbit64 wire=0a0200010802 cpp=same
+mixed wire=0a04010001002008080208ffffffff0f08030802 cpp=different
+expanded_mixed wire=0a02000110001001100110021003 cpp=same
+map_mixed wire=1a04080310011a04080110021a0d080110ffffffffffffffffff01 cpp=same
+map_highbit64 wire=1a080801108280808010 cpp=different
+protobuf=7.36.1 runtime=upb
+packed_negative wire=0a02000108ffffffffffffffffff01 cpp=same
+unpacked_negative wire=08ffffffffffffffffff01 cpp=same
+packed_highbit32 wire=0a020001088080808008 cpp=different
+unpacked_highbit32 wire=088080808008 cpp=different
+packed_highbit64 wire=0a020001088280808010 cpp=different
+mixed wire=0a04010001002008080208ffffffffffffffffff0108030802 cpp=same
+expanded_mixed wire=0a02000110001001100110021003 cpp=same
+map_mixed wire=1a04080310011a04080110021a0d080110ffffffffffffffffff01 cpp=same
+map_highbit64 wire=1a080801108280808010 cpp=different

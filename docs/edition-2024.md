@@ -482,18 +482,22 @@ The upstream `rust/test/shared/extensions_test.rs` is a license-only stub at the
 
 Repeated and map fields with closed enum values are explicitly rejected until their unknown-value semantics are implemented. Extension fields are not emitted as ordinary typed fields; their wire bytes round-trip through unknown fields until `CG-14b` adds typed accessors.
 
-The repeated/map `CLOSED` guard remains necessary despite new checked `tests/fixtures/edition2024/{proto,fds}/closed_enum.*` and nine pinned, **local C++ v36.1** generated/dynamic wire observations in `tests/fixtures/edition2024/reference/`.
+The nine checked vectors exercise repeated packed, repeated expanded and map
+`CLOSED` fields. Local generated and dynamic C++ v36.1 readers use one C++
+library. Its results can now be compared with hash-pinned Python protobuf
+upb wheels for 6.33.1 and 7.36.1. The current upb and C++ readers both move
+unknown packed values out of the typed repeated field, keep a
+rejected map entry with its original key in unknown data, and write ten bytes
+for the packed −1 case. The pinned 6.33.1 wheel reproduces the older five-byte
+packed result on the same descriptor. Its unpacked −1 uses ten bytes.
 
-The source, descriptor, replay driver, and outputs have SHA-256 checks and a reproducible opt-in command in the fixture README. Default continuous integration (CI) checks their integrity without requiring an Edition 2024 compiler. The generated and dynamic parsers use the same C++ library, whose local binary was not independently verified as an official release.
-
-The local C++ reference observations are exact but narrow:
-
-- a packed negative `CLOSED` value re-encodes as a ten-byte unknown varint;
-- an earlier unpinned Python 6.33.1 probe produced five bytes;
-- unknown packed values move after the known packed field;
-- invalid enum map entries become whole unknown entries.
-
-These are exact **C++ reference** observations. They are not a universal Rust/upb re-encoding contract and do not prove that `pbrs` handles either collection shape. A reviewed cross-runtime policy and generated Rust tests against the checked vectors must precede removing the guards.
+Four high-bit inputs produce different unknown-field bytes. In two repeated
+cases upb retains 2147483648 and C++ sign-extends the low 32 bits. For
+4294967298, upb retains the wide integer in both the repeated and map cases
+and C++ writes 2. Check typed values, unknown-field retention after mutation
+and readback with an open-enum reader. Record the intended pbrs treatment of
+wide unknowns before enabling either collection shape in generated Rust.
+[Fixtures, peer versions and reproduction](../tests/fixtures/edition2024/README.md)
 
 #### Conformance baseline
 

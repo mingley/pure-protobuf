@@ -27,7 +27,9 @@
     "reference_checksums": {
       "proto/closed_enum.proto": "a59934503f4df4690d0e84739eadba36e629a2da53bdffeca03de6b5f35c8d3f",
       "reference/roundtrip.cc": "834444e25501bfcb3a88fb045033a22491f5e29adbc5e86cb65d622ead9a4af2",
-      "reference/observed.txt": "89ca566019a8ca17b0e137c126cec0cd3880e0e5a2368b77c384ae2e09f731ee"
+      "reference/observed.txt": "89ca566019a8ca17b0e137c126cec0cd3880e0e5a2368b77c384ae2e09f731ee",
+      "reference/upb.py": "da6c6528843fcd0bf0aa17df8bee1e0c6d4ce336a09726e77bb3ffc65a5e4d6a",
+      "reference/upb.txt": "b262c5093f10f90ba91e7c850eeca0d27e0c372a9ab58c0563e25f4a484783c3"
     }
   },
   "closed_enum_reference": {
