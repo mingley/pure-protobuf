@@ -19,6 +19,20 @@ for the supported feature set.
 
 ### Changes
 
+- Require `pin-project-lite 0.2.19` or later in the compatible 0.2 series for
+  native gRPC. The workspace lock now fetches an available release so fresh
+  offline consumers can resolve after `cargo fetch --locked`. Upstream yanked
+  0.2.17 and 0.2.18 after correcting pinning macro checks.
+  [Upstream release notes](https://github.com/taiki-e/pin-project-lite/blob/v0.2.19/CHANGELOG.md)
+- Reduce native server memory requests on bounded response channels by sizing
+  the initial batch buffer to the producer's capacity. In the four-reply
+  loopback case the server requested about 3.4 KiB fewer bytes per RPC. The
+  128-reply control requested fewer bytes with roughly one added allocation.
+  [Measurements against the previous server and Tonic](docs/evidence/grpc-matched-endpoints-20261203/README.md#smaller-response-batch-reservation)
+- Select the source IP for native client connections with
+  `Endpoint::local_address(Some(ip))`, or pass `None` to clear an inherited
+  bind. Balanced channels can use the same setting through
+  `ChannelConfig::local_ip_address`. [Example and scope](docs/guides/transport-controls.md#select-a-client-source-ip)
 - On native Linux clients and servers, enabling HTTP/2 keepalive also applies
   its acknowledgement timeout to TCP writes (gRFC A18). Existing explicit
   channel and environment overrides retain precedence.

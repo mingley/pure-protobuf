@@ -11,15 +11,26 @@ promotion gates.
 ## Next release candidate
 
 The manifests target `pbrs 0.2.3`, `pbrs-grpc 0.1.2` and
-`protobuf-tonic 0.1.2`. The [changelog](../CHANGELOG.md) lists the candidate
-changes. Qualification for the candidate that fixed the changelog anchors
-and single-pass metadata decoding is tied to `68240a6`.
-[Full qualification](https://github.com/mingley/pure-protobuf/actions/runs/47170291651) ·
+`protobuf-tonic 0.1.2`. The [candidate changelog](../CHANGELOG.md#unreleased)
+lists the changes for each crate.
+
+**Qualification is pending.** At `68240a6`, Quick checks passed and 12 of the
+14 full CI jobs passed, including official Go and C++ gRPC interoperability,
+protobuf conformance, isolated package consumers and public API semver checks.
+The documentation contract passed after the candidate restored the changelog
+anchor used by the README and status page. The Linux workspace test then failed
+when a fresh offline fixture could not resolve the yanked version of
+`pin-project-lite` (0.2.17) from its cache. The macOS job was canceled.
+[Full CI](https://github.com/mingley/pure-protobuf/actions/runs/47170291651) ·
+[Linux test steps](https://github.com/mingley/pure-protobuf/actions/runs/47170291651/job/144481458423) ·
 [Quick checks](https://github.com/mingley/pure-protobuf/actions/runs/47170291684)
 
-Development continues on main. To include later changes such as gRFC A18,
-select the newer commit and explicitly rehearse it before signing. Record
-the source SHA alongside the three archives. [Release procedure](RELEASE.md#cutting-a-release)
+GitHub recorded no packaging rehearsal for `68240a6`. The subsequent Release
+workflow skipped all jobs. When selecting a later commit from main, run the
+explicit `Release` rehearsal with `dry_run=true` on that source. Record the
+qualified SHA and digests for all three archives before signing that SHA.
+[Skipped Release run](https://github.com/mingley/pure-protobuf/actions/runs/47174392197) ·
+[Release procedure](RELEASE.md#cutting-a-release)
 
 ## Published versions
 
