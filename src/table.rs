@@ -1254,8 +1254,17 @@ fn merge_dynamic_entry(
     if entry.is_map() {
         let payload = read_len_bytes(data, pos)?;
         let (_, nested) = ctx.resolve_nested(table, index, number)?;
-        let (key, value) = decode_dynamic_map_entry(ctx, &nested, payload, depth)?;
-        msg.insert_map(number, key, value);
+        if let Some((key, value)) = decode_dynamic_map_entry(ctx, &nested, payload, depth)? {
+            msg.insert_map(number, key, value);
+        } else {
+            // Keep the entire rejected entry, including its key and field order.
+            msg.unknown_mut()
+                .fields
+                .push(UnknownField::LengthDelimited {
+                    number,
+                    value: payload.to_vec(),
+                });
+        }
         return Ok(());
     }
     if entry.is_repeated() {
@@ -1415,16 +1424,15 @@ fn decode_dynamic_group(
     Ok(Value::Message(inner))
 }
 
-/// Decode one map entry: parse the payload as the entry message, then extract
-/// key and value with the historical defaults. Entry unknowns are dropped by
-/// design (the entry message is a temporary).
+/// An unrecognized closed enum value rejects the entire entry. The caller
+/// retains its original bytes in the parent's unknown fields.
 #[cfg(feature = "reflect")]
 fn decode_dynamic_map_entry(
     ctx: &mut DynamicParseCtx,
     entry_table: &Arc<DynamicTable>,
     payload: &[u8],
     depth: u32,
-) -> Result<(MapKeyValue, Value), ParseError> {
+) -> Result<Option<(MapKeyValue, Value)>, ParseError> {
     if let Some(snap) = entry_table.map_entry.as_ref() {
         return decode_dynamic_map_entry_direct(ctx, entry_table, snap, payload, depth);
     }
@@ -1440,7 +1448,7 @@ fn decode_dynamic_map_entry_temp(
     entry_table: &Arc<DynamicTable>,
     payload: &[u8],
     depth: u32,
-) -> Result<(MapKeyValue, Value), ParseError> {
+) -> Result<Option<(MapKeyValue, Value)>, ParseError> {
     let entry_desc = entry_table.desc.clone();
     let mut parsed = DynamicMessage::new(entry_desc.clone());
     if let Some(pool) = ctx.pool.clone() {
@@ -1467,11 +1475,21 @@ fn decode_dynamic_map_entry_temp(
         Some(value) => crate::dynamic::value_to_map_key(value)?,
         None => crate::dynamic::default_map_key(key_field.field_type)?,
     };
+    if val_field.field_type == FieldType::Enum
+        && val_field.enum_ty.as_ref().is_some_and(|en| en.closed)
+        && parsed
+            .unknown_fields()
+            .fields
+            .iter()
+            .any(|field| matches!(field, UnknownField::Varint { number: 2, .. }))
+    {
+        return Ok(None);
+    }
     let value = match parsed.get_singular(2) {
         Some(value) => value.clone(),
         None => crate::dynamic::default_value(val_field, ctx.pool.as_ref())?,
     };
-    Ok((key, value))
+    Ok(Some((key, value)))
 }
 
 /// Store one map-entry key/value occurrence into its slot, replicating the
@@ -1498,11 +1516,9 @@ fn set_map_slot(
     }
 }
 
-/// Decode one map entry without a temporary message: key/value occurrences
-/// decode straight into two slots, unknown numbers and wire mismatches are
-/// captured and dropped (identical errors to the temporary path, which
-/// captures them into the discarded entry), and absent sides take the
-/// historical defaults.
+/// Decode key/value occurrences into two slots. Unrelated fields and wrong
+/// wire types are validated and skipped. An unknown closed enum value
+/// rejects the entry, while absent sides use the historical defaults.
 ///
 /// Wire acceptance, closed-enum diversion, oneof replacement, message merge
 /// across repeats, recursion limits, and defaults all match
@@ -1516,7 +1532,7 @@ fn decode_dynamic_map_entry_direct(
     snap: &MapEntrySnap,
     payload: &[u8],
     depth: u32,
-) -> Result<(MapKeyValue, Value), ParseError> {
+) -> Result<Option<(MapKeyValue, Value)>, ParseError> {
     if depth + 1 > RECURSION_LIMIT {
         return Err(ParseError::new("recursion limit exceeded"));
     }
@@ -1541,6 +1557,7 @@ fn decode_dynamic_map_entry_direct(
         .is_some_and(|members| members.contains(&1));
     let mut key: Option<Value> = None;
     let mut val: Option<Value> = None;
+    let mut rejected_enum = false;
     let mut pos = 0;
     while pos < payload.len() {
         let (number, wire) = dyn_decode_tag(payload, &mut pos)?;
@@ -1582,6 +1599,8 @@ fn decode_dynamic_map_entry_direct(
             )?;
             if let Value::Enum(n) = &value {
                 if is_closed_unknown(entry_table, snap.val_idx, *n) {
+                    // Finish validating the entry even if a later value is known.
+                    rejected_enum = true;
                     continue;
                 }
             }
@@ -1594,11 +1613,14 @@ fn decode_dynamic_map_entry_direct(
         Some(value) => crate::dynamic::value_to_map_key(&value)?,
         None => crate::dynamic::default_map_key(snap.key_ty)?,
     };
+    if rejected_enum {
+        return Ok(None);
+    }
     let value = match val {
         Some(value) => value,
         None => crate::dynamic::default_value(&snap.val_field, ctx.pool.as_ref())?,
     };
-    Ok((key, value))
+    Ok(Some((key, value)))
 }
 
 /// Merge one MessageSet item, including the two historical quirks:
@@ -3738,8 +3760,8 @@ mod tests {
             ],
         );
 
-        // Shape C: int32 key, closed-enum value (unknown numbers divert to
-        // the dropped entry unknowns, so the default wins).
+        // Shape C: int32 key, closed-enum value. Any unknown value rejects
+        // the whole entry, including when a known value follows it.
         let mut values = BTreeMap::new();
         values.insert(0, "A".to_string());
         values.insert(1, "B".to_string());
@@ -3766,13 +3788,29 @@ mod tests {
             ))
             .field(enum_field)
             .build();
+        // A hand-built entry with a repeated key cannot take the direct
+        // path. Its singular closed enum value still rejects the entry.
+        let mut repeated_key = shape_c.clone();
+        repeated_key.fields.get_mut(&1).unwrap().cardinality = Cardinality::Repeated;
+        let fallback = table_for(repeated_key);
+        assert!(fallback.map_entry.is_none());
+        assert!(
+            decode_dynamic_map_entry(
+                &mut DynamicParseCtx::new(None),
+                &fallback,
+                b"\x08\x03\x10\x05\x10\x01",
+                0,
+            )
+            .unwrap()
+            .is_none()
+        );
         check(
             shape_c,
             &[
                 b"\x08\x03\x10\x01",         // known value
-                b"\x08\x03\x10\x05",         // unknown diverted, default wins
-                b"\x08\x03\x10\x05\x10\x01", // diverted then known
-                b"\x10\x05",                 // key default, value diverted
+                b"\x08\x03\x10\x05",         // unknown enum
+                b"\x08\x03\x10\x05\x10\x01", // unknown then known
+                b"\x10\x05",                 // key omitted, unknown enum
             ],
         );
 

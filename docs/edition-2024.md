@@ -480,7 +480,22 @@ The upstream `rust/test/shared/extensions_test.rs` is a license-only stub at the
 
 #### Exclusions blocking a full 2024 claim
 
-Repeated and map fields with closed enum values are explicitly rejected until their unknown-value semantics are implemented. Extension fields are not emitted as ordinary typed fields; their wire bytes round-trip through unknown fields until `CG-14b` adds typed accessors.
+The Rust generator rejects repeated and map fields with closed enum values.
+Full generated support needs tests that read, edit and reserialize these fields
+against independent implementations. Extension bytes round-trip through unknown
+fields. Typed extension accessors remain open under `CG-14b`.
+
+Reflection can read these schemas directly. After the December 3 candidate,
+`DynamicMessage` retains a map entry with an unrecognized closed enum value in
+the parent's unknown fields. An earlier typed value for the same key survives.
+Both descriptor-only and pool-backed readers preserve the rejected entry's
+original bytes on reserialization. If one entry contains an unknown value tag
+followed by a known one, pbrs preserves that entire entry. C++ 36.1 uses the
+last known value in that case, and the tested Python/upb readers retain an
+unknown entry but can reorder its fields. Applications reading duplicate
+value tags with an open enum can therefore observe different values after a
+closed-reader round trip.
+[Reflection regression tests](../tests/dynamic.rs) · [Protobuf enum behavior](https://protobuf.dev/programming-guides/enum/)
 
 The nine checked vectors exercise repeated packed, repeated expanded and map
 `CLOSED` fields. Local generated and dynamic C++ v36.1 readers use one C++

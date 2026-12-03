@@ -54,7 +54,8 @@ tests/fixtures/edition2024/
 ├── reference/              # Opt-in C++ and Python upb CLOSED-enum peers
 │   ├── roundtrip.cc        # Opt-in generated/dynamic C++ re-encode driver
 │   ├── observed.txt        # C++ v36.1 generated and dynamic observations
-│   ├── upb.py              # Python upb parse, edit and reserialize checks
+│   ├── rust_reader.rs      # pbrs DynamicMessage wire peer for both public parse APIs
+│   ├── upb.py              # Python upb checks and optional pbrs-to-upb comparison
 │   └── upb.txt             # Wire observations from two pinned upb releases
 ├── test_reference.py       # Offline SHA-256 and nine-vector integrity checks
 └── rejected/               # Schemas rejected by upstream protoc & Edition 2024 specification
@@ -188,6 +189,43 @@ done <<'WHEELS'
 WHEELS
 cmp "$fixture/reference/upb.txt" "$proof/upb.txt"
 ```
+
+#### Read pbrs output with official upb
+
+Reuse the two installed wheels and the `fixture` and `proof` variables above.
+The local Rust consumer uses the checkout's `reflect` feature and cached Cargo
+dependencies. It reads each input through `DynamicMessage::parse_with` and
+`parse_with_pool`, sets the marker to 42, and serializes it. Both upb releases
+read each result as CLOSED and OPEN. The 36 comparisons check typed values,
+individual unknown numbers and rejected map entries against the C++ capture.
+
+```sh
+reader="$proof/closed-enum-reader"
+cargo new --quiet --bin --vcs none "$reader"
+cp "$fixture/reference/rust_reader.rs" "$reader/src/main.rs"
+cp Cargo.lock "$reader/Cargo.lock"
+cargo add --quiet --offline --manifest-path "$reader/Cargo.toml" \
+  --path "$PWD" --no-default-features --features reflect
+cargo build --quiet --offline --locked --manifest-path "$reader/Cargo.toml" --target-dir "$proof/target"
+for version in 6.33.1 7.36.1; do
+  PYTHONPATH="$proof/$version" python3 -B -S "$fixture/reference/upb.py" \
+    --rust-reader "$proof/target/debug/closed-enum-reader"
+done
+```
+
+A separate control puts values `2` then `1` inside one map entry. pbrs forwards
+the original entry bytes and an OPEN reader sees `1`. Both upb releases reject
+the entry and serialize the unknown `2` last, so their OPEN reader sees `2`.
+With a local C++ `protoc` v36.1, the same input prints a typed map entry for
+key `1` with value `VALUE_ONE`.
+
+```sh
+printf '\032\006\010\001\020\002\020\001' |
+  protoc --descriptor_set_in="$fixture/fds/closed_enum.fds" --decode=cg14.reference.Cases
+```
+
+These results cover binary reflection on this fixture. Generated repeated/map
+CLOSED fields still require their own implementation and tests.
 
 Run `python3 -B tests/fixtures/edition2024/test_reference.py` for the offline
 integrity check. It uses Python's standard library and the checked files.

@@ -3832,6 +3832,27 @@ fn resolve_pool(
             desc.fields.insert(fd.number, fd);
         }
     }
+    // A poolless reader follows the parent's shallow map-entry descriptor.
+    // Link its closed enum value before taking that snapshot. Enum descriptors are
+    // already complete and contain no message graph.
+    for entry in skeletons.values_mut().filter(|entry| entry.is_map_entry) {
+        let Some(value) = entry.fields.get_mut(&2) else {
+            continue;
+        };
+        let Some(name) = value
+            .type_name
+            .as_deref()
+            .map(|n| n.trim_start_matches('.'))
+        else {
+            continue;
+        };
+        if let Some(en) = enum_arcs.get(name).filter(|en| en.closed) {
+            if value.field_type == FieldType::Enum || !raw.contains_key(name) {
+                value.enum_ty = Some(en.clone());
+                value.field_type = FieldType::Enum;
+            }
+        }
+    }
     let lookup: BTreeMap<String, Arc<MessageDescriptor>> = skeletons
         .iter()
         .map(|(k, v)| (k.clone(), Arc::new(v.clone())))

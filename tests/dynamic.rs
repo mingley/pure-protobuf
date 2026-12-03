@@ -1848,6 +1848,100 @@ fn edition2024_packed_closed_enum_retains_unknown_numbers() {
     assert_eq!(parsed.unknown_fields().fields.iter().count(), 1);
 }
 
+fn check_closed_enum_map(with_pool: bool) {
+    use pbrs::rt::UnknownField;
+
+    let fds = include_bytes!("fixtures/edition2024/fds/closed_enum.fds");
+    let pool = std::sync::Arc::new(DescriptorPool::from_file_descriptor_set(fds).unwrap());
+    let desc = pool.get_message("cg14.reference.Cases").unwrap();
+    let parse = |wire: &[u8]| {
+        if with_pool {
+            DynamicMessage::parse_with_pool(desc.clone(), Some(pool.clone()), wire)
+        } else {
+            DynamicMessage::parse_with(desc.clone(), wire)
+        }
+    };
+    let key = MapKeyValue::I32(1);
+    let mut message = parse(&[0x1a, 4, 8, 1, 16, 1]).unwrap();
+
+    // Inputs map_mixed and map_highbit64 from the C++/upb reference.
+    let two = [8, 1, 16, 2];
+    let mut negative = vec![8, 1, 16];
+    pbrs::rt::encode_varint(&mut negative, u64::MAX);
+    let wide = [8, 1, 16, 0x82, 0x80, 0x80, 0x80, 0x10];
+    let mut mixed = Vec::new();
+    for entry in [&two[..], &[8, 3, 16, 1], &negative] {
+        protobuf_test_encode_len(&mut mixed, 3, entry);
+    }
+    message.merge_from_bytes(&mixed).unwrap();
+    let map = message.get_map(3).unwrap();
+    assert_eq!(map.len(), 2);
+    assert_eq!(map.get(&key), Some(&Value::Enum(1)));
+    assert_eq!(map.get(&MapKeyValue::I32(3)), Some(&Value::Enum(1)));
+
+    let mut wide_wire = Vec::new();
+    protobuf_test_encode_len(&mut wide_wire, 3, &wide);
+    let only_unknown = parse(&wide_wire).unwrap();
+    assert!(only_unknown.get_map(3).is_none());
+    message.merge_from(only_unknown.as_view());
+    message.insert_map(3, key.clone(), Value::Enum(0));
+    let expected = [&two[..], &negative, &wide].map(|payload| UnknownField::LengthDelimited {
+        number: 3,
+        value: payload.to_vec(),
+    });
+    assert_eq!(message.unknown_fields().fields.as_slice(), &expected);
+    let wire = message.serialize().unwrap();
+    assert_eq!(message.serialized_len(), wire.len());
+    assert_eq!(parse(&wire).unwrap(), message);
+
+    // Read the same field as an OPEN enum. The final retained entry for key
+    // 1 carries 0x100000002, whose enum number is 2.
+    let mut open = desc.as_ref().clone();
+    let entry =
+        std::sync::Arc::make_mut(open.fields.get_mut(&3).unwrap().message.as_mut().unwrap());
+    let en = entry.fields.get_mut(&2).unwrap().enum_ty.as_mut().unwrap();
+    std::sync::Arc::make_mut(en).closed = false;
+    let open = std::sync::Arc::new(open);
+    let opened = DynamicMessage::parse_with(open.clone(), &wire).unwrap();
+    assert_eq!(opened.get_map(3).unwrap().get(&key), Some(&Value::Enum(2)));
+    assert!(opened.unknown_fields().fields.is_empty());
+
+    // Both pinned upb releases reject either order and can reorder fields
+    // when rebuilding the entry. C++ 36.1 accepts an unknown followed by a
+    // known value. pbrs forwards the original key and value order.
+    for (first, last) in [(2, 1), (1, 2)] {
+        let payload = [8, 9, 8, 1, 16, first, 16, last];
+        let mut input = Vec::new();
+        protobuf_test_encode_len(&mut input, 3, &payload);
+        let closed = parse(&input).unwrap();
+        assert!(closed.get_map(3).is_none());
+        let forwarded = closed.serialize().unwrap();
+        assert_eq!(forwarded, input);
+        let opened = DynamicMessage::parse_with(open.clone(), &forwarded).unwrap();
+        assert_eq!(
+            opened.get_map(3).unwrap().get(&key),
+            Some(&Value::Enum(i32::from(last)))
+        );
+    }
+    let valid = parse(&[0x1a, 6, 8, 1, 16, 0, 16, 1, 0x1a, 2, 8, 2]).unwrap();
+    let map = valid.get_map(3).unwrap();
+    assert_eq!(map.get(&key), Some(&Value::Enum(1)));
+    assert_eq!(map.get(&MapKeyValue::I32(2)), Some(&Value::Enum(0)));
+    assert!(valid.unknown_fields().fields.is_empty());
+    // An unknown followed by an incomplete value still fails wire validation.
+    assert!(parse(&[0x1a, 5, 8, 1, 16, 2, 16]).is_err());
+}
+
+#[test]
+fn edition2024_closed_enum_map_with_pool() {
+    check_closed_enum_map(true);
+}
+
+#[test]
+fn edition2024_closed_enum_map_without_pool() {
+    check_closed_enum_map(false);
+}
+
 fn edition_feature_fds(target: &str, tag: u32, value: u64, edition: u64) -> Vec<u8> {
     let mut features = Vec::new();
     protobuf_test_encode_varint(&mut features, tag, value);
