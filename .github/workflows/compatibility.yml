@@ -1,9 +1,6 @@
 name: compatibility
 
 on:
-  schedule:
-    # Run weekly on Sunday at 04:00 UTC
-    - cron: '0 4 * * 0'
   workflow_dispatch:
     inputs:
       upstream_inventory:
@@ -11,18 +8,6 @@ on:
         required: false
         type: string
         default: ''
-  pull_request:
-    paths:
-      - 'rust_out_shared/**'
-      - 'scripts/test-rust-out-shared.sh'
-      - 'scripts/shared_consumer_*.py'
-      - 'tests/test_shared_consumer_report.py'
-      - 'tests/fixtures/shared-consumer-20-suites.log'
-      - 'scripts/fetch-protobuf.sh'
-      - 'scripts/check-upstream-cases.py'
-      - 'tests/interop/**'
-      - 'vendor/google/**'
-      - '.github/workflows/compatibility.yml'
 
 env:
   CARGO_TERM_COLOR: always
@@ -147,7 +132,6 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: nightly
     timeout-minutes: 45
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
@@ -219,7 +203,6 @@ jobs:
   target-matrix:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.100.0
@@ -238,7 +221,7 @@ jobs:
           cargo check --locked -p pbrs --target s390x-unknown-linux-gnu
           cargo check --locked -p pbrs --tests --target s390x-unknown-linux-gnu
 
-  # QG-02: weekly scheduled fuzz campaign over every cargo-fuzz target.
+  # QG-02: on-demand fuzz campaign over every cargo-fuzz target.
   # The runner discovers targets from fuzz/Cargo.toml, so new targets join
   # automatically. Goes red on any new crasher; logs, manifest, and
   # minimized crashers upload as artifacts for triage.
@@ -247,7 +230,6 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: nightly
     timeout-minutes: 120
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly

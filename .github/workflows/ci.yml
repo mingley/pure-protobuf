@@ -1,16 +1,9 @@
 name: ci
 
 on:
-  push:
-    branches: [main]
-    # Commit the candidate record to request exact-source qualification.
-    paths:
-      - 'docs/release-readiness.md'
-  # release.yml calls this so a tag/dispatch publish cannot proceed on a SHA
-  # whose required lane failed or was skipped.
+  # Full qualification is an explicit operation. Release calls this same
+  # policy for its selected source; quick.yml covers routine development.
   workflow_call:
-  # Checkpoint runs on main: frequent pushes cancel each other, so a
-  # dispatched run (keyed separately below) verifies the current head.
   workflow_dispatch:
 
 # Superseded development SHAs need no CI; a release's reusable CI must never
@@ -37,8 +30,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.100.0
       # AD-03 maintainer approval was recorded on 2026-09-30. Keep the tool
       # pinned: upgrading it is a reviewed CI dependency change.
-      - name: Install cargo-semver-checks
-        run: cargo install cargo-semver-checks --version 0.50.0 --locked
+      - name: Install pinned cargo-semver-checks for the Linux x64 runner
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          archive=cargo-semver-checks-x86_64-unknown-linux-gnu.tar.gz
+          curl --fail --silent --show-error --location --retry 2 \
+            "https://github.com/obi1kenobi/cargo-semver-checks/releases/download/v0.50.0/$archive" -o "$archive"
+          echo "52a65dc88dc53fa8b57d6087954eb52cda149ca03bcfca78ce3fdecd23f893c4  $archive" | sha256sum --check
+          mkdir semver-tools
+          tar -xzf "$archive" -C semver-tools cargo-semver-checks
+          semver-tools/cargo-semver-checks --version
+          echo "$PWD/semver-tools" >> "$GITHUB_PATH"
       - name: Compare public APIs with the published releases
         run: |
           # Unchanged alpha versions infer a major release and skip every

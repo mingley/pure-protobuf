@@ -1,98 +1,25 @@
 name: miri-kernels
 
-# QG-01: PR-time Miri for new kernels and engines. Runs on every PR that
-# touches a kernel path and blocks on failure (once marked a required
-# status check in the repository settings). Kept separate from
-# compatibility.yml so kernel PRs do not pay for the 30-minute interop
-# matrix; the scheduled lane there remains the deep ASan/LSan proof.
-
+# Interpreter checks for changes to the native HTTP/2 kernels on PRs.
+# The full six-lane campaign is available on demand.
 on:
   pull_request:
     paths:
-      - 'pbrs-h2/**'
       - 'pbrs-grpc/src/h2_backend/**'
       - 'pbrs-grpc/src/server/rpc.rs'
       - 'pbrs-grpc/src/rpc_cancel.rs'
+      - 'pbrs-grpc/src/request.rs'
       - 'pbrs-grpc/src/lazy_ext.rs'
       - 'pbrs-grpc/src/static_copy.rs'
       - 'pbrs-grpc/src/grpc_prefix.rs'
       - 'pbrs-grpc/src/server/http_name.rs'
-      - 'pbrs-grpc/src/lib.rs'
-      - 'pbrs-grpc/src/request.rs'
-      - 'pbrs-grpc/Cargo.toml'
       - 'scripts/miri-grpc-kernels.py'
-      - 'src/runtime/**'
-      - 'src/runtime.rs'
-      - 'src/codegen.rs'
-      - 'src/codegen/**'
-      - 'src/generated/**'
-      - 'tests/proof/codegen_parity/**'
-      - 'tests/proof/ordered_maps/**'
-      - 'tests/proof/alloc_runtime/**'
-      - 'tests/alloc_cell.rs'
-      - 'src/alloc_cell.rs'
-      - 'src/rt.rs'
-      - 'src/repeated.rs'
-      - 'src/lib.rs'
-      - 'Cargo.toml'
-      - 'build.rs'
-      - 'src/tree_map.rs'
-      - 'src/json.rs'
-      - 'src/table.rs'
-      - 'src/packed.rs'
-      - 'src/wire.rs'
-      - 'src/lazy.rs'
-      - 'src/string.rs'
-      - 'src/map.rs'
-      - 'src/gen_support.rs'
-      - 'fuzz/fuzz_targets/h2_frame.rs'
-      - 'fuzz/fuzz_targets/varint_diff.rs'
-      - 'fuzz/fuzz_targets/segmented.rs'
       - '.github/workflows/miri-kernels.yml'
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'pbrs-h2/**'
-      - 'pbrs-grpc/src/h2_backend/**'
-      - 'pbrs-grpc/src/server/rpc.rs'
-      - 'pbrs-grpc/src/rpc_cancel.rs'
-      - 'pbrs-grpc/src/lazy_ext.rs'
-      - 'pbrs-grpc/src/static_copy.rs'
-      - 'pbrs-grpc/src/grpc_prefix.rs'
-      - 'pbrs-grpc/src/server/http_name.rs'
-      - 'pbrs-grpc/src/lib.rs'
-      - 'pbrs-grpc/src/request.rs'
-      - 'pbrs-grpc/Cargo.toml'
-      - 'scripts/miri-grpc-kernels.py'
-      - 'src/runtime/**'
-      - 'src/runtime.rs'
-      - 'src/codegen.rs'
-      - 'src/codegen/**'
-      - 'src/generated/**'
-      - 'tests/proof/codegen_parity/**'
-      - 'tests/proof/ordered_maps/**'
-      - 'tests/proof/alloc_runtime/**'
-      - 'tests/alloc_cell.rs'
-      - 'src/alloc_cell.rs'
-      - 'src/rt.rs'
-      - 'src/repeated.rs'
-      - 'src/lib.rs'
-      - 'Cargo.toml'
-      - 'build.rs'
-      - 'src/tree_map.rs'
-      - 'src/json.rs'
-      - 'src/table.rs'
-      - 'src/packed.rs'
-      - 'src/wire.rs'
-      - 'src/lazy.rs'
-      - 'src/string.rs'
-      - 'src/map.rs'
-      - 'src/gen_support.rs'
-      - 'fuzz/fuzz_targets/h2_frame.rs'
-      - 'fuzz/fuzz_targets/varint_diff.rs'
-      - 'fuzz/fuzz_targets/segmented.rs'
-      - '.github/workflows/miri-kernels.yml'
+
+concurrency:
+  group: miri-kernels-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   RUSTUP_TOOLCHAIN: nightly
@@ -106,6 +33,7 @@ permissions:
 
 jobs:
   core:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -122,6 +50,7 @@ jobs:
           cargo miri --version
           cargo miri test --locked -p pbrs --lib
   generated:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -152,6 +81,7 @@ jobs:
           set -euo pipefail
           python3 scripts/miri-grpc-kernels.py
   selected-bytes:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -171,6 +101,7 @@ jobs:
           cargo miri --version
           cargo miri run --locked --manifest-path tests/proof/codegen_parity/Cargo.toml --bin pbrs_bytes -- --small-formats
   ordered-maps:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -190,6 +121,7 @@ jobs:
           cargo miri --version
           cargo miri run --locked --manifest-path tests/proof/ordered_maps/Cargo.toml
   alloc-cell:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -212,8 +144,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require every Miri lane to pass
+      - name: Require the selected Miri lanes to pass
         env:
+          EXPECTED_FULL_LANE: ${{ github.event_name == 'workflow_dispatch' && 'success' || 'skipped' }}
           CORE_RESULT: ${{ needs.core.result }}
           GENERATED_RESULT: ${{ needs.generated.result }}
           HTTP2_RESULT: ${{ needs.http2.result }}
@@ -222,9 +155,9 @@ jobs:
           ALLOC_CELL_RESULT: ${{ needs.alloc-cell.result }}
         run: |
           set -euo pipefail
-          test "$CORE_RESULT" = success
-          test "$GENERATED_RESULT" = success
+          test "$CORE_RESULT" = "$EXPECTED_FULL_LANE"
+          test "$GENERATED_RESULT" = "$EXPECTED_FULL_LANE"
           test "$HTTP2_RESULT" = success
-          test "$BYTES_RESULT" = success
-          test "$ORDERED_RESULT" = success
-          test "$ALLOC_CELL_RESULT" = success
+          test "$BYTES_RESULT" = "$EXPECTED_FULL_LANE"
+          test "$ORDERED_RESULT" = "$EXPECTED_FULL_LANE"
+          test "$ALLOC_CELL_RESULT" = "$EXPECTED_FULL_LANE"

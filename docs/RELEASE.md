@@ -106,23 +106,28 @@ Adapters remain free to use different versions from the core crate.
 Routine pushes and pull requests run [Quick checks](../.github/workflows/quick.yml)
 on one Linux runner with a 15-minute limit. The job checks formatting, planner
 and release policy, documentation links, Rust libraries and native wire tests.
-Kernel changes can also trigger focused Miri checks. The broader compatibility
-matrix runs weekly or on demand, with shared-consumer checks on selected PRs.
-Performance and parity diagnostics are available by manual dispatch.
+Pull requests that touch the selected HTTP/2 kernel paths also run focused
+Miri checks. Compatibility, broader Miri, performance and parity campaigns
+are available on demand.
 
-A push changing [the candidate record](release-readiness.md) requests the
-full release matrix and its automatic dry-run on that exact revision. Update
-the record on the **final candidate commit**, including after a fix that
-changes the candidate. To rehearse another revision on demand, dispatch
-`Release` there with `dry_run=true`. A routine green quick check is
-insufficient for signing.
+Choose a workflow according to the decision you need to make:
+
+| Decision | What to run |
+|---|---|
+| Is this change ready for development on main? | Push the commit or open a PR. Quick checks run automatically. |
+| Do we need a full qualification result for a particular source? | Manually dispatch `ci` for the selected ref. |
+| Is a specific crate candidate ready to sign? | Dispatch `Release` with `dry_run=true`. It runs the full matrix, packages all three crates and attests the archives for that commit. |
+| Should the approved candidate be published? | A maintainer pushes a verified signed version tag to the qualified SHA. |
+
+Publishing decisions belong to an immutable commit. Development can continue
+on main while a candidate is being checked. Record the SHA from the rehearsal
+and sign that SHA, even if main has since advanced.
 
 ## Required CI
 
-Tag pushes and manual requests call
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) on the **same SHA**
-and will not publish unless every required job succeeds. Automatic main
-rehearsals reuse the completed main-push run of that same CI policy:
+The [release workflow](../.github/workflows/release.yml) calls
+[the full CI matrix](../.github/workflows/ci.yml) on the same SHA for a
+tag or an explicit rehearsal. All required jobs must pass.
 
 | Job | What it runs |
 |---|---|
@@ -172,13 +177,15 @@ development push; the publisher still requires every job on its exact SHA.
    core version needs aligned source requirements even if an adapter version
    stays put; verify that its *already-published* requirement admits the new
    core, and never claim a skipped adapter gained unpublished source changes.
-2. Land that change and the candidate record on `main`. Successful full CI starts an automatic package and
-   provenance rehearsal for that exact commit. Neither action publishes.
+2. Land the version changes, changelog and [candidate record](release-readiness.md).
+   When an owner selects a candidate, dispatch `Release` on the candidate ref
+   with `dry_run=true`. Record and verify the exact SHA in its provenance
+   artifact before signing.
 3. Sign an annotated tag on the SHA with `v` plus a version that **matches at least one** crate
    manifest (for example `v0.2.2` for `pbrs` `0.2.2`, or
    `v0.1.1` for an adapter). Push the tag only after qualification:
    ```bash
-   git tag -s v0.1.1 -m 'Release v0.1.1'
+   git tag -s v0.1.1 "$qualified_sha" -m 'Release v0.1.1'
    git push origin v0.1.1
    ```
    The workflow rejects lightweight tags, unsigned tags, and signatures that
@@ -201,27 +208,11 @@ Publishers are serialized (`concurrency: crates-io-publish`) so two tags cannot
 upload at once. Automatic and manual dry runs use a separate group for each
 SHA, so they cannot displace a queued publication.
 
-### Automatic rehearsal on main
+<a id="automatic-rehearsal-on-main"></a>
 
-After the `ci` workflow succeeds for a push to this repository's `main`,
-`Release` can package and attest that commit without a manual dispatch. The
-event guard checks the upstream workflow path, repository name and numeric
-ID, event, branch, result and SHA. It also checks the actual checkout. A fork,
-failed or unfinished run, other workflow, or stale SHA is a no-op; its
-publisher job is skipped and it produces no release artifact.
-
-For a `workflow_run` event, GitHub's source context can point to a newer
-default-branch commit than the completed CI run. Rehearsal requires those
-SHAs to match before packaging. A newer commit must finish its own CI; an
-older success cannot qualify it. The resulting `.crate` archives, SBOM and
-`release-context.json` are retained as `release-provenance-<SHA>` and attested
-together. The context records the successful upstream CI run and its attempt.
-
-This path always selects `DRY_RUN=1`. It never authenticates to crates.io,
-checks a release tag, queries the registry's version-status API, uploads a
-crate or creates a GitHub Release. It still uses GitHub's OIDC permission to
-attest the artifacts. Successful packaging and provenance do not verify the
-registry's Trusted Publisher settings or qualify a production deployment.
+Earlier automatic main-push rehearsals are recorded in
+[release readiness](release-readiness.md). New candidates use the explicit
+dry-run described below.
 
 ### Manual dispatch (rehearsal or confirmed upload)
 

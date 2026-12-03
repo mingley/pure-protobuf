@@ -29,6 +29,11 @@ jobs:
           PUSH_BASE: ${{ github.event.before }}
         run: |
           base="${PUSH_BASE:-HEAD^1}"
+          # Multi-commit main pushes can fall outside the two-commit checkout.
+          # Keep all tests when the base cannot be recovered.
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$base" || exit 0
+          fi
           if git diff --quiet "$base" HEAD -- . ':!*.md'; then
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
           fi
@@ -39,7 +44,9 @@ jobs:
       - run: python3 scripts/plan-lint.py
       - run: python3 -B -m unittest tests.test_release_context -q
       - name: Check documentation links and anchors
-        run: cargo test --locked --test documentation test_documentation_links_and_anchors_are_valid
+        run: |
+          CARGO_MANIFEST_DIR="$PWD" rustc --edition=2024 --test tests/documentation.rs -o "$RUNNER_TEMP/docs-test"
+          "$RUNNER_TEMP/docs-test" --exact test_documentation_links_and_anchors_are_valid
       - name: Exercise core and native gRPC
         if: steps.changes.outputs.docs_only != 'true'
         run: cargo test --locked -p pbrs -p pbrs-grpc --lib

@@ -46,7 +46,13 @@ jobs:
   context:
     name: Select qualified release source
     needs: required
-    if: ${{ always() && !cancelled() && (github.event_name == 'workflow_run' || needs.required.result == 'success') }}
+    # A previously started main-push run can still rehearse its exact SHA.
+    # Completed standalone dispatches do not allocate a rehearsal runner.
+    if: >-
+      ${{ always() && !cancelled() &&
+          (needs.required.result == 'success' ||
+           (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+            github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == github.sha)) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
