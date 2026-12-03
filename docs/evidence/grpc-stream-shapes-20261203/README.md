@@ -50,6 +50,15 @@ Three full streams matched byte for byte. In the fourth, the server accepted 17 
 
 The next kernel measurement can correlate when the native response drain queues its final DATA and trailers with the output writer's choice between flushing a standalone header buffer and writing headers alongside a ready body. Hold out a paced producer that sends its first reply, waits, and then sends its next reply. Record time to the first message and verify that the first reply, cancellation and terminal status make progress while the producer waits. The observed distribution identifies where to measure without assuming that delaying headers would improve production calls. [Server response drain](../../../pbrs-grpc/src/server/drain.rs) · [Native HTTP/2 FramedWrite::flush](../../../pbrs-grpc/src/h2_backend/codec/framed_write.rs)
 
+Three public client/server regressions exercise these boundaries. A gated producer
+delivers its first reply before the test releases the remaining two. Dropping a
+client stream after its first reply wakes the waiting server producer. A closed
+burst delivers its successful replies before the terminal ABORTED status and
+custom trailer. These controls cover progress and ordering. Record first-reply
+latency separately when benchmarking a writer change.
+[Gated response producer](../../../pbrs-grpc/tests/serving.rs) ·
+[Cancellation and terminal trailers](../../../pbrs-grpc/tests/sv09_streaming.rs)
+
 ## Reproduce
 
 The measured clean source was commit `65e44a4872940dbf874f1c88cdbebe3e385cb036`, with native response scratch reservation sized to the producer capacity. The locked baseline uses Tonic 0.14.6, Hyper 1.11.0 and Prost 0.14.4. The binaries were built with Rust and Cargo 1.100.0. The local Linux 6.18.64 x86_64 host reported AMD EPYC 9V74, CPU affinity 0–4 and a four-CPU cgroup quota. The cgroup recorded zero throttled periods during timing. No other project builds ran in the timing window. The shared host, single run environment and short sample windows limit generalization. [Earlier unary and short-stream comparison](../grpc-matched-endpoints-20261203/README.md)

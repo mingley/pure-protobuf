@@ -163,7 +163,8 @@ generation, reflection, JSON, text format, and bundled WKT bindings.
 These versions shipped from `v0.2.2`. Dependency examples use compatible
 minor requirements. See the release record for package verification and the
 changelog for additions since the tag.
-[Release record](docs/release-readiness.md) · [Unreleased changes](CHANGELOG.md#unreleased)
+[Release record](docs/release-readiness.md) · [Candidate release notes](CHANGELOG.md#unreleased)
+· [Development after the candidate](CHANGELOG.md#post-candidate)
 
 ## Code generation options
 

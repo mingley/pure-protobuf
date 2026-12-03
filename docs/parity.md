@@ -4,9 +4,9 @@
 
 | Question | Evidence and remaining gaps |
 |---|---|
-| Does the protobuf runtime conform to the specification? | Google's v35.1 runner exercised 5,631 binary/JSON and 909 text cases through Edition 2023, with zero unexpected results in the [recorded suite](status.md#protobuf-compatibility). The [conformance job on `68240a6`](https://github.com/mingley/pure-protobuf/actions/runs/47170291651/job/144481458341) also passed. [Edition 2024](edition-2024.md#exclusions-blocking-a-full-2024-claim) has a tested subset. Repeated/map CLOSED enums and full typed extensions remain open. Google's unmodified Rust generator output has [separate, experimental runtime support](upb.md). |
+| Does the protobuf runtime conform to the specification? | Google's v35.1 runner exercised 5,631 binary/JSON and 909 text cases through Edition 2023, with zero unexpected results in the [recorded suite](status.md#protobuf-compatibility). The [conformance job on `f1677ea`](https://github.com/mingley/pure-protobuf/actions/runs/47180796474/job/144519207360) also passed. [Edition 2024](edition-2024.md#exclusions-blocking-a-full-2024-claim) has a tested subset. Repeated/map CLOSED enums and full typed extensions remain open. Google's unmodified Rust generator output has [separate, experimental runtime support](upb.md). |
 | Is the native gRPC-over-HTTP/2 kernel fully qualified? | Full qualification remains open. Eight local client probes cover resets, GOAWAY, PING, concurrent streams and DATA padding. The original upstream runner for those client cases is still unrun. Against the native server, the original Go probes passed five of six framing cases and zero of three TLS cases. The [interop registry](../tests/interop/README.md) explains runner limitations and independent checks. Protocol references are [RFC 9113](https://www.rfc-editor.org/rfc/rfc9113.html) and the [gRPC wire protocol](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md). |
-| Can a Tonic or Prost application use it? | Applications can keep Prost messages with native gRPC, or keep Tonic with pbrs messages. Generated pbrs messages expose accessor methods and their own Rust traits. The [migration guide](guides/comparison.md#choose-a-migration-path) shows both integration paths. Native client and server passed the pinned [grpc-go](https://github.com/mingley/pure-protobuf/actions/runs/47170291651/job/144481458690) and [C++](https://github.com/mingley/pure-protobuf/actions/runs/47170291651/job/144481458391) interop jobs on `68240a6`. The [gRFC inventory](grfc.md) tracks gaps including xDS and client-streaming/bidi policy retries. |
+| Can a Tonic or Prost application use it? | Applications can keep Prost messages with native gRPC, or keep Tonic with pbrs messages. Generated pbrs messages expose accessor methods and their own Rust traits. The [migration guide](guides/comparison.md#choose-a-migration-path) shows both integration paths. Native client and server passed the pinned [grpc-go](https://github.com/mingley/pure-protobuf/actions/runs/47180796474/job/144519207825) and [C++](https://github.com/mingley/pure-protobuf/actions/runs/47180796474/job/144519208052) interop jobs on `f1677ea`. The [gRFC inventory](grfc.md) tracks gaps including xDS and client-streaming/bidi policy retries. |
 | Where does it beat Tonic or Prost? | In the [28-fixture v0.2.2 survey](benchmarks/release-v0.2.2.md#owned-message-codecs), pbrs beat Prost on 16 owned decodes, tied once and lost 11. Prost won 22 construction cases. Against Google's upb on that run, pbrs won 27 of 28 owned decodes. The sparse RPC fixture favored upb on both tested hosts. With the same pbrs messages on both stacks, native large-unary throughput at concurrency 16 was 1.49× Tonic's on one Linux host. Another host missed the server-download gate twice and the large-unary latency gate once. [TCP measurements and raw samples](benchmarks/native-data-20261123.md#standard-tcp-comparison-with-tonic) |
 
 **Isolating the server.** The [December 3 plaintext TCP screen](evidence/grpc-matched-endpoints-20261203/README.md)
@@ -16,8 +16,15 @@ fixed, replacing the Tonic server with the native server yielded 1.50× the
 unary throughput but 0.80× the four-message server-stream throughput and
 1.88× its p99 latency. The server-stream throughput loss appeared in all four
 blocks. With the Tonic client fixed, the server-stream throughput ratio
-ranged from 0.87× to 1.15×. Profile this client/server interaction before
-changing either endpoint's scheduler.
+ranged from 0.87× to 1.15×.
+
+In a second six-block comparison with 4 KiB of total response payload, the
+native server reached 0.90× Tonic throughput at four replies and 0.74× at
+sixteen, with the native client held fixed. The four-reply native server made
+20.45 allocations per RPC against Tonic's 45.23, but its paired median p99
+was 1.75× Tonic's. A frame trace identifies separate initial and trailing
+header writes as a candidate for investigation.
+[Measurements, traces and reproduction](evidence/grpc-stream-shapes-20261203/README.md)
 
 **Choosing nested-message storage.** On a [depth-eight recursive fixture](evidence/nested-read-20261203/README.md),
 default pbrs took 107 ns to decode and read the root, versus 178 ns for Prost.
@@ -37,13 +44,14 @@ messages, parse-only costs and generated binary size as controls.
 | Field view accessor names | [25 schema cases](../tests/proof/field_views/README.md) compile accessor APIs and exchange values with Prost 0.14.4 in lazy, owned, safe and owned+safe profiles; valid existing APIs keep their names. |
 | RPC service names and aliases | [55 names](../tests/proof/rpc_names/README.md) compile in native, Tonic, compat and prost-native output: 220 consumers, 12 strict aliases, 61 native/adapter alias controls and a pinned Tonic reference. |
 | Selected ordered maps | [24 consumer groups](../tests/proof/ordered_maps/README.md), 18 pinned Prost selector comparisons and four parent JSON checks cover real unique ordered storage. Older lazy ancestors retain their documented raw-wire behavior. |
+| Reflected closed-enum maps | After `f1677ea`, [parse and merge tests](../tests/dynamic.rs) check that an unknown value for an existing key preserves the typed map and the original rejected entry. Duplicate value tags have [peer-specific semantics](edition-2024.md#exclusions-blocking-a-full-2024-claim). |
 | Nested map JSON | [Resolved-descriptor tests](../tests/json_nested_descriptors.rs) cover recursive/imported maps, all parent containers, required validation and descriptor fallback. |
 | Selected boxed fields | Selected, default and global-owned consumers each pass eight groups; 18 message-field selector placement controls compare with Prost 0.14.4. |
 | Selected bytes storage | [Consumer controls](../tests/proof/codegen_parity/bytes.md) compare selectors, values and shared/borrowed input with Prost 0.14.4 in selected, owned and forbid-unsafe profiles. Old eager-parent copying and format-generation limits remain explicit. |
 | Generated forbid-unsafe policy | Twelve checks pass across lazy, owned and boxed consumers; the ordinary generated profile fails the intentional forbid-unsafe control. Runtime dependencies keep their own unsafe implementations. |
 | Local TCP source address | Native endpoints can select a source IP with an OS-assigned port or clear the bind. [Transport policy tests](../pbrs-grpc/tests/transport_policies.rs) check the address observed by the IPv4/IPv6 peer and exercise Tonic's equivalent endpoint option. |
 | Endpoint URI origins | [Public tests](../pbrs-grpc/tests/endpoint_origin.rs) cover direct and balanced native and Tonic URI routing, all four call shapes, TLS/SNI and clone overrides. |
-| Balanced endpoint authority | [Public tests](../pbrs-grpc/tests/balance_executors.rs) cover selected URI authority, all four native and opaque Tonic call shapes, clone overrides, retries, hedges, health, binary logs and endpoint replacement. TLS and hostname lookup remain unsupported for balanced endpoints. |
+| Balanced endpoint authority | [Public tests](../pbrs-grpc/tests/balance_executors.rs) cover selected URI authority, all four native and opaque Tonic call shapes, clone overrides, retries, hedges, health, binary logs and endpoint replacement. After `f1677ea`, plaintext balanced endpoints accept DNS names and re-dial by name. TCP, HTTP CONNECT, and Channelz tests check the logical target and connected peer. Balanced TLS remains open. |
 | Embedded, alloc-only runtime | The [concrete consumer](../tests/proof/alloc_runtime/README.md) builds five native profiles and Prost 0.14.4 messages for `thumbv7em-none-eabi`, with separate std host codegen. Host functional checks explicitly enable std; firmware execution remains unverified. |
 | gRPC message presence against tonic 0.14.6 | All 18 raw-wire comparisons pass after the repair. |
 | Existing mixed-peer suite | All 41 tests pass after restoring native connection information in the tonic service adapter. |

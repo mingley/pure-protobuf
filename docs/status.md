@@ -1,9 +1,10 @@
 # Implementation status
 
 The `v0.2.2` release published `pbrs 0.2.2`, `pbrs-grpc 0.1.1` and
-`protobuf-tonic 0.1.1` from `7ff91e36`. Newer features on `main` are
-listed under Unreleased. [Release record](release-readiness.md) ·
-[Changelog](../CHANGELOG.md#unreleased)
+`protobuf-tonic 0.1.1` from `7ff91e36`. The changelog identifies which
+updates are included in the December candidate and which landed afterward.
+[Release record](release-readiness.md) · [Candidate notes](../CHANGELOG.md#unreleased)
+· [Later changes on main](../CHANGELOG.md#post-candidate)
 
 `pbrs` provides Protocol Buffers messages, code generation, reflection,
 ProtoJSON (including `FieldMask` and `Any`), and text format. `pbrs-grpc`

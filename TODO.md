@@ -34,8 +34,9 @@ remain workload-specific. Use the [full gRFC inventory](docs/grfc.md) and
 | G1 negotiated binary metadata | Missing. Draft G1 specifies HTTP/2 setting `0xfe03` and NUL-prefixed values. Ordinary base64 echoes exercise the default protocol. | Establish a supporting official peer and deployment need before implementing the draft extension. |
 | A6 retries | Partial. Unary retry and pre-commit server-stream retry ship. See the [retry contract](docs/retry-contract.md). | Qualify streaming replay and throttling separately. |
 | A18 TCP user timeout | Implemented on native Linux clients and servers. [Socket-option tests](pbrs-grpc/src/tcp.rs) check the timeout applied to connected and accepted sockets. | Connection-loss timing under packet loss remains unmeasured. |
+| A61 dual-stack addresses | Partial. Resolver-managed `pick_first` races full handshakes. After `f1677ea`, its [connection-attempt delay](docs/guides/transport-controls.md#race-resolved-addresses) is configurable. Static and watched plaintext balanced channels also accept DNS names. | Qualify grouping multiple addresses under a single resolver endpoint, destination sorting, changing DNS answers and balanced TLS. |
 | Native source IP and Tonic endpoint migration | The `0.1.2` candidate supports same-family IPv4/IPv6 source selection, OS-assigned ports and clearing an inherited bind. [Native and Tonic socket tests](pbrs-grpc/tests/transport_policies.rs) cover actual loopback dials. | Qualify mixed-family resolution and per-endpoint policy in balanced deployments. |
-| Edition 2024 repeated/map closed enums | The generator rejects both shapes. The [nine-vector oracle](tests/fixtures/edition2024/README.md) now checks real C++ 36.1 records and the official Python/upb 6.33.1 and 7.36.1 wheels. Both upb versions agree with C++ on the open reader's logical values after reserialization, with several different unknown varints. | Decide how pbrs encodes wide unknown varints, then test generated Rust reads, edits and open-reader round trips before enabling either shape. |
+| Edition 2024 repeated/map closed enums | The generator rejects both shapes. [Reflection](docs/edition-2024.md#exclusions-blocking-a-full-2024-claim) preserves rejected map entries after `f1677ea`. The [nine-vector oracle](tests/fixtures/edition2024/README.md) covers C++ 36.1 and Python/upb 6.33.1 and 7.36.1. Duplicate value tags in a single entry and wide unknown varints have additional peer differences. | Decide how pbrs encodes wide unknown varints, then test generated Rust reads, edits and open-reader round trips before enabling either shape. |
 | A51 ORCA | Implemented and tested. CH-06 records grpc-go wire goldens and per-call and out-of-band support. | Retain both directions when changing load-report encoding. |
 | Language-specific and governance proposals | Not applicable to cross-language wire parity. | Track applicable Rust SDK APIs separately in the [parity audit](docs/parity.md). |
 
@@ -64,10 +65,16 @@ retaining unary, long streams and a fixed Tonic peer as controls.
 
 Sizing the response scratch space to the producer channel cut requested bytes
 by 12% on the four-reply case. Tonic still had lower short-stream p99 and higher
-128-reply throughput in all six subsequent fixed-native-client blocks. Next,
-measure server wakeups and writes at fixed total response bytes across one,
-four and sixteen replies before changing batching or scheduling.
+128-reply throughput in all six subsequent fixed-native-client blocks.
 [Before/after and Tonic controls](docs/evidence/grpc-matched-endpoints-20261203/README.md#smaller-response-batch-reservation)
+
+At fixed 4 KiB total response payload, the native server delivered 0.90×
+Tonic's four-reply throughput and 0.74× its sixteen-reply throughput across
+paired medians. In separate traces of 192 four-reply RPCs, 216 of 227 native
+TCP `sendto` calls contained only HTTP/2 initial or trailing HEADERS. Profile
+whether ready DATA and trailers can share a write. Keep first-message latency,
+paced producers, cancellation and final status in the comparison.
+[Paired timings, allocation counts and frame traces](docs/evidence/grpc-stream-shapes-20261203/README.md)
 
 ## Start here
 
@@ -116,8 +123,10 @@ fixture. Retain the raw samples, including ties and losses.
 3. **Multiplexed server streams.** Hold the client and Prost codec fixed.
    Collapsing ready-handler polls changed throughput by −0.65% and +0.45%
    on two hosts. Measure server CPU per RPC and end-to-end p99 alongside
-   throughput, with unary and single-stream controls. Profile per-call
-   allocations before changing the connection scheduler again. Include the
+   throughput, with unary and single-stream controls. Measure when ready
+   DATA and trailers reach the writer, and retain paced first-message latency
+   as a control. [Fixed-total stream profile](docs/evidence/grpc-stream-shapes-20261203/README.md)
+   Include the
    [large-unary latency case](docs/benchmarks/release-v0.2.2.md#grpc-over-tcp) when testing buffer changes.
    [Scheduler host one](https://github.com/mingley/pure-protobuf/actions/runs/44677356908/artifacts/14602583169) ·
    [Scheduler host two](https://github.com/mingley/pure-protobuf/actions/runs/44677356908/artifacts/14603406558)

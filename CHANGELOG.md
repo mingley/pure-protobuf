@@ -1,5 +1,25 @@
 # Changelog
 
+<a id="post-candidate"></a>
+
+## Development after the 0.2.3 / 0.1.2 candidate
+
+These changes follow the [release candidate at `f1677ea`](https://github.com/mingley/pure-protobuf/tree/f1677ea6871bc92dea40b3c746403e15a152db57).
+
+- Protobuf reflection now preserves an entire map entry when its closed enum
+  value is unknown. Receiving an unknown value for an existing key leaves
+  the previous typed value intact. Parsing and merging retain the rejected
+  entry for reserialization, including when using a descriptor without a pool.
+  [Edition 2024 support](docs/edition-2024.md#exclusions-blocking-a-full-2024-claim)
+- Native static and watched balanced channels can dial plaintext DNS names.
+  New dials resolve the named target, and HTTP CONNECT can forward the hostname
+  to a proxy. Requests retain the selected URI authority.
+  [Transport controls](docs/guides/transport-controls.md#request-origin-and-dial-target)
+- The native `pick_first` resolver supports the optional gRFC A61 connection
+  attempt delay. The default is 250 ms. Failure of the latest in-flight
+  attempt advances the race while older handshakes can still complete.
+  [Configuration and bounds](docs/guides/transport-controls.md#race-resolved-addresses)
+
 <a id="unreleased"></a>
 
 ## 0.2.3 / 0.1.2 (release candidate)
