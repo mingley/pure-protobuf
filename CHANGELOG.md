@@ -1,8 +1,21 @@
 # Changelog
 
-## Unreleased
-
 ## 0.2.3 / 0.1.2 (release candidate)
+
+| Crate | Candidate | Changes for consumers |
+|---|---|---|
+| `pbrs` | `0.2.3` | Regenerate bindings to use cached-child forwarding in segmented output. Use `Config::skip_debug_for` when supplying your own `Debug` implementation. |
+| `pbrs-grpc` | `0.1.2` | Handles comma-joined binary metadata from intermediaries, supports per-endpoint request origins and reduces copying on eligible native and gRPC-Web paths. |
+| `protobuf-tonic` | `0.1.2` | Aligns the Tonic adapter's runtime and build dependencies with `pbrs 0.2.3`. |
+
+Applications with checked-in generated Rust should rerun their existing code
+generation step to pick up generator changes. Cargo build-script users get the
+new output on rebuild. The native metadata fixes apply when the runtime is
+updated. See the [matched-codec TCP results](docs/benchmarks/native-data-20261123.md)
+for measured transport workloads and the [gRFC inventory](docs/grfc.md)
+for the supported feature set.
+
+### Changes
 
 - Reuse the base64 output buffer when writing binary gRPC metadata and status
   details. Replacing a 256-byte binary value requested 352 bytes across two
@@ -10,7 +23,6 @@
   [Measurement and reproduction](docs/evidence/binary-metadata-20261203/README.md)
 - Decode repeated binary gRPC metadata when an HTTP intermediary joins the
   values with commas. Decoded iteration preserves their wire order.
-
 - Reduce the cost of encoding streaming replies and uploads by keeping the
   batch buffer in place between messages. Failed encodes still roll back.
 - Send an eligible native protobuf prefix and large shared field in one HTTP/2
