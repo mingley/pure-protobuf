@@ -1,0 +1,460 @@
+{
+  "mode": "timing",
+  "source": {
+    "commit": "65e44a4872940dbf874f1c88cdbebe3e385cb036",
+    "tree": "c3957c87545dad0c1ff2a6aa60e190dd181aa432",
+    "locks": {
+      "Cargo.lock": "6948db535f13f7e48673e06c1ce3e91f088373b418522ddbe39425c6a35cf0e3",
+      "rpc-bench/Cargo.lock": "8780a89e317261cd06763f756674bc74b6074ec983b0cec7a98871a0b4860fcf"
+    }
+  },
+  "tools": {
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)"
+  },
+  "command": [
+    "cargo",
+    "build",
+    "--locked",
+    "--release",
+    "--manifest-path",
+    "rpc-bench/Cargo.toml",
+    "--no-default-features",
+    "--message-format=json"
+  ],
+  "binary_sha256": "d29506b3cacd00aa4a52dfc2abbd09c9e2a57235d337b11a9d0d95682fd83a8e",
+  "harness_sha256": "663a9a919d0e9e80918544b82a88ccff5d0b2685ce47304b3ca58452228959b6",
+  "kernel": "6.18.64",
+  "machine": "x86_64",
+  "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+  "affinity": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "clock_ticks_per_second": 100,
+  "cpu_quota_period": "400000 100000",
+  "strace_version": null,
+  "cgroup_start": {
+    "usage_usec": 4834060369,
+    "user_usec": 4208018527,
+    "system_usec": 626041842,
+    "nice_usec": 0,
+    "nr_periods": 32645,
+    "nr_throttled": 4211,
+    "throttled_usec": 287649567,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  },
+  "cells": [
+    {
+      "block": 1,
+      "messages": 1,
+      "rpc_count": 16384,
+      "duration_ns": 385087974,
+      "qps": 42546.12220115708,
+      "p99_ns": 620971,
+      "client_cpu_s": 0.42,
+      "server_cpu_s": 0.46,
+      "server_transport": "tonic"
+    },
+    {
+      "block": 1,
+      "messages": 1,
+      "rpc_count": 16384,
+      "duration_ns": 377913163,
+      "qps": 43353.8749217899,
+      "p99_ns": 874843,
+      "client_cpu_s": 0.44,
+      "server_cpu_s": 0.42,
+      "server_transport": "native"
+    },
+    {
+      "block": 1,
+      "messages": 4,
+      "rpc_count": 16384,
+      "duration_ns": 320615990,
+      "qps": 51101.6309573331,
+      "p99_ns": 367571,
+      "client_cpu_s": 0.39,
+      "server_cpu_s": 0.42,
+      "server_transport": "tonic"
+    },
+    {
+      "block": 1,
+      "messages": 4,
+      "rpc_count": 16384,
+      "duration_ns": 433606170,
+      "qps": 37785.44018411915,
+      "p99_ns": 1218067,
+      "client_cpu_s": 0.48,
+      "server_cpu_s": 0.46,
+      "server_transport": "native"
+    },
+    {
+      "block": 1,
+      "messages": 16,
+      "rpc_count": 16384,
+      "duration_ns": 417901099,
+      "qps": 39205.448464254936,
+      "p99_ns": 552128,
+      "client_cpu_s": 0.44,
+      "server_cpu_s": 0.53,
+      "server_transport": "tonic"
+    },
+    {
+      "block": 1,
+      "messages": 16,
+      "rpc_count": 16384,
+      "duration_ns": 476003931,
+      "qps": 34419.8838139427,
+      "p99_ns": 449754,
+      "client_cpu_s": 0.4,
+      "server_cpu_s": 0.51,
+      "server_transport": "native"
+    },
+    {
+      "block": 2,
+      "messages": 1,
+      "rpc_count": 16384,
+      "duration_ns": 377628170,
+      "qps": 43386.59374908392,
+      "p99_ns": 757426,
+      "client_cpu_s": 0.42,
+      "server_cpu_s": 0.4,
+      "server_transport": "native"
+    },
+    {
+      "block": 2,
+      "messages": 1,
+      "rpc_count": 16384,
+      "duration_ns": 297996249,
+      "qps": 54980.55782574633,
+      "p99_ns": 396054,
+      "client_cpu_s": 0.36,
+      "server_cpu_s": 0.37,
+      "server_transport": "tonic"
+    },
+    {
+      "block": 2,
+      "messages": 16,
+      "rpc_count": 16384,
+      "duration_ns": 504939470,
+      "qps": 32447.453553195202,
+      "p99_ns": 506825,
+      "client_cpu_s": 0.43,
+      "server_cpu_s": 0.53,
+      "server_transport": "native"
+    },
+    {
+      "block": 2,
+      "messages": 16,
+      "rpc_count": 16384,
+      "duration_ns": 398718233,
+      "qps": 41091.6748820965,
+      "p99_ns": 478557,
+      "client_cpu_s": 0.4,
+      "server_cpu_s": 0.48,
+      "server_transport": "tonic"
+    },
+    {
+      "block": 2,
+      "messages": 4,
+      "rpc_count": 16384,
+      "duration_ns": 313702100,
+      "qps": 52227.893915915774,
+      "p99_ns": 574913,
+      "client_cpu_s": 0.39,
+      "server_cpu_s": 0.35,
+      "server_transport": "native"
+    },
+    {
+      "block": 2,
+      "messages": 4,
+      "rpc_count": 16384,
+      "duration_ns": 296466645,
+      "qps": 55264.227110608015,
+      "p99_ns": 335823,
+      "client_cpu_s": 0.36,
+      "server_cpu_s": 0.38,
+      "server_transport": "tonic"
+    },
+    {
+      "block": 3,
+      "messages": 4,
+      "rpc_count": 16384,
+      "duration_ns": 315431655,
+      "qps": 51941.52121479374,
+      "p99_ns": 392109,
+      "client_cpu_s": 0.36,
+      "server_cpu_s": 0.39,
+      "server_transport": "tonic"
+    },
+    {
+      "block": 3,
+      "messages": 4,
+      "rpc_count": 16384,
+      "duration_ns": 331205322,
+      "qps": 49467.80414355781,
+      "p99_ns": 625469,
+      "client_cpu_s": 0.4,
+      "server_cpu_s": 0.37,
+      "server_transport": "native"
+    },
+    {
+      "block": 3,
+      "messages": 1,
+      "rpc_count": 16384,
+      "duration_ns": 273930694,
+      "qps": 59810.74906487114,
+      "p99_ns": 298658,
+      "client_cpu_s": 0.35,
+      "server_cpu_s": 0.34,
+      "server_transport": "tonic"
+    },
+    {
+      "block": 3,
+      "messages": 1,
+      "rpc_count": 16384,
+      "duration_ns": 354497337,
+      "qps": 46217.55452002168,
+      "p99_ns": 794356,
+      "client_cpu_s": 0.39,
+      "server_cpu_s": 0.38,
+      "server_transport": "native"
+    },
+    {
+      "block": 3,
+      "messages": 16,
+      "rpc_count": 16384,
+      "duration_ns": 334095767,
+      "qps": 49039.83114518179,
+      "p99_ns": 346009,
+      "client_cpu_s": 0.41,
+      "server_cpu_s": 0.45,
+      "server_transport": "tonic"
+    },
+    {
+      "block": 3,
+      "messages": 16,
+      "rpc_count": 16384,
+      "duration_ns": 486833733,
+      "qps": 33654.2003756342,
+      "p99_ns": 474192,
+      "client_cpu_s": 0.44,
+      "server_cpu_s": 0.5,
+      "server_transport": "native"
+    },
+    {
+      "block": 4,
+      "messages": 4,
+      "rpc_count": 16384,
+      "duration_ns": 304716502,
+      "qps": 53768.010240548116,
+      "p99_ns": 626489,
+      "client_cpu_s": 0.39,
+      "server_cpu_s": 0.35,
+      "server_transport": "native"
+    },
+    {
+      "block": 4,
+      "messages": 4,
+      "rpc_count": 16384,
+      "duration_ns": 281709836,
+      "qps": 58159.1336413259,
+      "p99_ns": 351367,
+      "client_cpu_s": 0.36,
+      "server_cpu_s": 0.36,
+      "server_transport": "tonic"
+    },
+    {
+      "block": 4,
+      "messages": 16,
+      "rpc_count": 16384,
+      "duration_ns": 546518944,
+      "qps": 29978.832719108817,
+      "p99_ns": 918027,
+      "client_cpu_s": 0.46,
+      "server_cpu_s": 0.55,
+      "server_transport": "native"
+    },
+    {
+      "block": 4,
+      "messages": 16,
+      "rpc_count": 16384,
+      "duration_ns": 354790847,
+      "qps": 46179.319840232514,
+      "p99_ns": 430846,
+      "client_cpu_s": 0.43,
+      "server_cpu_s": 0.46,
+      "server_transport": "tonic"
+    },
+    {
+      "block": 4,
+      "messages": 1,
+      "rpc_count": 16384,
+      "duration_ns": 338728887,
+      "qps": 48369.06632058222,
+      "p99_ns": 561187,
+      "client_cpu_s": 0.4,
+      "server_cpu_s": 0.37,
+      "server_transport": "native"
+    },
+    {
+      "block": 4,
+      "messages": 1,
+      "rpc_count": 16384,
+      "duration_ns": 273622456,
+      "qps": 59878.12637717132,
+      "p99_ns": 359730,
+      "client_cpu_s": 0.34,
+      "server_cpu_s": 0.34,
+      "server_transport": "tonic"
+    },
+    {
+      "block": 5,
+      "messages": 16,
+      "rpc_count": 16384,
+      "duration_ns": 325659739,
+      "qps": 50310.17973026134,
+      "p99_ns": 341522,
+      "client_cpu_s": 0.4,
+      "server_cpu_s": 0.45,
+      "server_transport": "tonic"
+    },
+    {
+      "block": 5,
+      "messages": 16,
+      "rpc_count": 16384,
+      "duration_ns": 656248593,
+      "qps": 24966.148765518188,
+      "p99_ns": 1017086,
+      "client_cpu_s": 0.49,
+      "server_cpu_s": 0.63,
+      "server_transport": "native"
+    },
+    {
+      "block": 5,
+      "messages": 1,
+      "rpc_count": 16384,
+      "duration_ns": 310345015,
+      "qps": 52792.85700786913,
+      "p99_ns": 368763,
+      "client_cpu_s": 0.37,
+      "server_cpu_s": 0.39,
+      "server_transport": "tonic"
+    },
+    {
+      "block": 5,
+      "messages": 1,
+      "rpc_count": 16384,
+      "duration_ns": 343912611,
+      "qps": 47640.00933946561,
+      "p99_ns": 808363,
+      "client_cpu_s": 0.4,
+      "server_cpu_s": 0.37,
+      "server_transport": "native"
+    },
+    {
+      "block": 5,
+      "messages": 4,
+      "rpc_count": 16384,
+      "duration_ns": 413033993,
+      "qps": 39667.43725134507,
+      "p99_ns": 631487,
+      "client_cpu_s": 0.41,
+      "server_cpu_s": 0.44,
+      "server_transport": "tonic"
+    },
+    {
+      "block": 5,
+      "messages": 4,
+      "rpc_count": 16384,
+      "duration_ns": 469151807,
+      "qps": 34922.59809200735,
+      "p99_ns": 759324,
+      "client_cpu_s": 0.55,
+      "server_cpu_s": 0.51,
+      "server_transport": "native"
+    },
+    {
+      "block": 6,
+      "messages": 16,
+      "rpc_count": 16384,
+      "duration_ns": 542510781,
+      "qps": 30200.32149370318,
+      "p99_ns": 645979,
+      "client_cpu_s": 0.44,
+      "server_cpu_s": 0.57,
+      "server_transport": "native"
+    },
+    {
+      "block": 6,
+      "messages": 16,
+      "rpc_count": 16384,
+      "duration_ns": 474819527,
+      "qps": 34505.74179945215,
+      "p99_ns": 938758,
+      "client_cpu_s": 0.5,
+      "server_cpu_s": 0.58,
+      "server_transport": "tonic"
+    },
+    {
+      "block": 6,
+      "messages": 4,
+      "rpc_count": 16384,
+      "duration_ns": 417704227,
+      "qps": 39223.92674278587,
+      "p99_ns": 960786,
+      "client_cpu_s": 0.45,
+      "server_cpu_s": 0.45,
+      "server_transport": "native"
+    },
+    {
+      "block": 6,
+      "messages": 4,
+      "rpc_count": 16384,
+      "duration_ns": 318550837,
+      "qps": 51432.92089356526,
+      "p99_ns": 421757,
+      "client_cpu_s": 0.38,
+      "server_cpu_s": 0.4,
+      "server_transport": "tonic"
+    },
+    {
+      "block": 6,
+      "messages": 1,
+      "rpc_count": 16384,
+      "duration_ns": 309807111,
+      "qps": 52884.51884501773,
+      "p99_ns": 561678,
+      "client_cpu_s": 0.39,
+      "server_cpu_s": 0.34,
+      "server_transport": "native"
+    },
+    {
+      "block": 6,
+      "messages": 1,
+      "rpc_count": 16384,
+      "duration_ns": 387678520,
+      "qps": 42261.820438233204,
+      "p99_ns": 653701,
+      "client_cpu_s": 0.43,
+      "server_cpu_s": 0.44,
+      "server_transport": "tonic"
+    }
+  ],
+  "cgroup_end": {
+    "usage_usec": 4866831819,
+    "user_usec": 4224087030,
+    "system_usec": 642744788,
+    "nice_usec": 0,
+    "nr_periods": 32795,
+    "nr_throttled": 4211,
+    "throttled_usec": 287649567,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  }
+}

@@ -1,0 +1,497 @@
+{
+  "mode": "counts",
+  "source": {
+    "commit": "65e44a4872940dbf874f1c88cdbebe3e385cb036",
+    "tree": "c3957c87545dad0c1ff2a6aa60e190dd181aa432",
+    "locks": {
+      "Cargo.lock": "6948db535f13f7e48673e06c1ce3e91f088373b418522ddbe39425c6a35cf0e3",
+      "rpc-bench/Cargo.lock": "8780a89e317261cd06763f756674bc74b6074ec983b0cec7a98871a0b4860fcf"
+    }
+  },
+  "tools": {
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)"
+  },
+  "command": [
+    "cargo",
+    "build",
+    "--locked",
+    "--release",
+    "--manifest-path",
+    "rpc-bench/Cargo.toml",
+    "--features",
+    "allocation-counts",
+    "--message-format=json"
+  ],
+  "binary_sha256": "fb6b6377d8ec89c0c50d6a6036763a042107f6f4e02aee1e72ad1b7edc32714d",
+  "harness_sha256": "663a9a919d0e9e80918544b82a88ccff5d0b2685ce47304b3ca58452228959b6",
+  "kernel": "6.18.64",
+  "machine": "x86_64",
+  "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+  "affinity": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "clock_ticks_per_second": 100,
+  "cpu_quota_period": "400000 100000",
+  "strace_version": null,
+  "cgroup_start": {
+    "usage_usec": 4867662171,
+    "user_usec": 4224433587,
+    "system_usec": 643228583,
+    "nice_usec": 0,
+    "nr_periods": 32827,
+    "nr_throttled": 4211,
+    "throttled_usec": 287649567,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  },
+  "cells": [
+    {
+      "block": 1,
+      "messages": 1,
+      "server": {
+        "involuntary": 47,
+        "voluntary": 548,
+        "allocations": 43923,
+        "requested_bytes": 32704462
+      },
+      "rpc_count": 1024,
+      "client": {
+        "involuntary": 73,
+        "voluntary": 1324,
+        "allocations": 17686,
+        "requested_bytes": 14473450
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 1,
+      "messages": 1,
+      "server": {
+        "involuntary": 175,
+        "voluntary": 1070,
+        "allocations": 87180,
+        "requested_bytes": 65362749
+      },
+      "rpc_count": 2048,
+      "client": {
+        "involuntary": 110,
+        "voluntary": 1964,
+        "allocations": 34158,
+        "requested_bytes": 29723773
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 1,
+      "messages": 1,
+      "server": {
+        "involuntary": 0,
+        "voluntary": 1238,
+        "allocations": 18530,
+        "requested_bytes": 25752204
+      },
+      "rpc_count": 1024,
+      "client": {
+        "involuntary": 11,
+        "voluntary": 1858,
+        "allocations": 14397,
+        "requested_bytes": 13337804
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 1,
+      "messages": 1,
+      "server": {
+        "involuntary": 142,
+        "voluntary": 2112,
+        "allocations": 36514,
+        "requested_bytes": 51152690
+      },
+      "rpc_count": 2048,
+      "client": {
+        "involuntary": 244,
+        "voluntary": 2468,
+        "allocations": 25785,
+        "requested_bytes": 26070101
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 1,
+      "messages": 4,
+      "server": {
+        "involuntary": 97,
+        "voluntary": 572,
+        "allocations": 46980,
+        "requested_bytes": 32667225
+      },
+      "rpc_count": 1024,
+      "client": {
+        "involuntary": 48,
+        "voluntary": 779,
+        "allocations": 21073,
+        "requested_bytes": 15417535
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 1,
+      "messages": 4,
+      "server": {
+        "involuntary": 148,
+        "voluntary": 1056,
+        "allocations": 93310,
+        "requested_bytes": 65321509
+      },
+      "rpc_count": 2048,
+      "client": {
+        "involuntary": 120,
+        "voluntary": 1868,
+        "allocations": 40761,
+        "requested_bytes": 30186494
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 1,
+      "messages": 4,
+      "server": {
+        "involuntary": 58,
+        "voluntary": 874,
+        "allocations": 21821,
+        "requested_bytes": 25750056
+      },
+      "rpc_count": 1024,
+      "client": {
+        "involuntary": 204,
+        "voluntary": 1637,
+        "allocations": 17259,
+        "requested_bytes": 13506436
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 1,
+      "messages": 4,
+      "server": {
+        "involuntary": 187,
+        "voluntary": 2017,
+        "allocations": 42656,
+        "requested_bytes": 51469476
+      },
+      "rpc_count": 2048,
+      "client": {
+        "involuntary": 181,
+        "voluntary": 2076,
+        "allocations": 34015,
+        "requested_bytes": 27626681
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 1,
+      "messages": 16,
+      "server": {
+        "involuntary": 120,
+        "voluntary": 515,
+        "allocations": 61330,
+        "requested_bytes": 33052597
+      },
+      "rpc_count": 1024,
+      "client": {
+        "involuntary": 50,
+        "voluntary": 1125,
+        "allocations": 33226,
+        "requested_bytes": 15168710
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 1,
+      "messages": 16,
+      "server": {
+        "involuntary": 230,
+        "voluntary": 1145,
+        "allocations": 121994,
+        "requested_bytes": 66083537
+      },
+      "rpc_count": 2048,
+      "client": {
+        "involuntary": 51,
+        "voluntary": 1970,
+        "allocations": 65305,
+        "requested_bytes": 31058744
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 1,
+      "messages": 16,
+      "server": {
+        "involuntary": 121,
+        "voluntary": 1240,
+        "allocations": 39813,
+        "requested_bytes": 29714325
+      },
+      "rpc_count": 1024,
+      "client": {
+        "involuntary": 79,
+        "voluntary": 1413,
+        "allocations": 30712,
+        "requested_bytes": 15290612
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 1,
+      "messages": 16,
+      "server": {
+        "involuntary": 98,
+        "voluntary": 2903,
+        "allocations": 78980,
+        "requested_bytes": 59560625
+      },
+      "rpc_count": 2048,
+      "client": {
+        "involuntary": 134,
+        "voluntary": 3207,
+        "allocations": 60082,
+        "requested_bytes": 29815132
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 2,
+      "messages": 1,
+      "server": {
+        "involuntary": 51,
+        "voluntary": 2228,
+        "allocations": 36293,
+        "requested_bytes": 51122500
+      },
+      "rpc_count": 2048,
+      "client": {
+        "involuntary": 71,
+        "voluntary": 2751,
+        "allocations": 26064,
+        "requested_bytes": 26269960
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 2,
+      "messages": 1,
+      "server": {
+        "involuntary": 34,
+        "voluntary": 1068,
+        "allocations": 18851,
+        "requested_bytes": 25860260
+      },
+      "rpc_count": 1024,
+      "client": {
+        "involuntary": 316,
+        "voluntary": 1700,
+        "allocations": 14083,
+        "requested_bytes": 12818355
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 2,
+      "messages": 1,
+      "server": {
+        "involuntary": 183,
+        "voluntary": 1198,
+        "allocations": 87132,
+        "requested_bytes": 65169209
+      },
+      "rpc_count": 2048,
+      "client": {
+        "involuntary": 116,
+        "voluntary": 1872,
+        "allocations": 34129,
+        "requested_bytes": 29777517
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 2,
+      "messages": 1,
+      "server": {
+        "involuntary": 138,
+        "voluntary": 625,
+        "allocations": 43922,
+        "requested_bytes": 32696245
+      },
+      "rpc_count": 1024,
+      "client": {
+        "involuntary": 43,
+        "voluntary": 850,
+        "allocations": 17739,
+        "requested_bytes": 15393308
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 2,
+      "messages": 16,
+      "server": {
+        "involuntary": 125,
+        "voluntary": 2938,
+        "allocations": 79021,
+        "requested_bytes": 59617070
+      },
+      "rpc_count": 2048,
+      "client": {
+        "involuntary": 92,
+        "voluntary": 3372,
+        "allocations": 59681,
+        "requested_bytes": 29142671
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 2,
+      "messages": 16,
+      "server": {
+        "involuntary": 72,
+        "voluntary": 1114,
+        "allocations": 39820,
+        "requested_bytes": 29677691
+      },
+      "rpc_count": 1024,
+      "client": {
+        "involuntary": 97,
+        "voluntary": 1349,
+        "allocations": 30670,
+        "requested_bytes": 15131313
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 2,
+      "messages": 16,
+      "server": {
+        "involuntary": 75,
+        "voluntary": 1176,
+        "allocations": 121986,
+        "requested_bytes": 66042485
+      },
+      "rpc_count": 2048,
+      "client": {
+        "involuntary": 41,
+        "voluntary": 2281,
+        "allocations": 65397,
+        "requested_bytes": 30675621
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 2,
+      "messages": 16,
+      "server": {
+        "involuntary": 146,
+        "voluntary": 512,
+        "allocations": 61342,
+        "requested_bytes": 33110113
+      },
+      "rpc_count": 1024,
+      "client": {
+        "involuntary": 52,
+        "voluntary": 1157,
+        "allocations": 33369,
+        "requested_bytes": 15351269
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 2,
+      "messages": 4,
+      "server": {
+        "involuntary": 60,
+        "voluntary": 2044,
+        "allocations": 42564,
+        "requested_bytes": 51390181
+      },
+      "rpc_count": 2048,
+      "client": {
+        "involuntary": 166,
+        "voluntary": 2160,
+        "allocations": 33472,
+        "requested_bytes": 27340265
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 2,
+      "messages": 4,
+      "server": {
+        "involuntary": 3,
+        "voluntary": 1273,
+        "allocations": 21518,
+        "requested_bytes": 25757740
+      },
+      "rpc_count": 1024,
+      "client": {
+        "involuntary": 2,
+        "voluntary": 1367,
+        "allocations": 17728,
+        "requested_bytes": 13326736
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 2,
+      "messages": 4,
+      "server": {
+        "involuntary": 83,
+        "voluntary": 1216,
+        "allocations": 93294,
+        "requested_bytes": 65255653
+      },
+      "rpc_count": 2048,
+      "client": {
+        "involuntary": 45,
+        "voluntary": 2127,
+        "allocations": 40673,
+        "requested_bytes": 30346647
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 2,
+      "messages": 4,
+      "server": {
+        "involuntary": 1,
+        "voluntary": 707,
+        "allocations": 46996,
+        "requested_bytes": 32733081
+      },
+      "rpc_count": 1024,
+      "client": {
+        "involuntary": 2,
+        "voluntary": 1298,
+        "allocations": 20854,
+        "requested_bytes": 14420365
+      },
+      "server_transport": "tonic"
+    }
+  ],
+  "cgroup_end": {
+    "usage_usec": 4869969397,
+    "user_usec": 4225603519,
+    "system_usec": 644365878,
+    "nice_usec": 0,
+    "nr_periods": 32847,
+    "nr_throttled": 4211,
+    "throttled_usec": 287649567,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  }
+}

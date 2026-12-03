@@ -1,0 +1,335 @@
+{
+  "source": {
+    "commit": "65e44a4872940dbf874f1c88cdbebe3e385cb036",
+    "tree": "c3957c87545dad0c1ff2a6aa60e190dd181aa432",
+    "locks": {
+      "Cargo.lock": "6948db535f13f7e48673e06c1ce3e91f088373b418522ddbe39425c6a35cf0e3",
+      "rpc-bench/Cargo.lock": "8780a89e317261cd06763f756674bc74b6074ec983b0cec7a98871a0b4860fcf"
+    }
+  },
+  "binary_sha256": "d29506b3cacd00aa4a52dfc2abbd09c9e2a57235d337b11a9d0d95682fd83a8e",
+  "strace_version": "strace -- version 6.13",
+  "cells": [
+    {
+      "block": 1,
+      "server": "native",
+      "rpc_count": 32,
+      "sent_bytes": 133588,
+      "verified_bytes": 133588,
+      "wire_sha256": "7f037df2a1dbb861e1d37e47f3393d6eaddee90c31a03c214eef8dda98e30c0d",
+      "peer_sha256": "7f037df2a1dbb861e1d37e47f3393d6eaddee90c31a03c214eef8dda98e30c0d",
+      "frames": {
+        "DATA": 32,
+        "SETTINGS": 2,
+        "WINDOW_UPDATE": 1,
+        "initial_HEADERS": 32,
+        "trailing_HEADERS": 32
+      },
+      "groups": [
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "SETTINGS",
+          "calls": 1,
+          "bytes": 39,
+          "frames_touched": 1
+        },
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "SETTINGS+WINDOW_UPDATE",
+          "calls": 1,
+          "bytes": 22,
+          "frames_touched": 2
+        },
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "initial_HEADERS",
+          "calls": 7,
+          "bytes": 152,
+          "frames_touched": 9
+        },
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "trailing_HEADERS",
+          "calls": 27,
+          "bytes": 331,
+          "frames_touched": 32
+        },
+        {
+          "syscall": "writev",
+          "alignment": "whole",
+          "frame_types": "DATA",
+          "calls": 9,
+          "bytes": 37341,
+          "frames_touched": 9
+        },
+        {
+          "syscall": "writev",
+          "alignment": "whole",
+          "frame_types": "DATA+initial_HEADERS",
+          "calls": 23,
+          "bytes": 95703,
+          "frames_touched": 46
+        }
+      ]
+    },
+    {
+      "block": 1,
+      "server": "native",
+      "rpc_count": 64,
+      "sent_bytes": 267069,
+      "verified_bytes": 267069,
+      "wire_sha256": "64534ff2a4eeca5a42eb4e70b95cd4986220eacc0e164042768b5e503d43a004",
+      "peer_sha256": "64534ff2a4eeca5a42eb4e70b95cd4986220eacc0e164042768b5e503d43a004",
+      "frames": {
+        "DATA": 65,
+        "SETTINGS": 2,
+        "WINDOW_UPDATE": 1,
+        "initial_HEADERS": 64,
+        "trailing_HEADERS": 64
+      },
+      "groups": [
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "DATA+initial_HEADERS+trailing_HEADERS",
+          "calls": 1,
+          "bytes": 4180,
+          "frames_touched": 4
+        },
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "SETTINGS",
+          "calls": 1,
+          "bytes": 39,
+          "frames_touched": 1
+        },
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "SETTINGS+WINDOW_UPDATE",
+          "calls": 1,
+          "bytes": 22,
+          "frames_touched": 2
+        },
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "initial_HEADERS",
+          "calls": 27,
+          "bytes": 368,
+          "frames_touched": 27
+        },
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "initial_HEADERS+trailing_HEADERS",
+          "calls": 9,
+          "bytes": 208,
+          "frames_touched": 19
+        },
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "trailing_HEADERS",
+          "calls": 40,
+          "bytes": 541,
+          "frames_touched": 53
+        },
+        {
+          "syscall": "writev",
+          "alignment": "whole",
+          "frame_types": "DATA",
+          "calls": 36,
+          "bytes": 149364,
+          "frames_touched": 36
+        },
+        {
+          "syscall": "writev",
+          "alignment": "whole",
+          "frame_types": "DATA+initial_HEADERS",
+          "calls": 27,
+          "bytes": 112347,
+          "frames_touched": 54
+        }
+      ]
+    },
+    {
+      "block": 2,
+      "server": "native",
+      "rpc_count": 64,
+      "sent_bytes": 267077,
+      "verified_bytes": 267060,
+      "wire_sha256": "154688931b7abc0910e9634cb2c71179afd5634bcff09d3865f8b22483c4544f",
+      "peer_sha256": "79ea34816973b24583ffcb5dd4c6f3cebb966fa4ddc2ed9cb591dfa63aaf6e3f",
+      "frames": {
+        "DATA": 64,
+        "SETTINGS": 2,
+        "WINDOW_UPDATE": 1,
+        "initial_HEADERS": 64,
+        "trailing_HEADERS": 64,
+        "unknown": 1
+      },
+      "groups": [
+        {
+          "syscall": "sendto",
+          "alignment": "unverified_suffix",
+          "frame_types": "unknown",
+          "calls": 1,
+          "bytes": 17,
+          "frames_touched": 1
+        },
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "SETTINGS",
+          "calls": 1,
+          "bytes": 39,
+          "frames_touched": 1
+        },
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "SETTINGS+WINDOW_UPDATE",
+          "calls": 1,
+          "bytes": 22,
+          "frames_touched": 2
+        },
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "initial_HEADERS",
+          "calls": 18,
+          "bytes": 272,
+          "frames_touched": 19
+        },
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "initial_HEADERS+trailing_HEADERS",
+          "calls": 18,
+          "bytes": 396,
+          "frames_touched": 36
+        },
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "trailing_HEADERS",
+          "calls": 34,
+          "bytes": 461,
+          "frames_touched": 45
+        },
+        {
+          "syscall": "writev",
+          "alignment": "whole",
+          "frame_types": "DATA",
+          "calls": 36,
+          "bytes": 149364,
+          "frames_touched": 36
+        },
+        {
+          "syscall": "writev",
+          "alignment": "whole",
+          "frame_types": "DATA+initial_HEADERS",
+          "calls": 27,
+          "bytes": 112347,
+          "frames_touched": 54
+        },
+        {
+          "syscall": "writev",
+          "alignment": "whole",
+          "frame_types": "DATA+trailing_HEADERS",
+          "calls": 1,
+          "bytes": 4159,
+          "frames_touched": 2
+        }
+      ]
+    },
+    {
+      "block": 2,
+      "server": "native",
+      "rpc_count": 32,
+      "sent_bytes": 133597,
+      "verified_bytes": 133597,
+      "wire_sha256": "3134a8a28ca85d0f792c9416ea0db7b97ed8be1eec59940428a44a19f79fcd2c",
+      "peer_sha256": "3134a8a28ca85d0f792c9416ea0db7b97ed8be1eec59940428a44a19f79fcd2c",
+      "frames": {
+        "DATA": 33,
+        "SETTINGS": 2,
+        "WINDOW_UPDATE": 1,
+        "initial_HEADERS": 32,
+        "trailing_HEADERS": 32
+      },
+      "groups": [
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "DATA+initial_HEADERS+trailing_HEADERS",
+          "calls": 1,
+          "bytes": 4190,
+          "frames_touched": 5
+        },
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "SETTINGS",
+          "calls": 1,
+          "bytes": 39,
+          "frames_touched": 1
+        },
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "SETTINGS+WINDOW_UPDATE",
+          "calls": 1,
+          "bytes": 22,
+          "frames_touched": 2
+        },
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "initial_HEADERS",
+          "calls": 8,
+          "bytes": 140,
+          "frames_touched": 8
+        },
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "initial_HEADERS+trailing_HEADERS",
+          "calls": 6,
+          "bytes": 132,
+          "frames_touched": 12
+        },
+        {
+          "syscall": "sendto",
+          "alignment": "whole",
+          "frame_types": "trailing_HEADERS",
+          "calls": 22,
+          "bytes": 251,
+          "frames_touched": 24
+        },
+        {
+          "syscall": "writev",
+          "alignment": "whole",
+          "frame_types": "DATA",
+          "calls": 14,
+          "bytes": 58086,
+          "frames_touched": 14
+        },
+        {
+          "syscall": "writev",
+          "alignment": "whole",
+          "frame_types": "DATA+initial_HEADERS",
+          "calls": 17,
+          "bytes": 70737,
+          "frames_touched": 34
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1648 @@
+{
+  "mode": "syscalls",
+  "source": {
+    "commit": "65e44a4872940dbf874f1c88cdbebe3e385cb036",
+    "tree": "c3957c87545dad0c1ff2a6aa60e190dd181aa432",
+    "locks": {
+      "Cargo.lock": "6948db535f13f7e48673e06c1ce3e91f088373b418522ddbe39425c6a35cf0e3",
+      "rpc-bench/Cargo.lock": "8780a89e317261cd06763f756674bc74b6074ec983b0cec7a98871a0b4860fcf"
+    }
+  },
+  "tools": {
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)"
+  },
+  "command": [
+    "cargo",
+    "build",
+    "--locked",
+    "--release",
+    "--manifest-path",
+    "rpc-bench/Cargo.toml",
+    "--no-default-features",
+    "--message-format=json"
+  ],
+  "binary_sha256": "d29506b3cacd00aa4a52dfc2abbd09c9e2a57235d337b11a9d0d95682fd83a8e",
+  "harness_sha256": "663a9a919d0e9e80918544b82a88ccff5d0b2685ce47304b3ca58452228959b6",
+  "kernel": "6.18.64",
+  "machine": "x86_64",
+  "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+  "affinity": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "clock_ticks_per_second": 100,
+  "cpu_quota_period": "400000 100000",
+  "strace_version": "strace -- version 6.13",
+  "cgroup_start": {
+    "usage_usec": 4870612153,
+    "user_usec": 4225845493,
+    "system_usec": 644766659,
+    "nice_usec": 0,
+    "nr_periods": 32897,
+    "nr_throttled": 4211,
+    "throttled_usec": 287649567,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  },
+  "cells": [
+    {
+      "block": 1,
+      "messages": 1,
+      "server": {
+        "total": 857,
+        "errors": 17,
+        "selected": {
+          "write": {
+            "calls": 121,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 242,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 7,
+            "errors": 1
+          }
+        }
+      },
+      "rpc_count": 128,
+      "client": {
+        "total": 1247,
+        "errors": 86,
+        "selected": {
+          "write": {
+            "calls": 160,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 117,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 341,
+            "errors": 70
+          }
+        }
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 1,
+      "messages": 1,
+      "server": {
+        "total": 1312,
+        "errors": 17,
+        "selected": {
+          "write": {
+            "calls": 167,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 431,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 61,
+            "errors": 8
+          }
+        }
+      },
+      "rpc_count": 256,
+      "client": {
+        "total": 1802,
+        "errors": 154,
+        "selected": {
+          "write": {
+            "calls": 236,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 179,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 564,
+            "errors": 132
+          }
+        }
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 1,
+      "messages": 1,
+      "server": {
+        "total": 847,
+        "errors": 9,
+        "selected": {
+          "write": {
+            "calls": 121,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 128,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 142,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 14,
+            "errors": 2
+          }
+        }
+      },
+      "rpc_count": 128,
+      "client": {
+        "total": 1102,
+        "errors": 83,
+        "selected": {
+          "write": {
+            "calls": 128,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 100,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 378,
+            "errors": 79
+          }
+        }
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 1,
+      "messages": 1,
+      "server": {
+        "total": 1489,
+        "errors": 13,
+        "selected": {
+          "write": {
+            "calls": 234,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 256,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 276,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 23,
+            "errors": 3
+          }
+        }
+      },
+      "rpc_count": 256,
+      "client": {
+        "total": 1947,
+        "errors": 104,
+        "selected": {
+          "write": {
+            "calls": 310,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 167,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 592,
+            "errors": 95
+          }
+        }
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 1,
+      "messages": 4,
+      "server": {
+        "total": 704,
+        "errors": 13,
+        "selected": {
+          "write": {
+            "calls": 79,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 202,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 41,
+            "errors": 6
+          }
+        }
+      },
+      "rpc_count": 128,
+      "client": {
+        "total": 918,
+        "errors": 62,
+        "selected": {
+          "write": {
+            "calls": 114,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 81,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 292,
+            "errors": 60
+          }
+        }
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 1,
+      "messages": 4,
+      "server": {
+        "total": 1159,
+        "errors": 20,
+        "selected": {
+          "write": {
+            "calls": 122,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 397,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 83,
+            "errors": 10
+          }
+        }
+      },
+      "rpc_count": 256,
+      "client": {
+        "total": 1815,
+        "errors": 131,
+        "selected": {
+          "write": {
+            "calls": 190,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 158,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 692,
+            "errors": 120
+          }
+        }
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 1,
+      "messages": 4,
+      "server": {
+        "total": 813,
+        "errors": 7,
+        "selected": {
+          "write": {
+            "calls": 110,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 127,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 145,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 21,
+            "errors": 1
+          }
+        }
+      },
+      "rpc_count": 128,
+      "client": {
+        "total": 1028,
+        "errors": 80,
+        "selected": {
+          "write": {
+            "calls": 128,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 80,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 351,
+            "errors": 73
+          }
+        }
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 1,
+      "messages": 4,
+      "server": {
+        "total": 1428,
+        "errors": 12,
+        "selected": {
+          "write": {
+            "calls": 219,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 255,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 289,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 47,
+            "errors": 3
+          }
+        }
+      },
+      "rpc_count": 256,
+      "client": {
+        "total": 2450,
+        "errors": 159,
+        "selected": {
+          "write": {
+            "calls": 288,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 143,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 992,
+            "errors": 149
+          }
+        }
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 1,
+      "messages": 16,
+      "server": {
+        "total": 794,
+        "errors": 12,
+        "selected": {
+          "write": {
+            "calls": 60,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 322,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 80,
+            "errors": 9
+          }
+        }
+      },
+      "rpc_count": 128,
+      "client": {
+        "total": 891,
+        "errors": 82,
+        "selected": {
+          "write": {
+            "calls": 96,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 66,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 329,
+            "errors": 77
+          }
+        }
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 1,
+      "messages": 16,
+      "server": {
+        "total": 1453,
+        "errors": 39,
+        "selected": {
+          "write": {
+            "calls": 123,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 654,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 134,
+            "errors": 32
+          }
+        }
+      },
+      "rpc_count": 256,
+      "client": {
+        "total": 1872,
+        "errors": 198,
+        "selected": {
+          "write": {
+            "calls": 207,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 160,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 777,
+            "errors": 190
+          }
+        }
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 1,
+      "messages": 16,
+      "server": {
+        "total": 1022,
+        "errors": 15,
+        "selected": {
+          "write": {
+            "calls": 190,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 124,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 160,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 60,
+            "errors": 8
+          }
+        }
+      },
+      "rpc_count": 128,
+      "client": {
+        "total": 1131,
+        "errors": 70,
+        "selected": {
+          "write": {
+            "calls": 92,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 66,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 353,
+            "errors": 61
+          }
+        }
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 1,
+      "messages": 16,
+      "server": {
+        "total": 1812,
+        "errors": 36,
+        "selected": {
+          "write": {
+            "calls": 357,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 250,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 315,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 179,
+            "errors": 32
+          }
+        }
+      },
+      "rpc_count": 256,
+      "client": {
+        "total": 1740,
+        "errors": 47,
+        "selected": {
+          "write": {
+            "calls": 108,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 90,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 450,
+            "errors": 43
+          }
+        }
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 2,
+      "messages": 1,
+      "server": {
+        "total": 1533,
+        "errors": 19,
+        "selected": {
+          "write": {
+            "calls": 231,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 256,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 261,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 35,
+            "errors": 5
+          }
+        }
+      },
+      "rpc_count": 256,
+      "client": {
+        "total": 2132,
+        "errors": 156,
+        "selected": {
+          "write": {
+            "calls": 306,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 200,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 722,
+            "errors": 147
+          }
+        }
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 2,
+      "messages": 1,
+      "server": {
+        "total": 788,
+        "errors": 7,
+        "selected": {
+          "write": {
+            "calls": 107,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 128,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 153,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 21,
+            "errors": 1
+          }
+        }
+      },
+      "rpc_count": 128,
+      "client": {
+        "total": 1071,
+        "errors": 57,
+        "selected": {
+          "write": {
+            "calls": 148,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 81,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 328,
+            "errors": 52
+          }
+        }
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 2,
+      "messages": 1,
+      "server": {
+        "total": 1122,
+        "errors": 30,
+        "selected": {
+          "write": {
+            "calls": 133,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 382,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 86,
+            "errors": 18
+          }
+        }
+      },
+      "rpc_count": 256,
+      "client": {
+        "total": 1320,
+        "errors": 84,
+        "selected": {
+          "write": {
+            "calls": 144,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 121,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 459,
+            "errors": 77
+          }
+        }
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 2,
+      "messages": 1,
+      "server": {
+        "total": 627,
+        "errors": 9,
+        "selected": {
+          "write": {
+            "calls": 61,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 196,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 44,
+            "errors": 4
+          }
+        }
+      },
+      "rpc_count": 128,
+      "client": {
+        "total": 712,
+        "errors": 53,
+        "selected": {
+          "write": {
+            "calls": 79,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 54,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 227,
+            "errors": 46
+          }
+        }
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 2,
+      "messages": 16,
+      "server": {
+        "total": 1754,
+        "errors": 13,
+        "selected": {
+          "write": {
+            "calls": 357,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 252,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 319,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 87,
+            "errors": 6
+          }
+        }
+      },
+      "rpc_count": 256,
+      "client": {
+        "total": 1845,
+        "errors": 110,
+        "selected": {
+          "write": {
+            "calls": 128,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 105,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 644,
+            "errors": 104
+          }
+        }
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 2,
+      "messages": 16,
+      "server": {
+        "total": 965,
+        "errors": 8,
+        "selected": {
+          "write": {
+            "calls": 189,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 128,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 149,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 37,
+            "errors": 1
+          }
+        }
+      },
+      "rpc_count": 128,
+      "client": {
+        "total": 1125,
+        "errors": 39,
+        "selected": {
+          "write": {
+            "calls": 64,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 83,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 272,
+            "errors": 37
+          }
+        }
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 2,
+      "messages": 16,
+      "server": {
+        "total": 1394,
+        "errors": 20,
+        "selected": {
+          "write": {
+            "calls": 117,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 662,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 111,
+            "errors": 14
+          }
+        }
+      },
+      "rpc_count": 256,
+      "client": {
+        "total": 1288,
+        "errors": 62,
+        "selected": {
+          "write": {
+            "calls": 168,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 117,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 408,
+            "errors": 56
+          }
+        }
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 2,
+      "messages": 16,
+      "server": {
+        "total": 770,
+        "errors": 22,
+        "selected": {
+          "write": {
+            "calls": 63,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 315,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 68,
+            "errors": 18
+          }
+        }
+      },
+      "rpc_count": 128,
+      "client": {
+        "total": 1018,
+        "errors": 71,
+        "selected": {
+          "write": {
+            "calls": 113,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 58,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 348,
+            "errors": 63
+          }
+        }
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 2,
+      "messages": 4,
+      "server": {
+        "total": 1517,
+        "errors": 16,
+        "selected": {
+          "write": {
+            "calls": 233,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 255,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 271,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 21,
+            "errors": 3
+          }
+        }
+      },
+      "rpc_count": 256,
+      "client": {
+        "total": 2061,
+        "errors": 147,
+        "selected": {
+          "write": {
+            "calls": 294,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 193,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 697,
+            "errors": 138
+          }
+        }
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 2,
+      "messages": 4,
+      "server": {
+        "total": 829,
+        "errors": 12,
+        "selected": {
+          "write": {
+            "calls": 118,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 127,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 149,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 20,
+            "errors": 2
+          }
+        }
+      },
+      "rpc_count": 128,
+      "client": {
+        "total": 1227,
+        "errors": 92,
+        "selected": {
+          "write": {
+            "calls": 152,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 76,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 428,
+            "errors": 81
+          }
+        }
+      },
+      "server_transport": "native"
+    },
+    {
+      "block": 2,
+      "messages": 4,
+      "server": {
+        "total": 1156,
+        "errors": 28,
+        "selected": {
+          "write": {
+            "calls": 105,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 420,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 106,
+            "errors": 16
+          }
+        }
+      },
+      "rpc_count": 256,
+      "client": {
+        "total": 1672,
+        "errors": 121,
+        "selected": {
+          "write": {
+            "calls": 198,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 148,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 572,
+            "errors": 109
+          }
+        }
+      },
+      "server_transport": "tonic"
+    },
+    {
+      "block": 2,
+      "messages": 4,
+      "server": {
+        "total": 693,
+        "errors": 11,
+        "selected": {
+          "write": {
+            "calls": 69,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 226,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 54,
+            "errors": 6
+          }
+        }
+      },
+      "rpc_count": 128,
+      "client": {
+        "total": 965,
+        "errors": 53,
+        "selected": {
+          "write": {
+            "calls": 103,
+            "errors": 0
+          },
+          "writev": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendto": {
+            "calls": 62,
+            "errors": 0
+          },
+          "sendmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "sendmmsg": {
+            "calls": 0,
+            "errors": 0
+          },
+          "futex": {
+            "calls": 349,
+            "errors": 46
+          }
+        }
+      },
+      "server_transport": "tonic"
+    }
+  ],
+  "cgroup_end": {
+    "usage_usec": 4873118155,
+    "user_usec": 4226439046,
+    "system_usec": 646679109,
+    "nice_usec": 0,
+    "nr_periods": 32918,
+    "nr_throttled": 4211,
+    "throttled_usec": 287649567,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  }
+}

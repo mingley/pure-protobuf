@@ -1,0 +1,274 @@
+{
+  "source": {
+    "commit": "65e44a4872940dbf874f1c88cdbebe3e385cb036",
+    "tree": "c3957c87545dad0c1ff2a6aa60e190dd181aa432",
+    "locks": {
+      "Cargo.lock": "6948db535f13f7e48673e06c1ce3e91f088373b418522ddbe39425c6a35cf0e3",
+      "rpc-bench/Cargo.lock": "8780a89e317261cd06763f756674bc74b6074ec983b0cec7a98871a0b4860fcf"
+    }
+  },
+  "binary_sha256": "d29506b3cacd00aa4a52dfc2abbd09c9e2a57235d337b11a9d0d95682fd83a8e",
+  "strace_version": "strace -- version 6.13",
+  "cells": [
+    {
+      "block": 1,
+      "server": "native",
+      "rpc_count": 128,
+      "digest": "84d9656d5a0344f09fc0af61d371656728ff55d70e359a44a3dff5d09380120d",
+      "operations": [
+        {
+          "fd": "accepted_tcp",
+          "syscall": "sendto",
+          "calls": 116,
+          "errors": 0,
+          "bytes": 1912
+        },
+        {
+          "fd": "accepted_tcp",
+          "syscall": "writev",
+          "calls": 128,
+          "errors": 0,
+          "bytes": 532092
+        },
+        {
+          "fd": "eventfd",
+          "syscall": "write",
+          "calls": 128,
+          "errors": 0,
+          "bytes": 1024
+        },
+        {
+          "fd": "stdout",
+          "syscall": "write",
+          "calls": 1,
+          "errors": 0,
+          "bytes": 199
+        }
+      ]
+    },
+    {
+      "block": 1,
+      "server": "native",
+      "rpc_count": 256,
+      "digest": "a5aa6d0481553dc7ebe5335e63d66f12eb992caf71e16d672d3e7b03eb22dc25",
+      "operations": [
+        {
+          "fd": "accepted_tcp",
+          "syscall": "sendto",
+          "calls": 230,
+          "errors": 0,
+          "bytes": 7802
+        },
+        {
+          "fd": "accepted_tcp",
+          "syscall": "writev",
+          "calls": 255,
+          "errors": 0,
+          "bytes": 1060099
+        },
+        {
+          "fd": "eventfd",
+          "syscall": "write",
+          "calls": 240,
+          "errors": 0,
+          "bytes": 1920
+        },
+        {
+          "fd": "stdout",
+          "syscall": "write",
+          "calls": 1,
+          "errors": 0,
+          "bytes": 199
+        }
+      ]
+    },
+    {
+      "block": 1,
+      "server": "tonic",
+      "rpc_count": 128,
+      "digest": "5bd71c2eedebd8d147212e649b35313b990ae547571102d566ad7cc90ec65e4b",
+      "operations": [
+        {
+          "fd": "accepted_tcp",
+          "syscall": "writev",
+          "calls": 200,
+          "errors": 0,
+          "bytes": 533989
+        },
+        {
+          "fd": "eventfd",
+          "syscall": "write",
+          "calls": 70,
+          "errors": 0,
+          "bytes": 560
+        },
+        {
+          "fd": "stdout",
+          "syscall": "write",
+          "calls": 1,
+          "errors": 0,
+          "bytes": 198
+        }
+      ]
+    },
+    {
+      "block": 1,
+      "server": "tonic",
+      "rpc_count": 256,
+      "digest": "d1d9901b60c70564276a129b6c421e19e1e79aba7ab9e955032c8aa4c91696c4",
+      "operations": [
+        {
+          "fd": "accepted_tcp",
+          "syscall": "writev",
+          "calls": 335,
+          "errors": 0,
+          "bytes": 1067877
+        },
+        {
+          "fd": "eventfd",
+          "syscall": "write",
+          "calls": 69,
+          "errors": 0,
+          "bytes": 552
+        },
+        {
+          "fd": "stdout",
+          "syscall": "write",
+          "calls": 1,
+          "errors": 0,
+          "bytes": 198
+        }
+      ]
+    },
+    {
+      "block": 2,
+      "server": "tonic",
+      "rpc_count": 256,
+      "digest": "a53710dcc99536125576f3b1bffb408d72711ac95327f65a457f825e8ff4c514",
+      "operations": [
+        {
+          "fd": "accepted_tcp",
+          "syscall": "writev",
+          "calls": 468,
+          "errors": 0,
+          "bytes": 1067877
+        },
+        {
+          "fd": "eventfd",
+          "syscall": "write",
+          "calls": 241,
+          "errors": 0,
+          "bytes": 1928
+        },
+        {
+          "fd": "stdout",
+          "syscall": "write",
+          "calls": 1,
+          "errors": 0,
+          "bytes": 198
+        }
+      ]
+    },
+    {
+      "block": 2,
+      "server": "tonic",
+      "rpc_count": 128,
+      "digest": "b06032e6bf807ffb8d55a27b098d33eaac8d2821700c93334dda7f9d4ec66db1",
+      "operations": [
+        {
+          "fd": "accepted_tcp",
+          "syscall": "writev",
+          "calls": 163,
+          "errors": 0,
+          "bytes": 533989
+        },
+        {
+          "fd": "eventfd",
+          "syscall": "write",
+          "calls": 32,
+          "errors": 0,
+          "bytes": 256
+        },
+        {
+          "fd": "stdout",
+          "syscall": "write",
+          "calls": 1,
+          "errors": 0,
+          "bytes": 198
+        }
+      ]
+    },
+    {
+      "block": 2,
+      "server": "native",
+      "rpc_count": 256,
+      "digest": "c13f671a10f4eaf8d55035ea0a3ec13199fe562585f21184a52ec90d521d5663",
+      "operations": [
+        {
+          "fd": "accepted_tcp",
+          "syscall": "sendto",
+          "calls": 241,
+          "errors": 0,
+          "bytes": 12652
+        },
+        {
+          "fd": "accepted_tcp",
+          "syscall": "writev",
+          "calls": 254,
+          "errors": 0,
+          "bytes": 1055258
+        },
+        {
+          "fd": "eventfd",
+          "syscall": "write",
+          "calls": 226,
+          "errors": 0,
+          "bytes": 1808
+        },
+        {
+          "fd": "stdout",
+          "syscall": "write",
+          "calls": 1,
+          "errors": 0,
+          "bytes": 199
+        }
+      ]
+    },
+    {
+      "block": 2,
+      "server": "native",
+      "rpc_count": 128,
+      "digest": "4102c89ab0f977981af62eb39cca2a3200e164d55809355815ed67926af73fd8",
+      "operations": [
+        {
+          "fd": "accepted_tcp",
+          "syscall": "sendto",
+          "calls": 126,
+          "errors": 0,
+          "bytes": 2202
+        },
+        {
+          "fd": "accepted_tcp",
+          "syscall": "writev",
+          "calls": 128,
+          "errors": 0,
+          "bytes": 531802
+        },
+        {
+          "fd": "eventfd",
+          "syscall": "write",
+          "calls": 115,
+          "errors": 0,
+          "bytes": 920
+        },
+        {
+          "fd": "stdout",
+          "syscall": "write",
+          "calls": 1,
+          "errors": 0,
+          "bytes": 199
+        }
+      ]
+    }
+  ]
+}

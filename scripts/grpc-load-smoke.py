@@ -233,7 +233,8 @@ def run_cell(args, cell, directory, *, server_binary=None):
                   f"--compression={cell['compression']}"]
     client_cmd = [str(args.binary), "load", f"--transport={client_transport}",
                   f"--codec={client_codec}", f"--shape={cell['shape']}",
-                  f"--req-bytes={cell['payload_bytes']}", f"--resp-bytes={cell['payload_bytes']}",
+                  f"--req-bytes={cell.get('request_bytes', cell['payload_bytes'])}",
+                  f"--resp-bytes={cell.get('response_bytes', cell['payload_bytes'])}",
                   f"--stream-msgs={cell.get('stream_messages', 4)}",
                   f"--connections={cell.get('connections', 1)}",
                   f"--max-in-flight={cell.get('in_flight', 1)}",
