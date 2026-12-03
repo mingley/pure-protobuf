@@ -34,6 +34,8 @@ remain workload-specific. Use the [full gRFC inventory](docs/grfc.md) and
 | G1 negotiated binary metadata | Missing. Draft G1 specifies HTTP/2 setting `0xfe03` and NUL-prefixed values. Ordinary base64 echoes exercise the default protocol. | Establish a supporting official peer and deployment need before implementing the draft extension. |
 | A6 retries | Partial. Unary retry and pre-commit server-stream retry ship. See the [retry contract](docs/retry-contract.md). | Qualify streaming replay and throttling separately. |
 | A18 TCP user timeout | Implemented on native Linux clients and servers. [Socket-option tests](pbrs-grpc/src/tcp.rs) check the timeout applied to connected and accepted sockets. | Connection-loss timing under packet loss remains unmeasured. |
+| Native source IP and Tonic endpoint migration | The `0.1.2` candidate supports same-family IPv4/IPv6 source selection, OS-assigned ports and clearing an inherited bind. [Native and Tonic socket tests](pbrs-grpc/tests/transport_policies.rs) cover actual loopback dials. | Qualify mixed-family resolution and per-endpoint policy in balanced deployments. |
+| Edition 2024 repeated/map closed enums | The generator rejects both shapes. The [nine-vector oracle](tests/fixtures/edition2024/README.md) now checks real C++ 36.1 records and the official Python/upb 6.33.1 and 7.36.1 wheels. Both upb versions agree with C++ on the open reader's logical values after reserialization, with several different unknown varints. | Decide how pbrs encodes wide unknown varints, then test generated Rust reads, edits and open-reader round trips before enabling either shape. |
 | A51 ORCA | Implemented and tested. CH-06 records grpc-go wire goldens and per-call and out-of-band support. | Retain both directions when changing load-report encoding. |
 | Language-specific and governance proposals | Not applicable to cross-language wire parity. | Track applicable Rust SDK APIs separately in the [parity audit](docs/parity.md). |
 
@@ -50,8 +52,22 @@ For a matched-codec reference, the two large-unary loopback runs on
 `9f10505c` measured native/Tonic p99 at 487.1/488.4 and 440.6/479.1 µs.
 Both used pbrs messages. The 1.3 µs margin in the first run leaves little
 room for host variance. Repeat with one endpoint fixed and collect endpoint
-CPU and allocation counts before attributing a gain to either side.
+CPU and allocation counts for this large-unary case before attributing a gain to either side.
 [Run settings, raw samples and cross-host results](docs/benchmarks/native-data-20261123.md)
+
+The [matched Prost endpoint screen](docs/evidence/grpc-matched-endpoints-20261203/README.md)
+on `bc4f20b` isolated each endpoint on one Linux host with 1 KiB calls. With
+the native client fixed, the native server reached 1.50× Tonic throughput on
+unary and 0.80× on four-reply streams. Streaming p99 was 1.88× Tonic's across
+paired medians. Use this case to profile per-stream allocation and scheduling,
+retaining unary, long streams and a fixed Tonic peer as controls.
+
+Sizing the response scratch space to the producer channel cut requested bytes
+by 12% on the four-reply case. Tonic still had lower short-stream p99 and higher
+128-reply throughput in all six subsequent fixed-native-client blocks. Next,
+measure server wakeups and writes at fixed total response bytes across one,
+four and sixteen replies before changing batching or scheduling.
+[Before/after and Tonic controls](docs/evidence/grpc-matched-endpoints-20261203/README.md#smaller-response-batch-reservation)
 
 ## Start here
 
@@ -84,6 +100,13 @@ fixture. Retain the raw samples, including ties and losses.
    select the remaining first encodes.
    [Focused read](https://github.com/mingley/pure-protobuf/actions/runs/44676444591/artifacts/14601979831) ·
    [Repeat and size](https://github.com/mingley/pure-protobuf/actions/runs/44676803807/artifacts/14602394883)
+
+   On the [matched recursive consumer](docs/evidence/nested-read-20261203/README.md),
+   depth-eight full traversal took 482 ns for the default lazy representation,
+   164 ns for owned children and 173 ns for Prost. For root-only access the
+   default took 107 ns. A proposed reuse of a child wire window helped the
+   depth-eight case but slowed depth four. Keep both depths and access patterns
+   when measuring the next change.
 2. **Live client uploads.** Measure 64 messages of 512 bytes on a fixed
    server with the same codec. A larger first buffer saved 24% of requested
    allocation bytes per RPC. Interactive eight-message bidi lost 2.45% in

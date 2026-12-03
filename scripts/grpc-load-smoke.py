@@ -225,16 +225,17 @@ def stop(process):
             process.wait(timeout=2)
 
 
-def run_cell(args, cell, directory):
+def run_cell(args, cell, directory, *, server_binary=None):
     directory.mkdir()
     client_transport, client_codec, server_transport, server_codec = cell["pair"]
-    server_cmd = [str(args.binary), "load-server", "--port=0",
+    server_cmd = [str(server_binary or args.binary), "load-server", "--port=0",
                   f"--transport={server_transport}", f"--codec={server_codec}",
                   f"--compression={cell['compression']}"]
     client_cmd = [str(args.binary), "load", f"--transport={client_transport}",
                   f"--codec={client_codec}", f"--shape={cell['shape']}",
                   f"--req-bytes={cell['payload_bytes']}", f"--resp-bytes={cell['payload_bytes']}",
-                  "--stream-msgs=4", f"--connections={cell.get('connections', 1)}",
+                  f"--stream-msgs={cell.get('stream_messages', 4)}",
+                  f"--connections={cell.get('connections', 1)}",
                   f"--max-in-flight={cell.get('in_flight', 1)}",
                   f"--duration-secs={args.duration}", f"--compression={cell['compression']}",
                   f"--output={directory / 'metrics.json'}"]

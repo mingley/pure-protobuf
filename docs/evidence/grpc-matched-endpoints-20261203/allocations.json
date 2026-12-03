@@ -1,0 +1,605 @@
+{
+  "mode": "allocations",
+  "source": {
+    "commit": "bc4f20bc9f31e64478f8383adec60897328fe3db",
+    "tree": "a318ffdab0d1d7dc438472ec6aadd2865691ae40",
+    "locks": {
+      "Cargo.lock": "6948db535f13f7e48673e06c1ce3e91f088373b418522ddbe39425c6a35cf0e3",
+      "rpc-bench/Cargo.lock": "8780a89e317261cd06763f756674bc74b6074ec983b0cec7a98871a0b4860fcf"
+    }
+  },
+  "binary_sha256": "aebefe7fff61c779dff0cab8aecff3299ab639746f97a54e88e988ff63b634c5",
+  "cargo_command": [
+    "cargo",
+    "build",
+    "--locked",
+    "--release",
+    "--manifest-path",
+    "rpc-bench/Cargo.toml",
+    "--features",
+    "allocation-counts",
+    "--message-format=json"
+  ],
+  "tools": {
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)"
+  },
+  "kernel": "6.18.64",
+  "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+  "affinity": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "clock_ticks_per_second": 100,
+  "cpu_quota_period": "400000 100000",
+  "cgroup_start": {
+    "usage_usec": 3340336305,
+    "user_usec": 2925258097,
+    "system_usec": 415078207,
+    "nice_usec": 0,
+    "nr_periods": 22711,
+    "nr_throttled": 3989,
+    "throttled_usec": 283494494,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  },
+  "cells": [
+    {
+      "block": 1,
+      "client": "native",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "allocations": {
+        "client": {
+          "allocations": 12840,
+          "requested_bytes": 11930744
+        },
+        "server": {
+          "allocations": 11675,
+          "requested_bytes": 14178307
+        }
+      }
+    },
+    {
+      "block": 1,
+      "client": "native",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "allocations": {
+        "client": {
+          "allocations": 22687,
+          "requested_bytes": 23559368
+        },
+        "server": {
+          "allocations": 22624,
+          "requested_bytes": 28069479
+        }
+      }
+    },
+    {
+      "block": 1,
+      "client": "native",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "allocations": {
+        "client": {
+          "allocations": 13886,
+          "requested_bytes": 12070219
+        },
+        "server": {
+          "allocations": 38796,
+          "requested_bytes": 26629948
+        }
+      }
+    },
+    {
+      "block": 1,
+      "client": "native",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "allocations": {
+        "client": {
+          "allocations": 26154,
+          "requested_bytes": 24231638
+        },
+        "server": {
+          "allocations": 76930,
+          "requested_bytes": 53246580
+        }
+      }
+    },
+    {
+      "block": 1,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "allocations": {
+        "client": {
+          "allocations": 39177,
+          "requested_bytes": 27666927
+        },
+        "server": {
+          "allocations": 38788,
+          "requested_bytes": 26637068
+        }
+      }
+    },
+    {
+      "block": 1,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "allocations": {
+        "client": {
+          "allocations": 77011,
+          "requested_bytes": 55087967
+        },
+        "server": {
+          "allocations": 76908,
+          "requested_bytes": 53196086
+        }
+      }
+    },
+    {
+      "block": 1,
+      "client": "tonic",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "allocations": {
+        "client": {
+          "allocations": 39215,
+          "requested_bytes": 27753405
+        },
+        "server": {
+          "allocations": 19239,
+          "requested_bytes": 15339820
+        }
+      }
+    },
+    {
+      "block": 1,
+      "client": "tonic",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "allocations": {
+        "client": {
+          "allocations": 77064,
+          "requested_bytes": 55217776
+        },
+        "server": {
+          "allocations": 37590,
+          "requested_bytes": 29882480
+        }
+      }
+    },
+    {
+      "block": 1,
+      "client": "native",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "allocations": {
+        "client": {
+          "allocations": 19512,
+          "requested_bytes": 14481580
+        },
+        "server": {
+          "allocations": 21411,
+          "requested_bytes": 29396016
+        }
+      }
+    },
+    {
+      "block": 1,
+      "client": "native",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "allocations": {
+        "client": {
+          "allocations": 32330,
+          "requested_bytes": 25177865
+        },
+        "server": {
+          "allocations": 42729,
+          "requested_bytes": 58685162
+        }
+      }
+    },
+    {
+      "block": 1,
+      "client": "native",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "allocations": {
+        "client": {
+          "allocations": 20762,
+          "requested_bytes": 14819316
+        },
+        "server": {
+          "allocations": 46992,
+          "requested_bytes": 32692108
+        }
+      }
+    },
+    {
+      "block": 1,
+      "client": "native",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "allocations": {
+        "client": {
+          "allocations": 40577,
+          "requested_bytes": 30446098
+        },
+        "server": {
+          "allocations": 93330,
+          "requested_bytes": 65407924
+        }
+      }
+    },
+    {
+      "block": 1,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "allocations": {
+        "client": {
+          "allocations": 44400,
+          "requested_bytes": 35665900
+        },
+        "server": {
+          "allocations": 47007,
+          "requested_bytes": 32797997
+        }
+      }
+    },
+    {
+      "block": 1,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "allocations": {
+        "client": {
+          "allocations": 87759,
+          "requested_bytes": 70954980
+        },
+        "server": {
+          "allocations": 93324,
+          "requested_bytes": 65427372
+        }
+      }
+    },
+    {
+      "block": 1,
+      "client": "tonic",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "allocations": {
+        "client": {
+          "allocations": 43902,
+          "requested_bytes": 33973097
+        },
+        "server": {
+          "allocations": 27822,
+          "requested_bytes": 29986676
+        }
+      }
+    },
+    {
+      "block": 1,
+      "client": "tonic",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "allocations": {
+        "client": {
+          "allocations": 87245,
+          "requested_bytes": 69470735
+        },
+        "server": {
+          "allocations": 54641,
+          "requested_bytes": 59880430
+        }
+      }
+    },
+    {
+      "block": 2,
+      "client": "native",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "allocations": {
+        "client": {
+          "allocations": 40670,
+          "requested_bytes": 30339964
+        },
+        "server": {
+          "allocations": 93276,
+          "requested_bytes": 65210168
+        }
+      }
+    },
+    {
+      "block": 2,
+      "client": "native",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "allocations": {
+        "client": {
+          "allocations": 20981,
+          "requested_bytes": 15345257
+        },
+        "server": {
+          "allocations": 46984,
+          "requested_bytes": 32667372
+        }
+      }
+    },
+    {
+      "block": 2,
+      "client": "tonic",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "allocations": {
+        "client": {
+          "allocations": 87222,
+          "requested_bytes": 69580132
+        },
+        "server": {
+          "allocations": 54729,
+          "requested_bytes": 60311726
+        }
+      }
+    },
+    {
+      "block": 2,
+      "client": "tonic",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "allocations": {
+        "client": {
+          "allocations": 43948,
+          "requested_bytes": 33899723
+        },
+        "server": {
+          "allocations": 27839,
+          "requested_bytes": 30284892
+        }
+      }
+    },
+    {
+      "block": 2,
+      "client": "native",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "allocations": {
+        "client": {
+          "allocations": 34048,
+          "requested_bytes": 27858864
+        },
+        "server": {
+          "allocations": 43312,
+          "requested_bytes": 58917810
+        }
+      }
+    },
+    {
+      "block": 2,
+      "client": "native",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "allocations": {
+        "client": {
+          "allocations": 17312,
+          "requested_bytes": 13520785
+        },
+        "server": {
+          "allocations": 21781,
+          "requested_bytes": 29597017
+        }
+      }
+    },
+    {
+      "block": 2,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "allocations": {
+        "client": {
+          "allocations": 87578,
+          "requested_bytes": 71499413
+        },
+        "server": {
+          "allocations": 93306,
+          "requested_bytes": 65345102
+        }
+      }
+    },
+    {
+      "block": 2,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "allocations": {
+        "client": {
+          "allocations": 44350,
+          "requested_bytes": 35653416
+        },
+        "server": {
+          "allocations": 46984,
+          "requested_bytes": 32699228
+        }
+      }
+    },
+    {
+      "block": 2,
+      "client": "native",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "allocations": {
+        "client": {
+          "allocations": 26003,
+          "requested_bytes": 23685871
+        },
+        "server": {
+          "allocations": 76938,
+          "requested_bytes": 53299920
+        }
+      }
+    },
+    {
+      "block": 2,
+      "client": "native",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "allocations": {
+        "client": {
+          "allocations": 13777,
+          "requested_bytes": 11943959
+        },
+        "server": {
+          "allocations": 38790,
+          "requested_bytes": 26629770
+        }
+      }
+    },
+    {
+      "block": 2,
+      "client": "tonic",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "allocations": {
+        "client": {
+          "allocations": 76943,
+          "requested_bytes": 55100605
+        },
+        "server": {
+          "allocations": 37992,
+          "requested_bytes": 30157392
+        }
+      }
+    },
+    {
+      "block": 2,
+      "client": "tonic",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "allocations": {
+        "client": {
+          "allocations": 39155,
+          "requested_bytes": 27697170
+        },
+        "server": {
+          "allocations": 19044,
+          "requested_bytes": 15168744
+        }
+      }
+    },
+    {
+      "block": 2,
+      "client": "native",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "allocations": {
+        "client": {
+          "allocations": 24438,
+          "requested_bytes": 23982743
+        },
+        "server": {
+          "allocations": 22589,
+          "requested_bytes": 28201543
+        }
+      }
+    },
+    {
+      "block": 2,
+      "client": "native",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "allocations": {
+        "client": {
+          "allocations": 12913,
+          "requested_bytes": 11992171
+        },
+        "server": {
+          "allocations": 11628,
+          "requested_bytes": 13824740
+        }
+      }
+    },
+    {
+      "block": 2,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "allocations": {
+        "client": {
+          "allocations": 76838,
+          "requested_bytes": 54872350
+        },
+        "server": {
+          "allocations": 76922,
+          "requested_bytes": 53245508
+        }
+      }
+    },
+    {
+      "block": 2,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "allocations": {
+        "client": {
+          "allocations": 39225,
+          "requested_bytes": 27722455
+        },
+        "server": {
+          "allocations": 38800,
+          "requested_bytes": 26690556
+        }
+      }
+    }
+  ],
+  "cgroup_end": {
+    "usage_usec": 3343409111,
+    "user_usec": 2926845439,
+    "system_usec": 416563671,
+    "nice_usec": 0,
+    "nr_periods": 22740,
+    "nr_throttled": 3989,
+    "throttled_usec": 283494494,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  }
+}
