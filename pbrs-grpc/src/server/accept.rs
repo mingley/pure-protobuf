@@ -1756,14 +1756,7 @@ pub(crate) async fn accept_loop_with_slots<D: Dispatch>(
                 let config = Arc::new(config);
                 let executor = dispatch.executor().clone();
                 executor.spawn(async move {
-                    crate::tcp::tune(
-                        &tcp,
-                        config.tcp_nodelay_enabled(),
-                        config.tcp_keepalive_period(),
-                        config.tcp_keepalive_probe_interval(),
-                        config.tcp_keepalive_probe_retries(),
-                    )
-                    .ok();
+                    crate::tcp::tune_server(&tcp, *config).ok();
                     let local = tcp.local_addr().ok();
                     match tls {
                         None => {

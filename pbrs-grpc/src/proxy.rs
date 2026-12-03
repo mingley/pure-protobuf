@@ -311,9 +311,10 @@ pub(crate) fn set_user_timeout(
     timeout: std::time::Duration,
 ) -> std::io::Result<()> {
     use std::os::unix::io::AsRawFd;
-    let ms = libc::c_uint::try_from(timeout.as_millis()).unwrap_or(libc::c_uint::MAX);
+    // Linux validates this value as a nonnegative signed int.
+    let ms = libc::c_int::try_from(timeout.as_millis()).unwrap_or(libc::c_int::MAX);
     // SAFETY: the fd is borrowed from a live `TcpStream` for the call;
-    // `TCP_USER_TIMEOUT` takes a `u32` by pointer; `ms` outlives the
+    // `TCP_USER_TIMEOUT` takes a `c_int` by pointer; `ms` outlives the
     // call; nothing aliases or retains the pointer afterwards.
     let ret = unsafe {
         libc::setsockopt(

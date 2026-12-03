@@ -4,7 +4,7 @@
 //! issues. It does not compile C. Unix domain sockets skip this module.
 //! `TCP_NODELAY` defaults on and is configurable on both client and server.
 
-use crate::config::ChannelConfig;
+use crate::config::{ChannelConfig, ServerConfig};
 use std::io::{Error, ErrorKind};
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -100,21 +100,15 @@ async fn bind_connect(local: SocketAddr, remote: SocketAddr) -> std::io::Result<
     socket.connect(remote).await
 }
 
-/// Tune accepted TCP sockets with the process-wide user timeout fallback.
-pub(crate) fn tune(
-    tcp: &TcpStream,
-    nodelay: bool,
-    keepalive: Option<Duration>,
-    keepalive_interval: Option<Duration>,
-    keepalive_retries: Option<u32>,
-) -> std::io::Result<()> {
+/// Tune a native accepted socket before the TLS or HTTP/2 handshake.
+pub(crate) fn tune_server(tcp: &TcpStream, config: ServerConfig) -> std::io::Result<()> {
     tune_with_user_timeout(
         tcp,
-        nodelay,
-        keepalive,
-        keepalive_interval,
-        keepalive_retries,
-        None,
+        config.tcp_nodelay_enabled(),
+        config.tcp_keepalive_period(),
+        config.tcp_keepalive_probe_interval(),
+        config.tcp_keepalive_probe_retries(),
+        user_timeout(None, config.keepalive()),
     )
 }
 
@@ -126,7 +120,7 @@ pub(crate) fn tune_client(tcp: &TcpStream, config: ChannelConfig) -> std::io::Re
         config.tcp_keepalive_period(),
         config.tcp_keepalive_probe_interval(),
         config.tcp_keepalive_probe_retries(),
-        config.tcp_user_timeout_duration(),
+        user_timeout(config.tcp_user_timeout_duration(), config.keepalive()),
     )
 }
 
@@ -140,7 +134,7 @@ fn tune_with_user_timeout(
     user_timeout: Option<Duration>,
 ) -> std::io::Result<()> {
     tcp.set_nodelay(nodelay)?;
-    if let Some(timeout) = user_timeout.or_else(user_timeout_from_env) {
+    if let Some(timeout) = user_timeout {
         crate::proxy::set_user_timeout(tcp, timeout)?;
     }
     if let Some(time) = keepalive {
@@ -152,6 +146,17 @@ fn tune_with_user_timeout(
         let _ = (keepalive_interval, keepalive_retries);
     }
     Ok(())
+}
+
+// A18 uses the HTTP/2 ACK timeout only when the endpoint sends keepalive PINGs.
+fn user_timeout(
+    explicit: Option<Duration>,
+    (interval, ack_timeout): (Option<Duration>, Duration),
+) -> Option<Duration> {
+    explicit.or_else(user_timeout_from_env).or_else(|| {
+        // An interval without a representable first tick never arms PINGs.
+        crate::timeout::deadline_from(interval).map(|_| ack_timeout)
+    })
 }
 
 /// Parse the user-timeout env value (pure; milliseconds).
@@ -278,8 +283,8 @@ fn apply_keepalive_retries(
 
 #[cfg(test)]
 mod tests {
-    use super::{connect, tune, tune_client};
-    use crate::config::ChannelConfig;
+    use super::{connect, tune_client, tune_server};
+    use crate::config::{ChannelConfig, ServerConfig};
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
     use std::time::Duration;
     use tokio::net::{TcpListener, TcpStream};
@@ -351,20 +356,27 @@ mod tests {
         let client = TcpStream::connect(addr).await.unwrap();
         let (server, _) = listener.accept().await.unwrap();
 
-        tune(
+        tune_client(
             &client,
-            true,
-            Some(Duration::from_secs(15)),
-            Some(Duration::from_secs(5)),
-            Some(3),
+            ChannelConfig::new()
+                .tcp_keepalive(Duration::from_secs(15))
+                .tcp_keepalive_interval(Duration::from_secs(5))
+                .tcp_keepalive_retries(3),
         )
         .unwrap();
         assert!(client.nodelay().unwrap());
         assert!(socket2::SockRef::from(&client).keepalive().unwrap());
 
-        tune(&server, false, None, Some(Duration::from_secs(5)), Some(3)).unwrap();
+        tune_server(
+            &server,
+            ServerConfig::new()
+                .tcp_nodelay(false)
+                .tcp_keepalive_interval(Duration::from_secs(5))
+                .tcp_keepalive_retries(3),
+        )
+        .unwrap();
         assert!(!server.nodelay().unwrap());
-        tune(&server, true, None, None, None).unwrap();
+        tune_server(&server, ServerConfig::new()).unwrap();
         assert!(server.nodelay().unwrap());
         assert!(!socket2::SockRef::from(&server).keepalive().unwrap());
     }
@@ -383,6 +395,7 @@ mod tests {
         assert_eq!(
             crate::proxy::get_user_timeout(&client).unwrap(),
             super::user_timeout_from_env()
+                .map(|timeout| timeout.min(Duration::from_millis(2_147_483_647)))
         );
 
         let timeout = Duration::from_millis(1_250);
@@ -396,6 +409,55 @@ mod tests {
 
         tune_client(&client, config.tcp_user_timeout(Duration::ZERO)).unwrap();
         #[cfg(target_os = "linux")]
+        assert_eq!(crate::proxy::get_user_timeout(&client).unwrap(), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a18_uses_http2_keepalive_timeout_on_native_client_and_server() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (server, _) = listener.accept().await.unwrap();
+        let interval = Duration::from_secs(60);
+        let client_config = ChannelConfig::new().keep_alive_interval(interval);
+        let server_config = ServerConfig::new().keep_alive_interval(interval);
+        // An environment override remains authoritative, even when PINGs are enabled.
+        let expected = |duration| {
+            Some(
+                super::user_timeout_from_env()
+                    .unwrap_or(duration)
+                    .min(Duration::from_millis(2_147_483_647)),
+            )
+        };
+        tune_server(
+            &server,
+            ServerConfig::new().keep_alive_interval(Duration::MAX),
+        )
+        .unwrap();
+        assert_eq!(
+            crate::proxy::get_user_timeout(&server).unwrap(),
+            super::user_timeout_from_env()
+                .map(|timeout| timeout.min(Duration::from_millis(2_147_483_647)))
+        );
+        tune_client(&client, client_config).unwrap();
+        assert_eq!(
+            crate::proxy::get_user_timeout(&client).unwrap(),
+            expected(Duration::from_secs(20))
+        );
+        for timeout in [Duration::from_millis(1_250), Duration::MAX] {
+            tune_server(&server, server_config.keep_alive_timeout(timeout)).unwrap();
+            tune_client(&client, client_config.keep_alive_timeout(timeout)).unwrap();
+            for socket in [&server, &client] {
+                assert_eq!(
+                    crate::proxy::get_user_timeout(socket).unwrap(),
+                    expected(timeout)
+                );
+                assert!(!socket2::SockRef::from(socket).keepalive().unwrap());
+            }
+        }
+        tune_client(&client, client_config.tcp_user_timeout(Duration::ZERO)).unwrap();
         assert_eq!(crate::proxy::get_user_timeout(&client).unwrap(), None);
     }
 

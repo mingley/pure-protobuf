@@ -503,6 +503,8 @@ impl ServerConfig {
 
     /// How long to wait for a PING acknowledgement before dropping the
     /// connection. Default 20 s. Values below 1 ms are raised to 1 ms.
+    /// With HTTP/2 keepalive enabled, native Linux TCP sockets also use this
+    /// duration as their user timeout unless separately overridden.
     /// Applies to every call shape.
     #[must_use]
     pub fn keep_alive_timeout(mut self, timeout: Duration) -> Self {
@@ -1412,6 +1414,8 @@ impl ChannelConfig {
 
     /// How long to wait for a PING acknowledgement before dropping the
     /// connection. Default 20 s. Values below 1 ms are raised to 1 ms.
+    /// With HTTP/2 keepalive enabled, native Linux TCP sockets also use this
+    /// duration as their user timeout unless separately overridden.
     /// Applies to every call shape.
     #[must_use]
     pub fn keep_alive_timeout(mut self, timeout: Duration) -> Self {
@@ -1473,8 +1477,8 @@ impl ChannelConfig {
     /// Overrides `PBRS_TCP_USER_TIMEOUT_MS` for this channel. A zero duration
     /// restores the kernel default. Positive durations use whole milliseconds
     /// and are clamped to 1 through 2,147,483,647 ms. When unset, native Linux
-    /// dials use the environment setting or the kernel default.
-    /// HTTP/2 PINGs and TCP keepalive probes are configured independently.
+    /// dials use the environment setting, then the HTTP/2 keepalive ACK
+    /// timeout if PINGs are enabled, otherwise the kernel default.
     /// When TCP keepalive is enabled, Linux also uses the user timeout to
     /// decide when to close a connection on keepalive failure.
     #[must_use]
@@ -1786,7 +1790,7 @@ impl ChannelConfig {
 
     /// Explicit TCP user timeout after millisecond normalization.
     /// See [`Self::tcp_user_timeout`]. `None` leaves selection to the
-    /// environment and the kernel default.
+    /// environment, HTTP/2 keepalive configuration and kernel default.
     #[must_use]
     pub fn tcp_user_timeout_duration(self) -> Option<Duration> {
         self.tcp_user_timeout_ms_plus_one

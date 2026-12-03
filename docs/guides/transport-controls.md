@@ -1,6 +1,7 @@
 # Transport controls
 
-TCP tuning, HTTP/2 keepalive and task scheduling are independent choices.
+Native Linux TCP sockets can use the HTTP/2 PING acknowledgement timeout
+to bound how long sent data can remain unacknowledged.
 Configure them before connecting or starting a server.
 
 The endpoint-origin APIs below are available in `pbrs-grpc` `0.1.0` (first
@@ -29,7 +30,7 @@ async fn connect() -> Result<Channel, Status> {
 | Setting | Default | Effect |
 |---|---|---|
 | `tcp_nodelay` | `true` | Disables Nagle's algorithm on native TCP connections, including TLS. |
-| `tcp_user_timeout` | Environment or kernel default | Limits how long Linux TCP can wait for acknowledgement of sent data or for the peer's zero receive window to reopen. |
+| `tcp_user_timeout` | Environment, HTTP/2 keepalive timeout when enabled, or kernel default | Limits how long Linux TCP can wait for acknowledgement of sent data or for the peer's zero receive window to reopen. |
 | `keep_alive_interval` | Disabled | Sends HTTP/2 PINGs at the configured interval. |
 | `keep_alive_timeout` | 20 seconds | Closes a connection whose PING is not acknowledged in time. |
 | `keep_alive_while_idle` | `true` | Allows interval PINGs without an active RPC. |
@@ -49,10 +50,15 @@ including TLS and the TCP leg to an HTTP CONNECT proxy. The native connector
 applies it after TCP connect or proxy CONNECT, before TLS and HTTP/2 setup.
 An explicit setting takes precedence over `PBRS_TCP_USER_TIMEOUT_MS`.
 Pass `Duration::ZERO` to use the kernel default even when the variable is set.
-Leaving the option unset lets a positive value from the environment apply.
+With neither override, enabling HTTP/2 keepalive on the channel or server
+also sets the Linux socket timeout to the PING acknowledgement timeout
+(20 seconds by default). In the client example above it is 10 seconds.
+Setting only `keep_alive_timeout` leaves keepalive disabled and the kernel
+default in effect. TCP keepalive probes are configured separately.
+This behavior is in the checkout following the `0.1.1` release.
 Other platforms, Unix sockets, `Channel::from_io` and caller connectors skip
 this socket option.
-To match A18's HTTP/2 keepalive timeout, configure both durations explicitly.
+[Upstream gRFC A18](https://github.com/grpc/proposal/blob/master/A18-tcp-user-timeout.md)
 
 ## Request origin and dial target
 

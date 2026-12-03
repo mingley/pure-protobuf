@@ -19,6 +19,11 @@ for the supported feature set.
 
 ### Changes
 
+- On native Linux clients and servers, enabling HTTP/2 keepalive also applies
+  its acknowledgement timeout to TCP writes (gRFC A18). Existing explicit
+  channel and environment overrides retain precedence.
+  [Configuration and examples](docs/guides/transport-controls.md)
+
 - Reuse the base64 output buffer when writing binary gRPC metadata and status
   details. Replacing a 256-byte binary value requested 352 bytes across two
   allocations, down from 694 bytes across three on Rust 1.100.0.

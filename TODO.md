@@ -33,6 +33,7 @@ remain workload-specific. Use the [full gRFC inventory](docs/grfc.md) and
 | Standard binary metadata | Implemented. CH-09 recorded ordinary echoes against Go and C++ in both directions. The native parser decodes padded and unpadded peer values in one pass. Joined header values have a registry-h2-to-native unary regression in `interop_assertions`. grpcio 1.86.0 echoed an ordinary binary value with the native server, but its own server returned INTERNAL for a raw `AQ==,Ag` field. | Exercise joined initial metadata and trailers across a proxy in both directions. |
 | G1 negotiated binary metadata | Missing. Draft G1 specifies HTTP/2 setting `0xfe03` and NUL-prefixed values. Ordinary base64 echoes exercise the default protocol. | Establish a supporting official peer and deployment need before implementing the draft extension. |
 | A6 retries | Partial. Unary retry and pre-commit server-stream retry ship. See the [retry contract](docs/retry-contract.md). | Qualify streaming replay and throttling separately. |
+| A18 TCP user timeout | Implemented on native Linux clients and servers. [Socket-option tests](pbrs-grpc/src/tcp.rs) check the timeout applied to connected and accepted sockets. | Connection-loss timing under packet loss remains unmeasured. |
 | A51 ORCA | Implemented and tested. CH-06 records grpc-go wire goldens and per-call and out-of-band support. | Retain both directions when changing load-report encoding. |
 | Language-specific and governance proposals | Not applicable to cross-language wire parity. | Track applicable Rust SDK APIs separately in the [parity audit](docs/parity.md). |
 
@@ -187,8 +188,7 @@ dedicated-host leadership claims):
 2. **Track 4 — Non-xDS gRFC completion (`docs/grfc.md`, `GF-11`, `GF-12`,
    `CH-12`):**
    - Transport & security: `GF-11` RFC 9113 TLS 1.2 cipher blocklist
-     (`GOAWAY(INADEQUATE_SECURITY)`), `A18` automatic HTTP/2 keepalive coupling
-     beyond the explicit TCP user timeout, `A105` subchannel pool scaling, and
+     (`GOAWAY(INADEQUATE_SECURITY)`), `A105` subchannel pool scaling, and
      `A97` JWT/Bearer call credentials (`XD-06c`).
    - Extensibility, fault & observability: `CH-12` (`A52`/`A110`) public
      `ResolverFactory` / `LbPolicyFactory` registries preserving zero-alloc
