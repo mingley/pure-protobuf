@@ -1,0 +1,11 @@
+--- a/strict.rs
++++ b/strict.rs
+@@ -527,7 +527,7 @@
+             2 => match w {
+                 ::pbrs::rt::WIRE_LEN => {
+                     let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                    if self.child.is_some() { let mut ip = 0; let mut sw = ::core::option::Option::None; self.child.get_or_insert().merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, true, ::core::option::Option::None)?; } else { let mut ip = 0; if depth >= ::pbrs::RECURSION_LIMIT { return ::core::result::Result::Err(::pbrs::ParseError::new("recursion limit exceeded")); } if !prevalidated { CompactNode::validate_inner(&::pbrs::rt::Wire::ensure(wire, data).window(s, e), &mut ip, depth + 1)?; } self.child = ::pbrs::rt::LazyMsg::from_validated_wire(::pbrs::rt::Wire::ensure(wire, data).window(s, e)); }
++                    if self.child.is_some() { let mut ip = 0; let mut sw = ::core::option::Option::None; self.child.get_or_insert().merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, true, ::core::option::Option::None)?; } else { let mut ip = 0; if depth >= ::pbrs::RECURSION_LIMIT { return ::core::result::Result::Err(::pbrs::ParseError::new("recursion limit exceeded")); } let child_wire = ::pbrs::rt::Wire::ensure(wire, data).window(s, e); if !prevalidated { CompactNode::validate_inner(&child_wire, &mut ip, depth + 1)?; } self.child = ::pbrs::rt::LazyMsg::from_validated_wire(child_wire); }
+                     }
+                 _ => self.unknown.fields.push(::pbrs::rt::capture_unknown_with_depth(data, pos, n, w, depth)?),
+             }

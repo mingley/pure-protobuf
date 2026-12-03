@@ -172,6 +172,12 @@ and encode timings separate. The lazy validation flag can increase each
 child allocation by eight bytes; it does not construct the entire subtree on
 the first getter.
 
+A matched depth-eight probe found that owned children reduced decode plus full
+traversal from 481.7 ns to 163.9 ns. Reading only the root favored lazy
+storage at 107.3 ns versus 161.0 ns for owned storage. The same-schema Prost
+controls, depth-one and depth-four results, raw samples and reproducer are in
+the [nested-read comparison](../evidence/nested-read-20261203/README.md).
+
 The option changes generated storage layout. Imported or extern-mapped child
 types keep their own layout; generate those schemas with the same profile to
 construct the complete tree during parsing. Owned children serialize from their
