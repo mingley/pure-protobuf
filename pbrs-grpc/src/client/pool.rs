@@ -49,7 +49,7 @@ pub(super) use balanced::connect as connect_balanced;
 pub(super) struct BalanceInput {
     pub(super) uri: http::Uri,
     pub(super) origin: Option<Arc<http::Uri>>,
-    pub(super) address: std::net::SocketAddr,
+    pub(super) tcp_target: String,
     pub(super) executor: crate::executor::TaskExecutor,
 }
 
@@ -65,14 +65,14 @@ pub(crate) struct ConnSlot {
     pub(crate) stop: Option<watch::Sender<bool>>,
     /// Outstanding RPCs; `None` when neither idle-close nor age is configured.
     pub(crate) busy: Option<Arc<crate::keepalive::Busy>>,
-    /// Pinned address on LB channels; `None` dials the channel endpoint.
+    /// Pinned resolver address. URI-keyed balanced entries keep their dial
+    /// target on the route so hostnames are resolved on each connection.
     pub(crate) address: Option<ResolvedAddress>,
     /// Channelz socket for the live connection; dropping unregisters.
     /// Taken (unregistering) wherever `send` is cleared.
     pub(crate) channelz_socket: Option<crate::channelz::SocketHandle>,
-    /// Channelz subchannel for this entry's address (round_robin-table
-    /// entries only; other slots hang sockets directly under the
-    /// channel). Lives with the entry across redials.
+    /// Channelz subchannel for the entry's resolver address or balanced TCP
+    /// target. Lives with the entry across redials.
     pub(crate) channelz_subchannel: Option<crate::channelz::SubchannelHandle>,
 }
 
@@ -2498,11 +2498,16 @@ impl ChannelInner {
     /// Ensures the address subchannel, moves it to CONNECTING
     /// (deriving the channel state), and traces the attempt (A3).
     async fn note_dial_start(&self, entry: &Arc<Mutex<ConnSlot>>, addr: &ResolvedAddress) {
+        self.note_subchannel_dial_start(entry, &addr_text(addr))
+            .await;
+    }
+
+    async fn note_subchannel_dial_start(&self, entry: &Arc<Mutex<ConnSlot>>, target: &str) {
         let registry = crate::channelz::Registry::global_shared();
         let mut slot = entry.lock().await;
-        let sub = slot.channelz_subchannel.get_or_insert_with(|| {
-            registry.register_subchannel(self.channelz.id(), addr_text(addr))
-        });
+        let sub = slot
+            .channelz_subchannel
+            .get_or_insert_with(|| registry.register_subchannel(self.channelz.id(), target));
         let id = sub.id();
         drop(slot);
         let global = crate::channelz::Registry::global();
@@ -2510,7 +2515,7 @@ impl ChannelInner {
         global.trace_subchannel(
             id,
             crate::channelz::TraceSeverity::Info,
-            format!("Starting TCP connection to {}", addr_text(addr)),
+            format!("Starting TCP connection to {target}"),
         );
     }
 
@@ -2544,12 +2549,20 @@ impl ChannelInner {
     ) -> crate::channelz::SocketId {
         let registry = crate::channelz::Registry::global_shared();
         let global = crate::channelz::Registry::global();
-        let parent = match sub_addr {
+        let subchannel = match sub_addr {
             Some(addr) if self.rr.is_some() => {
                 let sub = slot.channelz_subchannel.get_or_insert_with(|| {
                     registry.register_subchannel(self.channelz.id(), addr_text(addr))
                 });
-                let id = sub.id();
+                Some(sub.id())
+            }
+            _ if matches!(self.endpoint, Endpoint::Balanced(_)) => {
+                slot.channelz_subchannel.as_ref().map(|sub| sub.id())
+            }
+            _ => None,
+        };
+        let parent = match subchannel {
+            Some(id) => {
                 global.set_subchannel_state(id, crate::channelz::Connectivity::Ready);
                 crate::channelz::SocketParent::Subchannel(id)
             }
@@ -2590,6 +2603,12 @@ impl ChannelInner {
                 });
                 Some(sub.id())
             }
+            (Some(entry), _) if matches!(self.endpoint, Endpoint::Balanced(_)) => entry
+                .lock()
+                .await
+                .channelz_subchannel
+                .as_ref()
+                .map(|sub| sub.id()),
             _ => None,
         };
         match sub {
@@ -3031,6 +3050,18 @@ async fn handshake_with_executor(
     }
 }
 
+async fn dial_tcp(
+    host: &str,
+    config: ChannelConfig,
+    tls: Option<&ClientTls>,
+    executor: &crate::executor::TaskExecutor,
+) -> Result<Dialed, Status> {
+    let tcp = crate::tcp::connect(host, config.bound_local_address())
+        .await
+        .map_err(|e| Status::unavailable(format!("connect {host}: {e}")))?;
+    finish_tcp(tcp, config, tls, executor).await
+}
+
 async fn handshake_io(
     endpoint: &Endpoint,
     config: ChannelConfig,
@@ -3038,12 +3069,7 @@ async fn handshake_io(
     executor: &crate::executor::TaskExecutor,
 ) -> Result<Dialed, Status> {
     match endpoint {
-        Endpoint::Tcp(host) => {
-            let tcp = crate::tcp::connect(host, config.bound_local_address())
-                .await
-                .map_err(|e| Status::unavailable(format!("connect {host}: {e}")))?;
-            finish_tcp(tcp, config, tls, executor).await
-        }
+        Endpoint::Tcp(host) => dial_tcp(host, config, tls, executor).await,
         Endpoint::Resolved {
             display, current, ..
         } => {

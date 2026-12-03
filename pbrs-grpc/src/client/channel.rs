@@ -385,7 +385,8 @@ impl Endpoint {
 
     /// Static round-robin balance over endpoint URIs.
     ///
-    /// Supports plaintext TCP `http://IP:port` endpoints. Each RPC attempt uses
+    /// Supports plaintext TCP endpoints with an IP literal or DNS hostname.
+    /// Each new connection dials the URI host (default port 80). Each RPC attempt uses
     /// the logical scheme and authority of its selected endpoint's origin.
     /// Without an origin, it uses the transport scheme and selected URI
     /// authority. The method path is independent of endpoint and origin paths
@@ -393,8 +394,8 @@ impl Endpoint {
     /// while preserving each selected endpoint's logical scheme.
     /// Health watches use the selected target without caller-clone overrides.
     ///
-    /// Connection settings are shared through `config`. TLS and hostname
-    /// lookup remain unsupported by this helper.
+    /// Connection settings are shared through `config`. For TLS, use
+    /// [`Channel::connect_tls_uri`] with a resolver-managed target.
     pub async fn balance_list(
         endpoints: impl IntoIterator<Item = Endpoint>,
         config: ChannelConfig,
@@ -474,6 +475,36 @@ impl Endpoint {
     }
 }
 
+/// Normalize the dial port separately from the request authority carried on the wire.
+/// An explicit invalid port must never fall back to port 80.
+fn balanced_tcp_target(uri: &Uri) -> Result<String, Status> {
+    let authority = uri
+        .authority()
+        .ok_or_else(|| Status::invalid_argument("balanced endpoint URI needs an authority"))?;
+    let host = authority.host();
+    let port = match authority.as_str().strip_prefix(host) {
+        Some("") => 80,
+        Some(suffix) => suffix
+            .strip_prefix(':')
+            .filter(|port| port.bytes().all(|byte| byte.is_ascii_digit()))
+            .and_then(|port| port.parse::<u16>().ok())
+            .ok_or_else(|| {
+                Status::invalid_argument("invalid balanced endpoint authority or port")
+            })?,
+        None => {
+            return Err(Status::invalid_argument(
+                "invalid balanced endpoint authority",
+            ));
+        }
+    };
+    let host_port = format!("{host}:{port}");
+    match host_port.parse::<SocketAddr>() {
+        Ok(address) => Ok(address.to_string()),
+        Err(_) if rustls::pki_types::DnsName::try_from(host).is_ok() => Ok(host_port),
+        Err(_) => Err(Status::invalid_argument("invalid balanced endpoint host")),
+    }
+}
+
 pub(super) fn balance_inputs(endpoints: &[Endpoint]) -> Result<Vec<pool::BalanceInput>, Status> {
     let mut out = Vec::with_capacity(endpoints.len());
     for endpoint in endpoints {
@@ -485,14 +516,10 @@ pub(super) fn balance_inputs(endpoints: &[Endpoint]) -> Result<Vec<pool::Balance
                 "balance_list/balance_channel currently support plaintext http endpoints; use Channel::connect_tls_uri for resolver-managed TLS",
             ));
         }
-        let authority = endpoint.authority_with_default_port()?;
-        let address = authority.parse().map_err(|error| {
-            Status::invalid_argument(format!("endpoint {authority:?} is not an IP:port: {error}"))
-        })?;
         out.push(pool::BalanceInput {
             uri: endpoint.uri.clone(),
             origin: endpoint.origin.clone(),
-            address,
+            tcp_target: balanced_tcp_target(&endpoint.uri)?,
             executor: endpoint.executor.clone(),
         });
     }

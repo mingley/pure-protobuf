@@ -88,6 +88,10 @@ struct Peer {
 impl Peer {
     async fn start(name: &'static str, hold_server_streams: bool) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        Self::with_listener(listener, name, hold_server_streams)
+    }
+
+    fn with_listener(listener: TcpListener, name: &'static str, hold_server_streams: bool) -> Self {
         let addr = listener.local_addr().unwrap();
         let accepted = Arc::new(AtomicUsize::new(0));
         let health = Arc::new(AtomicUsize::new(0));
@@ -318,10 +322,12 @@ async fn different_peers_keep_each_executor_for_all_shapes_and_redials() {
     let eb = Recording::default();
     let channel = Endpoint::balance_list(
         [
-            a.endpoint("a").executor(ea.clone()),
+            Endpoint::from_shared(format!("http://localhost:{}/a", a.addr.port()))
+                .unwrap()
+                .executor(ea.clone()),
             b.endpoint("b").executor(eb.clone()),
         ],
-        ChannelConfig::new(),
+        ChannelConfig::new().local_ip_address(Some(std::net::Ipv4Addr::LOCALHOST.into())),
     )
     .await
     .unwrap();
@@ -345,11 +351,56 @@ async fn different_peers_keep_each_executor_for_all_shapes_and_redials() {
     );
     assert_eq!(ea.0.scheduled.load(Ordering::SeqCst), 2);
     assert_eq!(eb.0.scheduled.load(Ordering::SeqCst), 2);
+    let host = format!("localhost:{}", a.addr.port());
+    assert_authorities(&a, &host, 8).await;
+    assert_named_socket(&host, a.addr).await;
     drop(channel);
     count(&ea.0.finished, 2).await;
     count(&eb.0.finished, 2).await;
     a.stop().await;
     b.stop().await;
+}
+
+#[tokio::test]
+async fn balanced_ipv6_literal_uses_the_bracketed_wire_authority() {
+    let Ok(listener) = TcpListener::bind("[::1]:0").await else {
+        return;
+    };
+    let peer = Peer::with_listener(listener, "V6", false);
+    let channel = Endpoint::balance_list([peer.endpoint("v6")], ChannelConfig::new())
+        .await
+        .unwrap();
+    assert_eq!(unary(&GreeterClient::new(channel)).await.unwrap(), "V6:1");
+    assert_authorities(&peer, &peer.addr.to_string(), 1).await;
+    peer.stop().await;
+}
+
+#[tokio::test]
+async fn balanced_endpoint_admission_validates_names_and_explicit_ports_without_dialing() {
+    for uri in [
+        "http://does-not-exist.invalid",
+        "http://[::1]",
+        "http://[::1]:00080",
+    ] {
+        Endpoint::balance_list([Endpoint::from_static(uri).unwrap()], ChannelConfig::new())
+            .await
+            .unwrap();
+    }
+    for uri in [
+        "https://localhost",
+        "http://user@localhost:80",
+        "http://localhost:",
+        "http://localhost:65536",
+        "http://localhost:abc",
+        "http://[not-ipv6]:80",
+        "http://bad..example:80",
+    ] {
+        let result = match Endpoint::from_static(uri) {
+            Ok(endpoint) => Endpoint::balance_list([endpoint], ChannelConfig::new()).await,
+            Err(status) => Err(status),
+        };
+        assert_eq!(result.unwrap_err().code(), Code::InvalidArgument, "{uri}");
+    }
 }
 
 #[tokio::test]
@@ -723,7 +774,7 @@ async fn stream_keeps_its_executor_owner_after_last_balanced_channel_drops() {
     peer.stop().await;
 }
 
-async fn channel_id_for_peer(peer: SocketAddr) -> i64 {
+async fn channel_and_subchannel_ids(target: &str) -> (i64, i64) {
     use pbrs_grpc::channelz::{Channelz, ChannelzService, GetTopChannelsRequest};
     let response = Channelz::get_top_channels(
         &ChannelzService::shared_global(),
@@ -735,15 +786,43 @@ async fn channel_id_for_peer(peer: SocketAddr) -> i64 {
         .get_ref()
         .channel()
         .iter()
-        .find(|channel| {
+        .find_map(|channel| {
             channel
                 .subchannel_ref()
                 .iter()
-                .any(|reference| reference.name().to_str().unwrap() == peer.to_string())
+                .find(|reference| reference.name().to_str().unwrap() == target)
+                .map(|reference| (channel.r#ref().channel_id(), reference.subchannel_id()))
         })
-        .expect("peer subchannel identifies this test's channel")
-        .r#ref()
-        .channel_id()
+        .expect("target identifies this test's subchannel")
+}
+
+async fn assert_named_socket(target: &str, peer: SocketAddr) {
+    use pbrs_grpc::channelz::{
+        Channelz, ChannelzService, GetSocketRequest, GetSubchannelRequest, State,
+    };
+    let (_, id) = channel_and_subchannel_ids(target).await;
+    let service = ChannelzService::shared_global();
+    let mut query = GetSubchannelRequest::new();
+    query.set_subchannel_id(id);
+    let response = service.get_subchannel(Request::new(query)).await.unwrap();
+    let subchannel = response.get_ref().subchannel();
+    assert_eq!(subchannel.data().state().state(), State::Ready);
+    let mut query = GetSocketRequest::new();
+    let socket = subchannel
+        .socket_ref()
+        .iter()
+        .next()
+        .expect("connected socket");
+    query.set_socket_id(socket.socket_id());
+    let response = service.get_socket(Request::new(query)).await.unwrap();
+    let remote = response
+        .get_ref()
+        .socket()
+        .remote()
+        .tcpip_address_opt()
+        .unwrap();
+    assert_eq!(remote.port(), i32::from(peer.port()));
+    assert_eq!(remote.ip_address(), std::net::Ipv4Addr::LOCALHOST.octets());
 }
 
 async fn trace_contains(channel: i64, needle: &str) -> bool {
@@ -775,7 +854,7 @@ async fn invalid_full_update_is_atomic_and_empty_removal_can_repopulate() {
         .unwrap();
     let client = GreeterClient::new(channel.clone());
     assert_eq!(unary(&client).await.unwrap(), "UPDATE:1");
-    let id = channel_id_for_peer(peer.addr).await;
+    let (id, _) = channel_and_subchannel_ids(&peer.addr.to_string()).await;
     publish
         .send(vec![
             endpoint.clone().executor(b.clone()),
@@ -802,7 +881,9 @@ async fn invalid_full_update_is_atomic_and_empty_removal_can_repopulate() {
     .unwrap();
     assert_eq!(unary(&client).await.unwrap_err().code(), Code::Unavailable);
     count(&a.0.finished, 1).await;
-    publish.send(vec![endpoint.executor(b.clone())]).unwrap();
+    let host = format!("localhost:{}", peer.addr.port());
+    let named = Endpoint::from_shared(format!("http://{host}/same")).unwrap();
+    publish.send(vec![named.executor(b.clone())]).unwrap();
     tokio::time::timeout(BOUND, async {
         loop {
             if let Ok(tag) = unary(&client).await {
@@ -814,10 +895,37 @@ async fn invalid_full_update_is_atomic_and_empty_removal_can_repopulate() {
     })
     .await
     .unwrap();
+    assert_eq!(peer.authorities.lock().await.last(), Some(&host));
     drop(publish);
     drop(client);
     drop(channel);
     count(&b.0.finished, 1).await;
+    peer.stop().await;
+}
+
+#[tokio::test]
+async fn watched_host_case_updates_wire_authority_on_the_existing_connection() {
+    let peer = Peer::start("WIRE", false).await;
+    let first = format!("localhost:{}", peer.addr.port());
+    let second = format!("LOCALHOST:{}", peer.addr.port());
+    let endpoint = |host: &str| Endpoint::from_shared(format!("http://{host}/same")).unwrap();
+    let (publish, endpoints) = watch::channel(vec![endpoint(&first)]);
+    let channel = Endpoint::balance_channel(endpoints, ChannelConfig::new())
+        .await
+        .unwrap();
+    let client = GreeterClient::new(channel);
+    assert_eq!(unary(&client).await.unwrap(), "WIRE:1");
+    let (id, _) = channel_and_subchannel_ids(&first).await;
+    publish.send(vec![endpoint(&second)]).unwrap();
+    tokio::time::timeout(BOUND, async {
+        while !trace_contains(id, "Endpoint list updated: 1 URI entries").await {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(unary(&client).await.unwrap(), "WIRE:1");
+    assert_eq!(*peer.authorities.lock().await, [first, second]);
     peer.stop().await;
 }
 
@@ -844,7 +952,7 @@ async fn changed_watched_origin_keeps_socket_and_transport_health_watch() {
         [peer.addr.to_string(), "first.example".to_owned()]
     );
 
-    let id = channel_id_for_peer(peer.addr).await;
+    let (id, _) = channel_and_subchannel_ids(&peer.addr.to_string()).await;
     // Duplicate keys keep the last endpoint's origin and reuse the original
     // socket. The new authority's spelling reaches the wire unchanged.
     publish
@@ -901,7 +1009,7 @@ async fn a_late_failure_from_replaced_uri_cannot_discard_its_replacement() {
     let old_client = GreeterClient::new(channel.clone());
     let pending = tokio::spawn(async move { unary(&old_client).await });
     count(&queued.scheduled, 1).await;
-    let id = channel_id_for_peer(peer.addr).await;
+    let (id, _) = channel_and_subchannel_ids(&peer.addr.to_string()).await;
     publish
         .send(vec![endpoint.executor(executor.clone())])
         .unwrap();
@@ -1240,7 +1348,8 @@ mod reference {
         );
         drop(channel);
         peer.authorities.lock().await.clear();
-        for uri in [first, second] {
+        let named = format!("http://localhost:{}/three", peer.addr.port());
+        for uri in [first, second, named] {
             let expected = uri
                 .parse::<http::Uri>()
                 .unwrap()

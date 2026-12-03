@@ -4,14 +4,13 @@ use super::*;
 use crate::client::channel::{Endpoint as ClientEndpoint, balance_inputs};
 use crate::lb::{KeyedPick, KeyedRoundRobin};
 
-#[derive(Clone)]
 pub(crate) struct Route {
     id: usize,
     uri: http::Uri,
     /// Preserve the URI spelling, including a leading-zero port.
     authority: Authority,
     origin: Option<Arc<http::Uri>>,
-    address: ResolvedAddress,
+    tcp_target: String,
     executor: crate::executor::TaskExecutor,
 }
 
@@ -84,38 +83,40 @@ fn snapshot(
         .collect();
     let mut result = Snapshot::default();
     for input in ordered {
-        let address = ResolvedAddress::Tcp(input.address);
-        let route = match old.get(&input.uri) {
-            Some(route)
-                if route.address == address && route.executor.same_instance(&input.executor) =>
-            {
-                if origin_identity(route.origin.as_deref())
+        let authority =
+            input.uri.authority().cloned().ok_or_else(|| {
+                Status::invalid_argument("balanced endpoint URI needs an authority")
+            })?;
+        let existing = old
+            .get(&input.uri)
+            .copied()
+            .filter(|route| route.executor.same_instance(&input.executor));
+        // URI keys compare hostnames case-insensitively. A spelling-only
+        // change can reuse the connection while updating the wire authority.
+        let route = if let Some(route) = existing.filter(|route| {
+            route.authority.as_str() == authority.as_str()
+                && origin_identity(route.origin.as_deref())
                     == origin_identity(input.origin.as_deref())
-                {
-                    Arc::clone(route)
-                } else {
-                    Arc::new(Route {
-                        origin: input.origin,
-                        ..route.as_ref().clone()
-                    })
-                }
-            }
-            _ => {
+        }) {
+            Arc::clone(route)
+        } else {
+            let id = if let Some(route) = existing {
+                route.id
+            } else {
                 let id = *next_id;
                 *next_id = next_id.checked_add(1).ok_or_else(|| {
                     Status::resource_exhausted("balanced endpoint identity space exhausted")
                 })?;
-                Arc::new(Route {
-                    id,
-                    authority: input.uri.authority().cloned().ok_or_else(|| {
-                        Status::invalid_argument("balanced endpoint URI needs an authority")
-                    })?,
-                    uri: input.uri,
-                    origin: input.origin,
-                    address,
-                    executor: input.executor,
-                })
-            }
+                id
+            };
+            Arc::new(Route {
+                id,
+                authority,
+                uri: input.uri,
+                origin: input.origin,
+                tcp_target: input.tcp_target,
+                executor: input.executor,
+            })
         };
         result.by_id.insert(route.id, Arc::clone(&route));
         result.ordered.push(route);
@@ -335,7 +336,7 @@ impl Balanced {
                             send: None,
                             stop: None,
                             busy: None,
-                            address: Some(route.address.clone()),
+                            address: None,
                             channelz_socket: None,
                             channelz_subchannel: None,
                         }))
@@ -377,15 +378,11 @@ impl Balanced {
                 }
             }
             drop(lease);
-            inner.note_dial_start(&entry, &route.address).await;
+            inner
+                .note_subchannel_dial_start(&entry, &route.tcp_target)
+                .await;
             let started = tokio::time::Instant::now();
-            let dial = dial_resolved_with_executor(
-                self.display,
-                route.address.clone(),
-                inner.dial,
-                None,
-                &route.executor,
-            );
+            let dial = dial_tcp(&route.tcp_target, inner.dial, None, &route.executor);
             let result = match tokio::time::timeout(inner.dial.handshake_timeout(), dial).await {
                 Ok(result) => result,
                 Err(_) => Err(Status::unavailable(format!(
@@ -410,8 +407,7 @@ impl Balanced {
                     let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
                     let driver = slot.stop.clone();
                     let generation = slot.r#gen;
-                    let socket =
-                        Some(inner.note_dial_ok(&mut slot, Some(&route.address), peer, local));
+                    let socket = Some(inner.note_dial_ok(&mut slot, None, peer, local));
                     drop(slot);
                     self.policy.note_success(&id).await;
                     if let Some(observer) = observer {
@@ -448,9 +444,7 @@ impl Balanced {
                         continue;
                     }
                     self.policy.note_failure(&id, status.clone()).await;
-                    inner
-                        .note_dial_err(Some(&entry), Some(&route.address), &status)
-                        .await;
+                    inner.note_dial_err(Some(&entry), None, &status).await;
                     if let Some(observer) = observer {
                         observer.on_reconnect(&ReconnectEvent {
                             target: self.display,

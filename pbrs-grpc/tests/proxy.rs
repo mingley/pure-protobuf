@@ -206,23 +206,21 @@ async fn proxy_tunnels_hostname_target() {
     let (proxy_addr, log) = start_proxy(None).await;
     let _guard = EnvGuard::set(&[("HTTPS_PROXY", &proxy_addr.to_string()), ("NO_PROXY", "")]);
 
-    // Name-based target exercises the `connect(host)` proxy path.
-    let channel = Channel::connect(format!("localhost:{}", addr.port()))
+    let host = format!("localhost:{}", addr.port());
+    let endpoint = pbrs_grpc::Endpoint::from_shared(format!("http://{host}/balanced")).unwrap();
+    let direct = Channel::connect(host.clone())
         .await
-        .expect("connect via proxy");
-    let client = GreeterClient::new(channel);
-    client
-        .say_hello(Request::new(req("ada")))
+        .expect("direct URI target");
+    let balanced = pbrs_grpc::Endpoint::balance_list([endpoint], pbrs_grpc::ChannelConfig::new())
         .await
-        .expect("unary through proxy");
-
-    let targets = log.targets.lock().expect("log").clone();
-    assert_eq!(targets.len(), 1);
-    assert!(
-        targets[0].ends_with(&format!(":{}", addr.port())),
-        "CONNECT target carries the port: {:?}",
-        targets[0]
-    );
+        .expect("balanced URI target");
+    for channel in [direct, balanced] {
+        GreeterClient::new(channel)
+            .say_hello(Request::new(req("ada")))
+            .await
+            .expect("unary through proxy");
+    }
+    assert_eq!(*log.targets.lock().expect("log"), [host.clone(), host]);
 }
 
 #[tokio::test]
