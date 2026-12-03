@@ -1082,6 +1082,7 @@ pub struct ChannelConfig {
     tcp_user_timeout_ms_plus_one: Option<NonZeroU32>,
     local_address: Option<SocketAddr>,
     connect_timeout: Duration,
+    happy_eyeballs_delay_ms: u16,
     max_connection_idle: Option<Duration>,
     max_connection_age: Option<Duration>,
     max_connection_age_grace: Duration,
@@ -1128,6 +1129,7 @@ impl Default for ChannelConfig {
             tcp_user_timeout_ms_plus_one: None,
             local_address: None,
             connect_timeout: DEFAULT_CONNECT_TIMEOUT,
+            happy_eyeballs_delay_ms: 250,
             max_connection_idle: None,
             max_connection_age: None,
             max_connection_age_grace: DEFAULT_MAX_CONNECTION_AGE_GRACE,
@@ -1551,6 +1553,20 @@ impl ChannelConfig {
         self
     }
 
+    /// Set the delay between address attempts on a native `pick_first` channel.
+    ///
+    /// The first address starts immediately. If its handshake is still pending,
+    /// the next address starts after this delay. The A61 default is 250 ms,
+    /// with configured values clamped to 100 ms through 2 s. Like the gRPC
+    /// channel argument, this setting uses whole milliseconds (rounded down).
+    #[must_use]
+    pub fn happy_eyeballs_delay(mut self, delay: Duration) -> Self {
+        self.happy_eyeballs_delay_ms = u16::try_from(delay.as_millis())
+            .unwrap_or(u16::MAX)
+            .clamp(100, 2_000);
+        self
+    }
+
     /// Close a connection that has had no outstanding RPCs for this long.
     /// Disabled by default. Values below 1 ms are raised to 1 ms.
     ///
@@ -1912,6 +1928,12 @@ impl ChannelConfig {
     #[must_use]
     pub fn dial_timeout(self) -> Duration {
         self.connect_timeout
+    }
+
+    /// Effective Happy Eyeballs delay. See [`Self::happy_eyeballs_delay`].
+    #[must_use]
+    pub fn connection_attempt_delay(self) -> Duration {
+        Duration::from_millis(u64::from(self.happy_eyeballs_delay_ms))
     }
 
     /// Configured max connection idle, if any. See [`Self::max_connection_idle`].

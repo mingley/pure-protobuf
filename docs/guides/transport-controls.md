@@ -31,6 +31,7 @@ async fn connect() -> Result<Channel, Status> {
 |---|---|---|
 | `tcp_nodelay` | `true` | Disables Nagle's algorithm on native TCP connections, including TLS. |
 | `local_ip_address` | OS-selected source | Selects a source IPv4 or IPv6 address for native TCP dials with an OS-assigned port. |
+| `happy_eyeballs_delay` | 250 ms | Sets the interval between successive connection attempts in the resolver's `pick_first` race. |
 | `tcp_user_timeout` | Environment, HTTP/2 keepalive timeout when enabled, or kernel default | Limits how long Linux TCP can wait for acknowledgement of sent data or for the peer's zero receive window to reopen. |
 | `keep_alive_interval` | Disabled | Sends HTTP/2 PINGs at the configured interval. |
 | `keep_alive_timeout` | 20 seconds | Closes a connection whose PING is not acknowledged in time. |
@@ -88,6 +89,20 @@ when the native transport opens the TCP socket.
 [Loopback tests](../../pbrs-grpc/tests/transport_policies.rs) ·
 [Tonic Endpoint API](https://docs.rs/tonic/0.14.6/tonic/transport/struct.Endpoint.html#method.local_address)
 
+## Race resolved addresses
+
+For a resolver-managed `pick_first` channel, use
+`ChannelConfig::new().happy_eyeballs_delay(Duration::from_millis(150))` to
+start the next address after 150 ms while a previous attempt is still
+handshaking. The first connection to finish its handshakes wins. If the
+latest attempt fails, the next address can start immediately. Failure of an
+older attempt leaves the latest attempt's timer running. The setting uses
+whole milliseconds and clamps to 100 ms through 2 seconds. The getter is
+`connection_attempt_delay()`. This option is in development after the
+`0.1.2` candidate at `f1677ea`.
+[gRFC A61](https://github.com/grpc/proposal/blob/master/A61-IPv4-IPv6-dualstack-backends.md) ·
+[Resolver tests](../../pbrs-grpc/tests/resolver.rs)
+
 ## Request origin and dial target
 
 `Endpoint::origin(uri)` sets the request URI's scheme and authority without
@@ -103,6 +118,15 @@ authority on that clone and preserves the logical scheme. Static and watched
 balance helpers validate origins as part of admitting an endpoint list.
 Per-endpoint origins for balanced channels are available on `main` after the
 `pbrs-grpc 0.1.1` release. That release supports origins on direct channels.
+
+On `main` after the `f1677ea` candidate, `Endpoint::balance_list` and
+`Endpoint::balance_channel` also accept plaintext DNS targets such as
+`http://backend.example:8080`. New connections dial the hostname, including
+after a disconnect. The selected URI supplies the request authority and the
+shared channel configuration supplies socket settings. A full-URI route
+retains its identity across an origin-only update. For TLS with a named peer
+use a TLS channel with a resolver-managed target.
+[Balanced endpoint tests](../../pbrs-grpc/tests/balance_executors.rs)
 
 The [endpoint-origin tests](../../pbrs-grpc/tests/endpoint_origin.rs) cover all
 four call shapes, eager/lazy/custom connections, TLS/SNI, clone overrides and

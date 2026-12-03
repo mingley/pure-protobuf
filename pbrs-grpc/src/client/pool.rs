@@ -3247,15 +3247,9 @@ async fn dial_resolved_with_executor(
     }
 }
 
-/// Happy-Eyeballs connection-attempt delay (A61, RFC 8305 §5):
-/// start the next address when the previous attempt neither
-/// succeeds nor fails within 250ms. A61 allows a channel arg in
-/// [100ms, 2s]; no knob yet, so the default is fixed.
-const HAPPY_EYEBALLS_DELAY: Duration = Duration::from_millis(250);
-
-/// Race full dials over the policy's ordered plan (A61): attempts
-/// start staggered by [`HAPPY_EYEBALLS_DELAY`], a fast failure starts
-/// the next address immediately, and the first fully READY dial wins
+/// Race full dials over the policy's ordered plan (A61). Attempts start
+/// staggered by [`ChannelConfig::happy_eyeballs_delay`]. Failure of the latest
+/// attempt starts the next address immediately. The first fully READY dial wins
 /// (TCP, TLS, and HTTP/2 all complete). Losers are aborted and any
 /// already-completed loser connection is shut down, so no duplicate
 /// established connection leaks. Each attempt is bounded by the
@@ -3275,21 +3269,16 @@ async fn dial_racing(
     };
     let timeout = config.handshake_timeout();
     let mut pending: JoinSet<Result<(ResolvedAddress, Dialed), Status>> = JoinSet::new();
-    spawn_dial_attempt(&mut pending, display, first, config, tls, timeout);
-    let mut stagger = Box::pin(tokio::time::sleep(HAPPY_EYEBALLS_DELAY));
+    let delay = config.connection_attempt_delay();
+    let mut latest = spawn_dial_attempt(&mut pending, display, first, config, tls, timeout);
+    let mut stagger = Box::pin(tokio::time::sleep(delay));
     let mut last_error: Option<Status> = None;
     loop {
-        let has_more = rest.len() > 0;
         tokio::select! {
-            () = &mut stagger, if has_more && !pending.is_empty() => {
-                if let Some(next) = rest.next() {
-                    spawn_dial_attempt(&mut pending, display, next, config, tls, timeout);
-                }
-                stagger.as_mut().reset(tokio::time::Instant::now() + HAPPY_EYEBALLS_DELAY);
-            }
-            result = pending.join_next() => {
-                match result {
-                    Some(Ok(Ok(won))) => {
+            () = &mut stagger, if rest.len() > 0 => {}
+            Some(result) = pending.join_next_with_id() => {
+                let (failed, status) = match result {
+                    Ok((_, Ok(won))) => {
                         pending.abort_all();
                         while let Some(done) = pending.join_next().await {
                             if let Ok(Ok((_, dialed))) = done {
@@ -3298,33 +3287,24 @@ async fn dial_racing(
                         }
                         return Ok(won);
                     }
-                    other => {
-                        match other {
-                            Some(Ok(Err(status))) => last_error = Some(status),
-                            Some(Err(_)) if last_error.is_none() => {
-                                last_error = Some(Status::unavailable(format!(
-                                    "connect {display}: dial task ended"
-                                )));
-                            }
-                            Some(Ok(Ok(_))) | Some(Err(_)) | None => {}
-                        }
-                        if pending.is_empty() {
-                            if let Some(next) = rest.next() {
-                                spawn_dial_attempt(&mut pending, display, next, config, tls, timeout);
-                                stagger
-                                    .as_mut()
-                                    .reset(tokio::time::Instant::now() + HAPPY_EYEBALLS_DELAY);
-                            } else {
-                                return Err(last_error.unwrap_or_else(|| {
-                                    Status::unavailable(format!(
-                                        "connect {display}: no addresses answered"
-                                    ))
-                                }));
-                            }
-                        }
-                    }
+                    Ok((id, Err(status))) => (id, status),
+                    Err(error) => (error.id(), last_error.take().unwrap_or_else(|| {
+                        Status::unavailable(format!("connect {display}: dial task ended"))
+                    })),
+                };
+                if pending.is_empty() && rest.len() == 0 {
+                    return Err(status);
+                }
+                last_error = Some(status);
+                // Only the attempt that started the current timer can advance it.
+                if failed != latest {
+                    continue;
                 }
             }
+        }
+        if let Some(next) = rest.next() {
+            latest = spawn_dial_attempt(&mut pending, display, next, config, tls, timeout);
+            stagger.as_mut().reset(tokio::time::Instant::now() + delay);
         }
     }
 }
@@ -3337,19 +3317,21 @@ fn spawn_dial_attempt(
     config: ChannelConfig,
     tls: Option<&ClientTls>,
     timeout: Duration,
-) {
+) -> tokio::task::Id {
     let display = display.to_owned();
     let owned_tls = tls.cloned();
-    pending.spawn(async move {
-        let dial = dial_resolved(&display, addr.clone(), config, owned_tls.as_ref());
-        match tokio::time::timeout(timeout, dial).await {
-            Ok(Ok(dialed)) => Ok((addr, dialed)),
-            Ok(Err(status)) => Err(status),
-            Err(_) => Err(Status::unavailable(format!(
-                "connect {display} [{addr:?}]: timed out after {timeout:?}"
-            ))),
-        }
-    });
+    pending
+        .spawn(async move {
+            let dial = dial_resolved(&display, addr.clone(), config, owned_tls.as_ref());
+            match tokio::time::timeout(timeout, dial).await {
+                Ok(Ok(dialed)) => Ok((addr, dialed)),
+                Ok(Err(status)) => Err(status),
+                Err(_) => Err(Status::unavailable(format!(
+                    "connect {display} [{addr:?}]: timed out after {timeout:?}"
+                ))),
+            }
+        })
+        .id()
 }
 
 /// One A17 Watch loop for a subchannel connection: streams

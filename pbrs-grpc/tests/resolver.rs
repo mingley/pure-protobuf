@@ -734,6 +734,77 @@ async fn pick_first_skips_dead_first_address() {
     unary_tag_is(&client, "B:ada").await;
 }
 
+#[test]
+fn happy_eyeballs_delay_default_and_bounds() {
+    let config = ChannelConfig::new();
+    assert_eq!(
+        config.connection_attempt_delay(),
+        Duration::from_millis(250)
+    );
+    let min = Duration::from_millis(100);
+    let max = Duration::from_secs(2);
+    let fractional = Duration::from_nanos(425_123_456);
+    for (requested, expected) in [
+        (Duration::ZERO, min),
+        (min, min),
+        (fractional, Duration::from_millis(425)),
+        (max, max),
+        (Duration::MAX, max),
+    ] {
+        assert_eq!(
+            config
+                .happy_eyeballs_delay(requested)
+                .connection_attempt_delay(),
+            expected
+        );
+    }
+}
+
+#[tokio::test]
+async fn happy_eyeballs_staggers_attempts_and_advances_only_on_current_failure() {
+    // Three real peers hold the HTTP/2 handshake until we close their sockets.
+    let (a, first) = bind().await;
+    let (b, second) = bind().await;
+    let (c, third) = bind().await;
+    let (winner, _, _guard) = serve_named("winner").await;
+    let delay = Duration::from_millis(400);
+    let channel = Channel::connect_uri_with(
+        &format!("ipv4:{a},{b},{c},{winner}"),
+        ChannelConfig::new().happy_eyeballs_delay(delay),
+        ResolverConfig::static_only(),
+    )
+    .await
+    .expect("channel");
+    let start = tokio::time::Instant::now();
+    let rpc = tokio::spawn(async move {
+        unary_tag_is(&GreeterClient::new(channel), "winner:ada").await;
+    });
+    let (_second, third) = tokio::time::timeout(Duration::from_secs(10), async {
+        let (first, _) = first.accept().await.expect("first dial");
+        let (second, _) = second.accept().await.expect("second dial");
+        assert!(start.elapsed() >= delay, "initial stagger fired early");
+        drop(first); // Out-of-order failure must leave the second attempt's timer running.
+        let (third, _) = third.accept().await.expect("third dial");
+        assert!(start.elapsed() >= 2 * delay, "second stagger fired early");
+        (second, third)
+    })
+    .await
+    .expect("staggered dials");
+    // Closing the latest attempt advances immediately even with the second
+    // attempt pending. Keep the test task runnable so Tokio cannot auto-advance.
+    tokio::time::pause();
+    drop(third);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !rpc.is_finished() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "dial waited for another stagger"
+        );
+        tokio::task::yield_now().await;
+    }
+    rpc.await.expect("successful unary RPC");
+}
+
 /// Keep an answer in place until the test explicitly changes phase.
 /// Returning from a lookup is not an acknowledgement that the picker applied it.
 struct CurrentAddrs(tokio::sync::watch::Receiver<Vec<SocketAddr>>);
