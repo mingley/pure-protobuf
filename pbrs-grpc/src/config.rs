@@ -2,7 +2,7 @@
 
 use crate::compression::{Codec, CompressionAlgorithm};
 use crate::limits::MessageLimits;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::num::NonZeroU32;
 use std::time::Duration;
 
@@ -1508,12 +1508,22 @@ impl ChannelConfig {
     ///
     /// Distinct from [`crate::Rpc::local_addr`] / [`crate::Request::local_addr`]:
     /// those are the accepted interface after the handshake, not this source
-    /// bind. Distinct from tonic's `Endpoint::local_address`, which takes an
-    /// `IpAddr` and always binds port 0. There is no live
-    /// `Channel::local_address` setter: this overlay is handshake-only.
+    /// bind. Use [`Self::local_ip_address`] for an IP-only bind or to clear it.
+    /// Source binding applies when a connection is opened.
     #[must_use]
     pub fn local_address(mut self, addr: SocketAddr) -> Self {
         self.local_address = Some(addr);
+        self
+    }
+
+    /// Select a source IP for native TCP dials, using an OS-assigned port.
+    ///
+    /// `Some(ip)` replaces any source address and port set by [`Self::local_address`].
+    /// `None` clears the bind and lets the OS select the source. As with a
+    /// fixed socket address, the source must match the dialed address family.
+    #[must_use]
+    pub fn local_ip_address(mut self, addr: Option<IpAddr>) -> Self {
+        self.local_address = addr.map(|ip| SocketAddr::new(ip, 0));
         self
     }
 

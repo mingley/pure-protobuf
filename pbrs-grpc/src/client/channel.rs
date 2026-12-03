@@ -21,7 +21,7 @@ use http::Uri;
 use http::uri::Authority;
 use std::fmt;
 use std::future::Future;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 #[cfg(unix)]
 use std::path::Path;
 use std::sync::Arc;
@@ -280,6 +280,17 @@ impl Endpoint {
     #[must_use]
     pub fn with_config(mut self, config: ChannelConfig) -> Self {
         self.config = config;
+        self
+    }
+
+    /// Select the source IP for [`Self::connect`] and [`Self::connect_lazy`].
+    ///
+    /// TCP chooses the source port. `None` clears a previously configured bind,
+    /// including one supplied by [`Self::with_config`]. For balanced channels,
+    /// set [`ChannelConfig::local_ip_address`] on the shared configuration.
+    #[must_use]
+    pub fn local_address(mut self, addr: Option<IpAddr>) -> Self {
+        self.config = self.config.local_ip_address(addr);
         self
     }
 

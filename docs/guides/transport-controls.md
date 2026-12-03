@@ -30,6 +30,7 @@ async fn connect() -> Result<Channel, Status> {
 | Setting | Default | Effect |
 |---|---|---|
 | `tcp_nodelay` | `true` | Disables Nagle's algorithm on native TCP connections, including TLS. |
+| `local_ip_address` | OS-selected source | Selects a source IPv4 or IPv6 address for native TCP dials with an OS-assigned port. |
 | `tcp_user_timeout` | Environment, HTTP/2 keepalive timeout when enabled, or kernel default | Limits how long Linux TCP can wait for acknowledgement of sent data or for the peer's zero receive window to reopen. |
 | `keep_alive_interval` | Disabled | Sends HTTP/2 PINGs at the configured interval. |
 | `keep_alive_timeout` | 20 seconds | Closes a connection whose PING is not acknowledged in time. |
@@ -59,6 +60,33 @@ This behavior is in the checkout following the `0.1.1` release.
 Other platforms, Unix sockets, `Channel::from_io` and caller connectors skip
 this socket option.
 [Upstream gRFC A18](https://github.com/grpc/proposal/blob/master/A18-tcp-user-timeout.md)
+
+## Select a client source IP
+
+In the `pbrs-grpc 0.1.2` candidate, an eager or lazy native TCP endpoint can
+select the source IP just as a Tonic 0.14.6 endpoint can. For example, a client
+dialing an IPv4 loopback server can request the IPv4 loopback interface:
+
+```rust
+use std::net::{IpAddr, Ipv4Addr};
+use pbrs_grpc::{Channel, Endpoint, Status};
+
+async fn connect() -> Result<Channel, Status> {
+    Endpoint::from_static("http://127.0.0.1:50051")?
+        .local_address(Some(IpAddr::V4(Ipv4Addr::LOCALHOST)))
+        .connect()
+        .await
+}
+```
+
+The OS allocates the source port. Pass `None` to clear an inherited bind,
+including a fixed port. For static or watched balancing, set
+`ChannelConfig::local_ip_address` on the shared configuration. Use
+`ChannelConfig::local_address(SocketAddr)` to select a port explicitly.
+Choose a source IP in the dial target's address family. These options apply
+when the native transport opens the TCP socket.
+[Loopback tests](../../pbrs-grpc/tests/transport_policies.rs) ·
+[Tonic Endpoint API](https://docs.rs/tonic/0.14.6/tonic/transport/struct.Endpoint.html#method.local_address)
 
 ## Request origin and dial target
 
