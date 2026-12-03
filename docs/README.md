@@ -1,11 +1,14 @@
 # Documentation
 
-Start with a working example, then open the guide for your task.
+To try the native Rust gRPC client and server, install `protoc` and run
+`cargo run -p pbrs-grpc-example-greeter` from the repository root. The greeter
+exercises unary, client-streaming, server-streaming and bidirectional calls.
+[Example source and expected output](../examples/greeter/README.md)
 
 | Task | Read |
 |---|---|
 | Generate and use protobuf messages | [Message quickstart](../README.md#quick-start-install-generate-use) |
-| Build a gRPC service | [Greeter example](../examples/greeter/README.md), [gRPC guide](grpc.md) |
+| Build a gRPC service | [Generated client and server guide](grpc.md) |
 | Use streaming calls | [RPC shapes](guides/rpc-shapes.md) |
 | Tune connections and scheduling | [Transport controls](guides/transport-controls.md) |
 | Configure code generation | [Codegen guide](guides/codegen.md) |
@@ -13,13 +16,15 @@ Start with a working example, then open the guide for your task.
 | Retain selected byte payloads | [Byte storage and input lifetimes](guides/bytes.md) |
 | Store unique map entries in key order | [Ordered maps](guides/maps.md) |
 | Choose lazy or owned nested messages | [Storage choices](guides/codegen.md#owned-nested-message-fields), [codec benchmark commands](benchmarks/running.md#message-codecs) |
-| Move from tonic/prost | [Migration guide](guides/migration.md), [Tonic adapter](../protobuf-tonic/README.md), [comparison](guides/comparison.md), [parity audit](parity.md) |
+| Keep Tonic transport and adopt pbrs messages | [Tonic adapter](../protobuf-tonic/README.md), [migration guide](guides/migration.md) |
+| Keep Prost messages and adopt the native transport | [Runnable Tonic ports](../examples/tonic-ports/README.md), [compare migration paths](guides/comparison.md#choose-a-migration-path) |
+| Check feature and wire compatibility | [Tonic/Prost parity audit](parity.md), [gRFC inventory](grfc.md), [official interoperability cases by peer and direction](../tests/interop/README.md) |
 | Co-host with axum/Tower or serve gRPC-Web | [gRPC guide](grpc.md#message-codecs-and-tower-integration), [axum co-host example](../examples/axum-cohost/README.md) |
 | Add authentication and middleware | [Interceptors](guides/interceptors.md) |
 | Deploy and operate a service | [TLS, limits and shutdown](guides/production-service.md), [operations](guides/operations.md) |
 | Review runtime and generator changes | [Evidence guide](evidence/README.md) |
 | Check release readiness | [Release checklist](release-readiness.md), [recorded checks](status.md), [release policy](RELEASE.md), [changelog](../CHANGELOG.md) |
-| Compare performance | [Results](benchmarks.md), [run benchmarks](benchmarks/running.md) |
+| Compare native gRPC and Tonic with the same message codec | [Matched-codec TCP results](benchmarks/native-data-20261123.md#standard-tcp-comparison-with-tonic), [benchmark commands](benchmarks/running.md), [all workloads including codec-only tests](benchmarks.md) |
 | Follow the implementation goal | [Goal and next milestone](ROADMAP.md#goal-and-next-milestone), [current work queue](../TODO.md) |
 
 For exact API signatures, see [docs.rs/pbrs](https://docs.rs/pbrs),
@@ -31,6 +36,8 @@ for supported versions and remaining compatibility work.
 
 Implementation details live in [architecture](architecture.md),
 [runtime design](design.md) and [design decisions](decisions/README.md).
-Contributors should start with the [current work queue](../TODO.md).
+To select contributor work, run `python3 scripts/plan-status.py --ready` from
+the repository root. Each [task card](plan/world-class/tasks.json) records
+its dependencies and acceptance criteria.
 The [full documentation map](documentation-map.md) links the behavior
 references, test tools and historical evidence.

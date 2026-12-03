@@ -4,13 +4,15 @@
 [![Documentation](https://docs.rs/pbrs/badge.svg)](https://docs.rs/pbrs)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 
-`pbrs` is a Protocol Buffers runtime and code generator with the Google
-protobuf v4 application API. The workspace also includes `pbrs-grpc` for
-gRPC over HTTP/2 and `protobuf-tonic` for using pbrs messages with tonic 0.14+.
+Pure Protobuf provides a Rust Protocol Buffers runtime and code generator
+(`pbrs`) with the Google protobuf v4 application API, and a native HTTP/2
+gRPC client and server (`pbrs-grpc`). You can adopt either layer independently:
+keep Tonic with `pbrs` messages through `protobuf-tonic`, or keep Prost
+messages with the native transport. [Compare migration paths](docs/guides/comparison.md#choose-a-migration-path)
 
-[Documentation](docs/README.md) · [gRPC example](examples/greeter/README.md)
+[Run the Rust gRPC greeter](examples/greeter/README.md) · [Documentation](docs/README.md)
+· [gRFC coverage](docs/grfc.md) · [Tonic/Prost parity](docs/parity.md)
 · [Benchmark results](docs/benchmarks.md) · [Run benchmarks](docs/benchmarks/running.md)
-· [Parity audit](docs/parity.md)
 
 **Status:** conformance is tested through Protocol Buffers Edition 2023.
 Edition 2024 generation supports a [defined subset](docs/edition-2024.md).
