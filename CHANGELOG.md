@@ -1,5 +1,7 @@
 # Changelog
 
+<a id="unreleased"></a>
+
 ## 0.2.3 / 0.1.2 (release candidate)
 
 | Crate | Candidate | Changes for consumers |
@@ -21,6 +23,8 @@ for the supported feature set.
   details. Replacing a 256-byte binary value requested 352 bytes across two
   allocations, down from 694 bytes across three on Rust 1.100.0.
   [Measurement and reproduction](docs/evidence/binary-metadata-20261203/README.md)
+- Decode padded base64 metadata and status details in one pass. Padded and
+  unpadded values keep their existing validation rules.
 - Decode repeated binary gRPC metadata when an HTTP intermediary joins the
   values with commas. Decoded iteration preserves their wire order.
 - Reduce the cost of encoding streaming replies and uploads by keeping the

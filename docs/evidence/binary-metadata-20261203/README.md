@@ -38,3 +38,13 @@ MANIFEST
 done
 git worktree remove "$work/base"
 ```
+
+## Padded peer values
+
+To reproduce the receive-side check, use the two-build procedure above with
+baseline `a9d43879` and append `-- decode` to the Cargo command. Across
+1,000 public `get_bin` calls on the same host, `AQ==` and `AQI=` went from
+2,000 allocator calls to 1,000 each. The unpadded controls `AQ`, `AQI`
+and `AQID` stayed at 1,000. The probe seeds the encoded text before counting.
+The wire test `custom_metadata_joined_by_http_intermediary` covers padded
+input through a native server.

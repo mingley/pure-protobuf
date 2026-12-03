@@ -1,47 +1,6 @@
 name: stream-burst diagnostic
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/stream-burst.yml"
-      - ".cargo/**"
-      - "rustfmt.toml"
-      - "rust-toolchain*"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "build.rs"
-      - "src/**"
-      - "proto/**"
-      - "pbrs-grpc/**"
-      - "protobuf-tonic/**"
-      - "prost_tat/**"
-      - "v4_tat/**"
-      - "bench/devloop/**"
-      - "bench/corpora/otlp/protos/**"
-      - "scripts/build-pinned-protoc.sh"
-      - "scripts/fetch-protobuf.sh"
-      - "vendor/google/**"
-  pull_request:
-    paths:
-      - ".github/workflows/stream-burst.yml"
-      - ".cargo/**"
-      - "rustfmt.toml"
-      - "rust-toolchain*"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "build.rs"
-      - "src/**"
-      - "proto/**"
-      - "pbrs-grpc/**"
-      - "protobuf-tonic/**"
-      - "prost_tat/**"
-      - "v4_tat/**"
-      - "bench/devloop/**"
-      - "bench/corpora/otlp/protos/**"
-      - "scripts/build-pinned-protoc.sh"
-      - "scripts/fetch-protobuf.sh"
-      - "vendor/google/**"
   workflow_dispatch:
     inputs:
       head_sha:

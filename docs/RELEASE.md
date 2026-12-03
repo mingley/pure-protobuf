@@ -101,6 +101,22 @@ tagged workflow publishes, verify that each new name/version is present on
 crates.io and that the workflow recorded all three on the same release SHA.
 Adapters remain free to use different versions from the core crate.
 
+## CI budget and release qualification
+
+Routine pushes and pull requests run [Quick checks](../.github/workflows/quick.yml)
+on one Linux runner with a 15-minute limit. The job checks formatting, planner
+and release policy, documentation links, Rust libraries and native wire tests.
+Kernel changes can also trigger focused Miri checks. The broader compatibility
+matrix runs weekly or on demand, with shared-consumer checks on selected PRs.
+Performance and parity diagnostics are available by manual dispatch.
+
+A push changing [the candidate record](release-readiness.md) requests the
+full release matrix and its automatic dry-run on that exact revision. Update
+the record on the **final candidate commit**, including after a fix that
+changes the candidate. To rehearse another revision on demand, dispatch
+`Release` there with `dry_run=true`. A routine green quick check is
+insufficient for signing.
+
 ## Required CI
 
 Tag pushes and manual requests call
@@ -156,7 +172,7 @@ development push; the publisher still requires every job on its exact SHA.
    core version needs aligned source requirements even if an adapter version
    stays put; verify that its *already-published* requirement admits the new
    core, and never claim a skipped adapter gained unpublished source changes.
-2. Land that change on `main`. Successful CI starts an automatic package and
+2. Land that change and the candidate record on `main`. Successful full CI starts an automatic package and
    provenance rehearsal for that exact commit. Neither action publishes.
 3. Sign an annotated tag on the SHA with `v` plus a version that **matches at least one** crate
    manifest (for example `v0.2.2` for `pbrs` `0.2.2`, or

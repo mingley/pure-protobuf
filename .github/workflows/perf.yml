@@ -3,31 +3,6 @@
 name: dev-loop perf
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "src/**"
-      - "pbrs-grpc/src/**"
-      - "protobuf-tonic/src/**"
-      - "bench/devloop/**"
-      - "rust-toolchain.toml"
-      - "scripts/devloop.sh"
-      - "scripts/devloop-rpc-base-compat.py"
-      - "scripts/devloop-rpc-input-overlay.patch"
-      - "scripts/perf-report.py"
-      - ".github/workflows/perf.yml"
-  pull_request:
-    paths:
-      - "src/**"
-      - "pbrs-grpc/src/**"
-      - "protobuf-tonic/src/**"
-      - "bench/devloop/**"
-      - "rust-toolchain.toml"
-      - "scripts/devloop.sh"
-      - "scripts/devloop-rpc-base-compat.py"
-      - "scripts/devloop-rpc-input-overlay.patch"
-      - "scripts/perf-report.py"
-      - ".github/workflows/perf.yml"
   workflow_dispatch:
     inputs:
       base_sha:

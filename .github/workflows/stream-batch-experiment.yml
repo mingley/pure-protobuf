@@ -1,11 +1,6 @@
 name: One-off stream-batch capacity diagnostic
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/stream-batch-experiment.yml"
-      - ".github/experiments/stream-batch-16k.patch"
   workflow_dispatch:
 
 permissions:

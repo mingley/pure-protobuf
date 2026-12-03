@@ -757,10 +757,14 @@ fn binary_values(value: &HeaderValue, binary: bool) -> impl Iterator<Item = Opti
 
 pub(crate) fn decode_base64(raw: impl AsRef<[u8]>) -> Option<Vec<u8>> {
     let bytes = raw.as_ref();
-    STANDARD_NO_PAD
-        .decode(bytes)
-        .or_else(|_| STANDARD.decode(bytes))
-        .ok()
+    // Each engine validates its own padding rules. Select before allocating
+    // the output so padded peer values need only one decode.
+    let engine = if bytes.last() == Some(&b'=') {
+        &STANDARD
+    } else {
+        &STANDARD_NO_PAD
+    };
+    engine.decode(bytes).ok()
 }
 
 #[cfg(test)]
@@ -1348,6 +1352,13 @@ mod tests {
         let md = Metadata::from_headers(&raw);
         assert_eq!(md.get_bin("a-bin").as_deref(), Some(&[0u8][..]));
         assert_eq!(md.get_bin("b-bin").as_deref(), Some(&[0u8][..]));
+    }
+
+    #[test]
+    fn malformed_padding_and_noncanonical_trailing_bits_are_rejected() {
+        for invalid in ["AQ=", "AQ===", "A=AA", "AR==", "AR", "AQI==", "AQJ="] {
+            assert_eq!(super::decode_base64(invalid), None, "{invalid}");
+        }
     }
 
     #[test]

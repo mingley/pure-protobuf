@@ -3,7 +3,9 @@ name: ci
 on:
   push:
     branches: [main]
-  pull_request:
+    # Commit the candidate record to request exact-source qualification.
+    paths:
+      - 'docs/release-readiness.md'
   # release.yml calls this so a tag/dispatch publish cannot proceed on a SHA
   # whose required lane failed or was skipped.
   workflow_call:

@@ -30,7 +30,7 @@ remain workload-specific. Use the [full gRFC inventory](docs/grfc.md) and
 
 | Capability | Current evidence | Next qualification |
 |---|---|---|
-| Standard binary metadata | Implemented. CH-09 recorded ordinary echoes against Go and C++ in both directions. Joined header values now have a registry-h2-to-native unary regression in `interop_assertions`. grpcio 1.86.0 echoed an ordinary binary value with the native server, but its own server returned INTERNAL for a raw `AQ==,Ag` field. | Exercise joined initial metadata and trailers across a proxy in both directions. |
+| Standard binary metadata | Implemented. CH-09 recorded ordinary echoes against Go and C++ in both directions. The native parser decodes padded and unpadded peer values in one pass. Joined header values have a registry-h2-to-native unary regression in `interop_assertions`. grpcio 1.86.0 echoed an ordinary binary value with the native server, but its own server returned INTERNAL for a raw `AQ==,Ag` field. | Exercise joined initial metadata and trailers across a proxy in both directions. |
 | G1 negotiated binary metadata | Missing. Draft G1 specifies HTTP/2 setting `0xfe03` and NUL-prefixed values. Ordinary base64 echoes exercise the default protocol. | Establish a supporting official peer and deployment need before implementing the draft extension. |
 | A6 retries | Partial. Unary retry and pre-commit server-stream retry ship. See the [retry contract](docs/retry-contract.md). | Qualify streaming replay and throttling separately. |
 | A51 ORCA | Implemented and tested. CH-06 records grpc-go wire goldens and per-call and out-of-band support. | Retain both directions when changing load-report encoding. |

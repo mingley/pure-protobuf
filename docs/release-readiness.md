@@ -12,7 +12,12 @@ promotion gates.
 
 The manifests target `pbrs 0.2.3`, `pbrs-grpc 0.1.2` and
 `protobuf-tonic 0.1.2`. The [changelog](../CHANGELOG.md) lists the candidate
-changes. Track exact-source CI and the three-package rehearsal before signing.
+changes. The previous candidate passed both official interop jobs and package
+consumers. Its documentation check failed on two links to the Unreleased
+section and the macOS job was cancelled. This candidate restores the anchor
+and also covers single-pass decoding of padded binary metadata. Use its own
+CI and three-package rehearsal before signing.
+[Previous qualification](https://github.com/mingley/pure-protobuf/actions/runs/47162081465)
 
 ## Published versions
 

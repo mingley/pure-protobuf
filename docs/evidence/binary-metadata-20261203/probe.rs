@@ -22,6 +22,20 @@ unsafe impl GlobalAlloc for Counter {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("decode") {
+        for encoded in ["AQ==", "AQ", "AQI=", "AQI", "AQID", "AQ=", "A!"] {
+            // get_bin accepts a stored base64 string. Seed the encoded form
+            // directly so the measurement includes decoding only.
+            let mut metadata = Metadata::new();
+            metadata.insert("x-wire", encoded).unwrap();
+            let starting = CALLS.load(Relaxed);
+            for _ in 0..1000 {
+                std::hint::black_box(metadata.get_bin("x-wire"));
+            }
+            println!("{encoded}: {} allocations", CALLS.load(Relaxed) - starting);
+        }
+        return;
+    }
     for size in [0, 16, 256, 4096] {
         let mut metadata = Metadata::new();
         let value = vec![3; size];
