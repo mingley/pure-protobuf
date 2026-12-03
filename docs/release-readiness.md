@@ -8,6 +8,12 @@ promotion gates.
 
 <a id="candidate-versions"></a>
 
+## Next release candidate
+
+The manifests target `pbrs 0.2.3`, `pbrs-grpc 0.1.2` and
+`protobuf-tonic 0.1.2`. The [changelog](../CHANGELOG.md) lists the candidate
+changes. Track exact-source CI and the three-package rehearsal before signing.
+
 ## Published versions
 
 | Crate | Version | Scope |

@@ -349,7 +349,7 @@ impl Metadata {
         }
         let name = header_name(key)?;
         let encoded = STANDARD_NO_PAD.encode(value.as_ref());
-        let value = HeaderValue::from_str(&encoded)
+        let value = HeaderValue::try_from(encoded)
             .map_err(|e| Status::internal(format!("base64 metadata: {e}")))?;
         self.headers_mut().append(name, value);
         Ok(())
@@ -376,7 +376,7 @@ impl Metadata {
         }
         let name = header_name(key)?;
         let encoded = STANDARD_NO_PAD.encode(value.as_ref());
-        let value = HeaderValue::from_str(&encoded)
+        let value = HeaderValue::try_from(encoded)
             .map_err(|e| Status::internal(format!("base64 metadata: {e}")))?;
         drop(self.headers_mut().insert(name, value));
         Ok(())

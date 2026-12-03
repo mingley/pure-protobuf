@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.2.3 / 0.1.2 (release candidate)
+
+- Reuse the base64 output buffer when writing binary gRPC metadata and status
+  details. Replacing a 256-byte binary value requested 352 bytes across two
+  allocations, down from 694 bytes across three on Rust 1.100.0.
+  [Measurement and reproduction](docs/evidence/binary-metadata-20261203/README.md)
 - Decode repeated binary gRPC metadata when an HTTP intermediary joins the
   values with commas. Decoded iteration preserves their wire order.
 

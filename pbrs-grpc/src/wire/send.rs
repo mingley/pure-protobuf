@@ -265,7 +265,7 @@ pub(crate) fn grpc_trailers(status: &Status) -> Result<HeaderMap, Status> {
     }
     if !status.details().is_empty() {
         let encoded = STANDARD_NO_PAD.encode(status.details());
-        let val = HeaderValue::from_str(&encoded).map_err(|e| Status::internal(e.to_string()))?;
+        let val = HeaderValue::try_from(encoded).map_err(|e| Status::internal(e.to_string()))?;
         map.insert(GRPC_STATUS_DETAILS_BIN, val);
     }
     status.metadata().write_to(&mut map)?;

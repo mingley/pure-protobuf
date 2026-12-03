@@ -45,6 +45,13 @@ raw paired samples, source revisions and losses. Run allocation instrumentation
 separately from timing. Report codec-only and whole-stack results separately.
 Record validated user-visible changes under Unreleased for the next crate update.
 
+For a matched-codec reference, the two large-unary loopback runs on
+`9f10505c` measured native/Tonic p99 at 487.1/488.4 and 440.6/479.1 µs.
+Both used pbrs messages. The 1.3 µs margin in the first run leaves little
+room for host variance. Repeat with one endpoint fixed and collect endpoint
+CPU and allocation counts before attributing a gain to either side.
+[Run settings, raw samples and cross-host results](docs/benchmarks/native-data-20261123.md)
+
 ## Start here
 
 Run these from the repository root:
