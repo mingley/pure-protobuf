@@ -108,7 +108,13 @@ on one Linux runner with a 15-minute limit. The job checks formatting, planner
 and release policy, documentation links, Rust libraries and native wire tests.
 Pull requests that touch the selected HTTP/2 kernel paths also run focused
 Miri checks. Compatibility, broader Miri, performance and parity campaigns
-are available on demand.
+are available on demand. On `f1677ea`, the one routine Linux job
+took 1 minute 43 seconds. In its release rehearsal the Linux
+`cargo test --workspace` step alone took 30 minutes 56 seconds. The rehearsal
+invokes full CI once, so a separate full `ci` dispatch for the same candidate
+repeats that work.
+[Quick check timing](https://github.com/mingley/pure-protobuf/actions/runs/47179497910/job/144514461529) ·
+[Release test timing](https://github.com/mingley/pure-protobuf/actions/runs/47180796474/job/144519207982)
 
 Choose a workflow according to the decision you need to make:
 
@@ -235,19 +241,33 @@ dry-run described below.
 
 ### Provenance rehearsal and verification
 
-Run a dry dispatch from the candidate commit. After it succeeds, download the
-`release-provenance-<sha>` workflow artifact and confirm that it contains three
-`.crate` archives and `pure-protobuf-<sha>.cdx.json`. Verify any downloaded
-file against GitHub's attestation service with:
+Use the commit SHA and rehearsal run ID from the [candidate record](release-readiness.md#candidate-versions).
+A successful rehearsal contains the three crate archives, its CycloneDX SBOM
+and `release-context.json`. Verify all five with a current GitHub CLI.
 
 ```bash
-gh attestation verify pbrs-<version>.crate --repo mingley/pure-protobuf
-gh attestation verify pure-protobuf-<sha>.cdx.json --repo mingley/pure-protobuf
+set -euo pipefail
+: "${CANDIDATE_SHA:?Set CANDIDATE_SHA to the reviewed full commit SHA}"
+: "${REHEARSAL_RUN:?Set REHEARSAL_RUN to its successful Release run ID}"
+repo=mingley/pure-protobuf
+dist="$(mktemp -d)"
+gh run download "$REHEARSAL_RUN" --repo "$repo" \
+  --name "release-provenance-$CANDIDATE_SHA" --dir "$dist"
+jq -e --arg sha "$CANDIDATE_SHA" --arg run "$REHEARSAL_RUN" \
+  '.mode == "dry-run" and .source.sha == $sha and .source.checked_out_sha == $sha
+   and .workflow.run_id == $run and .required_ci.result == "success"' "$dist/release-context.json"
+shopt -s nullglob
+crates=("$dist"/*.crate)
+[[ ${#crates[@]} == 3 ]]
+for file in "${crates[@]}" "$dist/pure-protobuf-$CANDIDATE_SHA.cdx.json" "$dist/release-context.json"; do
+  gh attestation verify "$file" --repo "$repo" --source-digest "$CANDIDATE_SHA" \
+    --signer-workflow "$repo/.github/workflows/release.yml" --deny-self-hosted-runners
+done
+sha256sum "${crates[@]}"
 ```
 
-The attestation binds each artifact digest to the workflow identity and source
-SHA. It does not sign the Git tag; tag signature verification is the separate,
-fail-closed check before an upload.
+Compare the three SHA-256 values to the candidate record. The maintainer's
+signed Git tag selects the qualified source for publication.
 
 ## Recovery
 

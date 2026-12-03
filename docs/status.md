@@ -14,6 +14,12 @@ working examples and task guides.
 
 ## Current source and release-rehearsal records
 
+- The December 3 Release rehearsal passed all 14 CI gates and packaged
+  `pbrs 0.2.3`, `pbrs-grpc 0.1.2`, and `protobuf-tonic 0.1.2` from
+  `f1677ea`. The independent local archives matched all three attested
+  SHA-256 values. [Candidate and archive digests](release-readiness.md#candidate-versions) ·
+  [Rehearsal](https://github.com/mingley/pure-protobuf/actions/runs/47180796474)
+
 - At [`65b81bf8`](https://github.com/mingley/pure-protobuf/commit/65b81bf818f6437196bbe28bd2d8eb56139f43b8),
   all 14 [CI jobs](https://github.com/mingley/pure-protobuf/actions/runs/44618528084),
   five enabled [compatibility jobs](https://github.com/mingley/pure-protobuf/actions/runs/44618528070),

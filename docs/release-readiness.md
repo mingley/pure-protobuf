@@ -14,23 +14,62 @@ The manifests target `pbrs 0.2.3`, `pbrs-grpc 0.1.2` and
 `protobuf-tonic 0.1.2`. The [candidate changelog](../CHANGELOG.md#unreleased)
 lists the changes for each crate.
 
-**Qualification is pending.** At `68240a6`, Quick checks passed and 12 of the
-14 full CI jobs passed, including official Go and C++ gRPC interoperability,
-protobuf conformance, isolated package consumers and public API semver checks.
-The documentation contract passed after the candidate restored the changelog
-anchor used by the README and status page. The Linux workspace test then failed
-when a fresh offline fixture could not resolve the yanked version of
-`pin-project-lite` (0.2.17) from its cache. The macOS job was canceled.
-[Full CI](https://github.com/mingley/pure-protobuf/actions/runs/47170291651) ·
-[Linux test steps](https://github.com/mingley/pure-protobuf/actions/runs/47170291651/job/144481458423) ·
-[Quick checks](https://github.com/mingley/pure-protobuf/actions/runs/47170291684)
+**Ready for maintainer signing and publication.** The candidate is
+`f1677ea6871bc92dea40b3c746403e15a152db57`. GitHub Release rehearsal
+`47180796474`, attempt 1, ran all 14 required CI jobs, selected the same
+source and packaged all three crates. All 16 jobs passed. Its context records
+`dry-run`, an empty release tag, and successful reusable CI. The workflow
+skipped tag verification, crates.io authentication and GitHub Release creation.
+Use this exact commit for the maintainer's `v0.2.3` tag. Later development on
+main is listed separately.
+[Candidate source](https://github.com/mingley/pure-protobuf/tree/f1677ea6871bc92dea40b3c746403e15a152db57) ·
+[Release rehearsal](https://github.com/mingley/pure-protobuf/actions/runs/47180796474) ·
+[Packaging job](https://github.com/mingley/pure-protobuf/actions/runs/47180796474/job/144553793867) ·
+[Development after this candidate](../CHANGELOG.md#post-candidate)
 
-GitHub recorded no packaging rehearsal for `68240a6`. The subsequent Release
-workflow skipped all jobs. When selecting a later commit from main, run the
-explicit `Release` rehearsal with `dry_run=true` on that source. Record the
-qualified SHA and digests for all three archives before signing that SHA.
-[Skipped Release run](https://github.com/mingley/pure-protobuf/actions/runs/47174392197) ·
-[Release procedure](RELEASE.md#cutting-a-release)
+| Candidate archive | SHA-256 verified against GitHub build provenance |
+| --- | --- |
+| `pbrs-0.2.3.crate` | `2cc3a24b1768ff6e6bbd8de9b7ed4815eef7a18fd77e443545817151b390d68f` |
+| `pbrs-grpc-0.1.2.crate` | `504bd32b8c9c9575f3fa0242b3d2e81597ed9fc19b9ef5990e2ab03248d53802` |
+| `protobuf-tonic-0.1.2.crate` | `72cd95278becf532e52f20f95ae32be15eeee121eb1b4a62f02428d674fb9102` |
+
+An independent local rehearsal produced these same three digests. A fresh
+offline application consumed all three unpacked archives, and 448 original
+package members matched the candidate source. The same GitHub-signed statement
+covers the release context and the CycloneDX SBOM. The context digest matched
+an independent reconstruction from the source and run identity. The verifier's
+network denied access to the ZIP download host, so the SBOM contents and
+outer ZIP digest were not independently checked. GitHub reports the ZIP
+at 2,487,249 bytes with SHA-256
+`84bfb8fe7a0828dc168fbcaa45748f811b7419a44c2baabea2b596f0e1d817f2`.
+[Rehearsal artifact](https://github.com/mingley/pure-protobuf/actions/runs/47180796474/artifacts/15768555807) ·
+[Download and verify the five files](RELEASE.md#provenance-rehearsal-and-verification)
+
+The full Linux suite passed the fresh offline cross-version gRPC consumer that
+had failed on `68240a6`. The regression exercises generated clients and servers.
+The candidate raises the minimum `pin-project-lite` to 0.2.19 and updates the
+affected lockfiles. Isolated package consumers, API semver, official Go and
+C++ interoperability, protobuf conformance, macOS onboarding, and stable and
+Rust 1.85 i686 checks also passed.
+[Linux workspace tests](https://github.com/mingley/pure-protobuf/actions/runs/47180796474/job/144519207982) ·
+[Package consumers](https://github.com/mingley/pure-protobuf/actions/runs/47180796474/job/144519208036) ·
+[Interop coverage](parity.md) ·
+[Quick checks](https://github.com/mingley/pure-protobuf/actions/runs/47179497910)
+
+To reproduce the consumer checks, use the candidate checkout with protoc on
+PATH and Cargo's dependencies cached.
+
+```sh
+cargo test --locked -p pbrs --test codegen_compat test_live_cross_version_stubs_and_unimplemented_behavior -- --exact
+cargo test --locked -p pbrs --test package_consumer
+DRY_RUN=1 ./scripts/publish-crates.sh
+```
+
+On the earlier `68240a6` attempt the changelog anchor passed validation, but
+a fresh offline consumer could not resolve the yanked 0.2.17 dependency.
+Twelve of fourteen jobs passed. The Linux suite failed and macOS was canceled.
+[Earlier CI](https://github.com/mingley/pure-protobuf/actions/runs/47170291651) ·
+[Earlier Linux failure](https://github.com/mingley/pure-protobuf/actions/runs/47170291651/job/144481458423)
 
 ## Published versions
 

@@ -19,9 +19,10 @@ Edition 2024 generation supports a [defined subset](docs/edition-2024.md).
 See the [support policy](docs/support-policy.md)
 for supported versions and deployment guidance.
 The [benchmark results](docs/benchmarks.md) show measured improvements and remaining
-CPU, allocation and bulk losses. Each result names the source it tested;
-full performance and release qualification remain open.
-See [implementation status](docs/status.md) for compatibility details.
+CPU, allocation and bulk losses. Each result names its tested commit.
+See the [release record](docs/release-readiness.md#candidate-versions) for
+the exact candidate and the [implementation status](docs/status.md) for
+compatibility and production qualification.
 
 If you use proto2 messages with required children or MessageSet, regenerate
 bindings to get the [merge](docs/evidence/grpc-required-merge-20261026/README.md)

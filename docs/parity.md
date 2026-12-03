@@ -9,6 +9,15 @@
 | Can a Tonic or Prost application use it? | Applications can keep Prost messages with native gRPC, or keep Tonic with pbrs messages. Generated pbrs messages expose accessor methods and their own Rust traits. The [migration guide](guides/comparison.md#choose-a-migration-path) shows both integration paths. Native client and server passed the pinned [grpc-go](https://github.com/mingley/pure-protobuf/actions/runs/47180796474/job/144519207825) and [C++](https://github.com/mingley/pure-protobuf/actions/runs/47180796474/job/144519208052) interop jobs on `f1677ea`. The [gRFC inventory](grfc.md) tracks gaps including xDS and client-streaming/bidi policy retries. |
 | Where does it beat Tonic or Prost? | In the [28-fixture v0.2.2 survey](benchmarks/release-v0.2.2.md#owned-message-codecs), pbrs beat Prost on 16 owned decodes, tied once and lost 11. Prost won 22 construction cases. Against Google's upb on that run, pbrs won 27 of 28 owned decodes. The sparse RPC fixture favored upb on both tested hosts. With the same pbrs messages on both stacks, native large-unary throughput at concurrency 16 was 1.49× Tonic's on one Linux host. Another host missed the server-download gate twice and the large-unary latency gate once. [TCP measurements and raw samples](benchmarks/native-data-20261123.md#standard-tcp-comparison-with-tonic) |
 
+On the December candidate, gRPC-Go passed all 42 standard interop cases and
+four compression cases. Its matrix marks eight additional compression cases
+unsupported. The C++ job passed 36 of 36 cases. The same Go job passed eight
+local HTTP/2 client probes and two local server probes. Its separate attempt
+to run the original upstream Go server probes recorded two cases as unrun
+because the pinned upstream checkout was unavailable in that job.
+[gRPC-Go job and probe reports](https://github.com/mingley/pure-protobuf/actions/runs/47180796474/job/144519207825)
+· [C++ results](https://github.com/mingley/pure-protobuf/actions/runs/47180796474/job/144519208052)
+
 **Isolating the server.** The [December 3 plaintext TCP screen](evidence/grpc-matched-endpoints-20261203/README.md)
 completed 524,288 RPCs on `bc4f20bc` across four native/Tonic endpoint
 pairings, all using Prost 0.14.4 and 1 KiB payloads. With the native client
