@@ -1024,7 +1024,7 @@ pub(crate) async fn drain_to_wire<Resp: CodecMessage + Send>(
     // One map lookup for the whole response. Each encoded message then
     // touches the entry's atomics.
     let channelz_entry = channelz_socket.and_then(crate::channelz::socket_entry);
-    let mut items = Vec::with_capacity(OutBatch::BURST);
+    let mut items = Vec::with_capacity(stream.initial_batch_capacity(OutBatch::BURST));
     let mut batch_permit = crate::limits::BytePermit::empty();
     let mut interactive = false;
     loop {

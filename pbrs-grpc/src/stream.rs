@@ -709,6 +709,15 @@ impl<T> Streaming<T> {
         }
     }
 
+    /// Size the initial receiver scratch to the channel's capacity. The caller
+    /// can still drain up to the full burst if the producer refills concurrently.
+    pub(crate) fn initial_batch_capacity(&self, burst: usize) -> usize {
+        match &self.source {
+            Source::Channel(rx) => rx.max_capacity().min(burst),
+            _ => burst,
+        }
+    }
+
     /// Take up to `limit` already-queued messages without waiting.
     ///
     /// Used to top up a batch without blocking. A wire-backed stream has
@@ -968,6 +977,17 @@ mod tests {
     use crate::status::{Code, Status};
     use futures_core::stream::FusedStream;
 
+    #[tokio::test]
+    async fn channel_batch_reservation_uses_capacity_even_when_full() {
+        for (capacity, expected) in [(1, 1), (8, 8), (64, 64), (128, 64)] {
+            let (tx, stream) = Streaming::channel(capacity);
+            for _ in 0..capacity {
+                tx.send(reply("queued")).await.expect("room in channel");
+            }
+            assert_eq!(stream.initial_batch_capacity(64), expected);
+        }
+    }
+
     #[cfg(feature = "tower")]
     #[tokio::test]
     async fn external_input_accepts_send_without_sync_and_preserves_stream_auto_traits() {
@@ -1007,6 +1027,7 @@ mod tests {
                 crate::compat::iter((0..128).map(|_| Ok::<_, crate::Status>(reply("ready"))));
             let mut stream =
                 Streaming::from_input(input, crate::MessageLimits::unlimited(), false, bound);
+            assert_eq!(stream.initial_batch_capacity(64), 64);
             let mut batch = Vec::new();
             assert_eq!(stream.recv_many(&mut batch, 64).await, bound);
             assert_eq!(batch.len(), bound);
