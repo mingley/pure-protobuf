@@ -1,0 +1,53 @@
+--- a/src/table.rs
++++ b/src/table.rs
+@@ -848,6 +848,8 @@
+     desc: Arc<MessageDescriptor>,
+     /// Field dispatch entries, sorted by number (see [`build_table`]).
+     entries: Vec<FieldEntry>,
++    /// Leading fields numbered 1 through this count, in table order.
++    dense_len: usize,
+     /// Oneof members per entry index (`None` for non-oneof fields).
+     oneof: Vec<Option<Vec<u32>>>,
+     /// Closed-enum descriptors per entry index for unknown-value checks.
+@@ -886,7 +888,11 @@
+     let mut oneof = Vec::with_capacity(entries.len());
+     let mut enums = Vec::with_capacity(entries.len());
+     let mut required = Vec::new();
+-    for entry in &entries {
++    let mut dense_len = 0;
++    for (index, entry) in entries.iter().enumerate() {
++        if index == dense_len && entry.number as usize == index + 1 {
++            dense_len += 1;
++        }
+         let field = desc.field(entry.number);
+         oneof.push(
+             field
+@@ -929,6 +935,7 @@
+     DynamicTable {
+         desc: desc.clone(),
+         entries,
++        dense_len,
+         oneof,
+         enums,
+         required,
+@@ -1109,10 +1116,16 @@
+             merge_dynamic_message_set(ctx, table, msg, data, pos, wire_type, depth)?;
+             continue;
+         }
+-        let Ok(index) = table
+-            .entries
+-            .binary_search_by_key(&number, |entry| entry.number)
+-        else {
++        let offset = number.wrapping_sub(1) as usize;
++        let index = if offset < table.dense_len {
++            Some(offset)
++        } else {
++            table.entries[table.dense_len..]
++                .binary_search_by_key(&number, |entry| entry.number)
++                .ok()
++                .map(|offset| table.dense_len + offset)
++        };
++        let Some(index) = index else {
+             let unknown = capture_unknown_with_depth(data, pos, number, wire_type, depth)?;
+             msg.unknown_mut().fields.push(unknown);
+             continue;

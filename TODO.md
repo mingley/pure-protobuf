@@ -181,9 +181,14 @@ fixture. Retain the raw samples, including ties and losses.
    For native reflection, an already parsed name read took 3.68 ns versus
    5.28 ns for `prost-reflect`. Parsing an empty message took 51.49 versus
    18.21 ns. Borrowing the pool and table during parse barely changed the
-   full-message read and slowed the empty control in both runs. Measure the
-   root table lookup and message construction separately.
-   [Per-operation CPU, allocation counts and rejected prototype](docs/evidence/reflection-person-20261207/parse-cost/README.md)
+   full-message read and slowed the empty control in both runs. A later
+   shortcut cut pool-less `google.protobuf.Empty` from 71.43 to 13.42 ns,
+   but increased the dense scalar parse from 402.98 to 423.51 ns and slowed
+   nested sparse messages. On the same dense input the shipping pooled
+   reader took 270.93 ns and one heap request, against seven requests without
+   a pool. Measure caller-owned table reuse with the same descriptor and
+   retain controls for extensions, unknowns and changed descriptors.
+   [Per-operation CPU and allocations](docs/evidence/reflection-person-20261207/parse-cost/README.md) · [Three experiments and their regressions](docs/evidence/reflection-person-20261207/field-lookup-empty/README.md)
 2. **Live client uploads.** Measure 64 messages of 512 bytes on a fixed
    server with the same codec. A larger first buffer saved 24% of requested
    allocation bytes per RPC. Interactive eight-message bidi lost 2.45% in

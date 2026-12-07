@@ -47,7 +47,7 @@ their recorded revisions. All three qualification targets remain open.
 | A9 JSON encode | unmeasured | Not gated, no table |
 | A10 JSON decode | unmeasured | Not gated, not measured |
 | A11 text | unmeasured | Not gated, not measured |
-| A12 dynamic decode | unmeasured | Dynamic C++/upb and hyperpb peer harnesses exist; complete matched comparisons remain open |
+| A12 dynamic decode | partial | [Native vs prost-reflect](evidence/reflection-person-20261207/field-lookup-empty/README.md) covers dense, sparse, unknown, required and empty messages. The shipping pool-less four-field parse took 403 ns against 250 ns for its peer. Matched C++/upb, hyperpb and independent-host comparisons remain open. |
 | A13 allocations/retained | unmeasured | Counting-allocator snapshots exist; upb C arenas and borrowed input buffers are excluded, so total-memory comparisons remain open |
 | A14 1–64 MiB | unmeasured | Historical 1–5 MiB tables plus SB-13 diagnostics through 8 MiB; no full qualified 64 MiB matrix |
 | A15 mutate-then-encode | unmeasured | Diagnostic declares no winners |

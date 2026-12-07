@@ -1,0 +1,10 @@
+{
+  "0": {
+    "before": "usage_usec 13011834025\nuser_usec 11467413827\nsystem_usec 1544420198\nnice_usec 0\nnr_periods 89355\nnr_throttled 1252\nthrottled_usec 40467635\nnr_bursts 0\nburst_usec 0\n",
+    "after": "usage_usec 13021344514\nuser_usec 11476792886\nsystem_usec 1544551627\nnice_usec 0\nnr_periods 89403\nnr_throttled 1252\nthrottled_usec 40467635\nnr_bursts 0\nburst_usec 0\n"
+  },
+  "1": {
+    "before": "usage_usec 13021344514\nuser_usec 11476792886\nsystem_usec 1544551627\nnice_usec 0\nnr_periods 89403\nnr_throttled 1252\nthrottled_usec 40467635\nnr_bursts 0\nburst_usec 0\n",
+    "after": "usage_usec 13031199627\nuser_usec 11486370380\nsystem_usec 1544829246\nnice_usec 0\nnr_periods 89453\nnr_throttled 1252\nthrottled_usec 40467635\nnr_bursts 0\nburst_usec 0\n"
+  }
+}

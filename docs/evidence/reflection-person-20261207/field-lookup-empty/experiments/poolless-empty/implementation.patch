@@ -1,0 +1,10 @@
+--- a/src/dynamic.rs
++++ b/src/dynamic.rs
+@@ -1227,3 +1227,7 @@
+     pub fn parse_with(desc: Arc<MessageDescriptor>, data: &[u8]) -> Result<Self, ParseError> {
++        // An empty wire cannot set a field, and a fieldless descriptor has no required fields.
++        if data.is_empty() && desc.fields.is_empty() {
++            return Ok(Self::new(desc));
++        }
+         Self::parse_with_pool(desc, None, data)
+     }

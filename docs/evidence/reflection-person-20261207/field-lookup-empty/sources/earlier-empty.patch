@@ -1,0 +1,17 @@
+--- a/empty.rs
++++ b/empty.rs
+@@ -22,14 +22,6 @@
+     fn verify(&self) {
+         for wire in [&[][..], UNKNOWN] {
+             let expected_unknowns = usize::from(!wire.is_empty());
+-            let unpooled = DynamicMessage::parse_with(self.desc.clone(), wire).unwrap();
+-            assert!(unpooled.pool().is_none());
+-            assert!(Arc::ptr_eq(unpooled.descriptor(), &self.desc));
+-            assert_eq!(unpooled.serialize().unwrap(), wire);
+-            assert_eq!(
+-                unpooled.unknown_fields().fields.as_slice().len(),
+-                expected_unknowns
+-            );
+             let peer = Peer::decode(self.peer.clone(), wire).unwrap();
+             for pool in [Some(self.pool.clone()), None] {
+                 let parsed =

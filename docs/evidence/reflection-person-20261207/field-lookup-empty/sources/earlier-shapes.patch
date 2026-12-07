@@ -1,0 +1,53 @@
+--- a/shapes.rs
++++ b/shapes.rs
+@@ -141,9 +141,6 @@
+     for f in &controls {
+         let m =
+             DynamicMessage::parse_with_pool(f.desc.clone(), Some(pool.clone()), &f.wire).unwrap();
+-        let without_pool = DynamicMessage::parse_with(f.desc.clone(), &f.wire).unwrap();
+-        assert_eq!(without_pool, m, "{}", f.name);
+-        assert!(without_pool.pool().is_none());
+         let p = Peer::decode(f.peer.clone(), f.wire.as_slice()).unwrap();
+         let a = m.serialize().unwrap();
+         let b = p.encode_to_vec();
+@@ -159,12 +156,7 @@
+             "{}",
+             f.name
+         );
+-        assert_eq!(
+-            m.unknown_fields().fields.as_slice().len(),
+-            f.unknowns,
+-            "{}",
+-            f.name
+-        );
++        assert_eq!(m.unknown_fields().fields.as_slice().len(), f.unknowns, "{}", f.name);
+         if f.name == "sparse-oneof-ext" {
+             assert_eq!(m.get_singular(512), Some(&Value::Int32(9)));
+             assert!(!m.has(40));
+@@ -184,7 +176,6 @@
+             DynamicMessage::parse_with_pool(required.clone(), Some(pool.clone()), &invalid)
+                 .is_err()
+         );
+-        assert!(DynamicMessage::parse_with(required.clone(), &invalid).is_err());
+     }
+     if args[2] == "verify" {
+         println!(
+@@ -193,8 +184,7 @@
+         return;
+     }
+     let native = args[2] == "native";
+-    let unpooled = args[2] == "native-unpooled";
+-    assert!(native || unpooled || args[2] == "peer");
++    assert!(native || args[2] == "peer");
+     let rotation: usize = args[3].parse().unwrap();
+     for pos in 0..controls.len() {
+         let f = &controls[(pos + rotation) % controls.len()];
+@@ -208,8 +198,6 @@
+                     )
+                     .unwrap(),
+                 );
+-            } else if unpooled {
+-                black_box(DynamicMessage::parse_with(f.desc.clone(), black_box(&f.wire)).unwrap());
+             } else {
+                 black_box(Peer::decode(f.peer.clone(), black_box(f.wire.as_slice())).unwrap());
+             }

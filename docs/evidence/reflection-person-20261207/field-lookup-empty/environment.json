@@ -1,0 +1,70 @@
+{
+  "baseline": "6efb67c67a7bc32fb32e82a23a32b729a49d8b8f",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "cpu_affinity": 4,
+  "cpu_quota": "400000 100000",
+  "os": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "rust": "1.100.0",
+  "protoc": "35.1",
+  "dependencies": {
+    "prost": "0.14.4",
+    "prost-reflect": "0.16.5"
+  },
+  "descriptors": {
+    "person.fds": "76ecf4e9c3f72b21efcc20613cd1241e11008b97a1610e4098c2c405606260e0",
+    "shapes.fds": "b9307ae4315e99a0ebd51ddd0886d5eb844e5146f6e2a7ad35308c3aaa46d64d",
+    "empty.fds": "2e128cda32a47594857810e8bb8ed9616e34bbd3e301f42bf8fb1b424c332799"
+  },
+  "studies": {
+    "dense-prefix": {
+      "source": "src/table.rs",
+      "baseline_sha256": "39d61885d3cd8a9c295ffb00baa4cc933a8bf21b81167fe21f34d2588c6f1fe9",
+      "candidate_sha256": "d7ca19b843109be14b877f4ab2eb82e203d56a769d9a09508319fad2ac5d792b",
+      "patch_sha256": "da12faac3380c28d7ab0cd2f96dc62f5bf6c58e76e694035c3b65b5fbe157937",
+      "captured_binary_sha256": {
+        "base": "ab59373c4887cfb4b2dea060c9073a59a21b1d9235717205703cfe6a2ed68d34",
+        "base-alloc": "e5c532b1e6e14e22e32b0e27024ebebdff6fbcd88073ee02aa5b85f10860860a",
+        "base-shapes": "b54a5f218d5b9e6ef66cea284aa87c51b7a4611e0cd0a52e5f88cc40fea567df",
+        "candidate": "d013e6a27ee81846d2e42def3af1cc75166401366d2abe53b81a8003cc6ecb68",
+        "candidate-alloc": "b871700169df98f423aa78f451661b65a1c14977a05d9dda0114b10e029bd9e8",
+        "candidate-shapes": "cf3cfd64304a33a6a81570cea65e742bb12752f7f78bdb809ff68bdac7116cf2"
+      }
+    },
+    "shared-empty": {
+      "source": "src/dynamic.rs",
+      "baseline_sha256": "0c0b1f078d88ae18d802c714d836e2c09b5297283ef4dc9012d289f2a3093aec",
+      "candidate_sha256": "13f8833dc46c2e4c2b97b633fc011f796a0d81209cd8b5fe1bdfbfea34f88b34",
+      "patch_sha256": "eb4725aec673b9ded1b375354c9fe4f2b31ae15b4c76ea8a34dcd9332b1267e4",
+      "captured_binary_sha256": {
+        "base": "ab59373c4887cfb4b2dea060c9073a59a21b1d9235717205703cfe6a2ed68d34",
+        "base-alloc": "e5c532b1e6e14e22e32b0e27024ebebdff6fbcd88073ee02aa5b85f10860860a",
+        "base-empty": "e9b31cec2b15b196b04cf7ab4de0f8490ac5b05f5259c26fc4df87fdcf8ae4e7",
+        "base-empty-alloc": "4c059d48fb3cb8b2b882b740e369d2623a4e853a877e92a2a9309d52cbfceb04",
+        "base-shapes": "b54a5f218d5b9e6ef66cea284aa87c51b7a4611e0cd0a52e5f88cc40fea567df",
+        "candidate": "ceef408a6ba28890d51eb7e9a768c6e2c3788c547fd139716504ed32a2f3ce91",
+        "candidate-alloc": "bd6c663aa80d920ee967dda2e6cd1f88e6b6dd164a93bb79fe9d94d03dfe0ea5",
+        "candidate-empty": "0919ef7f618d8f99553a2f6f4edb77e74d65d494a9f7f19a2298fe1bbfacbe94",
+        "candidate-empty-alloc": "bd21459365a2392d0c57d9d40164f24227f2a17f12bf31372071079776fd4230",
+        "candidate-shapes": "a31d58af4c4f9ffc9afcaf4a3482aa363bd706a58a6bbe008f047a9272e9b2ef"
+      }
+    },
+    "poolless-empty": {
+      "source": "src/dynamic.rs",
+      "baseline_sha256": "0c0b1f078d88ae18d802c714d836e2c09b5297283ef4dc9012d289f2a3093aec",
+      "candidate_sha256": "f0095e0e46dfd8be75cf51a6d3021a4a914bad0873d713203c87a3d68952029a",
+      "patch_sha256": "bfd4d6c12691b91842352b9d76cef9f21bfb67a2529c247d0bd3ae9772dc0419",
+      "captured_binary_sha256": {
+        "base": "ab59373c4887cfb4b2dea060c9073a59a21b1d9235717205703cfe6a2ed68d34",
+        "base-alloc": "e5c532b1e6e14e22e32b0e27024ebebdff6fbcd88073ee02aa5b85f10860860a",
+        "base-empty": "1714ce9b36087846cf9b2569e00f54b8531117784831c02aad9955fd37ee768f",
+        "base-empty-alloc": "02f26a1c245b1ded85d2aefaad77e8476d8e4636f3a6ea156ef6fbcf056d82c3",
+        "base-shapes": "4df13c394f6305dc23f0f671b588378c975b43c1e31e1d96aa44d9cffb9a9884",
+        "candidate": "96c11001f8d13e84b0263cc10fbc1c9e873d3dc107fb5215a362ab338d4f65e4",
+        "candidate-alloc": "0636c41f5c9e17bb4726cb6cfac6e8dc84ee97958fc6a22f9673d35e7996662c",
+        "candidate-empty": "cdb74d2ed23b5403f4d37969042e0a4dd0af26e6126cbb0a4333b79a8808553e",
+        "candidate-empty-alloc": "4f61e57cc5da9b30493c931ea63fa04bd62abad706f212320569b9bcb028fa43",
+        "candidate-shapes": "beb2a9ec6622cdc4cb66cc6854124be062effebcb6974629a61406fe771bb198"
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+--- a/src/dynamic.rs
++++ b/src/dynamic.rs
+@@ -1245,6 +1245,10 @@
+     ) -> Result<Self, ParseError> {
+         let mut msg = Self::new(desc);
+         msg.pool = pool;
++        // A fresh, fieldless message has no required fields or child values to validate.
++        if data.is_empty() && msg.desc.fields.is_empty() && depth <= RECURSION_LIMIT {
++            return Ok(msg);
++        }
+         msg.merge_bytes(data, enforce_required, depth)?;
+         Ok(msg)
+     }

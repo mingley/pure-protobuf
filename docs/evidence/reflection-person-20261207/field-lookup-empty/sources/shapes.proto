@@ -1,0 +1,13 @@
+syntax = "proto2";
+package fieldcheck;
+message Dense { optional int32 one = 1; optional int32 two = 2; optional int32 three = 3; optional int32 four = 4; }
+message Sparse {
+  optional int32 first = 17;
+  oneof pick { string text = 40; int32 id = 512; }
+  repeated int32 values = 4096 [packed = true];
+  extensions 100 to 199;
+}
+extend Sparse { optional uint32 extra = 103; }
+message Gap { optional int32 one = 1; optional int32 two = 2; optional int32 four = 4; optional Sparse nested = 8; }
+message Required { required int32 id = 1; optional Required child = 5; }
+message Empty {}
