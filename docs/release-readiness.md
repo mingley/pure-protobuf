@@ -10,11 +10,17 @@ promotion gates.
 
 ## Next release candidate
 
-Development after `v0.2.3` includes reflected closed-enum map preservation,
-plaintext hostname support on balanced channels, and the configurable A61
-connection-attempt delay. Qualification for the next set of crate versions
-is pending. A new candidate needs its own exact-source CI, consumer checks
-and release rehearsal. [Unreleased changes](../CHANGELOG.md#unreleased) ·
+The manifests target `pbrs 0.2.4`, `pbrs-grpc 0.1.3` and
+`protobuf-tonic 0.1.3`. Both adapters require the candidate core at runtime
+and build time. Crates.io had no entry for any of these three versions when
+checked December 7, 2026.
+
+The core recognizes short ASCII strings directly when parsing generated
+messages and preserves unknown closed-enum map entries in reflection.
+The native adapter adds balanced plaintext hostname dialing and an A61
+connection-attempt delay setting. The Tonic adapter picks up the new core.
+Exact-source release qualification and the hosted rehearsal are pending for
+this candidate. [Candidate changes](../CHANGELOG.md#unreleased) ·
 [Release checklist](#release-checklist)
 
 ## Published versions

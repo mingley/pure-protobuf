@@ -65,6 +65,10 @@ need it.
 
 ## Next coordinated all-crate release
 
+The coordinated patch candidate targets `pbrs 0.2.4`, `pbrs-grpc 0.1.3`
+and `protobuf-tonic 0.1.3`. Track the exact candidate and its rehearsal in
+the [release record](release-readiness.md#candidate-versions).
+
 The next production-ready release must publish **new versions of all three**
 crates: `pbrs`, `protobuf-tonic`, and `pbrs-grpc`. Before tagging, update every
 package version and both adapters' `pbrs` dependency requirements, then

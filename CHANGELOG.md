@@ -3,13 +3,21 @@
 <a id="unreleased"></a>
 <a id="post-candidate"></a>
 
-## Unreleased changes on main
+## 0.2.4 / 0.1.3 (release candidate)
 
-These changes landed after the December 4 release of `pbrs 0.2.3`,
-`pbrs-grpc 0.1.2` and `protobuf-tonic 0.1.2`. The next release needs
-its own package checks and exact-source qualification.
-[Release record](docs/release-readiness.md#candidate-versions)
+The next coordinated patch targets `pbrs 0.2.4`, `pbrs-grpc 0.1.3` and
+`protobuf-tonic 0.1.3`. Both adapters now require `pbrs 0.2.4` for runtime
+and build-time code generation. The adapter for Tonic retains its existing
+codec and generated stub interfaces. Release qualification is pending.
+[Candidate record](docs/release-readiness.md#candidate-versions) ·
+[Previous published release](#release-0-2-3)
 
+- Generated messages recognize ASCII directly when parsing string fields of
+  up to 23 bytes. In a single-core test that parsed and dropped a message
+  containing only `/v1/items`, median CPU time fell from 40.51 to 35.79 ns
+  per message. The new parser was faster in all eight paired runs. Non-ASCII
+  strings still undergo UTF-8 validation.
+  [Workload, controls and measurements](docs/evidence/inline-string-cpu-20261207/README.md)
 - Protobuf reflection now preserves an entire map entry when its closed enum
   value is unknown. Receiving an unknown value for an existing key leaves
   the previous typed value intact. Parsing and merging retain the rejected

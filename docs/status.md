@@ -2,7 +2,8 @@
 
 The signed `v0.2.3` release published `pbrs 0.2.3`, `pbrs-grpc 0.1.2` and
 `protobuf-tonic 0.1.2` from `f1677ea` on December 4, 2026. Later development
-on main awaits the next release's qualification.
+on main targets `pbrs 0.2.4` and both adapters at `0.1.3`. Qualification
+for those versions is pending.
 [Published archives](release-readiness.md#published-versions) · [Release notes](../CHANGELOG.md#release-0-2-3)
 · [Unreleased changes](../CHANGELOG.md#unreleased)
 
