@@ -72,11 +72,13 @@ method entry, then apply the configured policy:
   While a send waits for throttling, it also listens for completed outcomes.
   An outcome ready when polled takes priority over admission. Final call
   accounting can wait for the throttling mutex before returning.
-- `retryThrottling` debits every failed unary call and credits every success.
-  Retries and hedged sends past the first need more than half the bucket.
-  A6 charges qualifying failed attempts, including retryable or non-fatal
-  status codes and server pushback that prohibits a retry. The native client
-  still accounts at call completion. [A6 throttling](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#throttling-retry-attempts-and-hedged-rpcs)
+- Sequential unary and replayable pre-commit server-streaming calls debit
+  `retryThrottling` on each qualifying failure, even the final allowed
+  attempt. Ordinary fatal application statuses leave the bucket alone.
+  An explicit refusal to retry costs one token. A retry requires more
+  than half the capacity after this debit. Unary success refunds the
+  configured ratio. Hedged calls still account at completion.
+  [A6 throttling](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#throttling-retry-attempts-and-hedged-rpcs) · [Official peer comparison](evidence/grpc-a6-throttle-20261207/README.md)
 - Transparent retry runs first, is at most once per attempt, requires proof
   of non-execution before response commitment, and does not consume a policy
   attempt. Each hedged attempt retains its own response commitment when
@@ -113,10 +115,9 @@ the socket unregisters in the meantime. If the socket entry is already missing
 at lookup, neither start nor end is recorded. An unregistered socket is no
 longer queryable; a surviving parent subchannel can still receive the end count.
 
-Streaming throttling accounting is approximate. Credit and debit tap the
-headers read because the receipt of an `OK` status is read through the
-unobservable transport at commit. A6-faithful streaming throttling accounting
-is explicit follow-up work.
+Pre-commit server-streaming failures use the unary debit rules. An opened
+stream currently earns credit when the headers arrive. Accounting for its
+terminal trailers remains open.
 
 ---
 

@@ -1755,16 +1755,16 @@ impl super::Channel {
                 let cancel_log = tap
                     .as_ref()
                     .map(|logger| cancel_rx.observe_unary_cancel(logger));
-                let retry_policy = channel
-                    .method_config_for(path)
-                    .and_then(|method| method.retry_policy);
+                let state = channel.local.service_config.get();
+                let method = Self::method_entry(state.as_deref(), path);
+                let retry_policy = method.and_then(|m| m.retry_policy.as_ref());
+                let throttler = state.as_ref().and_then(|s| s.throttler.as_ref());
                 let mut replay = RequestReplay::new(frame, retry_policy.is_some(), wire.limits);
                 let mut attempt_idx = 1u32;
                 let mut policy_attempts = 1u32;
                 let mut backoff_index = 0;
-                let mut policy_dispatch = retry_policy
-                    .as_ref()
-                    .map(|_| PolicyRetryDispatch::new(&channel.local.retry_stats));
+                let mut policy_dispatch =
+                    retry_policy.map(|_| PolicyRetryDispatch::new(&channel.local.retry_stats));
                 let mut retried = false;
                 loop {
                     let _ = match remaining_timeout(deadline) {
@@ -1817,9 +1817,6 @@ impl super::Channel {
                                 );
                                 call_guard.reject(RejectionReason::SetupFailed, &status);
                             }
-                            if policy_attempts > 1 {
-                                channel.note_call_outcome(false).await;
-                            }
                             channel.local.retry_stats.record_committed(false);
                             finish_attempt(&mut attempt_guard, &status);
                             return Err(status);
@@ -1843,9 +1840,6 @@ impl super::Channel {
                                 &status,
                             );
                             call_guard.reject(RejectionReason::ByteBudgetExceeded, &status);
-                            if policy_attempts > 1 {
-                                channel.note_call_outcome(false).await;
-                            }
                             channel.local.retry_stats.record_committed(false);
                             finish_attempt(&mut attempt_guard, &status);
                             return Err(status);
@@ -1855,7 +1849,6 @@ impl super::Channel {
                         obs.on_bytes_sent(&labels(), replay.total_len());
                     }
                     let attempt_deadline = retry_policy
-                        .as_ref()
                         .and_then(|policy| policy.per_attempt_recv_timeout)
                         .and_then(|budget| deadline_from(Some(budget)))
                         .map(|capped| deadline.map_or(capped, |overall| overall.min(capped)))
@@ -1887,7 +1880,9 @@ impl super::Channel {
                             let hooked = channel.apply_response_hooks(path, response);
                             match hooked {
                                 Ok(response) => {
-                                    channel.note_call_outcome(true).await;
+                                    if let Some(bucket) = throttler {
+                                        bucket.on_success().await;
+                                    }
                                     finish_attempt(&mut attempt_guard, &Status::ok());
                                     call_guard.finish(&Status::ok());
                                     channel.local.retry_stats.record_committed(true);
@@ -1914,7 +1909,6 @@ impl super::Channel {
                                         );
                                         call_guard.cancel(CancellationReason::DeadlineExceeded);
                                     }
-                                    channel.note_call_outcome(false).await;
                                     channel.local.retry_stats.record_committed(false);
                                     finish_attempt(&mut attempt_guard, &status);
                                     call_guard.finish(&status);
@@ -1949,17 +1943,18 @@ impl super::Channel {
                             drop(_load);
                             drop(lease);
                             drop(driver);
-                            let cancelled = cancel_rx.is_cancelled();
+                            let cancelled =
+                                cancel_rx.is_cancelled() || remaining_timeout(deadline).is_err();
                             let per_attempt_timeout = status.code() == Code::DeadlineExceeded
-                                && retry_policy.as_ref().is_some_and(|policy| {
+                                && retry_policy.is_some_and(|policy| {
                                     policy.per_attempt_recv_timeout.is_some()
                                 })
                                 && remaining_timeout(deadline).is_ok()
                                 && !cancelled;
                             let decision = if !response_committed && replay.allowed() {
                                 policy_retry_delay(
-                                    &channel,
-                                    retry_policy.as_ref(),
+                                    throttler,
+                                    retry_policy,
                                     &status,
                                     policy_attempts,
                                     &mut backoff_index,
@@ -1997,7 +1992,6 @@ impl super::Channel {
                                         } else {
                                             call_guard.cancel(CancellationReason::DeadlineExceeded);
                                         }
-                                        channel.note_call_outcome(false).await;
                                         channel.local.retry_stats.record_committed(false);
                                         call_guard.finish(&sleep_status);
                                         return Err(sleep_status);
@@ -2019,7 +2013,7 @@ impl super::Channel {
                                     if !response_committed
                                         && replay.allowed()
                                         && retry_exhausted(
-                                            retry_policy.as_ref(),
+                                            retry_policy,
                                             &status,
                                             policy_attempts,
                                             per_attempt_timeout,
@@ -2049,7 +2043,6 @@ impl super::Channel {
                                 );
                                 call_guard.cancel(CancellationReason::DeadlineExceeded);
                             }
-                            channel.note_call_outcome(false).await;
                             channel.local.retry_stats.record_committed(false);
                             finish_attempt(&mut attempt_guard, &status);
                             call_guard.finish(&status);

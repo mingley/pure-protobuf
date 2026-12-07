@@ -249,7 +249,7 @@ pub(crate) enum PolicyDecision {
 
 /// Decide whether `status` earns another attempt under `policy`.
 pub(crate) async fn policy_retry_delay(
-    channel: &Channel,
+    throttler: Option<&crate::service_config::RetryThrottler>,
     policy: Option<&RetryPolicy>,
     status: &Status,
     attempts_made: u32,
@@ -257,23 +257,30 @@ pub(crate) async fn policy_retry_delay(
     per_attempt_timeout: bool,
     cancelled: bool,
 ) -> PolicyDecision {
+    let refused = matches!(
+        status.retry_pushback(),
+        Some(crate::status::Pushback::DoNotRetry)
+    );
+    let retryable = policy
+        .is_some_and(|p| per_attempt_timeout || p.retryable_status_codes.contains(&status.code()));
+    if cancelled || !(refused || retryable) {
+        return PolicyDecision::Declined;
+    }
+    // A6 charges a qualifying attempt even when it exhausts maxAttempts.
+    let allowed = match throttler {
+        Some(bucket) => bucket.debit_allows_retry().await,
+        None => true,
+    };
     let Some(policy) = policy else {
         return PolicyDecision::Declined;
     };
-    if cancelled || attempts_made >= policy.max_attempts {
+    if attempts_made >= policy.max_attempts {
         return PolicyDecision::Declined;
     }
-    if matches!(
-        status.retry_pushback(),
-        Some(crate::status::Pushback::DoNotRetry)
-    ) {
+    if refused {
         return PolicyDecision::PushbackRefused;
     }
-    let retryable = per_attempt_timeout || policy.retryable_status_codes.contains(&status.code());
-    if !retryable {
-        return PolicyDecision::Declined;
-    }
-    if !channel.retry_allowed().await {
+    if !allowed {
         return PolicyDecision::Throttled;
     }
     if let Some(crate::status::Pushback::Delay(delay)) = status.retry_pushback() {

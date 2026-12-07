@@ -4,6 +4,10 @@
 
 ## Development after the 0.2.4 candidate
 
+- Sequential native gRPC retries now charge the A6 throttling bucket for
+  each qualifying failed attempt, including the last one allowed. This
+  bounds retries during an outage and keeps ordinary application errors
+  from suppressing a later retry. [Attempt counts against an official server](docs/evidence/grpc-a6-throttle-20261207/README.md)
 - Native gRPC clients send `grpc-previous-rpc-attempts` on configured
   retries and subsequent hedges. Native server handlers can read the count
   with `request.metadata().previous_rpc_attempts()`. A transparent

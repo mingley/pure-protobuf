@@ -6,6 +6,7 @@ use crate::service_config::MethodConfig;
 
 impl super::Channel {
     /// The method entry covering `path`, if a document is attached and covers it.
+    #[cfg(feature = "tonic")]
     pub(crate) fn method_config_for(&self, path: &str) -> Option<MethodConfig> {
         let state = self.local.service_config.get()?;
         let (service, method) = crate::telemetry::split_path(path);
@@ -79,7 +80,7 @@ impl super::Channel {
         lb.request_hash(&md)
     }
 
-    /// Record a finished unary call in the throttling bucket, if configured.
+    /// Record a finished hedged unary call in the throttling bucket, if configured.
     ///
     /// Success refunds `tokenRatio`; any failure (including cancellation and
     /// deadline) removes one token. Local rejections that never ran (a

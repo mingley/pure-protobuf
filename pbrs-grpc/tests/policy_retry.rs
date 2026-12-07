@@ -799,6 +799,10 @@ async fn published_retry_throttler_remains_available_at_both_paths() {
     assert!(!bucket.retry_allowed().await);
     assert_eq!(bucket.on_success().await, 3.0);
     assert!(bucket.retry_allowed().await);
+    for expected in [2.0, 1.0, 0.0, 0.0] {
+        assert_eq!(bucket.on_failure().await, expected);
+    }
+    assert_eq!(bucket.on_success().await, 1.0);
 }
 
 /// One scripted unary outcome. `Copy` so the script stays shareable.
@@ -1497,7 +1501,7 @@ async fn oversized_policy_request_never_dispatches_or_debits_throttling() {
         r#"{"methodConfig":[{"name":[{}],"retryPolicy":{
             "maxAttempts":3,"initialBackoff":"0s","maxBackoff":"0s",
             "backoffMultiplier":1,"retryableStatusCodes":["UNAVAILABLE","RESOURCE_EXHAUSTED"]}}],
-            "retryThrottling":{"maxTokens":2,"tokenRatio":1}}"#,
+            "retryThrottling":{"maxTokens":3,"tokenRatio":1}}"#,
     )
     .expect("policy");
     let status = channel
@@ -1508,7 +1512,7 @@ async fn oversized_policy_request_never_dispatches_or_debits_throttling() {
     assert_eq!(service.calls(), 0);
     assert_eq!(channel.retry_stats(), pbrs_grpc::RetryStats::default());
     assert_eq!(channel.byte_budget_allocated(), 0);
-    // With maxTokens=2, a debit would leave the bucket at its refusal
+    // With maxTokens=3, a second debit would put the bucket below its refusal
     // threshold. This eligible failure can retry only if encode rejection
     // left the shared throttler intact.
     let response = tokio::time::timeout(Duration::from_secs(2), say_hello(&channel))
@@ -1766,18 +1770,94 @@ async fn throttling_disables_retries_when_drained() {
         "maxAttempts": 3, "initialBackoff": "0.005s", "maxBackoff": "0.01s",
         "backoffMultiplier": 1.0, "retryableStatusCodes": ["UNAVAILABLE"]}}],
         "retryThrottling": {"maxTokens": 4, "tokenRatio": 0.1}}"#;
-    let (service, channel, _guard) =
-        channel_with(Scripted::new(vec![Step::Fail(Code::Unavailable)]), json).await;
-    // Two fully-failed calls drain 4 tokens to 2, which is not above half.
-    for _ in 0..2 {
-        let err = say_hello(&channel).await.unwrap_err();
-        assert_eq!(err.code(), Code::Unavailable);
+    for stream in [false, true] {
+        let service = Scripted::new(vec![Step::Fail(Code::Unavailable)])
+            .with_streams(vec![StreamStep::Fail(Code::Unavailable)]);
+        let (service, channel, _guard) = channel_with(service, json).await;
+        // 4 -> 3 permits one retry; 3 -> 2 suppresses the next send.
+        // Each following RPC still gets its initial attempt.
+        for expected in [2, 3, 4] {
+            let (_, call) = begin_single_request(&channel, Request::new(req("Ada")), stream);
+            assert_eq!(call.await.unwrap().unwrap_err().code(), Code::Unavailable);
+            assert_eq!(single_request_calls(&service, stream), expected);
+        }
     }
+}
+
+#[tokio::test]
+async fn sequential_throttling_qualifies_attempts_across_methods() {
+    let json = r#"{"methodConfig":[{"name":[{"service":"helloworld.Greeter","method":"SayHello"}],
+        "retryPolicy":{"maxAttempts":3,"initialBackoff":"0s","maxBackoff":"0s",
+        "backoffMultiplier":1,"retryableStatusCodes":["UNAVAILABLE"]}}],
+        "retryThrottling":{"maxTokens":4,"tokenRatio":2}}"#;
+    let service = Scripted::new(vec![
+        Step::Fail(Code::InvalidArgument),
+        Step::Fail(Code::Unavailable),
+        Step::Ok("first"),
+        Step::Fail(Code::Unavailable),
+        Step::Fail(Code::Unavailable),
+        Step::Ok("last"),
+    ])
+    .with_streams(vec![
+        StreamStep::Fail(Code::Unavailable),
+        StreamStep::FailPushback(Code::InvalidArgument, Pushback::DoNotRetry),
+        StreamStep::Messages(&["credit"]),
+    ]);
+    let (service, channel, _guard) = channel_with(service, json).await;
+    // Neither an unconfigured method's failure nor a fatal code drains the bucket.
+    assert_eq!(
+        collect_stream(&channel).await.unwrap_err().code(),
+        Code::Unavailable
+    );
+    assert_eq!(
+        say_hello(&channel).await.unwrap_err().code(),
+        Code::InvalidArgument
+    );
+    assert_eq!(
+        name_of(say_hello(&channel).await.unwrap().get_ref()),
+        "first"
+    );
+    assert_eq!(service.calls(), 3);
+    // The refusal counts even on the unconfigured method: 4 -> 3. The next
+    // eligible failure hits 2, so this RPC cannot send a retry.
+    assert_eq!(
+        collect_stream(&channel).await.unwrap_err().code(),
+        Code::InvalidArgument
+    );
+    assert_eq!(
+        say_hello(&channel).await.unwrap_err().code(),
+        Code::Unavailable
+    );
+    assert_eq!(service.calls(), 4);
+    // A successful call to any method refunds the configured ratio.
+    assert_eq!(collect_stream(&channel).await.unwrap(), ["credit"]);
+    assert_eq!(
+        name_of(say_hello(&channel).await.unwrap().get_ref()),
+        "last"
+    );
     assert_eq!(service.calls(), 6);
-    // The throttled call makes one attempt and fails without retrying.
-    let err = say_hello(&channel).await.unwrap_err();
-    assert_eq!(err.code(), Code::Unavailable);
-    assert_eq!(service.calls(), 7);
+}
+
+#[tokio::test]
+async fn sequential_throttling_debits_exhausted_attempts() {
+    let json = r#"{"methodConfig":[{"name":[{}],"retryPolicy":{"maxAttempts":2,
+      "initialBackoff":"0s","maxBackoff":"0s","backoffMultiplier":1,
+      "retryableStatusCodes":["UNAVAILABLE"]}}],"retryThrottling":{"maxTokens":6,"tokenRatio":1}}"#;
+    let service = Scripted::new(vec![Step::Fail(Code::Unavailable)])
+        .with_streams(vec![StreamStep::Fail(Code::Unavailable)]);
+    let (service, channel, _guard) = channel_with(service, json).await;
+    // Even the final unary attempt is a qualifying failure: 6 -> 5 -> 4.
+    assert_eq!(
+        say_hello(&channel).await.unwrap_err().code(),
+        Code::Unavailable
+    );
+    assert_eq!(service.calls(), 2);
+    // The stream's first failed attempt takes the shared bucket to half.
+    assert_eq!(
+        collect_stream(&channel).await.unwrap_err().code(),
+        Code::Unavailable
+    );
+    assert_eq!(service.stream_calls(), 1);
 }
 
 #[tokio::test]
@@ -1797,7 +1877,7 @@ async fn throttling_refills_on_success() {
         json,
     )
     .await;
-    // 4 -> 3 after the failed call; the success refills to 4 (capped).
+    // Both failed attempts debit the bucket from 4 to 2; success refills to 4.
     say_hello(&channel).await.unwrap_err();
     assert_eq!(service.calls(), 2);
     let reply = say_hello(&channel).await.unwrap();

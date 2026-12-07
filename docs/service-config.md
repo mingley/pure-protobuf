@@ -247,22 +247,24 @@ grpc-go checks the same ceiling when parsing a document with `methodConfig`.
 C-core parses an integer capacity and truncates fractional ratios after three
 decimal places. [A6 validation](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#validation-of-retrythrottling) · [grpc-go parser](https://github.com/grpc/grpc-go/blob/12f41e017d38ce2bc477775348b0f94fa98d168e/service_config.go#L211-L266) · [C-core parser](https://github.com/grpc/grpc/blob/507a953784e9ea8e02b2bae95f0c0568eb1b6ac1/src/core/client_channel/retry_service_config.cc#L56-L110)
 
-- Starts full at `maxTokens`. Each failed call removes 1 token; each
-  successful call refunds `tokenRatio`, capped at `maxTokens`.
-- A retry — or a hedged send past the first — is allowed only while the
-  balance is **strictly greater than half** of `maxTokens`. The first attempt
-  of any call is never throttled.
-- Accounting: success = terminal `OK`; failure = any terminal non-OK,
-  including cancellation and deadline expiry. Local rejections that never
-  ran an attempt (refused interceptor, unencodable message, full
-  concurrency semaphore, local byte-budget refusal) are not call outcomes
-  and are not recorded.
-- Streaming throttling accounting is approximate (it taps headers-read
-  because `OK` receipt flows through the unobservable transport at
-  commit); A6-faithful streaming accounting is explicit follow-up work, not
-  a silent claim.
-- Throttled decisions are observable (`throttled` counter, §10); the call
-  fails with its last outcome, not with a synthetic throttling status.
+- The bucket starts full. Sequential unary and replayable pre-commit
+  server-streaming attempts debit one token, down to zero, on a retryable
+  status, a qualifying per-attempt timeout, or a server refusal to retry.
+  A qualifying last attempt still costs a token. A retry can proceed only
+  when the balance **after that debit** exceeds half of `maxTokens`.
+  Every call can send its first attempt.
+- A successful sequential unary call credits `tokenRatio` up to the
+  capacity, including on a method without a retry policy. A server refusal
+  also applies on an unconfigured method. Other fatal statuses, local
+  admission failures, caller cancellation and expiration of the overall
+  deadline leave the balance alone. An in-flight sequential call keeps the
+  bucket it selected with its method policy.
+- Server-streaming calls currently credit a successfully opened stream
+  before its final trailers arrive. Unary hedging still accounts for the
+  logical call's final outcome. Cross-call examples compare native behavior
+  with an official grpcio server. [Peer observations and replay](evidence/grpc-a6-throttle-20261207/README.md)
+- A throttled call reports its last RPC status and increments `throttled`
+  (§10).
 
 ## 9. Server pushback
 
@@ -272,7 +274,7 @@ parsed gRPC status block:
 | Field value | Meaning |
 |---|---|
 | Negative integer, unparseable or non-ASCII value, value outside the signed 32-bit range, or repeated field values in that block | `DoNotRetry`: once processed, no new policy retry or hedge is started. An outcome ready when the coordinator polls takes priority over a waiting send; an outcome becoming ready afterward can still race admission. The sequential retry path can record `pushback_refusals`; already-started hedges may continue, including transparent redials under the existing limits. |
-| Non-negative signed 32-bit integer `ms` | With `retryPolicy`, the next retry waits this long instead of the computed jittered backoff and a dispatched retry records `pushback_delays`. With `hedgingPolicy`, the next unsent hedge waits this long; a later outcome from an in-flight attempt may replace the schedule. Subsequent hedge sends use `hedgingDelay`. |
+| Non-negative signed 32-bit integer `ms` | With `retryPolicy`, the next retry waits this long and a dispatched retry records `pushback_delays`. The next ordinary backoff starts at `initialBackoff`. With `hedgingPolicy`, the next unsent hedge waits this long. A later outcome from an in-flight attempt may replace the schedule. Subsequent hedge sends use `hedgingDelay`. |
 
 The pbrs-grpc server emits decimal values without redundant leading zeros.
 For compatibility with common gRPC clients, the receiver also accepts a leading

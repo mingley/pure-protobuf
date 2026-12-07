@@ -18,7 +18,7 @@ The matrix covers cross-language (`A`) and protocol-level (`G`) proposals in
 
 | gRFC | Title | Status | Notes |
 |---|---|---|---|
-| A6 | Client retries | partial | Transparent retry, unary policy retry and hedging, and pre-commit server-streaming policy retry are available. An accepted pushback resets ordinary backoff. The client sends previous policy attempt counts and server handlers can read them. Client-streaming and bidi need call-site replay. Unary throttling counts final call outcomes and streaming accounting is approximate. [Retry contract](retry-contract.md) · [Transport tests](../pbrs-grpc/tests/policy_retry.rs) |
+| A6 | Client retries | partial | Transparent retry, unary policy retry and hedging, and pre-commit server-streaming policy retry are available. Pushback resets ordinary backoff, and native handlers can read previous attempt counts. Sequential retries debit the bucket per qualifying pre-commit failure. Unary hedges still account on the final call outcome, streams credit before final trailers, and client-streaming and bidi need call-site replay. [Retry contract](retry-contract.md) · [Official peer comparison](evidence/grpc-a6-throttle-20261207/README.md) |
 | A8 | Client-side keepalive | shipped | `keep_alive_interval` / `keep_alive_timeout`, idle PINGs. |
 | A9 | Server-side connection management | shipped | `max_connection_age`/`idle`, GOAWAY drain, `serve_with_shutdown`. |
 | A15 | Promote reflection | shipped | `grpc.reflection.v1` server. |

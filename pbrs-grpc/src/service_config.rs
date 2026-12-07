@@ -292,8 +292,14 @@ impl RetryThrottler {
     /// Record a failed call. Returns the remaining tokens.
     pub async fn on_failure(&self) -> f64 {
         let mut tokens = self.tokens.lock().await;
-        *tokens -= 1.0;
+        *tokens = (*tokens - 1.0).max(0.0);
         *tokens
+    }
+
+    /// Check admission from this debit's balance. Reading the bucket again
+    /// would let another attempt's update change this decision.
+    pub(crate) async fn debit_allows_retry(&self) -> bool {
+        self.on_failure().await > self.max_tokens / 2.0
     }
 
     /// Record a successful call. Returns the remaining tokens.

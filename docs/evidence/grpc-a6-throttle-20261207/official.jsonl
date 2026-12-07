@@ -1,0 +1,11 @@
+{"case": "threshold", "terminal": ["UNAVAILABLE", "UNAVAILABLE"], "previous_attempts": [[null, "1", "2"], [null]]}
+{"case": "policy-success", "terminal": ["UNAVAILABLE", "OK", "OK", "UNAVAILABLE"], "previous_attempts": [[null, "1"], [null], [null], [null, "1"]]}
+{"case": "policy-success-integer-ratio", "terminal": ["UNAVAILABLE", "OK", "OK", "UNAVAILABLE"], "previous_attempts": [[null, "1"], [null], [null], [null]]}
+{"case": "plain-success", "terminal": ["UNAVAILABLE", "OK", "OK", "UNAVAILABLE"], "previous_attempts": [[null, "1"], [null], [null], [null]]}
+{"case": "fatal", "terminal": ["INVALID_ARGUMENT", "UNAVAILABLE"], "previous_attempts": [[null], [null, "1"]]}
+{"case": "qualifying-refusal", "terminal": ["UNAVAILABLE", "UNAVAILABLE"], "previous_attempts": [[null], [null]]}
+{"case": "fatal-refusal", "terminal": ["INVALID_ARGUMENT", "UNAVAILABLE"], "previous_attempts": [[null], [null, "1"]]}
+{"case": "plain-failure", "terminal": ["UNAVAILABLE", "UNAVAILABLE"], "previous_attempts": [[null], [null, "1"]]}
+{"case": "plain-refusal", "terminal": ["UNAVAILABLE", "UNAVAILABLE"], "previous_attempts": [[null], [null, "1"]]}
+{"case": "attempt-limit", "terminal": ["UNAVAILABLE", "UNAVAILABLE"], "previous_attempts": [[null, "1"], [null]]}
+{"case": "fractional", "terminal": ["INVALID_ARGUMENT", "OK", "UNAVAILABLE"], "previous_attempts": [[null], [null, "1"], [null, "1"]]}
