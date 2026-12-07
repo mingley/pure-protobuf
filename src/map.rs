@@ -167,10 +167,19 @@ impl MapKey for bool {}
 impl MapKey for ProtoString {}
 
 /// Key argument for `MapView::get` / `MapMut::{get,insert,remove}`.
-/// Accepts `K`, `&K`, `View<K>`, and `&str` for string keys.
+/// String keys also accept `String`, `&String`, and `&str`.
 pub trait MapQuery<K: MapKey> {
     fn eq_key(&self, k: &K) -> bool;
     fn to_owned_key(&self) -> K;
+
+    /// Convert this argument for insertion, reusing owned storage when possible.
+    fn into_owned_key(self) -> K
+    where
+        Self: Sized,
+    {
+        self.to_owned_key()
+    }
+
     fn key_bytes(&self) -> Vec<u8>;
 }
 
@@ -284,12 +293,48 @@ impl MapQuery<bool> for &bool {
         vec![**self as u8]
     }
 }
+macro_rules! string_key_queries {
+    ($key:ty) => {
+        impl MapQuery<$key> for alloc::string::String {
+            fn eq_key(&self, key: &$key) -> bool {
+                self.as_bytes() == key.as_bytes()
+            }
+            fn to_owned_key(&self) -> $key {
+                self.as_str().into()
+            }
+            fn into_owned_key(self) -> $key {
+                self.into()
+            }
+            fn key_bytes(&self) -> Vec<u8> {
+                self.as_bytes().to_vec()
+            }
+        }
+
+        impl MapQuery<$key> for &alloc::string::String {
+            fn eq_key(&self, key: &$key) -> bool {
+                self.as_bytes() == key.as_bytes()
+            }
+            fn to_owned_key(&self) -> $key {
+                self.as_str().into()
+            }
+            fn key_bytes(&self) -> Vec<u8> {
+                self.as_bytes().to_vec()
+            }
+        }
+    };
+}
+string_key_queries!(ProtoString);
+string_key_queries!(crate::lazy::LazyStr);
+
 impl MapQuery<ProtoString> for ProtoString {
     fn eq_key(&self, k: &ProtoString) -> bool {
         self == k
     }
     fn to_owned_key(&self) -> ProtoString {
         self.clone()
+    }
+    fn into_owned_key(self) -> ProtoString {
+        self
     }
     fn key_bytes(&self) -> Vec<u8> {
         self.as_bytes().to_vec()
@@ -887,7 +932,7 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
     where
         V: 'static,
     {
-        let key = key.to_owned_key();
+        let key = key.into_owned_key();
         let value = crate::proxied::IntoProxied::into_proxied(value, crate::internal::Private);
         self.insert_owned(key, value)
     }

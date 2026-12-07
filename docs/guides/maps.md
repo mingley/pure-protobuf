@@ -28,6 +28,16 @@ assert_eq!(inventory.stock().get("pens"), Some(4));
 assert!(inventory.stock_mut().remove("pens"));
 ```
 
+Generated string-key maps accept an owned `String`, a borrowed `&str` or
+a `ProtoString`. Move a long key into the map when the caller has finished
+using it. Both the default map and an ordered map can reuse its buffer.
+
+```rust
+let mut inventory = example::Inventory::new();
+let key = String::from("spare-parts-for-the-west-distribution-center");
+inventory.stock_mut().insert(key, 12);
+```
+
 `stock()` returns `TreeMapView`, `stock_mut()` returns `TreeMapMut`, and
 `set_stock()` accepts `TreeMap`. Storage contains a real
 `std::collections::BTreeMap`. Iteration follows key order. Later decoded entries

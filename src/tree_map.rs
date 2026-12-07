@@ -226,7 +226,7 @@ impl<'msg, K: MapKey, V: MapValue> TreeMapMut<'msg, K, V> {
     {
         self.inner
             .insert(
-                key.to_owned_key(),
+                key.into_owned_key(),
                 value.into_proxied(crate::internal::Private),
             )
             .is_none()

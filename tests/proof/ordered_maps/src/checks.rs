@@ -97,7 +97,56 @@ fn parents(profile: &str) {
     println!("PASS ordered-case {profile} singular-repeated-map-oneof-nested-ancestors");
 }
 
+fn owned_string_keys() {
+    // A downstream query can still implement only the original borrowed methods.
+    struct Borrowed<'a>(&'a str);
+    impl pbrs::MapQuery<pbrs::rt::LazyStr> for Borrowed<'_> {
+        fn eq_key(&self, key: &pbrs::rt::LazyStr) -> bool {
+            self.0.as_bytes() == key.as_bytes()
+        }
+        fn to_owned_key(&self) -> pbrs::rt::LazyStr {
+            self.0.into()
+        }
+        fn key_bytes(&self) -> Vec<u8> {
+            self.0.as_bytes().to_vec()
+        }
+    }
+
+    let key = "z-longer-than-the-inline-key-limit".repeat(3);
+    let mut ordinary = Control::new();
+    let from_string = key.clone();
+    let buffer = from_string.as_ptr();
+    assert!(ordinary.ordinary_mut().insert(from_string, 1));
+    assert!(ordinary.ordinary_mut().insert("a", 2));
+    assert!(!ordinary.ordinary_mut().insert(Borrowed(&key), 3));
+    let mut keys = ordinary.ordinary().keys();
+    assert_eq!(keys.next().unwrap().as_bytes().as_ptr(), buffer);
+    assert_eq!(keys.next().unwrap().as_bytes(), b"a");
+    assert!(keys.next().is_none());
+    assert_eq!(ordinary.ordinary().get(&key), Some(3));
+    let wire = ordinary.serialize().unwrap();
+    assert_eq!(
+        peer::Control::decode(wire.as_slice()).unwrap().ordinary[&key],
+        3
+    );
+    assert_eq!(Control::parse(&wire).unwrap(), ordinary);
+
+    let mut ordered = Child::new();
+    let from_proto = pbrs::ProtoString::from(key.clone());
+    let buffer = from_proto.as_bytes().as_ptr();
+    assert!(ordered.numbers_mut().insert(from_proto, 1));
+    assert!(ordered.numbers_mut().insert(String::from("a"), 2));
+    assert!(!ordered.numbers_mut().insert(&key, 3));
+    let mut keys = ordered.numbers().keys();
+    assert_eq!(keys.next().unwrap().as_bytes(), b"a");
+    assert_eq!(keys.next().unwrap().as_bytes().as_ptr(), buffer);
+    assert!(keys.next().is_none());
+    assert_eq!(ordered.numbers().get(Borrowed(&key)), Some(3));
+    assert_child(&ordered, &wire);
+}
+
 fn mutations(profile: &str) {
+    owned_string_keys();
     let mut child = pbrs::proto!(Child {
         numbers: [("z", 2), ("a", 1), ("z", 3)]
     });

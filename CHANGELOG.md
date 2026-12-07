@@ -4,6 +4,9 @@
 
 ## Development after the 0.2.4 candidate
 
+- Generated string-key maps accept owned Rust `String` keys in both the
+  default and ordered layouts. Inserting a long owned string can transfer its
+  buffer into the field. [Map insertion example](docs/guides/maps.md)
 - Native gRPC binary logs now include received `grpc-trace-bin` values in
   full, even with a zero-byte header limit. Repeated trace values keep
   their wire order. Application metadata continues to omit reserved headers.

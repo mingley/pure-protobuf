@@ -509,6 +509,9 @@ impl crate::map::MapQuery<LazyStr> for LazyStr {
     fn to_owned_key(&self) -> LazyStr {
         self.clone()
     }
+    fn into_owned_key(self) -> LazyStr {
+        self
+    }
     fn key_bytes(&self) -> Vec<u8> {
         self.as_bytes().to_vec()
     }
@@ -541,6 +544,9 @@ impl crate::map::MapQuery<LazyStr> for crate::string::ProtoString {
     }
     fn to_owned_key(&self) -> LazyStr {
         LazyStr::from(self.clone())
+    }
+    fn into_owned_key(self) -> LazyStr {
+        self.into()
     }
     fn key_bytes(&self) -> Vec<u8> {
         self.as_bytes().to_vec()
