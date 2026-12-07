@@ -1,6 +1,7 @@
 # Benchmarks
 
 [December 7 codec survey against the 2× Prost goal](evidence/codec-candidate-20261207/README.md) ·
+[Google-generated Rust kernel vs. direct C upb](evidence/kernel-upb-lifecycle-20261207/README.md) ·
 [First reply vs. stream completion at 500 offered RPCs/s](evidence/grpc-first-reply-20261207/README.md) ·
 [Short server streams at fixed total response size](evidence/grpc-stream-shapes-20261203/README.md) ·
 [Matched native and Tonic endpoints with the same Prost codec](evidence/grpc-matched-endpoints-20261203/README.md) ·
@@ -12,6 +13,7 @@
 
 | Workload | Recorded results | Run it |
 | --- | --- | --- |
+| Fresh kernel message and arena, decode and drop | [Six typed scalar fields with pbrs and C upb](evidence/kernel-upb-lifecycle-20261207/README.md) | [Direct kernel replay](evidence/kernel-upb-lifecycle-20261207/README.md#replay-locally) |
 | Message encode, decode and full read | [Candidate ratios for 28 fixtures](evidence/codec-candidate-20261207/README.md) · [v0.2.2 comparison](benchmarks/release-v0.2.2.md#owned-message-codecs) | [Codec survey and slower fixtures](benchmarks/running.md#message-codecs) |
 | Protoc code generation | [Generator CPU and output checks](benchmarks/scaling-20261119.md#generate-source-by-file) | [Codegen benchmarks](benchmarks/running.md#code-generation-and-consumer-builds) |
 | Payload sharing and gRPC-Web text | [Copy counts, buffer ownership and encoder timings](zero-copy.md) | [Per-operation copy and sharing counters](../bench/devloop/README.md) |
