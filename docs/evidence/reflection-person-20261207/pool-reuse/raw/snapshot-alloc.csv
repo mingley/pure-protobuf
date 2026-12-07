@@ -1,0 +1,5 @@
+stage,route,iterations,requests,requested_bytes,returned_bytes
+old-owner,original-snapshot,256,768,210944,210944
+old-owner,original-snapshot,512,1536,421888,421888
+old-owner,updated-copy,256,2560,429056,429056
+old-owner,updated-copy,512,5120,858112,858112

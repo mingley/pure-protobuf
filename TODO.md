@@ -169,13 +169,14 @@ fixture. Retain the raw samples, including ties and losses.
    Use that shape to test alternatives for field storage. Retain empty,
    scalar, string and reused-destination controls. [Clone comparisons](docs/evidence/kernel-clone-20261207/README.md)
 
-   The generated Rust kernel still needs field-specific UTF-8 policy in
-   UK-04. In 16 of 36 generated descriptors the fields use mixed policies.
-   Two descriptors requiring opposite behavior produce identical public
-   MiniTables. Strict and partial parsing both accept invalid bytes in the
-   two strict fields that Google rejects. Preserve the per-field policy
-   through linking and the table's lifetime, including manually constructed
-   tables. Keep NONE, bytes and map controls. [Typed accessors and descriptor comparison](docs/evidence/kernel-utf8-20261207/README.md#why-the-two-mixed-field-cases-remain-open)
+   For UK-04, version the field descriptor so a verified and permissive
+   string can coexist in one table. With unmodified Google-generated code,
+   the current kernel matches 56/72 field decisions and accepts invalid
+   bytes in 16 verified fields. A trial flag restored 72/72 but broke an
+   external struct literal. A manual table can also occupy the same table
+   and field addresses as a generated one. Preserve those ownership and
+   source-compatibility cases alongside the bytes and map controls.
+   [Google Rust, direct C/upb and public ownership tests](docs/evidence/kernel-utf8-20261207/mixed-ownership/README.md)
 
    Google's generated Rust bindings now read and write sparse field numbers
    through field 536870911 in the [51-case Google Rust and C upb comparison](docs/evidence/kernel-sparse-fields-20261207/README.md).
@@ -189,39 +190,14 @@ fixture. Retain the raw samples, including ties and losses.
    [Map defaults](docs/upb.md#map-defaults-in-googles-generated-rust-bindings) ·
    [Encoder depth and in-memory operations](docs/evidence/kernel-encode-depth-20261207/README.md)
 
-   For native reflection, an already parsed name read took 3.68 ns versus
-   5.28 ns for `prost-reflect`. Parsing an empty message took 51.49 versus
-   18.21 ns. Borrowing the pool and table during parse barely changed the
-   full-message read and slowed the empty control in both runs. A later
-   shortcut cut pool-less `google.protobuf.Empty` from 71.43 to 13.42 ns,
-   but increased the dense scalar parse from 402.98 to 423.51 ns and slowed
-   nested sparse messages. On the same dense input the shipping pooled
-   reader took 270.93 ns and one heap request, against seven requests without
-   a pool. Measure caller-owned table reuse with the same descriptor and
-   retain controls for extensions, unknowns and changed descriptors.
-   [Per-operation CPU and allocations](docs/evidence/reflection-person-20261207/parse-cost/README.md) · [Three experiments and their regressions](docs/evidence/reflection-person-20261207/field-lookup-empty/README.md)
-2. **Live client uploads.** Measure 64 messages of 512 bytes on a fixed
-   server with the same codec. A larger first buffer saved 24% of requested
-   allocation bytes per RPC. Interactive eight-message bidi lost 2.45% in
-   throughput in the paired median and slowed in all six pairs. Keep
-   interactive, pipelined and already-closed streams in the next comparison.
-   [Upload and bidi samples](https://github.com/mingley/pure-protobuf/actions/runs/44676257278/artifacts/14603755339)
-3. **Multiplexed server streams.** Hold the client and Prost codec fixed.
-   Collapsing ready-handler polls changed throughput by −0.65% and +0.45%
-   on two hosts. Measure server CPU per RPC and end-to-end p99 alongside
-   throughput, with unary and single-stream controls. Measure when ready
-   DATA and trailers reach the writer. For paced first-message latency, use
-   the same `--reply-gap-ms` on native and Tonic servers and record the gap
-   with the offered rate, successes, first-reply p99 and complete-stream p99.
-   The first 200 RPC/s screen completed every offer. Repeat with separate
-   client and server cores to isolate the scheduling lag visible in its tail.
-   [Paced and burst results](docs/evidence/grpc-paced-replies-20261207/README.md) ·
-   [Commands](rpc-bench/README.md#paced-server-streaming) ·
-   [Fixed-total stream profile](docs/evidence/grpc-stream-shapes-20261203/README.md)
-   Include the
-   [large-unary latency case](docs/benchmarks/release-v0.2.2.md#grpc-over-tcp) when testing buffer changes.
-   [Scheduler host one](https://github.com/mingley/pure-protobuf/actions/runs/44677356908/artifacts/14602583169) ·
-   [Scheduler host two](https://github.com/mingley/pure-protobuf/actions/runs/44677356908/artifacts/14603406558)
+   Keep the owning pool when repeatedly parsing dynamic messages. Reading
+   a reflected Person took 311 ns with its pool, 502 ns with a standalone
+   descriptor and 304 ns with `prost-reflect`. Replacing a warmed schema
+   1,024 times previously retained another 5,752,732 bytes. The fixed pool
+   retained zero additional bytes in this case. Keep the original pool
+   with old descriptors during reloads. Profile the pooled empty and sparse
+   cases before adopting a new dispatch or storage design.
+   [Owning, standalone and foreign descriptors](docs/evidence/reflection-person-20261207/pool-reuse/README.md) · [Earlier field dispatch trials](docs/evidence/reflection-person-20261207/field-lookup-empty/README.md)
 
    A static empty metadata map sped up construction but improved multiplexed
    throughput in only two of twelve pairs. Keep a populated clone-then-write

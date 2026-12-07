@@ -1,0 +1,26 @@
+{
+  "base": "e756bdd1db8279024507901708d4dd288c5f18c7",
+  "candidate_dynamic_rs_blob": "aaffc693cb02b479ecf832977a2ca5f7d2d21a81",
+  "candidate_dynamic_rs_sha256": "e6ff356989c63e7072359de57b0de4b804c721e00fdb280489d49885ad0c9ccb",
+  "base_dynamic_rs_sha256": "0c0b1f078d88ae18d802c714d836e2c09b5297283ef4dc9012d289f2a3093aec",
+  "candidate_test_blob": "1e51c7c188297b024e43e1cbd317acf9a10c7222",
+  "guide_blob": "f3fb0560361334a0052cf9a45d66d3b9802c1dd5",
+  "rust": "1.100.0",
+  "protoc": "35.1",
+  "prost": "0.14.6",
+  "prost_reflect": "0.16.5",
+  "locked_consumer_sha256": "659ffa8ef234aff44e218dbd920f88bda2ea9fc41d87726136dbfc5b92c8cf8d",
+  "descriptor_sha256": "c44b658e38014573eec97273b327b616520baf5841e5c66f3ab3fc3ddd3e8e0b",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "timing_cpu": 4,
+  "cgroup_quota": "400000 100000",
+  "host_flags": {
+    "CARGO_INCREMENTAL": "0"
+  },
+  "binary_sha256": {
+    "base": "dd5b29559ef288afc26d05d7d685663331e8d0e89b6683c8acc2bbed084ee02b",
+    "candidate": "fbc900d8dc79182bb1a4400ee3254034cc39bf56a2925dc93015c38c8d5850d9",
+    "base-alloc": "8eaa8f722c0621300aa5e78dbaf1691d7f54be60a7d17658832113aaaa4befeb",
+    "candidate-alloc": "b4a02b7c2c2bc3cd6d4f8fd6ca9f8381d44efc955a6ae3f3dbf5e1f55e92575f"
+  }
+}
