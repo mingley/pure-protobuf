@@ -6479,6 +6479,7 @@
    "implementer": "muse-code",
    "evidence": [
     "commit eb6627b1: otel/trace.rs (W3C propagator, ClientTracing inject, ServerTracing spans, safe-by-default attrs) + tests/otel_trace.rs 7/7",
+    "5bfa289: native TCP preserves repeated W3C tracestate fields in arrival order. The Python peer, valid key limits and per-extract allocations are recorded in docs/evidence/grpc-w3c-tracestate-20261207/README.md.",
     "live Go interop (grpc-go 1.70 + otelgrpc 0.59, throwaway /tmp probes): D1 Go client -> pbrs server and D2 pbrs client -> Go server both parent correctly with sampled flag preserved",
     "boundaries (GF-02b): automatic client spans need a per-call client completion hook; error-path spans end without status code; streaming spans end at handler completion"
    ]

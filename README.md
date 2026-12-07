@@ -170,7 +170,8 @@ generation, reflection, JSON, text format, and bundled WKT bindings.
 | Runnable service with health and reflection | [`examples/greeter`](examples/greeter/README.md) | — | Workspace example (`publish = false`) |
 
 These versions shipped from signed tag `v0.2.3` on December 4, 2026.
-The next candidate targets `pbrs 0.2.4` and both adapters at `0.1.3`.
+The unpublished `pbrs 0.2.4` and both `0.1.3` adapters passed the
+local release rehearsal. The release record identifies the exact source and remaining gate.
 Dependency examples use compatible minor requirements.
 [Release record](docs/release-readiness.md) · [Published release notes](CHANGELOG.md#release-0-2-3)
 · [Unreleased changes](CHANGELOG.md#unreleased)

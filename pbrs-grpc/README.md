@@ -169,7 +169,7 @@ pbrs-grpc = { version = "0.1", features = ["grpc-web", "tower"] }
 | `tonic` | 1.88 | Mounting native services in Tonic or Tonic services/clients on the native transport. |
 | `tonic-gzip` | 1.88 | Tonic's gzip codec alongside `tonic`. Native gzip needs no feature flag. |
 | `grpc-web` | 1.85 | Unary and server-streaming HTTP/2 gRPC-Web (`grpc-web` and base64 `grpc-web-text`) plus opt-in CORS. |
-| `otel` | 1.85 | OpenTelemetry metrics and trace propagation with explicitly installed observers. |
+| `otel` | 1.85 | OpenTelemetry metrics and [W3C trace propagation](https://github.com/mingley/pure-protobuf/blob/main/docs/guides/operations.md#propagate-w3c-trace-context) with explicitly installed observers. |
 | `native-roots` | 1.85 | Operating-system root certificate trust (`ClientTls::native_roots`). |
 | `zstd` | 1.87 | Zstandard (`grpc-encoding: zstd`) via `ruzstd` 0.9 (`Fastest` mode). |
 | `copy-counts` | 1.85 | User-space copy and scheduler counters for benchmarks. |

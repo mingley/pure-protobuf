@@ -194,8 +194,9 @@
 The next coordinated patch targets `pbrs 0.2.4`, `pbrs-grpc 0.1.3` and
 `protobuf-tonic 0.1.3`. Both adapters now require `pbrs 0.2.4` for runtime
 and build-time code generation. The adapter for Tonic retains its existing
-codec and generated stub interfaces. The December 7 no-publish rehearsal
-passed at `9b3b337`. This version set is ready for maintainer publication.
+codec and generated stub interfaces. The earlier full hosted rehearsal
+passed at `9b3b337`. The candidate record identifies the newer release
+pin, its tested changes and the remaining hosted gate.
 [Candidate record](docs/release-readiness.md#candidate-versions) ·
 [Previous published release](#release-0-2-3)
 

@@ -65,10 +65,11 @@ need it.
 
 ## Next coordinated all-crate release
 
-The coordinated patch `pbrs 0.2.4`, `pbrs-grpc 0.1.3` and
-`protobuf-tonic 0.1.3` is ready for owner signing at
-`9b3b3377510308e7a9838d18788765a36aaaaf6b`. The release record includes
-the verified archive digests and exact source. [Candidate and rehearsal](release-readiness.md#candidate-versions)
+For `pbrs 0.2.4`, `pbrs-grpc 0.1.3` and `protobuf-tonic 0.1.3`, use
+the branch and SHA marked **Current local release candidate** in the release
+record. Select that branch for the hosted Release rehearsal. Verify the
+source and archive digests in the resulting attestation before signing.
+[Current candidate, digests and earlier hosted rehearsals](release-readiness.md#candidate-versions)
 
 The next production-ready release must publish **new versions of all three**
 crates: `pbrs`, `protobuf-tonic`, and `pbrs-grpc`. Before tagging, update every
