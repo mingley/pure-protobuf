@@ -121,8 +121,12 @@ fixture. Retain the raw samples, including ties and losses.
    four-node parse CPU by 16–21% across the original and rebuilt consumers.
    Duplicate-child parse cost rose by 10–14% in the original separate
    binaries and 1–5% on rebuilding. The generator change remains unshipped.
-   Profile the duplicate-field
-   merge and full traversal before changing validation. [Consumer measurements and replay](docs/evidence/native-self-parse-20261207/README.md)
+   A separate change cut the cost of materializing an unread duplicate
+   child from 40.2 to 34.8 ns, but slowed complete borrowed-slice parsing and
+   reading by 6.6–9.3% across four comparisons. The shipping parser took
+   97.3 ns there and Prost took 28.5 ns. Measure private parent construction
+   and destruction separately from retaining the first child's backing bytes.
+   [Generated consumer, allocations and replay](docs/evidence/native-self-parse-20261207/second-occurrence/README.md)
 
    The official Rust binding kernel now takes four heap requests to create
    the six-field message. Linking arena nodes removed one request and cut

@@ -1,0 +1,170 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1,4 +1,4 @@
+ use bytes::Bytes;
+-use pbrs::{Parse, Serialize};
++use pbrs::{ClearAndParse, Parse, Serialize};
+ use prost::Message;
+ use std::{hint::black_box, time::Instant};
+@@ -43,5 +43,54 @@
+     meta.id as u64 + meta.ts as u64 + sum(meta.trace.as_bytes()) + sum(message.body.as_bytes())
+ }
++fn check_duplicate_merge() {
++    // Reading the first child can initialize the memo before a later merge.
++    for already_read in [false, true] {
++        let first = [18, 4, 8, 4, 24, 7];
++        let later = [18, 2, 8, 5];
++        let mut message = native::Node::parse(&first).unwrap();
++        if already_read {
++            assert_eq!(message.child().n(), 4);
++        }
++        message.merge_from_bytes(&later).unwrap();
++        assert_eq!(message.child().n(), 5);
++        assert_eq!(message.serialize().unwrap(), [18, 4, 8, 5, 24, 7]);
++        let peer = peer::Node::decode(message.serialize().unwrap().as_slice()).unwrap();
++        assert_eq!(peer.child.unwrap().n, 5);
++
++        let mut message = native::Node::parse_bytes(Bytes::copy_from_slice(&first)).unwrap();
++        if already_read {
++            assert_eq!(message.child().n(), 4);
++        }
++        let partial = [18, 4, 8, 9, 18, 1];
++        assert!(
++            message
++                .merge_from_bytes_shared(Bytes::copy_from_slice(&partial))
++                .is_err()
++        );
++        assert_eq!(message.child().n(), 9);
++        assert_eq!(message.serialize().unwrap(), [18, 4, 8, 9, 24, 7]);
++    }
++    // This duplicate's scalar merges from the transient slice. Its first sibling
++    // may have come from a different retained wire with another scalar value.
++    let first = [18, 2, 8, 4];
++    let retained_first = [18, 2, 8, 7];
++    let second = [18, 2, 8, 5];
++    let retained_second = [18, 2, 8, 9];
++    let mut message = native::Node::new();
++    let mut backing = Some(pbrs::rt::Wire::from_slice(&retained_first));
++    message
++        .merge_inner(&first, &mut backing, &mut 0, 0, true, None)
++        .unwrap();
++    assert_eq!(message.child().n(), 7);
++    let mut backing = Some(pbrs::rt::Wire::from_slice(&retained_second));
++    message
++        .merge_inner(&second, &mut backing, &mut 0, 0, true, None)
++        .unwrap();
++    assert_eq!(message.child().n(), 5);
++    assert_eq!(backing.unwrap().as_slice(), retained_second);
++}
++
+ fn validate() {
++    check_duplicate_merge();
+     // Both parsers must fail on malformed descendants at parse time.
+     for wire in [vec![0x12, 1, 0x80], vec![0x12, 3, 0x12, 1, 0x80]] {
+@@ -171,4 +220,89 @@
+     }
+ }
++fn staged_merge(backend: &str, state: &str, shared: bool, iterations: usize) {
++    let first = [18, 2, 8, 4];
++    let later = [18, 2, 8, 5];
++    let existing = Bytes::copy_from_slice(&first);
++    let incoming = Bytes::copy_from_slice(&later);
++    let name = format!("merge-{state}-{}", if shared { "shared" } else { "slice" });
++    let sample = Sample {
++        label: &name,
++        wire: &later,
++        iterations,
++        checksum: 5,
++    };
++    if backend == "pbrs" {
++        let create = || {
++            let mut message = if shared {
++                native::Node::parse_bytes(existing.clone()).unwrap()
++            } else {
++                native::Node::parse(&first).unwrap()
++            };
++            match state {
++                "unread" => {}
++                "read" => {
++                    black_box(message.child().n());
++                }
++                "mutated" => message.child_mut().set_n(7),
++                _ => unreachable!(),
++            }
++            message
++        };
++        let merge = |message: &mut native::Node| {
++            if shared {
++                message
++                    .merge_from_bytes_shared(black_box(incoming.clone()))
++                    .unwrap();
++            } else {
++                message.merge_from_bytes(black_box(&later)).unwrap();
++            }
++            black_box(message);
++        };
++        for _ in 0..(iterations / 10).max(1) {
++            merge(&mut create());
++        }
++        let mut prepared = (0..iterations).map(|_| create()).collect::<Vec<_>>();
++        timed(sample, |index| merge(&mut prepared[index]));
++        assert!(prepared.iter().all(|msg| msg.child().n() == 5));
++    } else {
++        let create = || {
++            let mut message = if shared {
++                peer::Node::decode(existing.clone()).unwrap()
++            } else {
++                peer::Node::decode(first.as_slice()).unwrap()
++            };
++            match state {
++                "unread" => {}
++                "read" => {
++                    black_box(message.child.as_deref().unwrap().n);
++                }
++                "mutated" => {
++                    message.child.as_deref_mut().unwrap().n = 7;
++                }
++                _ => unreachable!(),
++            }
++            message
++        };
++        let merge = |message: &mut peer::Node| {
++            if shared {
++                message.merge(black_box(incoming.clone())).unwrap();
++            } else {
++                message.merge(black_box(later.as_slice())).unwrap();
++            }
++            black_box(message);
++        };
++        for _ in 0..(iterations / 10).max(1) {
++            merge(&mut create());
++        }
++        let mut prepared = (0..iterations).map(|_| create()).collect::<Vec<_>>();
++        timed(sample, |index| merge(&mut prepared[index]));
++        assert!(
++            prepared
++                .iter()
++                .all(|msg| msg.child.as_deref().unwrap().n == 5)
++        );
++    }
++}
++
+ fn main() {
+     let args: Vec<String> = std::env::args().collect();
+@@ -196,5 +330,5 @@
+     ];
+     for (name, wire) in inputs {
+-        let shared_modes: &[bool] = if matches!(name, "envelope" | "node4" | "flat") { &[false, true] } else { &[false] };
++        let shared_modes: &[bool] = if matches!(name, "envelope" | "node4" | "flat" | "duplicate_child") { &[false, true] } else { &[false] };
+         for &shared in shared_modes {
+             let operations: &[&str] = if matches!(name, "envelope" | "flat") && !shared {
+@@ -212,3 +346,8 @@
+         }
+     }
+-}
++    for state in ["unread", "read", "mutated"] {
++        for shared in [false, true] {
++            staged_merge(backend, state, shared, (count / 4).max(1));
++        }
++    }
++}
