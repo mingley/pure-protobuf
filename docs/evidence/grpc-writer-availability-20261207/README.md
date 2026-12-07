@@ -25,6 +25,10 @@ in separate runs. Both native schedulers wrote initial response headers alone
 96 times on the sixteen-reply, eight-concurrent workload.
 [Write counts, byte composition and CPU profiles](write-mix/README.md)
 
+At initial header selection, none of 392 streams already had its own first
+DATA in the writer queue. All 192 sixteen-reply bursts produced eight
+messages in their first drain. [Producer and writer observations](first-data/README.md)
+
 ## Replay
 
 Run in a disposable checkout of the indicated commit on Linux with Rust 1.100.0, protoc, Cargo dependencies and two available logical CPUs. Use a release target outside the checkout. `instrument.patch` is diagnostic source only.

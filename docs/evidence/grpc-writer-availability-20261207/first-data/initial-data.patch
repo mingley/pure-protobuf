@@ -1,0 +1,212 @@
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs b/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs
+index 1384a5a..dd33805 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs
+@@ -18,7 +18,7 @@ use std::{
+ #[derive(Debug)]
+ struct WriterProbe {
+     path: std::path::PathBuf,
+-    rows: Vec<(u8, u32, usize, u8, (usize, usize, u8, u64), u8)>,
++    rows: Vec<(u8, u32, usize, u8, (usize, usize, u8, u64), u8, u32)>,
+ }
+
+ impl Drop for WriterProbe {
+@@ -28,10 +28,11 @@ impl Drop for WriterProbe {
+             return;
+         }
+         let mut text = String::new();
+-        for &(kind, id, bytes, own, (free, min, pending, writes), stops) in &self.rows {
++        for &(kind, id, bytes, own, (free, min, pending, writes), stops, at_pop) in &self.rows {
++            let final_state = if kind == b'H' { crate::first_data_probe::read(id) } else { 0 };
+             writeln!(
+                 text,
+-                "{} {id} {bytes} {} {free} {min} {pending} {writes} {stops}",
++                "{} {id} {bytes} {} {free} {min} {pending} {writes} {stops} {at_pop} {final_state}",
+                 kind as char, own as char
+             )
+             .unwrap();
+@@ -1024,6 +1025,17 @@ impl Prioritize {
+                         // the data variant. Holding that value across the
+                         // requeue and close checks copied it into `buffer`.
+                         Some(Frame::Headers(frame)) => {
++                            let tag = if frame.is_end_stream() { b'T' } else { b'H' };
++                            let id = frame.stream_id().into();
++                            let (own, at_pop) = if tag == b'H' {
++                                let head = match stream.pending_send.front(buffer) {
++                                    None => b'-',
++                                    Some(Frame::Data(_)) => b'D',
++                                    Some(Frame::Headers(h)) if h.is_end_stream() => b'T',
++                                    _ => b'?',
++                                };
++                                (head, crate::first_data_probe::read(id))
++                            } else { (b'-', 0) };
+                             // SAFETY: sp is the occupied slot resolved by the current send operation.
+                             // Queue/flow updates do not grow the stream slab; close cleanup is last.
+                             if cfg!(debug_assertions) && unsafe { (*sp).state.is_idle() } {
+@@ -1050,11 +1062,9 @@ impl Prioritize {
+                             if closing {
+                                 counts.transition_after(stream, is_pending_reset);
+                             }
+-                            let tag = if frame.is_end_stream() { b'T' } else { b'H' };
+-                            let id = frame.stream_id().into();
+                             dst.buffer_headers(frame).expect("invalid frame");
+                             if let Some(p) = &mut self.probe {
+-                                p.rows.push((tag, id, 0, b'-', dst.probe_state(), 0));
++                                p.rows.push((tag, id, 0, own, dst.probe_state(), 0, at_pop));
+                             }
+                             return true;
+                         }
+@@ -1199,7 +1209,7 @@ impl Prioritize {
+                                 dst.buffer_data(data).expect("invalid frame");
+                             }
+                             if let Some(p) = &mut self.probe {
+-                                p.rows.push((b'D', id, len, own, dst.probe_state(), 0));
++                                p.rows.push((b'D', id, len, own, dst.probe_state(), 0, 0));
+                             }
+                             return true;
+                         }
+diff --git a/pbrs-grpc/src/lib.rs b/pbrs-grpc/src/lib.rs
+index 920f9cc..e5b7b0b 100644
+--- a/pbrs-grpc/src/lib.rs
++++ b/pbrs-grpc/src/lib.rs
+@@ -362,6 +362,7 @@ mod transport;
+ // have scoped unsafe invariants; the transport seam remains safe-only.
+ #[rustfmt::skip]
+ mod h2_backend;
++mod first_data_probe;
+
+ /// Runs the bounded receive-codec driver for cargo-fuzz; absent from normal builds.
+ #[cfg(fuzzing)]
+diff --git a/pbrs-grpc/src/server/drain.rs b/pbrs-grpc/src/server/drain.rs
+index 67a0661..e3e2124 100644
+--- a/pbrs-grpc/src/server/drain.rs
++++ b/pbrs-grpc/src/server/drain.rs
+@@ -651,6 +651,8 @@ pub(crate) async fn send_stream_response<Resp: CodecMessage + Send>(
+     );
+     let codec = select_outbound_codec(compress, prefer_gzip, negotiated);
+     super::deadline::before_commit(call).await;
++    let first_probe = crate::first_data_probe::slot(respond.probe_stream_id());
++    crate::first_data_probe::mark(first_probe, 0, stream.probe_channel_depth());
+     let Ok(mut send) = send_ok_headers(&mut respond, &headers, codec, wire.accept_gzip) else {
+         return Status::unavailable("failed to send response headers");
+     };
+@@ -680,6 +682,7 @@ pub(crate) async fn send_stream_response<Resp: CodecMessage + Send>(
+         channelz_socket,
+         call,
+         false,
++        Some(first_probe),
+     )
+     .await;
+     if let Err(err) = drained {
+@@ -810,6 +813,7 @@ pub(crate) async fn send_web_stream_response<Resp: CodecMessage + Send>(
+             channelz_socket,
+             call,
+             true,
++            None,
+         )
+         .await
+     };
+@@ -1005,6 +1009,7 @@ pub(crate) async fn drain_to_wire<Resp: CodecMessage + Send>(
+     channelz_socket: Option<crate::channelz::SocketId>,
+     call: &CancelFlag,
+     web: bool,
++    mut first_probe: Option<&'static std::sync::atomic::AtomicU32>,
+ ) -> Result<(), DrainError> {
+     // Negotiated once per response: every frame shares the `grpc-encoding`
+     // the headers advertised, so per-message selection only decides the
+@@ -1031,6 +1036,9 @@ pub(crate) async fn drain_to_wire<Resp: CodecMessage + Send>(
+         super::deadline::before_commit(call).await;
+         items.clear();
+         let initial_taken = stream.try_recv_many(&mut items, OutBatch::BURST);
++        if let Some(probe) = first_probe {
++            crate::first_data_probe::mark(probe, 8, initial_taken);
++        }
+         let initial_taken = if initial_taken > 0 {
+             initial_taken
+         } else {
+@@ -1050,6 +1058,9 @@ pub(crate) async fn drain_to_wire<Resp: CodecMessage + Send>(
+             }
+             n
+         };
++        if let Some(probe) = first_probe.take() {
++            crate::first_data_probe::mark(probe, 16, initial_taken);
++        }
+         if initial_taken > 1 {
+             interactive = false;
+         }
+diff --git a/pbrs-grpc/src/stream.rs b/pbrs-grpc/src/stream.rs
+index a8e56ed..a88f630 100644
+--- a/pbrs-grpc/src/stream.rs
++++ b/pbrs-grpc/src/stream.rs
+@@ -709,6 +709,13 @@ impl<T> Streaming<T> {
+         }
+     }
+
++    pub(crate) fn probe_channel_depth(&self) -> usize {
++        match &self.source {
++            Source::Channel(rx) => rx.len(),
++            _ => usize::MAX,
++        }
++    }
++
+     /// Size the initial receiver scratch to the channel's capacity. The caller
+     /// can still drain up to the full burst if the producer refills concurrently.
+     pub(crate) fn initial_batch_capacity(&self, burst: usize) -> usize {
+diff --git a/pbrs-grpc/src/transport/h2.rs b/pbrs-grpc/src/transport/h2.rs
+index 7633ea2..0cc63df 100644
+--- a/pbrs-grpc/src/transport/h2.rs
++++ b/pbrs-grpc/src/transport/h2.rs
+@@ -959,6 +959,10 @@ impl DeadlineResponse {
+ }
+
+ impl SendResponse {
++    pub(crate) fn probe_stream_id(&self) -> u32 {
++        self.0.stream_id().into()
++    }
++
+     pub(crate) fn deadline_response(&self) -> Option<DeadlineResponse> {
+         self.0.deadline_response().map(DeadlineResponse)
+     }
+diff --git a/rpc-bench/src/native_prost.rs b/rpc-bench/src/native_prost.rs
+index dbb4445..663957d 100644
+--- a/rpc-bench/src/native_prost.rs
++++ b/rpc-bench/src/native_prost.rs
+@@ -306,6 +306,12 @@ impl native_prost_gen::TestService for Interop {
+         let (tx, stream) = Streaming::channel(8);
+         let gap = self.reply_gap;
+         tokio::spawn(async move {
++            // Optional diagnostic control. Only the producer waits: the handler
++            // immediately returns its receiver and metadata to the normal server.
++            static SLOW_FIRST_PRODUCER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++            if *SLOW_FIRST_PRODUCER.get_or_init(|| std::env::var_os("PBRS_PROBE_SLOW_FIRST").is_some()) {
++                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
++            }
+             for (index, size) in sizes.into_iter().enumerate() {
+                 let response = match crate::prost_stream_reply(size, index, gap).await {
+                     Ok(reply) => reply,
+diff --git a/pbrs-grpc/src/first_data_probe.rs b/pbrs-grpc/src/first_data_probe.rs
+new file mode 100644
+index 0000000..cdd15ac
+--- /dev/null
++++ b/pbrs-grpc/src/first_data_probe.rs
+@@ -0,0 +1,20 @@
++//! Private single-connection diagnostic. The harness starts one server per
++//! cell and sends at most 64 calls.
++use std::sync::atomic::{AtomicU32, Ordering};
++
++static STREAMS: [AtomicU32; 128] = [const { AtomicU32::new(0) }; 128];
++
++pub(crate) fn slot(id: u32) -> &'static AtomicU32 {
++    &STREAMS[(id / 2) as usize]
++}
++
++pub(crate) fn mark(state: &AtomicU32, shift: u32, count: usize) {
++    // Zero means the observation has not happened. 255 marks a non-channel
++    // source or a saturated count. The benchmark channel has eight slots.
++    let byte = count.saturating_add(1).min(255) as u32;
++    state.fetch_or(byte << shift, Ordering::SeqCst);
++}
++
++pub(crate) fn read(id: u32) -> u32 {
++    slot(id).load(Ordering::SeqCst)
++}
