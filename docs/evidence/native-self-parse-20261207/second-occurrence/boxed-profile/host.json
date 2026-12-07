@@ -1,0 +1,17 @@
+{
+  "cpu": 4,
+  "iterations": 18000,
+  "cpu_max": "400000 100000",
+  "timing-1": {
+    "before": "usage_usec 19405406488\nuser_usec 17160473585\nsystem_usec 2244932902\nnice_usec 0\nnr_periods 128393\nnr_throttled 1637\nthrottled_usec 49631122\nnr_bursts 0\nburst_usec 0\n",
+    "after": "usage_usec 19406328420\nuser_usec 17161364540\nsystem_usec 2244963880\nnice_usec 0\nnr_periods 128402\nnr_throttled 1637\nthrottled_usec 49631122\nnr_bursts 0\nburst_usec 0\n"
+  },
+  "timing-2": {
+    "before": "usage_usec 19406328420\nuser_usec 17161364540\nsystem_usec 2244963880\nnice_usec 0\nnr_periods 128402\nnr_throttled 1637\nthrottled_usec 49631122\nnr_bursts 0\nburst_usec 0\n",
+    "after": "usage_usec 19407254994\nuser_usec 17162243858\nsystem_usec 2245011136\nnice_usec 0\nnr_periods 128411\nnr_throttled 1637\nthrottled_usec 49631122\nnr_bursts 0\nburst_usec 0\n"
+  },
+  "allocations": {
+    "before": "usage_usec 19407254994\nuser_usec 17162243858\nsystem_usec 2245011136\nnice_usec 0\nnr_periods 128411\nnr_throttled 1637\nthrottled_usec 49631122\nnr_bursts 0\nburst_usec 0\n",
+    "after": "usage_usec 19407337975\nuser_usec 17162310432\nsystem_usec 2245027543\nnice_usec 0\nnr_periods 128412\nnr_throttled 1637\nthrottled_usec 49631122\nnr_bursts 0\nburst_usec 0\n"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "allocations": {
+    "before": "usage_usec 18915146146\nuser_usec 16720325436\nsystem_usec 2194820709\nnice_usec 0\nnr_periods 124669\nnr_throttled 1634\nthrottled_usec 49532580\nnr_bursts 0\nburst_usec 0\n",
+    "after": "usage_usec 18915166694\nuser_usec 16720341893\nsystem_usec 2194824801\nnice_usec 0\nnr_periods 124670\nnr_throttled 1634\nthrottled_usec 49532580\nnr_bursts 0\nburst_usec 0\n"
+  },
+  "separate-1": {
+    "before": "usage_usec 18915166694\nuser_usec 16720341893\nsystem_usec 2194824801\nnice_usec 0\nnr_periods 124670\nnr_throttled 1634\nthrottled_usec 49532580\nnr_bursts 0\nburst_usec 0\n",
+    "after": "usage_usec 18916814965\nuser_usec 16721859372\nsystem_usec 2194955592\nnice_usec 0\nnr_periods 124686\nnr_throttled 1634\nthrottled_usec 49532580\nnr_bursts 0\nburst_usec 0\n"
+  },
+  "separate-2": {
+    "before": "usage_usec 18916814965\nuser_usec 16721859372\nsystem_usec 2194955592\nnice_usec 0\nnr_periods 124686\nnr_throttled 1634\nthrottled_usec 49532580\nnr_bursts 0\nburst_usec 0\n",
+    "after": "usage_usec 18918477967\nuser_usec 16723294346\nsystem_usec 2195183621\nnice_usec 0\nnr_periods 124702\nnr_throttled 1634\nthrottled_usec 49532580\nnr_bursts 0\nburst_usec 0\n"
+  }
+}

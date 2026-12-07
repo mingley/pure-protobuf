@@ -148,8 +148,13 @@ fixture. Retain the raw samples, including ties and losses.
    97.3 ns there and Prost took 28.5 ns. A follow-up measured the regression
    during parsing before parent destruction. Omitting the retained input
    in the scalar case saved about 2 ns, but a nested control lost 32,774
-   shareable bytes. Profile the first child's materialization and the second
-   merge together inside the generated duplicate-field arm.
+   shareable bytes. Fusing the two lazy merges raised second-merge CPU by 26%.
+   The existing boxed selector cut duplicate parse and full read from 92.7 to
+   37.7 ns. Prost took 26.7 ns. Keep the lazy default for forwarding, where a
+   boxed 32 KiB child lost its shared input and cost 11.3× the CPU. Profile
+   materialization without discarding the first shared span.
+   [Choosing boxed storage per field](docs/evidence/native-self-parse-20261207/second-occurrence/boxed-profile/README.md) ·
+   [Fused-merge trial](docs/evidence/native-self-parse-20261207/second-occurrence/fused-merge/README.md) ·
    [Generated consumer, allocation and lifetime measurements](docs/evidence/native-self-parse-20261207/second-occurrence/README.md)
 
    The official Rust binding kernel now takes four heap requests to create

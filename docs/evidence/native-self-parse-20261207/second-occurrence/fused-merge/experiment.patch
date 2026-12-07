@@ -1,0 +1,98 @@
+--- a/src/codegen/parse.rs
++++ b/src/codegen/parse.rs
+@@ -953,7 +953,7 @@
+                 } else {
+                     let _ = writeln!(
+                         src,
+-                        "                    if {st}.is_some() {{ let mut ip = 0; let mut sw = {child_wire}; {st}.get_or_insert().merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, true, ::core::option::Option::None)?; }} else {{ let mut ip = 0; if depth >= {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }} if !prevalidated {{ {t}::validate_inner(&{runtime}::rt::Wire::ensure(wire, data).window(s, e), &mut ip, depth + 1)?; }} {st} = {runtime}::rt::LazyMsg::from_validated_wire({runtime}::rt::Wire::ensure(wire, data).window(s, e)); }}"
++                        "                    if {st}.is_some() {{ let mut ip = 0; let mut sw = {child_wire}; {st}.merge_occurrence(|child| child.merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, true, ::core::option::Option::None))?; }} else {{ let mut ip = 0; if depth >= {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }} if !prevalidated {{ {t}::validate_inner(&{runtime}::rt::Wire::ensure(wire, data).window(s, e), &mut ip, depth + 1)?; }} {st} = {runtime}::rt::LazyMsg::from_validated_wire({runtime}::rt::Wire::ensure(wire, data).window(s, e)); }}"
+                     );
+                 }
+             } else {
+--- a/src/lazy.rs
++++ b/src/lazy.rs
+@@ -834,6 +834,34 @@
+     prevalidated: bool,
+ }
+
++impl<T: MergeBytes> LazyInner<T> {
++    fn take_wire_value(&mut self) -> T {
++        let mut message = T::default();
++        if let Some(wire) = self.wire.take() {
++            let mut position = 0;
++            let _ = if self.prevalidated {
++                message.merge_prevalidated(&wire, &mut position, 0, true, None)
++            } else {
++                message.merge_inner(&wire, &mut position, 0, true, None)
++            };
++        }
++        message
++    }
++}
++
++struct FinishMerge<'a, T> {
++    parsed: &'a crate::rt::MemoCell<T>,
++    message: Option<T>,
++}
++
++impl<T> Drop for FinishMerge<'_, T> {
++    fn drop(&mut self) {
++        if let Some(message) = self.message.take() {
++            let _ = self.parsed.set(message);
++        }
++    }
++}
++
+ /// Nested LEN message. Empty is null (8 bytes, zero-valid). Parse stores wire
+ /// after eager validation; `T` is built on first getter / mutator.
+ pub struct LazyMsg<T> {
+@@ -964,22 +992,39 @@
+             })
+         });
+         if inner.parsed.get().is_none() {
+-            let mut m = T::default();
+-            if let Some(w) = inner.wire.take() {
+-                let mut pos = 0;
+-                let _ = if inner.prevalidated {
+-                    MergeBytes::merge_prevalidated(&mut m, &w, &mut pos, 0, true, None)
+-                } else {
+-                    MergeBytes::merge_inner(&mut m, &w, &mut pos, 0, true, None)
+-                };
+-            }
+-            let _ = inner.parsed.set(m);
++            let message = inner.take_wire_value();
++            let _ = inner.parsed.set(message);
+         } else {
+             inner.wire = None;
+         }
+         inner.parsed.get_mut().expect("lazy parsed")
+     }
+
++    /// Merge another singular occurrence into the previously parsed fields.
++    #[doc(hidden)]
++    pub fn merge_occurrence(
++        &mut self,
++        merge: impl FnOnce(&mut T) -> Result<(), ParseError>,
++    ) -> Result<(), ParseError>
++    where
++        T: MergeBytes,
++    {
++        let Some(inner) = self.inner.as_mut() else {
++            return merge(self.get_or_insert());
++        };
++        if let Some(message) = inner.parsed.get_mut() {
++            inner.wire = None;
++            return merge(message);
++        }
++        let message = inner.take_wire_value();
++        // Publish partial mutations too, including when the field parser unwinds.
++        let mut pending = FinishMerge {
++            parsed: &inner.parsed,
++            message: Some(message),
++        };
++        merge(pending.message.as_mut().expect("pending child"))
++    }
++
+     pub fn clear(&mut self) {
+         self.inner = None;
+     }

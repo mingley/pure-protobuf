@@ -24,6 +24,10 @@ Private parent construction and release took 20.42/20.25 ns, and child handle cl
 
 This follow-up used process CPU on the same host and CPU 4. The cgroup recorded 13 throttling events totaling 4.978 ms across the capture. Run `python3 "$proof/second-occurrence/lifecycle.py"` to print every archived stage. With the scratch prepared by the commands below, add `--work "$scratch" --cpu 4` for the optional fresh comparison. [Measured lifecycle consumer](lifecycle.rs)
 
+## Eager storage and the second merge
+
+A later [generated field comparison](boxed-profile/README.md) measures the existing `boxed(path)` option against the default and Prost on the same inputs, including the cost of reading only the parent and forwarding a shared child. A separate [local fused-merge experiment](fused-merge/README.md) regressed borrowed duplicate parsing in both captures.
+
 ## Replay
 
 The parent report reads the complete data using Python alone. The optional fresh run uses the parent harness, Rust 1.100.0, protoc 35.1 and cached, locked dependencies. It rebuilds the native parser, checks exact binding, driver and runtime hashes, then alternates both separately linked executables and both layouts containing the two actual runtime crates. An alternate private Cargo version distinguishes those crates during the same-program link. The first captures ran on Linux CPU 4 on an AMD EPYC 9V74 host with no additional cgroup throttling.

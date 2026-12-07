@@ -203,6 +203,13 @@ the same. This moves child construction into parsing and serializes from
 fields instead of reusing untouched child wire. Measure parse, full-read and
 allocation costs for the application workload.
 
+For a ten-byte message with two occurrences of the same child, selecting
+that field cut borrowed-slice parse CPU from 88 to 36 ns on one host. Prost
+took 27 ns. Reading only the root of a depth-eight shared message took
+110 ns with the default and 279 ns with the selected field. For applications
+that forward unread messages, the default also retained 32,774 bytes of a
+large child for segmented output. See the [selector, sample wires and replay](../evidence/native-self-parse-20261207/second-occurrence/boxed-profile/README.md).
+
 Selectors use protobuf names: `.` selects all eligible fields, a qualified
 prefix selects its descendants, and a relative suffix matches across
 packages. A real oneof member uses `Parent.choice.child`; a synthetic
