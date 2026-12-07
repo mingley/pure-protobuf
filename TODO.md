@@ -152,14 +152,15 @@ fixture. Retain the raw samples, including ties and losses.
    the six-field message. Linking arena nodes removed one request and cut
    eight-message fusion CPU by 22–24%. C upb takes one request and still
    uses about half the CPU on the 23-byte decode. Generated C++ used
-   65 ns to decode, read all six fields and drop the arena, against 173 ns
-   for pbrs. Reusing resolved fields during decode raised six-getter
-   operations per CPU second by 2.6–3.2% in two captures. C++ still used
-   38% of the new kernel's CPU on the quiet repeat. Profile the separate
+   64 ns to decode, read all six fields and drop the arena, against 163 ns
+   for pbrs after borrowing resolved descriptors through the decoder.
+   Borrowing improved parse and drop by 1.063× and 1.069× in two paired
+   captures. Empty input still favored the previous Rust build. Profile the separate
    slot and presence allocations while preserving the public
    `MsgData.has: Vec<bool>` representation. Keep depth-four parsing, fusion
    and teardown controls. Extend the C++ reader to nested messages and
    repeat on an independent host.
+   [Borrowed descriptors and nine workload controls](docs/evidence/kernel-upb-lifecycle-20261207/borrowed-fields/README.md) ·
    [Stage breakdown](docs/evidence/kernel-upb-lifecycle-20261207/stages/README.md) ·
    [Arena measurements](docs/evidence/kernel-upb-lifecycle-20261207/first-message/README.md) ·
    [Generated C++ reader](docs/evidence/kernel-upb-lifecycle-20261207/cpp/README.md) ·

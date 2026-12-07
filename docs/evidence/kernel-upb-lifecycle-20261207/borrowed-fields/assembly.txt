@@ -1,0 +1,58 @@
+stock decode_into_bytes 600
+stock decode_field_bytes 9318
+stock decode_one_bytes 1855
+   746d8:	je     748e7 <_RNvNtNtCs5TW1L92ib5F_4pbrs7runtime6decode11decode_into+0x247>
+   746de:	mov    %rsi,%r12
+   746e1:	mov    %rdi,%r13
+   746e4:	mov    %rcx,0x8(%rsp)
+   746e9:	xor    %r14d,%r14d
+   746ec:	jmp    74750 <_RNvNtNtCs5TW1L92ib5F_4pbrs7runtime6decode11decode_into+0xb0>
+   746ee:	xchg   %ax,%ax
+   746f0:	movups 0x8(%rax),%xmm0
+   746f4:	lea    0x18(%rsp),%rdi
+   746f9:	movups %xmm0,(%rdi)
+   746fc:	mov    0x24(%rax),%ecx
+   746ff:	mov    %ecx,0x1c(%rdi)
+   74702:	mov    0x1c(%rax),%rax
+   74706:	mov    %rax,0x14(%rdi)
+   7470a:	mov    %rdx,0x10(%rsp)
+   7470f:	mov    %r8d,0x28(%rsp)
+   74714:	sub    $0x8,%rsp
+   74718:	mov    %r13,%rdi
+   7471b:	lea    0x18(%rsp),%rdx
+   74720:	mov    %r12,%rcx
+   74723:	mov    %r15,%r8
+   74726:	lea    0x8(%rsp),%r9
+   7472b:	push   %rbx
+   7472c:	push   0x18(%rsp)
+   74730:	push   %r10
+   74732:	call   74900 <_RNvNtNtCs5TW1L92ib5F_4pbrs7runtime6decode12decode_field>
+candidate decode_into_bytes 531
+candidate decode_field_bytes 8281
+candidate decode_one_bytes 1855
+   73ebe:	mov    0x50(%rdi),%rbp
+   73ec2:	test   %rbp,%rbp
+   73ec5:	je     740b2 <_RNvNtNtCs5TW1L92ib5F_4pbrs7runtime6decode11decode_into+0x202>
+   73ecb:	mov    %r8d,%ebx
+   73ece:	mov    $0x1,%al
+   73ed0:	cmp    $0x64,%r8d
+   73ed4:	ja     740b4 <_RNvNtNtCs5TW1L92ib5F_4pbrs7runtime6decode11decode_into+0x204>
+   73eda:	mov    %rdx,%r15
+   73edd:	movq   $0x0,(%rsp)
+   73ee5:	test   %rdx,%rdx
+   73ee8:	je     740b2 <_RNvNtNtCs5TW1L92ib5F_4pbrs7runtime6decode11decode_into+0x202>
+   73eee:	mov    %rsi,%r12
+   73ef1:	mov    %rdi,%r13
+   73ef4:	mov    %rcx,0x8(%rsp)
+   73ef9:	xor    %r14d,%r14d
+   73efc:	jmp    73f37 <_RNvNtNtCs5TW1L92ib5F_4pbrs7runtime6decode11decode_into+0x87>
+   73efe:	xchg   %ax,%ax
+   73f00:	sub    $0x8,%rsp
+   73f04:	mov    %r13,%rdi
+   73f07:	mov    %r12,%rcx
+   73f0a:	mov    %r15,%r8
+   73f0d:	lea    0x8(%rsp),%r9
+   73f12:	push   %rbx
+   73f13:	push   0x18(%rsp)
+   73f17:	push   %r10
+   73f19:	call   740d0 <_RNvNtNtCs5TW1L92ib5F_4pbrs7runtime6decode12decode_field>
