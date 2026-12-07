@@ -1,4 +1,4 @@
-use protobuf::{Parse, Serialize};
+use protobuf::{ClearAndParse, Parse, Serialize};
 use std::io::{self, BufRead};
 
 #[allow(nonstandard_style, unused)]
@@ -23,7 +23,47 @@ fn report<T: Serialize>(message: &T, maps: generated::MapsView, field: u8, key: 
     println!("{lookup} {wire}");
 }
 
+fn check_required_map_state() {
+    // Field 6 contains the map; field 2 in each entry contains its value.
+    // The required child field is number 1, the optional extra is number 2.
+    let key = [8, 7];
+    let omitted = &key[..];
+    let extra = &[8, 7, 18, 2, 16, 4][..];
+    let complete = &[8, 7, 18, 2, 8, 3][..];
+    let unknown_extra = &[8, 7, 18, 2, 16, 4, 24, 1][..];
+    let split = &[8, 7, 18, 2, 16, 4, 18, 2, 8, 3][..];
+    let complete_first = &[8, 7, 18, 2, 8, 3, 18, 2, 16, 4][..];
+    for (entries, strict_ok, expected_extra) in [
+        (vec![omitted, complete], false, 0),
+        (vec![extra, complete], false, 0),
+        (vec![split], false, 4),
+        (vec![unknown_extra, complete], false, 0),
+        (vec![complete_first], true, 4),
+    ] {
+        let mut wire = Vec::new();
+        for entry in entries {
+            wire.extend([50, u8::try_from(entry.len()).unwrap()]);
+            wire.extend_from_slice(entry);
+        }
+        let mut message = generated::Maps::new();
+        for enforce in [true, false] {
+            let status = if enforce {
+                message.clear_and_parse(&wire)
+            } else {
+                message.clear_and_parse_dont_enforce_required(&wire)
+            };
+            assert_eq!(status.is_ok(), !enforce || strict_ok);
+            let value = message.required_children().get(7).unwrap();
+            assert_eq!((value.value(), value.extra()), (3, expected_extra));
+        }
+    }
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--required-map-state") {
+        check_required_map_state();
+        return;
+    }
     let full_wire = std::env::args().nth(1).as_deref() == Some("--full-wire");
     for line in io::stdin().lock().lines() {
         let row = line.unwrap();

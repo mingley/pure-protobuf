@@ -50,12 +50,16 @@ fn parse_into(
         enforce_required,
         arena,
         maps: Vec::new(),
+        missing_map_required: false,
     };
     let result = decode_into(data, buf, &mut context, depth);
     // Normalize partial successful entries even when a later wire field fails.
     // A subsequent merge must see the same logical map as this parse produced.
     context.finish_maps();
     result?;
+    if context.missing_map_required {
+        return Err(ParseError::new("required"));
+    }
     if enforce_required {
         // SAFETY: the caller owns this arena-backed tree for the entire parse;
         // decoding has finished before the immutable validation walk starts.
@@ -68,9 +72,24 @@ struct DecodeContext<'a> {
     enforce_required: bool,
     arena: &'a Arena,
     maps: Vec<RawMap>,
+    missing_map_required: bool,
 }
 
 impl DecodeContext<'_> {
+    // upb remembers a direct required-field failure after each value fragment,
+    // even if a later fragment completes it or another entry replaces it.
+    fn note_map_value(&mut self, table: MiniTablePtr, presence: &[bool]) {
+        if self.enforce_required && !self.missing_map_required {
+            // SAFETY: the map value's linked table outlives the parse.
+            if let Some(table) = unsafe { table.0.as_ref() } {
+                self.missing_map_required =
+                    table.fields.iter().enumerate().any(|(i, field)| {
+                        field.required && !presence.get(i).copied().unwrap_or(false)
+                    });
+            }
+        }
+    }
+
     fn finish_maps(&mut self) {
         self.maps.sort_unstable();
         self.maps.dedup();
@@ -180,8 +199,8 @@ fn capture_unknown_into(
     Ok(())
 }
 
-/// Initialization belongs to the final retained tree: a later fragment can
-/// complete a singular child, replace a oneof case, or replace a map entry.
+/// Validate the retained tree after merging singular fragments and replacing
+/// oneof cases and map entries. Map-value frame checks also run while decoding.
 /// The walk uses existing arena storage and allocates no temporary tree.
 fn check_initialized(data: &MsgData, depth: u32) -> Result<(), ParseError> {
     // SAFETY: linked MiniTables outlive their arena messages and are immutable.
@@ -524,6 +543,8 @@ fn decode_map_entry(
                             _ => context.arena.alloc_msg(f.sub),
                         };
                         decode_into(child, payload, context, child_depth)?;
+                        // SAFETY: child is live in this parse's arena.
+                        context.note_map_value(f.sub, unsafe { &(*child).has });
                         val = FieldKind::Msg(child);
                         continue;
                     }
@@ -551,15 +572,19 @@ fn decode_map_entry(
             }
         }
     }
-    if entry_unknown {
-        // A discarded map value is invisible to the final initialization walk.
-        if context.enforce_required {
-            if let Some(field) =
-                value_field.filter(|f| matches!(f.ty, FieldType::Message | FieldType::Group))
-            {
-                check_map_child(val, field, depth)?;
-            }
+    if let Some(field) =
+        value_field.filter(|f| matches!(f.ty, FieldType::Message | FieldType::Group))
+    {
+        if matches!(val, FieldKind::Empty) {
+            // An omitted value has no presence bits and consumes no wire level.
+            context.note_map_value(field.sub, &[]);
         }
+        if entry_unknown && context.enforce_required && !context.missing_map_required {
+            // The retained-tree walk cannot see nested children of a discarded entry.
+            context.missing_map_required = check_map_child(val, field, depth).is_err();
+        }
+    }
+    if entry_unknown {
         return Ok(None);
     }
     // Materialize absent values only for retained entries; supplied strings
@@ -792,6 +817,7 @@ mod tests {
             enforce_required: true,
             arena: &arena,
             maps: Vec::new(),
+            missing_map_required: false,
         };
         let field = MiniField {
             ty: FieldType::Message,
@@ -865,6 +891,7 @@ mod tests {
             enforce_required: true,
             arena: &arena,
             maps: Vec::new(),
+            missing_map_required: false,
         };
         let mut pos = 0;
         let field = string_field(false);
@@ -956,6 +983,7 @@ mod tests {
                 enforce_required: true,
                 arena: &arena,
                 maps: Vec::new(),
+                missing_map_required: false,
             };
             for payload in [&[][..], explicit] {
                 let (_, value) = decode_map_entry(MiniTablePtr(&*table), payload, &mut context, 1)

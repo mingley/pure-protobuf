@@ -1,0 +1,6 @@
+field,case,check_required,layers,baseline,candidate
+6,explicit_replaces_omitted,1,0,value=3 3206080712020803,ERR
+5,depth_implicit,1,99,value=71 encode-error,value=71 encode-error
+6,depth_implicit,0,99,value=0 encode-error,value=0 encode-error
+6,extra_fragment_then_scalar,1,0,value=3 32080807120408031004,ERR
+6,extra_fragment_then_replacement,1,0,value=3 3206080712020803,ERR

@@ -4,6 +4,10 @@
 
 ## Development after the 0.2.4 candidate
 
+- Strict parsing of message-valued maps in Google's generated Rust bindings
+  now reports an incomplete required field even when a later fragment or
+  entry supplies it. Partial parsing still exposes the completed value.
+  [Map lookups and error behavior against Google](docs/evidence/kernel-map-message-defaults-20261207/README.md#required-field-checks-during-map-decoding)
 - Cloning a Google-generated Rust message now copies only the current
   string and byte values and reuses the destination's field storage.
   For a 1 KiB field assigned eight times, the clone needed 7 heap requests

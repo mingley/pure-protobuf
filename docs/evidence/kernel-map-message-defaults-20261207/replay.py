@@ -28,6 +28,8 @@ def main():
     parser.add_argument("--baseline", type=Path, required=True, help="stock pbrs source directory")
     parser.add_argument("--candidate", type=Path, required=True, help="patched pbrs source directory")
     parser.add_argument("--output", type=Path, required=True, help="new scratch directory")
+    parser.add_argument("--required-map", action="store_true",
+                        help="compare commit 9934f8c and the follow-on required-field fix")
     args = parser.parse_args()
     if run(["protoc", "--version"]).strip() != "libprotoc 35.1":
         raise ValueError("this replay requires protoc 35.1")
@@ -43,6 +45,16 @@ def main():
     names = {(r["field"], r["case"], r["check_required"], r["layers"]) for r in rows}
     if len(rows) != 105 or len(names) != len(rows):
         raise ValueError("expected 105 unique rows in results.csv")
+    if args.required_map:
+        # All other outcomes carry forward from the original candidate.
+        key_fields = ("field", "case", "check_required", "layers")
+        indexed = {tuple(r[k] for k in key_fields): r for r in rows}
+        for row in rows:
+            row["baseline"] = row["candidate"]
+        with (ROOT / "required-map-updates.csv").open(newline="") as stream:
+            for delta in csv.DictReader(stream):
+                row = indexed[tuple(delta[k] for k in key_fields)]
+                row.update(baseline=delta["baseline"], candidate=delta["candidate"])
     def payload(row):
         wire = bytes.fromhex(row["wire"])
         for i in range(int(row["layers"])):
@@ -103,6 +115,9 @@ def main():
     for (row, _), observed in zip(forwards, peer, strict=True):
         if observed != row["forwarded_to_c"]:
             raise ValueError(f"unexpected forwarding outcome: {row} got {observed!r}")
+    if args.required_map:
+        for name in ("google", "candidate"):
+            run([paths[name], "--required-map-state"])
     print(f"Reproduced {len(rows)} rows on four paths and {len(forwards)} direct C "
           "reparses of successful candidate encodings.")
 

@@ -2,6 +2,10 @@
 
 A decoded key-only entry in a proto2 message-valued map now has its own arena-owned default child. A lookup can read the child's declared defaults. Separate entries receive distinct children. An explicit empty value still consumes a wire nesting level. A synthetic entry with unknown fields is forwarded in the parent's unknown data and does not displace a valid value for the same key.
 
+The latest check matched Google Rust and C/upb on all 105 parse outcomes and typed lookups. The original capture below identifies the differences that motivated the later changes. [Required-field results](#required-field-checks-during-map-decoding) · [Encoder-depth results](../kernel-encode-depth-20261207/README.md)
+
+## Original map-default capture
+
 | Comparison with direct Google C/upb | Scalar-fix baseline | Message-map candidate |
 | --- | ---: | ---: |
 | Parse outcome and typed lookup on the original 33 message-map controls | 20/33 | 32/33 |
@@ -15,6 +19,18 @@ The three outstanding typed differences all involve an incomplete required messa
 At 99 enclosing layers both readers accept a missing child while rejecting an explicit empty child that would exceed the wire limit. Google then fails serialization of the materialized child; pbrs can emit that additional level, which Google's parser rejects when subsequently read. The two affected fixture rows are the optional child with strict parsing and the required child with partial parsing. These encoder-depth behavior differences are recorded in the output.
 
 Several additional byte-level differences involve a discarded synthetic entry with both known and unknown tags. Pbrs can preserve its original payload byte order; Google may place its known tags first. All 67 successful candidate encodings were fed to Google C/upb. Sixty-two produced the same Google lookup and re-encoding as the original input. The remaining five are the three completed-value cases and the two depth-boundary cases described above. The `forwarded_to_c` column records the resulting C lookup and re-encoding, including the depth exceptions and normalization of earlier incomplete state.
+
+## Required-field checks during map decoding
+
+Against baseline `9934f8c`, the required-map candidate matches Google Rust and direct C/upb on parse status and typed lookup in all 105 rows (previously 102). Three formerly accepted strict parses now report a missing required field. One entry omits the value before another with the same key replaces it. A second case splits the value across an incomplete then complete fragment in one entry. A third replaces an explicit incomplete value with a complete entry. In each case the partial parser returns the completed value. The generated mutable API also checks the typed destination after a strict error, including a discarded entry with unknown fields followed by a valid entry. All 62 successful encodings produce the same Google lookup and re-encoding as their original input. Nine rows still differ in how known and unknown tags are ordered in a forwarded map entry.
+
+The check covers direct required fields of message-valued map entries. The runtime retains its final-tree initialization behavior for ordinary singular submessages. Google records a missing required bit when a child frame closes, continues decoding, and reports the error after the top-level parse finishes. Its map decoder also checks an omitted default child. [Google map decoder](https://github.com/protocolbuffers/protobuf/blob/v35.1/upb/wire/decode.c#L552-L568) · [Required-field status](https://github.com/protocolbuffers/protobuf/blob/v35.1/upb/wire/internal/decoder.c#L20-L29).
+
+Replay this later pair with the original fixture and its five explicit expectation updates:
+
+```sh
+./replay.py --required-map --baseline /path/to/9934f8c --candidate /path/to/required-map-fix --output /path/to/new-directory
+```
 
 ## Reproduce
 

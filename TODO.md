@@ -144,11 +144,11 @@ fixture. Retain the raw samples, including ties and losses.
    [54 wire cases and 36 descriptor configurations](docs/evidence/kernel-utf8-20261207/README.md)
 
    In Google's generated Rust maps the scalar and closed-enum lookup cases
-   now agree with both peers in 59/59 cases. Message-valued inputs agree
-   on parse and lookup in 102/105 cases. Encoding now matches Google on
-   126/126 depth cases, including both earlier map failures. Determine
-   when Google checks required fields in map entries across fragments and
-   replacements, then close the three remaining strict-parse differences.
+   now agree with both peers in 59/59 cases. The 105 message-valued inputs
+   also match on strict or partial parse and typed lookup. Google reparsed
+   all 62 successful outputs to the expected result. Nine forwarded unknown
+   entries have different tag ordering. Extend required-field coverage to
+   nested children and oneof replacements beyond these direct map values.
    [Map defaults](docs/upb.md#map-defaults-in-googles-generated-rust-bindings) ·
    [Encoder depth and in-memory operations](docs/evidence/kernel-encode-depth-20261207/README.md)
 

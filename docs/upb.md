@@ -127,10 +127,13 @@ Rust output to the expected value.
 
 For a message-valued map, a key-only entry gets its own default child.
 Accessors can read a proto2 default from it, and editing one child leaves
-other keys independent. With 105 message-valued inputs, the generated
-lookup and parse outcomes agree with Google Rust and C/upb in 102 cases,
-up from 81. In three strict parses, a later field or entry completes a
-required value that Google had already rejected. [Message-valued map results](evidence/kernel-map-message-defaults-20261207/README.md)
+other keys independent. In strict mode, an incomplete direct required
+field in a map value makes the parse fail even if a later fragment fills
+the field or a later entry replaces the value. Partial mode returns the
+completed value. The generated lookup and parse results matched Google
+Rust and direct C/upb on all 105 inputs. Google reparsed all 62 successful
+outputs to the expected result. Nine cases differed in the order of tags
+inside a forwarded unknown entry. [Map results and mutable API controls](evidence/kernel-map-message-defaults-20261207/README.md#required-field-checks-during-map-decoding)
 
 ### Serialization depth in Google's generated Rust bindings
 

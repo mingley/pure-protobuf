@@ -321,12 +321,23 @@ fn repeated_elements_remain_independent_and_are_initialized() {
 }
 #[test]
 fn map_messages_merge_within_an_entry_and_last_entry_wins() {
-    let message = Fixture::parse(&entry(&[&[8, 11], &[16, 22]])).unwrap();
+    let complete = [8, 11, 16, 22];
+    for bytes in [
+        entry(&[&[8, 11], &[16, 22]]),
+        [entry(&[&[8, 99]]), entry(&[&complete])].concat(),
+        [entry(&[]), entry(&[&complete])].concat(),
+    ] {
+        let mut message = Fixture::default();
+        assert!(message.merge_from_bytes(&bytes).is_err());
+        // Reporting an earlier uninitialized value does not interrupt decoding.
+        assert_eq!(integer(map_value(&message.root), 0), 11);
+        assert_eq!(integer(map_value(&message.root), 1), 22);
+        message.merge_from_bytes(&[]).unwrap();
+        Fixture::parse_dont_enforce_required(&bytes).unwrap();
+    }
+    let message = Fixture::parse(&entry(&[&complete, &[16, 44]])).unwrap();
     assert_eq!(integer(map_value(&message.root), 0), 11);
-    assert_eq!(integer(map_value(&message.root), 1), 22);
-    let message =
-        Fixture::parse(&[entry(&[&[8, 99]]), entry(&[&[8, 11, 16, 22]])].concat()).unwrap();
-    assert_eq!(integer(map_value(&message.root), 0), 11);
+    assert_eq!(integer(map_value(&message.root), 1), 44);
     assert!(Fixture::parse(&[entry(&[&[8, 11, 16, 22]]), entry(&[&[16, 33]])].concat()).is_err());
     assert!(
         Fixture::parse(&entry(&[])).is_err(),
@@ -338,15 +349,11 @@ fn map_messages_merge_within_an_entry_and_last_entry_wins() {
 #[test]
 fn omitted_map_keys_replace_explicit_default_keys_in_both_directions() {
     let omitted_complete = len_field(5, &len_field(2, &[8, 11, 16, 22]));
-    let explicit_partial = len_field(5, &[vec![8, 0], len_field(2, &[8, 33])].concat());
-    let message =
-        Fixture::parse(&[explicit_partial.clone(), omitted_complete.clone()].concat()).unwrap();
+    let explicit = len_field(5, &[vec![8, 0], len_field(2, &[8, 33, 16, 44])].concat());
+    let message = Fixture::parse(&[explicit.clone(), omitted_complete.clone()].concat()).unwrap();
     assert_eq!(integer(map_value(&message.root), 0), 11);
-    assert!(Fixture::parse(&[omitted_complete.clone(), explicit_partial].concat()).is_err());
-
-    let omitted_partial = len_field(5, &len_field(2, &[8, 33]));
-    let explicit_complete = len_field(5, &[vec![8, 0], len_field(2, &[8, 11, 16, 22])].concat());
-    Fixture::parse(&[omitted_partial, explicit_complete].concat()).unwrap();
+    let message = Fixture::parse(&[omitted_complete, explicit].concat()).unwrap();
+    assert_eq!(integer(map_value(&message.root), 0), 33);
 }
 
 fn keyed_entry(key: u32, payload: &[u8]) -> Vec<u8> {
@@ -362,7 +369,7 @@ fn many_map_keys_and_duplicate_keys_keep_only_the_final_values() {
     let mut first = Vec::new();
     let mut last = Vec::new();
     for key in 0..KEYS {
-        first.extend(keyed_entry(key, &[8, 33]));
+        first.extend(keyed_entry(key, &[8, 33, 16, 44]));
         last.extend(keyed_entry(key, &[8, 11, 16, 22]));
     }
     // Both wire fragments enter the same singular child. Root finalization
@@ -383,7 +390,7 @@ fn many_map_keys_and_duplicate_keys_keep_only_the_final_values() {
 
     let mut duplicates = Vec::new();
     for _ in 0..KEYS {
-        duplicates.extend(keyed_entry(7, &[8, 33]));
+        duplicates.extend(keyed_entry(7, &[8, 33, 16, 44]));
     }
     duplicates.extend(keyed_entry(7, &[8, 11, 16, 22]));
     let message = Fixture::parse(&duplicates).unwrap();
