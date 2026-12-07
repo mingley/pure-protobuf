@@ -7,6 +7,8 @@ was **1.931**, ranging from 1.802 to 2.081. C upb won every pair. A
 1.5× pbrs speed target requires a ratio at or below 0.667, or about
 62 ns per decode at the observed C median.
 
+The [presence-buffer experiment](presence-reuse/README.md) identifies each of the four allocations in a fresh six-field message and reports the cost of reusing the six-byte buffer across requests.
+
 | Request lifecycle | Median ns/decode | Range ns/decode |
 | --- | ---: | ---: |
 | Unmodified official Rust binding on the pure-Rust pbrs MiniTable kernel | 178.30 | 173.24–187.18 |

@@ -1,0 +1,10 @@
+0,0,arena Rc allocation,112
+0,1,slot vector,96
+0,2,presence vector,6
+0,3,message node,96
+1,0,arena Rc allocation,112
+1,1,slot vector,96
+1,2,message node,96
+2,0,arena Rc allocation,112
+2,1,slot vector,96
+2,2,message node,96

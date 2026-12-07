@@ -1,0 +1,110 @@
+{
+  "source": "ef55ff1be55fdbbb393ad89d677a1741c4ecb466",
+  "os": "Linux x86-64, AMD EPYC 9V74, CPU2, cpu.max 400000 100000",
+  "rustc": "1.100.0 (0ef1bc386 2026-11-09), LLVM 23.1.5",
+  "profile": "cargo build --release --locked --offline -j1, no other rustflags, runtime defaults disabled/std selected; same Cargo project and source path for both arms",
+  "protoc": "35.1, official generated Rust upb bindings",
+  "cc": "Debian GCC 14.2.0-19",
+  "inputs": {
+    "cases.rs": "e46337aa57e11739e462f56fcedcf8f0553fb7a8933356a239893a7f2c0d35af",
+    "controls.u.pb.rs": "6aa709dd1b4782793888fd01d7f787390666d3c83ffb79eb2d09a0614444d729",
+    "wide.u.pb.rs": "b4430c18e183627751251dc24dc2c7c19a48128926af59a1033259022df642ce",
+    "Cargo.lock": "4f1d831e3875a402ee5976f9921a96a40a9bb8b1f11fd2a8926112db007b39b0",
+    "wire.bin": "0cf288e21b4b02780f0cb7777586e29299c064dec1ec4cd9fb10636e100c6cd6",
+    "stock.rs": "04af0cd8b39d4528ccea7a63549395636f10246069768fdfc712ac78afb62ce5",
+    "candidate.rs": "54da482a8a7b357ac96e700d0514c76f96856ed55cf853f7be550327b67c304e",
+    "liblibupb.a": "428ee54f9a4a8dc6e666143510747b9c8e11d6dca4c9d51c4543d670c526fd7d"
+  },
+  "cgroups": {
+    "0": {
+      "before": {
+        "usage_usec": "24827278762",
+        "user_usec": "21809299051",
+        "system_usec": "3017979710",
+        "nice_usec": "0",
+        "nr_periods": "180314",
+        "nr_throttled": "1657",
+        "throttled_usec": "50167318",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      },
+      "after": {
+        "usage_usec": "24834631790",
+        "user_usec": "21815961001",
+        "system_usec": "3018670789",
+        "nice_usec": "0",
+        "nr_periods": "180381",
+        "nr_throttled": "1657",
+        "throttled_usec": "50167318",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      }
+    },
+    "1": {
+      "before": {
+        "usage_usec": "24834673196",
+        "user_usec": "21815990359",
+        "system_usec": "3018682836",
+        "nice_usec": "0",
+        "nr_periods": "180381",
+        "nr_throttled": "1657",
+        "throttled_usec": "50167318",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      },
+      "after": {
+        "usage_usec": "24841660674",
+        "user_usec": "21822468790",
+        "system_usec": "3019191884",
+        "nice_usec": "0",
+        "nr_periods": "180448",
+        "nr_throttled": "1657",
+        "throttled_usec": "50167318",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      }
+    }
+  },
+  "cold": [
+    {
+      "arm": "stock",
+      "reads": [
+        [
+          4,
+          310,
+          0
+        ],
+        [
+          4,
+          310,
+          0
+        ],
+        [
+          4,
+          310,
+          0
+        ]
+      ]
+    },
+    {
+      "arm": "candidate",
+      "reads": [
+        [
+          4,
+          310,
+          6
+        ],
+        [
+          3,
+          304,
+          0
+        ],
+        [
+          3,
+          304,
+          0
+        ]
+      ]
+    }
+  ]
+}
