@@ -115,11 +115,11 @@ Accessor rules:
 
 ### 2.3 Arena Allocation & Fused Arenas
 
-`ArenaInner` owns all raw runtime allocations:
+`ArenaInner` owns the raw runtime allocations.
 
 ```rust
 pub struct ArenaInner {
-    msgs: Vec<Box<MsgData>>,
+    msgs: MessageList,
     arrays: Vec<Box<RawArrayInner>>,
     maps: Vec<Box<RawMapInner>>,
     bytes: Vec<Box<Vec<u8>>>,
@@ -128,7 +128,11 @@ pub struct ArenaInner {
 
 #### Pointer Stability Invariant
 
-All messages, arrays, and maps are wrapped in `Box<_>`. When `ArenaInner.msgs` reallocates or grows, the underlying `MsgData` values stay pinned on the heap. Any raw pointer stored in `MessagePtr<T>` remains valid.
+Each message resides in a heap node containing its `MsgData` and a private
+link to the next node. The arena owns the chain through its head and tail.
+Growing or splicing the chain leaves the message at its original address.
+Arrays and maps reside in boxes whose allocations also remain stable as
+the owning vectors grow. [Arena implementation](../src/runtime/arena.rs)
 
 #### String Header Stability
 
@@ -138,11 +142,17 @@ Bytes produced by raw parsing or cloning live in `ArenaInner.bytes` and move wit
 
 #### Pointer Provenance Invariant
 
-`Arena::alloc_msg`, `alloc_array`, and `alloc_map` derive raw pointers **after** inserting their `Box` into the owning `ArenaInner` vector.
+`MessageList::push` transfers ownership of each box with `Box::into_raw`
+before projecting a pointer to its `data` field. The list keeps raw node
+pointers. Splicing writes only the previous tail's `next` field, so it can
+preserve an outstanding pointer into that same node's `data`. The owning
+list reclaims each node with exactly one `Box::from_raw` in an iterative
+drop loop. Stack usage is independent of the number of messages.
 
-Taking a reference and raw pointer before moving the `Box` into that vector preserves the address but invalidates its Stacked Borrows permission on insertion. Miri detected this in the original `map_and_repeated_message_arena_adoption_fusion` test.
-
-Deriving the pointer from the stored owner fixes the invalid retag. The regression also grows both arena vectors and reads the pointer after fusion.
+`alloc_array` and `alloc_map` derive pointers from their boxes after
+insertion. An earlier implementation derived a pointer through a reference
+and then moved the typed box. Miri caught that retag in
+`map_and_repeated_message_arena_adoption_fusion`.
 
 #### Arena Fusion (`Arena::fuse`)
 
@@ -152,11 +162,19 @@ When a child message is assigned to a parent (`message_set_sub_message`) or inse
 parent.arena.fuse(child.get_arena(Private));
 ```
 
-`fuse` moves all `Box<MsgData>`, `Box<RawArrayInner>`, and `Box<RawMapInner>` values from the child's arena into the parent's arena using `Vec::append`.
+`fuse` transfers the donor's message chain in constant time by linking it
+to the recipient and clearing the donor's head and tail. The donor can then
+own newly allocated messages independently. Arrays, maps and byte buffers
+move with `Vec::append`, and the moved collections receive the recipient's
+weak owner link. The total cost of fusion also depends on these collections.
 
 - **No use-after-free.** If the original child handle drops, its arena has already transferred heap ownership to the parent. The child data remains alive as long as the parent message lives.
 - **No memory leaks.** When the parent message drops, the parent's arena deallocates all child nodes transitively.
 - **Idempotency.** If `Rc::ptr_eq(&self.inner, &other.inner)`, `fuse` is a no-op. This avoids self-append corruption.
+
+The growth and chained-fusion regressions read and mutate pointers after
+the donor drops. A native test drops 65,536 transferred nodes on a thread
+requesting a 64 KiB stack. [Runtime regressions](../tests/runtime.rs)
 
 #### Raw Collection Adoption
 

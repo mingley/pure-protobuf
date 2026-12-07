@@ -8,18 +8,70 @@
 use crate::wire::UnknownFields;
 use std::cell::RefCell;
 use std::fmt::Debug;
+use std::ptr::{NonNull, addr_of_mut};
 use std::rc::Rc;
 
 use super::{FieldKind, MiniTablePtr, MsgData, RawArrayInner, RawMapInner};
 
+struct MessageNode {
+    data: MsgData,
+    next: Option<NonNull<MessageNode>>,
+}
+
+/// Owns a chain of boxed nodes. A nonempty chain's tail has no successor.
+/// Generated message pointers refer only to `data`; links stay private.
+#[derive(Debug, Default)]
+struct MessageList {
+    head: Option<NonNull<MessageNode>>,
+    tail: Option<NonNull<MessageNode>>,
+}
+
+impl MessageList {
+    fn push(&mut self, data: MsgData) -> *mut MsgData {
+        let node = Box::new(MessageNode {
+            data,
+            next: self.head,
+        });
+        let ptr = NonNull::new(Box::into_raw(node)).expect("Box has a nonnull pointer");
+        self.head = Some(ptr);
+        if self.tail.is_none() {
+            self.tail = Some(ptr);
+        }
+        // SAFETY: this fresh node is now owned by the list. Its data stays at
+        // the same address through list growth and transfer between arenas.
+        unsafe { addr_of_mut!((*ptr.as_ptr()).data) }
+    }
+
+    fn append(&mut self, other: &mut Self) {
+        let Some(head) = other.head.take() else {
+            return;
+        };
+        if let Some(tail) = self.tail {
+            // SAFETY: these are disjoint lists. The tail and its private link
+            // are live. Write only the link, preserving pointers to its data.
+            unsafe { addr_of_mut!((*tail.as_ptr()).next).write(Some(head)) };
+        } else {
+            self.head = Some(head);
+        }
+        self.tail = other.tail.take();
+    }
+}
+
+impl Drop for MessageList {
+    fn drop(&mut self) {
+        while let Some(ptr) = self.head {
+            // SAFETY: each node originated in Box::into_raw and belongs to
+            // exactly one list. Read its non-owning successor before dropping
+            // this Box. The next iteration reclaims the successor.
+            let node = unsafe { Box::from_raw(ptr.as_ptr()) };
+            self.head = node.next;
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct ArenaInner {
-    // Boxed so pointers handed to rust_out stay valid across Vec growth.
-    #[expect(
-        clippy::vec_box,
-        reason = "upb-shaped repeated message slots are Box<Msg>"
-    )]
-    msgs: Vec<Box<MsgData>>,
+    msgs: MessageList,
     #[expect(
         clippy::vec_box,
         reason = "upb-shaped repeated message slots are Box<Msg>"
@@ -52,7 +104,7 @@ impl Arena {
     pub fn new() -> Self {
         Self {
             inner: Rc::new(RefCell::new(ArenaInner {
-                msgs: Vec::new(),
+                msgs: MessageList::default(),
                 arrays: Vec::new(),
                 maps: Vec::new(),
                 bytes: Vec::new(),
@@ -83,20 +135,13 @@ impl Arena {
 
     pub(crate) fn alloc_msg(&self, mt: MiniTablePtr) -> *mut MsgData {
         let n = unsafe { mt.0.as_ref().map(|t| t.fields.len()).unwrap_or(0) };
-        let b = Box::new(MsgData {
+        self.inner.borrow_mut().msgs.push(MsgData {
             slots: vec![FieldKind::Empty; n],
             has: vec![false; n],
             strs: Vec::new(),
             unknown: UnknownFields::default(),
             mt,
-        });
-        let mut owner = self.inner.borrow_mut();
-        owner.msgs.push(b);
-        owner
-            .msgs
-            .last_mut()
-            .expect("message was just inserted")
-            .as_mut() as *mut MsgData
+        })
     }
 
     pub(crate) fn alloc_array(&self) -> *const RawArrayInner {

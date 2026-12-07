@@ -204,6 +204,80 @@ fn raw_message_ptr_survives_arena_growth_and_fusion() {
     unsafe { assert_eq!(first.get_i32_at_index(0, 0), 42) };
 }
 
+struct ArenaTestMessage;
+
+// SAFETY: these tests use empty messages or dynamically allocated scalar slots.
+unsafe impl pbrs::runtime::AssociatedMiniTable for ArenaTestMessage {
+    fn mini_table() -> pbrs::runtime::MiniTablePtr {
+        pbrs::runtime::MiniTablePtr::dangling()
+    }
+}
+
+#[test]
+fn populated_arena_fusions_keep_message_pointers_and_allow_donor_reuse() {
+    use pbrs::runtime::{Arena, MessagePtr};
+
+    let source = Arena::new();
+    let destination = Arena::new();
+    let final_owner = Arena::new();
+    let allocate = |arena: &Arena, value: i32| {
+        let ptr = MessagePtr::<ArenaTestMessage>::new(arena).unwrap();
+        // SAFETY: the caller keeps the owner alive during initialization.
+        unsafe { ptr.set_base_field_i32_at_index(0, value) };
+        ptr
+    };
+    let source_first = allocate(&source, 11);
+    let source_next = allocate(&source, 22);
+    let destination_first = allocate(&destination, 33);
+    let final_first = allocate(&final_owner, 44);
+
+    destination.fuse(&source);
+    let reused = allocate(&source, 55);
+    // SAFETY: source owns the new message and destination owns its predecessors.
+    unsafe {
+        assert_eq!(reused.get_i32_at_index(0, 0), 55);
+        source_first.set_base_field_i32_at_index(0, 12);
+    }
+    drop(source);
+    final_owner.fuse(&destination);
+    drop(destination);
+    // SAFETY: all four messages are owned by final_owner until it drops.
+    unsafe {
+        for (ptr, value) in [
+            (source_first, 12),
+            (source_next, 22),
+            (destination_first, 33),
+            (final_first, 44),
+        ] {
+            assert_eq!(ptr.get_i32_at_index(0, 0), value);
+        }
+    }
+}
+
+#[test]
+fn fused_arena_drops_many_messages_on_a_small_stack() {
+    use pbrs::runtime::{Arena, MessagePtr};
+    // A short chain exercises the same ownership transfers in the interpreter.
+    let count = if cfg!(miri) { 16 } else { 32_768 };
+    std::thread::Builder::new()
+        .stack_size(64 * 1024)
+        .spawn(move || {
+            let destination = Arena::new();
+            let donor = Arena::new();
+            for arena in [&destination, &donor] {
+                for _ in 0..count {
+                    assert!(MessagePtr::<ArenaTestMessage>::new(arena).is_some());
+                }
+            }
+            destination.fuse(&donor);
+            drop(donor);
+            drop(destination);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
 #[test]
 fn raw_message_strings_survive_slot_and_owner_growth() {
     struct Example;

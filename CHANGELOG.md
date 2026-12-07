@@ -4,6 +4,11 @@
 
 ## Development after the 0.2.4 candidate
 
+- The experimental Google Rust bindings kernel now links arena-owned message
+  allocations directly. A six-scalar decode needed four heap requests for
+  310 bytes, down from five for 342 bytes. Joining two arenas transfers their
+  message nodes in constant time. Arrays, maps and byte buffers still have
+  their own transfer costs. [Arena ownership and lifetime tests](docs/unsafe-invariants.md#pointer-provenance-invariant)
 - The experimental kernel that runs Google's unmodified Rust bindings now
   preserves destination values when merging an object with implicit proto3
   defaults. An explicit zero on the wire still overwrites the destination.

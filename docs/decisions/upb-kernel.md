@@ -129,8 +129,8 @@ Rules:
    allocator calls per message in the common case, not one `Box` per node.
 2. **Fuse is lifetime union.** `fuse(other)` adds each side's group to the
    other (idempotent, cycle-safe via pointer-set check), so fused arenas die
-   together — the same guarantee the current `Vec::append` move gives, without
-   moving anything. Self-fuse is a no-op. This preserves the existing
+   together. The current arena transfers its message list and appends its
+   owned collections into the recipient. Self-fuse is a no-op. Preserve the existing
    no-use-after-free / no-leak / idempotency invariants in
    `docs/unsafe-invariants.md` §2.3; UK-03 re-proves them for chunks.
 3. **`Send` but `!Sync`.** Bump allocation through `&self` is sound only
