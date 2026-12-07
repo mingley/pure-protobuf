@@ -210,6 +210,15 @@ took 27 ns. Reading only the root of a depth-eight shared message took
 that forward unread messages, the default also retained 32,774 bytes of a
 large child for segmented output. See the [selector, sample wires and replay](../evidence/native-self-parse-20261207/second-occurrence/boxed-profile/README.md).
 
+Field shape matters, too. For an envelope parsed from a borrowed slice with
+a present empty `meta` child beside a 64 KiB body, selecting only
+`boxed=.cases.Envelope.meta` cut parse-and-read CPU from 3.06 to 1.94 µs.
+Prost took 2.53 µs. When the metadata itself held a 32 KiB value and the
+caller forwarded it unread, default segmented output retained 32,774 input
+bytes. The boxed profile copied the value. Measure both the common read
+path and any large forwarded fields before selecting a storage profile.
+[Generated envelope, allocation counts and forwarding controls](../evidence/native-self-parse-20261207/empty-child-backing/README.md)
+
 Selectors use protobuf names: `.` selects all eligible fields, a qualified
 prefix selects its descendants, and a relative suffix matches across
 packages. A real oneof member uses `Parent.choice.child`; a synthetic
