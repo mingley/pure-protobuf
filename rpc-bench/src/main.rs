@@ -265,6 +265,7 @@ pub struct LoadCliArgs {
     pub stream_msgs: Option<u32>,
     pub first_response_latency: bool,
     pub reply_gap: Duration,
+    pub response_channel_depth: usize,
     pub transport: Option<LoadTransport>,
     pub codec: Option<LoadCodec>,
     pub gzip: bool,
@@ -585,6 +586,19 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
         Duration::ZERO
     };
 
+    let response_channel_depth = if has_flag(args, "--response-channel-depth") {
+        if args.get(1).map(String::as_str) != Some("load-server") || codec != Some(LoadCodec::Prost)
+        {
+            return Err("--response-channel-depth requires load-server --codec=prost".into());
+        }
+        get_arg_val(args, "--response-channel-depth")
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|n| (1..=64).contains(n))
+            .ok_or("--response-channel-depth requires an integer in 1..=64")?
+    } else {
+        DEFAULT_RESPONSE_CHANNEL_DEPTH
+    };
+
     let first_response_latency = has_flag(args, "--first-response-latency");
     if first_response_latency
         && (shape != Some(LoadShape::ServerStream) || codec != Some(LoadCodec::Prost))
@@ -683,6 +697,7 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
         stream_msgs,
         first_response_latency,
         reply_gap,
+        response_channel_depth,
         transport,
         codec,
         gzip,
@@ -713,6 +728,7 @@ pub fn extended_usage() -> String {
            --req-bytes <N>          Unary request payload bytes (default: 0)\n  \
            --resp-bytes <N>         Unary response bytes, or bytes per streaming message (default: 0; 1024 with --benchmark-service)\n  \
            --reply-gap-ms <MS>      load-server --codec=prost: delay between streaming replies (0..=1000, default: 0)\n  \
+           --response-channel-depth <N>  load-server --codec=prost: buffered server-stream replies (1..=64, default: 8)\n  \
            --first-response-latency Report time from scheduled start to first valid decoded reply (Prost server_stream)\n  \
            --stream-msgs <N>        Messages per streaming RPC (default: 2000 server_stream, 256 bidi)\n  \
            --transport <MODE>       Load client transport: native or tonic (default: native)\n  \
@@ -1253,10 +1269,13 @@ async fn run_load_native(
     }
 }
 
+const DEFAULT_RESPONSE_CHANNEL_DEPTH: usize = 8;
+
 /// TC-24: prost-codec tonic TestService, mirroring `process::TonicInterop`
 /// (pbrs codec) method for method so the only delta under test is the codec.
 pub struct ProstInterop {
     reply_gap: Duration,
+    response_channel_depth: usize,
 }
 
 /// Both benchmark servers wait after enqueueing the previous reply. A zero
@@ -1327,7 +1346,7 @@ impl prost_gen::test_service_server::TestService for ProstInterop {
             .map_err(tonic::Status::invalid_argument)?;
         let sizes: Vec<i32> = request.response_parameters.iter().map(|p| p.size).collect();
         drop(request);
-        let (tx, rx) = tokio::sync::mpsc::channel(8);
+        let (tx, rx) = tokio::sync::mpsc::channel(self.response_channel_depth);
         let gap = self.reply_gap;
         tokio::spawn(async move {
             for (index, size) in sizes.into_iter().enumerate() {
@@ -1454,6 +1473,7 @@ pub async fn serve_prost_tonic(
         false,
         None,
         Duration::ZERO,
+        DEFAULT_RESPONSE_CHANNEL_DEPTH,
     )
     .await
 }
@@ -1465,6 +1485,7 @@ async fn serve_load_tonic(
     gzip: bool,
     tls: Option<tonic::transport::ServerTlsConfig>,
     reply_gap: Duration,
+    response_channel_depth: usize,
 ) -> Result<(), String> {
     let incoming = process::NodelayIncoming::new(listener).0;
     let mut builder = process::fair_tonic_server();
@@ -1491,7 +1512,7 @@ async fn serve_load_tonic(
             .map_err(|e| format!("tonic server: {e}"));
     }
     let service =
-        prost_gen::test_service_server::TestServiceServer::new(ProstInterop { reply_gap });
+        prost_gen::test_service_server::TestServiceServer::new(ProstInterop { reply_gap, response_channel_depth });
     let service = match max_message_size {
         Some(n) => service.max_decoding_message_size(n),
         None => service,
@@ -1690,13 +1711,18 @@ async fn run_load_server(args: &[String], opts: LoadCliArgs) -> Result<(), Strin
         .await
         .map_err(|e| e.to_string())?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
+    let depth = if opts.codec == Some(LoadCodec::Prost) {
+        format!(" response_channel_depth={}", opts.response_channel_depth)
+    } else {
+        String::new()
+    };
     let pacing = if opts.reply_gap.is_zero() {
         String::new()
     } else {
         format!(" reply_gap_ms={}", opts.reply_gap.as_millis())
     };
     println!(
-        "READY port={} addr={} transport={} compression={} payload_pattern={} payload_seed={} payload_validation={} payload_request_bytes={} payload_response_bytes={}{pacing}",
+        "READY port={} addr={} transport={} compression={} payload_pattern={} payload_seed={} payload_validation={} payload_request_bytes={} payload_response_bytes={}{pacing}{depth}",
         addr.port(),
         addr,
         transport,
@@ -1714,7 +1740,7 @@ async fn run_load_server(args: &[String], opts: LoadCliArgs) -> Result<(), Strin
     match transport {
         LoadTransport::Native => {
             let router = if opts.codec == Some(LoadCodec::Prost) {
-                native_prost::router(opts.reply_gap)
+                native_prost::router(opts.reply_gap, opts.response_channel_depth)
             } else {
                 create_dual_server(opts.max_message_size)
             }
@@ -1747,6 +1773,7 @@ async fn run_load_server(args: &[String], opts: LoadCliArgs) -> Result<(), Strin
                 opts.gzip,
                 tonic_tls,
                 opts.reply_gap,
+                opts.response_channel_depth,
             )
             .await
         }
@@ -2464,6 +2491,7 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
                     opts.gzip,
                     None,
                     Duration::ZERO,
+                    DEFAULT_RESPONSE_CHANNEL_DEPTH,
                 )
                 .await
                 .ok();
@@ -2483,7 +2511,7 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
             let small_window_override = opts.small_window_override;
             tokio::spawn(async move {
                 let router = if codec == LoadCodec::Prost {
-                    native_prost::router(Duration::ZERO)
+                    native_prost::router(Duration::ZERO, DEFAULT_RESPONSE_CHANNEL_DEPTH)
                 } else {
                     create_dual_server(max_message_size)
                 };
@@ -3335,6 +3363,26 @@ mod tests {
     }
 
     #[test]
+    fn response_channel_depth_is_a_bounded_prost_load_server_option() {
+        let server = |extra: &[&str]| {
+            let mut args = vec!["rpc-bench".to_owned(), "load-server".to_owned()];
+            args.extend(extra.iter().map(|arg| arg.to_string()));
+            parse_load_cli_args(&args)
+        };
+        assert_eq!(server(&["--codec=prost"]).unwrap().response_channel_depth, 8);
+        for depth in [1, 16, 64] {
+            let flag = format!("--response-channel-depth={depth}");
+            assert_eq!(server(&["--codec=prost", &flag]).unwrap().response_channel_depth, depth);
+        }
+        for val in ["0", "65", "-1", "invalid"] {
+            let flag = format!("--response-channel-depth={val}");
+            assert!(server(&["--codec=prost", &flag]).is_err());
+        }
+        assert!(server(&["--codec=pbrs", "--response-channel-depth=8"]).is_err());
+        assert!(parse_load_cli_args(&load_args(&["--codec=prost", "--response-channel-depth=8"])).is_err());
+    }
+
+    #[test]
     fn first_response_latency_requires_matched_prost_server_streaming() {
         for args in [
             vec!["--first-response-latency"],
@@ -3862,7 +3910,7 @@ mod tests {
                     LoadTransport::Tonic => {
                         let config = tonic::transport::ServerTlsConfig::new()
                             .identity(tonic::transport::Identity::from_pem(cert, key));
-                        serve_load_tonic(listener, None, codec, false, Some(config), Duration::ZERO)
+                        serve_load_tonic(listener, None, codec, false, Some(config), Duration::ZERO, DEFAULT_RESPONSE_CHANNEL_DEPTH)
                             .await
                     }
                 }

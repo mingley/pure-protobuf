@@ -436,6 +436,13 @@ per observed call. Use the same instrumentation on both sides of a comparison.
 
 <a id="paced-server-streaming"></a>
 
+The Prost load server accepts `--response-channel-depth=N` to set the number of
+buffered application replies for `TestService/StreamingOutputCall` on either
+native or Tonic. The default is 8 slots, and the accepted range is 1 through
+64. Save the server's `READY response_channel_depth` field for each comparison.
+This setting changes the server producer channel. Client concurrency and
+HTTP/2 flow-control windows have their own settings.
+
 To measure a paced producer, add `--reply-gap-ms=20` to each
 `load-server --codec=prost` command and keep the client command unchanged.
 Both servers enqueue the first reply immediately.
