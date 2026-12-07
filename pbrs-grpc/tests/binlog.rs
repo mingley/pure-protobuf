@@ -1,8 +1,7 @@
 //! GF-04: A16 binary logging — filter, encoding, masking, caps, sinks.
 //!
-//! Format conformance shells out to `protoc --decode` against the vendored
-//! `grpc/binlog/v1/binarylog.proto`; those tests skip when `protoc` is
-//! missing from `PATH`.
+//! Format checks use `protoc --decode` with the repository's pinned gRPC
+//! schema and its well-known imports when both the corpus and protoc are available.
 
 #![allow(
     clippy::disallowed_methods,
@@ -34,32 +33,37 @@ fn manifest_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// Decode `bytes` with the real `GrpcLogEntry` schema. `None` when `protoc`
-/// is unavailable (the caller skips).
+/// A standalone crate may lack the repository corpus. With the corpus and
+/// protoc installed, a decode error must fail the format check.
 fn protoc_decode(bytes: &[u8]) -> Option<String> {
-    let root = manifest_dir();
-    let grpc_proto = root.join("../../third_party/grpc/third_party/grpc-proto");
-    let protobuf_src = root.join("../../third_party/grpc/third_party/protobuf/src");
-    let proto = grpc_proto.join("grpc/binlog/v1/binarylog.proto");
-    if !proto.exists() || !protobuf_src.exists() {
+    let corpus = manifest_dir().join("../tests/frontend_corpus/proto");
+    if !corpus.is_dir() {
         return None;
     }
-    let mut child = Command::new("protoc")
+    let grpc_proto = corpus.join("grpc");
+    let protobuf_src = corpus.join("protobuf");
+    let mut child = match Command::new("protoc")
         .arg(format!("--proto_path={}", grpc_proto.display()))
         .arg(format!("--proto_path={}", protobuf_src.display()))
         .arg("--decode=grpc.binarylog.v1.GrpcLogEntry")
-        .arg(proto)
+        .arg("grpc/binlog/v1/binarylog.proto")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
-        .ok()?;
-    child.stdin.take()?.write_all(bytes).ok()?;
-    let output = child.wait_with_output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    String::from_utf8(output.stdout).ok()
+    {
+        Ok(child) => child,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => panic!("starting protoc: {error}"),
+    };
+    child.stdin.take().unwrap().write_all(bytes).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "protoc: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Some(String::from_utf8(output.stdout).unwrap())
 }
 
 #[test]
@@ -1853,5 +1857,133 @@ async fn streaming_cancel_and_peer_cancelled_distinguish_provenance_in_binlog() 
             other => panic!("expected trailer, got {other:?}"),
         }
         server.abort();
+    }
+}
+
+// Both encodings are valid HelloRequest and HelloReply payloads. The second uses a detached
+// Bytes field between two copied parts of the same protobuf string.
+struct SplitName(bool);
+impl pbrs_grpc::CodecMessage for SplitName {
+    fn encoded_len(&self) -> usize {
+        if self.0 { 7 } else { 5 }
+    }
+    fn encode_payload<W: pbrs::WireOut>(&self, out: &mut W) -> Result<(), Status> {
+        if self.0 {
+            out.put_slice(b"\x0a\x05");
+            out.put_shared(&bytes::Bytes::from_static(b"ab"));
+            out.put_slice(b"cde");
+        } else {
+            out.put_slice(b"\x0a\x03one");
+        }
+        Ok(())
+    }
+    fn decode_payload(_: bytes::Bytes) -> Result<Self, Status> {
+        Err(Status::unimplemented("outbound fixture"))
+    }
+    fn empty() -> Self {
+        Self(false)
+    }
+}
+
+const MESSAGE_CAPS: [(&str, usize); 3] = [("*", usize::MAX), ("*{m:5}", 5), ("*{m:0}", 0)];
+
+fn assert_message_logs(sinks: [&VecSink; 2], event: EventType, messages: &[&[u8]], cap: usize) {
+    let expected: Vec<_> = messages
+        .iter()
+        .map(|msg| {
+            (
+                msg.len() as u32,
+                msg[..cap.min(msg.len())].to_vec(),
+                msg.len() > cap,
+            )
+        })
+        .collect();
+    for sink in sinks {
+        let actual: Vec<_> = sink
+            .records()
+            .into_iter()
+            .filter(|record| record.entry.event == event)
+            .map(|record| match record.entry.payload {
+                Some(Payload::Message(msg)) => {
+                    (msg.length, msg.data, record.entry.payload_truncated)
+                }
+                payload => panic!("unexpected message {payload:?}"),
+            })
+            .collect();
+        assert_eq!(actual, expected, "{event:?}, cap {cap}");
+    }
+}
+
+#[tokio::test]
+async fn closed_upload_logs_one_complete_message_across_shared_segments() {
+    for (filter, cap) in MESSAGE_CAPS {
+        let (client, client_sink, server_sink, _guard) = logged_pair(filter).await;
+        let (tx, call) = client.channel().client_streaming::<SplitName, HelloReply>(
+            "/helloworld.Greeter/ClientHello",
+            Request::new(()),
+        );
+        tx.send(SplitName(false)).await.unwrap();
+        tx.send(SplitName(true)).await.unwrap();
+        tx.close();
+        assert_eq!(
+            call.await.unwrap().get_ref().message().to_str().unwrap(),
+            "one,abcde"
+        );
+
+        assert_message_logs(
+            [&server_sink, &client_sink],
+            EventType::ClientMessage,
+            &[b"\x0a\x03one", b"\x0a\x05abcde"],
+            cap,
+        );
+    }
+}
+
+#[tokio::test]
+async fn unary_logs_one_complete_message_across_shared_segments_in_both_directions() {
+    struct SplitReply;
+    impl pbrs_grpc::Service for SplitReply {
+        const NAME: &'static str = "test.SplitReply";
+
+        async fn call(&self, rpc: pbrs_grpc::Rpc) {
+            rpc.unary(|request: Request<HelloRequest>| async move {
+                assert_eq!(request.get_ref().name().to_str().unwrap(), "abcde");
+                Ok(Response::new(SplitName(true)))
+            })
+            .await;
+        }
+    }
+
+    for (filter, cap) in MESSAGE_CAPS {
+        let client_sink = Arc::new(VecSink::new());
+        let server_sink = Arc::new(VecSink::new());
+        let logger = |sink: &Arc<VecSink>| {
+            BinaryLogger::new(BinaryLogFilter::parse(filter).unwrap(), sink.clone())
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = Server::new(SplitReply).binary_logger(logger(&server_sink));
+        let _guard = Guard {
+            task: tokio::spawn(async move {
+                server.serve_listener(listener).await.unwrap();
+            }),
+        };
+        let channel = Channel::connect(address)
+            .await
+            .unwrap()
+            .binary_logger(logger(&client_sink));
+        let response = channel
+            .unary::<SplitName, HelloReply>("/test.SplitReply/Echo", Request::new(SplitName(true)))
+            .await
+            .unwrap();
+        assert_eq!(response.get_ref().message().to_str().unwrap(), "abcde");
+        for event in [EventType::ClientMessage, EventType::ServerMessage] {
+            assert_message_logs(
+                [&client_sink, &server_sink],
+                event,
+                &[b"\x0a\x05abcde"],
+                cap,
+            );
+        }
     }
 }

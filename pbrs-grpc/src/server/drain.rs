@@ -422,9 +422,7 @@ pub(crate) async fn send_unary_response<Resp: CodecMessage>(
     };
     if let Some(tap) = tap {
         tap.log_server_header(&headers);
-        for seg in frame.segments() {
-            tap.log_written(seg);
-        }
+        tap.log_written_frame(&frame);
     }
 
     if let Some(obs) = observer {
@@ -580,9 +578,7 @@ pub(crate) async fn send_web_unary_response<Resp: CodecMessage>(
         };
     if let Some(tap) = tap {
         tap.log_server_header(&headers);
-        for seg in frame.segments() {
-            tap.log_written(seg);
-        }
+        tap.log_written_frame(&frame);
     }
     if let Some(obs) = observer {
         obs.on_bytes_sent(call_labels, frame.total_len());
@@ -895,9 +891,7 @@ pub(crate) async fn drain_to_web_text<Resp: CodecMessage + Send>(
             .acquire(frame.total_len())
             .map_err(DrainError::Producer)?;
         if let Some(tap) = &tap {
-            for seg in frame.segments() {
-                tap.log_written(seg);
-            }
+            tap.log_written_frame(&frame);
         }
         if let Some(obs) = observer {
             obs.on_bytes_sent(call_labels, frame.total_len());

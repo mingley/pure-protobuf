@@ -165,13 +165,21 @@ impl SegSink {
         self.shared_len
     }
 
-    /// New segments since a checkpoint, plus the live head tail.
+    /// Byte count and slices for the current frame, including its five-byte prefix.
     pub(crate) fn segments_since(
         &self,
         cp: &SinkCheckpoint,
-    ) -> (impl Iterator<Item = &Bytes>, &[u8]) {
-        let segs = self.segs.get(cp.segs..).unwrap_or(&[]);
-        (segs.iter(), self.head.get(cp.head..).unwrap_or_default())
+    ) -> (usize, impl Iterator<Item = &[u8]>) {
+        let segs = self.segs.get(cp.segs..).unwrap_or_default();
+        // If encoding froze the head, the bytes buffered at the checkpoint moved into
+        // the first new segment. Otherwise it is still in the live head.
+        let mut previous_head = cp.head;
+        let segments = segs
+            .iter()
+            .map(AsRef::as_ref)
+            .chain(std::iter::once(self.head.as_ref()))
+            .map(move |segment| segment.split_at(std::mem::take(&mut previous_head)).1);
+        (self.total_len - cp.total_len, segments)
     }
 
     /// Direct access to the live head for the compressed path, which must

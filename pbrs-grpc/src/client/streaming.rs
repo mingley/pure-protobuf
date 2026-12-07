@@ -191,9 +191,7 @@ where
     if sent.is_ok() {
         if let (Some(tap), Some(log_frame)) = (tap, &log_frame) {
             // Server-streaming sends one request with end-of-stream set.
-            for seg in log_frame.segments() {
-                tap.log_written(seg);
-            }
+            tap.log_written_frame(log_frame);
             tap.log_half_close();
         }
     }

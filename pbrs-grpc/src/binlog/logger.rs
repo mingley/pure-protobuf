@@ -215,7 +215,7 @@ impl CallLogger {
             Logger::Server => EventType::ClientMessage,
             _ => EventType::ServerMessage,
         };
-        self.log_message(event, payload);
+        self.log_message(event, payload.len(), std::iter::once(payload));
     }
 
     /// Log one outbound frame's bytes: a server message on a server
@@ -225,12 +225,36 @@ impl CallLogger {
     /// gRPC frame (the 5-byte prefix plus payload); the prefix is
     /// stripped and the transmitted payload logged.
     pub fn log_written(&self, frame: &[u8]) {
+        self.log_written_segments(frame.len(), std::iter::once(frame));
+    }
+
+    pub(crate) fn log_written_frame(&self, frame: &crate::wire::SegFrame) {
+        self.log_written_segments(frame.total_len(), frame.segments().map(AsRef::as_ref));
+    }
+
+    /// Emit one outbound message, stripping its gRPC prefix once across all segments.
+    pub(crate) fn log_written_segments<'a>(
+        &self,
+        frame_len: usize,
+        segments: impl Iterator<Item = &'a [u8]>,
+    ) {
         let event = match self.inner.logger {
             Logger::Server => EventType::ServerMessage,
             _ => EventType::ClientMessage,
         };
-        let payload = frame.get(5..).unwrap_or(frame);
-        self.log_message(event, payload);
+        // Public log_written also accepts a short raw slice as the payload.
+        let prefix = if frame_len >= crate::codec::HEADER_LEN {
+            crate::codec::HEADER_LEN
+        } else {
+            0
+        };
+        let mut skip = prefix;
+        let payload = segments.map(move |segment| {
+            let count = skip.min(segment.len());
+            skip -= count;
+            segment.split_at(count).1
+        });
+        self.log_message(event, frame_len - prefix, payload);
     }
 
     /// Log the client half-close signal.
@@ -320,7 +344,12 @@ impl CallLogger {
         self.inner.call_id
     }
 
-    fn log_message(&self, event: EventType, payload: &[u8]) {
+    fn log_message<'a>(
+        &self,
+        event: EventType,
+        length: usize,
+        segments: impl Iterator<Item = &'a [u8]>,
+    ) {
         let Some(cap) = self.inner.rule.messages else {
             return;
         };
@@ -328,13 +357,20 @@ impl CallLogger {
             Cap::Full => usize::MAX,
             Cap::Bytes(n) => usize::try_from(n).unwrap_or(usize::MAX),
         };
-        let cut = limit.min(payload.len());
-        let data = payload.get(..cut).unwrap_or_default().to_vec();
-        let truncated = cut < payload.len();
+        let cut = limit.min(length);
+        let mut data = Vec::with_capacity(cut);
+        for segment in segments {
+            let count = (cut - data.len()).min(segment.len());
+            data.extend_from_slice(segment.split_at(count).0);
+            if data.len() == cut {
+                break;
+            }
+        }
+        let truncated = cut < length;
         self.emit(
             event,
             Some(Payload::Message(LoggedMessage {
-                length: u32::try_from(payload.len()).unwrap_or(u32::MAX),
+                length: u32::try_from(length).unwrap_or(u32::MAX),
                 data,
             })),
             truncated,

@@ -127,13 +127,8 @@ impl OutBatch {
             )?;
         }
         if let Some(tap) = &self.tap {
-            let (segs, tail) = guard.sink.segments_since(&guard.checkpoint);
-            for seg in segs {
-                tap.log_written(seg);
-            }
-            if !tail.is_empty() {
-                tap.log_written(tail);
-            }
+            let (length, segments) = guard.sink.segments_since(&guard.checkpoint);
+            tap.log_written_segments(length, segments);
         }
         guard.commit();
         Ok(())
