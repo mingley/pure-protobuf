@@ -108,6 +108,24 @@ protoc -I proto --descriptor_set_out=/tmp/presence.fds proto/person.proto proto/
 python3 rust_out_person/tests/upb_presence.py /tmp/presence.fds --version 7.35.1
 ```
 
+### Packed repeated scalars in Google's generated Rust bindings
+
+After the `0.2.4` candidate at `9b3b337`, the experimental kernel honors the
+message packing default and field override in the generated MiniTable. An
+unannotated proto2 repeated int32 emits one tag per element. Its proto3
+counterpart emits a single length-delimited segment. Explicit `packed = true`
+and `packed = false` select the corresponding wire form in both syntaxes.
+
+An unmodified protoc 35.1 Rust consumer parsed packed-only, expanded-only and
+mixed inputs, each carrying the integers 1–4 on three repeated fields. Its
+output matched the exact bytes from Google's Rust upb crate
+`protobuf 4.35.1-release` and Python upb `7.35.1` for all six syntax/input
+combinations. Repeated string and bytes entries retained their individual
+length prefixes, including empty entries. Replay the MiniTable and wire
+regressions with `cargo test --locked -p pbrs --no-default-features --test upb_kernel repeated_`.
+[Wire-format specification](https://protobuf.dev/programming-guides/encoding/) ·
+[MiniTable regression](../tests/upb_kernel/mini_table.rs) · [Wire regression](../tests/upb_kernel/decode.rs)
+
 ### tonic and pbrs-grpc
 
 Google Rust gRPC is not Tonic. Existing Tonic 0.14+ services using Prost cannot

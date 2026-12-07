@@ -9,6 +9,9 @@
   defaults. An explicit zero on the wire still overwrites the destination.
   Optional fields, oneofs and signed floating-point zero keep their presence.
   This fix follows the candidate at `9b3b337`. [Generated consumer and peer checks](docs/upb.md#field-presence-with-googles-generated-rust-bindings)
+- The experimental Google Rust bindings kernel now applies the declared packing
+  format when serializing repeated scalars, including the proto2 expanded
+  default and per-field overrides. [Wire compatibility checks](docs/upb.md#packed-repeated-scalars-in-googles-generated-rust-bindings)
 
 <a id="unreleased"></a>
 

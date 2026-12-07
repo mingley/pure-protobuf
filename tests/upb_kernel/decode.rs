@@ -464,6 +464,10 @@ fn repeated_scalars_accept_packed_and_unpacked_independent_of_the_option() {
             .collect::<Vec<_>>();
         assert_eq!(actual, expected);
     }
+    // Field 7 emits one tag per value, field 8 one packed segment.
+    let expected = [56, 11, 56, 22, 56, 33, 66, 3, 44, 55, 66];
+    assert_eq!(message.serialize().unwrap(), expected);
+    assert_eq!(message.serialized_len(), expected.len());
     assert!(
         Fixture::parse_dont_enforce_required(&len_field(7, &[0x80])).is_err(),
         "truncated packed varint still fails"

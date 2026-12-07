@@ -276,6 +276,7 @@ fn decode_mini_table(bytes: &[u8]) -> MiniTable {
     let mut fields = Vec::new();
     let mut last_num = 0u32;
     let mut enforce_utf8 = false;
+    let mut default_is_packed = false;
     while i < bytes.len() {
         let ch = bytes[i];
         i += 1;
@@ -296,7 +297,7 @@ fn decode_mini_table(bytes: &[u8]) -> MiniTable {
                 number: last_num,
                 ty,
                 repeated,
-                packed: repeated && packable,
+                packed: default_is_packed && repeated && packable,
                 proto3_singular: false,
                 required: false,
                 is_map: false,
@@ -315,8 +316,9 @@ fn decode_mini_table(bytes: &[u8]) -> MiniTable {
                 }
                 // IsProto3Singular is independent of FlipValidateUtf8 (bit 3).
                 f.proto3_singular |= modv & 4 != 0;
-            } else if modv & 1 != 0 {
-                enforce_utf8 = true;
+            } else {
+                enforce_utf8 |= modv & 1 != 0;
+                default_is_packed |= modv & 2 != 0;
             }
         } else if (b'_'..=b'~').contains(&ch) && ch != b'~' {
             let skip = decode_base92_varint(bytes, &mut i, ch, b'_', b'~');

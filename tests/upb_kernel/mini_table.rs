@@ -47,3 +47,19 @@ fn link_tolerates_empty_subtables() {
     // references; all reads have finished, so reclaim its original Box.
     unsafe { drop(Box::from_raw(mt.0.cast_mut())) };
 }
+
+#[test]
+fn repeated_fields_apply_the_message_packing_default_before_field_overrides() {
+    // protoc 35.1 descriptors for repeated int32 (default, packed=true,
+    // packed=false), string and bytes, in that order.
+    for (descriptor, expected) in [
+        ("$<<M<ED", [false, true, false, false, false]), // proto2
+        ("$N<<<METD", [true, true, false, false, false]), // proto3
+    ] {
+        let mt = unsafe { build_mini_table(descriptor) };
+        // SAFETY: this test owns the fresh table and publishes no references.
+        let table = unsafe { Box::from_raw(mt.0.cast_mut()) };
+        let packed: Vec<_> = table.fields.iter().map(|field| field.packed).collect();
+        assert_eq!(packed, expected);
+    }
+}
