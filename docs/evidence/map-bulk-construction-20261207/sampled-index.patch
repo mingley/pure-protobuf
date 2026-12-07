@@ -1,0 +1,68 @@
+--- a/src/map.rs
++++ b/src/map.rs
+@@ -1099,7 +1099,63 @@
+         V: crate::proxied::Proxied + 'static,
+     {
+         self.clear();
+-        for (k, v) in src {
+-            self.insert(k, v);
++        let src = src.into_iter();
++        if src.size_hint().0 >= 128 && self.inner.is_some() {
++            self.copy_large(src);
++        } else {
++            for (key, value) in src {
++                self.insert(key, value);
++            }
++        }
++    }
++
++    #[inline(never)]
++    fn copy_large<Q: MapQuery<K>, W: IntoProxied<V>>(&mut self, mut src: impl Iterator<Item = (Q, W)>)
++    where
++        V: Proxied + 'static,
++    {
++        const SAMPLE: usize = 32;
++        for (key, value) in src.by_ref().take(SAMPLE) {
++            self.insert(key, value);
++        }
++        let Some(entries) = self.inner.as_deref_mut().filter(|entries| entries.len() == SAMPLE)
++        else {
++            // Repeated replacement in a small working set is cheaper to scan.
++            for (key, value) in src {
++                self.insert(key, value);
++            }
++            return;
++        };
++        let mut by_key: Vec<usize> = Vec::new();
++        if !entries.windows(2).all(|pair| pair[0].0 < pair[1].0) {
++            by_key.extend(0..entries.len());
++            by_key.sort_unstable_by(|&a, &b| entries[a].0.cmp(&entries[b].0));
++        }
++        for (key, value) in src {
++            let key = key.into_owned_key();
++            let value = value.into_proxied(crate::internal::Private);
++            if let Some((last, last_value)) = entries.last_mut() {
++                match (*last).cmp(&key) {
++                    core::cmp::Ordering::Equal => {
++                        *last_value = value;
++                        continue;
++                    }
++                    core::cmp::Ordering::Less if by_key.is_empty() => {
++                        entries.push((key, value));
++                        continue;
++                    }
++                    _ => {}
++                }
++            }
++            if by_key.is_empty() {
++                by_key.extend(0..entries.len());
++            }
++            match by_key.binary_search_by(|&i| entries[i].0.cmp(&key)) {
++                Ok(slot) => entries[by_key[slot]].1 = value,
++                Err(slot) => {
++                    by_key.insert(slot, entries.len());
++                    entries.push((key, value));
++                }
++            }
+         }
+     }

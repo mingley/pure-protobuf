@@ -1,0 +1,38 @@
+--- a/src/map.rs
++++ b/src/map.rs
+@@ -1099,6 +1099,35 @@
+         V: crate::proxied::Proxied + 'static,
+     {
+         self.clear();
++        let src = src.into_iter();
++        if src.size_hint().0 >= 128 {
++            if let Some(entries) = self.inner.as_deref_mut() {
++                // Positions are valid until this copy finishes: entries only
++                // append or replace a value. The first position for each key
++                // keeps its insertion order through any later replacement.
++                let mut by_key: Vec<usize> = Vec::new();
++                for (key, value) in src {
++                    let key = key.into_owned_key();
++                    let value = value.into_proxied(crate::internal::Private);
++                    if by_key.is_empty() {
++                        if entries.last().is_none_or(|(last, _)| last < &key) {
++                            entries.push((key, value));
++                            continue;
++                        }
++                        // All positions in the consumed prefix are in key order.
++                        by_key.extend(0..entries.len());
++                    }
++                    match by_key.binary_search_by(|&i| entries[i].0.cmp(&key)) {
++                        Ok(slot) => entries[by_key[slot]].1 = value,
++                        Err(slot) => {
++                            by_key.insert(slot, entries.len());
++                            entries.push((key, value));
++                        }
++                    }
++                }
++                return;
++            }
++        }
+         for (k, v) in src {
+             self.insert(k, v);
+         }

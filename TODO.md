@@ -123,6 +123,14 @@ of eligible work, not an instruction to start every lane at once.
 
 ## Current priorities
 
+Generated default map setters can now take an owned vector of typed entries.
+A 512-entry short-key vector took 12.42 µs to build and serialize, down from
+17.93 µs with per-entry appends. Starting with a standard HashMap took
+44.04 µs, compared with 34.32 µs for Prost's direct field assignment.
+Profile key/value conversion and first serialization of imported maps.
+An index built for arbitrary bulk inputs slowed other insert workloads.
+[Matched inputs, CPU, instructions and allocation costs](docs/evidence/map-bulk-construction-20261207/README.md)
+
 Use Rust 1.100.0. The codec survey covers 28 fixtures and five operations.
 Run `python3 tonic-bench/summary.py survey.txt --losses` to see each slower
 fixture. Retain the raw samples, including ties and losses.

@@ -1,0 +1,145 @@
+{
+  "source": "dea4c06a1d353e387face6bcf864925dadac943a",
+  "kernel": "6.18.64",
+  "cpu": "AMD EPYC 9V74 80-Core Processor, logical CPU 3",
+  "compiler": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "dependency_lock": "docs/evidence/owned-map-keys-20261207/consumer/Cargo.lock",
+  "prost": "0.14.4",
+  "generator_inputs": "docs/evidence/owned-map-keys-20261207 native.rs.gz and prost.rs.gz",
+  "observations_sha256": {
+    "cpu-alloc.csv": "5383c2511d093933cd4559e8cfbd4e0490128129aa364e4eb512b5e84ae356de",
+    "refined-cpu-alloc.csv": "678decdf353aad7da4b6b354fc632f4255d03136ba2201d0937392c129e42119",
+    "window-instructions.csv": "caf659bfe5ce3a8614f3c3912bb415318448953c4a749f2fcbc5193c10fca869",
+    "refined-window-instructions.csv": "91a23f2f16d492c2c595202a0e0672deb0e575080a32714ea3123cb2ab542479",
+    "shipping-hash.csv": "cad3b049d6778cbbcb7938be0c2bd07de4d80a64466fd2ea075a616c063b9b54",
+    "adoption.csv": "b3b0231fb8542ee5e0955047f1b6472fa77b6ccf63f62875d229e05630af0f95"
+  },
+  "binaries": {
+    "shipping-hash-time": "84714a8f0780dec63503800ad8ebac9a5c58d8da173d79a99bde36a5fba28d47",
+    "base-time": "dc229df479a5212795239cf48ec397f54be1dc0abc2b6885126b2782dd36788a",
+    "refined-time": "ea8a2f34f5ce72286b9542e0a6a0ac201c0259993b094763d59f0066f642ff18",
+    "refined-panic": "671c48edf79895e4ac433085890043daf34a2f0ee580bcc1cc20ae8031e396e9",
+    "candidate-time": "37adee50d1cd7b9a39e3b5d3c10ea0947263ea5627a0464d322aa71016293bab",
+    "candidate-counts": "0d3ca3f18b4532d3ca2f432270c587e713566e2eb861255e46f713ac92a7e14b",
+    "base-counts": "f54ba3437b3b645071ecfadf30c7a96513fc3e1fde2c830d2c87d670bf5f3743",
+    "refined-counts": "ac2b4629034e9e8807dce9e166f8580ecfdfd843f74c742d70a6bd60196ca13e",
+    "shipping-hash-counts": "7bd92c2d2f1ab05adbbe88017fd2b48afd31d3816885f564fffa42e787f09ce9"
+  },
+  "text_bytes": {
+    "base": 330189,
+    "candidate": 332653,
+    "refined": 346749
+  },
+  "cgroup": {
+    "first": {
+      "cpu": 3,
+      "throttle_start": {
+        "usage_usec": 23325029600,
+        "user_usec": 20479058087,
+        "system_usec": 2845971512,
+        "nice_usec": 0,
+        "nr_periods": 165683,
+        "nr_throttled": 1656,
+        "throttled_usec": 50166070,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      },
+      "hashes": {
+        "base-time": "dc229df479a5212795239cf48ec397f54be1dc0abc2b6885126b2782dd36788a",
+        "candidate-time": "37adee50d1cd7b9a39e3b5d3c10ea0947263ea5627a0464d322aa71016293bab",
+        "candidate-counts": "0d3ca3f18b4532d3ca2f432270c587e713566e2eb861255e46f713ac92a7e14b",
+        "base-counts": "f54ba3437b3b645071ecfadf30c7a96513fc3e1fde2c830d2c87d670bf5f3743"
+      },
+      "throttle_end": {
+        "usage_usec": 23360200922,
+        "user_usec": 20511671425,
+        "system_usec": 2848529497,
+        "nice_usec": 0,
+        "nr_periods": 165909,
+        "nr_throttled": 1657,
+        "throttled_usec": 50167318,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      }
+    },
+    "refined": {
+      "cpu": 3,
+      "throttle_start": {
+        "usage_usec": 23567486151,
+        "user_usec": 20692648560,
+        "system_usec": 2874837591,
+        "nice_usec": 0,
+        "nr_periods": 168061,
+        "nr_throttled": 1657,
+        "throttled_usec": 50167318,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      },
+      "hashes": {
+        "base-time": "dc229df479a5212795239cf48ec397f54be1dc0abc2b6885126b2782dd36788a",
+        "refined-time": "ea8a2f34f5ce72286b9542e0a6a0ac201c0259993b094763d59f0066f642ff18",
+        "candidate-time": "37adee50d1cd7b9a39e3b5d3c10ea0947263ea5627a0464d322aa71016293bab",
+        "candidate-counts": "0d3ca3f18b4532d3ca2f432270c587e713566e2eb861255e46f713ac92a7e14b",
+        "base-counts": "f54ba3437b3b645071ecfadf30c7a96513fc3e1fde2c830d2c87d670bf5f3743",
+        "refined-counts": "ac2b4629034e9e8807dce9e166f8580ecfdfd843f74c742d70a6bd60196ca13e"
+      },
+      "throttle_end": {
+        "usage_usec": 23612716314,
+        "user_usec": 20736430084,
+        "system_usec": 2876286229,
+        "nice_usec": 0,
+        "nr_periods": 168276,
+        "nr_throttled": 1657,
+        "throttled_usec": 50167318,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      }
+    }
+  },
+  "instruction_tool": "Valgrind Callgrind 3.24.0 (Debian 1:3.24.0-3 amd64, official verified package SHA256 0359e30820ccee7ee5c8d4c951ca276e3978b18f157d71bd77981de05b344907)",
+  "adoption_capture": {
+    "cpu": 3,
+    "before": {
+      "usage_usec": 23887190945,
+      "user_usec": 20977045300,
+      "system_usec": 2910145644,
+      "nice_usec": 0,
+      "nr_periods": 171274,
+      "nr_throttled": 1657,
+      "throttled_usec": 50167318,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "sha256": {
+      "import-counts": "78f49022eeb2dd2caeedfe79718d820f5b1b1c3cf31843b7310f0f5b2b4bc7ee",
+      "import-time": "d2aef94ab7d8079b88db5fcafc5bf4a132776c587f4480b2896e269e9638be4d"
+    },
+    "after": {
+      "usage_usec": 23897741535,
+      "user_usec": 20986392730,
+      "system_usec": 2911348804,
+      "nice_usec": 0,
+      "nr_periods": 171327,
+      "nr_throttled": 1657,
+      "throttled_usec": 50167318,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "time_binary_text_bytes": 339277
+  },
+  "measured_map_rs_sha256": {
+    "base": "3757db3cd91af4e3d9c62752fb41ffb060cf909af3682c6178b0aa1ffc8969a4",
+    "candidate": "16222dca64d5cde14c193d25331c22dffe7253e7784a725236e175ae8378b5fe",
+    "refined": "6ca50e9df3cd81bc2188eb163d50ba1348255db572d7e8614276432a04a4e754",
+    "adopted": "38f7420b6d7317a9dcfc0ca29bce694ebb4198452cf126ecce547c09039181f1"
+  },
+  "unmodified_consumer_text": {
+    "elf_section": ".text",
+    "before_bytes": 330189,
+    "after_bytes": 330189,
+    "sha256": "78c916f841c72c5ed3582b71a441f4011ae583cbfaec1b8dd88f6225406e3c95",
+    "before_binary_sha256": "dc229df479a5212795239cf48ec397f54be1dc0abc2b6885126b2782dd36788a",
+    "after_binary_sha256": "47f2b47113409586165a2f0bcd612c8812fe76f2d412fd4ce0f749a8a007126c"
+  },
+  "source_after": "9990089e1e65b76881e5994411d10c01380d47d8"
+}
