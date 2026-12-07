@@ -1,0 +1,19 @@
+edition = "2023";
+package utf;
+message Mixed {
+  string strict = 1 [features.utf8_validation = VERIFY];
+  string loose = 2 [features.utf8_validation = NONE];
+  repeated string strict_many = 3 [features.utf8_validation = VERIFY];
+  repeated string loose_many = 4 [features.utf8_validation = NONE];
+  map<string, string> strict_map = 5 [features.utf8_validation = VERIFY];
+  map<string, string> loose_map = 6 [features.utf8_validation = NONE];
+  bytes opaque = 7;
+}
+message Uniform {
+  string text = 1;
+  repeated string many = 2;
+  map<string, string> pairs = 3;
+  map<string, bytes> blobs = 4;
+  bytes opaque = 5;
+}
+message AllText { string text = 1; repeated string many = 2; }

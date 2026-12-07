@@ -271,6 +271,11 @@ fn decode_field(
         raw: data,
         _phantom: PhantomData,
     };
+    let verify_string = || {
+        // SAFETY: the linked table outlives this arena message.
+        f.ty == FieldType::String
+            && unsafe { ptr.data().mt.0.as_ref() }.is_some_and(|t| t.enforce_utf8)
+    };
     let expected_wire = field_wire_type(f.ty);
     let packable = expected_wire != WIRE_LEN && expected_wire != WIRE_SGROUP;
     // An incompatible known-field tag is unknown wire data. Preserve it before
@@ -342,7 +347,7 @@ fn decode_field(
             };
             v
         } else {
-            decode_one(f, buf, pos, wire, context, depth)?
+            decode_one(f, buf, pos, wire, context, depth, verify_string())?
         };
         unsafe {
             (*arr).items.borrow_mut().push(v);
@@ -372,20 +377,7 @@ fn decode_field(
         return Ok(());
     }
     if matches!(f.ty, FieldType::String | FieldType::Bytes) {
-        let payload = read_len_bytes(buf, pos)?;
-        if f.ty == FieldType::String {
-            let enforce = unsafe {
-                (*data)
-                    .mt
-                    .0
-                    .as_ref()
-                    .map(|t| t.enforce_utf8)
-                    .unwrap_or(false)
-            };
-            if enforce && std::str::from_utf8(payload).is_err() {
-                return Err(ParseError::new("utf8"));
-            }
-        }
+        let payload = read_string_bytes(buf, pos, verify_string())?;
         unsafe {
             ptr.set_base_field_string_at_index(idx as u32, StringView::from(payload));
         }
@@ -401,7 +393,7 @@ fn decode_field(
         };
         v
     } else {
-        decode_one(f, buf, pos, wire, context, depth)?
+        decode_one(f, buf, pos, wire, context, depth, false)?
     };
     ptr.set_slot(idx as u32, v, true);
     Ok(())
@@ -468,7 +460,9 @@ fn decode_map_entry(
             1 => match field.map(|f| f.ty) {
                 Some(FieldType::String) | Some(FieldType::Bytes) | None => {
                     if wire == WIRE_LEN {
-                        key = read_len_bytes(buf, &mut pos)?.to_vec();
+                        let verify = field.is_some_and(|f| f.ty == FieldType::String)
+                            && table.is_some_and(|t| t.enforce_utf8);
+                        key = read_string_bytes(buf, &mut pos, verify)?.to_vec();
                     } else {
                         skip_field_with_number_and_depth(buf, &mut pos, num, wire, depth)?;
                     }
@@ -529,7 +523,15 @@ fn decode_map_entry(
                         rejected_enum = true;
                         continue;
                     }
-                    val = decode_one(f, buf, &mut pos, wire, context, depth)?;
+                    val = decode_one(
+                        f,
+                        buf,
+                        &mut pos,
+                        wire,
+                        context,
+                        depth,
+                        f.ty == FieldType::String && table.is_some_and(|t| t.enforce_utf8),
+                    )?;
                     if let FieldKind::I32(number) = val {
                         rejected_enum |= !f.accepts_enum(number);
                     }
@@ -585,6 +587,18 @@ fn decode_packed_item(ty: FieldType, buf: &[u8], pos: &mut usize) -> Result<Fiel
     }
 }
 
+fn read_string_bytes<'a>(
+    buf: &'a [u8],
+    pos: &mut usize,
+    verify: bool,
+) -> Result<&'a [u8], ParseError> {
+    let payload = read_len_bytes(buf, pos)?;
+    if verify && std::str::from_utf8(payload).is_err() {
+        return Err(ParseError::new("utf8"));
+    }
+    Ok(payload)
+}
+
 fn decode_one(
     f: MiniField,
     buf: &[u8],
@@ -592,6 +606,7 @@ fn decode_one(
     wire: u32,
     context: &mut DecodeContext<'_>,
     depth: u32,
+    verify_utf8: bool,
 ) -> Result<FieldKind, ParseError> {
     match f.ty {
         FieldType::Int32 | FieldType::Enum => {
@@ -612,7 +627,7 @@ fn decode_one(
         FieldType::Float => Ok(FieldKind::F32(f32::from_bits(read_fixed32(buf, pos)?))),
         FieldType::Double => Ok(FieldKind::F64(f64::from_bits(read_fixed64(buf, pos)?))),
         FieldType::String | FieldType::Bytes => {
-            let p = read_len_bytes(buf, pos)?;
+            let p = read_string_bytes(buf, pos, verify_utf8)?;
             Ok(FieldKind::Bytes(context.arena.alloc_bytes(p.to_vec())))
         }
         FieldType::Message => {
@@ -755,11 +770,53 @@ mod tests {
                 &mut pos,
                 WIRE_LEN,
                 &mut context,
-                crate::RECURSION_LIMIT
+                crate::RECURSION_LIMIT,
+                false,
             )
             .is_err()
         );
         assert_eq!(pos, 1);
+    }
+
+    #[test]
+    fn generated_uniform_utf8_policies_validate_each_string_in_its_own_table() {
+        use crate::runtime::{MiniTable, build_mini_table, link_mini_table};
+
+        fn table(descriptor: &'static str) -> Box<MiniTable> {
+            // SAFETY: protoc 35.1 emitted these descriptors. This test owns
+            // each fresh Box, keeping all linked tables live through parsing.
+            unsafe { Box::from_raw(build_mini_table(descriptor).0.cast_mut()) }
+        }
+        fn accepts(table: &MiniTable, wire: &[u8]) -> bool {
+            let arena = Arena::new();
+            let message = arena.alloc_msg(MiniTablePtr(table));
+            parse_into(message, wire, &arena, true, 0).is_ok()
+        }
+
+        let pairs = table("%1T1T"); // map<string, string>, both VERIFY
+        let blobs = table("%1T0"); // map<string, bytes>, key VERIFY
+        let mut uniform = table("$1TETGG0"); // string, repeated string, maps, bytes
+        unsafe {
+            link_mini_table(
+                MiniTablePtr(&raw mut *uniform),
+                &[MiniTablePtr(&*pairs), MiniTablePtr(&*blobs)],
+                &[],
+            );
+        }
+        for wire in [
+            &[0x0a, 1, 0xff][..],            // singular
+            &[0x12, 1, b'x', 0x12, 1, 0xff], // second repeated element
+            &[0x1a, 3, 0x0a, 1, 0xff],       // map key
+            &[0x1a, 3, 0x12, 1, 0xff],       // map value
+            &[0x22, 3, 0x0a, 1, 0xff],       // map<string, bytes> key
+        ] {
+            assert!(!accepts(&uniform, wire), "{wire:x?}");
+        }
+        assert!(accepts(&uniform, &[0x22, 3, 0x12, 1, 0xff])); // bytes value
+        assert!(accepts(&uniform, &[0x2a, 1, 0xff])); // singular bytes
+        assert!(accepts(&uniform, &[0x12, 2, 0xc2, 0xa3])); // valid UTF-8
+        assert!(!accepts(&table("$M1E"), &[0x12, 1, 0xff])); // message-wide VERIFY
+        assert!(accepts(&table("$1E"), &[0x12, 1, 0xff])); // NONE
     }
 
     #[test]
@@ -771,8 +828,16 @@ mod tests {
         };
         let mut pos = 0;
         let field = string_field(false);
-        let kind =
-            decode_one(field, &[1, b'a'], &mut pos, WIRE_LEN, &mut context, 0).expect("decode");
+        let kind = decode_one(
+            field,
+            &[1, b'a'],
+            &mut pos,
+            WIRE_LEN,
+            &mut context,
+            0,
+            false,
+        )
+        .expect("decode");
         let mut encoded = Vec::new();
         encode_slot(&field, kind, &mut encoded);
         assert_eq!(encoded, [0x0a, 1, b'a']);

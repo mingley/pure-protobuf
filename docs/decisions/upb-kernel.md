@@ -86,6 +86,7 @@ pub struct MiniField {
     pub presence: Presence,   // None | Hasbit(u16) | Oneof(case_offset, index)
     pub sub: u32,             // index into MiniTable.subs (message/group/map/enum)
     pub packed: bool,         // encode default; decode accepts both forms
+    pub verify_utf8: bool,    // resolved string policy for this field
     pub required: bool,
 }
 ```

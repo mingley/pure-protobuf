@@ -277,6 +277,8 @@ fn decode_mini_table(bytes: &[u8]) -> MiniTable {
     let mut last_num = 0u32;
     let mut enforce_utf8 = false;
     let mut default_is_packed = false;
+    let mut string_fields = 0usize;
+    let mut verified_strings = 0usize;
     while i < bytes.len() {
         let ch = bytes[i];
         i += 1;
@@ -289,6 +291,7 @@ fn decode_mini_table(bytes: &[u8]) -> MiniTable {
                 repeated = true;
             }
             let ty = encoded_type(tyv);
+            string_fields += usize::from(ty == FieldType::String);
             let packable = !matches!(
                 ty,
                 FieldType::String | FieldType::Bytes | FieldType::Message | FieldType::Group
@@ -314,8 +317,10 @@ fn decode_mini_table(bytes: &[u8]) -> MiniTable {
                 if modv & 2 != 0 {
                     f.required = true;
                 }
-                // IsProto3Singular is independent of FlipValidateUtf8 (bit 3).
                 f.proto3_singular |= modv & 4 != 0;
+                if f.ty == FieldType::String && modv & 8 != 0 {
+                    verified_strings += 1;
+                }
             } else {
                 enforce_utf8 |= modv & 1 != 0;
                 default_is_packed |= modv & 2 != 0;
@@ -351,7 +356,10 @@ fn decode_mini_table(bytes: &[u8]) -> MiniTable {
     MiniTable {
         fields,
         is_map,
-        enforce_utf8,
+        // protoc can encode uniform string verification with per-field flags,
+        // e.g. a map entry with a verified string key and a bytes value. A
+        // mixed string policy cannot be promoted to table-wide verification.
+        enforce_utf8: enforce_utf8 || (string_fields != 0 && string_fields == verified_strings),
     }
 }
 

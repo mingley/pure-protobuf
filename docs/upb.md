@@ -108,6 +108,23 @@ protoc -I proto --descriptor_set_out=/tmp/presence.fds proto/person.proto proto/
 python3 rust_out_person/tests/upb_presence.py /tmp/presence.fds --version 7.35.1
 ```
 
+### UTF-8 validation in Google's generated Rust bindings
+
+The experimental kernel verifies each singular or repeated string when
+its MiniTable requires UTF-8. For a map it checks the linked entry table,
+so a `map<string, bytes>` can reject an invalid key and preserve the same
+byte sequence in a value. Explicit `NONE` strings can carry arbitrary bytes.
+[Editions UTF-8 feature](https://protobuf.dev/editions/features/#utf8_validation)
+
+With unmodified protoc 35.1 Rust output, 52 of 54 field and input
+combinations agreed with both Google's Rust runtime and direct C upb,
+up from 44 on `da798cc`. In a message whose strings mix `VERIFY` and
+`NONE`, a strict singular string and a strict repeated string still
+accept invalid input. Their linked map entries follow their own policy.
+The replay includes the exact two failing wire inputs and checks
+byte-for-byte reserialization on accepted inputs.
+[Schema, per-field results and replay](evidence/kernel-utf8-20261207/README.md)
+
 ### Packed repeated scalars in Google's generated Rust bindings
 
 After the `0.2.4` candidate at `9b3b337`, the experimental kernel honors the

@@ -125,6 +125,13 @@ fixture. Retain the raw samples, including ties and losses.
    teardown controls. Repeat on an independent host.
    [Stage breakdown](docs/evidence/kernel-upb-lifecycle-20261207/stages/README.md) ·
    [Arena measurements, including the rejected layout](docs/evidence/kernel-upb-lifecycle-20261207/first-message/README.md)
+
+   The generated Rust kernel still needs field-specific UTF-8 policy in
+   UK-04. Keep manually constructed public MiniTables compatible when adding
+   the representation. The remaining strict singular and repeated cases
+   disagree with Google when their siblings permit arbitrary bytes. Use the
+   existing NONE, bytes and map controls when fixing them.
+   [54 wire cases and 36 descriptor configurations](docs/evidence/kernel-utf8-20261207/README.md)
 2. **Live client uploads.** Measure 64 messages of 512 bytes on a fixed
    server with the same codec. A larger first buffer saved 24% of requested
    allocation bytes per RPC. Interactive eight-message bidi lost 2.45% in

@@ -4,6 +4,11 @@
 
 ## Development after the 0.2.4 candidate
 
+- Google's generated Rust bindings now reject invalid UTF-8 in repeated
+  strings and map keys and values when their linked MiniTable requires
+  verification. Fields configured with `NONE` and fields declared `bytes`
+  remain permissive. Two mixed-policy cases are still open.
+  [Supported configurations and peer results](docs/upb.md#utf-8-validation-in-googles-generated-rust-bindings)
 - The experimental Google Rust bindings kernel now links arena-owned message
   allocations directly. A six-scalar decode needed four heap requests for
   310 bytes, down from five for 342 bytes. Joining two arenas transfers their
