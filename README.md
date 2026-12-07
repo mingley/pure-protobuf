@@ -140,7 +140,7 @@ stubs by default. tonic users must opt in with
 |---|---|---|
 | `std` | Yes | Standard-library runtime support (enabled automatically on non-`none` OS targets unless `alloc-only` is selected on a bare-metal target). |
 | `codegen` | Yes | Build-time generator (`pbrs::codegen`) and `protoc-gen-pbrs` binary support. |
-| `reflect` | Yes | `DescriptorPool` and `DynamicMessage` reflection APIs. |
+| `reflect` | Yes | [Read and edit a message using runtime descriptors](docs/guides/codegen.md#read-and-edit-a-message-with-runtime-descriptors) with `DescriptorPool` and `DynamicMessage`. |
 | `json` | Yes | ProtoJSON parsing and serialization (`serde` / `serde_json`), including `FieldMask` and `Any`. |
 | `text` | Yes | Protocol Buffers text-format parsing and serialization. |
 | `conformance` | Yes | Shared `pbrs::wkt` (`Timestamp`, `Duration`, `Any`, `FieldMask`, `Struct`, wrappers) and conformance types. |

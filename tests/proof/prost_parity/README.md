@@ -36,6 +36,15 @@ point bits, including NaN payloads and negative zero. This does not demand
 identical original serialization order, unknown-field retention or caches.
 Those properties need separate tests.
 
+The reflection test loads the same `proof.fds` bytes with pbrs and
+`prost-reflect 0.16.5`. Each peer edits a string field by name. The
+test exchanges their serialized results and checks explicit default
+presence and unknown-field retention.
+
+```sh
+cargo test --locked --manifest-path tests/proof/prost_parity/Cargo.toml --test reflection
+```
+
 Two proto2 controls report missing required-field handling and unknown closed
 enum handling separately. They expose behavioral differences instead of
 silently defining pbrs or prost as the correct implementation. The required

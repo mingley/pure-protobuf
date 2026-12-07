@@ -497,6 +497,36 @@ No configuration is needed. The accessor-only profile
 descriptor bytes entirely; see
 [GN-03 evidence](../evidence/gn-03-descriptor-sharing.md) for measurements.
 
+### Read and edit a message with runtime descriptors
+
+The core crate's default `reflect` feature lets an application read binary
+protobuf using a `FileDescriptorSet`. This example edits `example.Person.name`
+from the [Person schema](../../proto/person.proto). The caller supplies the
+descriptor bytes and the message bytes. Use the generated `FILE_DESCRIPTOR_SET`
+or the file produced by `protoc -I proto --include_imports --descriptor_set_out=person.fds proto/person.proto`.
+
+```rust
+use pbrs::{DescriptorPool, DynamicMessage, Serialize, Value};
+
+fn rename_person(
+    descriptors: &[u8],
+    wire: &[u8],
+    name: &str,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let pool = DescriptorPool::from_file_descriptor_set(descriptors)?;
+    let person = pool.get_message("example.Person").ok_or("missing example.Person")?;
+    let field = person.field_by_name("name").ok_or("missing name")?.number;
+    let mut message = DynamicMessage::parse_with(person, wire)?;
+    message.set(field, Value::String(name.into()));
+    Ok(message.serialize()?)
+}
+```
+
+An [independent Rust consumer](../../tests/proof/prost_parity/tests/reflection.rs)
+loads one descriptor set into pbrs and `prost-reflect`, edits a string in
+both directions, clears an explicitly present zero and checks that an unknown
+varint retains its number and value across both serializers.
+
 ---
 
 ## 4. Standalone CLI Plugin (`protoc-gen-pbrs`)
