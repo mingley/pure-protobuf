@@ -642,14 +642,8 @@ struct PoolInner {
     /// Lazily compiled dynamic-parse tables (PK-18), keyed by descriptor
     /// address and validated by pointer identity.
     ///
-    /// Each entry is compiled on first use for that descriptor only, so
-    /// parsing one message out of a large pool never compiles tables for the
-    /// rest. Every hit re-checks [`Arc::ptr_eq`] against the stored owner:
-    /// `register_message` can replace a descriptor, so the address alone must
-    /// never decide a hit. The cached owner `Arc` pins its descriptor, which
-    /// both keeps replaced generations parsing with their own table and makes
-    /// a stale address hit impossible (a pinned owner still occupies its
-    /// address); replacements simply miss and compile fresh.
+    /// Compile each owned descriptor on first use. A table entry pins the
+    /// descriptor's address until its registration is replaced or the pool drops.
     parse_tables: ParseTableCache,
     /// Addresses of the live pool-owned message descriptors in `messages`.
     ///
@@ -710,6 +704,15 @@ impl ParseTableCache {
             .get(&key)
             .filter(|(owner, _)| Arc::ptr_eq(owner, desc))
             .map(|(_, table)| table.clone())
+    }
+
+    /// Release the table of a replaced registration under exclusive pool access.
+    fn remove(&mut self, key: usize) {
+        let tables = self
+            .0
+            .get_mut()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _ = tables.remove(&key);
     }
 
     /// Publish `table` for `desc`, reusing a concurrently inserted table for
@@ -967,6 +970,8 @@ impl DescriptorPool {
         nums
     }
 
+    /// Register or replace a message by its fully qualified name and return the pool-owned descriptor.
+    /// Replacement releases this pool's cached table for the previous descriptor.
     pub fn register_message(&mut self, desc: MessageDescriptor) -> Arc<MessageDescriptor> {
         // Copy-on-write: pools parsed from identical bytes share one `Arc`,
         // so a mutation must not disturb the cached entry or its siblings.
@@ -975,9 +980,9 @@ impl DescriptorPool {
         let _ = inner.symbol_metadata.remove(&key);
         let arc = Arc::new(desc);
         if let Some(old) = inner.messages.insert(key, arc.clone()) {
-            // The replaced descriptor may be dropped here; its address must
-            // leave the cache-eligible set so a later reuse never validates.
-            inner.owned_descs.remove(&(Arc::as_ptr(&old) as usize));
+            let old_key = parse_table_key(&old);
+            inner.owned_descs.remove(&old_key);
+            inner.parse_tables.remove(old_key);
         }
         inner.owned_descs.insert(Arc::as_ptr(&arc) as usize);
         arc
@@ -1224,10 +1229,15 @@ impl DynamicMessage {
         &self.fields
     }
 
+    /// Parse using the descriptor's linked types, compiling a field table for this call.
+    /// To reuse tables across messages, pass the owning pool to [`Self::parse_with_pool`].
     pub fn parse_with(desc: Arc<MessageDescriptor>, data: &[u8]) -> Result<Self, ParseError> {
         Self::parse_with_pool(desc, None, data)
     }
 
+    /// Parse with an optional pool for nested type resolution. Passing the descriptor returned by
+    /// that pool's [`DescriptorPool::get_message`] or [`DescriptorPool::register_message`]
+    /// lets subsequent parses reuse its compiled table. A foreign descriptor compiles afresh.
     pub fn parse_with_pool(
         desc: Arc<MessageDescriptor>,
         pool: Option<Arc<DescriptorPool>>,

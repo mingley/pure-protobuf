@@ -2743,8 +2743,8 @@ fn pk18_table_split_matches_inline_bytes() {
 }
 
 /// Replacing a registered message keeps both generations parsing with their
-/// own tables: the replacement misses the cache and compiles fresh, while a
-/// surviving `Arc` of the old descriptor keeps its table.
+/// original fields, including when a caller uses the old descriptor with
+/// the updated pool.
 #[test]
 fn pk18_replaced_message_parses_with_fresh_table() {
     fn shape(fields: &[(u32, &str)]) -> MessageDescriptor {
@@ -2781,6 +2781,42 @@ fn pk18_replaced_message_parses_with_fresh_table() {
         DynamicMessage::parse_with_pool(v1, Some(pool.clone()), &[0x08, 0x2A]).expect("parse v1");
     assert_eq!(with_v1.get_singular(1), Some(&Value::Int32(42)));
     assert!(with_v1.unknown_fields().fields.as_slice().is_empty());
+}
+
+#[test]
+fn replacing_a_registered_message_releases_its_warmed_table() {
+    use std::sync::Arc;
+
+    let mut pool = Arc::new(DescriptorPool::new());
+    let mut retired = Vec::new();
+    for _ in 0..16 {
+        let descriptor = Arc::get_mut(&mut pool)
+            .unwrap()
+            .register_message(MessageDescriptor::builder("replace.Empty").build());
+        retired.push(Arc::downgrade(&descriptor));
+        let message = DynamicMessage::parse_with_pool(descriptor, Some(pool.clone()), &[]).unwrap();
+        assert!(message.unknown_fields().fields.is_empty());
+    }
+    let current = retired.pop().unwrap();
+    assert!(current.upgrade().is_some());
+    assert!(
+        retired
+            .iter()
+            .all(|descriptor| descriptor.upgrade().is_none())
+    );
+
+    let snapshot = pool.as_ref().clone();
+    drop(
+        Arc::get_mut(&mut pool)
+            .unwrap()
+            .register_message(MessageDescriptor::builder("replace.Empty").build()),
+    );
+    assert!(
+        current.upgrade().is_some(),
+        "the old pool still owns its registration"
+    );
+    drop(snapshot);
+    assert!(current.upgrade().is_none());
 }
 
 /// A foreign descriptor parsed with a pool is never cached: the pool must not

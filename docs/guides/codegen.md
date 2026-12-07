@@ -500,27 +500,41 @@ descriptor bytes entirely; see
 ### Read and edit a message with runtime descriptors
 
 The core crate's default `reflect` feature lets an application read binary
-protobuf using a `FileDescriptorSet`. This example edits `example.Person.name`
-from the [Person schema](../../proto/person.proto). The caller supplies the
-descriptor bytes and the message bytes. Use the generated `FILE_DESCRIPTOR_SET`
-or the file produced by `protoc -I proto --include_imports --descriptor_set_out=person.fds proto/person.proto`.
+protobuf using a `FileDescriptorSet`. For repeated messages, load the pool and
+look up the descriptor and field number once. Pass the pool that supplied the
+descriptor to `DynamicMessage::parse_with_pool` so subsequent parses reuse the
+compiled field table. This example edits `example.Person.name` in each input
+message. Use the generated `FILE_DESCRIPTOR_SET` or the output of
+`protoc -I proto --include_imports --descriptor_set_out=person.fds proto/person.proto`.
+[Person schema](../../proto/person.proto)
 
 ```rust
 use pbrs::{DescriptorPool, DynamicMessage, Serialize, Value};
+use std::sync::Arc;
 
-fn rename_person(
+fn rename_people<'a>(
     descriptors: &[u8],
-    wire: &[u8],
+    messages: impl IntoIterator<Item = &'a [u8]>,
     name: &str,
-) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let pool = DescriptorPool::from_file_descriptor_set(descriptors)?;
+) -> Result<Vec<Vec<u8>>, Box<dyn std::error::Error>> {
+    let pool = Arc::new(DescriptorPool::from_file_descriptor_set(descriptors)?);
     let person = pool.get_message("example.Person").ok_or("missing example.Person")?;
     let field = person.field_by_name("name").ok_or("missing name")?.number;
-    let mut message = DynamicMessage::parse_with(person, wire)?;
-    message.set(field, Value::String(name.into()));
-    Ok(message.serialize()?)
+    let mut output = Vec::new();
+    for wire in messages {
+        let mut message = DynamicMessage::parse_with_pool(person.clone(), Some(pool.clone()), wire)?;
+        message.set(field, Value::String(name.into()));
+        output.push(message.serialize()?);
+    }
+    Ok(output)
 }
 ```
+
+`DynamicMessage::parse_with` also accepts a standalone descriptor and prepares
+its field table on each call. For a hand-built schema, `register_message`
+returns a descriptor owned by that pool. Applications that reload schemas can
+keep the prior pool with its descriptors for in-flight work while a cloned
+pool receives new registrations.
 
 An [independent Rust consumer](../../tests/proof/prost_parity/tests/reflection.rs)
 loads one descriptor set into pbrs and `prost-reflect`, edits a string in

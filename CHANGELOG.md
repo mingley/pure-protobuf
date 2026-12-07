@@ -4,6 +4,11 @@
 
 ## Development after the 0.2.4 candidate
 
+- Replacing a message registered in a reflection `DescriptorPool` now
+  releases the retired descriptor's compiled parse table. Applications
+  that reload schemas can keep a previous pool for readers using the old
+  schema. The reflection guide shows how to reuse a table across a batch.
+  [Read and edit messages with runtime descriptors](docs/guides/codegen.md#read-and-edit-a-message-with-runtime-descriptors)
 - Native client-streaming and bidirectional RPCs now settle the channel's
   retry budget. A completed upload or bidirectional response can restore
   retries during recovery. A qualifying server failure can suppress the
