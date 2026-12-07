@@ -51,7 +51,7 @@ method entry, then apply the configured policy:
   supplies the delay before the next attempt. After any accepted delay,
   including zero, the next ordinary retry starts at `initialBackoff`.
   The total number of allowed attempts stays capped by `maxAttempts`.
-  [A6 server pushback](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#L203-L209)
+  [A6 server pushback](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#L203-L209) · [Official grpcio and native client observations](evidence/grpc-a6-pushback-20261207/README.md)
   In a valid parsed gRPC status block, negative,
   unparseable, non-ASCII, out-of-range, redundant-leading-zero, or repeated
   pushback values stop further retries per the pinned A6 wire syntax (`0` or
