@@ -886,14 +886,6 @@ impl<T> WireStream<T> {
         }
     }
 
-    /// The next message, or `Ok(None)` once the stream has ended cleanly.
-    ///
-    /// A non-OK `grpc-status` in the trailers surfaces here as `Err`, and so
-    /// does an expired deadline.
-    pub(crate) async fn next(&mut self) -> Result<Option<Framed<T>>, Status> {
-        poll_fn(|cx| self.poll_next(cx)).await
-    }
-
     pub(crate) fn poll_next(
         &mut self,
         cx: &mut Context<'_>,

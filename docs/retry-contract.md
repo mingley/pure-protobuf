@@ -143,7 +143,9 @@ counts on a method without a retry policy. A caller can forward another
 RPC's error through `StreamSender::fail`. The returned status preserves
 its metadata, pushback and transport cause. That input failure, local codec
 errors, caller cancellation and local deadline expiry leave the target
-bucket unchanged. [Wire regressions](../pbrs-grpc/tests/streaming_final_status.rs) · [24 cases against two official clients](evidence/grpc-a6-request-stream-throttle-20261207/README.md)
+bucket unchanged. When a native server forwards a wire-backed response
+stream directly from an upstream bidirectional or server-streaming call,
+draining the forwarded stream also settles the upstream budget. [Wire regressions](../pbrs-grpc/tests/streaming_final_status.rs) · [24 cases against two official clients](evidence/grpc-a6-request-stream-throttle-20261207/README.md)
 
 ---
 

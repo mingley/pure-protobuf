@@ -670,7 +670,9 @@ impl<T> Streaming<T> {
             #[cfg(feature = "tower")]
             Source::External(input) => poll_fn(|cx| input.poll_many(cx, out, limit)).await,
             Source::Channel(rx) => rx.recv_many(out, limit).await,
-            Source::Wire(wire) => match wire.next().await.transpose() {
+            // A server can relay a received response stream directly. Observe its
+            // terminal status and cancellation just as a caller reading it would.
+            Source::Wire(_) => match self.next_framed().await.transpose() {
                 None => 0,
                 Some(item) => {
                     out.push(item.map_err(|status| Box::new(ItemError::Other(status))));

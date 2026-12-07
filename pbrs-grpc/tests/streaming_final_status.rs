@@ -768,6 +768,93 @@ impl Greeter for HalfCloseEcho {
     }
 }
 
+struct StreamRelay {
+    upstream: Channel,
+    path: &'static str,
+}
+
+impl Greeter for StreamRelay {
+    async fn server_hello(
+        &self,
+        req: Request<HelloRequest>,
+    ) -> Result<Response<Streaming<HelloReply>>, Status> {
+        if self.path == BIDI {
+            let (sender, call) = self.upstream.bidi(BIDI, Request::new(()));
+            sender.send(req.into_inner()).await?;
+            sender.close();
+            call.await
+        } else {
+            self.upstream.server_streaming(SERVER_STREAM, req).await
+        }
+    }
+}
+
+async fn check_relayed_budget(terminal: Terminal) {
+    let success = matches!(terminal, Terminal::Ok);
+    for path in [BIDI, SERVER_STREAM] {
+        let (upstream, peer) = upload_budget_peer(
+            Reply {
+                terminal,
+                ..Reply::ok(path)
+            },
+            success,
+        )
+        .await;
+        let relay = Server::new(GreeterServer::new(StreamRelay {
+            upstream: upstream.clone(),
+            path,
+        }));
+        let (client_io, relay_io) = tokio::io::duplex(64 * 1024);
+        let exercise = async {
+            let downstream = bounded(Channel::from_io(client_io, "localhost"))
+                .await
+                .expect("relay handshake");
+            let response = bounded(downstream.server_streaming::<HelloRequest, HelloReply>(
+                SERVER_STREAM,
+                Request::new(request()),
+            ))
+            .await
+            .expect("relay headers");
+            assert_eq!(response.metadata().get("x-initial"), Some("kept"));
+            let mut stream = response.into_inner();
+            assert_reply(
+                bounded(stream.message())
+                    .await
+                    .expect("relay DATA")
+                    .expect("one message"),
+                "reply",
+            );
+            let end = bounded(stream.message()).await;
+            if success {
+                assert!(end.expect("relayed OK").is_none());
+            } else {
+                let error = end.expect_err("relayed peer failure");
+                assert_eq!(error.code(), Code::InvalidArgument);
+                assert_eq!(error.metadata().get("x-terminal"), Some("kept"));
+                assert_eq!(
+                    error.retry_pushback(),
+                    Some(pbrs_grpc::Pushback::DoNotRetry)
+                );
+            }
+            assert_upload_probe(&upstream, &peer, success, success).await;
+        };
+        tokio::select! {
+            result = relay.serve_connection(relay_io) => panic!("relay exited during the call: {result:?}"),
+            () = exercise => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn wire_backed_relay_credits_upstream_once_it_finishes() {
+    check_relayed_budget(Terminal::Ok).await;
+}
+
+#[tokio::test]
+async fn wire_backed_relay_debits_qualifying_upstream_failure() {
+    check_relayed_budget(Terminal::NegativePushback).await;
+}
+
 #[tokio::test]
 async fn native_request_half_closes_remain_accepted() {
     let (client, server) = tokio::io::duplex(64 * 1024);
@@ -1213,4 +1300,69 @@ async fn forwarded_peer_failure_does_not_debit_the_upload_target() {
             }
         }
     }
+}
+
+#[tokio::test]
+async fn upload_response_codec_cannot_charge_the_target_for_a_forwarded_error() {
+    tokio::task_local! { static FORWARDED: Status; }
+
+    #[derive(Debug)]
+    struct RejectReply;
+
+    impl pbrs_grpc::CodecMessage for RejectReply {
+        fn encoded_len(&self) -> usize {
+            0
+        }
+        fn encode_payload<W: pbrs::WireOut>(&self, _: &mut W) -> Result<(), Status> {
+            Ok(())
+        }
+        fn empty() -> Self {
+            Self
+        }
+        fn prefers_slice_decode(len: usize) -> bool {
+            len == 7
+        }
+        fn decode_payload_slice(payload: &[u8]) -> Result<Self, Status> {
+            assert_eq!(payload, b"\n\x05reply");
+            Err(FORWARDED.with(Clone::clone))
+        }
+        fn decode_payload(payload: Bytes) -> Result<Self, Status> {
+            assert_eq!(payload.as_ref(), b"\n\x06second");
+            Err(FORWARDED.with(Clone::clone))
+        }
+    }
+
+    let (source, original) = Peer::start(vec![Reply {
+        terminal: Terminal::NegativePushback,
+        ..Reply::ok(UNARY)
+    }])
+    .await;
+    let status = bounded(unary_call(&source, UNARY))
+        .await
+        .expect_err("foreign peer status");
+    original.finish(1).await;
+    FORWARDED
+        .scope(status, async {
+            for bytes in [REPLY, SECOND] {
+                let target = Reply {
+                    chunks: vec![Bytes::from_static(bytes)],
+                    ..Reply::ok(CLIENT_STREAM)
+                };
+                let (channel, peer) = upload_budget_peer(target, false).await;
+                let (sender, call) = channel
+                    .client_streaming::<HelloRequest, RejectReply>(CLIENT_STREAM, Request::new(()));
+                sender.close();
+                let error = bounded(call)
+                    .await
+                    .expect_err("custom reply decoder rejected the RPC");
+                assert_eq!(error.code(), Code::InvalidArgument);
+                assert_eq!(
+                    error.retry_pushback(),
+                    Some(pbrs_grpc::Pushback::DoNotRetry)
+                );
+                assert_upload_probe(&channel, &peer, false, true).await;
+                peer.finish(3).await;
+            }
+        })
+        .await;
 }

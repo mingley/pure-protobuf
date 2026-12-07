@@ -14,6 +14,8 @@
   retries during recovery. A qualifying server failure can suppress the
   next retry during an outage. An error forwarded from a different RPC
   keeps its original details and leaves the upload target's budget alone.
+  A native server forwarding a wire-backed response stream also settles
+  the upstream client's budget on completion.
   [Request-stream retry behavior](docs/retry-contract.md#streaming-request-accounting)
 - The kernel for Google's generated Rust bindings reuses a field descriptor
   the decoder has already looked up. Parsing and reading six scalars used
