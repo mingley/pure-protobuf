@@ -360,6 +360,70 @@ async fn trace_parenting_end_to_end() {
     assert!(matches!(span.status, SpanStatus::Ok));
 }
 
+/// Separate HTTP/2 fields carry one ordered W3C list.
+#[tokio::test]
+async fn server_combines_tracestate_fields_in_wire_order() {
+    let provider = MemProvider::default();
+    let (addr, _guard) = serve(&provider).await;
+    let client = GreeterClient::new(pbrs_grpc::Channel::connect_lazy(addr).expect("channel"));
+    let mut request = Request::new(req("split"));
+    let metadata = request.metadata_mut();
+    metadata
+        .insert(
+            "traceparent",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        )
+        .expect("parent");
+    metadata.insert("tracestate", "first=one").expect("first");
+    metadata
+        .insert("tracestate", "9a-_*/@sys-name=left~right~,last=~")
+        .expect("second");
+    client.say_hello(request).await.expect("reply");
+    let spans = provider.finished();
+    assert_eq!(spans.len(), 1);
+    assert!(spans[0].parent.is_remote());
+    assert_eq!(
+        spans[0].parent.trace_state().header(),
+        "first=one,9a-_*/@sys-name=left~right~,last=~"
+    );
+}
+
+#[test]
+fn tracestate_keeps_representable_neighbors_and_enforces_one_list_limit() {
+    let propagator = W3CPropagator::new();
+    let mut md = metadata_with(&[(
+        "traceparent",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    )]);
+    md.insert("tracestate", "first=one,9simple=bad,a@9sys=bad")
+        .unwrap();
+    md.insert("tracestate", "a@abcdefghijklm=ok,a@abcdefghijklmn=limit")
+        .unwrap();
+    let tail = (0..32)
+        .map(|i| format!("k{i}=v"))
+        .collect::<Vec<_>>()
+        .join(",");
+    md.insert("tracestate", tail).unwrap();
+
+    let cx = propagator.extract(&MetadataExtractor(&md));
+    let mut outgoing = Metadata::new();
+    propagator.inject_context(&cx, &mut MetadataInjector(&mut outgoing));
+    let state = outgoing.get("tracestate").unwrap();
+    let members: Vec<_> = state.split(',').collect();
+    assert_eq!(members.len(), 32);
+    assert_eq!(&members[..2], &["first=one", "a@abcdefghijklm=ok"]);
+    // If the SDK gains support for 14-byte system IDs it can carry the
+    // boundary member too. All other valid members keep their wire order.
+    let supports_boundary = TraceState::from_key_value([("a@abcdefghijklmn", "limit")]).is_ok();
+    if supports_boundary {
+        assert_eq!(members[2], "a@abcdefghijklmn=limit");
+    }
+    let offset = 2 + usize::from(supports_boundary);
+    for (i, member) in members[offset..].iter().enumerate() {
+        assert_eq!(*member, format!("k{i}=v"));
+    }
+}
+
 /// W3C Trace Context vectors: the spec examples plus rejects.
 #[test]
 fn trace_w3c_vectors() {
@@ -780,6 +844,11 @@ struct MetadataExtractor<'a>(&'a Metadata);
 impl opentelemetry::propagation::Extractor for MetadataExtractor<'_> {
     fn get(&self, key: &str) -> Option<&str> {
         self.0.get(key)
+    }
+
+    fn get_all(&self, key: &str) -> Option<Vec<&str>> {
+        let values: Vec<_> = self.0.get_all(key).collect();
+        (!values.is_empty()).then_some(values)
     }
 
     fn keys(&self) -> Vec<&str> {

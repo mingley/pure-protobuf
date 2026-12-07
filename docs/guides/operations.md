@@ -269,6 +269,18 @@ Pre-admission rejections have their own event. The optional `otel` feature
 provides OpenTelemetry observers; the application supplies its SDK/exporter
 configuration and installs those observers explicitly.
 
+### Propagate W3C trace context
+
+Enable the `pbrs-grpc` feature `otel`, install `otel::trace::ClientTracing`
+on the channel and `otel::trace::ServerTracing` on the server. The client forwards the
+active context. The server reads all `tracestate` metadata fields in arrival
+order and keeps up to 32 supported members. For example, two fields
+containing `first=one` and `last=~` propagate as `first=one,last=~`.
+The pinned OpenTelemetry Rust 0.31 API drops a member with a 14-byte system
+identifier in a multi-tenant key. Other valid members still propagate.
+[Working interceptor setup](../../pbrs-grpc/tests/otel_trace.rs) ·
+[Python peer results and wire examples](../evidence/grpc-w3c-tracestate-20261207/README.md)
+
 ### Safe Diagnostic Formatting
 
 Default `Debug` output is redacted. Use it first during incident triage.

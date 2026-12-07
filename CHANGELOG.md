@@ -4,7 +4,14 @@
 
 ## Development after the 0.2.4 candidate
 
-### Since the local rehearsal at da138ab
+### Since the local rehearsal at dc94741
+
+- With the optional `otel` feature, native gRPC servers now preserve vendor
+  state split across multiple W3C `tracestate` fields, in wire order.
+  Valid tenant punctuation and printable `~` values survive propagation.
+  [Using trace propagation and its SDK limit](docs/guides/operations.md#propagate-w3c-trace-context)
+
+### Included in the local rehearsal at dc94741
 
 - The pure-Rust kernel for Google-generated bindings now reuses descriptor
   lookups while decoding a message with consecutively numbered fields. On

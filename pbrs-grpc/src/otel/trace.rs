@@ -35,7 +35,9 @@ use crate::{
 };
 use opentelemetry::propagation::text_map_propagator::FieldIter;
 use opentelemetry::propagation::{Extractor, Injector, TextMapPropagator};
-use opentelemetry::trace::{Span, SpanId, SpanKind, TraceContextExt, TraceFlags, TraceId, Tracer};
+use opentelemetry::trace::{
+    Span, SpanId, SpanKind, TraceContextExt, TraceFlags, TraceId, TraceState, Tracer,
+};
 use opentelemetry::{Context, KeyValue};
 use std::sync::Mutex;
 
@@ -166,8 +168,8 @@ fn extract_remote(extractor: &dyn Extractor) -> Option<opentelemetry::trace::Spa
     }
     let flags = u8::from_str_radix(flags_field, 16).ok()?;
     let state = extractor
-        .get(header::TRACESTATE)
-        .map(parse_tracestate)
+        .get_all(header::TRACESTATE)
+        .map(|fields| parse_tracestate(&fields))
         .unwrap_or_default();
     Some(opentelemetry::trace::SpanContext::new(
         trace_id,
@@ -183,52 +185,46 @@ fn is_hex(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// Parse a `tracestate` header leniently: trim optional whitespace,
-/// skip invalid members, keep the first 32.
-fn parse_tracestate(header: &str) -> opentelemetry::trace::TraceState {
-    let mut members = Vec::new();
-    for member in header.split(',') {
-        if members.len() >= MAX_TRACESTATE_MEMBERS {
-            break;
-        }
-        let member = member.trim_matches(|c| c == ' ' || c == '\t');
-        let Some((key, value)) = member.split_once('=') else {
-            continue;
-        };
-        if !is_tracestate_key(key) || !is_tracestate_value(value) {
-            continue;
-        }
-        members.push((key.to_owned(), value.to_owned()));
-    }
-    opentelemetry::trace::TraceState::from_key_value(members).unwrap_or_default()
+/// Scan the ordered list across field boundaries, keeping up to 32 members.
+fn parse_tracestate(fields: &[&str]) -> TraceState {
+    let members = fields
+        .iter()
+        .flat_map(|field| field.split(','))
+        .filter_map(|member| {
+            let (key, value) = member.trim_matches([' ', '\t']).split_once('=')?;
+            (is_tracestate_key(key) && is_tracestate_value(value)).then_some((key, value))
+        });
+    TraceState::from_key_value(members.clone().take(MAX_TRACESTATE_MEMBERS)).unwrap_or_else(|_| {
+        // OpenTelemetry 0.31 rejects a W3C multi-tenant key with a 14-byte
+        // system ID. Keep the surrounding members its public API can carry.
+        let supported = members.filter(|pair| TraceState::from_key_value([*pair]).is_ok());
+        TraceState::from_key_value(supported.take(MAX_TRACESTATE_MEMBERS)).unwrap_or_default()
+    })
 }
 
 /// W3C `tracestate` key shape (single or multi-tenant `tenant@vendor`).
 fn is_tracestate_key(key: &str) -> bool {
-    if key.is_empty() || key.len() > 256 {
+    if key.len() > 256 {
         return false;
     }
-    let valid_simple = |s: &str| {
-        !s.is_empty()
-            && s.bytes()
-                .next()
-                .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-            && s.bytes().all(|b| {
+    let valid_part = |part: &str, allow_leading_digit: bool| {
+        let mut bytes = part.bytes();
+        bytes
+            .next()
+            .is_some_and(|b| b.is_ascii_lowercase() || (allow_leading_digit && b.is_ascii_digit()))
+            && bytes.all(|b| {
                 b.is_ascii_lowercase()
                     || b.is_ascii_digit()
                     || matches!(b, b'_' | b'-' | b'*' | b'/')
             })
     };
     match key.split_once('@') {
-        None => valid_simple(key),
-        Some((tenant, vendor)) => {
-            !tenant.is_empty()
-                && tenant.len() <= 241
-                && tenant
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                && !vendor.contains('@')
-                && valid_simple(vendor)
+        None => valid_part(key, false),
+        Some((tenant, system)) => {
+            tenant.len() <= 241
+                && system.len() <= 14
+                && valid_part(tenant, true)
+                && valid_part(system, false)
         }
     }
 }
@@ -239,7 +235,7 @@ fn is_tracestate_value(value: &str) -> bool {
         && value.len() <= 256
         && value
             .bytes()
-            .all(|b| (0x20..0x7e).contains(&b) && b != b',' && b != b'=')
+            .all(|b| (0x20..=0x7e).contains(&b) && b != b',' && b != b'=')
 }
 
 /// [`Extractor`] over gRPC metadata.
@@ -248,6 +244,11 @@ struct MetadataExtractor<'a>(&'a Metadata);
 impl Extractor for MetadataExtractor<'_> {
     fn get(&self, key: &str) -> Option<&str> {
         self.0.get(key)
+    }
+
+    fn get_all(&self, key: &str) -> Option<Vec<&str>> {
+        let values: Vec<_> = self.0.get_all(key).collect();
+        (!values.is_empty()).then_some(values)
     }
 
     fn keys(&self) -> Vec<&str> {
