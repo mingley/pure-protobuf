@@ -43,6 +43,14 @@ calls at either size. Both servers delivered all replies. The cost of that
 change in first-reply latency and completed RPCs per second is still open.
 [Replay and sixteen-reply controls](evidence/grpc-data-chain-boundary-20261207/README.md)
 
+At 500 offered RPCs/s with the native client and Prost held fixed, median
+first-reply p99 was 2.711 ms against the native server and 2.530 ms against
+Tonic. Whole-stream p99 was 2.718 ms and 2.717 ms respectively. The client
+admitted 9,994 of 10,000 offers against native and all 10,000 against Tonic.
+All admitted calls completed. Generator lag affected the scheduled-arrival
+clocks, and the order of the first-reply tails varied across the five pairs.
+[Per-cell latency, CPU and replay](evidence/grpc-first-reply-20261207/README.md)
+
 **Choosing nested-message storage.** On a [depth-eight recursive fixture](evidence/nested-read-20261203/README.md),
 default pbrs took 107 ns to decode and read the root, versus 178 ns for Prost.
 Reading every level took 482 ns with default pbrs, 164 ns with eager owned

@@ -1,6 +1,7 @@
 # Benchmarks
 
 [December 7 codec survey against the 2× Prost goal](evidence/codec-candidate-20261207/README.md) ·
+[First reply vs. stream completion at 500 offered RPCs/s](evidence/grpc-first-reply-20261207/README.md) ·
 [Short server streams at fixed total response size](evidence/grpc-stream-shapes-20261203/README.md) ·
 [Matched native and Tonic endpoints with the same Prost codec](evidence/grpc-matched-endpoints-20261203/README.md) ·
 [Recursive full and root-only reads with pbrs and Prost](evidence/nested-read-20261203/README.md) ·
@@ -15,7 +16,7 @@
 | Protoc code generation | [Generator CPU and output checks](benchmarks/scaling-20261119.md#generate-source-by-file) | [Codegen benchmarks](benchmarks/running.md#code-generation-and-consumer-builds) |
 | Payload sharing and gRPC-Web text | [Copy counts, buffer ownership and encoder timings](zero-copy.md) | [Per-operation copy and sharing counters](../bench/devloop/README.md) |
 | Native gRPC client | [Queued and live uploads](benchmarks/scaling-20261119.md#fully-queued-client-uploads) | [RPC benchmarks](benchmarks/running.md#grpc-client-and-server) |
-| Native gRPC server | [Request memory and streaming throughput](benchmarks/scaling-20261119.md#native-rpc-storage) | [RPC benchmarks](benchmarks/running.md#grpc-client-and-server) |
+| Native gRPC server | [First-reply timing and CPU at matched load](evidence/grpc-first-reply-20261207/README.md) · [Request memory and streaming throughput](benchmarks/scaling-20261119.md#native-rpc-storage) | [RPC benchmarks](benchmarks/running.md#grpc-client-and-server) |
 
 Each result applies to its dated source, workload and host. Follow the raw captures
 for individual cases and the [benchmark contract](benchmark-contract.md) for

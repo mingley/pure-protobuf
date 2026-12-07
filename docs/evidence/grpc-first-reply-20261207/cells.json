@@ -1,0 +1,381 @@
+{
+  "source": {
+    "commit": "9b3b3377510308e7a9838d18788765a36aaaaf6b",
+    "tree": "223920eb16c81b0930f47068c69b88075f33e1e3",
+    "locks": {
+      "Cargo.lock": "2278cf1321b6571942fcc1127e4324e283a116f0e113eaea20b9440499905fb4",
+      "rpc-bench/Cargo.lock": "9b4f8051563eeb728700c0016200c54e859e9b7f06f8234003a26eb9b1f43544"
+    }
+  },
+  "tools": {
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)"
+  },
+  "binary_sha256": "7fdfa770c9cddeb81b48cbfa19fc60549927561f0c32b0922b8f54ade2a7437c",
+  "allocation_counts": false,
+  "server_ticks_per_second": 100,
+  "cells": [
+    {
+      "pair": 1,
+      "server": "native",
+      "client_exit": 1,
+      "offered_rpcs": 2000,
+      "dispatched_rpcs": 1994,
+      "completed_rpcs": 1994,
+      "successful_rpcs": 1994,
+      "failed_rpcs": 0,
+      "timeouts": 0,
+      "queue_overflows": 6,
+      "unstarted_rpcs": 6,
+      "unfinished_rpcs": 0,
+      "first_response_samples": 1994,
+      "status_errors": {
+        "QUEUE_OVERFLOW": 6
+      },
+      "first_response_latency_nanos": {
+        "p50_nanos": 1566362,
+        "p99_nanos": 2475155
+      },
+      "e2e_latency_nanos": {
+        "p50_nanos": 1570073,
+        "p99_nanos": 2477729
+      },
+      "service_latency_nanos": {
+        "p50_nanos": 113070,
+        "p99_nanos": 645579
+      },
+      "scheduling_lag_nanos": {
+        "p50": 1448253,
+        "p99": 1968428
+      },
+      "duration_nanos": 3999865575,
+      "throughput_qps": 498.5167532786399,
+      "client_cpu_seconds": 0.241546,
+      "server_cpu_ticks": 12
+    },
+    {
+      "pair": 1,
+      "server": "tonic",
+      "client_exit": 0,
+      "offered_rpcs": 2000,
+      "dispatched_rpcs": 2000,
+      "completed_rpcs": 2000,
+      "successful_rpcs": 2000,
+      "failed_rpcs": 0,
+      "timeouts": 0,
+      "queue_overflows": 0,
+      "unstarted_rpcs": 0,
+      "unfinished_rpcs": 0,
+      "first_response_samples": 2000,
+      "status_errors": {},
+      "first_response_latency_nanos": {
+        "p50_nanos": 1131458,
+        "p99_nanos": 2948731
+      },
+      "e2e_latency_nanos": {
+        "p50_nanos": 1137685,
+        "p99_nanos": 2952286
+      },
+      "service_latency_nanos": {
+        "p50_nanos": 135078,
+        "p99_nanos": 825728
+      },
+      "scheduling_lag_nanos": {
+        "p50": 957851,
+        "p99": 1943673
+      },
+      "duration_nanos": 3998660009,
+      "throughput_qps": 500.16755500554984,
+      "client_cpu_seconds": 0.294069,
+      "server_cpu_ticks": 19
+    },
+    {
+      "pair": 2,
+      "server": "tonic",
+      "client_exit": 0,
+      "offered_rpcs": 2000,
+      "dispatched_rpcs": 2000,
+      "completed_rpcs": 2000,
+      "successful_rpcs": 2000,
+      "failed_rpcs": 0,
+      "timeouts": 0,
+      "queue_overflows": 0,
+      "unstarted_rpcs": 0,
+      "unfinished_rpcs": 0,
+      "first_response_samples": 2000,
+      "status_errors": {},
+      "first_response_latency_nanos": {
+        "p50_nanos": 1507423,
+        "p99_nanos": 2817034
+      },
+      "e2e_latency_nanos": {
+        "p50_nanos": 1516141,
+        "p99_nanos": 2820399
+      },
+      "service_latency_nanos": {
+        "p50_nanos": 142043,
+        "p99_nanos": 792068
+      },
+      "scheduling_lag_nanos": {
+        "p50": 1338147,
+        "p99": 2093940
+      },
+      "duration_nanos": 3999651737,
+      "throughput_qps": 500.04353666555244,
+      "client_cpu_seconds": 0.294204,
+      "server_cpu_ticks": 20
+    },
+    {
+      "pair": 2,
+      "server": "native",
+      "client_exit": 0,
+      "offered_rpcs": 2000,
+      "dispatched_rpcs": 2000,
+      "completed_rpcs": 2000,
+      "successful_rpcs": 2000,
+      "failed_rpcs": 0,
+      "timeouts": 0,
+      "queue_overflows": 0,
+      "unstarted_rpcs": 0,
+      "unfinished_rpcs": 0,
+      "first_response_samples": 2000,
+      "status_errors": {},
+      "first_response_latency_nanos": {
+        "p50_nanos": 1586534,
+        "p99_nanos": 2710938
+      },
+      "e2e_latency_nanos": {
+        "p50_nanos": 1593125,
+        "p99_nanos": 2718129
+      },
+      "service_latency_nanos": {
+        "p50_nanos": 111622,
+        "p99_nanos": 459464
+      },
+      "scheduling_lag_nanos": {
+        "p50": 1472301,
+        "p99": 2060905
+      },
+      "duration_nanos": 3999396385,
+      "throughput_qps": 500.07546326268937,
+      "client_cpu_seconds": 0.265789,
+      "server_cpu_ticks": 12
+    },
+    {
+      "pair": 3,
+      "server": "native",
+      "client_exit": 0,
+      "offered_rpcs": 2000,
+      "dispatched_rpcs": 2000,
+      "completed_rpcs": 2000,
+      "successful_rpcs": 2000,
+      "failed_rpcs": 0,
+      "timeouts": 0,
+      "queue_overflows": 0,
+      "unstarted_rpcs": 0,
+      "unfinished_rpcs": 0,
+      "first_response_samples": 2000,
+      "status_errors": {},
+      "first_response_latency_nanos": {
+        "p50_nanos": 760368,
+        "p99_nanos": 3182149
+      },
+      "e2e_latency_nanos": {
+        "p50_nanos": 767981,
+        "p99_nanos": 3222931
+      },
+      "service_latency_nanos": {
+        "p50_nanos": 117832,
+        "p99_nanos": 591688
+      },
+      "scheduling_lag_nanos": {
+        "p50": 637867,
+        "p99": 2095747
+      },
+      "duration_nanos": 3999098362,
+      "throughput_qps": 500.11273016044913,
+      "client_cpu_seconds": 0.259309,
+      "server_cpu_ticks": 12
+    },
+    {
+      "pair": 3,
+      "server": "tonic",
+      "client_exit": 0,
+      "offered_rpcs": 2000,
+      "dispatched_rpcs": 2000,
+      "completed_rpcs": 2000,
+      "successful_rpcs": 2000,
+      "failed_rpcs": 0,
+      "timeouts": 0,
+      "queue_overflows": 0,
+      "unstarted_rpcs": 0,
+      "unfinished_rpcs": 0,
+      "first_response_samples": 2000,
+      "status_errors": {},
+      "first_response_latency_nanos": {
+        "p50_nanos": 886219,
+        "p99_nanos": 2529697
+      },
+      "e2e_latency_nanos": {
+        "p50_nanos": 897578,
+        "p99_nanos": 2716508
+      },
+      "service_latency_nanos": {
+        "p50_nanos": 142193,
+        "p99_nanos": 767992
+      },
+      "scheduling_lag_nanos": {
+        "p50": 752204,
+        "p99": 1301052
+      },
+      "duration_nanos": 3998392951,
+      "throughput_qps": 500.2009618638906,
+      "client_cpu_seconds": 0.296182,
+      "server_cpu_ticks": 17
+    },
+    {
+      "pair": 4,
+      "server": "tonic",
+      "client_exit": 0,
+      "offered_rpcs": 2000,
+      "dispatched_rpcs": 2000,
+      "completed_rpcs": 2000,
+      "successful_rpcs": 2000,
+      "failed_rpcs": 0,
+      "timeouts": 0,
+      "queue_overflows": 0,
+      "unstarted_rpcs": 0,
+      "unfinished_rpcs": 0,
+      "first_response_samples": 2000,
+      "status_errors": {},
+      "first_response_latency_nanos": {
+        "p50_nanos": 938873,
+        "p99_nanos": 1524291
+      },
+      "e2e_latency_nanos": {
+        "p50_nanos": 941583,
+        "p99_nanos": 1526684
+      },
+      "service_latency_nanos": {
+        "p50_nanos": 135888,
+        "p99_nanos": 383801
+      },
+      "scheduling_lag_nanos": {
+        "p50": 790317,
+        "p99": 1379840
+      },
+      "duration_nanos": 3999041193,
+      "throughput_qps": 500.11987961035237,
+      "client_cpu_seconds": 0.288052,
+      "server_cpu_ticks": 18
+    },
+    {
+      "pair": 4,
+      "server": "native",
+      "client_exit": 0,
+      "offered_rpcs": 2000,
+      "dispatched_rpcs": 2000,
+      "completed_rpcs": 2000,
+      "successful_rpcs": 2000,
+      "failed_rpcs": 0,
+      "timeouts": 0,
+      "queue_overflows": 0,
+      "unstarted_rpcs": 0,
+      "unfinished_rpcs": 0,
+      "first_response_samples": 2000,
+      "status_errors": {},
+      "first_response_latency_nanos": {
+        "p50_nanos": 1636756,
+        "p99_nanos": 3265215
+      },
+      "e2e_latency_nanos": {
+        "p50_nanos": 1644701,
+        "p99_nanos": 3268950
+      },
+      "service_latency_nanos": {
+        "p50_nanos": 115614,
+        "p99_nanos": 772738
+      },
+      "scheduling_lag_nanos": {
+        "p50": 1521221,
+        "p99": 2130613
+      },
+      "duration_nanos": 3999672434,
+      "throughput_qps": 500.0409491033835,
+      "client_cpu_seconds": 0.307369,
+      "server_cpu_ticks": 14
+    },
+    {
+      "pair": 5,
+      "server": "native",
+      "client_exit": 0,
+      "offered_rpcs": 2000,
+      "dispatched_rpcs": 2000,
+      "completed_rpcs": 2000,
+      "successful_rpcs": 2000,
+      "failed_rpcs": 0,
+      "timeouts": 0,
+      "queue_overflows": 0,
+      "unstarted_rpcs": 0,
+      "unfinished_rpcs": 0,
+      "first_response_samples": 2000,
+      "status_errors": {},
+      "first_response_latency_nanos": {
+        "p50_nanos": 774115,
+        "p99_nanos": 1298087
+      },
+      "e2e_latency_nanos": {
+        "p50_nanos": 782975,
+        "p99_nanos": 1301395
+      },
+      "service_latency_nanos": {
+        "p50_nanos": 119669,
+        "p99_nanos": 250791
+      },
+      "scheduling_lag_nanos": {
+        "p50": 661960,
+        "p99": 1151548
+      },
+      "duration_nanos": 3998438612,
+      "throughput_qps": 500.19524971514056,
+      "client_cpu_seconds": 0.293094,
+      "server_cpu_ticks": 12
+    },
+    {
+      "pair": 5,
+      "server": "tonic",
+      "client_exit": 0,
+      "offered_rpcs": 2000,
+      "dispatched_rpcs": 2000,
+      "completed_rpcs": 2000,
+      "successful_rpcs": 2000,
+      "failed_rpcs": 0,
+      "timeouts": 0,
+      "queue_overflows": 0,
+      "unstarted_rpcs": 0,
+      "unfinished_rpcs": 0,
+      "first_response_samples": 2000,
+      "status_errors": {},
+      "first_response_latency_nanos": {
+        "p50_nanos": 931831,
+        "p99_nanos": 1571789
+      },
+      "e2e_latency_nanos": {
+        "p50_nanos": 937174,
+        "p99_nanos": 1574945
+      },
+      "service_latency_nanos": {
+        "p50_nanos": 153520,
+        "p99_nanos": 414391
+      },
+      "scheduling_lag_nanos": {
+        "p50": 782985,
+        "p99": 1315205
+      },
+      "duration_nanos": 3998519787,
+      "throughput_qps": 500.18509512005073,
+      "client_cpu_seconds": 0.321801,
+      "server_cpu_ticks": 21
+    }
+  ]
+}
