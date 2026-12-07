@@ -209,14 +209,29 @@ fn encode_metadata(out: &mut Vec<u8>, metadata: &[(String, Vec<u8>)]) {
     if metadata.is_empty() {
         return;
     }
-    delimited_field(out, 1, |out| {
-        for (key, value) in metadata {
-            delimited_field(out, 1, |out| {
-                string_field(out, 1, key);
-                bytes_field(out, 2, value);
-            });
-        }
-    });
+    // Metadata, Metadata.entry, and both fields within MetadataEntry have
+    // one-byte tags. Empty key/value scalars are omitted, but each entry
+    // remains a present submessage even when both are empty.
+    fn delimited_len(len: usize) -> usize {
+        1 + pbrs::rt::varint_len(len as u64) as usize + len
+    }
+    fn scalar_len(len: usize) -> usize {
+        if len == 0 { 0 } else { delimited_len(len) }
+    }
+    let entry_len = |key: &str, value: &[u8]| scalar_len(key.len()) + scalar_len(value.len());
+    let metadata_len = metadata
+        .iter()
+        .map(|(key, value)| delimited_len(entry_len(key, value)))
+        .sum();
+    out.reserve(delimited_len(metadata_len));
+    tag(out, 1, 2);
+    varint(out, metadata_len as u64);
+    for (key, value) in metadata {
+        tag(out, 1, 2);
+        varint(out, entry_len(key, value) as u64);
+        string_field(out, 1, key);
+        bytes_field(out, 2, value);
+    }
 }
 
 /// Encode a `google.protobuf.Timestamp` field.
@@ -315,6 +330,40 @@ fn varint(out: &mut Vec<u8>, mut value: u64) {
         out.push(byte);
         if value == 0 {
             break;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{bytes_field, delimited_field, encode_metadata, string_field};
+
+    #[test]
+    fn metadata_lengths_preserve_empty_entries_and_multibyte_prefixes() {
+        let mut wire = Vec::new();
+        encode_metadata(&mut wire, &[(String::new(), Vec::new())]);
+        assert_eq!(wire, [0x0a, 2, 0x0a, 0]);
+
+        for size in [
+            0, 1, 122, 123, 124, 125, 126, 127, 128, 16_377, 16_380, 16_383, 16_384,
+        ] {
+            let metadata = vec![
+                (String::new(), vec![0xff; size]),
+                ("β".repeat(size / 2), Vec::new()),
+                (String::new(), Vec::new()),
+            ];
+            let mut expected = Vec::new();
+            delimited_field(&mut expected, 1, |metadata_out| {
+                for (key, value) in &metadata {
+                    delimited_field(metadata_out, 1, |entry_out| {
+                        string_field(entry_out, 1, key);
+                        bytes_field(entry_out, 2, value);
+                    });
+                }
+            });
+            wire.clear();
+            encode_metadata(&mut wire, &metadata);
+            assert_eq!(wire, expected, "field size {size}");
         }
     }
 }

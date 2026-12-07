@@ -10,8 +10,9 @@
 //! [`Server`](crate::Server) / [`Router`](crate::Router) with
 //! `binary_logger`; calls whose method the filter excludes log nothing.
 //! Message and header classes are logged only when the method's `{h;m}`
-//! config names them, each entry capped at its `:N` byte limit with
-//! `payload_truncated` set on overflow. Credential headers are omitted
+//! config names them. Each header event has one byte budget for complete
+//! key/value pairs. Each message has its own payload limit. Omitted ordinary
+//! metadata or message bytes set `payload_truncated`. Credential headers are omitted
 //! and sensitive metadata values masked per the OB-03 default; see
 //! [`BinaryLogger::allow_sensitive_values`] for the consent-gated opt-out.
 //!

@@ -11,6 +11,9 @@
   emitted value, skips pairs that do not fit, and records later pairs that do.
   For example, `*{h:4}` can include `x=123`. Earlier versions truncated
   each value separately. Received `grpc-trace-bin` is exempt.
+  Binary log encoding writes metadata directly into its enclosing protobuf
+  message. In a four-pair request-header benchmark this reduced heap requests
+  from 22 to eight. [Wire and allocation comparisons](docs/evidence/grpc-a16-metadata-encode-20261207/README.md) ·
   [Binary log capture limits](docs/grpc.md#binary-logging)
 
 ### Included in the local rehearsal at 72962a5
