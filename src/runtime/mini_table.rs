@@ -325,7 +325,8 @@ fn decode_mini_table(bytes: &[u8]) -> MiniTable {
                 enforce_utf8 |= modv & 1 != 0;
                 default_is_packed |= modv & 2 != 0;
             }
-        } else if (b'_'..=b'~').contains(&ch) && ch != b'~' {
+        } else if (b'_'..=b'~').contains(&ch) {
+            // Before the oneof section, '~' is the high digit of a field-number skip.
             let skip = decode_base92_varint(bytes, &mut i, ch, b'_', b'~');
             last_num = last_num.saturating_add(skip).saturating_sub(1);
         } else if ch == b'^' {
@@ -376,6 +377,38 @@ impl MiniTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generated_sparse_field_skips_and_oneof_separators_share_a_digit() {
+        // protoc 35.1, proto2: skips of 30, 31, 32, 63 and 1023, the
+        // highest legal tag, and two oneofs separated after '^'.
+        let table = decode_mini_table(b"$(}(~(_`(~`(~~((~((~(bx}~~n(^?4|_4~`4|>5");
+        let numbers: Vec<_> = table.fields.iter().map(|field| field.number).collect();
+        assert_eq!(
+            numbers,
+            [
+                1,
+                31,
+                62,
+                94,
+                157,
+                1180,
+                1181,
+                1212,
+                1213,
+                1244,
+                536_870_911
+            ]
+        );
+        let groups: Vec<_> = table.fields.iter().map(|field| field.oneof_group).collect();
+        assert_eq!(groups, [0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 0]);
+
+        let original = decode_mini_table(b"$(N~`(~|b(");
+        assert_eq!(
+            original.fields.iter().map(|f| f.number).collect::<Vec<_>>(),
+            [1, 64, 4095]
+        );
+    }
 
     #[test]
     fn address_mini_table_one_string() {
