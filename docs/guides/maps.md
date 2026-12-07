@@ -45,6 +45,29 @@ inventory.stock_mut().insert(key, 12);
 replace earlier values with the same key; removal erases that key completely.
 Ordinary, unselected `Map` fields retain their existing behavior.
 
+## Build a default map from owned entries
+
+With default code generation, the setter accepts a `pbrs::Map`. Converting
+a nonempty `Vec<(K, V)>` into the map transfers its allocation and capacity.
+This is useful when a service already has a batch of typed entries. For the
+`Inventory` schema above, generate `stock` with the default map layout.
+
+```rust
+let mut inventory = example::Inventory::new();
+let entries = vec![("pens".into(), 4), ("pens".into(), 7)];
+inventory.set_stock(entries.into());
+assert_eq!(inventory.stock().get("pens"), Some(7));
+assert!(inventory.stock_mut().remove("pens"));
+assert_eq!(inventory.stock().get("pens"), Some(4));
+```
+
+Entries retain their wire order. A later duplicate hides the earlier value
+until removal. Use ordinary `insert` when a replacement should overwrite the
+previous value. A nonempty vector with excess capacity keeps that memory for
+the life of the map. If your application starts with a `HashMap`, include the
+cost of converting its keys and collecting the entries when comparing with
+Prost's direct field assignment. [Generated map construction measurements](../evidence/map-bulk-construction-20261207/README.md)
+
 ## Select fields
 
 Selectors use protobuf names and match whole name components. A leading dot

@@ -387,6 +387,22 @@ struct MapInner<K: MapKey, V: MapValue> {
     index: LastWins<K>,
 }
 
+/// Adopt a vector of entries in protobuf wire order, reusing its allocation.
+/// Duplicate keys behave like entries added with [`Map::push_entry`]: the last
+/// value is visible, and removing it can reveal an earlier one. An empty
+/// vector uses the ordinary empty map representation.
+impl<K: MapKey, V: MapValue> From<Vec<(K, V)>> for Map<K, V> {
+    fn from(entries: Vec<(K, V)>) -> Self {
+        if entries.is_empty() {
+            return Self::new();
+        }
+        Self(Some(Box::new(MapInner {
+            entries,
+            index: OnceLock::new(),
+        })))
+    }
+}
+
 impl<K: MapKey, V: MapValue> Clone for MapInner<K, V> {
     fn clone(&self) -> Self {
         Self {
@@ -1469,6 +1485,28 @@ mod tests {
         let mut entries: Vec<_> = (0..n - 4).map(|i| (100 + i as i32, i as i32)).collect();
         entries.extend([(2, 20), (1, 10), (2, 21), (2, 22)]);
         entries
+    }
+
+    #[test]
+    fn vector_entries_keep_their_storage_and_last_wins_order() {
+        let empty = Map::<i32, i32>::from(Vec::with_capacity(64));
+        assert!(empty.0.is_none());
+        for n in [2, 20] {
+            let mut entries: Vec<_> = (0..n).map(|key| (key, key * 10)).collect();
+            entries.push((0, 99));
+            let ptr = entries.as_ptr();
+            let saved = entries.clone();
+            let mut map = Map::from(entries);
+            assert_eq!(map.pairs().as_ptr(), ptr);
+            assert_eq!(map.pairs(), saved);
+            assert_eq!(map.len(), n as usize);
+            assert_eq!(map.get(&0), Some(&99));
+            let keys: Vec<_> = map.keys().copied().collect();
+            assert_eq!(keys, (1..n).chain([0]).collect::<Vec<_>>());
+            assert!(!map.as_mut().insert(0, 100));
+            assert_eq!(map.remove(&0), Some(100));
+            assert_eq!(map.get(&0), Some(&0));
+        }
     }
 
     #[test]

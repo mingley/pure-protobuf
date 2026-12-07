@@ -37,6 +37,18 @@ fn duplicate_storage(profile: &str) {
     assert_eq!(child.numbers().len(), 2);
     // Unselected Map retains its established duplicate-pop behavior.
     let mut ordinary = Control::parse(&wire).unwrap();
+    let mut from_entries = Control::new();
+    from_entries.set_ordinary(
+        vec![
+            ("z".into(), 2),
+            ("a".into(), 1),
+            ("z".into(), 9),
+            ("é".into(), 4),
+        ]
+        .into(),
+    );
+    assert_eq!(from_entries.serialize().unwrap(), wire);
+    assert_eq!(from_entries, ordinary);
     assert_eq!(ordinary.ordinary().get("z"), Some(9));
     assert!(ordinary.ordinary_mut().remove("z"));
     assert_eq!(ordinary.ordinary().get("z"), Some(2));

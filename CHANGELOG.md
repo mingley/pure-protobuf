@@ -6,6 +6,11 @@
 
 ### Since the local rehearsal at 72962a5
 
+- Generated default map setters now accept a typed vector of key/value pairs
+  through `pbrs::Map::from(entries)` or `entries.into()`. A nonempty map
+  reuses the vector allocation and preserves duplicate entries in wire order.
+  [Generated setter example](docs/guides/maps.md#build-a-default-map-from-owned-entries)
+
 - A native gRPC binary log header limit now covers all metadata pairs in each
   request header, response header or trailer. The logger counts the key and
   emitted value, skips pairs that do not fit, and records later pairs that do.
