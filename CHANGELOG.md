@@ -4,6 +4,11 @@
 
 ## Development after the 0.2.4 candidate
 
+- Native gRPC service configs now accept integer status codes and
+  case-insensitive names in retry and hedging policies. For example,
+  `[14]` and `["unavailable"]` both retry an eligible `UNAVAILABLE` call.
+  Unknown codes produce a configuration error with the offending array index.
+  [Service-config status codes](docs/service-config.md)
 - Replacing a message registered in a reflection `DescriptorPool` now
   releases the retired descriptor's compiled parse table. Applications
   that reload schemas can keep a previous pool for readers using the old

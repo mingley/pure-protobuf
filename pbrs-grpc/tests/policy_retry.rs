@@ -1570,6 +1570,34 @@ async fn oversized_policy_request_never_dispatches_or_debits_throttling() {
 }
 
 #[tokio::test]
+async fn service_config_status_codes_select_retry_and_hedging_attempts() {
+    for spelling in [serde_json::json!(14), serde_json::json!("uNaVaIlAbLe")] {
+        let policies = [
+            serde_json::json!({"name":[{}],"retryPolicy":{
+                "maxAttempts":2,"initialBackoff":"0.001s","maxBackoff":"0.001s",
+                "backoffMultiplier":1,"retryableStatusCodes":[spelling]}}),
+            serde_json::json!({"name":[{}],"hedgingPolicy":{
+                "maxAttempts":2,"hedgingDelay":"30s","nonFatalStatusCodes":[spelling]}}),
+        ];
+        for entry in policies {
+            let hedging = entry.get("hedgingPolicy").is_some();
+            let config = serde_json::json!({"methodConfig":[entry]}).to_string();
+            let service = Scripted::new(vec![Step::Fail(Code::Unavailable), Step::Ok("recovered")]);
+            let (service, channel, _guard) = channel_with(service, &config).await;
+            let reply = tokio::time::timeout(CALL_BUDGET, say_hello(&channel))
+                .await
+                .expect("qualifying failure should dispatch the next attempt")
+                .expect("second attempt");
+            assert_eq!(name_of(reply.get_ref()), "recovered");
+            assert_eq!(service.calls(), 2);
+            let stats = channel.retry_stats();
+            assert_eq!(stats.hedged_sends, u64::from(hedging));
+            assert_eq!(stats.policy_retries, u64::from(!hedging));
+        }
+    }
+}
+
+#[tokio::test]
 async fn retry_exhausts_attempts() {
     let json = r#"{"methodConfig": [{"name": [{"service": "helloworld.Greeter", "method": "SayHello"}],
         "retryPolicy": {

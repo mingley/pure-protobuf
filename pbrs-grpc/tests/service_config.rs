@@ -668,6 +668,72 @@ fn fl07_vec17_code_names_validated() {
 }
 
 #[test]
+fn service_config_status_codes_validate_each_array_member() {
+    for (policy, field) in [
+        ("retryPolicy", "retryableStatusCodes"),
+        ("hedgingPolicy", "nonFatalStatusCodes"),
+    ] {
+        let doc = |values: serde_json::Value| {
+            let mut entry = serde_json::json!({"maxAttempts":2, "hedgingDelay":"0s",
+                "initialBackoff":"1s", "maxBackoff":"1s", "backoffMultiplier":1});
+            entry[field] = values;
+            serde_json::json!({"methodConfig":[{"name":[{}], (policy):entry}]}).to_string()
+        };
+        let config = ServiceConfig::parse(&doc(serde_json::json!([
+            0,
+            2,
+            "PeRmIsSiOn_DeNiEd",
+            14,
+            "14",
+            "unavailable",
+            16
+        ])))
+        .expect("integer codes and case-insensitive names");
+        let method = config
+            .method_config("svc", "Method")
+            .expect("default policy");
+        let expected = [
+            Code::Ok,
+            Code::Unknown,
+            Code::PermissionDenied,
+            Code::Unavailable,
+            Code::Unauthenticated,
+        ];
+        let codes = if let Some(retry) = &method.retry_policy {
+            &retry.retryable_status_codes
+        } else {
+            &method
+                .hedging_policy
+                .as_ref()
+                .unwrap()
+                .non_fatal_status_codes
+        };
+        assert!(codes.iter().copied().eq(expected));
+
+        for invalid in [
+            serde_json::json!(-1),
+            serde_json::json!(17),
+            serde_json::json!(4294967298_u64),
+            serde_json::json!(14.5),
+            serde_json::json!(true),
+            serde_json::json!(null),
+            serde_json::json!(["UNAVAILABLE"]),
+            serde_json::json!({}),
+            serde_json::json!(" Unavailable "),
+        ] {
+            let error = ServiceConfig::parse(&doc(serde_json::json!([2, invalid])))
+                .expect_err("invalid member");
+            assert_eq!(error.code(), Code::InvalidArgument);
+            assert!(
+                error
+                    .message()
+                    .contains(&format!("methodConfig[0].{policy}.{field}[1]"))
+            );
+        }
+    }
+}
+
+#[test]
 fn fl07_vec18_per_attempt_timeout() {
     let config = ServiceConfig::parse(&retry_policy_with("perAttemptRecvTimeout", "\"0.5s\""))
         .expect("valid per-attempt timeout");

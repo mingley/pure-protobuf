@@ -935,31 +935,15 @@ fn parse_retry_policy(index: usize, value: &serde_json::Value) -> Result<RetryPo
             })
         })
         .transpose()?;
-    let codes = obj.get("retryableStatusCodes").ok_or_else(|| {
-        Status::invalid_argument(format!(
-            "methodConfig[{index}].retryPolicy.retryableStatusCodes is required"
-        ))
-    })?;
-    let codes = codes.as_array().ok_or_else(|| {
-        Status::invalid_argument(format!(
-            "methodConfig[{index}].retryPolicy.retryableStatusCodes must be an array"
-        ))
-    })?;
-    if codes.is_empty() {
+    let codes_path = format!("methodConfig[{index}].retryPolicy.retryableStatusCodes");
+    let codes = obj
+        .get("retryableStatusCodes")
+        .ok_or_else(|| Status::invalid_argument(format!("{codes_path} is required")))?;
+    let retryable_status_codes = parse_status_codes(codes, &codes_path)?;
+    if retryable_status_codes.is_empty() {
         return Err(Status::invalid_argument(format!(
-            "methodConfig[{index}].retryPolicy.retryableStatusCodes must not be empty"
+            "{codes_path} must not be empty"
         )));
-    }
-    let mut retryable_status_codes = BTreeSet::new();
-    for (ci, code) in codes.iter().enumerate() {
-        let path = format!("methodConfig[{index}].retryPolicy.retryableStatusCodes[{ci}]");
-        let name = match parse_json_string(code) {
-            Ok(name) => name,
-            Err(e) => return Err(at(path, e)),
-        };
-        let code = Code::from_str(&name)
-            .map_err(|_| Status::invalid_argument(format!("{path}: unknown status {name:?}")))?;
-        retryable_status_codes.insert(code);
     }
     Ok(RetryPolicy {
         max_attempts,
@@ -989,30 +973,48 @@ fn parse_hedging_policy(index: usize, value: &serde_json::Value) -> Result<Hedgi
             })
         })
         .transpose()?;
-    let mut non_fatal_status_codes = BTreeSet::new();
-    if let Some(codes) = obj.get("nonFatalStatusCodes") {
-        let codes = codes.as_array().ok_or_else(|| {
-            Status::invalid_argument(format!(
-                "methodConfig[{index}].hedgingPolicy.nonFatalStatusCodes must be an array"
-            ))
-        })?;
-        for (ci, code) in codes.iter().enumerate() {
-            let path = format!("methodConfig[{index}].hedgingPolicy.nonFatalStatusCodes[{ci}]");
-            let name = match parse_json_string(code) {
-                Ok(name) => name,
-                Err(e) => return Err(at(path, e)),
-            };
-            let code = Code::from_str(&name).map_err(|_| {
-                Status::invalid_argument(format!("{path}: unknown status {name:?}"))
-            })?;
-            non_fatal_status_codes.insert(code);
-        }
-    }
+    let non_fatal_status_codes = match obj.get("nonFatalStatusCodes") {
+        Some(codes) => parse_status_codes(
+            codes,
+            &format!("methodConfig[{index}].hedgingPolicy.nonFatalStatusCodes"),
+        )?,
+        None => BTreeSet::new(),
+    };
     Ok(HedgingPolicy {
         max_attempts,
         hedging_delay,
         non_fatal_status_codes,
     })
+}
+
+fn parse_status_codes(value: &serde_json::Value, path: &str) -> Result<BTreeSet<Code>, Status> {
+    let items = value
+        .as_array()
+        .ok_or_else(|| Status::invalid_argument(format!("{path} must be an array")))?;
+    items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            // The wire API maps unrecognized numbers to UNKNOWN. A service config
+            // must reject them so it cannot silently enable retries for another code.
+            let code = match item {
+                serde_json::Value::String(name) => Code::from_str(name)
+                    .or_else(|_| Code::from_str(&name.to_ascii_uppercase()))
+                    .ok(),
+                serde_json::Value::Number(n) => n
+                    .as_i64()
+                    .and_then(|n| i32::try_from(n).ok())
+                    .and_then(|n| {
+                        let code = Code::from_i32(n);
+                        (code.to_i32() == n).then_some(code)
+                    }),
+                _ => None,
+            };
+            code.ok_or_else(|| {
+                Status::invalid_argument(format!("{path}[{index}]: unknown status {item}"))
+            })
+        })
+        .collect()
 }
 
 fn parse_max_attempts(

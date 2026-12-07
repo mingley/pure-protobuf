@@ -116,7 +116,7 @@ method entry never loosens an explicit channel cap (tightest-wins in
 | `initialBackoff` | duration string | Required. Must parse per §5. |
 | `maxBackoff` | duration string | Required. Must parse per §5. |
 | `backoffMultiplier` | number | Required. Must be positive and finite. |
-| `retryableStatusCodes` | string array | Required. Must be non-empty. Each entry is a canonical status name (`Code::from_str`, numeric `0`–`16` spellings accepted); unknown names are invalid. |
+| `retryableStatusCodes` | array | Required and nonempty. Use gRPC integer codes 0–16 or case-insensitive names. Quoted numeric strings accepted by `Code::from_str` also work. An invalid entry identifies its index in the configuration error. |
 | `perAttemptRecvTimeout` | duration string | Optional. When present must parse per §5. |
 
 Backoff between attempts is jittered exponential: for retry index `n`
@@ -452,9 +452,10 @@ baseline `f0 = {"maxAttempts": 3, "initialBackoff": "0.1s", "maxBackoff":
     literals; they arrive via `parse_value` overlays.)
 16. `retryableStatusCodes` missing / `[]` / `"UNAVAILABLE"` (non-array) →
     invalid.
-17. `retryableStatusCodes: ["UNAVAILABLE", "BOGUS"]` → invalid (unknown
-    name). `["14"]` → valid (`Code::from_str` numeric spelling of
-    `UNAVAILABLE`); `["17"]` / `["-1"]` → invalid.
+17. Retry and hedging both accept `[14]`, `["UNAVAILABLE"]`,
+    `["unavailable"]` and the native extension `["14"]` for the same code.
+    An unknown name, an out-of-range integer or a non-integer status fails
+    validation at that array index. [A6 retry and hedging policy fields](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#validation-of-retrypolicy)
 18. `perAttemptRecvTimeout: "0.5s"` → valid. `"500ms"` / `"-2s"` →
     invalid like 13. Absent → valid with `None`.
 
