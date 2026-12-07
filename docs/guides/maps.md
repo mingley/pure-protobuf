@@ -30,7 +30,8 @@ assert!(inventory.stock_mut().remove("pens"));
 
 Generated string-key maps accept an owned `String`, a borrowed `&str` or
 a `ProtoString`. Move a long key into the map when the caller has finished
-using it. Both the default map and an ordered map can reuse its buffer.
+using it. Both the default map and an ordered map can reuse its buffer,
+including any spare capacity it holds. [CPU and allocation costs by map size](../evidence/owned-map-keys-20261207/README.md)
 
 ```rust
 let mut inventory = example::Inventory::new();

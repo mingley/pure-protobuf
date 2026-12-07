@@ -287,6 +287,11 @@ dedicated-host leadership claims):
 
 1. **Track 3 — `pbrs` codec hot-path elimination (`PK-31`, `PK-32`, `PK-14`,
    `PK-27`, `PK-29`):**
+   - **Generated string-key construction.** Default and ordered accessors now
+     take owned Rust strings directly. At eight distinct 96-byte keys the default
+     build-and-encode path took 542 ns versus 979 ns for Prost. At 64 keys it
+     took 12.35 µs versus 10.96 µs. Large fresh-map insertion remains the priority.
+     [CPU, allocation and retained capacity by case](docs/evidence/owned-map-keys-20261207/README.md)
    - **Owned `Map` O(N^2) insert (`src/map.rs`, `PK-31`):** `Map::insert` and
      `MapMut::insert_owned` linearly scan `entries.iter().rposition(...)` on
      every insert unless an index was already built by a read (`maps.n512.fresh_encode`

@@ -1,0 +1,49 @@
+{
+  "cpu": 3,
+  "kernel": "6.18.64",
+  "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+  "throttling_before": {
+    "usage_usec": 22409783803,
+    "user_usec": 19673090822,
+    "system_usec": 2736692980,
+    "nice_usec": 0,
+    "nr_periods": 158729,
+    "nr_throttled": 1648,
+    "throttled_usec": 49888662,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  },
+  "hashes": {
+    "base-time": "d4fd9faa4cd190f0ad39d86d94efff28a67e81b2541c5fdf8d7bdb2bdde14e3c",
+    "base-counts": "eba18b31b4b85b70a2d9b7c2ef05044e42e3c98113ce6fa9a52346b35670f07e",
+    "after-time": "9ee65371bc5ecd49568b8ea17375c45bb0b00c04b7ceb0e7e8b26913179f09c3",
+    "after-counts": "b9ce99877e329c79d446c9909263b8edf2d44aed5de0c092af919d1a068791b9",
+    "string-time": "712767368c81ac382b9da85b17340ffd2d63e84dadba5479b120c45375c7786b",
+    "string-counts": "f04f39f56b051f717b98644c71130715428132edd0466d43bb337716f09ca755"
+  },
+  "throttling_after": {
+    "usage_usec": 22420125431,
+    "user_usec": 19682643708,
+    "system_usec": 2737481722,
+    "nice_usec": 0,
+    "nr_periods": 158829,
+    "nr_throttled": 1648,
+    "throttled_usec": 49888662,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  },
+  "source_before": "c952272e4878541027c279e0a6845b0cd8f5083b",
+  "source_after": "72962a5f097368509a8495f73464814fd52efb6e",
+  "compiler": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "protoc": "libprotoc 35.1",
+  "prost": "0.14.4",
+  "source_scope": "Cargo.toml, Cargo.lock, build.rs, src, proto/codec_cases.proto and tests/proof/codec_benchmark are identical between these commits except src/lazy.rs, src/map.rs and src/tree_map.rs.",
+  "schema_sha256": "9e208951e54267cce75193bc763b0c0cf5bdac7b79e21808a0ea9cbe13348256",
+  "bindings_sha256": {
+    "native": "c231d4e4139fe0e3446db992596af43352ebb003acd91ba7810c1041c51a1ef3",
+    "ordered": "6d1f847f48d5096c61851586683f7d6c57e5361cbe24e409e79674996de93bc0",
+    "prost": "c06e4de88697f943ea1fc46bb3493bdb0cbceb47083f78d98f153e0cbb164bda"
+  },
+  "consumer_lock_sha256": "8529ee682aee6c4614ec79ccaad21c0c4739d2ed56a163a9ddcd3d27426964d1",
+  "raw_sha256": "062bbf24cfa521ead6c12fac7d42d148c139667a04b4e187712df354b02d7bb2"
+}

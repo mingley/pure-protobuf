@@ -1,0 +1,20 @@
+[package]
+name = "owned-map-key-screen"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[features]
+allocations = []
+owned-string = []
+
+[dependencies]
+pbrs = { path = "../source", default-features = false, features = ["json", "text"] }
+prost = "=0.14.4"
+libc = "=0.2.189"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
