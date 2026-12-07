@@ -120,11 +120,14 @@ fixture. Retain the raw samples, including ties and losses.
    The official Rust binding kernel now takes four heap requests to create
    the six-field message. Linking arena nodes removed one request and cut
    eight-message fusion CPU by 22–24%. C upb takes one request and still
-   uses about half the CPU on the 23-byte decode. Profile the separate
-   slot and presence allocations, retaining depth-four parsing, fusion and
-   teardown controls. Repeat on an independent host.
+   uses about half the CPU on the 23-byte decode. Generated C++ used
+   65 ns to decode, read all six fields and drop the arena, against 173 ns
+   for pbrs. Profile the separate slot and presence allocations, retaining
+   depth-four parsing, fusion and teardown controls. Extend the C++ reader
+   to nested messages and repeat on an independent host.
    [Stage breakdown](docs/evidence/kernel-upb-lifecycle-20261207/stages/README.md) ·
-   [Arena measurements, including the rejected layout](docs/evidence/kernel-upb-lifecycle-20261207/first-message/README.md)
+   [Arena measurements](docs/evidence/kernel-upb-lifecycle-20261207/first-message/README.md) ·
+   [Generated C++ reader](docs/evidence/kernel-upb-lifecycle-20261207/cpp/README.md)
 
    The generated Rust kernel still needs field-specific UTF-8 policy in
    UK-04. Keep manually constructed public MiniTables compatible when adding

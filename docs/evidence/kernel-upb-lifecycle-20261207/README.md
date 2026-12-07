@@ -59,6 +59,11 @@ measurements.
 
 ## Replay locally
 
+The [arena changes](first-message/README.md) repeat the direct C comparison
+for messages with multiple owners. The [C++ comparison](cpp/README.md)
+times six typed reads as part of the request and records both the release
+candidate and the linked Rust arena.
+
 From the repository root, inspect the saved results with Python 3.10 or
 newer. The replay consumes a frozen pbrs crate archive, the upstream C
 archive and its matching registry headers. It compiles the two small

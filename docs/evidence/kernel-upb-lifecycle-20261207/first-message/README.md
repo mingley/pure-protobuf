@@ -48,8 +48,8 @@ baseline observations. All 576 observations are retained. The scalar
 row had median 185.52 ns baseline, 174.81 ns linked and 89.06 ns C. Its
 first/second eight-block changes were −10.08%/−7.07%, with a 1.67%
 median absolute difference between identical baseline runs. Four-node
-parse had +0.16%/−2.84% halves and 2.69% absolute baseline variation;
-its measured CPU change was within that variation. The cause of the
+parse had +0.16%/−2.84% halves. Its measured CPU change was within the
+2.69% absolute baseline variation. The cause of the
 initial +12.12% scalar observation remains unresolved. Separate process
 images, address layouts and transient host activity can affect these
 short timings. The screen covers request-scoped kernel operations.
@@ -143,3 +143,6 @@ bash "$evidence/run.sh" "$PWD" "$carchive" "$work" "$cpu"
 [Captured executable hashes](binaries.sha256) identify the timing and
 allocation binaries. The first-slot build is labelled `candidate` in that
 file. The direct C control ran from `base-time`.
+
+A separate run of the `verify` command rebuilt all three Rust versions and
+reproduced each captured allocation CSV byte for byte.
