@@ -48,3 +48,6 @@ for peer in native-before native-after; do
 done
 python3 "$ev/verify.py"
 ```
+
+A subsequent [encoder comparison](../grpc-a16-metadata-encode-20261207/README.md)
+checks wire compatibility and the cost of serializing the selected pairs.
