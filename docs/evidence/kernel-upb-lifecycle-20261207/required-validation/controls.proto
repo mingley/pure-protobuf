@@ -1,0 +1,4 @@
+syntax = "proto2";
+package controls;
+message Required { required int32 number = 1; optional int32 marker = 2; }
+message Parent { optional Required child = 1; optional int32 marker = 2; }

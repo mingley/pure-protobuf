@@ -1,0 +1,22 @@
+{
+  "repo": "mingley/pure-protobuf",
+  "commit": "3c86a3d78bef8e9ffedd9012045aa7c24d258be4",
+  "crate": "pbrs 0.2.4 default features",
+  "toolchain": "rustc 1.100.0 (0ef1bc386 2026-11-09), cargo 1.100.0; release --locked --offline -j1",
+  "generator": "libprotoc 35.1; Rust upb kernel format",
+  "host": "AMD EPYC 9V74 80-Core Processor; Linux x86_64 6.18.64",
+  "cgroup_cpu_max": "400000 100000",
+  "build_cpu": 3,
+  "timing_cpu": 2,
+  "copied_build_inputs_verified": 74,
+  "began": "2026-12-07T19:27:12Z",
+  "ended": "2026-12-07T19:27:17Z",
+  "sha256": {
+    "cpu": "5df196ac58c010c1df472e780e5f6a88957b3541bde8dfa422ee6c17c74d1f41",
+    "meter": "63f022cfa26970dba8702e24655ff238162297a30cdd4def06c1dd988bc5178c",
+    "probe/src/cases.rs": "e46337aa57e11739e462f56fcedcf8f0553fb7a8933356a239893a7f2c0d35af",
+    "probe/src/controls.u.pb.rs": "6aa709dd1b4782793888fd01d7f787390666d3c83ffb79eb2d09a0614444d729",
+    "probe/wire.bin": "0cf288e21b4b02780f0cb7777586e29299c064dec1ec4cd9fb10636e100c6cd6",
+    "target/release/build/pbrs/9a8bf4ea8c89f0ed/out/libpbrs-9a8bf4ea8c89f0ed.rlib": "9f9abfabcbc017f3d1d40df39b530854ce9b3e050895aad071d308fb93fdb391"
+  }
+}

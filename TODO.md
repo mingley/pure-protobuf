@@ -166,9 +166,12 @@ fixture. Retain the raw samples, including ties and losses.
    Borrowing improved parse and drop by 1.063× and 1.069× in two paired
    captures. Empty input still favored the previous Rust build. Moving map
    finalization out of line left the six-getter caller at 0.994× and 0.993×
-   stock speed on the same host. Compare strict and partial parsing of the
-   same 23 bytes with all six getters to isolate required-field validation.
-   [Map finalization trial and replay](docs/evidence/kernel-upb-lifecycle-20261207/map-finalization/README.md)
+   stock speed on the same host. On those same 23 bytes, strict parsing used
+   1.023× and 1.011× the CPU of partial parsing in paired captures. Both
+   requested 310 bytes. The partial API also accepted incomplete required
+   fields. Keep strict validation in comparisons with Google.
+   [Map finalization trial](docs/evidence/kernel-upb-lifecycle-20261207/map-finalization/README.md) ·
+   [Strict and partial parsing, nested controls and replay](docs/evidence/kernel-upb-lifecycle-20261207/required-validation/README.md)
 
    Profile the separate slot and presence allocations while preserving the public
    `MsgData.has: Vec<bool>` representation. Keep depth-four parsing, fusion
