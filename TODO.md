@@ -148,7 +148,10 @@ fixture. Retain the raw samples, including ties and losses.
    DATA and trailers reach the writer. For paced first-message latency, use
    the same `--reply-gap-ms` on native and Tonic servers and record the gap
    with the offered rate, successes, first-reply p99 and complete-stream p99.
-   [Paced server commands](rpc-bench/README.md#paced-server-streaming) ·
+   The first 200 RPC/s screen completed every offer. Repeat with separate
+   client and server cores to isolate the scheduling lag visible in its tail.
+   [Paced and burst results](docs/evidence/grpc-paced-replies-20261207/README.md) ·
+   [Commands](rpc-bench/README.md#paced-server-streaming) ·
    [Fixed-total stream profile](docs/evidence/grpc-stream-shapes-20261203/README.md)
    Include the
    [large-unary latency case](docs/benchmarks/release-v0.2.2.md#grpc-over-tcp) when testing buffer changes.

@@ -51,6 +51,14 @@ All admitted calls completed. Generator lag affected the scheduled-arrival
 clocks, and the order of the first-reply tails varied across the five pairs.
 [Per-cell latency, CPU and replay](evidence/grpc-first-reply-20261207/README.md)
 
+With 200 offers per second and three 10 ms application pauses per stream,
+the native server's whole-stream p50/p99 was 34.73/36.81 ms. Tonic's was
+34.15/83.83 ms. These are medians of three cell percentiles. Across the
+paced and burst controls, all 6,144 calls completed and the fixed native
+client validated all 24,576 replies. The client and server shared two
+logical CPUs. Generator lag varied across pairings, and peak throughput
+requires a separate load test. [Settings, CPU and all 12 cells](evidence/grpc-paced-replies-20261207/README.md)
+
 **Choosing nested-message storage.** On a [depth-eight recursive fixture](evidence/nested-read-20261203/README.md),
 default pbrs took 107 ns to decode and read the root, versus 178 ns for Prost.
 Reading every level took 482 ns with default pbrs, 164 ns with eager owned

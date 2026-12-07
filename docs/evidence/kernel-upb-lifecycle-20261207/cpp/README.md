@@ -28,6 +28,8 @@ Before and after each cell the driver verifies all six expected values, exact re
 ## Replay
 
 From the repository root, use Linux x86-64 with GCC, pkg-config, zstd, Python, and the Rust 1.100.0 toolchain. Choose an allowed idle CPU, a fresh scratch directory and the frozen pbrs candidate archive. The script checks package, generated code and fixture hashes.
+The qualified release rehearsal identifies the `pbrs-0.2.4.crate` input
+and its digest. [Candidate package and reproduction](../../../release-readiness.md#candidate-versions)
 
 ```sh
 here="$PWD/docs/evidence/kernel-upb-lifecycle-20261207/cpp"

@@ -450,6 +450,10 @@ offered rate for each comparison. This option applies to the Prost
 The loopback regression observes the first and final replies for all four
 native/Tonic client and server combinations. [TCP load-shape tests](tests/load_shapes.rs)
 
+A 200 RPC/s screen compares first-reply and stream-completion latency,
+scheduling lag and endpoint CPU with 0 and 10 ms between replies.
+[Matched native and Tonic server results](../docs/evidence/grpc-paced-replies-20261207/README.md)
+
 Build with `--features allocation-counts` to print allocation operations and
 requested bytes since entry into `main`. Reallocation counts as an allocation
 of the requested new size. These totals include setup and instrumentation;
