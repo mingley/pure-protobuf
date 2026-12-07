@@ -786,6 +786,50 @@ async fn transparent_refusal_replays_single_request_without_encoding_again() {
 }
 
 #[tokio::test]
+async fn decimal_retry_credits_reach_the_half_bucket_boundary_exactly() {
+    for (ratio, successes, probe_attempts) in [
+        ("0.1", 9, 1),
+        ("0.1", 10, 1),
+        ("0.1", 11, 2),
+        ("0.5004", 2, 2), // The supported finer ratio leaves a real surplus.
+    ] {
+        let config = format!(
+            r#"{{
+            "retryThrottling":{{"maxTokens":4,"tokenRatio":{ratio}}},
+            "methodConfig":[{{"name":[{{}}],"retryPolicy":{{
+                "maxAttempts":2,"initialBackoff":"0.001s","maxBackoff":"0.001s",
+                "backoffMultiplier":1,"retryableStatusCodes":["UNAVAILABLE"]}}}}]
+        }}"#
+        );
+        let mut steps = vec![Step::FailPushback(Code::Unavailable, Pushback::DoNotRetry); 2];
+        steps.extend(std::iter::repeat_n(Step::Ok("credit"), successes));
+        steps.push(Step::Fail(Code::Unavailable));
+        let (service, channel, _guard) = channel_with(Scripted::new(steps), &config).await;
+        for _ in 0..2 {
+            assert_eq!(
+                say_hello(&channel).await.unwrap_err().code(),
+                Code::Unavailable
+            );
+        }
+        for _ in 0..successes {
+            assert_eq!(
+                name_of(say_hello(&channel).await.unwrap().get_ref()),
+                "credit"
+            );
+        }
+        assert_eq!(
+            say_hello(&channel).await.unwrap_err().code(),
+            Code::Unavailable
+        );
+        assert_eq!(
+            service.calls(),
+            2 + successes + probe_attempts,
+            "ratio {ratio}, successes {successes}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn published_retry_throttler_remains_available_at_both_paths() {
     let config = pbrs_grpc::RetryThrottling {
         max_tokens: 4.0,

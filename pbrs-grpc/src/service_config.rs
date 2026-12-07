@@ -274,8 +274,9 @@ pub struct RetryThrottling {
 /// [`crate::Channel::retry_stats`].
 #[derive(Debug)]
 pub struct RetryThrottler {
-    max_tokens: f64,
-    token_ratio: f64,
+    capacity_units: f64,
+    refill_units: f64,
+    units_per_token: f64,
     // Async admission and public bucket operations retain their shared gate.
     // A stream can observe terminal status in a synchronous poll. Its update
     // must be visible to the next RPC before that poll returns.
@@ -287,11 +288,32 @@ impl RetryThrottler {
     /// Build a full bucket from the config.
     #[must_use]
     pub fn new(config: &RetryThrottling) -> Self {
+        // All integral milli-token counts in a service-config bucket (at most
+        // one million) are exactly representable in f64. Round-trip the value:
+        // a decimal like 1.001 need not multiply to an exact integer in binary.
+        fn milli_tokens(value: f64) -> Option<f64> {
+            let milli = (value * 1000.0).round();
+            (value > 0.0 && value <= 1000.0 && milli / 1000.0 == value).then_some(milli)
+        }
+
+        // A single credit cannot refill beyond capacity. Keep the prior
+        // arithmetic for finer precision or unchecked public constructor inputs.
+        let credit = if config.token_ratio.is_finite() {
+            config.token_ratio.min(config.max_tokens)
+        } else {
+            config.token_ratio
+        };
+        let milli = milli_tokens(config.max_tokens).zip(milli_tokens(credit));
+        let (capacity_units, refill_units, units_per_token) = match milli {
+            Some((capacity, credit)) => (capacity, credit, 1000.0),
+            None => (config.max_tokens, config.token_ratio, 1.0),
+        };
         Self {
-            max_tokens: config.max_tokens,
-            token_ratio: config.token_ratio,
+            capacity_units,
+            refill_units,
+            units_per_token,
             gate: Mutex::new(()),
-            tokens: AtomicU64::new(config.max_tokens.to_bits()),
+            tokens: AtomicU64::new(capacity_units.to_bits()),
         }
     }
 
@@ -316,35 +338,37 @@ impl RetryThrottler {
         }
     }
 
-    fn debit(&self) -> f64 {
-        self.update_tokens(|tokens| (tokens - 1.0).max(0.0))
+    fn debit_units(&self) -> f64 {
+        self.update_tokens(|units| (units - self.units_per_token).max(0.0))
     }
 
-    fn credit(&self) -> f64 {
-        self.update_tokens(|tokens| (tokens + self.token_ratio).min(self.max_tokens))
+    fn credit_units(&self) -> f64 {
+        self.update_tokens(|units| (units + self.refill_units).min(self.capacity_units))
     }
 
     /// Record a qualifying failure. Returns the remaining tokens.
     pub async fn on_failure(&self) -> f64 {
         let _guard = self.gate.lock().await;
-        self.debit()
+        self.debit_units() / self.units_per_token
     }
 
     /// Check admission from this debit's balance. Reading the bucket again
     /// would let another attempt's update change this decision.
     pub(crate) async fn debit_allows_retry(&self) -> bool {
-        self.on_failure().await > self.max_tokens / 2.0
+        let _guard = self.gate.lock().await;
+        self.debit_units() > self.capacity_units / 2.0
     }
 
     /// Record a successful call. Returns the remaining tokens.
     pub async fn on_success(&self) -> f64 {
         let _guard = self.gate.lock().await;
-        self.credit()
+        self.credit_units() / self.units_per_token
     }
 
     /// Whether another retry or hedged send is allowed right now.
     pub async fn retry_allowed(&self) -> bool {
-        self.tokens().await > self.max_tokens / 2.0
+        let _guard = self.gate.lock().await;
+        f64::from_bits(self.tokens.load(Ordering::Relaxed)) > self.capacity_units / 2.0
     }
 
     /// Hold the token mutex for deterministic internal contention tests.
@@ -356,7 +380,7 @@ impl RetryThrottler {
     /// Current token balance, for tests and telemetry.
     pub async fn tokens(&self) -> f64 {
         let _guard = self.gate.lock().await;
-        f64::from_bits(self.tokens.load(Ordering::Relaxed))
+        f64::from_bits(self.tokens.load(Ordering::Relaxed)) / self.units_per_token
     }
 }
 
@@ -380,7 +404,7 @@ impl CallRetryThrottle {
     }
 
     pub(crate) fn success(&self) {
-        self.bucket.credit();
+        self.bucket.credit_units();
     }
 
     pub(crate) async fn retry_allowed(&self) -> bool {
@@ -393,7 +417,7 @@ impl CallRetryThrottle {
         if self.retryable_codes & (1 << status.code() as u32) != 0
             || matches!(status.retry_pushback(), Some(crate::Pushback::DoNotRetry))
         {
-            return self.bucket.debit() > self.bucket.max_tokens / 2.0;
+            return self.bucket.debit_units() > self.bucket.capacity_units / 2.0;
         }
         true
     }
@@ -1562,12 +1586,12 @@ impl SharedServiceConfig {
         let throttler = config.retry_throttling().map(|params| {
             state
                 .as_ref()
-                .and_then(|old| old.throttler.as_ref())
-                .filter(|bucket| {
-                    bucket.max_tokens == params.max_tokens
-                        && bucket.token_ratio == params.token_ratio
+                .filter(|state| {
+                    state.config.retry_throttling().is_some_and(|old| {
+                        old.max_tokens == params.max_tokens && old.token_ratio == params.token_ratio
+                    })
                 })
-                .cloned()
+                .and_then(|state| state.throttler.clone())
                 .unwrap_or_else(|| Arc::new(RetryThrottler::new(params)))
         });
         *state = Some(Arc::new(ServiceConfigState { config, throttler }));
@@ -1850,7 +1874,9 @@ mod tests {
         assert_eq!(initial.on_success().await, 3.5);
         assert_eq!(adopted.tokens().await, 3.5);
 
-        for (capacity, ratio) in [(4, 0.25), (6, 0.25)] {
+        // Distinct refunds above capacity both refill completely, but are still
+        // distinct configured policies and must select fresh buckets.
+        for (capacity, ratio) in [(4, 0.25), (6, 0.25), (6, 7.0), (6, 8.0)] {
             let old = bucket();
             shared.set(config(capacity, ratio));
             let changed = bucket();
@@ -1859,6 +1885,72 @@ mod tests {
         }
         shared.set(ServiceConfig::parse("{}").unwrap());
         assert!(shared.get().unwrap().throttler.is_none());
+    }
+
+    #[tokio::test]
+    async fn throttler_round_trips_decimal_units_and_preserves_extension_inputs() {
+        let bucket = |max_tokens, token_ratio| {
+            RetryThrottler::new(&RetryThrottling {
+                max_tokens,
+                token_ratio,
+            })
+        };
+        // Multiplication by 1000 alone does not produce an exact integer.
+        let decimal = bucket(1.001, 0.001);
+        assert_eq!(decimal.on_failure().await, 0.001);
+        assert_eq!(decimal.on_success().await, 0.002);
+        let refill = bucket(5.0, 1.001);
+        for _ in 0..5 {
+            refill.on_failure().await;
+        }
+        assert_eq!(refill.on_success().await, 1.001);
+        assert_eq!(refill.on_success().await, 2.002);
+        assert_eq!(refill.on_success().await, 3.003);
+
+        // A legal finite refund larger than the capacity always fills the bucket.
+        let capped = bucket(1.001, f64::MAX);
+        assert_eq!(capped.on_failure().await, 0.001);
+        assert_eq!(capped.on_success().await, 1.001);
+
+        let fine_capacity = bucket(2.0004, 0.5);
+        assert!(fine_capacity.debit_allows_retry().await);
+        let fine_credit = bucket(2.0, 0.0004);
+        assert_eq!(fine_credit.on_failure().await, 1.0);
+        assert!(fine_credit.on_success().await > 1.0);
+        assert!(fine_credit.retry_allowed().await);
+
+        // Public struct literals can bypass service-config validation.
+        let unchecked = bucket(f64::INFINITY, -1.0);
+        assert_eq!(unchecked.on_failure().await, f64::INFINITY);
+        assert_eq!(unchecked.on_success().await, f64::INFINITY);
+        assert!(!unchecked.retry_allowed().await);
+        assert!(bucket(f64::NAN, 1.0).tokens().await.is_nan());
+        assert_eq!(bucket(0.0, f64::INFINITY).on_success().await, 0.0);
+    }
+
+    #[tokio::test]
+    async fn concurrent_throttler_updates_keep_decimal_units_exact() {
+        let bucket = RetryThrottler::new(&RetryThrottling {
+            max_tokens: 400.0,
+            token_ratio: 0.1,
+        });
+        for _ in 0..100 {
+            bucket.on_failure().await;
+        }
+        // Even if all debits or credits win first, neither bound is reached.
+        let start = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    start.wait();
+                    for _ in 0..50 {
+                        bucket.debit_units();
+                        bucket.credit_units();
+                    }
+                });
+            }
+        });
+        assert_eq!(bucket.tokens().await, 120.0);
     }
 
     #[tokio::test]
