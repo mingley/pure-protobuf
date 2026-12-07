@@ -1,0 +1,6 @@
+Peer     Frame                            Payload bytes
+server   HEADERS:END_HEADERS              54
+server   DATA                             8
+server   DATA                             8
+server   DATA:END_STREAM                  0
+client   HEADERS:END_STREAM:END_HEADERS   32

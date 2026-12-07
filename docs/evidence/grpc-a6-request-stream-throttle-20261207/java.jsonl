@@ -1,0 +1,24 @@
+{"shape": "Upload", "mode": "ok", "previous_rpc_attempts": {"Prime": [null], "Upload": [null], "Probe": [null, "1"]}, "peer_observed_cancel": false}
+{"shape": "Upload", "mode": "plain-ok", "previous_rpc_attempts": {"Prime": [null], "Upload": [null], "Probe": [null, "1"]}, "peer_observed_cancel": false}
+{"shape": "Upload", "mode": "fatal", "previous_rpc_attempts": {"Prime": [], "Upload": [null], "Probe": [null, "1"]}, "peer_observed_cancel": false}
+{"shape": "Upload", "mode": "qualifying", "previous_rpc_attempts": {"Prime": [], "Upload": [null], "Probe": [null, "1"]}, "peer_observed_cancel": false}
+{"shape": "Upload", "mode": "refusal", "previous_rpc_attempts": {"Prime": [], "Upload": [null], "Probe": [null, "1"]}, "peer_observed_cancel": false}
+{"shape": "Upload", "mode": "plain-refusal", "previous_rpc_attempts": {"Prime": [], "Upload": [null], "Probe": [null, "1"]}, "peer_observed_cancel": false}
+{"shape": "Upload", "mode": "held", "previous_rpc_attempts": {"Prime": [null], "Upload": [null], "Probe": [null, "1"]}, "peer_observed_cancel": true}
+{"shape": "Upload", "mode": "cancel", "previous_rpc_attempts": {"Prime": [], "Upload": [null], "Probe": [null, "1"]}, "peer_observed_cancel": true}
+{"shape": "Upload", "mode": "trailers-qualifying", "previous_rpc_attempts": {"Prime": [], "Upload": [null, "1"], "Probe": [null]}, "peer_observed_cancel": false}
+{"shape": "Upload", "mode": "trailers-refusal", "previous_rpc_attempts": {"Prime": [], "Upload": [null], "Probe": [null]}, "peer_observed_cancel": false}
+{"shape": "Upload", "mode": "hedge-qualifying", "previous_rpc_attempts": {"Prime": [], "Upload": [null], "Probe": [null, "1"]}, "peer_observed_cancel": false}
+{"shape": "Bidi", "mode": "ok", "previous_rpc_attempts": {"Prime": [null], "Bidi": [null], "Probe": [null, "1"]}, "peer_observed_cancel": false}
+{"shape": "Bidi", "mode": "plain-ok", "previous_rpc_attempts": {"Prime": [null], "Bidi": [null], "Probe": [null, "1"]}, "peer_observed_cancel": false}
+{"shape": "Bidi", "mode": "fatal", "previous_rpc_attempts": {"Prime": [], "Bidi": [null], "Probe": [null, "1"]}, "peer_observed_cancel": false}
+{"shape": "Bidi", "mode": "qualifying", "previous_rpc_attempts": {"Prime": [], "Bidi": [null], "Probe": [null, "1"]}, "peer_observed_cancel": false}
+{"shape": "Bidi", "mode": "refusal", "previous_rpc_attempts": {"Prime": [], "Bidi": [null], "Probe": [null, "1"]}, "peer_observed_cancel": false}
+{"shape": "Bidi", "mode": "plain-refusal", "previous_rpc_attempts": {"Prime": [], "Bidi": [null], "Probe": [null, "1"]}, "peer_observed_cancel": false}
+{"shape": "Bidi", "mode": "held", "previous_rpc_attempts": {"Prime": [null], "Bidi": [null], "Probe": [null, "1"]}, "peer_observed_cancel": true}
+{"shape": "Bidi", "mode": "cancel", "previous_rpc_attempts": {"Prime": [], "Bidi": [null], "Probe": [null, "1"]}, "peer_observed_cancel": true}
+{"shape": "Bidi", "mode": "trailers-qualifying", "previous_rpc_attempts": {"Prime": [], "Bidi": [null, "1"], "Probe": [null]}, "peer_observed_cancel": false}
+{"shape": "Bidi", "mode": "trailers-refusal", "previous_rpc_attempts": {"Prime": [], "Bidi": [null], "Probe": [null]}, "peer_observed_cancel": false}
+{"shape": "Bidi", "mode": "trailers-ok", "previous_rpc_attempts": {"Prime": [null], "Bidi": [null], "Probe": [null]}, "peer_observed_cancel": false}
+{"shape": "Bidi", "mode": "hedge-qualifying", "previous_rpc_attempts": {"Prime": [], "Bidi": [null], "Probe": [null, "1"]}, "peer_observed_cancel": false}
+{"shape": "Bidi", "mode": "trailers-once-ok", "previous_rpc_attempts": {"Prime": [null, null, null], "Bidi": [null], "Probe": [null]}, "peer_observed_cancel": false}
