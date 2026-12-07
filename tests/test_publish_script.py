@@ -3,6 +3,8 @@
 import json
 import os
 import re
+import shutil
+import tarfile
 import subprocess
 import tempfile
 import textwrap
@@ -297,6 +299,240 @@ class PublishScriptTest(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertFalse(any(call.startswith("cargo publish") for call in calls))
         self.assertIn("DRY_RUN", proc.stderr)
+
+
+@unittest.skipUnless(shutil.which("git") and shutil.which("cargo"), "requires Git and Cargo")
+class RealPublishDryRunTest(unittest.TestCase):
+    names = ("pbrs", "protobuf-tonic", "pbrs-grpc")
+    future_asset = "docs/evidence/future packaged asset.txt"
+    adapter_readme = "docs/evidence/remapped adapter readme.md"
+    corpus_file = "docs/evidence/unrelated.csv"
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.repo = self.root / "repository"
+        self.caller = self.root / "linked caller"
+        self.stages = self.root / "stage directories"
+        self.log = self.root / "package calls.jsonl"
+        self.output = self.root / "release target"
+        self.git = shutil.which("git")
+        self.cargo = shutil.which("cargo")  # Preserve rustup's argv[0].
+        self.repo.mkdir()
+        self.stages.mkdir()
+        self.env = {
+            **os.environ,
+            "CARGO_HOME": str(self.root / "cargo-home"),
+            "CARGO_NET_OFFLINE": "true",
+            "CARGO_TARGET_DIR": str(self.output),
+            "GIT_ALLOW_PROTOCOL": "file",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "TMPDIR": str(self.stages),
+        }
+        for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+                    "GIT_PREFIX", "RELEASE_TAG", "CARGO_REGISTRY_TOKEN"):
+            self.env.pop(key, None)
+        self.run_in(self.repo, self.git, "init", "-q")
+        self.write("scripts/publish-crates.sh", (ROOT / "scripts/publish-crates.sh").read_text())
+        self.write("Cargo.toml", textwrap.dedent("""\
+            [workspace]
+            members = [".", "protobuf-tonic", "pbrs-grpc", "examples/another-member"]
+            resolver = "2"
+            [package]
+            name = "pbrs"
+            version = "0.1.0"
+            edition = "2021"
+            include = ["/src/**", "/clippy.toml"]
+        """))
+        self.write("clippy.toml", "# shipped configuration\n")
+        self.write("src/lib.rs", "pub fn greeting() {}\n")
+        for name in self.names[1:]:
+            self.write(f"{name}/Cargo.toml", textwrap.dedent(f"""\
+                [package]
+                name = "{name}"
+                version = "0.1.0"
+                edition = "2021"
+                [dependencies]
+                pbrs = {{ version = "0.1.0", path = ".." }}
+                [build-dependencies]
+                pbrs = {{ version = "0.1.0", path = ".." }}
+            """))
+            self.write(f"{name}/src/lib.rs", "pub use pbrs::greeting;\n")
+        self.write("examples/another-member/Cargo.toml",
+                   '[package]\nname = "extra-member"\nversion = "0.1.0"\nedition = "2021"\n')
+        self.write("examples/another-member/src/main.rs", "fn main() {}\n")
+        self.write(self.corpus_file, "one,two\n")
+        self.write(self.future_asset, "published corpus fixture\n")
+        self.write(self.adapter_readme, "# Adapter from the corpus\n")
+        self.run_in(self.repo, self.cargo, "generate-lockfile", "--offline")
+        self.bin_dir = self.root / "bin"
+        self.bin_dir.mkdir()
+        proxy = self.bin_dir / "cargo"
+        proxy.write_text(textwrap.dedent("""\
+            #!/usr/bin/env python3
+            import json, os, sys
+            from pathlib import Path
+            args = sys.argv[1:]
+            if args[0] != "package" or "--offline" not in args:
+                raise SystemExit("this fixture permits only offline Cargo packaging")
+            if "--list" not in args and "-l" not in args:
+                assert "--no-verify" in args
+                name = args[args.index("-p") + 1]
+                with Path(os.environ["PACKAGE_EVENTS"]).open("a") as log:
+                    print(json.dumps({"name": name, "cwd": str(Path.cwd()),
+                                      "corpus_on_disk": Path(os.environ["CORPUS_FILE"]).exists()}),
+                          file=log)
+                if os.environ.get("FAIL_PACKAGE") == name:
+                    sys.exit(57)
+            os.execv(os.environ["FIXTURE_CARGO"], [os.environ["FIXTURE_CARGO"], *args])
+        """))
+        proxy.chmod(0o755)
+        curl = self.bin_dir / "curl"
+        curl.write_text("#!/bin/sh\nexit 93\n")
+        curl.chmod(0o755)
+
+    def write(self, name, text):
+        path = self.repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def run_in(self, cwd, *args, env=None, check=True):
+        proc = subprocess.run(args, cwd=cwd, env=self.env if env is None else env,
+                              capture_output=True, text=True, timeout=30)
+        if check:
+            self.assertEqual(proc.returncode, 0, f"{args}\n{proc.stdout}{proc.stderr}")
+        return proc
+
+    def start_caller(self, *, asset=False, readme=False):
+        if asset:
+            manifest = self.repo / "Cargo.toml"
+            manifest.write_text(manifest.read_text().replace('"/clippy.toml"]',
+                                '"/clippy.toml", "/docs/evidence/future *.txt"]'))
+        if readme:
+            manifest = self.repo / "protobuf-tonic/Cargo.toml"
+            manifest.write_text(manifest.read_text().replace("[dependencies]",
+                                f'readme = "../{self.adapter_readme}"\n[dependencies]'))
+        self.run_in(self.repo, self.git, "add", ".")
+        self.run_in(self.repo, self.git, "-c", "user.name=Fixture", "-c",
+                    "user.email=fixture@example.invalid", "commit", "-qm", "release fixture")
+        self.sha = self.run_in(self.repo, self.git, "rev-parse", "HEAD").stdout.strip()
+        self.run_in(self.repo, self.git, "worktree", "add", "--quiet", "--detach", self.caller, "HEAD")
+        (self.caller / "local-notes").write_text("keep these working notes\n")
+
+    def rehearse(self, **extra_env):
+        env = {**self.env, "DRY_RUN": "1", "FIXTURE_CARGO": self.cargo,
+               "PACKAGE_EVENTS": str(self.log), "CORPUS_FILE": self.corpus_file,
+               "PATH": str(self.bin_dir) + os.pathsep + self.env["PATH"], **extra_env}
+        # A call from a Git hook must not redirect stage updates to this index.
+        poison_index = self.root / "index override"
+        env["GIT_INDEX_FILE"] = str(poison_index)
+        snapshot = self.state()
+        proc = self.run_in(self.caller, "bash", "scripts/publish-crates.sh", env=env, check=False)
+        self.assertEqual(self.state(), snapshot)
+        self.assertFalse(poison_index.exists())
+        self.assertEqual(list(self.stages.iterdir()), [])
+        return proc
+
+    def state(self):
+        git_dir = Path(self.run_in(self.caller, self.git, "rev-parse", "--absolute-git-dir").stdout.strip())
+        worktree_settings = [git_dir / "config.worktree", git_dir / "info/sparse-checkout"]
+        return (
+            (self.repo / ".git/config").read_bytes(),
+            [path.read_bytes() if path.exists() else None for path in worktree_settings],
+            (self.caller / "Cargo.lock").read_bytes(),
+            (self.caller / "local-notes").read_bytes(),
+            self.run_in(self.caller, self.git, "ls-files", "-v", "--stage").stdout,
+            self.run_in(self.caller, self.git, "status", "--porcelain").stdout,
+            self.run_in(self.repo, self.git, "worktree", "list", "--porcelain").stdout,
+        )
+
+    def compare_full_archives(self):
+        full = self.root / "full control"
+        reference = self.root / "control target"
+        self.run_in(self.repo, self.git, "worktree", "add", "--quiet", "--detach", full, self.sha)
+        for name in self.names:
+            args = ["package", "-p", name, "--no-verify", "--offline", "--allow-dirty"]
+            if name != "pbrs":
+                args.extend(["--config", f'patch.crates-io.pbrs.path="{full}"'])
+            self.run_in(full, self.cargo, *args, env={**self.env, "CARGO_TARGET_DIR": str(reference)})
+            filename = f"{name}-0.1.0.crate"
+            archive = self.output / "package" / filename
+            self.assertEqual(archive.read_bytes(), (reference / "package" / filename).read_bytes())
+            with tarfile.open(archive) as tar:
+                vcs = json.load(tar.extractfile(f"{name}-0.1.0/.cargo_vcs_info.json"))
+            self.assertEqual(vcs["git"]["sha1"], self.sha)
+            self.assertFalse(vcs["git"].get("dirty", False))
+            self.assertEqual(vcs["path_in_vcs"], "" if name == "pbrs" else name)
+
+    def test_nested_worktree_omits_corpus_and_matches_full_packages(self):
+        self.start_caller()
+        corpus = self.caller / self.corpus_file
+        corpus.write_text("in-progress research\n")
+        proc = self.rehearse()
+        self.assertEqual(corpus.read_text(), "in-progress research\n")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        events = [json.loads(row) for row in self.log.read_text().splitlines()]
+        self.assertEqual([row["name"] for row in events], list(self.names))
+        for row in events:
+            self.assertEqual(Path(row["cwd"]).parent, self.stages)
+            self.assertFalse(row["corpus_on_disk"], row)
+        self.compare_full_archives()
+
+    def check_restored_member(self, name, member, expected):
+        proc = self.rehearse()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.compare_full_archives()
+        with tarfile.open(self.output / "package" / f"{name}-0.1.0.crate") as tar:
+            self.assertEqual(tar.extractfile(f"{name}-0.1.0/{member}").read(), expected)
+
+    def test_future_root_include_restores_the_packaged_file(self):
+        self.start_caller(asset=True)
+        self.check_restored_member("pbrs", self.future_asset, b"published corpus fixture\n")
+
+    def test_adapter_readme_restores_the_remapped_corpus_file(self):
+        self.start_caller(readme=True)
+        self.check_restored_member("protobuf-tonic", Path(self.adapter_readme).name,
+                                   b"# Adapter from the corpus\n")
+
+    def test_sparse_caller_keeps_its_own_index_and_uses_committed_inputs(self):
+        self.start_caller(asset=True)
+        self.run_in(self.caller, self.git, "sparse-checkout", "set", "--no-cone",
+                    "/*", f"!/{self.future_asset}")
+        self.assertFalse((self.caller / self.future_asset).exists())
+        self.check_restored_member("pbrs", self.future_asset, b"published corpus fixture\n")
+        self.assertFalse((self.caller / self.future_asset).exists())
+
+    def test_failed_package_removes_staging_worktree(self):
+        self.start_caller()
+        proc = self.rehearse(FAIL_PACKAGE="protobuf-tonic")
+        self.assertNotEqual(proc.returncode, 0)
+        events = [json.loads(row) for row in self.log.read_text().splitlines()]
+        self.assertEqual([row["name"] for row in events], ["pbrs", "protobuf-tonic"])
+
+    def test_changed_future_packaged_source_refuses_stale_head(self):
+        self.start_caller(asset=True)
+        asset = self.caller / self.future_asset
+        asset.write_text("uncommitted release content\n")
+        proc = self.rehearse()
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertFalse(self.log.exists())
+        self.assertEqual(asset.read_text(), "uncommitted release content\n")
+
+    def test_manifest_included_gitignored_file_cannot_disappear_from_release(self):
+        self.start_caller(asset=True)
+        filename = "docs/evidence/future ignored.txt"
+        with (self.repo / ".git/info/exclude").open("a") as excludes:
+            excludes.write(f"\n/{filename}\n")
+        ignored = self.caller / filename
+        ignored.write_text("not committed\n")
+        self.assertEqual(self.run_in(self.caller, self.git, "ls-files", "--others",
+                                    "--exclude-standard", "--", filename).stdout, "")
+        proc = self.rehearse()
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertFalse(self.log.exists())
+        self.assertEqual(ignored.read_text(), "not committed\n")
 
 
 if __name__ == "__main__":

@@ -103,11 +103,14 @@ fi
 if [[ "$DRY_RUN" == "1" ]]; then
   # A local registry patch rewrites Cargo.lock even when it is unused by this
   # workspace. Pack on a clean disposable checkout instead of mutating HEAD.
+  # A Git hook may export settings for a different index or working tree.
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX
+  release_sha="$(git rev-parse --verify HEAD)"
   shipping_sources=(
-    Cargo.toml Cargo.lock build.rs src README.md LICENSE-APACHE LICENSE-MIT
+    Cargo.toml Cargo.lock build.rs src README.md LICENSE-APACHE LICENSE-MIT clippy.toml rustfmt.toml
     vendor/google protobuf-tonic pbrs-grpc examples/greeter
   )
-  if ! git diff --quiet HEAD -- "${shipping_sources[@]}" ||
+  if ! git diff --quiet "$release_sha" -- "${shipping_sources[@]}" ||
      [[ -n "$(git ls-files --others --exclude-standard -- "${shipping_sources[@]}")" ]]; then
     echo "::error::dry-run requires committed crate sources; refusing to package a stale HEAD" >&2
     exit 1
@@ -131,8 +134,55 @@ if [[ "$DRY_RUN" == "1" ]]; then
     fi
   }
   trap cleanup_staging EXIT
-  git worktree add --quiet --detach "$staging" HEAD
+  git worktree add --quiet --detach --no-checkout "$staging" "$release_sha"
   staging_added=1
+  git -C "$staging" read-tree --no-sparse-checkout HEAD
+
+  # A sparse or assume-unchanged caller cannot supply a complete inventory.
+  # Only the disposable worktree's index gets skip-worktree bits.
+  full_source=0
+  if git ls-files -v -z | python3 -c 'import sys
+entries = sys.stdin.buffer.read().split(b"\0")
+sys.exit(not any(entries) or any(e and not e.startswith(b"H ") for e in entries))'; then
+    full_source=1
+  fi
+  omit_evidence=0
+  if [[ "$full_source" == 1 && -d "$ROOT/docs/evidence" ]]; then
+    omit_evidence=1
+    git -C "$staging" ls-files -z -- docs/evidence |
+      git -C "$staging" update-index --skip-worktree -z --stdin
+  fi
+  git -C "$staging" checkout-index --all --index
+
+  if [[ "$full_source" == 1 ]]; then
+    inventory() {
+      (cd "$1" && cargo package -p "$2" --list --offline --locked)
+    }
+    for name in "${NAMES[@]}"; do
+      if ! expected="$(inventory "$ROOT" "$name")"; then
+        echo "::error::cannot verify committed package inputs for $name" >&2
+        exit 1
+      fi
+      if staged="$(inventory "$staging" "$name")" && [[ "$expected" == "$staged" ]]; then
+        continue
+      fi
+      # A new manifest include, remapped README, or workspace member may
+      # need an omitted file. Restore the complete tree and ask Cargo again.
+      if [[ "$omit_evidence" == 1 ]]; then
+        echo "Restoring docs/evidence for the committed Cargo packages"
+        git -C "$staging" ls-files -z -- docs/evidence |
+          git -C "$staging" update-index --no-skip-worktree -z --stdin
+        git -C "$staging" ls-files -z -- docs/evidence |
+          git -C "$staging" checkout-index --index -z --stdin
+        omit_evidence=0
+        if staged="$(inventory "$staging" "$name")" && [[ "$expected" == "$staged" ]]; then
+          continue
+        fi
+      fi
+      echo "::error::package inputs for $name differ from the committed checkout" >&2
+      exit 1
+    done
+  fi
 
   package_target="${CARGO_TARGET_DIR:-$ROOT/target}"
   if [[ "$package_target" != /* ]]; then

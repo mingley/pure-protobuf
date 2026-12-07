@@ -253,6 +253,19 @@ dry-run described below.
   **false**, and type `publish` in `confirm`. Anything else fails without
   publishing. This preserves signed-tag provenance during partial retries.
 
+The offline rehearsal uses a private Git worktree. With a fully populated
+source checkout it leaves `docs/evidence` on disk only in the original
+checkout and compares Cargo's package file list for each crate. If a package
+needs an evidence file, including an adapter README from another directory,
+the script restores the full committed tree before packaging. A sparse
+source checkout uses the full committed tree from the start.
+
+At `3c86a3d`, this staged 2,199 tracked files totaling 57.8 MB. A full
+checkout staged 5,257 files totaling 1.13 GB and produced byte-identical
+archives for all three crates. These sizes count tracked file contents.
+Run the offline Git and Cargo regression fixtures with
+`python3 -B -m unittest tests.test_publish_script`.
+
 ### Provenance rehearsal and verification
 
 Use the commit SHA and rehearsal run ID from the [candidate record](release-readiness.md#candidate-versions).
