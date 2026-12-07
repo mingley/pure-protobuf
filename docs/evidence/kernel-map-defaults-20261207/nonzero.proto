@@ -1,0 +1,3 @@
+syntax="proto2";
+enum Nonzero { FIVE = 5; ZERO = 0; }
+message M { map<int32, Nonzero> values = 1; }

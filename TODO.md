@@ -135,6 +135,12 @@ fixture. Retain the raw samples, including ties and losses.
    disagree with Google when their siblings permit arbitrary bytes. Use the
    existing NONE, bytes and map controls when fixing them.
    [54 wire cases and 36 descriptor configurations](docs/evidence/kernel-utf8-20261207/README.md)
+
+   In Google's generated Rust maps the scalar and closed-enum lookup cases
+   now agree with both peers in 59/59 cases. The same comparison exposes
+   omitted message values and required-child handling. Track typed presence,
+   duplicate-key replacement and forwarding when fixing that path.
+   [Map defaults and peer results](docs/upb.md#map-defaults-in-googles-generated-rust-bindings)
 2. **Live client uploads.** Measure 64 messages of 512 bytes on a fixed
    server with the same codec. A larger first buffer saved 24% of requested
    allocation bytes per RPC. Interactive eight-message bidi lost 2.45% in

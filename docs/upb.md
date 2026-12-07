@@ -108,6 +108,23 @@ protoc -I proto --descriptor_set_out=/tmp/presence.fds proto/person.proto proto/
 python3 rust_out_person/tests/upb_presence.py /tmp/presence.fds --version 7.35.1
 ```
 
+### Map defaults in Google's generated Rust bindings
+
+For a scalar-valued map, a key-only entry is present and its value is the
+declared type's zero value. For example, parsing `0a020807` as a
+`map<int32,int32>` under field 1 makes `get(7)` return `Some(0)`. A
+subsequent serialize emits `0a0408071000`. A scalar entry with an unknown
+field, wrong wire type or unrecognized closed-enum value is retained as a
+parent unknown field. A preceding valid entry for that key survives.
+
+Across 59 scalar and enum cases, the kernel's parse result and generated
+lookup matched Google Rust and direct C/upb in every case, up from 36.
+Fifty-three outputs matched byte for byte. In the other six, the order of
+fields inside a forwarded unknown entry differed. Direct C/upb decoded
+every successful Rust output to the expected value. Omitted message-valued
+entries have separate required-field and default semantics.
+[Fixtures, all 92 results and replay](evidence/kernel-map-defaults-20261207/README.md)
+
 ### UTF-8 validation in Google's generated Rust bindings
 
 The experimental kernel verifies each singular or repeated string when
@@ -124,6 +141,11 @@ accept invalid input. Their linked map entries follow their own policy.
 The replay includes the exact two failing wire inputs and checks
 byte-for-byte reserialization on accepted inputs.
 [Schema, per-field results and replay](evidence/kernel-utf8-20261207/README.md)
+
+Two descriptors that reverse the policies produce identical public
+MiniTables. The generated parse interface retains only the table pointer.
+Recording field-specific policy requires extending the table contract or
+the generator. [Descriptor examples](evidence/kernel-map-defaults-20261207/README.md#remaining-mixed-utf-8-representation-constraint)
 
 ### Packed repeated scalars in Google's generated Rust bindings
 

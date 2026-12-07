@@ -302,9 +302,9 @@ fn decode_field(
                 context.maps.push(map);
             }
         } else {
-            // A rejected closed enum invalidates the entire map entry, even
-            // if another value in that entry is valid. Preserve its wire data
-            // without replacing an earlier valid entry for the same key.
+            // An unknown field (including an unrecognized closed enum) in a
+            // scalar-valued entry belongs to the parent unknown fields. It
+            // must not overwrite a valid entry for the same key.
             ptr.data_mut()
                 .unknown
                 .fields
@@ -433,25 +433,18 @@ fn decode_map_entry(
     }
     let table = unsafe { sub.0.as_ref() };
     let mut key = Vec::new();
-    // Enum-valued maps require zero as the enum's first value. An omitted
-    // value therefore still has a valid typed enum value, not an empty slot.
-    let mut val = if table.is_some_and(|t| {
-        t.fields
-            .iter()
-            .any(|f| f.number == 2 && f.ty == FieldType::Enum)
-    }) {
-        FieldKind::I32(0)
-    } else {
-        FieldKind::Empty
-    };
-    let mut rejected_enum = false;
+    let value_type = table.and_then(|t| t.fields.iter().find(|f| f.number == 2).map(|f| f.ty));
+    let scalar_value =
+        value_type.is_some_and(|ty| !matches!(ty, FieldType::Message | FieldType::Group));
+    let mut val = FieldKind::Empty;
+    let mut entry_unknown = false;
     let mut pos = 0usize;
     while pos < buf.len() {
         let (num, wire) = decode_tag(buf, &mut pos)?;
         let field = table.and_then(|t| t.fields.iter().copied().find(|f| f.number == num));
         if let Some(field) = field {
             if wire != field_wire_type(field.ty) {
-                rejected_enum |= num == 2 && field.ty == FieldType::Enum;
+                entry_unknown |= scalar_value;
                 skip_field_with_number_and_depth(buf, &mut pos, num, wire, depth)?;
                 continue;
             }
@@ -518,11 +511,6 @@ fn decode_map_entry(
                         val = FieldKind::Msg(child);
                         continue;
                     }
-                    if f.ty == FieldType::Enum && wire != WIRE_VARINT {
-                        skip_field_with_number_and_depth(buf, &mut pos, num, wire, depth)?;
-                        rejected_enum = true;
-                        continue;
-                    }
                     val = decode_one(
                         f,
                         buf,
@@ -533,7 +521,7 @@ fn decode_map_entry(
                         f.ty == FieldType::String && table.is_some_and(|t| t.enforce_utf8),
                     )?;
                     if let FieldKind::I32(number) = val {
-                        rejected_enum |= !f.accepts_enum(number);
+                        entry_unknown |= !f.accepts_enum(number);
                     }
                 } else if wire == WIRE_VARINT {
                     val = FieldKind::I32(decode_varint(buf, &mut pos)? as i32);
@@ -541,8 +529,31 @@ fn decode_map_entry(
                     skip_field_with_number_and_depth(buf, &mut pos, num, wire, depth)?;
                 }
             }
-            _ => skip_field_with_number_and_depth(buf, &mut pos, num, wire, depth)?,
+            _ => {
+                entry_unknown |= scalar_value;
+                skip_field_with_number_and_depth(buf, &mut pos, num, wire, depth)?;
+            }
         }
+    }
+    if entry_unknown {
+        return Ok(None);
+    }
+    // Omitted scalar values are typed map values. Filling after the parse
+    // avoids allocating empty strings when field 2 was supplied or rejected.
+    if let (FieldKind::Empty, Some(ty)) = (val, value_type) {
+        val = match ty {
+            FieldType::Int32 | FieldType::SInt32 | FieldType::Enum => FieldKind::I32(0),
+            FieldType::Int64 | FieldType::SInt64 => FieldKind::I64(0),
+            FieldType::UInt32 | FieldType::Fixed32 | FieldType::SFixed32 => FieldKind::U32(0),
+            FieldType::UInt64 | FieldType::Fixed64 | FieldType::SFixed64 => FieldKind::U64(0),
+            FieldType::Float => FieldKind::F32(0.0),
+            FieldType::Double => FieldKind::F64(0.0),
+            FieldType::Bool => FieldKind::Bool(false),
+            FieldType::String | FieldType::Bytes => {
+                FieldKind::Bytes(context.arena.alloc_bytes(Vec::new()))
+            }
+            FieldType::Message | FieldType::Group => FieldKind::Empty,
+        };
     }
     if key.is_empty() {
         let key_type = table.and_then(|t| t.fields.iter().find(|f| f.number == 1).map(|f| f.ty));
@@ -567,7 +578,7 @@ fn decode_map_entry(
             _ => Vec::new(),
         };
     }
-    Ok((!rejected_enum).then_some((key, val)))
+    Ok(Some((key, val)))
 }
 
 fn decode_packed_item(ty: FieldType, buf: &[u8], pos: &mut usize) -> Result<FieldKind, ParseError> {
@@ -841,6 +852,49 @@ mod tests {
         let mut encoded = Vec::new();
         encode_slot(&field, kind, &mut encoded);
         assert_eq!(encoded, [0x0a, 1, b'a']);
+    }
+
+    #[test]
+    fn omitted_scalar_map_values_encode_the_explicit_zero_for_their_wire_type() {
+        use crate::runtime::build_mini_table;
+
+        // protoc 35.1 proto3 map<int32, T> mini descriptors. Compare both
+        // paths including their wire representation; an Empty slot emits
+        // nothing, whereas a typed zero must re-encode field 2.
+        for (descriptor, explicit) in [
+            ("%(P P", &[17, 0, 0, 0, 0, 0, 0, 0, 0][..]), // double
+            ("%(P!P", &[21, 0, 0, 0, 0]),                 // float
+            ("%(P#P", &[21, 0, 0, 0, 0]),                 // fixed32
+            ("%(P$P", &[17, 0, 0, 0, 0, 0, 0, 0, 0]),     // fixed64
+            ("%(P%P", &[21, 0, 0, 0, 0]),                 // sfixed32
+            ("%(P&P", &[17, 0, 0, 0, 0, 0, 0, 0, 0]),     // sfixed64
+            ("%(P(P", &[16, 0]),
+            ("%(P)P", &[16, 0]), // int32, uint32
+            ("%(P*P", &[16, 0]),
+            ("%(P+P", &[16, 0]), // sint32, int64
+            ("%(P,P", &[16, 0]),
+            ("%(P-P", &[16, 0]), // uint64, sint64
+            ("%(P/P", &[16, 0]), // bool
+            ("%(P0P", &[18, 0]),
+            ("%(P1X", &[18, 0]), // bytes, string
+        ] {
+            // SAFETY: the generated entry table is exclusively owned by this
+            // test, stays live through encoding, and has no linked children.
+            let table = unsafe { Box::from_raw(build_mini_table(descriptor).0.cast_mut()) };
+            let arena = Arena::new();
+            let mut context = DecodeContext {
+                arena: &arena,
+                maps: Vec::new(),
+            };
+            for payload in [&[][..], explicit] {
+                let (_, value) = decode_map_entry(MiniTablePtr(&*table), payload, &mut context, 1)
+                    .unwrap()
+                    .unwrap();
+                let mut bytes = Vec::new();
+                encode_slot(&table.fields[1], value, &mut bytes);
+                assert_eq!(bytes, explicit, "{descriptor}");
+            }
+        }
     }
 
     #[test]

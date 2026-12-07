@@ -4,6 +4,10 @@
 
 ## Development after the 0.2.4 candidate
 
+- Google's generated Rust map accessors now return the typed default for
+  a key whose scalar or enum value was omitted on the wire. Unknown fields
+  in a scalar-valued entry are forwarded without replacing an existing key.
+  [Wire cases against Google Rust and C/upb](docs/upb.md#map-defaults-in-googles-generated-rust-bindings)
 - The gRPC service-config parser rejects `retryThrottling.maxTokens` above
   the A6 ceiling of 1000. This also prevents a configuration so large that
   a one-token debit rounds back to the original balance.
