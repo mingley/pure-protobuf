@@ -1,0 +1,14 @@
+{
+  "source": "715f3b0",
+  "binary_sha256": {
+    "base": "fd4896bd8c1db5046a402425cb4579e9a5b2b08f6f6bb79cb4630c4c3fc396d4",
+    "candidate": "10f5faacbdba92cfe5df4f6c4ff76371cc19d65745e4c68eca61f47cfe85ce33"
+  },
+  "cpu": 4,
+  "kernel": "6.18.64",
+  "throttling_delta": {
+    "nr_throttled": 0,
+    "throttled_usec": 0
+  },
+  "samples_sha256": "78789a1bc9db8c648a48a5cd23d2a1ca54c36f82f98936e238ac5b967c248c24"
+}

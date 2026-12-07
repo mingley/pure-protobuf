@@ -1,0 +1,16 @@
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -278,12 +278,10 @@
+         if v.is_empty() {
+             return Self::new();
+         }
+-        let d = OnceLock::new();
+-        let _ = d.set(v);
+         Self {
+             inner: Some(Box::new(PackedInner {
+                 wire: None,
+-                decoded: d,
++                decoded: OnceLock::from(v),
+                 encoded: OnceLock::new(),
+             })),
+         }

@@ -1,0 +1,82 @@
+{
+  "base": {
+    "parse": {
+      "address": "0x2d4f0",
+      "length": 3456,
+      "instructions": 769,
+      "normalized_sha256": "8476cb64a2d3011805d8069e34ddb2aeeb32ae1aa305a3a975c93470d04b1f93"
+    },
+    "drop": {
+      "address": "0x24840",
+      "length": 117,
+      "instructions": 36,
+      "normalized_sha256": "e523fea3eae0619169c8a9830bf9354ced42a40932b1285dcb34806f92533dbd"
+    },
+    "from_repeated": {
+      "address": "0x2ce00",
+      "length": 368,
+      "instructions": 84,
+      "normalized_sha256": "102dc4024107b27e5e1e9a7c53c424f4af3abd016d341e68a1f1a0eec51330e6"
+    }
+  },
+  "candidate": {
+    "parse": {
+      "address": "0x2d460",
+      "length": 3456,
+      "instructions": 769,
+      "normalized_sha256": "8476cb64a2d3011805d8069e34ddb2aeeb32ae1aa305a3a975c93470d04b1f93"
+    },
+    "drop": {
+      "address": "0x24830",
+      "length": 117,
+      "instructions": 36,
+      "normalized_sha256": "e523fea3eae0619169c8a9830bf9354ced42a40932b1285dcb34806f92533dbd"
+    },
+    "from_repeated": {
+      "address": "0x2cdf0",
+      "length": 230,
+      "instructions": 57,
+      "normalized_sha256": "29de2909cd3fef0033f2a5ff077f71397d8f1a31730b7d9375477afbf4c69e11"
+    }
+  },
+  "base-offset": {
+    "parse": {
+      "address": "0x30460",
+      "length": 3456,
+      "instructions": 769,
+      "normalized_sha256": "8476cb64a2d3011805d8069e34ddb2aeeb32ae1aa305a3a975c93470d04b1f93"
+    },
+    "drop": {
+      "address": "0x277b0",
+      "length": 117,
+      "instructions": 36,
+      "normalized_sha256": "e523fea3eae0619169c8a9830bf9354ced42a40932b1285dcb34806f92533dbd"
+    },
+    "from_repeated": {
+      "address": "0x2fd70",
+      "length": 368,
+      "instructions": 84,
+      "normalized_sha256": "102dc4024107b27e5e1e9a7c53c424f4af3abd016d341e68a1f1a0eec51330e6"
+    }
+  },
+  "candidate-offset": {
+    "parse": {
+      "address": "0x304f0",
+      "length": 3456,
+      "instructions": 769,
+      "normalized_sha256": "8476cb64a2d3011805d8069e34ddb2aeeb32ae1aa305a3a975c93470d04b1f93"
+    },
+    "drop": {
+      "address": "0x278c0",
+      "length": 117,
+      "instructions": 36,
+      "normalized_sha256": "e523fea3eae0619169c8a9830bf9354ced42a40932b1285dcb34806f92533dbd"
+    },
+    "from_repeated": {
+      "address": "0x2fe80",
+      "length": 230,
+      "instructions": 57,
+      "normalized_sha256": "29de2909cd3fef0033f2a5ff077f71397d8f1a31730b7d9375477afbf4c69e11"
+    }
+  }
+}
