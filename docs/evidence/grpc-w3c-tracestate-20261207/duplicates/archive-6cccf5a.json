@@ -1,0 +1,63 @@
+{
+  "source": "6cccf5ab3a172656658f341c6b59937511f69e7d",
+  "grpc_archive_sha256": "05b2d1bbd856b82bcffc3841841b1f0ec6ca0088dc22fe455f9eb20e22b1f7c0",
+  "core_archive_sha256": "27a727f67cee104890287eabe9380302ed0f1334138a7916073713c69097dc62",
+  "live": {
+    "tracing": {
+      "grpcio_to_native_rpcs": 9,
+      "rust_propagator_cases": 19,
+      "official_python_propagator_cases": 9,
+      "allocation_fixtures": 5,
+      "allocation_process_repeats": 2
+    },
+    "rich_status": {
+      "cases": 8,
+      "clients": [
+        "native",
+        "grpcio"
+      ],
+      "header_phases": [
+        "trailers-only",
+        "after-response-headers"
+      ],
+      "rows": 32
+    },
+    "a16": {
+      "grpcio_to_native_rpcs": 7,
+      "native_to_grpcio_rpcs": 15,
+      "binary_log_records": 66,
+      "actual_listener_matches": 15
+    }
+  },
+  "prior_captures": {
+    "tracing": "docs/evidence/grpc-w3c-tracestate-20261207/duplicates",
+    "rich_status": "docs/evidence/grpc-rich-status-20261207/after.jsonl",
+    "a16": "docs/evidence/grpc-a16-header-budget-20261207/archive-dc94741.jsonl.gz"
+  },
+  "linked": {
+    "default": {
+      "grpc_rlib_sha256": "f19eab56a5f23045c4498ab9893e94747d2bd837e1679433258e3641acad355a",
+      "core_rlib_sha256": "4672f4af2b3b8f32dfa4f6f654c3734b88498f1521e8b91087e8d4c629fa7c80",
+      "grpc_features": [],
+      "grpc_sources_in_dep_info": 151
+    },
+    "otel": {
+      "grpc_rlib_sha256": "a12e95cbe5169b5db28c50bf5f9f14699c4ebf88ef1bbba044fc594a10f1e173",
+      "core_rlib_sha256": "989756b7cca2d875f992dfd327b8af3313e7ef35371d2363f4eddb159626088b",
+      "grpc_features": [
+        "otel"
+      ],
+      "grpc_sources_in_dep_info": 153
+    }
+  },
+  "replay": {
+    "archive_checks": "verify-captures.py",
+    "tracing": "archive-tracing.sh",
+    "status_and_binary_logs": "archive-default.sh",
+    "instructions": "README.md"
+  },
+  "previous_baselines": {
+    "tracing_before_commit": "73738704d093cc9b01f2a3f277b5131d73bfeeab",
+    "a16_previous_release_commit": "dc947413d2452968ac7ba366395cb272f5927753"
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "protoc": "libprotoc 35.1",
+  "generated_sha256": {
+    "codec": "e46337aa57e11739e462f56fcedcf8f0553fb7a8933356a239893a7f2c0d35af",
+    "person": "faad7cfcdc788d153fb3128216cef626af5a29e6acef6087bc69be8b1e6c8b06",
+    "tree": "2abc510b94aa3ceaf03c71034b31da981391ca5dabd36731f473f8bc1bea7ed7"
+  },
+  "checked_person_tests_sha256": "bed14d2b676bf158cc3113ff89b4509f10b39463b2ace6e8a21123c91d0ac690",
+  "public_cases": {
+    "absent_address_copies_clear_previous_fields_and_remain_writable": {
+      "stock": "FAILED",
+      "fixed": "ok",
+      "google": "ok"
+    },
+    "copied_defaults_in_map_and_repeated_fields_are_independently_mutable": {
+      "stock": "FAILED",
+      "fixed": "ok",
+      "google": "ok"
+    },
+    "default_person_copy_allows_new_map_repeated_and_nested_entries": {
+      "stock": "FAILED",
+      "fixed": "ok",
+      "google": "ok"
+    },
+    "official_rust_out_person_parse_serialize_roundtrip": {
+      "stock": "ok",
+      "fixed": "ok",
+      "google": "ok"
+    },
+    "ordinary_copy_of_populated_and_allocated_empty_children_remains_writable": {
+      "stock": "ok",
+      "fixed": "ok",
+      "google": "ok"
+    },
+    "to_owned_on_chained_absent_getters_accepts_fields_and_remains_independent": {
+      "stock": "FAILED",
+      "fixed": "ok",
+      "google": "ok"
+    },
+    "typed_child_in_a_oneof_can_replace_the_other_case_after_copying_a_default": {
+      "stock": "FAILED",
+      "fixed": "ok",
+      "google": "ok"
+    },
+    "zero_field_typed_messages_copy_unknown_fields_and_clear_old_ones": {
+      "stock": "ok",
+      "fixed": "ok",
+      "google": "ok"
+    }
+  },
+  "arms": {
+    "stock": {
+      "raw_self_copy": "ok",
+      "rlib_sha256": "5ef7e07f86186838c3ec4cccc50f85ba827ae83911aab2af383caf8daa106044",
+      "runtime": "pbrs",
+      "source": "ded7b60",
+      "stock_copy_msg_sha256": "2172fe655bbff15ecf6f96847c4bab8b1347e0c272f028fed8431853af1bc10c"
+    },
+    "fixed": {
+      "raw_self_copy": "ok",
+      "rlib_sha256": "ba2148a71fad8dffc4f2227b8dd171940238db59d9a81b092ff8787bb78cc79d",
+      "runtime": "pbrs",
+      "source": "02da9367adc2efc0c9cfac8659a48e9a83a9931a",
+      "layout_rs_sha256": "474063c5f83ede9242b80441b02745f47fafbe846a88a5a6ff03a2e18471270e"
+    },
+    "google": {
+      "rlib_sha256": "34774cfda9df0b90f99bbee0f673138d7f435f5f13461ee922e7bb644a1ffa07",
+      "runtime": "google",
+      "crate": "protobuf",
+      "version": "4.35.1-release",
+      "registry_checksum": "a169648cc34d6f327fea8919ca63f38261fb26405fde8879745dc0a483db328e"
+    }
+  }
+}

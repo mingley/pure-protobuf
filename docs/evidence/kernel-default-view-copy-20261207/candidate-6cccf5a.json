@@ -1,0 +1,28 @@
+{
+  "archive": {
+    "crate": "pbrs-0.2.4.crate",
+    "matched_files": 81,
+    "sha256": "27a727f67cee104890287eabe9380302ed0f1334138a7916073713c69097dc62",
+    "vcs": "6cccf5ab3a172656658f341c6b59937511f69e7d"
+  },
+  "generated_sha256": {
+    "codec": "e46337aa57e11739e462f56fcedcf8f0553fb7a8933356a239893a7f2c0d35af",
+    "person": "faad7cfcdc788d153fb3128216cef626af5a29e6acef6087bc69be8b1e6c8b06",
+    "tree": "2abc510b94aa3ceaf03c71034b31da981391ca5dabd36731f473f8bc1bea7ed7"
+  },
+  "protoc": "libprotoc 35.1",
+  "public_cases": {
+    "absent_address_copies_clear_previous_fields_and_remain_writable": "ok",
+    "copied_defaults_in_map_and_repeated_fields_are_independently_mutable": "ok",
+    "default_person_copy_allows_new_map_repeated_and_nested_entries": "ok",
+    "official_rust_out_person_parse_serialize_roundtrip": "ok",
+    "ordinary_copy_of_populated_and_allocated_empty_children_remains_writable": "ok",
+    "to_owned_on_chained_absent_getters_accepts_fields_and_remains_independent": "ok",
+    "typed_child_in_a_oneof_can_replace_the_other_case_after_copying_a_default": "ok",
+    "zero_field_typed_messages_copy_unknown_fields_and_clear_old_ones": "ok"
+  },
+  "raw_self_copy": "ok",
+  "rlib_sha256": "edf5144ae4b4280a23e9e692c4da2c5f7412b0c159ed427ea14aa81e60acb693",
+  "runtime": "pbrs",
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)"
+}

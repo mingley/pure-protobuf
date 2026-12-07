@@ -13,7 +13,16 @@ The required runs exited 0 for both backends. The verbose repeats returned the s
 
 ## The recommended discrepancy
 
-The later `dc94741` core archive reproduced the named official Rust outcomes
+For the `6cccf5a` core archive, the native testee passed all 6,540 cases in
+each of two required runs and a recommended run. The same archive under
+Google-generated Rust reproduced all 6,540 named outcomes from Google's
+Rust/upb testee, including the skips and recommended extension failure.
+Eight additional generated copy controls exercised absent children, nested
+writes, maps and oneofs. Five of those failed on the earlier kernel.
+[Archive, executable hashes and suite counts](candidate-6cccf5a.json) ·
+[Copy controls against Google](../kernel-default-view-copy-20261207/README.md)
+
+The earlier `dc94741` core archive reproduced the named official Rust outcomes
 with the Google-generated bindings. Its separate native testee passed all
 6,540 cases in two required runs and one run enforcing recommendations.
 Two new dense/sparse/unknown wire controls agreed across the native

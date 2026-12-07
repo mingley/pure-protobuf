@@ -1,0 +1,172 @@
+{
+  "revision": "6cccf5ab3a172656658f341c6b59937511f69e7d",
+  "archive_sha256": "27a727f67cee104890287eabe9380302ed0f1334138a7916073713c69097dc62",
+  "maximum_edition": 2023,
+  "runner_sha256": "a6a7e83b92d0bd8b32112268ef84e9a7431191acaf28576fc5aa2e7922fa2157",
+  "protobuf": "35cd01f9fe9afbeea38cc7b979a3b6bfcde82c03",
+  "official_c_upb_rust_sha256": "83143e101821e9311d86d5cb82be1a9ff051862ab733c846fb2529fe9ab3de4f",
+  "official_driver_sha256": "9cd93c25493e903b422e2b65d4c02097edf8d344727a889bcdadfa21b40c6d43",
+  "official_binding_files_rehashed": 28,
+  "binding_schemas": 14,
+  "baseline_case_count": 6540,
+  "baseline_cases_gz_sha256": "a7353703b4c0e2b6bbb32307586bc72a3db7b31d92f756153bd2d6edc77cbbe7",
+  "arms": {
+    "kernel": {
+      "executable_sha256": "4d10d862bb740de82415c7f204ea8571bd5f18541739393ee46343971c0029bc",
+      "library_features": [],
+      "library_fresh": false,
+      "library_built_from_package": true,
+      "library_manifest": "/workspace/scratch/pbrs-6cccf5a-exact-conformance/source/pbrs-0.2.4/Cargo.toml",
+      "executable_fresh": false,
+      "build_seconds": 14.526,
+      "runs": {
+        "required": {
+          "exit": 0,
+          "suites": [
+            [
+              "PASSED",
+              "2834",
+              "2796",
+              "0",
+              "0"
+            ],
+            [
+              "PASSED",
+              "0",
+              "909",
+              "0",
+              "0"
+            ]
+          ],
+          "named_warnings_or_errors": [
+            "Recommended.Editions.ProtobufInput.RejectInvalidUtf8.String.Extension"
+          ],
+          "seconds": 1.702,
+          "matching_official_named_cases": 6540,
+          "response_variants": {
+            "parse_error": 786,
+            "protobuf_payload": 2049,
+            "skipped": 3705
+          }
+        },
+        "recommended": {
+          "exit": 1,
+          "suites": [
+            [
+              "FAILED",
+              "2834",
+              "2796",
+              "0",
+              "1"
+            ]
+          ],
+          "named_warnings_or_errors": [
+            "Recommended.Editions.ProtobufInput.RejectInvalidUtf8.String.Extension"
+          ],
+          "seconds": 1.348
+        }
+      },
+      "shared_rlib": {
+        "relative_path": "kernel-link/libpbrs-05b09cac3beeaf45.rlib",
+        "sha256": "edf5144ae4b4280a23e9e692c4da2c5f7412b0c159ed427ea14aa81e60acb693"
+      },
+      "fresh_control_cases": 8
+    },
+    "native": {
+      "executable_sha256": "b8f177ebe1a39076f94103a92a1d990586d381a886e177ed02b479ac4859b3d2",
+      "library_features": [
+        "codegen",
+        "conformance",
+        "default",
+        "json",
+        "reflect",
+        "std",
+        "text"
+      ],
+      "library_fresh": false,
+      "library_built_from_package": true,
+      "library_manifest": "/workspace/scratch/pbrs-6cccf5a-exact-conformance/source/pbrs-0.2.4/Cargo.toml",
+      "executable_fresh": false,
+      "build_seconds": 261.876,
+      "runs": {
+        "required_1": {
+          "exit": 0,
+          "suites": [
+            [
+              "PASSED",
+              "5631",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "PASSED",
+              "909",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "named_warnings_or_errors": [],
+          "seconds": 1.589
+        },
+        "required_2": {
+          "exit": 0,
+          "suites": [
+            [
+              "PASSED",
+              "5631",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "PASSED",
+              "909",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "named_warnings_or_errors": [],
+          "seconds": 1.615
+        },
+        "recommended": {
+          "exit": 0,
+          "suites": [
+            [
+              "PASSED",
+              "5631",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "PASSED",
+              "909",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "named_warnings_or_errors": [],
+          "seconds": 1.808
+        }
+      }
+    }
+  },
+  "suite_columns": [
+    "result",
+    "successes",
+    "skipped",
+    "expected_failures",
+    "unexpected_failures"
+  ],
+  "suite_order": [
+    "binary/JSON",
+    "text (runner stops on binary/JSON failure under recommended enforcement)"
+  ],
+  "archive_members": 81,
+  "source_members_compared_to_git": 78,
+  "oracle": "Official v35.1 driver and runner. Rehashed 28 generated sources against the previous byte-for-byte regeneration from 14 official schemas. The new kernel is compared to stored official Rust outcomes for every named case. External Google peer and direct C were not rerun."
+}

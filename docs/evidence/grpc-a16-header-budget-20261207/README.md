@@ -70,6 +70,19 @@ python3 -B "$ev/verify_archive.py"
 [Captured wire records and listening ports](archive-da138ab.jsonl.gz) ·
 [Address and metadata checks](verify_archive.py)
 
+## Release archive at 6cccf5a
+
+The replacement packaged native runtime exchanged 22 calls with grpcio
+1.84.0. Its 66 binary-log entries passed decoding against the official schema.
+All 15 native-client calls recorded the port on which grpcio was listening.
+The earlier candidate produced the same metadata, truncation and peer placement.
+[Captured records and bound ports](archive-6cccf5a.jsonl.gz) ·
+[Runtime and archive hashes](../grpc-w3c-tracestate-20261207/duplicates/archive-6cccf5a.json)
+
+```sh
+python3 -B "$ev/verify_archive.py" "$ev/archive-6cccf5a.jsonl.gz"
+```
+
 ## Release archive at dc94741
 
 The same grpcio fixture completed 15 native-client calls and seven

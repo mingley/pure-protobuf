@@ -10,9 +10,14 @@ See [compatibility status](codegen-compatibility.md) for tested shared
 consumers and [the UK plan](decisions/upb-kernel.md) for the proposed
 kernel replacement.
 
-crates.io `protobuf` 4.x is Google's Rust API over upb (C) (`links=upb`,
-`cc`). A C++ kernel also exists in the protobuf repository. That is not what
-Cargo downloads.
+Google calls the implementation beneath its generated Rust API a *kernel*.
+Its design guide lists C++ full, C++ Lite and C upb. The official Cargo peer
+used here is `protobuf 4.35.1-release`, backed by C upb. To exercise this
+project's experimental pure-Rust kernel, build the same Google-generated
+message against `pbrs`. To use the native bindings, generate messages with
+`protoc-gen-pbrs`. Each path has a separate conformance result below.
+[Google's kernel design](https://protobuf.dev/reference/rust/rust-design-decisions/) ·
+[Google-generated Person consumer](../rust_out_person/tests/roundtrip.rs)
 
 `pbrs` implements the application traits of that Rust API: `Parse`,
 `Serialize`, `Clear`, `proto!`, `ProtoStr`, `RepeatedView`, and
@@ -46,8 +51,8 @@ for the different workloads and measurement limits.
 
 | Public consumer | Official v35.1 runner result | Coverage |
 | --- | --- | --- |
-| Native bindings from `protoc-gen-pbrs` | 5,631 binary/JSON and 909 text cases passed, including with recommended checks enforced. | The project conformance executable exercises the native message and reflection paths. [Native conformance runs](evidence/grpc-required-merge-20261026/README.md) |
-| Google's unmodified `conformance_rust.rs` and generated Rust types, linked to the pure-Rust kernel at `1476e23` | 2,834 successes and 2,796 skips in the binary/JSON suite. The required run passed with one warning. Enforcing recommended behavior exposed one failure on an Edition 2023 string extension. All 909 text cases were skipped. | The official Rust testee supports binary input and output. The same testee linked to Google's C upb reported identical counts. [Exact runs and extension controls](evidence/kernel-google-conformance-20261207/README.md) |
+| Native bindings from `protoc-gen-pbrs` | 5,631 binary/JSON and 909 text cases passed in both required runs and the recommended run. | The native executable exercises message and reflection paths through Edition 2023. [Packaged core at 6cccf5a](evidence/kernel-google-conformance-20261207/candidate-6cccf5a.json) |
+| Google's unmodified `conformance_rust.rs` and generated Rust types, linked to the pure-Rust kernel at `6cccf5a` | 2,834 successes and 2,796 skips in binary/JSON. The required run passed and skipped all 909 text cases. Recommended enforcement stopped on an Edition 2023 string extension. | The official Rust testee supports binary input and output. All 6,540 named response variants matched the Google Rust/C-upb reference. [Exact runs and extension controls](evidence/kernel-google-conformance-20261207/README.md) |
 
 Extension 133 reproduces the recommendation with four bytes, `aa 08 01 ff`.
 The official C decoder rejects the invalid UTF-8 when given the extension's
@@ -97,7 +102,8 @@ For example, after `address.copy_from(Person::new().address())`,
 `to_owned()` has the same wire behavior. The `dc94741` experimental
 kernel lost the field on serialization in both cases. The corrected kernel
 matches the official Rust/upb 4.35.1-release peer.
-[Generated consumer and wire assertions](../rust_out_person/tests/roundtrip.rs)
+[Generated consumer and wire assertions](../rust_out_person/tests/roundtrip.rs) ·
+[Eight controls against Google Rust/upb and replay](evidence/kernel-default-view-copy-20261207/README.md)
 
 ### Field presence with Google's generated Rust bindings
 

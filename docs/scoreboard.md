@@ -55,10 +55,13 @@ requires matched operations and workloads. A broad ranking also needs an indepen
   [Message reuse](evidence/kernel-upb-lifecycle-20261207/message-reuse/README.md) ·
   [Presence reuse](evidence/kernel-upb-lifecycle-20261207/presence-reuse/README.md) ·
   [Unknown-field trial](evidence/kernel-upb-lifecycle-20261207/unknown-first/README.md)
-- The `dc94741` native archive passed all 6,540 v35.1 cases through Edition
+- The `6cccf5a` native archive passed all 6,540 v35.1 cases through Edition
   2023. The separate official generated Rust testee matched the recorded
   Rust/upb responses, including 3,705 skips and one recommended UTF-8 extension
-  failure. Its linked registry was empty. [Exact archive results](evidence/kernel-google-conformance-20261207/candidate-dc94741.json) ·
+  failure. The corrected kernel matched Google on eight generated-message copy
+  controls, including five where the earlier kernel lost subsequent writes.
+  [Exact archive results](evidence/kernel-google-conformance-20261207/candidate-6cccf5a.json) ·
+  [Generated-message copy controls](evidence/kernel-default-view-copy-20261207/README.md) ·
   [Conformance and skips](evidence/kernel-google-conformance-20261207/README.md) ·
   [Generated extension registry](evidence/kernel-google-conformance-20261207/README.md#why-the-generated-rust-testee-misses-field-133)
 

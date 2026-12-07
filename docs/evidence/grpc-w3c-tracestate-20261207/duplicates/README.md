@@ -79,3 +79,14 @@ diff -u "$fixture/heap-after.tsv" "$work/heap.tsv"
 For the baseline, pass a checkout at `73738704d093cc9b01f2a3f277b5131d73bfeeab`
 as the first argument to this copy of `build.sh`, add `--baseline` to
 `replay.py`, and compare against `before.json` and `heap-before.tsv`.
+
+## Release archive at 6cccf5a
+
+All 37 tracing rows and both repeats of the five allocation measurements
+reproduced the fixed results using an external Cargo application built from
+the unpacked `pbrs-grpc 0.1.3` and `pbrs 0.2.4` archives. A second application
+used default features for the rich-status and binary-log checks. The
+machine-readable summary identifies both pairs of linked Rust libraries and
+the replay scripts in the release handoff.
+[Archive digests and results](archive-6cccf5a.json) ·
+[Binary logs decoded from this archive](../../grpc-a16-header-budget-20261207/README.md#release-archive-at-6cccf5a)

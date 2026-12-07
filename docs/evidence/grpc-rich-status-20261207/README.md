@@ -70,6 +70,12 @@ use the same eight server fixtures and the same public client APIs. The library 
 `2b244767660131eb2b80f85e297f9edfefc85406f8af67089cec159111c727a7`.
 Each JSONL row preserves the raw bytes separately from the typed outcome.
 
+## Release archive at 6cccf5a
+
+The replacement `6cccf5a` archive also completed all 32 calls. Each
+header phase reproduced the existing 16-row [wire and API results](after.jsonl)
+byte for byte. [Default archive identity and peer cases](../grpc-w3c-tracestate-20261207/duplicates/archive-6cccf5a.json)
+
 ## Release archive at dc94741
 
 The unpacked `pbrs-grpc 0.1.3` archive exchanged 32 loopback calls with
