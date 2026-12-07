@@ -1,0 +1,13 @@
+[package]
+name = "reflection-screen"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+exclude = ["pbrs-0.2.4"]
+
+[dependencies]
+pbrs = { path = "pbrs-0.2.4", version = "=0.2.4", default-features = false, features = ["reflect"] }
+prost = "=0.14.4"
+prost-reflect = "=0.16.5"
