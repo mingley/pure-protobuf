@@ -1,0 +1,199 @@
+diff --git a/pbrs-grpc/src/h2_backend/codec/framed_write.rs b/pbrs-grpc/src/h2_backend/codec/framed_write.rs
+index 89cad0c..d7386c8 100644
+--- a/pbrs-grpc/src/h2_backend/codec/framed_write.rs
++++ b/pbrs-grpc/src/h2_backend/codec/framed_write.rs
+@@ -25,6 +25,7 @@ pub struct FramedWrite<T, B> {
+     /// Upstream `AsyncWrite`
+     inner: T,
+     final_flush_done: bool,
++    probe_writes: u64,
+     /// Set when a frame is buffered. Cleared after `poll_flush` succeeds.
+     /// An empty, already-flushed codec does not touch the socket again.
+     needs_flush: bool,
+@@ -103,6 +104,7 @@ where
+         FramedWrite {
+             inner,
+             final_flush_done: false,
++            probe_writes: 0,
+             needs_flush: false,
+             encoder: Encoder {
+                 hpack: hpack::Encoder::default(),
+@@ -136,6 +138,20 @@ where
+
+     /// Returns whether a frame can be buffered without first flushing the
+     /// underlying I/O object.
++    pub(crate) fn probe_state(&self) -> (usize, usize, u8, u64) {
++        let enc = &self.encoder;
++        (
++            enc.buf.get_ref().capacity() - enc.buf.get_ref().len(),
++            enc.min_buffer_capacity,
++            match enc.next {
++                None => 0,
++                Some(Next::Data(_)) => 1,
++                Some(Next::Continuation(_)) => 2,
++            },
++            self.probe_writes,
++        )
++    }
++
+     pub(crate) fn has_capacity(&self) -> bool {
+         self.encoder.has_capacity()
+     }
+@@ -249,6 +265,7 @@ where
+                         n
+                     }
+                 };
++                self.probe_writes += u64::from(n > 0);
+                 if n == 0 {
+                     // No progress is possible; retrying would busy-loop.
+                     return Poll::Ready(Err(io::ErrorKind::WriteZero.into()));
+diff --git a/pbrs-grpc/src/h2_backend/codec/mod.rs b/pbrs-grpc/src/h2_backend/codec/mod.rs
+index 97f12b7..75d05d8 100644
+--- a/pbrs-grpc/src/h2_backend/codec/mod.rs
++++ b/pbrs-grpc/src/h2_backend/codec/mod.rs
+@@ -148,6 +148,10 @@ where
+         self.framed_write().buffer(item)
+     }
+
++    pub(crate) fn probe_state(&self) -> (usize, usize, u8, u64) {
++        self.inner.get_ref().probe_state()
++    }
++
+     pub(crate) fn buffer_data(&mut self, item: frame::Data<B>) -> Result<(), UserError> {
+         self.framed_write().buffer_data(item)
+     }
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs b/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs
+index e9bc413..1384a5a 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs
+@@ -13,6 +13,33 @@ use std::{
+     task::Waker,
+ };
+
++// Private diagnostic build. Record successful response scheduler operations on
++// one connection. Allocate before handling requests; perform I/O only on drop.
++#[derive(Debug)]
++struct WriterProbe {
++    path: std::path::PathBuf,
++    rows: Vec<(u8, u32, usize, u8, (usize, usize, u8, u64), u8)>,
++}
++
++impl Drop for WriterProbe {
++    fn drop(&mut self) {
++        use std::fmt::Write;
++        if self.rows.is_empty() {
++            return;
++        }
++        let mut text = String::new();
++        for &(kind, id, bytes, own, (free, min, pending, writes), stops) in &self.rows {
++            writeln!(
++                text,
++                "{} {id} {bytes} {} {free} {min} {pending} {writes} {stops}",
++                kind as char, own as char
++            )
++            .unwrap();
++        }
++        std::fs::write(&self.path, text).unwrap();
++    }
++}
++
+ /// # Warning
+ ///
+ /// Queued streams are ordered by stream ID, as we need to ensure that
+@@ -24,6 +51,7 @@ use std::{
+ /// idle stream is opened first.
+ #[derive(Debug)]
+ pub(super) struct Prioritize {
++    probe: Option<WriterProbe>,
+     /// Queue of streams waiting for socket capacity to send a frame.
+     pending_send: store::Queue<stream::NextSend>,
+
+@@ -163,6 +191,10 @@ impl Prioritize {
+         tracing::trace!("Prioritize::new; flow={:?}", flow);
+
+         Prioritize {
++            probe: std::env::var_os("PBRS_WRITER_PROBE").map(|path| WriterProbe {
++                path: path.into(),
++                rows: Vec::with_capacity(2048),
++            }),
+             pending_send: store::Queue::new(),
+             pending_capacity: store::Queue::new(),
+             pending_open: store::Queue::new(),
+@@ -174,6 +206,12 @@ impl Prioritize {
+         }
+     }
+
++    fn probe_stop(&mut self, reason: u8) {
++        if let Some(row) = self.probe.as_mut().and_then(|p| p.rows.last_mut()) {
++            row.5 |= reason;
++        }
++    }
++
+     pub(crate) fn max_buffer_size(&self) -> usize {
+         self.max_buffer_size
+     }
+@@ -703,6 +741,7 @@ impl Prioritize {
+         // Nothing in flight and nothing queued. Reclaim would observe an empty
+         // codec slot, and both pops would return immediately.
+         if self.is_idle() {
++            self.probe_stop(1);
+             return Ok(BufferStatus::Idle);
+         }
+         // Reclaim any frame that has previously been written
+@@ -713,9 +752,11 @@ impl Prioritize {
+
+         loop {
+             if retired.is_full() {
++                self.probe_stop(8);
+                 return Ok(BufferStatus::RetiredFull);
+             }
+             if !dst.has_send_capacity() {
++                self.probe_stop(4);
+                 return Ok(BufferStatus::CodecFull);
+             }
+
+@@ -741,6 +782,7 @@ impl Prioritize {
+             } else {
+                 // The queue is drained. Headers leave nothing in flight, so
+                 // this poll is idle and the connection can skip the next one.
++                self.probe_stop(if self.is_idle() { 1 } else { 2 });
+                 return Ok(if self.is_idle() {
+                     BufferStatus::Idle
+                 } else {
+@@ -1008,7 +1050,12 @@ impl Prioritize {
+                             if closing {
+                                 counts.transition_after(stream, is_pending_reset);
+                             }
++                            let tag = if frame.is_end_stream() { b'T' } else { b'H' };
++                            let id = frame.stream_id().into();
+                             dst.buffer_headers(frame).expect("invalid frame");
++                            if let Some(p) = &mut self.probe {
++                                p.rows.push((tag, id, 0, b'-', dst.probe_state(), 0));
++                            }
+                             return true;
+                         }
+                         Some(Frame::Data(mut frame)) => {
+@@ -1091,6 +1138,13 @@ impl Prioritize {
+
+                             // Wrap the frame's data payload to ensure that the
+                             // correct amount of data gets written.
++                            let id = frame.stream_id().into();
++                            let own = match stream.pending_send.front(buffer) {
++                                None => b'-',
++                                Some(Frame::Headers(h)) if h.is_end_stream() => b'T',
++                                Some(Frame::Data(_)) => b'D',
++                                _ => b'?',
++                            };
+                             let eos = frame.is_end_stream();
+                             let len = len as usize;
+
+@@ -1144,6 +1198,9 @@ impl Prioritize {
+                             } else {
+                                 dst.buffer_data(data).expect("invalid frame");
+                             }
++                            if let Some(p) = &mut self.probe {
++                                p.rows.push((b'D', id, len, own, dst.probe_state(), 0));
++                            }
+                             return true;
+                         }
+                         Some(Frame::PushPromise(pp)) => {

@@ -75,11 +75,15 @@ At fixed 4 KiB total response payload, the native server delivered 0.90×
 Tonic's four-reply throughput and 0.74× its sixteen-reply throughput across
 paired medians. In traces of 16 × 244 byte replies, at least 81 of 96 native
 RPCs sent one full DATA frame and wrote their trailers separately, even
-though all DATA frames fit under the writer's copy threshold. Compare four
-and sixteen replies with exactly 4,080 DATA bytes. Count whether the same
-stream's trailer is ready when its final DATA is selected at concurrency one
-and eight. Retain first-reply latency, paced producers, cancellation and
-final status when testing any transport change. [Throughput and allocation costs](docs/evidence/grpc-stream-shapes-20261203/README.md) · [Frame counts and proposed experiment](docs/evidence/grpc-data-chain-boundary-20261207/README.md)
+though all DATA frames fit under the writer's copy threshold. At 4,080 DATA
+bytes, all 384 burst calls had the stream's trailer queued when final DATA
+was selected. With sixteen replies and eight concurrent calls, 55 of 96
+had enough encoder space for the trailer but another stream ran and the
+writer flushed first. With one call in flight, both shapes sent their own
+trailer next in all 192 calls. Test one bounded grant for an already queued
+terminal frame. Check actual socket writes, fair service to other streams,
+paced first-reply latency, cancellation and flow control before comparing
+uninstrumented endpoints against Tonic. [Throughput and allocation costs](docs/evidence/grpc-stream-shapes-20261203/README.md) · [Peer-checked wire frames](docs/evidence/grpc-data-chain-boundary-20261207/README.md) · [Writer trace and replay](docs/evidence/grpc-writer-availability-20261207/README.md)
 
 ## Start here
 
