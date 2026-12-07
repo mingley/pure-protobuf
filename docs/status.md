@@ -1,10 +1,10 @@
 # Implementation status
 
-The `v0.2.2` release published `pbrs 0.2.2`, `pbrs-grpc 0.1.1` and
-`protobuf-tonic 0.1.1` from `7ff91e36`. The changelog identifies which
-updates are included in the December candidate and which landed afterward.
-[Release record](release-readiness.md) · [Candidate notes](../CHANGELOG.md#unreleased)
-· [Later changes on main](../CHANGELOG.md#post-candidate)
+The signed `v0.2.3` release published `pbrs 0.2.3`, `pbrs-grpc 0.1.2` and
+`protobuf-tonic 0.1.2` from `f1677ea` on December 4, 2026. Later development
+on main awaits the next release's qualification.
+[Published archives](release-readiness.md#published-versions) · [Release notes](../CHANGELOG.md#release-0-2-3)
+· [Unreleased changes](../CHANGELOG.md#unreleased)
 
 `pbrs` provides Protocol Buffers messages, code generation, reflection,
 ProtoJSON (including `FieldMask` and `Any`), and text format. `pbrs-grpc`
@@ -14,10 +14,14 @@ working examples and task guides.
 
 ## Current source and release-rehearsal records
 
+- The December 4 publisher passed all 14 CI gates on the signed tag. Registry
+  readback matched all three GitHub archives, and all five release assets passed
+  build-provenance verification. [Publisher](https://github.com/mingley/pure-protobuf/actions/runs/47236943033) ·
+  [Registry digests](release-readiness.md#published-versions)
 - The December 3 Release rehearsal passed all 14 CI gates and packaged
   `pbrs 0.2.3`, `pbrs-grpc 0.1.2`, and `protobuf-tonic 0.1.2` from
   `f1677ea`. The independent local archives matched all three attested
-  SHA-256 values. [Candidate and archive digests](release-readiness.md#candidate-versions) ·
+  SHA-256 values. [Rehearsal digests](release-readiness.md#december-3-rehearsal) ·
   [Rehearsal](https://github.com/mingley/pure-protobuf/actions/runs/47180796474)
 
 - At [`65b81bf8`](https://github.com/mingley/pure-protobuf/commit/65b81bf818f6437196bbe28bd2d8eb56139f43b8),
@@ -160,10 +164,10 @@ The entries below are historical results at the revisions they name.
   passed formatting, Clippy and workspace tests; its final rustdoc step failed.
   See the [audit](audit-2026-09-29.md#correctness-and-ci) for the separate
   compatibility failure and this update's verification scope.
-- CI on `main`, PRs, and the release SHA through `workflow_call` runs fmt,
-  clippy, tests, docs `-D warnings`, official conformance, grpc-interop,
-  `msrv-core`, `msrv-tonic`, macOS `tcp::tests` + onboarding, isolated
-  `package_consumer` unpacks, and generated-output drift.
+- Routine pushes and PRs use Quick checks. Release qualification runs the full
+  matrix, including Clippy, workspace tests, rustdoc, official conformance,
+  grpc-interop, MSRV, macOS onboarding, package consumers and generated-output
+  drift. [CI budget and release qualification](RELEASE.md#ci-budget-and-release-qualification)
 - `msrv-core` uses rustc 1.85 `--lib` for `pbrs` and `pbrs-grpc`.
 - `msrv-tonic` uses rustc 1.88 for `protobuf-tonic`.
 - The `test` job installs `protobuf-compiler` for codegen tests and guide

@@ -1,10 +1,14 @@
 # Changelog
 
+<a id="unreleased"></a>
 <a id="post-candidate"></a>
 
-## Development after the 0.2.3 / 0.1.2 candidate
+## Unreleased changes on main
 
-These changes follow the [release candidate at `f1677ea`](https://github.com/mingley/pure-protobuf/tree/f1677ea6871bc92dea40b3c746403e15a152db57).
+These changes landed after the December 4 release of `pbrs 0.2.3`,
+`pbrs-grpc 0.1.2` and `protobuf-tonic 0.1.2`. The next release needs
+its own package checks and exact-source qualification.
+[Release record](docs/release-readiness.md#candidate-versions)
 
 - Protobuf reflection now preserves an entire map entry when its closed enum
   value is unknown. Receiving an unknown value for an existing key leaves
@@ -20,11 +24,14 @@ These changes follow the [release candidate at `f1677ea`](https://github.com/min
   attempt advances the race while older handshakes can still complete.
   [Configuration and bounds](docs/guides/transport-controls.md#race-resolved-addresses)
 
-<a id="unreleased"></a>
+<a id="release-0-2-3"></a>
 
-## 0.2.3 / 0.1.2 (release candidate)
+## 0.2.3 / 0.1.2 (2026-12-04)
 
-| Crate | Candidate | Changes for consumers |
+Published from signed tag `v0.2.3` at `f1677ea`.
+[GitHub Release](https://github.com/mingley/pure-protobuf/releases/tag/v0.2.3) · [Verified registry archives](docs/release-readiness.md#published-versions)
+
+| Crate | Published version | Changes for consumers |
 |---|---|---|
 | `pbrs` | `0.2.3` | Regenerate bindings to use cached-child forwarding in segmented output. Use `Config::skip_debug_for` when supplying your own `Debug` implementation. |
 | `pbrs-grpc` | `0.1.2` | Handles comma-joined binary metadata from intermediaries, supports per-endpoint request origins and reduces copying on eligible native and gRPC-Web paths. |

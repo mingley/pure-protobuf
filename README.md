@@ -156,16 +156,16 @@ generation, reflection, JSON, text format, and bundled WKT bindings.
 
 | Need | Use | Published version | Status |
 |---|---|---|---|
-| Protocol Buffers messages, reflection, JSON/text, or code generation | [`pbrs`](README.md) | `0.2.2` | Core runtime and generator |
-| Native gRPC client and server | [`pbrs-grpc`](pbrs-grpc/README.md) | `0.1.1` | Supported `0.1.x` line |
-| tonic 0.14+ with `pbrs` messages | [`protobuf-tonic`](protobuf-tonic/README.md) | `0.1.1` | Supported `0.1.x` line |
+| Protocol Buffers messages, reflection, JSON/text, or code generation | [`pbrs`](README.md) | `0.2.3` | Core runtime and generator |
+| Native gRPC client and server | [`pbrs-grpc`](pbrs-grpc/README.md) | `0.1.2` | Supported `0.1.x` line |
+| tonic 0.14+ with `pbrs` messages | [`protobuf-tonic`](protobuf-tonic/README.md) | `0.1.2` | Supported `0.1.x` line |
 | Runnable service with health and reflection | [`examples/greeter`](examples/greeter/README.md) | — | Workspace example (`publish = false`) |
 
-These versions shipped from `v0.2.2`. Dependency examples use compatible
+These versions shipped from signed tag `v0.2.3` on December 4, 2026. Dependency examples use compatible
 minor requirements. See the release record for package verification and the
 changelog for additions since the tag.
-[Release record](docs/release-readiness.md) · [Candidate release notes](CHANGELOG.md#unreleased)
-· [Development after the candidate](CHANGELOG.md#post-candidate)
+[Release record](docs/release-readiness.md) · [Published release notes](CHANGELOG.md#release-0-2-3)
+· [Unreleased changes](CHANGELOG.md#unreleased)
 
 ## Code generation options
 

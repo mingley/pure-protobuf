@@ -53,9 +53,10 @@ the corresponding MSRV CI jobs. Protocol Buffers Edition 2024 has a separate
 [qualified subset](edition-2024.md); full conformance must not be inferred
 from the Cargo manifests.
 
-The release record lists the published versions, their source commit and
-package verification. The changelog tracks later additions.
-[Release record](release-readiness.md) · [Changelog](../CHANGELOG.md)
+The signed December 4 release published `pbrs 0.2.3`, `pbrs-grpc 0.1.2`
+and `protobuf-tonic 0.1.2` from `f1677ea`. Use the registry digests for
+the shipped packages. The prior dry run had separate adapter digests.
+[Published archives](release-readiness.md#published-versions) · [Unreleased changes](../CHANGELOG.md#unreleased)
 
 A `v1.0.0` tag does not promote the adapters. From the older `0.1.0-alpha.2`
 release on, both adapters build from checked
@@ -266,8 +267,11 @@ done
 sha256sum "${crates[@]}"
 ```
 
-Compare the three SHA-256 values to the candidate record. The maintainer's
-signed Git tag selects the qualified source for publication.
+Compare the three SHA-256 values with the rehearsal record. The maintainer's
+signed Git tag selects the qualified source for publication. After publication,
+verify each registry archive against the tagged GitHub Release asset and the
+tagged publisher's build provenance. The [December 4 release](release-readiness.md#published-versions)
+records both sets of archive digests.
 
 ## Recovery
 

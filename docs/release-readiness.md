@@ -10,24 +10,50 @@ promotion gates.
 
 ## Next release candidate
 
-The manifests target `pbrs 0.2.3`, `pbrs-grpc 0.1.2` and
-`protobuf-tonic 0.1.2`. The [candidate changelog](../CHANGELOG.md#unreleased)
-lists the changes for each crate.
+Development after `v0.2.3` includes reflected closed-enum map preservation,
+plaintext hostname support on balanced channels, and the configurable A61
+connection-attempt delay. Qualification for the next set of crate versions
+is pending. A new candidate needs its own exact-source CI, consumer checks
+and release rehearsal. [Unreleased changes](../CHANGELOG.md#unreleased) ·
+[Release checklist](#release-checklist)
 
-**Ready for maintainer signing and publication.** The candidate is
-`f1677ea6871bc92dea40b3c746403e15a152db57`. GitHub Release rehearsal
-`47180796474`, attempt 1, ran all 14 required CI jobs, selected the same
-source and packaged all three crates. All 16 jobs passed. Its context records
-`dry-run`, an empty release tag, and successful reusable CI. The workflow
-skipped tag verification, crates.io authentication and GitHub Release creation.
-Use this exact commit for the maintainer's `v0.2.3` tag. Later development on
-main is listed separately.
-[Candidate source](https://github.com/mingley/pure-protobuf/tree/f1677ea6871bc92dea40b3c746403e15a152db57) ·
-[Release rehearsal](https://github.com/mingley/pure-protobuf/actions/runs/47180796474) ·
-[Packaging job](https://github.com/mingley/pure-protobuf/actions/runs/47180796474/job/144553793867) ·
-[Development after this candidate](../CHANGELOG.md#post-candidate)
+## Published versions
 
-| Candidate archive | SHA-256 verified against GitHub build provenance |
+On December 4, 2026 the signed `v0.2.3` tag published all three crates
+from `f1677ea6871bc92dea40b3c746403e15a152db57`. GitHub verifies the
+annotated tag signature. The tag-triggered release workflow passed all 14
+required CI jobs, selected that commit and completed publication. Its release
+context records `publish`, `refs/tags/v0.2.3` and successful reusable CI.
+[GitHub Release](https://github.com/mingley/pure-protobuf/releases/tag/v0.2.3) ·
+[Tag verification](https://api.github.com/repos/mingley/pure-protobuf/git/tags/33681929a885ec4cbcae8b8a91361073a8df50eb) ·
+[Publisher](https://github.com/mingley/pure-protobuf/actions/runs/47236943033) ·
+[Published changes](../CHANGELOG.md#release-0-2-3)
+
+| Published crate | SHA-256 of the crates.io and GitHub Release archive |
+| --- | --- |
+| [`pbrs 0.2.3`](https://crates.io/crates/pbrs/0.2.3) | `2cc3a24b1768ff6e6bbd8de9b7ed4815eef7a18fd77e443545817151b390d68f` |
+| [`pbrs-grpc 0.1.2`](https://crates.io/crates/pbrs-grpc/0.1.2) | `0950c8e817d3a06b12c82fb6fc772ff77645d6d474bef9b06e5b50b894698ac0` |
+| [`protobuf-tonic 0.1.2`](https://crates.io/crates/protobuf-tonic/0.1.2) | `216649fe2bd6f824c116020fafe6c3e9fbcab4add8940fe4b999aacd66a6e83c` |
+
+A registry readback on December 7 confirmed all three versions were available,
+matched the GitHub Release assets byte for byte, and recorded the signed
+tag's commit in each archive's `.cargo_vcs_info.json`. GitHub CLI verified
+build provenance for the three archives, the CycloneDX 1.6 SBOM and the
+release context against the source SHA, tag ref, release workflow and
+GitHub-hosted runner identity.
+[Release assets](https://github.com/mingley/pure-protobuf/releases/tag/v0.2.3) ·
+[Release context](https://github.com/mingley/pure-protobuf/releases/download/v0.2.3/release-context.json)
+
+### December 3 rehearsal
+
+Release rehearsal `47180796474`, attempt 1, ran the same 14 required CI jobs
+and packaged the three crates from `f1677ea`. All 16 jobs passed. Its context
+records `dry-run` and an empty tag. The core archive matched the subsequent
+registry upload. Both adapter archives had different published digests.
+[Rehearsal](https://github.com/mingley/pure-protobuf/actions/runs/47180796474) ·
+[Packaging job](https://github.com/mingley/pure-protobuf/actions/runs/47180796474/job/144553793867)
+
+| Rehearsal archive | SHA-256 verified against rehearsal build provenance |
 | --- | --- |
 | `pbrs-0.2.3.crate` | `2cc3a24b1768ff6e6bbd8de9b7ed4815eef7a18fd77e443545817151b390d68f` |
 | `pbrs-grpc-0.1.2.crate` | `504bd32b8c9c9575f3fa0242b3d2e81597ed9fc19b9ef5990e2ab03248d53802` |
@@ -71,7 +97,7 @@ Twelve of fourteen jobs passed. The Linux suite failed and macOS was canceled.
 [Earlier CI](https://github.com/mingley/pure-protobuf/actions/runs/47170291651) ·
 [Earlier Linux failure](https://github.com/mingley/pure-protobuf/actions/runs/47170291651/job/144481458423)
 
-## Published versions
+### Previous release (v0.2.2)
 
 | Crate | Version | Scope |
 | --- | --- | --- |
