@@ -13,6 +13,14 @@ Two failures remain in `Mixed`, where sibling strings actually select different 
 
 The official Editions feature specifies VERIFY and NONE. The pinned C MiniTable builder implements the per-field verification flag, and the reflection encoder may choose field flags when the containing message also has non-string fields. [Editions feature reference](https://protobuf.dev/editions/features/#utf8_validation) · [Google C MiniTable decoder](https://github.com/protocolbuffers/protobuf/blob/v35.1/upb/mini_descriptor/decode.c) · [Google reflection descriptor builder](https://github.com/protocolbuffers/protobuf/blob/v35.1/upb/reflection/message_def.c).
 
+### Why the two mixed-field cases remain open
+
+At `84a79e8`, the generated Rust consumer reproduced both mismatches with strict and partial parsing. On accepted inputs, the four singular/repeated string accessors return `&ProtoStr` with the original bytes. Converting those bytes to Rust `str` fails for invalid UTF-8. The opaque bytes accessor returns its original payload, including invalid UTF-8.
+
+Protoc emits `$1TE` for a verified singular string and a permissive repeated string, and `$1ET` for the reverse. The C peer enforces the opposite fields. The pbrs table builder produces identical public field data and `enforce_utf8 = false` for both descriptors. The policy probe compares the two tables directly. Of the 36 generated descriptor combinations, 16 mix the two policies. Distinguishing the wire behavior requires keeping field-level information after construction.
+
+The pinned Rust generator passes the MiniDescriptor to the table builder once, links the table, and returns the cached `MiniTablePtr`. It emits the serialized file descriptor into a separate static. Its generated message parser receives no reference to that static. An implementation retaining public table literals, the single-pointer handle and unmodified upstream bindings needs a way to carry the policy throughout the table's lifetime. [Google Rust table generation](https://github.com/protocolbuffers/protobuf/blob/v35.1/src/google/protobuf/compiler/rust/message.cc#L223-L266) · [Google file descriptor generation](https://github.com/protocolbuffers/protobuf/blob/v35.1/src/google/protobuf/compiler/rust/generator.cc#L157-L179).
+
 ## Reproduction
 
 Use protoc 35.1, Cargo, Python 3.10 or newer and a C compiler. Supply two existing pbrs source trees and a new output directory. The baseline is commit `da798cc79bc2b5cd65d4e115a0c0d789d81bbd16` and the candidate is that source plus the uniform UTF-8 fix.

@@ -164,10 +164,13 @@ The replay includes the exact two failing wire inputs and checks
 byte-for-byte reserialization on accepted inputs.
 [Schema, per-field results and replay](evidence/kernel-utf8-20261207/README.md)
 
-Two descriptors that reverse the policies produce identical public
-MiniTables. The generated parse interface retains only the table pointer.
-Recording field-specific policy requires extending the table contract or
-the generator. [Descriptor examples](evidence/kernel-map-defaults-20261207/README.md#remaining-mixed-utf-8-representation-constraint)
+The generated descriptors `$1TE` and `$1ET` reverse which sibling must
+contain valid UTF-8. The current table builder gives both the same public
+MiniTable. Strict and partial parsing therefore expose invalid bytes through
+the typed string accessor in the two failing cases. The generated parser
+receives only the table pointer, so a repair must retain field-specific
+policy through linking and for the table's lifetime.
+[Typed accessor and table comparison](evidence/kernel-utf8-20261207/README.md#why-the-two-mixed-field-cases-remain-open)
 
 ### Packed repeated scalars in Google's generated Rust bindings
 

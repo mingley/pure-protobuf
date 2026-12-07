@@ -144,11 +144,12 @@ fixture. Retain the raw samples, including ties and losses.
    scalar, string and reused-destination controls. [Clone comparisons](docs/evidence/kernel-clone-20261207/README.md)
 
    The generated Rust kernel still needs field-specific UTF-8 policy in
-   UK-04. Keep manually constructed public MiniTables compatible when adding
-   the representation. The remaining strict singular and repeated cases
-   disagree with Google when their siblings permit arbitrary bytes. Use the
-   existing NONE, bytes and map controls when fixing them.
-   [54 wire cases and 36 descriptor configurations](docs/evidence/kernel-utf8-20261207/README.md)
+   UK-04. In 16 of 36 generated descriptors the fields use mixed policies.
+   Two descriptors requiring opposite behavior produce identical public
+   MiniTables. Strict and partial parsing both accept invalid bytes in the
+   two strict fields that Google rejects. Preserve the per-field policy
+   through linking and the table's lifetime, including manually constructed
+   tables. Keep NONE, bytes and map controls. [Typed accessors and descriptor comparison](docs/evidence/kernel-utf8-20261207/README.md#why-the-two-mixed-field-cases-remain-open)
 
    In Google's generated Rust maps the scalar and closed-enum lookup cases
    now agree with both peers in 59/59 cases. The 105 message-valued inputs
