@@ -84,7 +84,8 @@ def classify(path, address):
         for k, c in sorted(totals.items())])
 
 
-def run_cell(binary, server, count, harness, tmp, *, frames=False):
+def run_cell(binary, server, count, harness, tmp, *, frames=False, messages=4, response_bytes=1024,
+             frame_classifier=None):
     tcp_log, trace_log, metrics = (tmp / f for f in ('ready', 'server.trace', 'metrics.json'))
     server_cmd = [str(binary), 'load-server', '--port=0', f'--transport={server}',
                   '--codec=prost', '--compression=identity']
@@ -103,7 +104,7 @@ def run_cell(binary, server, count, harness, tmp, *, frames=False):
             address = ready[1]
             child, = subprocess.check_output(['ps', '-o', 'pid=', '--ppid', str(tracer.pid)], text=True).split()
             client_cmd = [str(binary), 'load', '--transport=native', '--codec=prost', '--shape=server_stream',
-                          '--req-bytes=1024', '--resp-bytes=1024', '--stream-msgs=4', '--connections=1',
+                          '--req-bytes=1024', f'--resp-bytes={response_bytes}', f'--stream-msgs={messages}', '--connections=1',
                           '--max-in-flight=8', '--duration-secs=30', '--compression=identity',
                           f'--rpc-count={count}', f'--server_addr={address}', f'--output={metrics}']
             if frames:
@@ -123,7 +124,8 @@ def run_cell(binary, server, count, harness, tmp, *, frames=False):
                 tracer.wait()
     if frames:
         from h2_frames import classify_frames
-        return classify_frames(syscall_records(trace_log), syscall_records(tmp / 'client.trace'), count)
+        classify_bytes = frame_classifier or classify_frames
+        return classify_bytes(syscall_records(trace_log), syscall_records(tmp / 'client.trace'), count)
     return classify(trace_log, address)
 
 

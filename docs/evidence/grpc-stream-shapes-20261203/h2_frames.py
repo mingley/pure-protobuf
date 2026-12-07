@@ -64,7 +64,7 @@ def frame_ranges(wire, count):
     return frames
 
 
-def classify_frames(server, client, count):
+def verified_stream(server, client, count):
     wire = bytearray()
     calls, accepted = [], set()
     for name, args, n in server:
@@ -84,6 +84,11 @@ def classify_frames(server, client, count):
     if any(end > len(peer) and label in ('DATA', 'initial_HEADERS', 'trailing_HEADERS')
            for _, end, label in frames):
         raise ValueError('client did not independently receive all response frames')
+    return wire, peer, calls, frames
+
+
+def classify_frames(server, client, count):
+    wire, peer, calls, frames = verified_stream(server, client, count)
     counts = defaultdict(Counter)
     frame_index = 0
     for start, end, name in calls:

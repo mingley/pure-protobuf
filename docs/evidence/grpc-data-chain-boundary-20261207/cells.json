@@ -1,0 +1,327 @@
+{
+  "source": {
+    "commit": "65e44a4872940dbf874f1c88cdbebe3e385cb036",
+    "tree": "c3957c87545dad0c1ff2a6aa60e190dd181aa432",
+    "locks": {
+      "Cargo.lock": "6948db535f13f7e48673e06c1ce3e91f088373b418522ddbe39425c6a35cf0e3",
+      "rpc-bench/Cargo.lock": "8780a89e317261cd06763f756674bc74b6074ec983b0cec7a98871a0b4860fcf"
+    }
+  },
+  "binary_sha256": "d29506b3cacd00aa4a52dfc2abbd09c9e2a57235d337b11a9d0d95682fd83a8e",
+  "tools": {
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)"
+  },
+  "kernel": "6.18.64",
+  "machine": "x86_64",
+  "strace": "strace -- version 6.13",
+  "cells": [
+    {
+      "block": 1,
+      "rpcs": 32,
+      "messages": 4,
+      "reply_bytes": 1012,
+      "server": "native",
+      "trailers": {
+        "same_stream_data": 32
+      },
+      "data_frame_payload_bytes": {
+        "4092": 30,
+        "2046": 2,
+        "1023": 1,
+        "3069": 1
+      },
+      "sent_bytes": 132070,
+      "peer_verified_bytes": 132070,
+      "sent_sha256": "8692a3511509be99b3e393c48a0e997b2e69440305c5373d8baf78710c7a815e",
+      "peer_sha256": "8692a3511509be99b3e393c48a0e997b2e69440305c5373d8baf78710c7a815e"
+    },
+    {
+      "block": 1,
+      "rpcs": 32,
+      "messages": 4,
+      "reply_bytes": 1012,
+      "server": "tonic",
+      "trailers": {
+        "headers_only": 25,
+        "other_frames": 7
+      },
+      "data_frame_payload_bytes": {
+        "4092": 32
+      },
+      "sent_bytes": 132037,
+      "peer_verified_bytes": 132037,
+      "sent_sha256": "4069bb7a816ba7de74e41c0d8f846d85bca5af04ac1f15f5fa229f66d984577c",
+      "peer_sha256": "4069bb7a816ba7de74e41c0d8f846d85bca5af04ac1f15f5fa229f66d984577c"
+    },
+    {
+      "block": 1,
+      "rpcs": 32,
+      "messages": 4,
+      "reply_bytes": 1013,
+      "server": "native",
+      "trailers": {
+        "headers_only": 30,
+        "other_frames": 1,
+        "same_stream_data": 1
+      },
+      "data_frame_payload_bytes": {
+        "4096": 31,
+        "2048": 2
+      },
+      "sent_bytes": 132189,
+      "peer_verified_bytes": 132189,
+      "sent_sha256": "f28200048a5b3f3ca0fc8449785e3166d1f5d83eecea7f4beb26588ac3ee1126",
+      "peer_sha256": "f28200048a5b3f3ca0fc8449785e3166d1f5d83eecea7f4beb26588ac3ee1126"
+    },
+    {
+      "block": 1,
+      "rpcs": 32,
+      "messages": 4,
+      "reply_bytes": 1013,
+      "server": "tonic",
+      "trailers": {
+        "headers_only": 24,
+        "other_frames": 8
+      },
+      "data_frame_payload_bytes": {
+        "4096": 32
+      },
+      "sent_bytes": 132165,
+      "peer_verified_bytes": 132165,
+      "sent_sha256": "0f651055a0fe1dd035153ff4d8d0c8a50cbc2375e49f8a7163c09ea7db578f23",
+      "peer_sha256": "0f651055a0fe1dd035153ff4d8d0c8a50cbc2375e49f8a7163c09ea7db578f23"
+    },
+    {
+      "block": 1,
+      "rpcs": 32,
+      "messages": 16,
+      "reply_bytes": 244,
+      "server": "native",
+      "trailers": {
+        "same_stream_data": 5,
+        "headers_only": 23,
+        "other_frames": 4
+      },
+      "data_frame_payload_bytes": {
+        "4080": 31,
+        "3825": 1,
+        "255": 1
+      },
+      "sent_bytes": 131677,
+      "peer_verified_bytes": 131677,
+      "sent_sha256": "b305d60fba36333b0ce1042ab12fa182980b2fd5646c9ad2ab3eabfaff839fe1",
+      "peer_sha256": "b305d60fba36333b0ce1042ab12fa182980b2fd5646c9ad2ab3eabfaff839fe1"
+    },
+    {
+      "block": 1,
+      "rpcs": 32,
+      "messages": 16,
+      "reply_bytes": 244,
+      "server": "tonic",
+      "trailers": {
+        "headers_only": 32
+      },
+      "data_frame_payload_bytes": {
+        "2040": 64
+      },
+      "sent_bytes": 131958,
+      "peer_verified_bytes": 131941,
+      "sent_sha256": "221d76a645db588979d9368ceb0096efbcc9487470f7f7cca17c4a6741e43ef6",
+      "peer_sha256": "1173afdf87db13498a53ec6ae2f2907d9e204abaf927a16a3267b2d66a19131f"
+    },
+    {
+      "block": 1,
+      "rpcs": 32,
+      "messages": 16,
+      "reply_bytes": 245,
+      "server": "native",
+      "trailers": {
+        "headers_only": 31,
+        "same_stream_data": 1
+      },
+      "data_frame_payload_bytes": {
+        "4096": 31,
+        "2560": 1,
+        "1536": 1
+      },
+      "sent_bytes": 132206,
+      "peer_verified_bytes": 132189,
+      "sent_sha256": "7cc4f6ccd019e4c3e092cc4d9422869f14f48026e199841acc3ce37717fbf80c",
+      "peer_sha256": "8b568a4d30f5d48628be8e63ab4f1a538cf04b2d8d4ed072bd84c49a1bdeba8b"
+    },
+    {
+      "block": 1,
+      "rpcs": 32,
+      "messages": 16,
+      "reply_bytes": 245,
+      "server": "tonic",
+      "trailers": {
+        "headers_only": 20,
+        "other_frames": 12
+      },
+      "data_frame_payload_bytes": {
+        "2048": 64
+      },
+      "sent_bytes": 132453,
+      "peer_verified_bytes": 132453,
+      "sent_sha256": "cfd296f528d9cb76536a310a67f13c23c327acd6801d8c1601f4b94f45b7746f",
+      "peer_sha256": "cfd296f528d9cb76536a310a67f13c23c327acd6801d8c1601f4b94f45b7746f"
+    },
+    {
+      "block": 2,
+      "rpcs": 64,
+      "messages": 4,
+      "reply_bytes": 1013,
+      "server": "tonic",
+      "trailers": {
+        "headers_only": 46,
+        "other_frames": 18
+      },
+      "data_frame_payload_bytes": {
+        "4096": 64
+      },
+      "sent_bytes": 264229,
+      "peer_verified_bytes": 264229,
+      "sent_sha256": "41dcd5123de00b5ce8b4a50087e7967a28d09a7bbca5851304d48380df06e932",
+      "peer_sha256": "41dcd5123de00b5ce8b4a50087e7967a28d09a7bbca5851304d48380df06e932"
+    },
+    {
+      "block": 2,
+      "rpcs": 64,
+      "messages": 4,
+      "reply_bytes": 1013,
+      "server": "native",
+      "trailers": {
+        "headers_only": 60,
+        "other_frames": 2,
+        "same_stream_data": 2
+      },
+      "data_frame_payload_bytes": {
+        "4096": 62,
+        "2048": 2,
+        "1024": 1,
+        "3072": 1
+      },
+      "sent_bytes": 264262,
+      "peer_verified_bytes": 264262,
+      "sent_sha256": "4837ce0d63f823bd0f32cf2619e3d708c2c8a3ef4d5d8e9f2d1c1bb0c0592b6b",
+      "peer_sha256": "4837ce0d63f823bd0f32cf2619e3d708c2c8a3ef4d5d8e9f2d1c1bb0c0592b6b"
+    },
+    {
+      "block": 2,
+      "rpcs": 64,
+      "messages": 4,
+      "reply_bytes": 1012,
+      "server": "tonic",
+      "trailers": {
+        "headers_only": 49,
+        "other_frames": 15
+      },
+      "data_frame_payload_bytes": {
+        "4092": 64
+      },
+      "sent_bytes": 263973,
+      "peer_verified_bytes": 263973,
+      "sent_sha256": "3686076aeac637effa2d22595addc9186475d58392456833007a8f658394c2fc",
+      "peer_sha256": "3686076aeac637effa2d22595addc9186475d58392456833007a8f658394c2fc"
+    },
+    {
+      "block": 2,
+      "rpcs": 64,
+      "messages": 4,
+      "reply_bytes": 1012,
+      "server": "native",
+      "trailers": {
+        "same_stream_data": 58,
+        "other_frames": 6
+      },
+      "data_frame_payload_bytes": {
+        "4092": 64
+      },
+      "sent_bytes": 264005,
+      "peer_verified_bytes": 263988,
+      "sent_sha256": "a4916943a4e368b5abfb5573ab293d167db0adecefad5a7a562740ca79aed6c9",
+      "peer_sha256": "2d27afe0610579fb42264afd68bf6cb9f10f400ac4809ba2ff5201b2d1939701"
+    },
+    {
+      "block": 2,
+      "rpcs": 64,
+      "messages": 16,
+      "reply_bytes": 245,
+      "server": "tonic",
+      "trailers": {
+        "headers_only": 54,
+        "other_frames": 10
+      },
+      "data_frame_payload_bytes": {
+        "2048": 128
+      },
+      "sent_bytes": 264822,
+      "peer_verified_bytes": 264805,
+      "sent_sha256": "ec35286b3315b68149c19a6ef33515c823781e3c1f635f29b1f770cb8a7d4313",
+      "peer_sha256": "4a4d10d97e1c088ec8cfc75c3d2ae616008c42df1d75038359b53b4a7c996b72"
+    },
+    {
+      "block": 2,
+      "rpcs": 64,
+      "messages": 16,
+      "reply_bytes": 245,
+      "server": "native",
+      "trailers": {
+        "headers_only": 60,
+        "same_stream_data": 4
+      },
+      "data_frame_payload_bytes": {
+        "4096": 60,
+        "3584": 2,
+        "2816": 1,
+        "1280": 1,
+        "512": 2,
+        "3840": 1,
+        "256": 1
+      },
+      "sent_bytes": 264280,
+      "peer_verified_bytes": 264280,
+      "sent_sha256": "1cc836edb3c2c03974fe1c51584552723e41a8c8d33d39a75456bcc99a1259ec",
+      "peer_sha256": "1cc836edb3c2c03974fe1c51584552723e41a8c8d33d39a75456bcc99a1259ec"
+    },
+    {
+      "block": 2,
+      "rpcs": 64,
+      "messages": 16,
+      "reply_bytes": 244,
+      "server": "tonic",
+      "trailers": {
+        "other_frames": 15,
+        "headers_only": 49
+      },
+      "data_frame_payload_bytes": {
+        "2040": 128
+      },
+      "sent_bytes": 263781,
+      "peer_verified_bytes": 263781,
+      "sent_sha256": "030a646a9a1fdf5e55962f57cd2487bbeb38c30af87d5a60f477bfadf724e6b8",
+      "peer_sha256": "030a646a9a1fdf5e55962f57cd2487bbeb38c30af87d5a60f477bfadf724e6b8"
+    },
+    {
+      "block": 2,
+      "rpcs": 64,
+      "messages": 16,
+      "reply_bytes": 244,
+      "server": "native",
+      "trailers": {
+        "same_stream_data": 9,
+        "other_frames": 4,
+        "headers_only": 51
+      },
+      "data_frame_payload_bytes": {
+        "4080": 64
+      },
+      "sent_bytes": 263237,
+      "peer_verified_bytes": 263220,
+      "sent_sha256": "bf64a2db3986a51d66511909a9503aefaa3ac37598175bed4d910f17b282bbfc",
+      "peer_sha256": "28fad56b5b951a00d48a083fb0e2cc3fbd2c007ac9d7b11bb155465a9bcd3685"
+    }
+  ]
+}

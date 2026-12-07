@@ -35,6 +35,14 @@ was 1.75× Tonic's. A frame trace identifies separate initial and trailing
 header writes as a candidate for investigation.
 [Measurements, traces and reproduction](evidence/grpc-stream-shapes-20261203/README.md)
 
+At the native writer's 4,096-byte DATA threshold, adding one byte to each
+of four replies changed how the final status reached the socket. The native
+server wrote the trailers with DATA from the same RPC in 90 of 96 calls
+just below the threshold and 3 of 96 at the threshold. Tonic did so in zero
+calls at either size. Both servers delivered all replies. The cost of that
+change in first-reply latency and completed RPCs per second is still open.
+[Replay and sixteen-reply controls](evidence/grpc-data-chain-boundary-20261207/README.md)
+
 **Choosing nested-message storage.** On a [depth-eight recursive fixture](evidence/nested-read-20261203/README.md),
 default pbrs took 107 ns to decode and read the root, versus 178 ns for Prost.
 Reading every level took 482 ns with default pbrs, 164 ns with eager owned
