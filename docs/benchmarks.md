@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | Fresh kernel message and arena, decode and drop | [Six typed scalar fields with pbrs and C upb](evidence/kernel-upb-lifecycle-20261207/README.md) | [Direct kernel replay](evidence/kernel-upb-lifecycle-20261207/README.md#replay-locally) |
 | Message encode, decode and full read | [Candidate ratios for 28 fixtures](evidence/codec-candidate-20261207/README.md) · [v0.2.2 comparison](benchmarks/release-v0.2.2.md#owned-message-codecs) | [Codec survey and slower fixtures](benchmarks/running.md#message-codecs) |
-| Runtime descriptors and reflection | [Native dynamic message, pool load and prost-reflect timings](evidence/reflection-person-20261207/README.md) | [Reflection replay](evidence/reflection-person-20261207/README.md#replay) |
+| Runtime descriptors and reflection | [Pool load and dynamic message timings](evidence/reflection-person-20261207/README.md) · [CPU and allocations by operation against prost-reflect](evidence/reflection-person-20261207/parse-cost/README.md) | [Reflection replay](evidence/reflection-person-20261207/README.md#replay) |
 | Protoc code generation | [Generator CPU and output checks](benchmarks/scaling-20261119.md#generate-source-by-file) | [Codegen benchmarks](benchmarks/running.md#code-generation-and-consumer-builds) |
 | Payload sharing and gRPC-Web text | [Copy counts, buffer ownership and encoder timings](zero-copy.md) | [Per-operation copy and sharing counters](../bench/devloop/README.md) |
 | Native gRPC client | [Queued and live uploads](benchmarks/scaling-20261119.md#fully-queued-client-uploads) | [RPC benchmarks](benchmarks/running.md#grpc-client-and-server) |

@@ -47,3 +47,7 @@ taskset -c 4 python3 run.py "$CARGO_TARGET_DIR/release/reflection-screen" person
 ```
 
 Select an available logical CPU when replaying elsewhere. The captured executable SHA-256 was `64e11380a8b248663dd9c2b09aafb0fb4fa7f8ccd5571fced38c4644cb28db2d`. The host and build paths can change that hash.
+
+[Parse setup, allocations and a rejected optimization](parse-cost/README.md)
+reproduces the read cost on a later main revision and separates it from
+accessing a name already stored in a dynamic message.

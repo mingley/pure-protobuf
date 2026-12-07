@@ -1,0 +1,164 @@
+diff --git a/src/dynamic.rs b/src/dynamic.rs
+index 7409998..971d408 100644
+--- a/src/dynamic.rs
++++ b/src/dynamic.rs
+@@ -11 +11,3 @@ use crate::string::{ProtoBytes, ProtoString};
+-use crate::table::{DynamicParseCtx, DynamicTable, compile_dynamic_table, merge_dynamic_loop};
++use crate::table::{
++    DynamicParseCtx, DynamicTable, compile_dynamic_table, dynamic_table_for, merge_dynamic_loop,
++};
+@@ -1246,0 +1249 @@ impl DynamicMessage {
++        msg.merge_bytes_with_pool(data, enforce_required, depth, pool.as_ref())?;
+@@ -1248 +1250,0 @@ impl DynamicMessage {
+-        msg.merge_bytes(data, enforce_required, depth)?;
+@@ -1461,7 +1463,13 @@ impl DynamicMessage {
+-        // PK-18: binary parsing runs on the shared table-driven engine. The
+-        // root table comes from the pool cache (or compiles fresh for
+-        // pool-less descriptors); nested types resolve through the per-parse
+-        // context, so no per-occurrence descriptor clones or pool lookups
+-        // remain on the hot path.
+-        let mut ctx = DynamicParseCtx::new(self.pool.clone());
+-        let table = ctx.table_for(&self.desc);
++        let pool = self.pool.clone();
++        self.merge_bytes_with_pool(data, enforce_required, depth, pool.as_ref())
++    }
++
++    fn merge_bytes_with_pool(
++        &mut self,
++        data: &[u8],
++        enforce_required: bool,
++        depth: u32,
++        pool: Option<&Arc<DescriptorPool>>,
++    ) -> Result<(), ParseError> {
++        let table = dynamic_table_for(&self.desc, pool);
++        let mut ctx = DynamicParseCtx::new(pool, &table);
+diff --git a/src/table.rs b/src/table.rs
+index 7bdd48c..212e6bd 100644
+--- a/src/table.rs
++++ b/src/table.rs
+@@ -939,0 +940,12 @@ pub(crate) fn compile_dynamic_table(desc: &Arc<MessageDescriptor>) -> DynamicTab
++/// Select the pool-owned table or compile a table for this parse.
++#[cfg(feature = "reflect")]
++pub(crate) fn dynamic_table_for(
++    desc: &Arc<MessageDescriptor>,
++    pool: Option<&Arc<DescriptorPool>>,
++) -> Arc<DynamicTable> {
++    match pool {
++        Some(pool) => pool.parse_table_for(desc),
++        None => Arc::new(compile_dynamic_table(desc)),
++    }
++}
++
+@@ -959,4 +971,4 @@ struct ResolvedNested {
+-pub(crate) struct DynamicParseCtx {
+-    pool: Option<Arc<DescriptorPool>>,
+-    /// Keep the first table inline. Leaf messages need no table-vector allocation.
+-    first_table: Option<(usize, Arc<DynamicTable>)>,
++pub(crate) struct DynamicParseCtx<'a> {
++    pool: Option<&'a Arc<DescriptorPool>>,
++    /// The root parse frame owns this table, including during recursive lookups.
++    root: &'a Arc<DynamicTable>,
+@@ -970,2 +982,2 @@ pub(crate) struct DynamicParseCtx {
+-impl DynamicParseCtx {
+-    pub(crate) fn new(pool: Option<Arc<DescriptorPool>>) -> Self {
++impl<'a> DynamicParseCtx<'a> {
++    pub(crate) fn new(pool: Option<&'a Arc<DescriptorPool>>, root: &'a Arc<DynamicTable>) -> Self {
+@@ -974 +986 @@ impl DynamicParseCtx {
+-            first_table: None,
++            root,
+@@ -983,8 +995,2 @@ impl DynamicParseCtx {
+-        let key = Arc::as_ptr(desc) as usize;
+-        if let Some(hit) = self
+-            .first_table
+-            .iter()
+-            .chain(&self.tables)
+-            .find(|(k, _)| *k == key)
+-        {
+-            return hit.1.clone();
++        if Arc::ptr_eq(&self.root.desc, desc) {
++            return self.root.clone();
+@@ -992,9 +998,3 @@ impl DynamicParseCtx {
+-        let table = match self.pool.as_ref() {
+-            Some(pool) => pool.parse_table_for(desc),
+-            None => Arc::new(compile_dynamic_table(desc)),
+-        };
+-        let entry = (key, table.clone());
+-        if self.first_table.is_none() {
+-            self.first_table = Some(entry);
+-        } else {
+-            self.tables.push(entry);
++        let key = Arc::as_ptr(desc) as usize;
++        if let Some((_, table)) = self.tables.iter().find(|(k, _)| *k == key) {
++            return table.clone();
+@@ -1001,0 +1002,2 @@ impl DynamicParseCtx {
++        let table = dynamic_table_for(desc, self.pool);
++        self.tables.push((key, table.clone()));
+@@ -1022 +1024 @@ impl DynamicParseCtx {
+-        let desc = crate::dynamic::field_message_desc(field, self.pool.as_ref())?;
++        let desc = crate::dynamic::field_message_desc(field, self.pool)?;
+@@ -1086 +1088 @@ pub(crate) fn merge_dynamic_loop(
+-    ctx: &mut DynamicParseCtx,
++    ctx: &mut DynamicParseCtx<'_>,
+@@ -1143 +1145 @@ fn check_dynamic_initialized(
+-    ctx: &mut DynamicParseCtx,
++    ctx: &mut DynamicParseCtx<'_>,
+@@ -1184 +1186 @@ fn check_dynamic_child(
+-    ctx: &mut DynamicParseCtx,
++    ctx: &mut DynamicParseCtx<'_>,
+@@ -1234 +1236 @@ fn merge_dynamic_entry(
+-    ctx: &mut DynamicParseCtx,
++    ctx: &mut DynamicParseCtx<'_>,
+@@ -1301 +1303 @@ fn merge_dynamic_entry(
+-        let (child, created) = msg.message_mut_prepared(number, desc, ctx.pool.as_ref())?;
++        let (child, created) = msg.message_mut_prepared(number, desc, ctx.pool)?;
+@@ -1327 +1329 @@ fn decode_dynamic_leaf(
+-    ctx: &mut DynamicParseCtx,
++    ctx: &mut DynamicParseCtx<'_>,
+@@ -1345 +1347 @@ fn decode_dynamic_leaf(
+-            if let Some(pool) = ctx.pool.clone() {
++            if let Some(pool) = ctx.pool.cloned() {
+@@ -1398 +1400 @@ fn decode_dynamic_group(
+-    ctx: &mut DynamicParseCtx,
++    ctx: &mut DynamicParseCtx<'_>,
+@@ -1411 +1413 @@ fn decode_dynamic_group(
+-    if let Some(pool) = ctx.pool.clone() {
++    if let Some(pool) = ctx.pool.cloned() {
+@@ -1431 +1433 @@ fn decode_dynamic_map_entry(
+-    ctx: &mut DynamicParseCtx,
++    ctx: &mut DynamicParseCtx<'_>,
+@@ -1447 +1449 @@ fn decode_dynamic_map_entry_temp(
+-    ctx: &mut DynamicParseCtx,
++    ctx: &mut DynamicParseCtx<'_>,
+@@ -1454 +1456 @@ fn decode_dynamic_map_entry_temp(
+-    if let Some(pool) = ctx.pool.clone() {
++    if let Some(pool) = ctx.pool.cloned() {
+@@ -1490 +1492 @@ fn decode_dynamic_map_entry_temp(
+-        None => crate::dynamic::default_value(val_field, ctx.pool.as_ref())?,
++        None => crate::dynamic::default_value(val_field, ctx.pool)?,
+@@ -1530 +1532 @@ fn decode_dynamic_map_entry_direct(
+-    ctx: &mut DynamicParseCtx,
++    ctx: &mut DynamicParseCtx<'_>,
+@@ -1621 +1623 @@ fn decode_dynamic_map_entry_direct(
+-        None => crate::dynamic::default_value(&snap.val_field, ctx.pool.as_ref())?,
++        None => crate::dynamic::default_value(&snap.val_field, ctx.pool)?,
+@@ -1633 +1635 @@ fn merge_dynamic_message_set(
+-    ctx: &mut DynamicParseCtx,
++    ctx: &mut DynamicParseCtx<'_>,
+@@ -1731 +1733 @@ fn merge_dynamic_message_set(
+-    let (inner, created) = msg.message_mut_prepared(type_id, desc, ctx.pool.as_ref())?;
++    let (inner, created) = msg.message_mut_prepared(type_id, desc, ctx.pool)?;
+@@ -3668 +3670 @@ mod tests {
+-                let mut ctx = DynamicParseCtx::new(None);
++                let mut ctx = DynamicParseCtx::new(None, &table);
+@@ -3670 +3672 @@ mod tests {
+-                let mut ctx = DynamicParseCtx::new(None);
++                let mut ctx = DynamicParseCtx::new(None, &table);
+@@ -3799 +3801 @@ mod tests {
+-                &mut DynamicParseCtx::new(None),
++                &mut DynamicParseCtx::new(None, &fallback),
+@@ -3869 +3871 @@ mod tests {
+-            let mut ctx = DynamicParseCtx::new(None);
++            let mut ctx = DynamicParseCtx::new(None, &table);
+@@ -3871 +3873 @@ mod tests {
+-            let mut ctx = DynamicParseCtx::new(None);
++            let mut ctx = DynamicParseCtx::new(None, &table);

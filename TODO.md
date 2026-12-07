@@ -141,6 +141,13 @@ fixture. Retain the raw samples, including ties and losses.
    omitted message values and required-child handling. Track typed presence,
    duplicate-key replacement and forwarding when fixing that path.
    [Map defaults and peer results](docs/upb.md#map-defaults-in-googles-generated-rust-bindings)
+
+   For native reflection, an already parsed name read took 3.68 ns versus
+   5.28 ns for `prost-reflect`. Parsing an empty message took 51.49 versus
+   18.21 ns. Borrowing the pool and table during parse barely changed the
+   full-message read and slowed the empty control in both runs. Measure the
+   root table lookup and message construction separately.
+   [Per-operation CPU, allocation counts and rejected prototype](docs/evidence/reflection-person-20261207/parse-cost/README.md)
 2. **Live client uploads.** Measure 64 messages of 512 bytes on a fixed
    server with the same codec. A larger first buffer saved 24% of requested
    allocation bytes per RPC. Interactive eight-message bidi lost 2.45% in
