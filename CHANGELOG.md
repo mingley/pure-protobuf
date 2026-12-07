@@ -4,6 +4,11 @@
 
 ## Development after the 0.2.4 candidate
 
+- A native gRPC client now charges each failed unary hedge that qualifies
+  for throttling. With four starting tokens, consecutive calls to an
+  unavailable backend sent two attempts and then one, down from four on
+  each call. A previously dispatched attempt can still succeed.
+  [Attempt counts against grpcio and grpc-java](docs/evidence/grpc-a6-hedge-throttle-20261207/README.md)
 - Resolver updates that change a method policy preserve the channel's retry
   budget when the throttling parameters match. A DNS service-config refresh
   during an outage can no longer grant extra retries by refilling that bucket.

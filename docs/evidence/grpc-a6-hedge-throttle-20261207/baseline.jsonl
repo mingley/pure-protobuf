@@ -1,0 +1,9 @@
+{"case": "inflight-threshold", "terminal": ["DEADLINE_EXCEEDED"], "previous_attempts": [[null, "1"]], "loser_cancelled": true}
+{"case": "inflight-refusal", "terminal": ["DEADLINE_EXCEEDED"], "previous_attempts": [[null, "1"]], "loser_cancelled": true}
+{"case": "threshold", "terminal": ["UNAVAILABLE", "UNAVAILABLE"], "previous_attempts": [[null, "1", "2", "3"], [null, "1", "2", "3"]], "loser_cancelled": false}
+{"case": "committed-nonfatal", "terminal": ["UNAVAILABLE", "UNAVAILABLE"], "previous_attempts": [[null], [null]], "loser_cancelled": false}
+{"case": "fatal", "terminal": ["INVALID_ARGUMENT", "UNAVAILABLE"], "previous_attempts": [[null], [null]], "loser_cancelled": false}
+{"case": "fatal-refusal", "terminal": ["INVALID_ARGUMENT", "UNAVAILABLE"], "previous_attempts": [[null], [null]], "loser_cancelled": false}
+{"case": "nonfatal-refusal", "terminal": ["UNAVAILABLE", "UNAVAILABLE"], "previous_attempts": [[null], [null]], "loser_cancelled": false}
+{"case": "recovered", "terminal": ["OK", "UNAVAILABLE"], "previous_attempts": [[null, "1", "2"], [null, "1", "2"]], "loser_cancelled": false}
+{"case": "cancel-loser", "terminal": ["OK", "UNAVAILABLE"], "previous_attempts": [[null, "1"], [null, "1"]], "loser_cancelled": true}

@@ -1,0 +1,6 @@
+{"case": "threshold", "terminal": ["UNAVAILABLE", "UNAVAILABLE"], "previous_attempts": [[null], [null]], "loser_cancelled": false}
+{"case": "committed-nonfatal", "terminal": ["UNAVAILABLE", "UNAVAILABLE"], "previous_attempts": [[null], [null, "1"]], "loser_cancelled": false}
+{"case": "fatal", "terminal": ["INVALID_ARGUMENT", "UNAVAILABLE"], "previous_attempts": [[null], [null, "1"]], "loser_cancelled": false}
+{"case": "fatal-refusal", "terminal": ["INVALID_ARGUMENT", "UNAVAILABLE"], "previous_attempts": [[null], [null, "1"]], "loser_cancelled": false}
+{"case": "nonfatal-refusal", "terminal": ["UNAVAILABLE", "UNAVAILABLE"], "previous_attempts": [[null], [null, "1"]], "loser_cancelled": false}
+{"case": "recovered", "terminal": ["UNAVAILABLE", "UNAVAILABLE"], "previous_attempts": [[null], [null, "1", "2"]], "loser_cancelled": false}

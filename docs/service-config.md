@@ -158,9 +158,8 @@ one initial attempt plus two retries.
 - A transparent redial inside an attempt does not consume a policy attempt.
 - Cancellation (`CallHandle::cancel`) and overall-deadline expiry interrupt
   retry backoff and pushback waits. Hedged sends waiting on throttling poll
-  cancellation and the deadline before admission; a signal arriving after
-  that poll can race the send. Final call accounting can still wait for the
-  throttling mutex.
+  cancellation and the deadline before admission. A signal arriving after
+  that poll can race the send.
 
 ### 6.2 Deadline budget (RT-03)
 
@@ -276,8 +275,16 @@ decimal places. [A6 validation](https://github.com/grpc/proposal/blob/6342be729b
   Pinned grpc-go installs a full bucket when it reapplies service config.
   A6 specifies initialization and per-call accounting and leaves config
   replacement unspecified. [Resolver regression](../pbrs-grpc/tests/service_config.rs) · [C-core](https://github.com/grpc/grpc/blob/3252a89f10d8e92997862167ca7d095ecda85973/src/core/client_channel/retry_throttle.cc#L49-L93) · [grpc-go](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/clientconn.go#L1133-L1153)
-- Unary hedging still accounts on the logical call's final outcome.
-  [Sequential attempts against an official server](evidence/grpc-a6-throttle-20261207/README.md)
+- Each unary hedge debits one token for a configured nonfatal peer or
+  transport failure, or a peer refusal to retry. The first attempt goes out
+  even with a depleted bucket. When an attempt takes the balance to half or
+  below, unsent hedges stop. An outstanding attempt can still deliver the
+  response and a successful call refunds `tokenRatio` once. Caller
+  cancellation, locally malformed responses and ordinary fatal application
+  statuses leave the budget alone. Against grpcio, two consecutive failing
+  calls with four initial tokens sent two attempts and then one, matching
+  grpc-java. The peers differ on in-flight attempts and committed failures.
+  [Hedging attempts and peer differences](evidence/grpc-a6-hedge-throttle-20261207/README.md)
 - A throttled call reports its last RPC status and increments `throttled`
   (§10).
 
@@ -389,7 +396,7 @@ pub enum Pushback { Delay(Duration), DoNotRetry }
 
 Deliberately crate-internal: the `RetryThrottler` bucket, the
 policy-decision helper (`Proceed`/`Throttled`/`PushbackRefused`/`Declined`),
-throttle accounting (`note_call_outcome`), and `TransportEvidence`.
+per-call throttle accounting and `TransportEvidence`.
 Resolvers consume `parse_value` plus A21 keep-last-good handling at the
 adoption site, not inside the parser.
 
@@ -565,10 +572,10 @@ Each policy attempt re-acquires a connection through the pool/LB in force:
    reject `retryPolicy` for these shapes at lookup time with
    `InvalidArgument` on the call. Which failure mode do we want — silent
    no-retry or loud per-call error?
-3. **Remaining throttling coverage.** Qualify per-attempt hedge accounting,
-   client-streaming and bidirectional terminal outcomes, and the policy for
-   changed throttling parameters on resolver updates. §8 describes the tested
-   sequential paths.
+3. **Remaining throttling coverage.** Qualify client-streaming and
+   bidirectional terminal outcomes and the policy for changed throttling
+   parameters on resolver updates. §8 documents the sequential and unary
+   hedging cases.
 4. **`"0s"` backoff/pushback semantics:** vector 13 accepts `"0s"`. A zero
    initial backoff plus jitter yields ~zero sleeps (hot retry loop until
    throttling or attempts bite). Should `initialBackoff: "0s"` be invalid,

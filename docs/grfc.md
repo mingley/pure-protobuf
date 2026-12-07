@@ -18,7 +18,7 @@ The matrix covers cross-language (`A`) and protocol-level (`G`) proposals in
 
 | gRFC | Title | Status | Notes |
 |---|---|---|---|
-| A6 | Client retries | partial | Transparent retry, unary policy retry and hedging, and pre-commit server-streaming policy retry are available. Pushback resets ordinary backoff, and native handlers can read previous attempt counts. Sequential retries charge each qualifying pre-commit failure. Committed server streams credit observed OK and charge qualifying final peer errors once. Resolver updates retain the bucket when its parameters match. Per-attempt hedge accounting, changed-bucket continuity, and client-streaming and bidi replay remain open. [Retry contract](retry-contract.md) · [Pre-commit attempts](evidence/grpc-a6-throttle-20261207/README.md) · [Committed stream cases](evidence/grpc-a6-stream-throttle-20261207/README.md) |
+| A6 | Client retries | partial | Transparent retry, unary policy retry and hedging, and pre-commit server-streaming policy retry are available. Pushback resets ordinary backoff. Sequential retries and unary hedges charge each qualifying failed attempt. Committed server streams credit observed OK and charge qualifying final peer errors once. Resolver updates retain the bucket when its parameters match. Changed-bucket continuity and client-streaming and bidirectional replay remain open. [Retry contract](retry-contract.md) · [Sequential attempts](evidence/grpc-a6-throttle-20261207/README.md) · [Server streams](evidence/grpc-a6-stream-throttle-20261207/README.md) · [Hedging](evidence/grpc-a6-hedge-throttle-20261207/README.md) |
 | A8 | Client-side keepalive | shipped | `keep_alive_interval` / `keep_alive_timeout`, idle PINGs. |
 | A9 | Server-side connection management | shipped | `max_connection_age`/`idle`, GOAWAY drain, `serve_with_shutdown`. |
 | A15 | Promote reflection | shipped | `grpc.reflection.v1` server. |
@@ -61,7 +61,7 @@ The matrix covers cross-language (`A`) and protocol-level (`G`) proposals in
 
 | gRFC | Title | Status | Notes |
 |---|---|---|---|
-| A6 hedging | Hedging (part of A6) | partial | Opt-in unary `hedgingPolicy` is bounded by `maxAttempts`; ordinary initial response headers commit the hedge race, cancel competing attempts with `RST_STREAM(CANCEL)`, and enforce a single winner via atomic commitment. Non-fatal responses advance the next unsent attempt, subject to pushback and throttling. Streaming hedging is not supported. |
+| A6 hedging | Hedging (part of A6) | partial | Opt-in unary `hedgingPolicy` is bounded by `maxAttempts`. Initial response headers select one winner and cancel competing attempts. A qualifying failure debits its own attempt. At or below half the budget the native client stops new hedges and waits for outstanding attempts. Streaming hedging remains open. [Native and official-client observations](evidence/grpc-a6-hedge-throttle-20261207/README.md) |
 | A44 | xDS retry | planned | With the xDS client (route-level retry policy). |
 | A45 | Retry stats | planned | Per-call retry attempt counters. |
 | A96 | Retry OTel stats | planned | With OTel metrics. |

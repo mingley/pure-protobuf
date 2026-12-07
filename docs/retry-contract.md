@@ -70,15 +70,21 @@ method entry, then apply the configured policy:
   or transparently redial under the existing limits. The coordinator polls
   cancellation and the overall deadline before admitting a pending hedge.
   While a send waits for throttling, it also listens for completed outcomes.
-  An outcome ready when polled takes priority over admission. Final call
-  accounting can wait for the throttling mutex before returning.
+  An outcome ready when polled takes priority over admission.
 - Sequential unary and replayable pre-commit server-streaming calls debit
   `retryThrottling` on each qualifying failure, even the final allowed
   attempt. Ordinary fatal application statuses leave the bucket alone.
   An explicit refusal to retry costs one token. A retry requires more
   than half the capacity after this debit. Unary success refunds the
-  configured ratio. Hedged calls still account at completion.
+  configured ratio.
   [A6 throttling](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#throttling-retry-attempts-and-hedged-rpcs) · [Official peer comparison](evidence/grpc-a6-throttle-20261207/README.md)
+- A unary hedge debits the original call's bucket as each qualifying attempt
+  finishes. Reaching half the capacity suppresses new sends. Already-sent
+  attempts can still win the call. A successful winner refunds the configured
+  ratio once. Cancelling a losing sibling costs no token. The native client
+  and grpc-java both sent two attempts and then one on consecutive calls with
+  four tokens and immediate `UNAVAILABLE` responses.
+  [Attempt counts and differences after commitment](evidence/grpc-a6-hedge-throttle-20261207/README.md)
 - Transparent retry runs first, is at most once per attempt, requires proof
   of non-execution before response commitment, and does not consume a policy
   attempt. Each hedged attempt retains its own response commitment when
