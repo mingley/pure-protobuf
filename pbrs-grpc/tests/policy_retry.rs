@@ -159,6 +159,18 @@ enum ReplayPeerFailure {
     None,
 }
 
+fn assert_previous_attempts(headers: &http::HeaderMap, expected: Option<usize>) {
+    let mut values = headers.get_all("grpc-previous-rpc-attempts").iter();
+    assert_eq!(
+        values.next(),
+        expected.map(http::HeaderValue::from).as_ref()
+    );
+    assert!(
+        values.next().is_none(),
+        "duplicate previous attempts header"
+    );
+}
+
 // The raw peer accepts opaque CodecMessage payloads, drains every DATA byte,
 // then withholds the first response. Its receive buffers are separate socket
 // copies: dropping the Bytes owner proves client storage release, not merely
@@ -220,6 +232,9 @@ async fn replay_budget_case(
                                     let received = received.clone();
                                     requests.spawn(async move {
                                         let index = calls.fetch_add(1, Ordering::SeqCst) + 1;
+                                        let previous = (index > 1 && index <= expected_attempts &&
+                                            matches!(failure, ReplayPeerFailure::Unavailable)).then_some(index - 1);
+                                        assert_previous_attempts(request.headers(), previous);
                                         if index <= expected_attempts {
                                             assert_eq!(request.headers().get("grpc-encoding")
                                                 .and_then(|value| value.to_str().ok()), compressed.then_some("gzip"));
@@ -1359,8 +1374,14 @@ async fn transparent_replacement_does_not_count_the_policy_dispatch_twice() {
                 let release = third_release.clone();
                 connections.spawn(async move {
                     let mut conn = h2::server::handshake(socket).await.expect("handshake");
-                    while let Some(Ok((_request, mut respond))) = conn.accept().await {
+                    while let Some(Ok((head, mut respond))) = conn.accept().await {
                         let request = seen.fetch_add(1, Ordering::SeqCst);
+                        // Both the configured retry and its transparent replacement carry one.
+                        // The following independent call starts again without the header.
+                        assert_previous_attempts(
+                            head.headers(),
+                            (request == 1 || request == 2).then_some(1),
+                        );
                         if request == 1 {
                             respond.send_reset(h2::Reason::REFUSED_STREAM);
                             continue;
@@ -2356,6 +2377,7 @@ async fn hedge_commits_on_initial_headers_and_cancels_in_flight_sibling() {
             .await
             .expect("attempt 1")
             .expect("attempt 1 headers");
+        assert_previous_attempts(req1.headers(), None);
         let mut body1 = req1.into_body();
         while let Some(chunk) = body1.data().await {
             let _ = chunk.expect("attempt 1 body");
@@ -2372,6 +2394,7 @@ async fn hedge_commits_on_initial_headers_and_cancels_in_flight_sibling() {
             .await
             .expect("attempt 2")
             .expect("attempt 2 headers");
+        assert_previous_attempts(req2.headers(), Some(1));
         let mut body2 = req2.into_body();
         while let Some(chunk) = body2.data().await {
             let _ = chunk.expect("attempt 2 body");

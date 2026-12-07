@@ -405,6 +405,23 @@ impl Metadata {
         self.headers_mut().remove(name).is_some()
     }
 
+    /// Returns the peer-reported number of previous RPC attempts from the
+    /// `grpc-previous-rpc-attempts` header. A gRPC client following A6 omits
+    /// this header on the first attempt and sends `1` on the first retry.
+    ///
+    /// A single unsigned decimal value is accepted, including an explicit
+    /// zero. Missing, repeated, malformed, or out-of-range values yield `None`.
+    #[must_use]
+    pub fn previous_rpc_attempts(&self) -> Option<u32> {
+        let values = self.headers().get_all("grpc-previous-rpc-attempts");
+        let mut values = values.iter();
+        let raw = values.next()?.to_str().ok()?;
+        if values.next().is_some() || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        raw.parse().ok()
+    }
+
     /// First stored value for a non-reserved key, without decoding.
     ///
     /// Matching is case-insensitive. Binary metadata remains base64-encoded,
@@ -771,6 +788,41 @@ pub(crate) fn decode_base64(raw: impl AsRef<[u8]>) -> Option<Vec<u8>> {
 mod tests {
     use super::Metadata;
     use http::{HeaderMap, HeaderName, HeaderValue};
+
+    #[test]
+    fn previous_rpc_attempts_reads_one_unsigned_decimal_from_received_headers() {
+        const KEY: &str = "grpc-previous-rpc-attempts";
+        assert_eq!(Metadata::new().previous_rpc_attempts(), None);
+        let cases: &[(&[&[u8]], Option<u32>)] = &[
+            (&[], None),
+            (&[b""], None),
+            (&[b"0"], Some(0)),
+            (&[b"0002"], Some(2)),
+            (&[b"4294967295"], Some(u32::MAX)),
+            (&[b"4294967296"], None),
+            (&[b"+1"], None),
+            (&[b"-1"], None),
+            (&[b" 1"], None),
+            (&[b"1.0"], None),
+            (&[b"1,2"], None),
+            (&[&[0xff]], None),
+            (&[b"1", b"1"], None),
+        ];
+        for &(values, expected) in cases {
+            let mut headers = HeaderMap::new();
+            for &value in values {
+                headers.append(KEY, HeaderValue::from_bytes(value).expect("test header"));
+            }
+            for mut md in [
+                Metadata::from_owned_headers(headers.clone()),
+                Metadata::from_shared_headers(std::sync::Arc::new(headers)),
+            ] {
+                assert_eq!(md.previous_rpc_attempts(), expected, "{values:?}");
+                assert!(md.get_raw(KEY).is_none());
+                assert!(md.insert(KEY, "2").is_err());
+            }
+        }
+    }
 
     #[test]
     fn raw_reads_preserve_bytes_order_and_reserved_filtering() {

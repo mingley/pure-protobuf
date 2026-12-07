@@ -12,8 +12,8 @@ use crate::transport::{
 };
 use crate::wire::frame_reader::status_from_http_error;
 use crate::wire::{
-    ImmediateSend, SegFrame, begin_stock_request, grpc_request, grpc_request_with_scheme,
-    send_frame, send_frame_if_ready, status_from,
+    ImmediateSend, SegFrame, begin_stock_request, grpc_request, grpc_request_uncached, send_frame,
+    send_frame_if_ready, status_from,
 };
 use futures_util::future::Either;
 use http::HeaderValue;
@@ -394,6 +394,7 @@ pub(crate) fn open(
     send_codec: Option<crate::compression::CompressionAlgorithm>,
     accept_gzip: bool,
     user_agent: &HeaderValue,
+    previous_attempts: u32,
 ) -> impl std::future::Future<Output = Result<(backend::ResponseFuture, backend::SendStream), Status>>
 {
     open_in::<TokioRuntime>(
@@ -407,6 +408,7 @@ pub(crate) fn open(
         send_codec,
         accept_gzip,
         user_agent,
+        previous_attempts,
     )
 }
 
@@ -426,10 +428,12 @@ pub(crate) async fn open_in<R: Runtime>(
     send_codec: Option<crate::compression::CompressionAlgorithm>,
     accept_gzip: bool,
     user_agent: &HeaderValue,
+    previous_attempts: u32,
 ) -> Result<(backend::ResponseFuture, backend::SendStream), Status> {
     let scheme = routing.request_scheme()?;
     let https = *scheme == http::uri::Scheme::HTTPS;
-    let standard_scheme = https || *scheme == http::uri::Scheme::HTTP;
+    // The pre-encoded stock HEADERS block has no A6 attempt header.
+    let allow_stock = previous_attempts == 0 && (https || *scheme == http::uri::Scheme::HTTP);
     let authority = routing.authority();
     if timeout.is_some_and(|d| d.is_zero()) {
         return Err(Status::deadline_exceeded());
@@ -441,7 +445,7 @@ pub(crate) async fn open_in<R: Runtime>(
     // No deadline: the stock block does not carry grpc-timeout, so the
     // request head is not needed. Copying it only to throw it away costs
     // two 216-byte moves.
-    let stock_admission = standard_scheme
+    let stock_admission = allow_stock
         && deadline.is_none()
         && begin_stock_request(
             authority,
@@ -456,7 +460,7 @@ pub(crate) async fn open_in<R: Runtime>(
     let mut admission = if stock_admission {
         send_req.send_stock_when_ready(false)
     } else {
-        let http_req = if standard_scheme {
+        let http_req = if allow_stock {
             grpc_request(
                 authority,
                 path,
@@ -468,7 +472,7 @@ pub(crate) async fn open_in<R: Runtime>(
                 https,
             )?
         } else {
-            grpc_request_with_scheme(
+            grpc_request_uncached(
                 authority,
                 path,
                 md,
@@ -477,6 +481,7 @@ pub(crate) async fn open_in<R: Runtime>(
                 accept_gzip,
                 user_agent,
                 scheme,
+                previous_attempts,
             )?
         };
         send_req.send_request_when_ready(http_req, false)
@@ -987,6 +992,7 @@ impl super::Channel {
                 compress.then_some(self.local.config.send_algorithm()),
                 self.local.config.accepts_compressed(),
                 user_agent,
+                0,
             )
             .await
             {

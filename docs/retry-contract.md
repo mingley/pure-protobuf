@@ -120,6 +120,20 @@ is explicit follow-up work.
 
 ---
 
+### Previous RPC attempts
+
+The native client omits `grpc-previous-rpc-attempts` on the first policy
+attempt. Each subsequent sequential retry or unary hedge sends the number
+of preceding policy attempts as a decimal integer. A transparent
+replacement carries the same number as the attempt it replaces. A new
+logical call starts again with the header absent.
+
+Native server handlers and interceptors can read the received count with
+`metadata().previous_rpc_attempts()`. The accessor accepts one unsigned
+decimal header that fits in a `u32`. It returns `None` for an absent,
+duplicate or malformed field. Applications can use the peer-reported value
+for diagnostics. [A6 exposed retry metadata](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#exposed-retry-metadata) · [HTTP/2 assertions](../pbrs-grpc/tests/policy_retry.rs)
+
 ## 2. Call and Attempt Lifecycle State Machine
 
 Sequential unary and server-streaming attempts move through these lifecycle

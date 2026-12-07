@@ -588,6 +588,7 @@ fn spawn_hedge_attempt<Resp>(
                 ua.clone(),
                 byte_permit,
                 tap.as_ref(),
+                attempt - 1,
                 None,
                 Some((commit.as_ref(), attempt)),
             )

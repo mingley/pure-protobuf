@@ -140,6 +140,7 @@ pub(crate) async fn run_unary_frame<Resp>(
     user_agent: HeaderValue,
     permit: BytePermit,
     tap: Option<&CallLogger>,
+    previous_attempts: u32,
     policy_dispatch: Option<&mut PolicyRetryDispatch<'_>>,
     hedge_attempt: Option<(&super::retry::HedgeCommit, u32)>,
 ) -> Result<Response<Resp>, UnaryFailure>
@@ -160,6 +161,7 @@ where
         user_agent,
         permit,
         tap,
+        previous_attempts,
         policy_dispatch,
         hedge_attempt,
     )
@@ -185,6 +187,7 @@ async fn run_unary_inner<Resp>(
     user_agent: HeaderValue,
     permit: BytePermit,
     tap: Option<&CallLogger>,
+    previous_attempts: u32,
     policy_dispatch: Option<&mut PolicyRetryDispatch<'_>>,
     hedge_attempt: Option<(&super::retry::HedgeCommit, u32)>,
 ) -> Result<Response<Resp>, UnaryFailure>
@@ -216,6 +219,7 @@ where
             compress.then_some(wire.send_codec),
             wire.accept_gzip,
             &user_agent,
+            previous_attempts,
         ) => opened,
     };
     let (mut resp_fut, send_stream) = match opened {
@@ -827,6 +831,7 @@ impl super::Channel {
                         ua.clone(),
                         byte_permit,
                         tap.as_ref(),
+                        policy_attempts - 1,
                         policy_dispatch.as_mut(),
                         None,
                     )

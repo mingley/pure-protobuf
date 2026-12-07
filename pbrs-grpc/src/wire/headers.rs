@@ -216,15 +216,14 @@ pub(crate) fn grpc_request(
     )
 }
 
-/// Construct a request with a non-HTTP(S) logical scheme. The stock header
-/// cache keys its scheme as a boolean, so these requests must remain uncached.
+/// Custom logical schemes and policy replays require an uncached request.
 #[cold]
 #[inline(never)]
 #[allow(
     clippy::too_many_arguments,
     reason = "cold custom-origin headers mirror ordinary request wire options"
 )]
-pub(crate) fn grpc_request_with_scheme(
+pub(crate) fn grpc_request_uncached(
     authority: &Authority,
     path: &'static str,
     md: &Metadata,
@@ -233,7 +232,9 @@ pub(crate) fn grpc_request_with_scheme(
     accept_gzip: bool,
     user_agent: &HeaderValue,
     scheme: &Scheme,
+    previous_attempts: u32,
 ) -> Result<Request<()>, Status> {
+    let https = *scheme == Scheme::HTTPS;
     let mut request = grpc_request_miss(
         authority,
         path,
@@ -242,13 +243,21 @@ pub(crate) fn grpc_request_with_scheme(
         send_codec,
         accept_gzip,
         user_agent,
-        false,
+        https,
         false,
     )?;
-    let mut parts = std::mem::take(request.uri_mut()).into_parts();
-    parts.scheme = Some(scheme.clone());
-    *request.uri_mut() = http::Uri::from_parts(parts)
-        .map_err(|error| Status::invalid_argument(error.to_string()))?;
+    if !https && *scheme != Scheme::HTTP {
+        let mut parts = std::mem::take(request.uri_mut()).into_parts();
+        parts.scheme = Some(scheme.clone());
+        *request.uri_mut() = http::Uri::from_parts(parts)
+            .map_err(|error| Status::invalid_argument(error.to_string()))?;
+    }
+    if previous_attempts != 0 {
+        request.headers_mut().insert(
+            "grpc-previous-rpc-attempts",
+            HeaderValue::from(previous_attempts),
+        );
+    }
     Ok(request)
 }
 

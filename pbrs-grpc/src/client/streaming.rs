@@ -58,7 +58,7 @@ where
 {
     run_server_stream_frame(
         send_req, routing, path, md, timeout, deadline, compress, frame, cancel_rx, wire,
-        user_agent, permit, tap, socket, None, &mut false,
+        user_agent, permit, tap, socket, 0, None, &mut false,
     )
     .await
 }
@@ -83,6 +83,7 @@ async fn run_server_stream_frame<Resp>(
     permit: BytePermit,
     tap: Option<&CallLogger>,
     socket: Option<crate::channelz::SocketId>,
+    previous_attempts: u32,
     policy_dispatch: Option<&mut PolicyRetryDispatch<'_>>,
     response_committed: &mut bool,
 ) -> Result<Response<Streaming<Resp>>, Status>
@@ -104,6 +105,7 @@ where
         permit,
         tap,
         socket,
+        previous_attempts,
         policy_dispatch,
         response_committed,
     )
@@ -135,6 +137,7 @@ async fn run_server_stream_inner<Resp>(
     permit: BytePermit,
     tap: Option<&CallLogger>,
     socket: Option<crate::channelz::SocketId>,
+    previous_attempts: u32,
     policy_dispatch: Option<&mut PolicyRetryDispatch<'_>>,
     response_committed: &mut bool,
 ) -> Result<Response<Streaming<Resp>>, Status>
@@ -158,6 +161,7 @@ where
         compress.then_some(wire.send_codec),
         wire.accept_gzip,
         &user_agent,
+        previous_attempts,
     )
     .await
     {
@@ -1873,6 +1877,7 @@ impl super::Channel {
                         byte_permit,
                         tap.as_ref(),
                         live_socket,
+                        policy_attempts - 1,
                         policy_dispatch.as_mut(),
                         &mut response_committed,
                     )

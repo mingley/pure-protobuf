@@ -4,6 +4,11 @@
 
 ## Development after the 0.2.4 candidate
 
+- Native gRPC clients send `grpc-previous-rpc-attempts` on configured
+  retries and subsequent hedges. Native server handlers can read the count
+  with `request.metadata().previous_rpc_attempts()`. A transparent
+  transport replay retains the current policy attempt number.
+  [Retry metadata](docs/retry-contract.md#previous-rpc-attempts)
 - Google's generated Rust map accessors now return the typed default for
   a key whose scalar or enum value was omitted on the wire. Unknown fields
   in a scalar-valued entry are forwarded without replacing an existing key.
