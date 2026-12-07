@@ -41,3 +41,7 @@ python3 "$packet/screen.py" --source "$work/source" --build "$work/build" --outp
 ```
 
 A follow-up held each response at 4,080 DATA bytes. All 384 burst calls already had their trailers queued. On sixteen replies at concurrency eight, 55 of 96 calls had room for the trailer but another stream ran and a write occurred before it. Giving that trailer scheduling priority increased first-reply p99 and server CPU per RPC across four paired runs. Total socket writes rose from 141 to 142. [Clean endpoints and wire comparison](../grpc-writer-availability-20261207/terminal-grant/README.md). [Writer trace and replay](../grpc-writer-availability-20261207/README.md) · [Paced first-reply results](../grpc-paced-replies-20261207/README.md)
+
+The [same-payload experiment](same-payload/README.md) holds all four replies
+fixed and changes the copy decision in one binary. It includes first-reply
+and completion p99, CPU, allocation costs and a Tonic reference.

@@ -1,0 +1,36 @@
+--- a/pbrs-grpc/src/h2_backend/codec/framed_write.rs
++++ b/pbrs-grpc/src/h2_backend/codec/framed_write.rs
+@@ -53,6 +53,7 @@
+
+     /// Chain payloads bigger than this.
+     chain_threshold: usize,
++    copy_limit: usize,
+
+     vectored: bool,
+
+@@ -111,6 +112,7 @@
+                 last_data_frame: None,
+                 max_frame_size: frame::DEFAULT_MAX_FRAME_SIZE,
+                 chain_threshold,
++                copy_limit: if std::env::var_os("PBRS_PROBE_COPY_4096").is_some() { 4096 } else { 4095 },
+                 vectored,
+                 min_buffer_capacity: chain_threshold + frame::HEADER_LEN,
+             },
+@@ -166,7 +168,7 @@
+     /// small-frame copy path.
+     #[inline(always)]
+     pub(crate) fn wants_chain(&self, len: usize) -> bool {
+-        len >= self.encoder.chain_threshold && len <= self.max_frame_size()
++        len > self.encoder.copy_limit && len <= self.max_frame_size()
+     }
+
+     /// Same bytes `buffer_data` would write for a chained payload. Inlined
+@@ -371,7 +373,7 @@
+             return Err(PayloadTooBig);
+         }
+
+-        if len >= self.chain_threshold {
++        if len > self.copy_limit {
+             let head = v.head();
+
+             // Room for this head was proved by `has_capacity`.

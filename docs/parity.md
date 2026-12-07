@@ -35,13 +35,15 @@ was 1.75× Tonic's. A frame trace identifies separate initial and trailing
 header writes as a candidate for investigation.
 [Measurements, traces and reproduction](evidence/grpc-stream-shapes-20261203/README.md)
 
-At the native writer's 4,096-byte DATA threshold, adding one byte to each
-of four replies changed how the final status reached the socket. The native
-server wrote the trailers with DATA from the same RPC in 90 of 96 calls
-just below the threshold and 3 of 96 at the threshold. Tonic did so in zero
-calls at either size. Both servers delivered all replies. The cost of that
-change in first-reply latency and completed RPCs per second is still open.
-[Replay and sixteen-reply controls](evidence/grpc-data-chain-boundary-20261207/README.md)
+At the native writer's 4,096-byte DATA threshold, a matched experiment
+sent the same four replies through two routes in one server binary. Copying
+the final frame let the server send its trailing status with DATA on all 32
+traced streams and cut socket writes from 99 to 66. At 1,024 offered RPCs/s,
+copying increased completion p99 in two of four blocks and lowered estimated
+server CPU per RPC in all three complete pairs. Both routes used about 17
+server allocations per RPC. The shipping writer keeps the chained route.
+[Same-payload results, Tonic controls and replay](evidence/grpc-data-chain-boundary-20261207/same-payload/README.md) ·
+[Original one-byte boundary comparison](evidence/grpc-data-chain-boundary-20261207/README.md)
 
 At 500 offered RPCs/s with the native client and Prost held fixed, median
 first-reply p99 was 2.711 ms against the native server and 2.530 ms against

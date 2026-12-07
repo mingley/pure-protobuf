@@ -98,7 +98,11 @@ constant and measure the writer and trailer scheduling under paced offered
 load with a warmed connection and a separate load-generator core. Use
 `load --warmup-rpcs` on the connected client. The crossed traces verified
 that three warmup and five measured streams shared the same TCP connection.
-Use matched N and 2N runs with the same warmup to estimate per-RPC process costs.
+At exactly 4,096 DATA bytes, a same-payload copy trial cut socket writes but
+worsened completion p99 in two of four blocks. Keep chaining at this size.
+Next, collect endpoint CPU during the measured phase and compare admitted
+throughput at the same tail-latency budget.
+[Same-payload timing, CPU, allocation and wire results](docs/evidence/grpc-data-chain-boundary-20261207/same-payload/README.md)
 [Warmup verification in four native/Tonic pairings](docs/evidence/grpc-load-warmup-20261207/README.md)
 [Equal-depth Tonic comparison, CPU, allocations and framing](docs/evidence/grpc-response-channel-depth-20261207/README.md) · [Throughput and allocation costs](docs/evidence/grpc-stream-shapes-20261203/README.md) · [Warmed 4 KiB boundary, per-block tails and costs](docs/evidence/grpc-data-chain-boundary-20261207/warmed-load/README.md) · [Writer trace](docs/evidence/grpc-writer-availability-20261207/README.md) · [Timed trial and rejection](docs/evidence/grpc-writer-availability-20261207/terminal-grant/README.md) · [Socket writes and CPU samples](docs/evidence/grpc-writer-availability-20261207/write-mix/README.md) · [First DATA availability](docs/evidence/grpc-writer-availability-20261207/first-data/README.md)
 
