@@ -1,0 +1,9 @@
+syntax = "proto2";
+package label;
+import "google/protobuf/descriptor.proto";
+extend google.protobuf.FileOptions {
+  optional string build_label = 51001;
+}
+message OptionOnlyType {
+  optional int32 id = 1;
+}

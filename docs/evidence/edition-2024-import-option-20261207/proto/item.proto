@@ -1,0 +1,7 @@
+edition = "2024";
+package inventory;
+import option "options.proto";
+option (label.build_label) = "edition-gate";
+message Item {
+  int32 quantity = 1;
+}

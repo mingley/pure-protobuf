@@ -144,7 +144,7 @@ Protocol Buffers Edition 2024 is the second official edition release. It builds 
 | Change | Edition 2024 behavior |
 |---|---|
 | `import weak` removed | `import weak "dep.proto";` is illegal. `protoc` emits: `weak import is not supported in edition 2024 and above. Consider using option import instead.` |
-| `import option` introduced | `import option "opt.proto";` is valid in Edition 2024 and disallowed in Edition 2023. It signals that the import is only for descriptor options/features and has no runtime message dependency. |
+| `import option` introduced | `import option "opt.proto";` is valid in Edition 2024 and disallowed in Edition 2023. The imported file supplies options without exposing its ordinary message types. The [packaged Rust consumer and Python/upb reference](evidence/edition-2024-import-option-20261207/README.md) agree on the file option, dependency lists and explicit-zero wire bytes. |
 | `ctype` option removed | `[ctype = STRING_PIECE]` is illegal. `protoc` emits: `ctype option is not allowed under edition 2024 and beyond. Use the feature string_type = VIEW|CORD|STRING|... instead.` |
 | `java_multiple_files` option removed | `option java_multiple_files = true;` is illegal. Multiple files are mandatory by default; overrides move to `features.(pb.java).nest_in_file_class`. |
 | `group` keyword removed | `group Foo = 1 { ... }` is rejected. Delimited framing must use `features.message_encoding = DELIMITED`. |
@@ -516,7 +516,13 @@ wide unknowns before enabling either collection shape in generated Rust.
 
 #### Conformance baseline
 
-The pinned `v35.1` conformance runner contains no Edition 2024 cases (its suites top out at `EDITION_2023`), so a 2024 run would be case-identical to the 2023 baseline and cannot serve as 2024 evidence. `scripts/conformance.sh` therefore keeps the `v35.1`/max-2023 baseline as the independently runnable qualification gate and fails loudly if a future pin introduces 2024 cases. 2024-specific conformance qualification is blocked until the runner and the conformance message set grow 2024 coverage.
+The pinned v35.1 runner accepts a maximum edition of 2024. At either the
+2023 or 2024 cap it ran the same 6,540 named cases, with the same message types
+and response variants. None of the requested schemas declares Edition 2024.
+The candidate's native testee passed both required and recommended enforcement
+at both caps. Keep the max-2023 gate in `scripts/conformance.sh` and qualify
+2024 features with real 2024 schemas until the runner adds cases for them.
+[Runner comparison and 2024 option-import fixture](evidence/edition-2024-import-option-20261207/README.md)
 
 #### Retained-options note
 

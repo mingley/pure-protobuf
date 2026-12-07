@@ -1,0 +1,12 @@
+2023 default 6540 b4a1e0bcf151a4a7b3a2320eac507d0211320c4e3b82ee7ade51d088731244a6
+2023 recommended 6540 b4a1e0bcf151a4a7b3a2320eac507d0211320c4e3b82ee7ade51d088731244a6
+2024 default 6540 b4a1e0bcf151a4a7b3a2320eac507d0211320c4e3b82ee7ade51d088731244a6
+2024 recommended 6540 b4a1e0bcf151a4a7b3a2320eac507d0211320c4e3b82ee7ade51d088731244a6
+{
+  "protobuf_test_messages.edition_unstable.TestAllTypesEditionUnstable": 4,
+  "protobuf_test_messages.editions.TestAllTypesEdition2023": 35,
+  "protobuf_test_messages.editions.proto2.TestAllTypesProto2": 1327,
+  "protobuf_test_messages.editions.proto3.TestAllTypesProto3": 1921,
+  "protobuf_test_messages.proto2.TestAllTypesProto2": 1332,
+  "protobuf_test_messages.proto3.TestAllTypesProto3": 1921
+}

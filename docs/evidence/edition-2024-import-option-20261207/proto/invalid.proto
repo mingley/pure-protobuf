@@ -1,0 +1,6 @@
+edition = "2024";
+package inventory;
+import option "options.proto";
+message Misuse {
+  label.OptionOnlyType item = 1;
+}
