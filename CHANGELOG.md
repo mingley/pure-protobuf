@@ -4,6 +4,11 @@
 
 ## Development after the 0.2.4 candidate
 
+- The runtime for Google's generated Rust bindings now reports an encode
+  error when a message or group exceeds Google's 99-child encoding depth.
+  Appending preserves the caller's output buffer on that error. `MergeFrom`
+  now surfaces a failed wire merge, while `Clone` and `CopyFrom` preserve
+  the in-memory tree. [Depth limits and peer results](docs/upb.md#serialization-depth-in-googles-generated-rust-bindings)
 - Sequential native gRPC retries now charge the A6 throttling bucket for
   each qualifying failed attempt, including the last one allowed. This
   bounds retries during an outage and keeps ordinary application errors

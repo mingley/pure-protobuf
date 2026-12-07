@@ -742,15 +742,16 @@ where
     for<'a> View<'a, Self::Proxied>: UpbGetMessagePtr,
 {
     fn merge_from(&mut self, src: impl AsView<Proxied = Self::Proxied>) {
-        if let Ok(bytes) = Serialize::serialize(&src.as_view()) {
-            let _ = parse_into(
-                self.get_ptr(Private).raw,
-                &bytes,
-                self.get_arena(Private),
-                false,
-                0,
-            );
-        }
+        let bytes =
+            Serialize::serialize(&src.as_view()).expect("MergeFrom source could not be encoded");
+        parse_into(
+            self.get_ptr(Private).raw,
+            &bytes,
+            self.get_arena(Private),
+            false,
+            0,
+        )
+        .expect("MergeFrom source could not be decoded");
     }
 }
 

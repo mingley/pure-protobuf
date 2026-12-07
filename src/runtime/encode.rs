@@ -52,11 +52,20 @@ fn map_key_len(ty: FieldType, key: &[u8]) -> u64 {
     1 + payload
 }
 
-fn message_len(data: *const MsgData) -> u64 {
+// upb starts at 100 and rejects a present submessage when decrement reaches
+// zero. Map-entry framing and repeated containers do not consume a level.
+const ROOT_BUDGET: u32 = crate::RECURSION_LIMIT - 1;
+fn child_budget(remaining: u32) -> Result<u32, SerializeError> {
+    remaining
+        .checked_sub(1)
+        .ok_or_else(|| SerializeError::new("maximum encoding depth exceeded"))
+}
+
+fn message_len(data: *const MsgData, remaining: u32) -> Result<u64, SerializeError> {
     // SAFETY: serialization's caller owns the live message and linked tables.
     let data = unsafe { &*data };
     let Some(table) = (unsafe { data.mt.0.as_ref() }) else {
-        return 0;
+        return Ok(0);
     };
     let mut length = data.unknown.encoded_len();
     for (index, field) in table.fields.iter().enumerate() {
@@ -66,20 +75,21 @@ fn message_len(data: *const MsgData) -> u64 {
         length += slot_len(
             field,
             data.slots.get(index).copied().unwrap_or(FieldKind::Empty),
-        );
+            remaining,
+        )?;
     }
-    length
+    Ok(length)
 }
 
-fn slot_len(field: &MiniField, slot: FieldKind) -> u64 {
-    match slot {
+fn slot_len(field: &MiniField, slot: FieldKind, remaining: u32) -> Result<u64, SerializeError> {
+    Ok(match slot {
         FieldKind::Empty => 0,
         FieldKind::Bytes(raw) if !raw.is_null() => {
             // SAFETY: byte slots belong to the live message's arena.
             delimited_len(field.number, unsafe { (*raw).len() } as u64)
         }
         FieldKind::Msg(raw) if !raw.is_null() => {
-            let length = message_len(raw);
+            let length = message_len(raw, child_budget(remaining)?)?;
             if field.ty == FieldType::Group {
                 crate::wire::tag_len(field.number, WIRE_SGROUP)
                     + length
@@ -107,7 +117,10 @@ fn slot_len(field: &MiniField, slot: FieldKind) -> u64 {
                     packed: false,
                     ..*field
                 };
-                items.iter().map(|item| slot_len(&element, *item)).sum()
+                items
+                    .iter()
+                    .map(|item| slot_len(&element, *item, remaining))
+                    .sum::<Result<u64, _>>()?
             }
         }
         FieldKind::Map(raw) if !raw.is_null() => {
@@ -120,20 +133,18 @@ fn slot_len(field: &MiniField, slot: FieldKind) -> u64 {
                 ..value
             };
             // SAFETY: map slots belong to the live message's arena.
-            unsafe { (*raw).entries.borrow() }
-                .iter()
-                .map(|(key, item)| {
-                    delimited_len(
-                        field.number,
-                        map_key_len(key_type, key) + slot_len(&value, *item),
-                    )
-                })
-                .sum()
+            let entries = unsafe { (*raw).entries.borrow() };
+            let mut length = 0;
+            for (key, item) in entries.iter() {
+                let payload = map_key_len(key_type, key) + slot_len(&value, *item, remaining)?;
+                length += delimited_len(field.number, payload);
+            }
+            length
         }
         _ => {
             let payload = packed_item_len(field.ty, slot);
             if payload == 0 {
-                return 0;
+                return Ok(0);
             }
             let wire = match field.ty {
                 FieldType::Float | FieldType::Fixed32 | FieldType::SFixed32 => WIRE_I32,
@@ -142,7 +153,7 @@ fn slot_len(field: &MiniField, slot: FieldKind) -> u64 {
             };
             crate::wire::tag_len(field.number, wire) + payload
         }
-    }
+    })
 }
 
 fn encode_map_key(ty: FieldType, k: &[u8], out: &mut Vec<u8>) {
@@ -209,11 +220,15 @@ fn u64_from_key_bytes(k: &[u8]) -> u64 {
     i64_from_key_bytes(k) as u64
 }
 
-fn encode_msg(data: *const MsgData, out: &mut Vec<u8>) {
+fn encode_msg(
+    data: *const MsgData,
+    out: &mut Vec<u8>,
+    remaining: u32,
+) -> Result<(), SerializeError> {
     unsafe {
         let d = &*data;
         if d.mt.0.is_null() {
-            return;
+            return Ok(());
         }
         let table = &*d.mt.0;
         for (i, f) in table.fields.iter().enumerate() {
@@ -221,10 +236,11 @@ fn encode_msg(data: *const MsgData, out: &mut Vec<u8>) {
                 continue;
             }
             let slot = d.slots.get(i).copied().unwrap_or(FieldKind::Empty);
-            encode_slot(f, slot, out);
+            encode_slot_at_depth(f, slot, out, remaining)?;
         }
         d.unknown.encode(out);
     }
+    Ok(())
 }
 
 fn slot_u32(slot: FieldKind) -> u32 {
@@ -396,20 +412,31 @@ fn map_fields(f: &MiniField) -> (FieldType, MiniField) {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn encode_slot(f: &MiniField, slot: FieldKind, out: &mut Vec<u8>) {
+    encode_slot_at_depth(f, slot, out, ROOT_BUDGET).expect("test slot fits the encoding depth");
+}
+
+fn encode_slot_at_depth(
+    f: &MiniField,
+    slot: FieldKind,
+    out: &mut Vec<u8>,
+    remaining: u32,
+) -> Result<(), SerializeError> {
     match slot {
         FieldKind::Empty => {}
         FieldKind::Bytes(p) if !p.is_null() => unsafe {
             encode_len_field(out, f.number, &*p);
         },
         FieldKind::Msg(p) if !p.is_null() => {
+            let remaining = child_budget(remaining)?;
             if f.ty == FieldType::Group {
                 encode_tag(out, f.number, WIRE_SGROUP);
-                encode_msg(p, out);
+                encode_msg(p, out, remaining)?;
                 encode_tag(out, f.number, WIRE_EGROUP);
             } else {
                 let mut tmp = Vec::new();
-                encode_msg(p, &mut tmp);
+                encode_msg(p, &mut tmp, remaining)?;
                 encode_len_field(out, f.number, &tmp);
             }
         }
@@ -424,7 +451,7 @@ pub(crate) fn encode_slot(f: &MiniField, slot: FieldKind, out: &mut Vec<u8>) {
                 }
             } else {
                 for item in (*p).items.borrow().iter() {
-                    encode_slot(
+                    encode_slot_at_depth(
                         &MiniField {
                             repeated: false,
                             packed: false,
@@ -432,7 +459,8 @@ pub(crate) fn encode_slot(f: &MiniField, slot: FieldKind, out: &mut Vec<u8>) {
                         },
                         *item,
                         out,
-                    );
+                        remaining,
+                    )?;
                 }
             }
         },
@@ -441,7 +469,7 @@ pub(crate) fn encode_slot(f: &MiniField, slot: FieldKind, out: &mut Vec<u8>) {
             for (k, v) in (*p).entries.borrow().iter() {
                 let mut tmp = Vec::new();
                 encode_map_key(key_ty, k, &mut tmp);
-                encode_slot(
+                encode_slot_at_depth(
                     &MiniField {
                         number: 2,
                         repeated: false,
@@ -451,12 +479,14 @@ pub(crate) fn encode_slot(f: &MiniField, slot: FieldKind, out: &mut Vec<u8>) {
                     },
                     *v,
                     &mut tmp,
-                );
+                    remaining,
+                )?;
                 encode_len_field(out, f.number, &tmp);
             }
         },
         _ => encode_scalar_slot(f, slot, out),
     }
+    Ok(())
 }
 
 impl<T> Serialize for T
@@ -465,11 +495,16 @@ where
 {
     fn serialize(&self) -> Result<Vec<u8>, SerializeError> {
         let mut out = Vec::new();
-        encode_msg(self.get_ptr(Private).raw, &mut out);
+        encode_msg(self.get_ptr(Private).raw, &mut out, ROOT_BUDGET)?;
         Ok(out)
     }
     fn serialized_len(&self) -> usize {
-        usize::try_from(message_len(self.get_ptr(Private).raw)).unwrap_or(usize::MAX)
+        // An unencodable tree has no representable payload length. Preserve
+        // the existing sentinel for callers checking a frame or size limit.
+        message_len(self.get_ptr(Private).raw, ROOT_BUDGET)
+            .ok()
+            .and_then(|length| usize::try_from(length).ok())
+            .unwrap_or(usize::MAX)
     }
 }
 
@@ -501,10 +536,39 @@ mod length_tests {
         let mut encoded = Vec::new();
         encode_slot(&field, slot, &mut encoded);
         assert_eq!(
-            slot_len(&field, slot),
+            slot_len(&field, slot, ROOT_BUDGET).unwrap(),
             encoded.len() as u64,
             "{field:?} {slot:?}"
         );
+    }
+
+    #[test]
+    fn sizing_and_writing_bound_a_live_chain_even_when_the_leaf_is_empty() {
+        let table = MiniTable {
+            fields: vec![field(FieldType::Message)],
+            is_map: false,
+            enforce_utf8: false,
+        };
+        let arena = Arena::new();
+        let mut root = arena.alloc_msg(MiniTablePtr(&table));
+        for edges in 0..=crate::RECURSION_LIMIT {
+            let mut encoded = Vec::new();
+            let written = encode_msg(root, &mut encoded, ROOT_BUDGET);
+            let length = message_len(root, ROOT_BUDGET);
+            if edges < crate::RECURSION_LIMIT {
+                written.unwrap();
+                assert_eq!(length.unwrap(), encoded.len() as u64);
+            } else {
+                assert_eq!(written.unwrap_err(), length.unwrap_err());
+            }
+            let parent = arena.alloc_msg(MiniTablePtr(&table));
+            // SAFETY: a fresh arena node is exclusively borrowed for linking;
+            // all previously allocated descendants remain stable in the arena.
+            let node = unsafe { &mut *parent };
+            node.slots[0] = FieldKind::Msg(root);
+            node.has[0] = true;
+            root = parent;
+        }
     }
 
     #[test]
@@ -635,7 +699,10 @@ mod length_tests {
             );
         }
         let mut encoded = Vec::new();
-        encode_msg(child, &mut encoded);
-        assert_eq!(message_len(child), encoded.len() as u64);
+        encode_msg(child, &mut encoded, ROOT_BUDGET).unwrap();
+        assert_eq!(
+            message_len(child, ROOT_BUDGET).unwrap(),
+            encoded.len() as u64
+        );
     }
 }

@@ -1,0 +1,127 @@
+mode,leaf_shape,layers,leaf_wire,google,baseline,candidate,direct
+parse,empty,0,-,ok 0,ok 0,ok 0,ok 0
+parse,scalar,0,3a0178,ok 3,ok 3,ok 3,ok 3
+parse,singular,0,0a00,ok 2,ok 2,ok 2,ok 2
+parse,repeated,0,1200,ok 2,ok 2,ok 2,ok 2
+parse,group,0,1b1c,ok 2,ok 2,ok 2,ok 2
+parse,repeated_group,0,2324,ok 2,ok 2,ok 2,ok 2
+parse,scalar_map,0,32020801,ok 6,ok 6,ok 6,ok 6
+parse,message_map,0,2a0408011200,ok 6,ok 6,ok 6,ok 6
+parse,omitted_message_map,0,2a020801,ok 6,ok 6,ok 6,ok 6
+parse,unknown_group,0,4344,ok 2,ok 2,ok 2,ok 2
+build,empty,0,-,ok 0,ok 0,ok 0,ok 0
+build,scalar,0,-,ok 3,ok 3,ok 3,ok 3
+build,singular,0,-,ok 2,ok 2,ok 2,ok 2
+build,repeated,0,-,ok 2,ok 2,ok 2,ok 2
+build,group,0,-,ok 2,ok 2,ok 2,ok 2
+build,repeated_group,0,-,ok 2,ok 2,ok 2,ok 2
+build,scalar_map,0,-,ok 6,ok 6,ok 6,ok 6
+build,message_map,0,-,ok 6,ok 6,ok 6,ok 6
+build,empty_repeated,0,-,ok 0,ok 0,ok 0,ok 0
+build,empty_repeated_group,0,-,ok 0,ok 0,ok 0,ok 0
+build,empty_map,0,-,ok 0,ok 0,ok 0,ok 0
+parse,empty,97,-,ok 227,ok 227,ok 227,ok 227
+parse,scalar,97,3a0178,ok 231,ok 231,ok 231,ok 231
+parse,singular,97,0a00,ok 230,ok 230,ok 230,ok 230
+parse,repeated,97,1200,ok 230,ok 230,ok 230,ok 230
+parse,group,97,1b1c,ok 230,ok 230,ok 230,ok 230
+parse,repeated_group,97,2324,ok 230,ok 230,ok 230,ok 230
+parse,scalar_map,97,32020801,ok 236,ok 236,ok 236,ok 236
+parse,message_map,97,2a0408011200,ok 236,ok 236,ok 236,ok 236
+parse,omitted_message_map,97,2a020801,ok 236,ok 236,ok 236,ok 236
+parse,unknown_group,97,4344,ok 230,ok 230,ok 230,ok 230
+build,empty,97,-,ok 227,ok 227,ok 227,ok 227
+build,scalar,97,-,ok 231,ok 231,ok 231,ok 231
+build,singular,97,-,ok 230,ok 230,ok 230,ok 230
+build,repeated,97,-,ok 230,ok 230,ok 230,ok 230
+build,group,97,-,ok 230,ok 230,ok 230,ok 230
+build,repeated_group,97,-,ok 230,ok 230,ok 230,ok 230
+build,scalar_map,97,-,ok 236,ok 236,ok 236,ok 236
+build,message_map,97,-,ok 236,ok 236,ok 236,ok 236
+build,empty_repeated,97,-,ok 227,ok 227,ok 227,ok 227
+build,empty_repeated_group,97,-,ok 227,ok 227,ok 227,ok 227
+build,empty_map,97,-,ok 227,ok 227,ok 227,ok 227
+parse,empty,98,-,ok 230,ok 230,ok 230,ok 230
+parse,scalar,98,3a0178,ok 234,ok 234,ok 234,ok 234
+parse,singular,98,0a00,ok 233,ok 233,ok 233,ok 233
+parse,repeated,98,1200,ok 233,ok 233,ok 233,ok 233
+parse,group,98,1b1c,ok 233,ok 233,ok 233,ok 233
+parse,repeated_group,98,2324,ok 233,ok 233,ok 233,ok 233
+parse,scalar_map,98,32020801,ok 239,ok 239,ok 239,ok 239
+parse,message_map,98,2a0408011200,ok 239,ok 239,ok 239,ok 239
+parse,omitted_message_map,98,2a020801,ok 239,ok 239,ok 239,ok 239
+parse,unknown_group,98,4344,ok 233,ok 233,ok 233,ok 233
+build,empty,98,-,ok 230,ok 230,ok 230,ok 230
+build,scalar,98,-,ok 234,ok 234,ok 234,ok 234
+build,singular,98,-,ok 233,ok 233,ok 233,ok 233
+build,repeated,98,-,ok 233,ok 233,ok 233,ok 233
+build,group,98,-,ok 233,ok 233,ok 233,ok 233
+build,repeated_group,98,-,ok 233,ok 233,ok 233,ok 233
+build,scalar_map,98,-,ok 239,ok 239,ok 239,ok 239
+build,message_map,98,-,ok 239,ok 239,ok 239,ok 239
+build,empty_repeated,98,-,ok 230,ok 230,ok 230,ok 230
+build,empty_repeated_group,98,-,ok 230,ok 230,ok 230,ok 230
+build,empty_map,98,-,ok 230,ok 230,ok 230,ok 230
+parse,empty,99,-,ok 233,ok 233,ok 233,ok 233
+parse,scalar,99,3a0178,ok 237,ok 237,ok 237,ok 237
+parse,singular,99,0a00,encode-error,ok 236,encode-error,encode-error
+parse,repeated,99,1200,encode-error,ok 236,encode-error,encode-error
+parse,group,99,1b1c,encode-error,ok 236,encode-error,encode-error
+parse,repeated_group,99,2324,encode-error,ok 236,encode-error,encode-error
+parse,scalar_map,99,32020801,ok 242,ok 242,ok 242,ok 242
+parse,message_map,99,2a0408011200,parse-error,parse-error,parse-error,parse-error
+parse,omitted_message_map,99,2a020801,encode-error,ok 242,encode-error,encode-error
+parse,unknown_group,99,4344,ok 236,ok 236,ok 236,ok 236
+build,empty,99,-,ok 233,ok 233,ok 233,ok 233
+build,scalar,99,-,ok 237,ok 237,ok 237,ok 237
+build,singular,99,-,encode-error,ok 236,encode-error,encode-error
+build,repeated,99,-,encode-error,ok 236,encode-error,encode-error
+build,group,99,-,encode-error,ok 236,encode-error,encode-error
+build,repeated_group,99,-,encode-error,ok 236,encode-error,encode-error
+build,scalar_map,99,-,ok 242,ok 242,ok 242,ok 242
+build,message_map,99,-,encode-error,ok 242,encode-error,encode-error
+build,empty_repeated,99,-,ok 233,ok 233,ok 233,ok 233
+build,empty_repeated_group,99,-,ok 233,ok 233,ok 233,ok 233
+build,empty_map,99,-,ok 233,ok 233,ok 233,ok 233
+parse,empty,100,-,encode-error,ok 236,encode-error,encode-error
+parse,scalar,100,3a0178,encode-error,ok 240,encode-error,encode-error
+parse,singular,100,0a00,parse-error,parse-error,parse-error,parse-error
+parse,repeated,100,1200,parse-error,parse-error,parse-error,parse-error
+parse,group,100,1b1c,parse-error,parse-error,parse-error,parse-error
+parse,repeated_group,100,2324,parse-error,parse-error,parse-error,parse-error
+parse,scalar_map,100,32020801,parse-error,parse-error,parse-error,parse-error
+parse,message_map,100,2a0408011200,parse-error,parse-error,parse-error,parse-error
+parse,omitted_message_map,100,2a020801,parse-error,parse-error,parse-error,parse-error
+parse,unknown_group,100,4344,parse-error,parse-error,parse-error,parse-error
+build,empty,100,-,encode-error,ok 236,encode-error,encode-error
+build,scalar,100,-,encode-error,ok 240,encode-error,encode-error
+build,singular,100,-,encode-error,ok 239,encode-error,encode-error
+build,repeated,100,-,encode-error,ok 239,encode-error,encode-error
+build,group,100,-,encode-error,ok 239,encode-error,encode-error
+build,repeated_group,100,-,encode-error,ok 239,encode-error,encode-error
+build,scalar_map,100,-,encode-error,ok 245,encode-error,encode-error
+build,message_map,100,-,encode-error,ok 245,encode-error,encode-error
+build,empty_repeated,100,-,encode-error,ok 236,encode-error,encode-error
+build,empty_repeated_group,100,-,encode-error,ok 236,encode-error,encode-error
+build,empty_map,100,-,encode-error,ok 236,encode-error,encode-error
+parse,empty,101,-,parse-error,parse-error,parse-error,parse-error
+parse,scalar,101,3a0178,parse-error,parse-error,parse-error,parse-error
+parse,singular,101,0a00,parse-error,parse-error,parse-error,parse-error
+parse,repeated,101,1200,parse-error,parse-error,parse-error,parse-error
+parse,group,101,1b1c,parse-error,parse-error,parse-error,parse-error
+parse,repeated_group,101,2324,parse-error,parse-error,parse-error,parse-error
+parse,scalar_map,101,32020801,parse-error,parse-error,parse-error,parse-error
+parse,message_map,101,2a0408011200,parse-error,parse-error,parse-error,parse-error
+parse,omitted_message_map,101,2a020801,parse-error,parse-error,parse-error,parse-error
+parse,unknown_group,101,4344,parse-error,parse-error,parse-error,parse-error
+build,empty,101,-,encode-error,ok 239,encode-error,encode-error
+build,scalar,101,-,encode-error,ok 243,encode-error,encode-error
+build,singular,101,-,encode-error,ok 242,encode-error,encode-error
+build,repeated,101,-,encode-error,ok 242,encode-error,encode-error
+build,group,101,-,encode-error,ok 242,encode-error,encode-error
+build,repeated_group,101,-,encode-error,ok 242,encode-error,encode-error
+build,scalar_map,101,-,encode-error,ok 248,encode-error,encode-error
+build,message_map,101,-,encode-error,ok 248,encode-error,encode-error
+build,empty_repeated,101,-,encode-error,ok 239,encode-error,encode-error
+build,empty_repeated_group,101,-,encode-error,ok 239,encode-error,encode-error
+build,empty_map,101,-,encode-error,ok 239,encode-error,encode-error

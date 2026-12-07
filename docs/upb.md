@@ -130,9 +130,19 @@ Accessors can read a proto2 default from it, and editing one child leaves
 other keys independent. With 105 message-valued inputs, the generated
 lookup and parse outcomes agree with Google Rust and C/upb in 102 cases,
 up from 81. In three strict parses, a later field or entry completes a
-required value that Google had already rejected. Two depth-limit inputs
-can produce Rust encodings that Google's reader rejects. The replay records
-these cases alongside successful forwards. [Message-valued map results](evidence/kernel-map-message-defaults-20261207/README.md)
+required value that Google had already rejected. [Message-valued map results](evidence/kernel-map-message-defaults-20261207/README.md)
+
+### Serialization depth in Google's generated Rust bindings
+
+`serialize()` accepts a present child up to 99 message or group edges below
+the root. A message-valued map contributes one edge for its child. Google
+upb can parse a singular chain 100 children deep, so successful parsing does
+not guarantee that the message can be serialized. At that boundary, a typed
+read, `Clone`, and `CopyFrom` still work. `MergeFrom` uses a wire round trip
+and panics if encoding or decoding fails, as it does in Google's Rust API.
+The encoder matched Google Rust and C/upb on all 126 constructed and parsed
+cases, including the two previously divergent map outputs.
+[Depth cases, copy and merge controls, and replay](evidence/kernel-encode-depth-20261207/README.md)
 
 ### UTF-8 validation in Google's generated Rust bindings
 

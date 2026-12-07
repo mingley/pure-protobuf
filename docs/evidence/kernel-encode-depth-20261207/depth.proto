@@ -1,0 +1,10 @@
+syntax = "proto2";
+message Node {
+  optional Node next = 1;
+  repeated Node many = 2;
+  optional group Opt = 3 { optional int32 id = 1; }
+  repeated group Grp = 4 { optional int32 id = 1; }
+  map<int32, Node> children = 5;
+  map<int32, int32> counts = 6;
+  optional bytes opaque = 7;
+}
