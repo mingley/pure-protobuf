@@ -43,7 +43,45 @@ def sample_median(row, column):
     return sorted(values)[len(values) // 2]
 
 
-def summarize(report, losses=False):
+def prost_target_summary(fixtures, target, losses):
+    if not math.isfinite(target) or target < 1:
+        raise ValueError("--prost-target must be finite and at least 1")
+    if any(type(row.get("holdout", False)) is not bool for row in fixtures):
+        raise ValueError("invalid holdout flag")
+    holdouts = sum(row.get("holdout", False) for row in fixtures)
+    lines = [
+        "",
+        f"Prost target {target:g}× across {len(fixtures)} fixtures, including {holdouts} marked holdout.",
+        "Speedup is Prost median time / pbrs median time for the same generated-message operation. "
+        "These exploratory timings include the binding API. Wire-kernel performance requires a separate comparison.",
+        "",
+        "| Operation | Meets target | Below target | Worst fixture | Worst speedup |",
+        "| --- | ---: | ---: | --- | ---: |",
+    ]
+    misses = []
+    for metric, operation in OPERATIONS.items():
+        ratios = [
+            (sample_median(row, f"prost_{metric}") / sample_median(row, f"pbrs_{metric}"), row["name"])
+            for row in fixtures
+        ]
+        worst, name = min(ratios)
+        below = sum(ratio < target for ratio, _ in ratios)
+        lines.append(f"| {operation} | {len(ratios) - below} | {below} | {name} | {worst:.3f}× |")
+        if losses:
+            for ratio, name in sorted(ratios):
+                if ratio < target:
+                    misses.append(f"| {operation} | {name} | {ratio:.3f}× |")
+    if misses:
+        lines.extend([
+            "",
+            "| Operation | Fixture below Prost target | Speedup |",
+            "| --- | --- | ---: |",
+            *misses,
+        ])
+    return lines
+
+
+def summarize(report, losses=False, prost_target=None):
     rows = report.get("rows")
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise ValueError("expected a list of measured rows")
@@ -95,17 +133,22 @@ def summarize(report, losses=False):
             "| --- | --- | --- | ---: | ---: |",
             *slower,
         ])
+    if prost_target is not None:
+        lines.extend(prost_target_summary(fixtures, prost_target, losses))
     return "\n".join(lines)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path, help="saved survey stdout or tonic-raw/1 JSON")
-    parser.add_argument("--losses", action="store_true", help="list every slower pbrs median")
+    parser.add_argument("--losses", action="store_true",
+                        help="list every slower pbrs median and every requested Prost target miss")
+    parser.add_argument("--prost-target", type=float, metavar="FACTOR",
+                        help="count fixtures reaching this Prost/pbrs median time ratio (finite, at least 1)")
     args = parser.parse_args()
     try:
         report = read_report(args.report.read_text(encoding="utf-8"))
-        print(summarize(report, args.losses))
+        print(summarize(report, args.losses, args.prost_target))
     except (OSError, ValueError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
 

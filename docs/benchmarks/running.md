@@ -149,8 +149,19 @@ PURE_PROTOBUF_CHECKED_V4=1 cargo run --locked --release \
 python3 tonic-bench/summary.py "$bench_output/survey.txt" --losses
 ```
 
-The summary includes holdout fixtures. Timings for mutation have a separate
-table in the full report.
+The same samples can be checked against the 2× generated-bindings goal.
+
+```sh
+python3 tonic-bench/summary.py "$bench_output/survey.txt" --prost-target 2 --losses
+```
+
+For each operation, the target report divides Prost's median time by pbrs's
+median time on each fixture. It counts every ratio at or above the target as
+meeting it, includes marked holdouts, and names the lowest-ratio fixture.
+`--losses` lists all misses, including a pbrs win below 2×. Counts use
+unrounded ratios. This survey measures generated-message APIs. Wire-kernel
+comparisons require separate measurements, and mutation timings appear in
+their own table in the full report.
 
 For a quick depth-64 read-all probe using the pinned Prost harness:
 

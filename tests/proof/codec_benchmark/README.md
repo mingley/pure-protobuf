@@ -45,6 +45,11 @@ must pass semantic round trips and the same byte-exhaustive checksum. A
 fixed map-entry wire order gives every process the same input fingerprint.
 These checks cover the eight fixtures; they are not a compatibility proof.
 
+To exercise a short string in a generated RPC message, run
+`"$codec_run/shipping" rpc_sparse_path pbrs parse_owned 250000 3`.
+The [short-string comparison](../../../docs/evidence/inline-string-cpu-20261207/README.md)
+includes the 3-, 9-, 23- and 24-byte controls and the paired baseline runner.
+
 CPU time uses Linux `CLOCK_PROCESS_CPUTIME_ID`; the driver pins all probes to
 one permitted CPU. The separate allocation build counts successful Rust
 allocation and reallocation requests and requested bytes. It does not measure

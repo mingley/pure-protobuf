@@ -49,3 +49,31 @@ class SurveySummaryTest(unittest.TestCase):
         self.report["rows"][1]["name"] = "base"
         with self.assertRaisesRegex(ValueError, "duplicate"):
             summary.summarize(self.report)
+
+    def test_prost_target_counts_equality_holdouts_and_subtarget_wins(self):
+        # The ordinary rows are a 1.5x win and a 0.75x loss; equality qualifies.
+        self.report["rows"].append(fixture("exact", [4], [8], [4], holdout=True))
+        self.report["rows"][0]["prost_dec"] = [5, 5, 5]
+        default = summary.summarize(self.report, losses=True)
+        result = summary.summarize(self.report, losses=True, prost_target=2)
+        self.assertTrue(result.startswith(default))
+        self.assertNotIn("Prost target", default)
+        self.assertIn("3 fixtures, including 2 marked holdout", result)
+        self.assertIn("| First encode | 1 | 2 | held | 0.750× |", result)
+        self.assertIn("| Owned decode | 2 | 1 | held | 0.750× |", result)
+        self.assertIn("| First encode | base | 1.500× |", result)
+        self.assertIn("| First encode | held | 0.750× |", result)
+        self.assertNotIn("| First encode | exact |", result)
+        self.assertNotIn("mutate", result)
+        self.assertNotIn("Fixture below Prost target", summary.summarize(self.report, prost_target=2))
+
+    def test_prost_target_one_accepts_ties(self):
+        self.report["rows"][0]["prost_construct"] = [2, 2, 2]
+        result = summary.summarize(self.report, losses=True, prost_target=1)
+        self.assertIn("| Construction | 1 | 1 | held | 0.750× |", result)
+        self.assertNotIn("| Construction | base |", result)
+
+    def test_invalid_prost_target_is_an_error(self):
+        for target in [0, 0.9, float("inf"), float("-inf"), float("nan")]:
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, "finite and at least 1"):
+                summary.summarize(self.report, prost_target=target)
