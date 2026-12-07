@@ -19,6 +19,12 @@ When paced at 50 ms, the two single calls produced one DATA per reply. Each firs
 
 The native scheduler requeues a stream with remaining frames at the ordinary queue tail after DATA (`pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs` at source lines 1118–1122). A candidate prioritized one already queued stock terminal trailer when the encoder still had capacity after DATA. Grouping improved on the target case, but 141 writes became 142, first-reply p99 rose 29.8% and server CPU/RPC rose 12.9%. The shipping scheduler keeps ordinary queue order. [Candidate, wire comparison and Tonic controls](terminal-grant/README.md)
 
+The follow-up compared the contents of actual socket writes across the shipping
+server, the trailer-priority experiment and Tonic, then sampled server user CPU
+in separate runs. Both native schedulers wrote initial response headers alone
+96 times on the sixteen-reply, eight-concurrent workload.
+[Write counts, byte composition and CPU profiles](write-mix/README.md)
+
 ## Replay
 
 Run in a disposable checkout of the indicated commit on Linux with Rust 1.100.0, protoc, Cargo dependencies and two available logical CPUs. Use a release target outside the checkout. `instrument.patch` is diagnostic source only.
