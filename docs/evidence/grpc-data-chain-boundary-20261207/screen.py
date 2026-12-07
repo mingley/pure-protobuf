@@ -65,6 +65,10 @@ def summary(data):
     for messages, size, server in sorted({(r['messages'], r['reply_bytes'], r['server']) for r in rows}):
         cells = [r for r in rows if (r['messages'], r['reply_bytes'], r['server']) == (messages, size, server)]
         counts = Counter()
+        data_lengths = Counter()
+        # These payloads have six bytes of protobuf and five bytes of gRPC framing per reply.
+        full_size = messages * (size + 11)
+        full_without_shared_trailers = 0
         total = 0
         for row in cells:
             if 'unverified' in row:
@@ -76,7 +80,17 @@ def summary(data):
                 raise ValueError('full-stream checksum mismatch')
             total += row['rpcs']
             counts.update(row['trailers'])
-        print(messages, size, server, f"{counts['same_stream_data']}/{total}", 'trailers with same-stream DATA')
+            lengths = {int(length): count for length, count in row['data_frame_payload_bytes'].items()}
+            data_lengths.update(lengths)
+            # Each full response occupies one DATA frame. At most one such frame
+            # per RPC can share a write with that RPC's trailers.
+            full = lengths.get(full_size, 0)
+            shared = row['trailers'].get('same_stream_data', 0)
+            full_without_shared_trailers += max(0, full - shared)
+        at_least_4k = sum(count for length, count in data_lengths.items() if length >= 4096)
+        print(messages, size, server, f"{counts['same_stream_data']}/{total}", 'trailers with same-stream DATA,',
+              f'{data_lengths[full_size]}/{sum(data_lengths.values())} DATA frames carry the full response,',
+              f'{at_least_4k} DATA frames >= 4096 B, at least {full_without_shared_trailers} full responses with separate trailers')
 
 
 def main():

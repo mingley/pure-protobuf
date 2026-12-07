@@ -73,11 +73,13 @@ by 12% on the four-reply case. Tonic still had lower short-stream p99 and higher
 
 At fixed 4 KiB total response payload, the native server delivered 0.90×
 Tonic's four-reply throughput and 0.74× its sixteen-reply throughput across
-paired medians. In separate traces of 192 four-reply RPCs, 216 of 227 native
-TCP `sendto` calls contained only HTTP/2 initial or trailing HEADERS. Profile
-whether ready DATA and trailers can share a write. Keep first-message latency,
-paced producers, cancellation and final status in the comparison.
-[Paired timings, allocation counts and frame traces](docs/evidence/grpc-stream-shapes-20261203/README.md)
+paired medians. In traces of 16 × 244 byte replies, at least 81 of 96 native
+RPCs sent one full DATA frame and wrote their trailers separately, even
+though all DATA frames fit under the writer's copy threshold. Compare four
+and sixteen replies with exactly 4,080 DATA bytes. Count whether the same
+stream's trailer is ready when its final DATA is selected at concurrency one
+and eight. Retain first-reply latency, paced producers, cancellation and
+final status when testing any transport change. [Throughput and allocation costs](docs/evidence/grpc-stream-shapes-20261203/README.md) · [Frame counts and proposed experiment](docs/evidence/grpc-data-chain-boundary-20261207/README.md)
 
 ## Start here
 
