@@ -1,0 +1,13 @@
+--- a/src/lazy.rs
++++ b/src/lazy.rs
+@@ -309,7 +309,9 @@
+     ) -> Result<Self, ParseError> {
+         let s = &data[rel_start..rel_end];
+         if s.len() <= Self::INLINE {
+-            require_utf8(s)?;
++            if !s.is_ascii() {
++                require_utf8(s)?;
++            }
+             return Ok(Self::from_bytes(s));
+         }
+         if let Some(w) = slot

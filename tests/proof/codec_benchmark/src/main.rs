@@ -251,6 +251,25 @@ fn main() {
         ),
         "nested_8" => measure!(p::Node, r::Node, node(8), touch_p_node, touch_r_node),
         "nested_64" => measure!(p::Node, r::Node, node(64), touch_p_node, touch_r_node),
+        "rpc_sparse_path" | "rpc_path_ascii3" | "rpc_path_ascii23" | "rpc_path_unicode9"
+        | "rpc_path_unicode23" | "rpc_path_ascii24" => {
+            let path = match case.as_str() {
+                "rpc_sparse_path" => "/v1/items".into(),
+                "rpc_path_ascii3" => "ada".into(),
+                "rpc_path_ascii23" => "a".repeat(23),
+                "rpc_path_unicode9" => "/v1/café".into(),
+                "rpc_path_unicode23" => format!("é{}", "a".repeat(21)),
+                "rpc_path_ascii24" => "a".repeat(24),
+                _ => unreachable!(),
+            };
+            let fixture = r::Rpc {
+                path,
+                ..Default::default()
+            };
+            let wire = fixture.encode_to_vec();
+            assert_eq!(p::Rpc::parse(&wire).unwrap().serialize().unwrap(), wire);
+            measure!(p::Rpc, r::Rpc, fixture, touch_p_rpc, touch_r_rpc);
+        }
         "rpc_sparse" | "rpc_mixed" => {
             let fixture = if case == "rpc_sparse" {
                 r::Rpc {

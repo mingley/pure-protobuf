@@ -113,3 +113,40 @@ fn kernel_strings_case_roundtrip() {
     assert_eq!(p.repeated_string().get(0).unwrap(), "alpha");
     assert_eq!(p.repeated_string().get(3).unwrap(), "delta");
 }
+
+#[test]
+fn checked_string_matches_utf8_at_inline_boundaries() {
+    let fragments: &[&[u8]] = &[
+        b"\0",
+        b"\x7f",
+        "é".as_bytes(),
+        "€".as_bytes(),
+        "🦀".as_bytes(),
+        b"\x80",
+        b"\xff",
+        b"\xc2",
+        b"\xe2\x82",
+        b"\xc0\xaf",
+        b"\xed\xa0\x80",
+        b"\xf4\x90\x80\x80",
+    ];
+    for len in 1..=24u8 {
+        let mut original = vec![(14 << 3) | 2, len]; // TestAllTypesProto3.optional_string
+        original.resize(2 + usize::from(len), b'a');
+        for fragment in fragments.iter().filter(|f| f.len() <= usize::from(len)) {
+            for start in 2..=original.len() - fragment.len() {
+                let mut wire = original.clone();
+                wire[start..start + fragment.len()].copy_from_slice(fragment);
+                let parsed = TestAllTypesProto3::parse(&wire);
+                match std::str::from_utf8(&wire[2..]) {
+                    Ok(expected) => {
+                        let message = parsed.expect("valid UTF-8");
+                        assert_eq!(message.optional_string().as_bytes(), expected.as_bytes());
+                        assert_eq!(message.serialize().unwrap(), wire);
+                    }
+                    Err(_) => assert!(parsed.is_err(), "invalid field accepted: {wire:02x?}"),
+                }
+            }
+        }
+    }
+}

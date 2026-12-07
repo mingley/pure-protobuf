@@ -14,9 +14,8 @@ use bytes::Bytes;
 
 /// Proto3 string UTF-8 check via `simdutf8`.
 ///
-/// `name_4kib` vs `blob_4kib` decode (~80 ns) was `str::from_utf8` on 4 KiB
-/// of `'x'`. ASCII is valid UTF-8; `simdutf8` is the fast path for both
-/// short tags and 4 KiB payloads.
+/// [`LazyStr::from_parse_span`] uses this validator for inline fields
+/// containing non-ASCII bytes. It accepts inline ASCII directly.
 #[inline(always)]
 pub fn require_utf8(b: &[u8]) -> Result<(), ParseError> {
     match simdutf8::basic::from_utf8(b) {
@@ -309,7 +308,9 @@ impl LazyStr {
     ) -> Result<Self, ParseError> {
         let s = &data[rel_start..rel_end];
         if s.len() <= Self::INLINE {
-            require_utf8(s)?;
+            if !s.is_ascii() {
+                require_utf8(s)?;
+            }
             return Ok(Self::from_bytes(s));
         }
         if let Some(w) = slot
