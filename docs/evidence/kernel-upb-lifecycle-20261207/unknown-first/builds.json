@@ -1,0 +1,260 @@
+{
+  "base": "dea4c06a1d353e387face6bcf864925dadac943a",
+  "ordinary_default_stock_source": "72962a5 packaged 0.2.4; git diff 72962a5..dea4c06 -- src Cargo.toml Cargo.lock build.rs is empty",
+  "rustc": "1.100.0 (0ef1bc386059596dada8fb65b50425aab2ea637a; LLVM 23.1.5)",
+  "cc": "Debian GCC 14.2.0-19",
+  "cargo_profile": "release, opt-level=3, default codegen units, no incremental, no LTO overrides",
+  "machine": "AMD EPYC 9V74 x86_64 Linux, CPU2, host 5 vCPUs, cgroup cpu.max 400000 100000",
+  "cpu_seconds": "CLOCK_PROCESS_CPUTIME_ID",
+  "cgroups": {
+    "first": {
+      "before": {
+        "usage_usec": 23163973375,
+        "user_usec": 20337464856,
+        "system_usec": 2826508518,
+        "nice_usec": 0,
+        "nr_periods": 164456,
+        "nr_throttled": 1651,
+        "throttled_usec": 50015691,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      },
+      "after": {
+        "usage_usec": 23176942396,
+        "user_usec": 20349329737,
+        "system_usec": 2827612658,
+        "nice_usec": 0,
+        "nr_periods": 164514,
+        "nr_throttled": 1651,
+        "throttled_usec": 50015691,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      }
+    },
+    "second": {
+      "before": {
+        "usage_usec": 23177173725,
+        "user_usec": 20349516708,
+        "system_usec": 2827657017,
+        "nice_usec": 0,
+        "nr_periods": 164515,
+        "nr_throttled": 1651,
+        "throttled_usec": 50015691,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      },
+      "after": {
+        "usage_usec": 23189978138,
+        "user_usec": 20361318957,
+        "system_usec": 2828659181,
+        "nice_usec": 0,
+        "nr_periods": 164578,
+        "nr_throttled": 1653,
+        "throttled_usec": 50064342,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      }
+    },
+    "layout": {
+      "before": {
+        "usage_usec": 23327082249,
+        "user_usec": 20480838198,
+        "system_usec": 2846244051,
+        "nice_usec": 0,
+        "nr_periods": 165702,
+        "nr_throttled": 1656,
+        "throttled_usec": 50166070,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      },
+      "after": {
+        "usage_usec": 23349200271,
+        "user_usec": 20501978134,
+        "system_usec": 2847222137,
+        "nice_usec": 0,
+        "nr_periods": 165811,
+        "nr_throttled": 1657,
+        "throttled_usec": 50167318,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      }
+    },
+    "defaults": {
+      "before": {
+        "usage_usec": 23690862359,
+        "user_usec": 20810740582,
+        "system_usec": 2880121777,
+        "nice_usec": 0,
+        "nr_periods": 168947,
+        "nr_throttled": 1657,
+        "throttled_usec": 50167318,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      },
+      "after": {
+        "usage_usec": 23697390323,
+        "user_usec": 20816966285,
+        "system_usec": 2880424038,
+        "nice_usec": 0,
+        "nr_periods": 169013,
+        "nr_throttled": 1657,
+        "throttled_usec": 50167318,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      }
+    }
+  },
+  "default_feature_cores": {
+    "stock": {
+      "file": "libpbrs-7cd237cbb2594f96.rlib",
+      "sha256": "80cff065f3aedfa97d9a28318d2c52b60352d3c0ed79ab6953c078e756794553",
+      "fingerprint": {
+        "rustc": 2642861616376027855,
+        "features": "[\"codegen\", \"conformance\", \"default\", \"json\", \"reflect\", \"std\", \"text\"]",
+        "declared_features": "[\"alloc-only\", \"codegen\", \"conformance\", \"copy-counts\", \"default\", \"json\", \"reflect\", \"std\", \"text\"]",
+        "target": 668204054664052369,
+        "profile": 1219940457789078672,
+        "path": 10763286916239946207,
+        "deps": [
+          [
+            5330460842384404171,
+            "serde_json",
+            false,
+            11852798650451732368
+          ],
+          [
+            6557439603276904804,
+            "serde",
+            false,
+            17296285211083509687
+          ],
+          [
+            8067010153367330186,
+            "simdutf8",
+            false,
+            16106214682485531584
+          ],
+          [
+            11835953637019451186,
+            "build_script_build",
+            false,
+            9103159052290416229
+          ],
+          [
+            11926622812581095017,
+            "bytes",
+            false,
+            13479898890143479129
+          ],
+          [
+            17605717126308396068,
+            "paste",
+            false,
+            503652853680311943
+          ]
+        ],
+        "local": [
+          {
+            "CheckDepInfo": {
+              "dep_info": "release/build/pbrs/7cd237cbb2594f96/fingerprint/dep-lib-pbrs",
+              "fingerprint": "mtime"
+            }
+          }
+        ],
+        "rustflags": [],
+        "config": 9396254390672932401,
+        "compile_kind": 0
+      }
+    },
+    "candidate": {
+      "file": "libpbrs-b6e4e3ea51120c86.rlib",
+      "sha256": "b3b060ced6f25fb931c04959479e6d3a92977453d2dc6ec31b62b682db87c79f",
+      "fingerprint": {
+        "rustc": 2642861616376027855,
+        "features": "[\"codegen\", \"conformance\", \"default\", \"json\", \"reflect\", \"std\", \"text\"]",
+        "declared_features": "[\"alloc-only\", \"codegen\", \"conformance\", \"copy-counts\", \"default\", \"json\", \"reflect\", \"std\", \"text\"]",
+        "target": 668204054664052369,
+        "profile": 1219940457789078672,
+        "path": 14877907532884402461,
+        "deps": [
+          [
+            5330460842384404171,
+            "serde_json",
+            false,
+            11852798650451732368
+          ],
+          [
+            6557439603276904804,
+            "serde",
+            false,
+            17296285211083509687
+          ],
+          [
+            8067010153367330186,
+            "simdutf8",
+            false,
+            16106214682485531584
+          ],
+          [
+            11835953637019451186,
+            "build_script_build",
+            false,
+            7818209831793188952
+          ],
+          [
+            11926622812581095017,
+            "bytes",
+            false,
+            13479898890143479129
+          ],
+          [
+            17605717126308396068,
+            "paste",
+            false,
+            503652853680311943
+          ]
+        ],
+        "local": [
+          {
+            "CheckDepInfo": {
+              "dep_info": "release/build/pbrs/b6e4e3ea51120c86/fingerprint/dep-lib-pbrs",
+              "fingerprint": "mtime"
+            }
+          }
+        ],
+        "rustflags": [],
+        "config": 9396254390672932401,
+        "compile_kind": 0
+      }
+    }
+  },
+  "coupled_minimal_features": "defaults disabled; build.rs still selects std on host",
+  "programs_sha256": {
+    "candidate-23": "918217c7dd637d572cf13bcfecd7f6564dfd58001ca53511a09ad70ea28de4d6",
+    "candidate-71": "0f66a5494f929ebad158abb16e0522fe0f62bc2bae22cbf8fc461bba76254da6",
+    "candidate-cpu": "4f880378f105cbee5410943b7fb1daee2ce69644380c32f3ce3c764eb745a5b8",
+    "candidate-default-cpu": "98305dcd63f620aa817b2abf5b039bb0d94dce1cf0698af7a2315bdea05585ee",
+    "candidate-default-meter": "51d8786bdd4c211c7612de0eb1c71d78fc3f80c5d121cec5d4d4ed77c689e30f",
+    "candidate-default-test": "8856277ec0524ced35f35c8db4318e1801144a5b51d65f8610ec7eeb65316069",
+    "candidate-meter": "a96dfd8d34653afc9d114fb129fc07ea4bd550fbb5bdc0279b20fa78ee2da869",
+    "direct-upb": "733a546dd8e8c279a0716a9daedfcf5998275000a541b2c71e81d63f972327c7",
+    "stock-23": "d968befc5c06e15239646d9c0116ec18d68104dd9eb1c3fa22632e0d5c909f25",
+    "stock-71": "9b84cedfa952331bd9d7a1ac3e65bce58e7c8a9e4d00478f33c4858d783f01c8",
+    "stock-cpu": "06b9552fb5c8b813223df38ca706a3b494188c0609ac7a1822589324daeacbfc",
+    "stock-default-cpu": "25a45a6bf62d4db611e9515ed841ac690bf2c35e9a096631a830fdb07b902b91",
+    "stock-default-meter": "886e2d456046b4a8f6b6ec1000c82ae67b85eb487a48506b21a6624157f6c293",
+    "stock-default-test": "68ec4c89c5f7c88937b680f0d682721f2b647051119e47711912d0cc9c8de4f7",
+    "stock-meter": "0f528b6199cdfaa4dec1de569439d3535b5ed546a69d59fd0b11faa939c777cd"
+  },
+  "upb_archive_sha256": "428ee54f9a4a8dc6e666143510747b9c8e11d6dca4c9d51c4543d670c526fd7d",
+  "upb_upb_h_sha256": "a9fd697a9e280a180019bbf9d2ad735731896093a5a6edef00f88a3a9ce036ec",
+  "inputs": {
+    "probe/wire.bin": "0cf288e21b4b02780f0cb7777586e29299c064dec1ec4cd9fb10636e100c6cd6",
+    "probe/src/cases.rs": "e46337aa57e11739e462f56fcedcf8f0553fb7a8933356a239893a7f2c0d35af",
+    "probe/src/wide.u.pb.rs": "b4430c18e183627751251dc24dc2c7c19a48128926af59a1033259022df642ce",
+    "probe/src/controls.u.pb.rs": "6aa709dd1b4782793888fd01d7f787390666d3c83ffb79eb2d09a0614444d729",
+    "stock-wire.rs": "ddf36b2e84f5ad58f29b0ac2887b3f51b65cd6b0e9621e2715c723413d3ce257",
+    "candidate-wire.rs": "3df1126365faca16aee4d7c1817bf48173b27886352fa5e00418a9ab87ce7206",
+    "packet-wire.rs": "73752bf4526bc5084de44ad1420d1c6fe097e8815c700d55d7b4c5ee8327d5e9"
+  }
+}

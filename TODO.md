@@ -177,6 +177,11 @@ fixture. Retain the raw samples, including ties and losses.
    scalar inputs under one owner reduced 64 allocation requests to four.
    At the same lifetime and with the same typed reads, C upb still used 65%
    of Rust CPU. Nested children and maps retained memory until owner drop.
+   In a trial, storing a single unknown varint directly saved one allocation
+   and 120 requested bytes. It also slowed the 68-field oneof control by about
+   9% in two runs of the ordinary minimal-feature binary. Keep that variant
+   experimental and profile the oneof before changing the shared field layout.
+   [Unknown-field trial and Google upb comparison](docs/evidence/kernel-upb-lifecycle-20261207/unknown-first/README.md) ·
    [Fresh and reused generated messages](docs/evidence/kernel-upb-lifecycle-20261207/message-reuse/README.md) ·
    [Map finalization trial](docs/evidence/kernel-upb-lifecycle-20261207/map-finalization/README.md) ·
    [Strict and partial parsing, nested controls and replay](docs/evidence/kernel-upb-lifecycle-20261207/required-validation/README.md)

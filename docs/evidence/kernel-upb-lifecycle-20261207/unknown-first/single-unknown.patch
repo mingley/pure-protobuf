@@ -1,0 +1,151 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -106,12 +106,42 @@
+
+ /// Unknown-field list. Empty is an 8-byte null so TAT Default stays small.
+ /// Named `fields` so generated `self.unknown.fields.push(...)` keeps working.
+-#[expect(
+-    clippy::box_collection,
+-    reason = "unknown fields stay a boxed vec so empty messages stay small"
+-)]
+ #[derive(Clone, Debug)]
+-pub struct FieldList(Option<Box<Vec<UnknownField>>>);
++pub struct FieldList(Option<Box<FieldStorage>>);
++
++#[derive(Clone)]
++enum FieldStorage {
++    Single(Option<UnknownField>),
++    Multiple(Vec<UnknownField>),
++}
++
++impl core::fmt::Debug for FieldStorage {
++    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
++        core::fmt::Debug::fmt(self.as_slice(), f)
++    }
++}
++
++impl FieldStorage {
++    fn as_slice(&self) -> &[UnknownField] {
++        match self {
++            Self::Single(field) => field.as_slice(),
++            Self::Multiple(fields) => fields,
++        }
++    }
++
++    fn append(&mut self, next: UnknownField) {
++        match self {
++            Self::Single(slot @ None) => *slot = Some(next),
++            Self::Single(slot) => {
++                let mut fields = Vec::new();
++                fields.extend(slot.take());
++                fields.push(next);
++                *self = Self::Multiple(fields);
++            }
++            Self::Multiple(fields) => fields.push(next),
++        }
++    }
++}
+
+ impl Default for FieldList {
+     #[inline]
+@@ -132,13 +162,16 @@
+
+     #[inline]
+     pub fn as_slice(&self) -> &[UnknownField] {
+-        self.0.as_ref().map_or(Self::EMPTY, |v| v.as_slice())
++        self.0
++            .as_deref()
++            .map_or(Self::EMPTY, FieldStorage::as_slice)
+     }
+
+     pub fn push(&mut self, value: UnknownField) {
+-        self.0
+-            .get_or_insert_with(|| Box::new(Vec::new()))
+-            .push(value);
++        match self.0.as_deref_mut() {
++            Some(fields) => fields.append(value),
++            None => self.0 = Some(Box::new(FieldStorage::Single(Some(value)))),
++        }
+     }
+
+     pub fn extend<I: IntoIterator<Item = UnknownField>>(&mut self, iter: I) {
+@@ -146,9 +179,18 @@
+         let Some(first) = iter.next() else {
+             return;
+         };
+-        let v = self.0.get_or_insert_with(|| Box::new(Vec::new()));
+-        v.push(first);
+-        v.extend(iter);
++        if let Some(FieldStorage::Multiple(fields)) = self.0.as_deref_mut() {
++            fields.push(first);
++            fields.extend(iter);
++            return;
++        }
++        self.push(first);
++        if let Some(second) = iter.next() {
++            self.push(second);
++            if let Some(FieldStorage::Multiple(fields)) = self.0.as_deref_mut() {
++                fields.extend(iter);
++            }
++        }
+     }
+
+     pub fn iter(&self) -> core::slice::Iter<'_, UnknownField> {
+@@ -157,7 +199,7 @@
+
+     #[inline]
+     pub fn is_empty(&self) -> bool {
+-        self.0.as_ref().is_none_or(|v| v.is_empty())
++        self.as_slice().is_empty()
+     }
+
+     pub fn clear(&mut self) {
+@@ -165,9 +207,13 @@
+     }
+
+     /// Retain matching records in their existing order, without allocating.
+-    pub fn retain(&mut self, keep: impl FnMut(&UnknownField) -> bool) {
+-        if let Some(fields) = self.0.as_mut() {
+-            fields.retain(keep);
++    pub fn retain(&mut self, mut keep: impl FnMut(&UnknownField) -> bool) {
++        match self.0.as_deref_mut() {
++            Some(FieldStorage::Single(field)) => {
++                field.take_if(|value| !keep(value));
++            }
++            Some(FieldStorage::Multiple(fields)) => fields.retain(keep),
++            None => {}
+         }
+     }
+ }
+@@ -903,6 +949,31 @@
+ mod tests {
+     use super::*;
+
++    #[test]
++    fn unknown_field_list_retains_order_across_storage_transitions() {
++        use core::mem::size_of;
++        let field = |number| UnknownField::Varint { number, value: 7 };
++        let mut records = UnknownFields::default();
++        assert_eq!(size_of::<UnknownFields>(), size_of::<usize>());
++        records.fields.extend(core::iter::empty());
++        assert!(records.fields.is_empty());
++        records.fields.push(field(1));
++        let singleton = records.clone();
++        records.fields.retain(|value| value != &field(1));
++        assert!(records.fields.is_empty());
++        records.fields.extend([field(2), field(3), field(4)]);
++        records.fields.retain(|value| value != &field(3));
++        assert_eq!(records.fields.as_slice(), [field(2), field(4)]);
++        assert_eq!(singleton.fields.as_slice(), [field(1)]);
++        records.fields.extend([field(5)]);
++        assert_eq!(records.fields.iter().count(), 3);
++        records.clear();
++        assert_eq!(records, UnknownFields::default());
++        records.fields.extend([field(6)]);
++        records.fields.push(field(7));
++        assert_eq!(records.fields.as_slice(), [field(6), field(7)]);
++    }
++
+     /// Minimized fuzzer crash: the length varint exceeds the remaining
+     /// buffer by far (`fuzz/corpus/wire/len_overflow_min.bin`).
+     const LEN_OVERFLOW: &[u8] = &[0x0a, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01];
