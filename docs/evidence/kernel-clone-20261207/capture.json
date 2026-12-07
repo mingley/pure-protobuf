@@ -1,0 +1,61 @@
+{
+  "base_commit": "8b95739767445025618c5c793e3d88cc6cd3918c",
+  "candidate_commit": "2f343bbb052f8c63de102955f5bdf50349e626e2",
+  "base_src_git_tree": "db3d0a1a29d43d5426e3a2d630a9ac1e075a9049",
+  "candidate_src_git_tree": "06626ae86baf69b8fc9816afd5a7cf70264c620b",
+  "host": {
+    "arch": "x86_64-unknown-linux-gnu",
+    "kernel": "Linux 6.18.64",
+    "cpu": "AMD EPYC 9V74 80-Core Processor, KVM",
+    "logical_cpu": 2,
+    "cgroup_cpu_max": "400000 100000",
+    "rustc": "1.100.0 (0ef1bc386 2026-11-09), LLVM 23.1.5",
+    "cc_and_cxx": "GCC (Debian 14.2.0-19) 14.2.0",
+    "cpp_distribution": "conda-forge libprotobuf-7.35.1-h8a00109_4 with upstream tag v35.1",
+    "cpp_runtime_compiler": "GCC 15.3.0 per .comment, packaged Release. Per-file invocations unavailable."
+  },
+  "captured_binaries_sha256": {
+    "base_time": "13360267fef676a68a6578c1bfc87225f1ec243a761f6167cbfe8943207d2cf9",
+    "base_meter": "a7d99dece45b49677bd11e5ec5f88113a4db5ac9e83fa51c6c261a002ee2c08f",
+    "candidate_time": "bacb86c75df2911442efc59b7a1454fc580a2789e4b7b9a8747e6ff887ba9683",
+    "candidate_meter": "70b6a752bb825d5ae9194227684c5b737d60440b77a72ebb41376f277ae29d49",
+    "upb_time": "9e92d43d12e35b269fe15478d34193ca47b7249c2f911c9a29962a678eea759c",
+    "upb_meter": "6d07e1273644d359a4f753e26ad6f5eacffa67abc057083c8e10846d2290b288",
+    "cpp_time": "8bee3cf7e2e0413870c297fb97101b6b175eb43cf4e80917062810cfc2f96822",
+    "cpp_meter": "9ece4845d7c50fd1e55aaaedfb505b301bc4b490b233ff5107421ae4ef25b51a"
+  },
+  "inputs_sha256": {
+    "schema": "9e208951e54267cce75193bc763b0c0cf5bdac7b79e21808a0ea9cbe13348256",
+    "official_generated_rust": "e46337aa57e11739e462f56fcedcf8f0553fb7a8933356a239893a7f2c0d35af",
+    "scalar_wire": "0cf288e21b4b02780f0cb7777586e29299c064dec1ec4cd9fb10636e100c6cd6",
+    "node4_wire": "9ead82001668348802d9016de7c5ad61320cacd92b4ab55f2f483c0e77ded063",
+    "name_or_name8_wire": "b37c372f3fae2ef336dbc226f1957cbb3a87c683ad507cd0f2f13bc11bffa8b1",
+    "upb_sdk_crate": "a169648cc34d6f327fea8919ca63f38261fb26405fde8879745dc0a483db328e",
+    "official_upb_c_archive": "428ee54f9a4a8dc6e666143510747b9c8e11d6dca4c9d51c4543d670c526fd7d",
+    "conda_protoc": "ba8aa98ace5087f070ca975d202599bcc72aaefcc68ba81105b41950930c2a07",
+    "cpp_runtime": "b1447a7be876b66bdaa16dc9273dd5f0b3466d458f9148f7b90a1746c74c5c09",
+    "generated_cpp": "255c2aaf51cb59e360bbaa8b4fe77aab1450553bb0f038fc5dae48c1733f2e1b",
+    "generated_cpp_header": "ad911f4401d3f91e23da0b2db98a134ebbdf3c0234b5c9683718d32485744150",
+    "generated_cpp_object": "01d4582f83d4800e6f2d5346df28e4035f42601db6a70e3a4cee84a339ed90af"
+  },
+  "packet_sha256": {
+    "rust/Cargo.toml": "31fe3d819d80c40d6868b095133e5aa288105b1c02e2ef67a5b80dc92a06e3a8",
+    "rust/Cargo.lock": "59fd7646fd40475ddad7cd96edb07a33efbd29e4037d4207b01e09edc6ee650f",
+    "rust/main.rs": "7e1736e0e8f5015da5e20d3aa691ae9cee0f735fb49caee5794b6a78f586c097",
+    "rust/meter.rs": "a32c3dfc5129b19629452a29d85855f30f150ec8522705781b424e485394b17a",
+    "c-upb/peer.c": "04ade388818dfc83861b7e5b1c88114577ee18b4ddda018901ff344e2b29010c",
+    "cpp/copy.cc": "7b4403ae81917c1a0441919fb607e6fb235373caee2816c85d81907f1ba72d53",
+    "cpp/allocation/meter.cc": "9e762f4a0f958c38015a345784927d75f07054bc3599a232ec1e8812b593c150",
+    "cpp/allocation/counts.patch": "1d54600348f27501ed9936cbfcdd6b94a0dbd94adf99d1b86df6434ecdf98fbd",
+    "drive.py": "1387bf1c42d5406ab6d317c7d11d58f9091d351cfd418fce807039eb94858d30",
+    "first/timings.csv": "ff25996273f3b39c1d39e792746579bd6286a8a5ec2d6adf9b6b9885f0639fc1",
+    "first/cgroup-before.txt": "0d66cbd239908a766406a5689cc6973d39541554dc542df62b2260cefb7ef72d",
+    "first/cgroup-after.txt": "779045763a06440190a7adb1f32931f2563d65b77939b30e0e073ac3b70ab24a",
+    "repeat/timings.csv": "d20853a01860423dab5491726c9703683dcf57cecb2a66001da2ee597ac9a134",
+    "repeat/cgroup-before.txt": "12152e5160a082aef696e37c85e7786f9416075e44e825bd3d726916df50e0f4",
+    "repeat/cgroup-after.txt": "c49260c50aaf2d6783c2c5af5d4f58716894b6a525672b5eec675a694a735414",
+    "allocations.csv": "5a41b1667b2b68885d50c19f78940bffbab8b2d377af6bbb04b584e2f01485d0",
+    "c-upb/counts.csv": "7e4d2619582606ce2e65092948e0cf666c1f72981a27d52b1f7b7e152ae5065f",
+    "cpp/allocation/counts.csv": "be01fef084e8936c5bb176eb165d1dea4bd802bc488cb5ca2f17c50b17d4639e"
+  }
+}

@@ -1,0 +1,11 @@
+[package]
+name="pbrs-kernel-lifecycle"
+version="0.0.0"
+edition="2021"
+publish=false
+[workspace]
+[dependencies]
+libc="0.2"
+protobuf={package="pbrs",path="../checkout"}
+[features]
+meter=[]

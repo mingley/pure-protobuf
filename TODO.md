@@ -129,6 +129,13 @@ fixture. Retain the raw samples, including ties and losses.
    [Arena measurements](docs/evidence/kernel-upb-lifecycle-20261207/first-message/README.md) ·
    [Generated C++ reader](docs/evidence/kernel-upb-lifecycle-20261207/cpp/README.md)
 
+   A clone now copies only the live bytes of each string field. For an
+   overwritten 1 KiB name, requested bytes fell from 9,866 to 1,305 and
+   the new code used 23% of its previous CPU. Four nested messages still
+   take 13 heap requests to clone, against one for C upb and one for C++.
+   Use that shape to test alternatives for field storage. Retain empty,
+   scalar, string and reused-destination controls. [Clone comparisons](docs/evidence/kernel-clone-20261207/README.md)
+
    The generated Rust kernel still needs field-specific UTF-8 policy in
    UK-04. Keep manually constructed public MiniTables compatible when adding
    the representation. The remaining strict singular and repeated cases

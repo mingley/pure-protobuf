@@ -4,6 +4,10 @@
 
 ## Development after the 0.2.4 candidate
 
+- Cloning a Google-generated Rust message now copies only the current
+  string and byte values and reuses the destination's field storage.
+  For a 1 KiB field assigned eight times, the clone needed 7 heap requests
+  for 1,305 bytes, down from 26 for 9,866 bytes. [Clone CPU and allocation costs](docs/evidence/kernel-clone-20261207/README.md)
 - The runtime for Google's generated Rust bindings now reports an encode
   error when a message or group exceeds Google's 99-child encoding depth.
   Appending preserves the caller's output buffer on that error. `MergeFrom`
