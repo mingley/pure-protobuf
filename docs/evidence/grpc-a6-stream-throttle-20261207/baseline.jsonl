@@ -1,0 +1,11 @@
+{"case": "control", "probe_status": "UNAVAILABLE", "previous_attempts": {"prime": [null], "stream": [], "probe": [null]}, "cancel_seen_at_probe": []}
+{"case": "held", "probe_status": "OK", "previous_attempts": {"prime": [null], "stream": [null], "probe": [null, "1"]}, "cancel_seen_at_probe": []}
+{"case": "ok", "probe_status": "OK", "previous_attempts": {"prime": [null], "stream": [null], "probe": [null, "1"]}, "cancel_seen_at_probe": []}
+{"case": "plain-ok", "probe_status": "OK", "previous_attempts": {"prime": [null], "stream": [null], "probe": [null, "1"]}, "cancel_seen_at_probe": []}
+{"case": "fatal", "probe_status": "OK", "previous_attempts": {"prime": [null], "stream": [null], "probe": [null, "1"]}, "cancel_seen_at_probe": []}
+{"case": "qualifying", "probe_status": "OK", "previous_attempts": {"prime": [null], "stream": [null], "probe": [null, "1"]}, "cancel_seen_at_probe": []}
+{"case": "abandon", "probe_status": "OK", "previous_attempts": {"prime": [null], "stream": [null], "probe": [null, "1"]}, "cancel_seen_at_probe": [true, true]}
+{"case": "high-fatal", "probe_status": "OK", "previous_attempts": {"prime": [], "stream": [null], "probe": [null, "1"]}, "cancel_seen_at_probe": []}
+{"case": "high-qualifying", "probe_status": "OK", "previous_attempts": {"prime": [], "stream": [null], "probe": [null, "1"]}, "cancel_seen_at_probe": []}
+{"case": "high-refusal", "probe_status": "OK", "previous_attempts": {"prime": [], "stream": [null], "probe": [null, "1"]}, "cancel_seen_at_probe": []}
+{"case": "repeat-eof", "probe_status": "UNAVAILABLE", "previous_attempts": {"prime": [null, null, null], "stream": [null], "probe": [null]}, "cancel_seen_at_probe": []}

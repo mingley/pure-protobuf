@@ -18,7 +18,7 @@ The matrix covers cross-language (`A`) and protocol-level (`G`) proposals in
 
 | gRFC | Title | Status | Notes |
 |---|---|---|---|
-| A6 | Client retries | partial | Transparent retry, unary policy retry and hedging, and pre-commit server-streaming policy retry are available. Pushback resets ordinary backoff, and native handlers can read previous attempt counts. Sequential retries debit the bucket per qualifying pre-commit failure. Unary hedges still account on the final call outcome, streams credit before final trailers, and client-streaming and bidi need call-site replay. [Retry contract](retry-contract.md) · [Official peer comparison](evidence/grpc-a6-throttle-20261207/README.md) |
+| A6 | Client retries | partial | Transparent retry, unary policy retry and hedging, and pre-commit server-streaming policy retry are available. Pushback resets ordinary backoff, and native handlers can read previous attempt counts. Sequential retries charge each qualifying pre-commit failure. Committed server streams credit observed OK and charge qualifying final peer errors once. Per-attempt hedge accounting, bucket continuity on config replacement, and client-streaming and bidi replay remain open. [Retry contract](retry-contract.md) · [Pre-commit attempts](evidence/grpc-a6-throttle-20261207/README.md) · [Committed stream cases](evidence/grpc-a6-stream-throttle-20261207/README.md) |
 | A8 | Client-side keepalive | shipped | `keep_alive_interval` / `keep_alive_timeout`, idle PINGs. |
 | A9 | Server-side connection management | shipped | `max_connection_age`/`idle`, GOAWAY drain, `serve_with_shutdown`. |
 | A15 | Promote reflection | shipped | `grpc.reflection.v1` server. |

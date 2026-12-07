@@ -4,6 +4,10 @@
 
 ## Development after the 0.2.4 candidate
 
+- A pending or abandoned server stream no longer refunds the native gRPC
+  client's retry budget. A completed OK stream refunds once. A qualifying
+  failure in final trailers charges the budget for future calls, even after
+  the caller received a message. [Wire cases and official peer results](docs/evidence/grpc-a6-stream-throttle-20261207/README.md)
 - Strict parsing of message-valued maps in Google's generated Rust bindings
   now reports an incomplete required field even when a later fragment or
   entry supplies it. Partial parsing still exposes the completed value.

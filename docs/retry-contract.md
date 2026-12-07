@@ -115,9 +115,13 @@ the socket unregisters in the meantime. If the socket entry is already missing
 at lookup, neither start nor end is recorded. An unregistered socket is no
 longer queryable; a surviving parent subchannel can still receive the end count.
 
-Pre-commit server-streaming failures use the unary debit rules. An opened
-stream currently earns credit when the headers arrive. Accounting for its
-terminal trailers remains open.
+Pre-commit server-streaming failures use the unary debit rules. Once a
+response commits the call, a valid trailers-only OK earns credit immediately.
+For a stream with a body, reading to clean completion credits the original
+bucket exactly once. A qualifying peer failure read from final trailers
+debits once and never replays the call. Dropping a stream, cancelling a read,
+or encountering a local decoding error leaves the balance alone.
+[Server-streaming cases and peer differences](evidence/grpc-a6-stream-throttle-20261207/README.md)
 
 ---
 

@@ -7,8 +7,8 @@ handler; applications must provide their own idempotency or deduplication.
 
 This is the implementation contract for selection, replay, throttling, and
 pushback. Unary retry and hedging ship, as does server-streaming retry before
-commitment. Client-streaming and bidirectional replay remain application work;
-streaming throttling accounting is approximate (§8).
+commitment. Server streams settle the retry budget when the client observes
+their final status (§8). Applications handle client-streaming and bidirectional replay.
 
 - **Task:** FL-06 ("Approve explicit service-config retry semantics")
 - **Pinned Standards:** gRFC A6 (client retries) at
@@ -259,10 +259,16 @@ decimal places. [A6 validation](https://github.com/grpc/proposal/blob/6342be729b
   admission failures, caller cancellation and expiration of the overall
   deadline leave the balance alone. An in-flight sequential call keeps the
   bucket it selected with its method policy.
-- Server-streaming calls currently credit a successfully opened stream
-  before its final trailers arrive. Unary hedging still accounts for the
-  logical call's final outcome. Cross-call examples compare native behavior
-  with an official grpcio server. [Peer observations and replay](evidence/grpc-a6-throttle-20261207/README.md)
+- A sequential server-streaming call credits the bucket once when it observes
+  a successful end of stream, including on methods without a retry policy.
+  A valid trailers-only OK earns credit immediately. For a response with a
+  body, the caller must read to completion or drain it with `trailers()`.
+  An open or abandoned stream earns no credit. After commitment an observed
+  retryable peer status or a peer refusal debits the bucket once. Commitment
+  prevents another attempt on that call. Local read and framing errors leave
+  the bucket alone. [Public clients against an official server](evidence/grpc-a6-stream-throttle-20261207/README.md)
+- Unary hedging still accounts on the logical call's final outcome.
+  [Sequential attempts against an official server](evidence/grpc-a6-throttle-20261207/README.md)
 - A throttled call reports its last RPC status and increments `throttled`
   (§10).
 
@@ -548,10 +554,10 @@ Each policy attempt re-acquires a connection through the pool/LB in force:
    reject `retryPolicy` for these shapes at lookup time with
    `InvalidArgument` on the call. Which failure mode do we want — silent
    no-retry or loud per-call error?
-3. **Streaming throttling accounting:** §8 records the headers-tap
-   approximation as known follow-up. Is that acceptable to ship behind the
-   existing tests, or should FL-09 block on A6-faithful streaming
-   accounting first?
+3. **Remaining throttling coverage.** Qualify per-attempt hedge accounting,
+   client-streaming and bidirectional terminal outcomes, and bucket continuity
+   across resolver service-config replacements. §8 describes the tested
+   sequential paths.
 4. **`"0s"` backoff/pushback semantics:** vector 13 accepts `"0s"`. A zero
    initial backoff plus jitter yields ~zero sleeps (hot retry loop until
    throttling or attempts bite). Should `initialBackoff: "0s"` be invalid,
