@@ -1,0 +1,6 @@
+{"form": "empty", "behavior": "stall", "status": "OK", "previous": [null, "1"]}
+{"form": "empty", "behavior": "prompt", "status": "UNAVAILABLE", "previous": [null]}
+{"form": "listed", "behavior": "prompt", "status": "OK", "previous": [null, "1"]}
+{"form": "absent", "behavior": "stall", "status": "OK", "previous": [null, "1"]}
+{"form": "no-timeout", "behavior": "prompt", "status": "INVALID_ARGUMENT", "previous": []}
+{"form": "malformed", "behavior": "prompt", "status": "INVALID_ARGUMENT", "previous": []}

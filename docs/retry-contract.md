@@ -60,7 +60,9 @@ uppercase name even when the selected gRFC permits either form.
   pushback values stop further retries per the pinned A6 wire syntax (`0` or
   `[1-9][0-9]*`).
 - `perAttemptRecvTimeout` bounds each attempt. When it expires, the attempt
-  retries on its own, without consulting the retryable status set.
+  can retry regardless of the status list. Use an explicit empty list to retry
+  only on timer expiry. A prompt peer error then returns after one attempt.
+  [Native, grpcio and grpc-java behavior](evidence/grpc-a6-timeout-only-20261207/README.md)
 - `hedgingPolicy` sends duplicate unary attempts. Ordinary initial response
   headers commit the hedge race to that attempt and cancel in-flight sibling
   attempts with `RST_STREAM(CANCEL)`; otherwise the first completed `OK` or

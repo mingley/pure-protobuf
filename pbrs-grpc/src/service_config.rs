@@ -234,7 +234,8 @@ pub struct RetryPolicy {
     pub backoff_multiplier: f64,
     /// Per-attempt receive timeout, if set.
     pub per_attempt_recv_timeout: Option<Duration>,
-    /// Status codes that may be retried. Never empty.
+    /// Status codes eligible for retry. An empty set requires a per-attempt
+    /// receive timeout and permits retries only when that timer expires.
     pub retryable_status_codes: BTreeSet<Code>,
 }
 
@@ -1166,9 +1167,9 @@ fn parse_retry_policy(index: usize, value: &serde_json::Value) -> Result<RetryPo
         .get("retryableStatusCodes")
         .ok_or_else(|| Status::invalid_argument(format!("{codes_path} is required")))?;
     let retryable_status_codes = parse_status_codes(codes, &codes_path)?;
-    if retryable_status_codes.is_empty() {
+    if retryable_status_codes.is_empty() && per_attempt_recv_timeout.is_none() {
         return Err(Status::invalid_argument(format!(
-            "{codes_path} must not be empty"
+            "{codes_path} must not be empty without perAttemptRecvTimeout"
         )));
     }
     Ok(RetryPolicy {

@@ -2441,6 +2441,36 @@ async fn per_attempt_timeout_retries_without_listing_deadline() {
 }
 
 #[tokio::test]
+async fn receive_timeout_only_retries_slow_attempts_but_keeps_prompt_errors() {
+    let json = r#"{"methodConfig": [{"name": [{}], "timeout": "10s",
+        "retryPolicy": {"maxAttempts": 2,
+        "initialBackoff": "0.005s", "maxBackoff": "0.01s",
+        "backoffMultiplier": 1.0, "perAttemptRecvTimeout": "0.1s",
+        "retryableStatusCodes": []}}]}"#;
+    let (service, channel, _guard) = channel_with(
+        Scripted::new(vec![
+            Step::SleepOk(Duration::from_secs(5), "slow"),
+            Step::Ok("second"),
+            Step::Fail(Code::Unavailable),
+        ]),
+        json,
+    )
+    .await;
+    assert_eq!(
+        name_of(say_hello(&channel).await.unwrap().get_ref()),
+        "second"
+    );
+    assert_eq!(service.calls(), 2);
+    assert_eq!(
+        say_hello(&channel).await.unwrap_err().code(),
+        Code::Unavailable
+    );
+    assert_eq!(service.calls(), 3);
+    assert_eq!(channel.retry_stats().policy_retries, 1);
+    assert_eq!(channel.retry_stats().per_attempt_timeouts, 1);
+}
+
+#[tokio::test]
 async fn streaming_retry_recovers_before_headers() {
     let json = r#"{"methodConfig": [{"name": [{}], "retryPolicy": {
         "maxAttempts": 3, "initialBackoff": "0.01s", "maxBackoff": "0.05s",

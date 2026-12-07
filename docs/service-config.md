@@ -116,7 +116,7 @@ method entry never loosens an explicit channel cap (tightest-wins in
 | `initialBackoff` | duration string | Required. Must parse per §5. |
 | `maxBackoff` | duration string | Required. Must parse per §5. |
 | `backoffMultiplier` | number | Required. Must be positive and finite. |
-| `retryableStatusCodes` | array | Required and nonempty. Use gRPC integer codes 0–16 or case-insensitive names. Quoted numeric strings accepted by `Code::from_str` also work. An invalid entry identifies its index in the configuration error. |
+| `retryableStatusCodes` | array | Required. An empty array with `perAttemptRecvTimeout` retries only expired attempts. A prompt peer error is returned to the caller. Use gRPC integer codes 0–16 or case-insensitive names. Quoted numeric strings accepted by `Code::from_str` also work. An invalid entry identifies its index in the configuration error. |
 | `perAttemptRecvTimeout` | duration string | Optional. When present must parse per §5. |
 
 Backoff between attempts is jittered exponential: for retry index `n`
@@ -456,8 +456,9 @@ baseline `f0 = {"maxAttempts": 3, "initialBackoff": "0.1s", "maxBackoff":
 15. `backoffMultiplier` missing / `0` / `-1.5` / `"2"` / `NaN` / `Infinity`
     → invalid (required, positive, finite). (JSON has no NaN/Infinity
     literals; they arrive via `parse_value` overlays.)
-16. `retryableStatusCodes` missing / `[]` / `"UNAVAILABLE"` (non-array) →
-    invalid.
+16. Missing `retryableStatusCodes` or a non-array value → invalid.
+    `[]` is valid when `perAttemptRecvTimeout` is set. An empty array
+    without a receive timeout is invalid.
 17. Retry and hedging both accept `[14]`, `["UNAVAILABLE"]`,
     `["unavailable"]` and the native extension `["14"]` for the same code.
     An unknown name, an out-of-range integer or a non-integer status fails

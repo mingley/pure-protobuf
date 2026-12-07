@@ -1,0 +1,6 @@
+{"form": "empty", "behavior": "stall", "status": "CLIENT_REJECTED", "previous": []}
+{"form": "empty", "behavior": "prompt", "status": "CLIENT_REJECTED", "previous": []}
+{"form": "listed", "behavior": "prompt", "status": "OK", "previous": [null, "1"]}
+{"form": "absent", "behavior": "stall", "status": "CLIENT_REJECTED", "previous": []}
+{"form": "no-timeout", "behavior": "prompt", "status": "CLIENT_REJECTED", "previous": []}
+{"form": "malformed", "behavior": "prompt", "status": "CLIENT_REJECTED", "previous": []}

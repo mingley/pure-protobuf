@@ -4,6 +4,10 @@
 
 ## Development after the 0.2.4 candidate
 
+- A native gRPC client can now retry solely when an attempt takes too long.
+  Set `retryableStatusCodes` to `[]` and supply `perAttemptRecvTimeout`.
+  A prompt `UNAVAILABLE` is returned after one attempt.
+  [Retry policy fields](docs/service-config.md#4-retry-policy-fields-and-validation)
 - Native gRPC binary logs now record one entry per message when a client
   or server sends shared bytes. A message split across several buffers
   keeps its original length and applies the capture limit once. Previously
