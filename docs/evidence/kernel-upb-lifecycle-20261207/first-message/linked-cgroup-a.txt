@@ -1,0 +1,3 @@
+nr_periods 32473 32492
+nr_throttled 604 604
+throttled_usec 8725391 8725391

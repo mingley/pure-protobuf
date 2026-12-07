@@ -1,0 +1,60 @@
+--- a/src/runtime/arena.rs
++++ b/src/runtime/arena.rs
+@@ -10,0 +11 @@
++use std::ptr::NonNull;
+@@ -14,0 +16,13 @@
++/// Owns one message allocation while generated bindings use pointers into it.
++/// Moving the owner during arena fusion only moves the raw pointer.
++#[derive(Debug)]
++struct ArenaMessage(NonNull<MsgData>);
++
++impl Drop for ArenaMessage {
++    fn drop(&mut self) {
++        // SAFETY: alloc_msg transfers one Box to this non-cloneable owner.
++        // Moving the owner preserves the allocation, and only Drop reclaims it.
++        unsafe { drop(Box::from_raw(self.0.as_ptr())) }
++    }
++}
++
+@@ -17,6 +31,2 @@
+-    // Boxed so pointers handed to rust_out stay valid across Vec growth.
+-    #[expect(
+-        clippy::vec_box,
+-        reason = "upb-shaped repeated message slots are Box<Msg>"
+-    )]
+-    msgs: Vec<Box<MsgData>>,
++    first_msg: Option<ArenaMessage>,
++    other_msgs: Vec<ArenaMessage>,
+@@ -39,0 +50,10 @@
++impl ArenaInner {
++    fn keep_message(&mut self, message: ArenaMessage) {
++        if self.first_msg.is_none() {
++            self.first_msg = Some(message);
++        } else {
++            self.other_msgs.push(message);
++        }
++    }
++}
++
+@@ -55 +75,2 @@
+-                msgs: Vec::new(),
++                first_msg: None,
++                other_msgs: Vec::new(),
+@@ -71 +92,4 @@
+-        s.msgs.append(&mut o.msgs);
++        if let Some(first) = o.first_msg.take() {
++            s.keep_message(first);
++        }
++        s.other_msgs.append(&mut o.other_msgs);
+@@ -93,7 +117,4 @@
+-        let mut owner = self.inner.borrow_mut();
+-        owner.msgs.push(b);
+-        owner
+-            .msgs
+-            .last_mut()
+-            .expect("message was just inserted")
+-            .as_mut() as *mut MsgData
++        let raw = NonNull::new(Box::into_raw(b)).expect("Box always has a nonnull pointer");
++        let message = ArenaMessage(raw);
++        self.inner.borrow_mut().keep_message(message);
++        raw.as_ptr()

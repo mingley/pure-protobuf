@@ -88,3 +88,7 @@ the last argument to run the checks and allocation batches without timing.
 work=$(mktemp -d)
 bash "$stages/run.sh" "$PWD" "$crate" "$carchive" "$work" "$cpu"
 ```
+
+[Two arena storage experiments](../first-message/README.md) compares the
+first-message slot and linked-node alternatives on flat and recursive
+generated messages, with direct C upb and allocator controls.

@@ -1,0 +1,85 @@
+--- a/src/runtime/arena.rs
++++ b/src/runtime/arena.rs
+@@ -10,0 +11 @@
++use std::ptr::{NonNull, addr_of_mut};
+@@ -14,0 +16,56 @@
++struct MessageNode {
++    data: MsgData,
++    next: Option<NonNull<MessageNode>>,
++}
++
++/// Owns a chain of boxed nodes. A nonempty chain's tail has no successor.
++/// Generated message pointers refer only to `data`; links stay private.
++#[derive(Debug, Default)]
++struct MessageList {
++    head: Option<NonNull<MessageNode>>,
++    tail: Option<NonNull<MessageNode>>,
++}
++
++impl MessageList {
++    fn push(&mut self, data: MsgData) -> *mut MsgData {
++        let node = Box::new(MessageNode {
++            data,
++            next: self.head,
++        });
++        let ptr = NonNull::new(Box::into_raw(node)).expect("Box has a nonnull pointer");
++        self.head = Some(ptr);
++        if self.tail.is_none() {
++            self.tail = Some(ptr);
++        }
++        // SAFETY: this fresh node is now owned by the list. Its data stays at
++        // the same address through list growth and transfer between arenas.
++        unsafe { addr_of_mut!((*ptr.as_ptr()).data) }
++    }
++
++    fn append(&mut self, other: &mut Self) {
++        let Some(head) = other.head.take() else {
++            return;
++        };
++        if let Some(tail) = self.tail {
++            // SAFETY: these are disjoint lists. The tail and its private link
++            // are live. Write only the link, preserving pointers to its data.
++            unsafe { addr_of_mut!((*tail.as_ptr()).next).write(Some(head)) };
++        } else {
++            self.head = Some(head);
++        }
++        self.tail = other.tail.take();
++    }
++}
++
++impl Drop for MessageList {
++    fn drop(&mut self) {
++        while let Some(ptr) = self.head {
++            // SAFETY: each node originated in Box::into_raw and belongs to
++            // exactly one list. Read its non-owning successor before dropping
++            // this Box. The next iteration reclaims the successor.
++            let node = unsafe { Box::from_raw(ptr.as_ptr()) };
++            self.head = node.next;
++        }
++    }
++}
++
+@@ -17,6 +74 @@
+-    // Boxed so pointers handed to rust_out stay valid across Vec growth.
+-    #[expect(
+-        clippy::vec_box,
+-        reason = "upb-shaped repeated message slots are Box<Msg>"
+-    )]
+-    msgs: Vec<Box<MsgData>>,
++    msgs: MessageList,
+@@ -55 +107 @@
+-                msgs: Vec::new(),
++                msgs: MessageList::default(),
+@@ -86 +138 @@
+-        let b = Box::new(MsgData {
++        self.inner.borrow_mut().msgs.push(MsgData {
+@@ -92,8 +144 @@
+-        });
+-        let mut owner = self.inner.borrow_mut();
+-        owner.msgs.push(b);
+-        owner
+-            .msgs
+-            .last_mut()
+-            .expect("message was just inserted")
+-            .as_mut() as *mut MsgData
++        })

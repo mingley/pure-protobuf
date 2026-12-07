@@ -117,12 +117,14 @@ fixture. Retain the raw samples, including ties and losses.
    default took 107 ns. A proposed reuse of a child wire window helped the
    depth-eight case but slowed depth four. Keep both depths and access patterns
    when measuring the next change.
-   For the official Rust binding kernel, reduce the five heap requests required
-   to construct a six-field message, then recheck arena fusion and nested
-   messages. Direct C upb used one request. Construction explained 41–52% of
-   the CPU gap in the 23-byte scalar decode. Repeat the same-lifetime
-   control with generated C++.
-   [Stage times and allocation counts](docs/evidence/kernel-upb-lifecycle-20261207/stages/README.md)
+   The official Rust binding kernel now takes four heap requests to create
+   the six-field message. Linking arena nodes removed one request and cut
+   eight-message fusion CPU by 22–24%. C upb takes one request and still
+   uses about half the CPU on the 23-byte decode. Profile the separate
+   slot and presence allocations, retaining depth-four parsing, fusion and
+   teardown controls. Repeat on an independent host.
+   [Stage breakdown](docs/evidence/kernel-upb-lifecycle-20261207/stages/README.md) ·
+   [Arena measurements, including the rejected layout](docs/evidence/kernel-upb-lifecycle-20261207/first-message/README.md)
 2. **Live client uploads.** Measure 64 messages of 512 bytes on a fixed
    server with the same codec. A larger first buffer saved 24% of requested
    allocation bytes per RPC. Interactive eight-message bidi lost 2.45% in
