@@ -30,6 +30,17 @@ The grpcio wheel gates on presence of a retry policy, filters nonretryable statu
 
 For trailers-only UNAVAILABLE the two official clients replayed the small request sequence once. The peer received both messages again, with `grpc-previous-rpc-attempts: 1` on the second stream. The native kernel sent the caller-driven request stream once in every case. Committed calls had one stream attempt for every peer. This screen covers two small input messages and one connection.
 
+## Forwarding an upstream response
+
+At `afd21a8`, a native server returning its upstream `Streaming<T>` directly
+uses the same terminal accounting as an application reading each response.
+The relay's downstream consumer verified the first message and final status.
+A follow-up unary probe on its upstream channel verified the credit for OK
+and debit for an explicit refusal on both server-streaming and bidi. Both
+relay regressions failed before the change. The 24 native cases above
+were repeated after it and produced byte-for-byte identical observations.
+[Public relay tests](../../../pbrs-grpc/tests/streaming_final_status.rs) · [Seven changed source files](relay-source.sha256)
+
 ## Replay
 
 Use the Linux x86-64 CPython 3.12 grpcio wheel, Java 21, Rust 1.100.0 and the dependency hashes from the prior hedging screen. Run the native consumer from a checkout at `e756bdd1db8279024507901708d4dd288c5f18c7`. The local baseline executable had SHA256 `0f4a2b4d8a858da29f4d8dab6de6894484d262f46873e963452f94f28881039b`. The candidate runtime is commit `06f71b4`. Its five changed files are recorded in the [source checksum list](candidate-source.sha256). Its local executable had SHA256 `1d1e07058a3bb7aa4cc8c492f3592eb18fe4a688d5230ceaaed512f7831ba86e`. Local checkout paths can change executable hashes. [Peer installation and dependency pins](../grpc-a6-hedge-throttle-20261207/README.md#replay) · [Native client](native.rs) · [Java client](InputPeer.java) · [Official server and Python client](oracle.py)
