@@ -1,0 +1,25 @@
+{
+  "source": "c952272e4878541027c279e0a6845b0cd8f5083b",
+  "verified_crate_inputs": 74,
+  "rust": "rustc 1.100.0 (0ef1bc386 2026-11-09), stable release profile, default pbrs features; locked offline",
+  "protoc": "35.1, kernel=upb",
+  "c_compiler": "cc (Debian 14.2.0-19) 14.2.0",
+  "liblibupb_archive_sha256": "428ee54f9a4a8dc6e666143510747b9c8e11d6dca4c9d51c4543d670c526fd7d",
+  "upb_header_sha256": "a9fd697a9e280a180019bbf9d2ad735731896093a5a6edef00f88a3a9ce036ec",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "linux": "6.18.64",
+  "timing_cpu": 2,
+  "build_cpu": 3,
+  "cgroup_cpu_max": "400000 100000",
+  "began": "2026-12-07T20:01:54Z",
+  "ended": "2026-12-07T20:02:00Z",
+  "sha256": {
+    "work/cpu": "7e087e54b04e18082f25b0ca13d0fde19e0f9d047ab0caf48cf90f31b4bc3280",
+    "work/meter": "b353e3787205712d63d4927083a0ff5797f4bfc160af9af86935139455ee40e9",
+    "work/c": "45d7b93d5305b0b18cd1697b421e2b328c2a47f56311fbe0523521d071f92de3",
+    "work/probe/src/wide.u.pb.rs": "b4430c18e183627751251dc24dc2c7c19a48128926af59a1033259022df642ce",
+    "work/probe/src/cases.rs": "e46337aa57e11739e462f56fcedcf8f0553fb7a8933356a239893a7f2c0d35af",
+    "work/probe/src/controls.u.pb.rs": "6aa709dd1b4782793888fd01d7f787390666d3c83ffb79eb2d09a0614444d729",
+    "work/probe/wire.bin": "0cf288e21b4b02780f0cb7777586e29299c064dec1ec4cd9fb10636e100c6cd6"
+  }
+}

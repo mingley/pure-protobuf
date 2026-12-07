@@ -169,7 +169,11 @@ fixture. Retain the raw samples, including ties and losses.
    stock speed on the same host. On those same 23 bytes, strict parsing used
    1.023× and 1.011× the CPU of partial parsing in paired captures. Both
    requested 310 bytes. The partial API also accepted incomplete required
-   fields. Keep strict validation in comparisons with Google.
+   fields. Keep strict validation in comparisons with Google. Grouping 16
+   scalar inputs under one owner reduced 64 allocation requests to four.
+   At the same lifetime and with the same typed reads, C upb still used 65%
+   of Rust CPU. Nested children and maps retained memory until owner drop.
+   [Fresh and reused generated messages](docs/evidence/kernel-upb-lifecycle-20261207/message-reuse/README.md) ·
    [Map finalization trial](docs/evidence/kernel-upb-lifecycle-20261207/map-finalization/README.md) ·
    [Strict and partial parsing, nested controls and replay](docs/evidence/kernel-upb-lifecycle-20261207/required-validation/README.md)
 

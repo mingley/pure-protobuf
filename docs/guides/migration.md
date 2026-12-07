@@ -358,6 +358,11 @@ Google's `protobuf` 4.x crate uses the upb kernel. `pbrs` uses its own runtime.
   zero-allocation empty collections.
 - **Compatibility**: the [compatibility guide](../codegen-compatibility.md)
   lists the supported Google-generated consumers and runtime differences.
+- **Reusing a Google-generated message.** Call `clear_and_parse` on an owned
+  message when processing a bounded batch of scalar payloads. A batch of 16
+  six-scalar parses needed four heap requests in total. Nested children and
+  string maps can retain storage until the message drops. The example shows
+  where to bound its lifetime. [Code and allocation measurements](../evidence/kernel-upb-lifecycle-20261207/message-reuse/README.md)
 
 ---
 
