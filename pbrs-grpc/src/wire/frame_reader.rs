@@ -672,7 +672,7 @@ pub(crate) async fn read_one_message<T: CodecMessage>(
         reader.push(chunk);
         if tap.is_none() && found.is_none() {
             if let Some(res) = reader.try_decode_uncompressed_slice::<T>() {
-                found = Some(res?);
+                found = Some(res.map_err(Status::into_application_error)?);
             }
         }
         while let Some(frame) = reader.next_frame()? {
@@ -682,7 +682,10 @@ pub(crate) async fn read_one_message<T: CodecMessage>(
             if let Some(tap) = tap {
                 tap.log_read(&frame.payload);
             }
-            found = Some(decode_frame(frame, limits, accept_gzip, codec)?);
+            found = Some(
+                decode_frame(frame, limits, accept_gzip, codec)
+                    .map_err(Status::into_application_error)?,
+            );
         }
     }
     if let Err(framing_error) = reader.finish() {

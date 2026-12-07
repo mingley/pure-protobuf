@@ -103,13 +103,14 @@ can remain eligible for policy retry. Streaming tests cover both accept shapes:
 - stream-created-then-cancelled matches the explicit
   streaming-transport-cancel verdict.
 
-Client-streaming and bidirectional streaming stay call-site retries because
-the kernel has no replay buffer.
+Client-streaming and bidirectional retries remain a call-site decision. Each
+native call sends its request stream once. Both shapes participate in the
+channel's retry budget. [Streaming request accounting](#streaming-request-accounting)
 
-Every policy outcome (unary attempts, hedging sends, and streaming calls)
-records into channel-scoped lock-free `RetryStats` counters. They are exported
-through `Channel::retry_stats` for GF-01/A96 channelz and OpenTelemetry (OTel)
-export.
+Unary and server-streaming policy executors record call and attempt counts
+in channel-scoped `RetryStats`. An application can read them through
+`Channel::retry_stats`. Uploads share the token bucket without adding
+policy attempts to these counters.
 
 When the coordinator selects a panicking hedged attempt before cancellation,
 the deadline, or another terminal outcome, it propagates that panic to the call
@@ -128,6 +129,21 @@ bucket exactly once. A qualifying peer failure read from final trailers
 debits once and never replays the call. Dropping a stream, cancelling a read,
 or encountering a local decoding error leaves the balance alone.
 [Server-streaming cases and peer differences](evidence/grpc-a6-stream-throttle-20261207/README.md)
+
+### Streaming request accounting
+
+Client-streaming credits a successful call once after the peer supplies the
+required response message and OK status. Bidirectional calls credit a valid
+trailers-only OK immediately. With a response body, reading to its successful
+end earns the credit. An open or abandoned response stream earns none.
+
+A retryable status, a configured nonfatal hedging status, or an explicit
+refusal to retry from the upload target costs one token. A refusal also
+counts on a method without a retry policy. A caller can forward another
+RPC's error through `StreamSender::fail`. The returned status preserves
+its metadata, pushback and transport cause. That input failure, local codec
+errors, caller cancellation and local deadline expiry leave the target
+bucket unchanged. [Wire regressions](../pbrs-grpc/tests/streaming_final_status.rs)
 
 ---
 

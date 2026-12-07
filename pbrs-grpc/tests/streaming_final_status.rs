@@ -67,6 +67,9 @@ enum Terminal {
     HeadersOnlyUnavailable,
     HeadersOnlyMissing,
     HeldOk,
+    NegativePushback,
+    RefusedStream,
+    AwaitProducerReset,
 }
 
 struct Reply {
@@ -152,12 +155,27 @@ impl Peer {
                         let state = state.clone();
                         handlers.spawn(async move {
                             let mut recv = request.into_body();
+                            if matches!(reply.terminal, Terminal::AwaitProducerReset) {
+                                let chunk = recv.data().await.expect("request body").expect("request DATA");
+                                assert!(!chunk.is_empty());
+                                recv.flow_control().release_capacity(chunk.len()).expect("request credit");
+                                state.waiting_headers.notify_one();
+                                let reason = std::future::poll_fn(|cx| respond.poll_reset(cx)).await.expect("producer reset");
+                                assert_eq!(reason, h2::Reason::CANCEL);
+                                state.cancelled_before_headers.notify_one();
+                                return;
+                            }
                             while let Some(chunk) = recv.data().await {
                                 let chunk = chunk.expect("request DATA");
                                 recv.flow_control().release_capacity(chunk.len()).expect("request credit");
                             }
                             assert!(recv.trailers().await.expect("request trailers").is_none());
                             state.half_closes.fetch_add(1, Ordering::SeqCst);
+                            if matches!(reply.terminal, Terminal::RefusedStream) {
+                                respond.send_reset(h2::Reason::REFUSED_STREAM);
+                                state.responses.fetch_add(1, Ordering::SeqCst);
+                                return;
+                            }
                             if matches!(reply.terminal, Terminal::HeldOk) {
                                 state.waiting_headers.notify_one();
                                 tokio::select! {
@@ -200,6 +218,9 @@ impl Peer {
                                         trailers.insert("grpc-status", "3".parse().expect("status"));
                                         trailers.insert("grpc-message", "bad%20input".parse().expect("message"));
                                         trailers.insert("grpc-status-details-bin", "CAE=".parse().expect("details"));
+                                    } else if matches!(reply.terminal, Terminal::NegativePushback) {
+                                        trailers.insert("grpc-status", "3".parse().expect("status"));
+                                        trailers.insert("grpc-retry-pushback-ms", "-1".parse().expect("negative pushback"));
                                     } else if matches!(reply.terminal, Terminal::DeadlineExceeded) {
                                         trailers.insert("grpc-status", "4".parse().expect("status"));
                                         trailers.insert("grpc-message", "deadline%20mid-frame".parse().expect("message"));
@@ -960,6 +981,235 @@ async fn partial_response_with_ok_missing_or_malformed_status_is_still_invalid()
                 assert_eq!(status.code(), Code::Internal, "path {path}");
                 assert_eq!(status.message(), "truncated gRPC frame");
                 peer.finish(1).await;
+            }
+        }
+    }
+}
+
+type UploadResult = Result<Option<Streaming<HelloReply>>, Status>;
+
+fn begin_upload(
+    channel: &Channel,
+    path: &'static str,
+) -> (
+    pbrs_grpc::StreamSender<HelloRequest>,
+    JoinHandle<UploadResult>,
+) {
+    if path == BIDI {
+        let (sender, call) = channel.bidi::<HelloRequest, HelloReply>(path, Request::new(()));
+        (
+            sender,
+            tokio::spawn(async move { call.await.map(|response| Some(response.into_inner())) }),
+        )
+    } else {
+        let (sender, call) =
+            channel.client_streaming::<HelloRequest, HelloReply>(path, Request::new(()));
+        (
+            sender,
+            tokio::spawn(async move {
+                call.await.map(|response| {
+                    assert_reply(response.into_inner(), "reply");
+                    None
+                })
+            }),
+        )
+    }
+}
+
+async fn upload_budget_peer(target: Reply, at_threshold: bool) -> (Channel, Peer) {
+    let unavailable = || Reply {
+        terminal: Terminal::HeadersOnlyUnavailable,
+        ..Reply::missing(UNARY)
+    };
+    let mut replies = Vec::new();
+    if at_threshold {
+        replies.extend([unavailable(), unavailable()]);
+    }
+    replies.extend([target, unavailable(), Reply::ok(UNARY)]);
+    let (channel, peer) = Peer::start(replies).await;
+    let channel = channel
+        .service_config(
+            r#"{"methodConfig":[{"name":[{}],"retryPolicy":{
+        "maxAttempts":2,"initialBackoff":"0s","maxBackoff":"0s","backoffMultiplier":1,
+        "retryableStatusCodes":["UNAVAILABLE","DEADLINE_EXCEEDED","INTERNAL"]}}],
+        "retryThrottling":{"maxTokens":4,"tokenRatio":4}}"#,
+        )
+        .expect("upload/probe policy");
+    if at_threshold {
+        let status = bounded(unary_call(&channel, UNARY))
+            .await
+            .expect_err("drain to two tokens");
+        assert_eq!(status.code(), Code::Unavailable);
+        assert_eq!(channel.retry_stats().policy_retries, 1);
+    }
+    (channel, peer)
+}
+
+async fn assert_upload_probe(channel: &Channel, peer: &Peer, at_threshold: bool, retries: bool) {
+    let outcome = bounded(unary_call(channel, UNARY))
+        .await
+        .map(|r| assert_reply(r.into_inner(), "reply"))
+        .map_err(|s| s.code());
+    assert_eq!(
+        outcome,
+        if retries {
+            Ok(())
+        } else {
+            Err(Code::Unavailable)
+        }
+    );
+    assert_eq!(
+        channel.retry_stats().policy_retries,
+        u64::from(at_threshold) + u64::from(retries)
+    );
+    assert_eq!(
+        peer.observed.calls.load(Ordering::SeqCst),
+        2 * usize::from(at_threshold) + 2 + usize::from(retries)
+    );
+}
+
+#[tokio::test]
+async fn upload_shapes_account_for_terminal_wire_status_without_replay() {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Read {
+        Finish,
+        Headers,
+        Open,
+        DropOpen,
+    }
+    for path in [CLIENT_STREAM, BIDI] {
+        let bidi = path == BIDI;
+        let headers_error = (!bidi).then_some(Code::Internal);
+        for (terminal, bytes, read, error, change) in [
+            (Terminal::Ok, REPLY, Read::Finish, None, 1),
+            (
+                Terminal::HeadersOnlyOk,
+                REPLY,
+                Read::Headers,
+                headers_error,
+                i32::from(bidi),
+            ),
+            (
+                Terminal::DeadlineExceeded,
+                REPLY,
+                Read::Finish,
+                Some(Code::DeadlineExceeded),
+                -1,
+            ),
+            (
+                Terminal::NegativePushback,
+                REPLY,
+                Read::Finish,
+                Some(Code::InvalidArgument),
+                -1,
+            ),
+            (
+                Terminal::Ok,
+                &[0, 0][..],
+                Read::Finish,
+                Some(Code::Internal),
+                0,
+            ),
+            (Terminal::Ok, REPLY, Read::Open, None, 0),
+            (Terminal::Ok, REPLY, Read::DropOpen, None, 0),
+        ] {
+            let hold_data = matches!(read, Read::Open | Read::DropOpen);
+            if hold_data && !bidi {
+                continue;
+            }
+            // From full, an extra debit suppresses the probe. At half, a credit enables it.
+            for at_threshold in [false, true] {
+                if (change > 0 && !at_threshold) || (change < 0 && at_threshold) {
+                    continue;
+                }
+                let target = Reply {
+                    terminal,
+                    chunks: vec![Bytes::from_static(bytes)],
+                    hold_data,
+                    ..Reply::ok(path)
+                };
+                let (channel, peer) = upload_budget_peer(target, at_threshold).await;
+                let (sender, task) = begin_upload(&channel, path);
+                bounded(sender.send(request())).await.expect("request DATA");
+                sender.close();
+                let result = bounded(task).await.expect("upload call");
+                let (mut stream, mut code) = match result {
+                    Ok(stream) => (stream, None),
+                    Err(status) => (None, Some(status.code())),
+                };
+                if let Some(response) = &mut stream {
+                    if read == Read::Finish {
+                        code = bounded(response.trailers()).await.err().map(|s| s.code());
+                    }
+                }
+                assert_eq!(code, error, "{path}");
+                if read == Read::DropOpen {
+                    drop(stream.take());
+                }
+                // For headers-only bidi, the peer already ended the response. No read or drop.
+                let retries = if at_threshold {
+                    change > 0
+                } else {
+                    change >= 0
+                };
+                assert_upload_probe(&channel, &peer, at_threshold, retries).await;
+                drop(stream);
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn forwarded_peer_failure_does_not_debit_the_upload_target() {
+    for (terminal, code, pushback) in [
+        (
+            Terminal::NegativePushback,
+            Code::InvalidArgument,
+            Some(pbrs_grpc::Pushback::DoNotRetry),
+        ),
+        (Terminal::RefusedStream, Code::Unavailable, None),
+    ] {
+        let (source, source_peer) = Peer::start(vec![Reply {
+            terminal,
+            ..Reply::ok(CLIENT_STREAM)
+        }])
+        .await;
+        let (source_sender, source_task) = begin_upload(&source, CLIENT_STREAM);
+        source_sender.close();
+        let forwarded = bounded(source_task)
+            .await
+            .expect("source call")
+            .expect_err("source RPC refused");
+        assert_eq!(forwarded.code(), code);
+        assert_eq!(forwarded.retry_pushback(), pushback);
+        if matches!(terminal, Terminal::RefusedStream) {
+            assert!(
+                std::error::Error::source(&forwarded).is_some(),
+                "HTTP/2 reset cause"
+            );
+        }
+        source_peer.finish(1).await;
+        for path in [CLIENT_STREAM, BIDI] {
+            for at_threshold in [false, true] {
+                let target = Reply {
+                    terminal: Terminal::AwaitProducerReset,
+                    ..Reply::ok(path)
+                };
+                let (channel, peer) = upload_budget_peer(target, at_threshold).await;
+                let (sender, task) = begin_upload(&channel, path);
+                bounded(sender.send(request()))
+                    .await
+                    .expect("start target RPC");
+                bounded(peer.observed.waiting_headers.notified()).await;
+                bounded(sender.fail(forwarded.clone())).await;
+                let status = bounded(task)
+                    .await
+                    .expect("target call")
+                    .expect_err("producer failed");
+                assert_eq!(status.code(), code);
+                assert_eq!(status.retry_pushback(), pushback);
+                bounded(peer.observed.cancelled_before_headers.notified()).await;
+                assert_upload_probe(&channel, &peer, at_threshold, !at_threshold).await;
             }
         }
     }

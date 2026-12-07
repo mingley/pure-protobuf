@@ -243,14 +243,21 @@ pub(crate) fn parse_pushback_value(raw: &str) -> Pushback {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum ErrorOrigin {
+    #[default]
+    Unspecified,
+    Peer,
+    Application,
+}
+
 /// The rarely-populated half of a [`Status`], boxed so `Result<T, Status>`
 /// stays small on the hot path.
 #[derive(Clone, Default)]
 struct Detail {
     message: String,
     metadata: Metadata,
-    /// A parsed non-OK peer status or the HTTP fallback for an error response.
-    peer_status: bool,
+    origin: ErrorOrigin,
     details: Bytes,
     /// Transport failure evidence if the error originated from the transport
     /// (not a peer gRPC status trailer).
@@ -516,13 +523,23 @@ impl Status {
     pub(crate) fn set_peer_metadata(&mut self, metadata: Metadata) {
         let detail = self.detail.get_or_insert_with(Box::default);
         detail.metadata = metadata;
-        detail.peer_status = true;
+        detail.origin = ErrorOrigin::Peer;
     }
 
     pub(crate) fn is_peer_or_transport_error(&self) -> bool {
-        self.detail
-            .as_ref()
-            .is_some_and(|detail| detail.peer_status || detail.transport.is_some())
+        self.detail.as_ref().is_some_and(|detail| {
+            detail.origin != ErrorOrigin::Application
+                && (detail.origin == ErrorOrigin::Peer || detail.transport.is_some())
+        })
+    }
+
+    /// A caller or codec may forward another RPC's status as input. Preserve its
+    /// public evidence while excluding it from this attempt's retry accounting.
+    pub(crate) fn into_application_error(mut self) -> Self {
+        if let Some(detail) = &mut self.detail {
+            detail.origin = ErrorOrigin::Application;
+        }
+        self
     }
 
     /// Trailing metadata, allocating the detail block on first use.

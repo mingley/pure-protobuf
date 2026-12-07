@@ -8,7 +8,8 @@ use super::call::{
 };
 use super::pool;
 use super::retry::{
-    PolicyDecision, PolicyRetryDispatch, RequestReplay, policy_retry_delay, retry_exhausted,
+    PolicyDecision, PolicyRetryDispatch, RequestReplay, charge_attempt_failure, policy_retry_delay,
+    retry_exhausted,
 };
 use crate::binlog::CallLogger;
 use crate::codec::CodecMessage;
@@ -535,6 +536,7 @@ fn upload_failure_status(
         }
         crate::stream::ItemError::Other(status) => status,
     }
+    .into_application_error()
 }
 
 async fn pump_outbound_budget<T: CodecMessage>(
@@ -649,7 +651,7 @@ async fn pump_outbound_budget<T: CodecMessage>(
                 }
                 if let Err(status) = batch.encode_ready_with_len(item, encoded_len, ready_messages)
                 {
-                    return PumpEnd::Failed(status);
+                    return PumpEnd::Failed(status.into_application_error());
                 }
                 // Channelz: each encoded message counts as sent (a later
                 // flush failure can only overcount a doomed stream).
@@ -795,7 +797,7 @@ fn write_closed_upload<T: CodecMessage>(
             return Err(fail(send, status));
         }
         if let Err(status) = batch.encode_ready_with_len(item, encoded_len, ready_messages) {
-            return Err(fail(send, status));
+            return Err(fail(send, status.into_application_error()));
         }
         if let Some(entry) = &channelz_entry {
             entry.add_messages(true, 1);
@@ -2162,6 +2164,7 @@ impl super::Channel {
         let state = self.local.service_config.get();
         let prepared = self.prepare_outbound(path, &mut req, state.as_deref());
         let wire = self.wire_for(path, state.as_deref());
+        let throttle = Self::request_stream_throttle(state.as_deref(), path);
         let (tx, rx) = input(wire, req.compress());
         let cancel = crate::rpc_cancel::RpcCancel::new_unary(self.local.binlog.is_some());
         let cancel_rx = cancel.clone();
@@ -2377,6 +2380,7 @@ impl super::Channel {
                 let response: Response<Resp> = match response {
                     Ok(r) => r,
                     Err(status) => {
+                        charge_attempt_failure(throttle.as_ref(), &status, &cancel_rx, deadline);
                         if cancel_rx.is_cancelled() {
                             cancel_attempt(&mut attempt_guard, CancellationReason::CallerCancelled);
                             call_guard.cancel(CancellationReason::CallerCancelled);
@@ -2395,6 +2399,9 @@ impl super::Channel {
                 let final_res = channel.apply_response_hooks(path, response);
                 match &final_res {
                     Ok(_) => {
+                        if let Some(bucket) = &throttle {
+                            bucket.success();
+                        }
                         if let Some(obs) = &observer {
                             obs.on_bytes_received(&labels(), 0);
                         }
@@ -2514,6 +2521,7 @@ impl super::Channel {
         let state = channel.local.service_config.get();
         let prepared = channel.prepare_outbound(path, &mut req, state.as_deref());
         let wire = channel.wire_for(path, state.as_deref());
+        let throttle = Self::request_stream_throttle(state.as_deref(), path);
         let (tx, rx) = input(wire, req.compress());
         let cancel = crate::rpc_cancel::RpcCancel::new_unary(channel.local.binlog.is_some());
         let cancel_rx = cancel.clone();
@@ -2729,6 +2737,7 @@ impl super::Channel {
                 let response = match bidi_result {
                     Ok(resp) => resp,
                     Err(status) => {
+                        charge_attempt_failure(throttle.as_ref(), &status, &cancel_rx, deadline);
                         if cancel_rx.is_cancelled() {
                             cancel_attempt(&mut attempt_guard, CancellationReason::CallerCancelled);
                             call_guard.cancel(CancellationReason::CallerCancelled);
@@ -2745,11 +2754,14 @@ impl super::Channel {
                     }
                 };
                 let response = response.with_static_path(path);
-                let response = if interceptors.is_empty() {
+                let mut response = if interceptors.is_empty() {
                     response
                 } else {
                     crate::interceptor::intercept_response_all(response, &interceptors)?
                 };
+                if let Some(throttle) = throttle {
+                    response.get_mut().bind_retry_throttle(throttle);
+                }
                 finish_attempt(&mut attempt_guard, &Status::ok());
                 call_guard.finish(&Status::ok());
                 Ok(pool::attach_conn(

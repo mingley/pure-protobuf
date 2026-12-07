@@ -7,8 +7,8 @@ handler; applications must provide their own idempotency or deduplication.
 
 This is the implementation contract for selection, replay, throttling, and
 pushback. Unary retry and hedging ship, as does server-streaming retry before
-commitment. Server streams settle the retry budget when the client observes
-their final status (§8). Applications handle client-streaming and bidirectional replay.
+commitment. All four native call shapes settle the retry budget (§8).
+Applications handle client-streaming and bidirectional replay.
 
 - **Task:** FL-06 ("Approve explicit service-config retry semantics")
 - **Pinned Standards:** gRFC A6 (client retries) at
@@ -281,6 +281,11 @@ successes. Java and C-core truncate that ratio to `0.500`.
   Pinned grpc-go installs a full bucket when it reapplies service config.
   A6 specifies initialization and per-call accounting and leaves config
   replacement unspecified. [Resolver regression](../pbrs-grpc/tests/service_config.rs) · [C-core](https://github.com/grpc/grpc/blob/3252a89f10d8e92997862167ca7d095ecda85973/src/core/client_channel/retry_throttle.cc#L49-L93) · [grpc-go](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/clientconn.go#L1133-L1153)
+- A client-streaming call credits a complete, decoded OK response. A
+  bidirectional call settles an observed terminal response like a server
+  stream. A qualifying peer error on either shape debits the bucket even
+  though the caller supplies its input only once. An error supplied by that
+  caller leaves the bucket alone. [Streaming request accounting](retry-contract.md#streaming-request-accounting)
 - Each unary hedge debits one token for a configured nonfatal peer or
   transport failure, or a peer refusal to retry. The first attempt goes out
   even with a depleted bucket. When an attempt takes the balance to half or
@@ -573,15 +578,12 @@ Each policy attempt re-acquires a connection through the pool/LB in force:
    as 5; vector 12 follows that. Do we also want a loud diagnostic (log /
    channelz trace event) when clamping, so operators notice the silent
    reduction?
-2. **Policy on client-streaming/bidi shapes:** §7 approves parse-but-inert
-   (the parser accepts the entry; the executor ignores it). Alternative:
-   reject `retryPolicy` for these shapes at lookup time with
-   `InvalidArgument` on the call. Which failure mode do we want — silent
-   no-retry or loud per-call error?
-3. **Remaining throttling coverage.** Qualify client-streaming and
-   bidirectional terminal outcomes and the policy for changed throttling
-   parameters on resolver updates. §8 documents the sequential and unary
-   hedging cases.
+2. **Replay for client-streaming and bidirectional methods.** The method's
+   configured failure codes affect throttling. Additional attempts require
+   rules and limits for buffering the caller's messages (§7).
+3. **Changed throttling parameters.** Qualify balance continuity when a
+   resolver replaces a bucket with a different capacity or credit ratio.
+   Section 8 covers same-parameter refreshes and per-call accounting.
 4. **`"0s"` backoff/pushback semantics:** vector 13 accepts `"0s"`. A zero
    initial backoff plus jitter yields ~zero sleeps (hot retry loop until
    throttling or attempts bite). Should `initialBackoff: "0s"` be invalid,

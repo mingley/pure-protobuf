@@ -17,6 +17,22 @@ use std::time::Duration;
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::task::JoinSet;
 
+/// A dispatched attempt charges the target bucket only for its own failure
+/// while the call is live. Return whether that charge now suppresses a retry.
+pub(super) fn charge_attempt_failure(
+    throttle: Option<&CallRetryThrottle>,
+    status: &Status,
+    cancel: &crate::rpc_cancel::RpcCancel,
+    deadline: Option<tokio::time::Instant>,
+) -> bool {
+    throttle.is_some_and(|bucket| {
+        status.is_peer_or_transport_error()
+            && !cancel.is_cancelled()
+            && deadline.is_none_or(|end| tokio::time::Instant::now() < end)
+            && !bucket.failure_allows_retry(status)
+    })
+}
+
 /// Retry statistics for one [`Channel`](super::Channel), A45-style.
 ///
 /// Every counter covers the channel's unary and server-streaming calls,
@@ -639,15 +655,14 @@ fn spawn_hedge_attempt<Resp>(
                     let result = result.map_err(|failure| failure.status);
                     // Settle the attempt before yielding or publishing its outcome.
                     // Several failures can arrive before the coordinator selects one.
-                    let throttled = match (&commit.throttle, &result) {
-                        (Some(bucket), Err(status)) => {
-                            status.is_peer_or_transport_error()
-                                && !cancel_rx.is_cancelled()
-                                && deadline.is_none_or(|end| tokio::time::Instant::now() < end)
-                                && !bucket.failure_allows_retry(status)
-                        }
-                        _ => false,
-                    };
+                    let throttled = result.as_ref().err().is_some_and(|status| {
+                        charge_attempt_failure(
+                            commit.throttle.as_ref(),
+                            status,
+                            &cancel_rx,
+                            deadline,
+                        )
+                    });
                     // Channelz: the hedged attempt's stream ends here
                     // (completed unaries claim one message each way).
                     stream_accounting.finish(result.is_ok());

@@ -26,6 +26,29 @@ impl super::Channel {
         state.config.method_config(service, method)
     }
 
+    /// Streaming requests are sent once. Their terminal status still settles the
+    /// target-wide A6 bucket using the policy selected at the start of the call.
+    pub(super) fn request_stream_throttle(
+        state: Option<&crate::service_config::ServiceConfigState>,
+        path: &str,
+    ) -> Option<crate::service_config::CallRetryThrottle> {
+        let state = state?;
+        let bucket = state.throttler.as_ref()?;
+        let codes = Self::method_entry(Some(state), path).and_then(|method| {
+            method
+                .retry_policy
+                .as_ref()
+                .map(|policy| &policy.retryable_status_codes)
+                .or_else(|| {
+                    method
+                        .hedging_policy
+                        .as_ref()
+                        .map(|policy| &policy.non_fatal_status_codes)
+                })
+        });
+        Some(crate::service_config::CallRetryThrottle::new(bucket, codes))
+    }
+
     /// Client-side health checking for LB subchannels (A17): the
     /// watched service name when the master switch is on and the
     /// attached document opts in with `healthCheckConfig`. Resolved

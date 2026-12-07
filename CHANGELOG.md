@@ -4,6 +4,12 @@
 
 ## Development after the 0.2.4 candidate
 
+- Native client-streaming and bidirectional RPCs now settle the channel's
+  retry budget. A completed upload or bidirectional response can restore
+  retries during recovery. A qualifying server failure can suppress the
+  next retry during an outage. An error forwarded from a different RPC
+  keeps its original details and leaves the upload target's budget alone.
+  [Request-stream retry behavior](docs/retry-contract.md#streaming-request-accounting)
 - The kernel for Google's generated Rust bindings reuses a field descriptor
   the decoder has already looked up. Parsing and reading six scalars used
   less CPU in 15 of 16 paired blocks on one AMD host. Parsing field 4095
