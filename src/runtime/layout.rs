@@ -474,14 +474,20 @@ fn clone_field_kind(fk: FieldKind, arena: &Arena) -> FieldKind {
 }
 
 fn copy_msg(dst: *mut MsgData, src: *mut MsgData, arena: &Arena) {
+    if dst == src {
+        return;
+    }
     unsafe {
         let s = &*src;
         let d = &mut *dst;
         d.mt = s.mt;
-        d.has = s.has.clone();
+        d.has.clone_from(&s.has);
         d.unknown = s.unknown.clone();
-        d.strs = s.strs.clone();
-        d.slots = s.slots.clone();
+        d.slots.clone_from(&s.slots);
+        // Copy each live string slot once. The source owner list can also
+        // contain bytes from earlier assignments. Keep the destination's
+        // old buffers alive until every source pointer has been read.
+        let old_strings = d.strs.len();
         for slot in &mut d.slots {
             match *slot {
                 FieldKind::Bytes(p) if !p.is_null() => {
@@ -502,6 +508,9 @@ fn copy_msg(dst: *mut MsgData, src: *mut MsgData, arena: &Arena) {
                 }
                 _ => {}
             }
+        }
+        if old_strings != 0 {
+            d.strs.drain(..old_strings);
         }
     }
 }
@@ -765,7 +774,7 @@ where
 mod tests {
     use super::*;
     use crate::runtime::encode::encode_slot;
-    use crate::runtime::{Arena, FieldType, MiniField, MiniTablePtr, kernel_array_push};
+    use crate::runtime::{Arena, FieldType, MiniField, MiniTable, MiniTablePtr, kernel_array_push};
     use crate::string::ProtoString;
 
     fn string_field(repeated: bool) -> MiniField {
@@ -780,6 +789,39 @@ mod tests {
             sub: MiniTablePtr::dangling(),
             closed_enum: None,
             oneof_group: 0,
+        }
+    }
+
+    #[test]
+    fn copying_a_message_keeps_one_owner_for_each_live_string_slot() {
+        let table = MiniTable {
+            fields: vec![string_field(false)],
+            is_map: false,
+            enforce_utf8: false,
+        };
+        let clone_arena = Arena::new();
+        let copy = MessagePtr::<()> {
+            raw: clone_arena.alloc_msg(MiniTablePtr(&table)),
+            _phantom: PhantomData,
+        };
+        // SAFETY: both messages and the table stay live during the copy.
+        unsafe {
+            copy.set_base_field_string_at_index(0, b"old destination".into());
+            let original_arena = Arena::new();
+            let original = MessagePtr::<()> {
+                raw: original_arena.alloc_msg(MiniTablePtr(&table)),
+                _phantom: PhantomData,
+            };
+            original.set_base_field_string_at_index(0, b"replaced".into());
+            original.set_base_field_string_at_index(0, b"live".into());
+            assert!(copy.deep_copy(original, &clone_arena));
+            drop(original_arena);
+            assert_eq!(copy.data().strs.len(), 1);
+            assert!(copy.deep_copy(copy, &clone_arena));
+            assert_eq!(
+                copy.get_string_at_index(0, StringView::empty()).as_ref(),
+                b"live"
+            );
         }
     }
 
