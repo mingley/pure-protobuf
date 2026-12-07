@@ -1,0 +1,36 @@
+{
+  "confirm": {
+    "source": "715f3b0",
+    "binary_sha256": {
+      "base": "ef13aa96e2467a3102acd4becb48e2c97915e84db3648ff71f25c2b0b1c686f7",
+      "candidate": "a8137ad3b4017938885b4389c7184d0c78ae2bc25a0fe848ccb13d09bdcd1436"
+    },
+    "cpu": [
+      4
+    ],
+    "kernel": "6.18.64",
+    "throttling_delta": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "samples_sha256": "11e6e20806fe2cf95cd068514914d55bce68084674877e08669f3790d75ce8c8"
+  },
+  "cross": {
+    "source": "715f3b0c9f195e07fa757053d59ca8fb498694da",
+    "sha256": {
+      "base": "ef13aa96e2467a3102acd4becb48e2c97915e84db3648ff71f25c2b0b1c686f7",
+      "candidate-offset": "f877de9408a906b22f76619c280a3138db0fc9454c5a3d8cab83c5d0bfa73cf5",
+      "candidate": "a8137ad3b4017938885b4389c7184d0c78ae2bc25a0fe848ccb13d09bdcd1436",
+      "base-offset": "148966fcbd20272c414e398f28f041b6937d8b147b55c4d7d5830ad742e43a67"
+    },
+    "cpu": [
+      4
+    ],
+    "kernel": "6.18.64",
+    "throttling_delta": {
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "samples_sha256": "b5590b458c3a3cc54b86c5baf96a8270caa8ffe30429401369c3668d94733dc3"
+  }
+}

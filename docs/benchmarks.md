@@ -115,7 +115,7 @@ see [metadata lookup](benchmarks/metadata-lookup-20261110.md) and
 | Read | Scope |
 |---|---|
 | [Codegen target-file cache](benchmarks/codegen-target-cache-20261110.md) | Held match-reuse experiment: grouped and interleaved holdouts, November 10 |
-| [Generated packed setter and parse controls](evidence/packed-setter-layout-20261207/README.md) | The 16-ID setter improved, and parse/drop regressed across four linker comparisons, December 7 |
+| [Generated packed setter and parse controls](evidence/packed-setter-layout-20261207/README.md) | The 16-ID setter improved across builds. Parse/drop varied with the consumer binary, December 7 |
 | [Compact descriptor literals](benchmarks/compact-descriptor-literals-20261110.md) | Held reflective-output experiment with lean CPU concerns, November 10 |
 | [Lean codegen instruction profile](benchmarks/codegen-instruction-profile-20261110.md) | Callgrind caller edges and native controls for 5fe, November 10 |
 | [Aligned codegen settings](benchmarks/codegen-aligned-20261110.md) | Descriptor-matched generation CPU, output partition and controls, November 10 |

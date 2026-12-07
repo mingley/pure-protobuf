@@ -34,6 +34,14 @@ It lost seven of eight pairs in each comparison. The 16-element setter took
 0.740–0.771× the baseline time across those same four comparisons.
 [Crossover samples](cross.csv.gz) · [Binary hashes](cross-provenance.json) · [Instruction and address checks](code-identity.json)
 
+A separate rebuild ran the documented replay from a fresh source directory.
+The 16-element setter again improved in all eight pairs, from 59.33 to
+45.48 ns. Parse/drop took 65.03 ns in both default binaries. In the four
+linker comparisons, the paired parse time ratios were 1.001, 0.995, 0.871
+and 1.149. The benefit to construction survived the rebuild, while the
+direction and size of the parse result depended on the consumer binary.
+[Rebuilt baseline and candidate](rebuild-confirm.csv.gz) · [Rebuilt crossover](rebuild-cross.csv.gz) · [Rebuild hashes](rebuild-provenance.json)
+
 Both experiments used Rust 1.100.0, protoc 35.1, Prost 0.14.4, thin LTO,
 one codegen unit and one AMD EPYC 9V74 logical CPU on Linux 6.18.64.
 Each process warmed up with 2,048 operations, then measured process CPU.
