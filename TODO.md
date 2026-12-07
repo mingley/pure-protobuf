@@ -89,11 +89,14 @@ per 96 calls with both native schedulers. Both sent initial headers alone 96
 times. On four-reply streams the shipping scheduler did this only eight times.
 Across 392 instrumented calls the writer never had the same stream's first
 DATA queued when it selected initial headers. The first drain returned eight
-messages on every sixteen-reply burst. Keep immediate headers. Compare
-response channel depths 8 and 16 on both native and Tonic servers, with the
-same client, measuring first reply, completion, CPU and allocations. Include a
-paced producer so a burst throughput gain cannot hide delayed delivery.
-[Throughput and allocation costs](docs/evidence/grpc-stream-shapes-20261203/README.md) · [Writer trace](docs/evidence/grpc-writer-availability-20261207/README.md) · [Timed trial and rejection](docs/evidence/grpc-writer-availability-20261207/terminal-grant/README.md) · [Socket writes and CPU samples](docs/evidence/grpc-writer-availability-20261207/write-mix/README.md) · [First DATA availability](docs/evidence/grpc-writer-availability-20261207/first-data/README.md)
+messages on every sixteen-reply burst. Keep immediate headers. At matched application queue depths, the native server
+reached 1.11× and 1.83× Tonic's sixteen-reply throughput in the two eight-slot
+blocks. Sixteen slots nearly eliminated sends that had to wait, but raised
+native requested bytes per RPC and moved tail latency in opposite directions
+across blocks. Keep the eight-slot default. Next, hold the application queue
+constant and measure the writer and trailer scheduling under paced offered
+load with a warmed connection and a separate load-generator core.
+[Equal-depth Tonic comparison, CPU, allocations and framing](docs/evidence/grpc-response-channel-depth-20261207/README.md) · [Throughput and allocation costs](docs/evidence/grpc-stream-shapes-20261203/README.md) · [Writer trace](docs/evidence/grpc-writer-availability-20261207/README.md) · [Timed trial and rejection](docs/evidence/grpc-writer-availability-20261207/terminal-grant/README.md) · [Socket writes and CPU samples](docs/evidence/grpc-writer-availability-20261207/write-mix/README.md) · [First DATA availability](docs/evidence/grpc-writer-availability-20261207/first-data/README.md)
 
 ## Start here
 

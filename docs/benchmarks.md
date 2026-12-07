@@ -2,6 +2,7 @@
 
 [December 7 codec survey against the 2× Prost goal](evidence/codec-candidate-20261207/README.md) ·
 [Google-generated Rust kernel vs. direct C upb](evidence/kernel-upb-lifecycle-20261207/README.md) ·
+[Native and Tonic server throughput, tails, CPU and allocations at matched queue depths](evidence/grpc-response-channel-depth-20261207/README.md) ·
 [First reply vs. stream completion at 500 offered RPCs/s](evidence/grpc-first-reply-20261207/README.md) ·
 [Short server streams at fixed total response size](evidence/grpc-stream-shapes-20261203/README.md) ·
 [Matched native and Tonic endpoints with the same Prost codec](evidence/grpc-matched-endpoints-20261203/README.md) ·

@@ -1,0 +1,67 @@
+diff --git a/rpc-bench/src/main.rs b/rpc-bench/src/main.rs
+index 4c54308..2bab070 100644
+--- a/rpc-bench/src/main.rs
++++ b/rpc-bench/src/main.rs
+@@ -24,12 +24,40 @@ mod allocator;
+ #[global_allocator]
+ static COUNTING_ALLOCATOR: allocator::CountingAlloc = allocator::CountingAlloc;
+
++// Measurement-only build. Count actual send futures which returned Pending,
++// with no timers, allocation or replacement queue/admission operation.
++static PRODUCER_SENDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++static BLOCKED_SENDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++static PENDING_POLLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++
++async fn measured_producer_send<F: std::future::Future>(future: F) -> F::Output {
++    use std::sync::atomic::Ordering::Relaxed;
++    let mut future = std::pin::pin!(future);
++    let mut blocked = false;
++    PRODUCER_SENDS.fetch_add(1, Relaxed);
++    std::future::poll_fn(|cx| {
++        let result = std::future::Future::poll(future.as_mut(), cx);
++        if result.is_pending() {
++            PENDING_POLLS.fetch_add(1, Relaxed);
++            if !blocked {
++                BLOCKED_SENDS.fetch_add(1, Relaxed);
++                blocked = true;
++            }
++        }
++        result
++    }).await
++}
++
+ fn allocation_snapshot() {
+     #[cfg(feature = "allocation-counts")]
+     {
+         use std::sync::atomic::Ordering;
+         let allocations = allocator::ALLOCS.load(Ordering::Relaxed);
+         let bytes = allocator::BYTES.load(Ordering::Relaxed);
++        println!("PRODUCER_SENDS {{\"sends\":{},\"blocked_sends\":{},\"pending_polls\":{}}}",
++            PRODUCER_SENDS.load(Ordering::Relaxed),
++            BLOCKED_SENDS.load(Ordering::Relaxed),
++            PENDING_POLLS.load(Ordering::Relaxed));
+         println!(
+             "ALLOCATIONS {}",
+             serde_json::json!({"allocations": allocations, "requested_bytes": bytes,
+@@ -1357,7 +1385,7 @@ impl prost_gen::test_service_server::TestService for ProstInterop {
+                         return;
+                     }
+                 };
+-                if tx.send(Ok(msg)).await.is_err() {
++                if measured_producer_send(tx.send(Ok(msg))).await.is_err() {
+                     break;
+                 }
+             }
+diff --git a/rpc-bench/src/native_prost.rs b/rpc-bench/src/native_prost.rs
+index 736c6f0..5ffd7ab 100644
+--- a/rpc-bench/src/native_prost.rs
++++ b/rpc-bench/src/native_prost.rs
+@@ -316,7 +316,7 @@ impl native_prost_gen::TestService for Interop {
+                         return;
+                     }
+                 };
+-                if tx.send(response).await.is_err() {
++                if super::measured_producer_send(tx.send(response)).await.is_err() {
+                     break;
+                 }
+             }
