@@ -137,10 +137,11 @@ fn decode_into(
         return Err(ParseError::new("recursion limit exceeded"));
     }
     let table = unsafe { &*mt.0 };
+    let mut dense_prefix = 0;
     let mut pos = 0usize;
     while pos < buf.len() {
         let (num, wire) = decode_tag(buf, &mut pos)?;
-        let Some((idx, f)) = table.field_by_number(num) else {
+        let Some((idx, f)) = table.field_for_decode(num, &mut dense_prefix) else {
             capture_unknown_into(data, buf, &mut pos, num, wire, depth)?;
             continue;
         };

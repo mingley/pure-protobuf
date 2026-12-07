@@ -365,6 +365,44 @@ fn decode_mini_table(bytes: &[u8]) -> MiniTable {
 }
 
 impl MiniTable {
+    /// Fields before the cursor have consecutive numbers starting at one.
+    /// A lookup in that prefix is the first match even for hand-built tables
+    /// with duplicate numbers. Only the remaining suffix needs a linear search.
+    ///
+    /// `decode_tag` supplies numbers in `1..=MAX_FIELD_NUMBER`. The cursor
+    /// starts at zero and only advances inside the table. An advancing lookup
+    /// stops when it reaches the requested number. Thus the cursor fits in
+    /// u32, and `number - 1` fits in usize inside the established prefix.
+    pub(crate) fn field_for_decode(
+        &self,
+        number: u32,
+        dense_prefix: &mut usize,
+    ) -> Option<(usize, &MiniField)> {
+        if number <= *dense_prefix as u32 {
+            let index = (number - 1) as usize;
+            return self.fields.get(index).map(|field| (index, field));
+        }
+        let mut suffix = &self.fields[*dense_prefix..];
+        // A field number beyond a dense table can only exist in the sparse
+        // suffix. Preserve the regular search cost for that case.
+        if usize::try_from(number).is_ok_and(|n| n <= self.fields.len()) {
+            while let Some((field, rest)) = suffix.split_first() {
+                let next = *dense_prefix;
+                if field.number != next as u32 + 1 {
+                    break;
+                }
+                *dense_prefix += 1;
+                if field.number == number {
+                    return Some((next, field));
+                }
+                suffix = rest;
+            }
+        }
+        suffix.iter().enumerate().find_map(|(offset, field)| {
+            (field.number == number).then_some((*dense_prefix + offset, field))
+        })
+    }
+
     pub(crate) fn field_by_number(&self, n: u32) -> Option<(usize, &MiniField)> {
         self.fields.iter().enumerate().find(|(_, f)| f.number == n)
     }
@@ -373,6 +411,34 @@ impl MiniTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dense_decode_cursor_preserves_the_first_matching_field() {
+        const NUMBERS: [u32; 6] = [1, 2, 3, 4, 17, u32::MAX];
+        let mut table = decode_mini_table(b"$((((");
+        assert_eq!(table.fields.len(), 4);
+        for mut pattern in 0..NUMBERS.len().pow(4) {
+            for field in &mut table.fields {
+                field.number = NUMBERS[pattern % NUMBERS.len()];
+                pattern /= NUMBERS.len();
+            }
+            let full_prefix = table
+                .fields
+                .iter()
+                .enumerate()
+                .take_while(|(index, field)| field.number == *index as u32 + 1)
+                .count();
+            for initial in 0..=full_prefix {
+                for number in [1, 2, 3, 4, 5, 17, crate::wire::MAX_FIELD_NUMBER] {
+                    let mut prefix = initial;
+                    let found = table.field_for_decode(number, &mut prefix).map(|(i, _)| i);
+                    let expected = table.fields.iter().position(|field| field.number == number);
+                    assert_eq!(found, expected);
+                    assert!((initial..=full_prefix).contains(&prefix));
+                }
+            }
+        }
+    }
 
     #[test]
     fn generated_sparse_field_skips_and_oneof_separators_share_a_digit() {

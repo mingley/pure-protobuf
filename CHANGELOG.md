@@ -6,6 +6,12 @@
 
 ### Since the local rehearsal at da138ab
 
+- The pure-Rust kernel for Google-generated bindings now reuses descriptor
+  lookups while decoding a message with consecutively numbered fields. On
+  one host, parsing eight occurrences of field 64 in a 68-field schema
+  fell from 502 ns to 283 ns. Google upb used 126 ns and C++ used 139 ns
+  on the same input. Allocation counts were unchanged.
+
 - Mapping a native server request now defers building TCP connection
   extensions until a handler reads them or takes the request parts.
   Generated Prost-compatible handlers that only consume the message avoid
