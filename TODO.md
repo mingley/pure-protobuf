@@ -117,8 +117,13 @@ fixture. Retain the raw samples, including ties and losses.
    depth-eight full traversal took 482 ns for the default lazy representation,
    164 ns for owned children and 173 ns for Prost. For root-only access the
    default took 107 ns. A proposed reuse of a child wire window helped the
-   depth-eight case but slowed depth four. Keep both depths and access patterns
-   when measuring the next change.
+   depth-eight case but slowed depth four. A second prototype cut shared
+   four-node parse CPU by 16–21% across the original and rebuilt consumers.
+   Duplicate-child parse cost rose by 10–14% in the original separate
+   binaries and 1–5% on rebuilding. The generator change remains unshipped.
+   Profile the duplicate-field
+   merge and full traversal before changing validation. [Consumer measurements and replay](docs/evidence/native-self-parse-20261207/README.md)
+
    The official Rust binding kernel now takes four heap requests to create
    the six-field message. Linking arena nodes removed one request and cut
    eight-message fusion CPU by 22–24%. C upb takes one request and still

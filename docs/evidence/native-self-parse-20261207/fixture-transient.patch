@@ -1,0 +1,24 @@
+--- a/codec_cases.rs
++++ b/codec_cases.rs
+@@ -1755,5 +1755,5 @@
+                 ::pbrs::rt::WIRE_LEN => {
+                     let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                    if self.child.is_some() { let mut ip = 0; let mut sw = ::core::option::Option::None; self.child.get_or_insert().merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, true, ::core::option::Option::None)?; } else { let mut ip = 0; if depth >= ::pbrs::RECURSION_LIMIT { return ::core::result::Result::Err(::pbrs::ParseError::new("recursion limit exceeded")); } if !prevalidated { Node::validate_inner(&::pbrs::rt::Wire::ensure(wire, data).window(s, e), &mut ip, depth + 1)?; } self.child = ::pbrs::rt::LazyMsg::from_validated_wire(::pbrs::rt::Wire::ensure(wire, data).window(s, e)); }
++                    if self.child.is_some() { let mut ip = 0; let mut sw = ::core::option::Option::None; self.child.get_or_insert().merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, true, ::core::option::Option::None)?; } else { let mut ip = 0; if depth >= ::pbrs::RECURSION_LIMIT { return ::core::result::Result::Err(::pbrs::ParseError::new("recursion limit exceeded")); } if !prevalidated { Self::__pbrs_validate_self_slice(&data[s..e], &mut ip, depth + 1, ::core::option::Option::None)?; } self.child = ::pbrs::rt::LazyMsg::from_validated_wire(::pbrs::rt::Wire::ensure(wire, data).window(s, e)); }
+                     }
+                 _ => self.unknown.fields.push(::pbrs::rt::capture_unknown_with_depth(data, pos, n, w, depth)?),
+@@ -1764,5 +1764,6 @@
+     }
+     pub fn validate_inner(wire: &::pbrs::rt::Wire, pos: &mut usize, depth: u32) -> ::core::result::Result<(), ::pbrs::ParseError> { Self::validate_until(wire, pos, depth, ::core::option::Option::None) }
+-    pub fn validate_until(wire: &::pbrs::rt::Wire, pos: &mut usize, depth: u32, until: ::core::option::Option<u32>) -> ::core::result::Result<(), ::pbrs::ParseError> {
++    pub fn validate_until(wire: &::pbrs::rt::Wire, pos: &mut usize, depth: u32, until: ::core::option::Option<u32>) -> ::core::result::Result<(), ::pbrs::ParseError> { Self::__pbrs_validate_self_slice(wire.as_slice(), pos, depth, until) }
++    fn __pbrs_validate_self_slice(data: &[u8], pos: &mut usize, depth: u32, until: ::core::option::Option<u32>) -> ::core::result::Result<(), ::pbrs::ParseError> {
+         fn __pbrs_validate_self(data: &[u8], pos: &mut usize, depth: u32, until: ::core::option::Option<u32>) -> ::core::result::Result<(), ::pbrs::ParseError> {
+         if depth > ::pbrs::RECURSION_LIMIT { return ::core::result::Result::Err(::pbrs::ParseError::new("recursion limit exceeded")); }
+@@ -1785,5 +1786,5 @@
+         ::core::result::Result::Ok(())
+         }
+-        __pbrs_validate_self(wire.as_slice(), pos, depth, until)
++        __pbrs_validate_self(data, pos, depth, until)
+     }
+     pub fn compute_size(&self) -> u64 {

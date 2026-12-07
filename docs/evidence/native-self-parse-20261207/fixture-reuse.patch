@@ -1,0 +1,23 @@
+--- a/codec_cases.rs
++++ b/codec_cases.rs
+@@ -476,5 +476,5 @@
+                 ::pbrs::rt::WIRE_LEN => {
+                     let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                    if self.meta.is_some() { let mut ip = 0; let mut sw = ::core::option::Option::None; self.meta.get_or_insert().merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, true, ::core::option::Option::None)?; } else { let mut ip = 0; if depth >= ::pbrs::RECURSION_LIMIT { return ::core::result::Result::Err(::pbrs::ParseError::new("recursion limit exceeded")); } if !prevalidated { Meta::validate_inner(&::pbrs::rt::Wire::ensure(wire, data).window(s, e), &mut ip, depth + 1)?; } self.meta = ::pbrs::rt::LazyMsg::from_validated_wire(::pbrs::rt::Wire::ensure(wire, data).window(s, e)); }
++                    if self.meta.is_some() { let mut ip = 0; let mut sw = ::core::option::Option::None; self.meta.get_or_insert().merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, true, ::core::option::Option::None)?; } else { let mut ip = 0; if depth >= ::pbrs::RECURSION_LIMIT { return ::core::result::Result::Err(::pbrs::ParseError::new("recursion limit exceeded")); } let child_wire = ::pbrs::rt::Wire::ensure(wire, data).window(s, e); if !prevalidated { Meta::validate_inner(&child_wire, &mut ip, depth + 1)?; } self.meta = ::pbrs::rt::LazyMsg::from_validated_wire(child_wire); }
+                     }
+                 _ => self.unknown.fields.push(::pbrs::rt::capture_unknown_with_depth(data, pos, n, w, depth)?),
+@@ -1755,5 +1755,5 @@
+                 ::pbrs::rt::WIRE_LEN => {
+                     let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                    if self.child.is_some() { let mut ip = 0; let mut sw = ::core::option::Option::None; self.child.get_or_insert().merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, true, ::core::option::Option::None)?; } else { let mut ip = 0; if depth >= ::pbrs::RECURSION_LIMIT { return ::core::result::Result::Err(::pbrs::ParseError::new("recursion limit exceeded")); } if !prevalidated { Node::validate_inner(&::pbrs::rt::Wire::ensure(wire, data).window(s, e), &mut ip, depth + 1)?; } self.child = ::pbrs::rt::LazyMsg::from_validated_wire(::pbrs::rt::Wire::ensure(wire, data).window(s, e)); }
++                    if self.child.is_some() { let mut ip = 0; let mut sw = ::core::option::Option::None; self.child.get_or_insert().merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, true, ::core::option::Option::None)?; } else { let mut ip = 0; if depth >= ::pbrs::RECURSION_LIMIT { return ::core::result::Result::Err(::pbrs::ParseError::new("recursion limit exceeded")); } let child_wire = ::pbrs::rt::Wire::ensure(wire, data).window(s, e); if !prevalidated { Node::validate_inner(&child_wire, &mut ip, depth + 1)?; } self.child = ::pbrs::rt::LazyMsg::from_validated_wire(child_wire); }
+                     }
+                 _ => self.unknown.fields.push(::pbrs::rt::capture_unknown_with_depth(data, pos, n, w, depth)?),
+@@ -2255,5 +2255,5 @@
+                 ::pbrs::rt::WIRE_LEN => {
+                     let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                    if self.cold_mut().meta.is_some() { let mut ip = 0; let mut sw = ::core::option::Option::None; self.cold_mut().meta.get_or_insert().merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, true, ::core::option::Option::None)?; } else { let mut ip = 0; if depth >= ::pbrs::RECURSION_LIMIT { return ::core::result::Result::Err(::pbrs::ParseError::new("recursion limit exceeded")); } if !prevalidated { Meta::validate_inner(&::pbrs::rt::Wire::ensure(wire, data).window(s, e), &mut ip, depth + 1)?; } self.cold_mut().meta = ::pbrs::rt::LazyMsg::from_validated_wire(::pbrs::rt::Wire::ensure(wire, data).window(s, e)); }
++                    if self.cold_mut().meta.is_some() { let mut ip = 0; let mut sw = ::core::option::Option::None; self.cold_mut().meta.get_or_insert().merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, true, ::core::option::Option::None)?; } else { let mut ip = 0; if depth >= ::pbrs::RECURSION_LIMIT { return ::core::result::Result::Err(::pbrs::ParseError::new("recursion limit exceeded")); } let child_wire = ::pbrs::rt::Wire::ensure(wire, data).window(s, e); if !prevalidated { Meta::validate_inner(&child_wire, &mut ip, depth + 1)?; } self.cold_mut().meta = ::pbrs::rt::LazyMsg::from_validated_wire(child_wire); }
+                     }
+                 _ => self.unknown.fields.push(::pbrs::rt::capture_unknown_with_depth(data, pos, n, w, depth)?),

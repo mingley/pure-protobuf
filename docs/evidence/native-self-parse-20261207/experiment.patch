@@ -1,0 +1,188 @@
+diff --git a/src/codegen/parse.rs b/src/codegen/parse.rs
+index 2481cfb..f35a8ef 100644
+--- a/src/codegen/parse.rs
++++ b/src/codegen/parse.rs
+@@ -143,6 +143,30 @@ pub(crate) fn emit_codec(
+     let runtime = runtime_crate_path();
+     let initialize_tree = needs_initialization(&desc.full_name);
+     let borrowed_self = borrowed_self_validation(desc, initialize_tree);
++    let prevalidated = uses_prevalidated_merge(desc);
++    // A singular self child can use the same borrowed validator during its first
++    // parse. Keep fields named like the private helper available as accessors.
++    let borrowed_validator = (borrowed_self && prevalidated).then(|| {
++        let mut name = String::from("__pbrs_validate_self_slice");
++        while desc
++            .fields
++            .values()
++            .any(|field| field_id(field).as_ref() == name)
++        {
++            name.push('_');
++        }
++        name
++    });
++    let emit_field = |src: &mut String, field: &FieldDescriptor| {
++        emit_merge_arm(
++            src,
++            desc,
++            field,
++            edition2024,
++            cold,
++            borrowed_validator.as_deref(),
++        );
++    };
+     let required: Vec<_> = desc
+         .fields
+         .values()
+@@ -202,7 +226,6 @@ pub(crate) fn emit_codec(
+         src,
+         "    pub fn merge_group(&mut self, data: &[u8], wire: &mut ::core::option::Option<{runtime}::rt::Wire>, pos: &mut usize, num: u32, depth: u32) -> ::core::result::Result<(), {runtime}::ParseError> {{ self.merge_inner(data, wire, pos, depth, false, ::core::option::Option::Some(num)) }}"
+     );
+-    let prevalidated = uses_prevalidated_merge(desc);
+     if prevalidated {
+         let _ = writeln!(
+             src,
+@@ -254,7 +277,7 @@ pub(crate) fn emit_codec(
+         for f in &lights {
+             let _ = writeln!(src, "            if n == {} {{", f.number);
+             let _ = writeln!(src, "                match w {{");
+-            emit_merge_arm(src, desc, f, edition2024, cold);
++            emit_field(src, f);
+             let _ = writeln!(
+                 src,
+                 "                    _ => self.unknown.fields.push({runtime}::rt::capture_unknown_with_depth(data, pos, n, w, depth)?),"
+@@ -284,7 +307,7 @@ pub(crate) fn emit_codec(
+                 continue;
+             }
+             let _ = writeln!(src, "            {} => match w {{", f.number);
+-            emit_merge_arm(src, desc, f, edition2024, cold);
++            emit_field(src, f);
+             let _ = writeln!(
+                 src,
+                 "                _ => self.unknown.fields.push({runtime}::rt::capture_unknown_with_depth(data, pos, n, w, depth)?),"
+@@ -321,7 +344,7 @@ pub(crate) fn emit_codec(
+         let _ = writeln!(src, "        match n {{");
+         for f in &heavies {
+             let _ = writeln!(src, "            {} => match w {{", f.number);
+-            emit_merge_arm(src, desc, f, edition2024, cold);
++            emit_field(src, f);
+             let _ = writeln!(
+                 src,
+                 "                _ => self.unknown.fields.push({runtime}::rt::capture_unknown_with_depth(data, pos, n, w, depth)?),"
+@@ -341,10 +364,21 @@ pub(crate) fn emit_codec(
+         src,
+         "    pub fn validate_inner(wire: &{runtime}::rt::Wire, pos: &mut usize, depth: u32) -> ::core::result::Result<(), {runtime}::ParseError> {{ Self::validate_until(wire, pos, depth, ::core::option::Option::None) }}"
+     );
+-    let _ = writeln!(
+-        src,
+-        "    pub fn validate_until(wire: &{runtime}::rt::Wire, pos: &mut usize, depth: u32, until: ::core::option::Option<u32>) -> ::core::result::Result<(), {runtime}::ParseError> {{"
+-    );
++    if let Some(helper) = &borrowed_validator {
++        let _ = writeln!(
++            src,
++            "    pub fn validate_until(wire: &{runtime}::rt::Wire, pos: &mut usize, depth: u32, until: ::core::option::Option<u32>) -> ::core::result::Result<(), {runtime}::ParseError> {{ Self::{helper}(wire.as_slice(), pos, depth, until) }}"
++        );
++        let _ = writeln!(
++            src,
++            "    fn {helper}(data: &[u8], pos: &mut usize, depth: u32, until: ::core::option::Option<u32>) -> ::core::result::Result<(), {runtime}::ParseError> {{"
++        );
++    } else {
++        let _ = writeln!(
++            src,
++            "    pub fn validate_until(wire: &{runtime}::rt::Wire, pos: &mut usize, depth: u32, until: ::core::option::Option<u32>) -> ::core::result::Result<(), {runtime}::ParseError> {{"
++        );
++    }
+     if borrowed_self {
+         let _ = writeln!(
+             src,
+@@ -425,9 +459,14 @@ pub(crate) fn emit_codec(
+         let _ = writeln!(src, "        ::core::result::Result::Ok(())");
+         if borrowed_self {
+             let _ = writeln!(src, "        }}");
++            let data = if borrowed_validator.is_some() {
++                "data"
++            } else {
++                "wire.as_slice()"
++            };
+             let _ = writeln!(
+                 src,
+-                "        __pbrs_validate_self(wire.as_slice(), pos, depth, until)"
++                "        __pbrs_validate_self({data}, pos, depth, until)"
+             );
+         }
+         let _ = writeln!(src, "    }}");
+@@ -823,6 +862,7 @@ pub(crate) fn emit_merge_arm(
+     f: &FieldDescriptor,
+     edition2024: bool,
+     cold: ColdPlacement,
++    borrowed_validator: Option<&str>,
+ ) {
+     let boxed = runtime_path("::std::boxed::Box");
+
+@@ -951,9 +991,17 @@ pub(crate) fn emit_merge_arm(
+                         "                    if depth >= {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }} let child = {st}.get_or_insert(); let mut ip = 0; let mut sw = wire.as_ref().map(|source| source.window(s, e)); child.merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, false, ::core::option::Option::None)?;"
+                     );
+                 } else {
++                    let validate = match borrowed_validator {
++                        Some(helper) => format!(
++                            "let source = {runtime}::rt::Wire::ensure(wire, data); let child_data = if s == e {{ &[] }} else {{ &source.as_slice()[s..e] }}; Self::{helper}(child_data, &mut ip, depth + 1, ::core::option::Option::None)?;"
++                        ),
++                        None => format!(
++                            "{t}::validate_inner(&{runtime}::rt::Wire::ensure(wire, data).window(s, e), &mut ip, depth + 1)?;"
++                        ),
++                    };
+                     let _ = writeln!(
+                         src,
+-                        "                    if {st}.is_some() {{ let mut ip = 0; let mut sw = {child_wire}; {st}.get_or_insert().merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, true, ::core::option::Option::None)?; }} else {{ let mut ip = 0; if depth >= {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }} if !prevalidated {{ {t}::validate_inner(&{runtime}::rt::Wire::ensure(wire, data).window(s, e), &mut ip, depth + 1)?; }} {st} = {runtime}::rt::LazyMsg::from_validated_wire({runtime}::rt::Wire::ensure(wire, data).window(s, e)); }}"
++                        "                    if {st}.is_some() {{ let mut ip = 0; let mut sw = {child_wire}; {st}.get_or_insert().merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, true, ::core::option::Option::None)?; }} else {{ let mut ip = 0; if depth >= {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }} if !prevalidated {{ {validate} }} {st} = {runtime}::rt::LazyMsg::from_validated_wire({runtime}::rt::Wire::ensure(wire, data).window(s, e)); }}"
+                     );
+                 }
+             } else {
+diff --git a/tests/proof/validated_lazy/src/main.rs b/tests/proof/validated_lazy/src/main.rs
+index 9aa3a58..483f650 100644
+--- a/tests/proof/validated_lazy/src/main.rs
++++ b/tests/proof/validated_lazy/src/main.rs
+@@ -389,9 +389,31 @@ fn collections_and_required() {
+ }
+
+ fn recursive_self_shapes() {
+-    let name_collision_wire = bytes(1, &scalar(3, 42));
++    let name_collision_wire = bytes(1, &[scalar(3, 42), scalar(4, 43)].concat());
+     let name_collision = strict::StrictNode::parse(&name_collision_wire).unwrap();
+     assert_eq!(name_collision.child().__pbrs_validate_self(), 42);
++    assert_eq!(name_collision.child().__pbrs_validate_self_slice(), 43);
++
++    // The low-level merge API retains bytes from its supplied Wire. Validate that
++    // same child, including when the caller supplies separate transient bytes.
++    let transient = bytes(2, &scalar(1, 7));
++    let malformed = bytes(2, &[0x12, 0x01]);
++    let mut backing = Some(pbrs::rt::Wire::from_slice(&malformed));
++    let mut value = strict::CompactNode::new();
++    assert!(
++        value
++            .merge_inner(&transient, &mut backing, &mut 0, 0, true, None)
++            .is_err()
++    );
++    assert!(!value.has_child());
++    // A failed checked parse initializes the caller's backing as before.
++    let mut backing = None;
++    assert!(
++        value
++            .merge_inner(&malformed, &mut backing, &mut 0, 0, true, None)
++            .is_err()
++    );
++    assert_eq!(backing.unwrap().as_slice(), malformed);
+     let replaced = [
+         bytes(1, &bytes(2, b"old")),
+         bytes(2, b"replacement"),
+diff --git a/tests/proof/validated_lazy/strict.proto b/tests/proof/validated_lazy/strict.proto
+index d544192..a98c290 100644
+--- a/tests/proof/validated_lazy/strict.proto
++++ b/tests/proof/validated_lazy/strict.proto
+@@ -4,6 +4,7 @@ message StrictNode {
+   StrictNode child = 1;
+   string text = 2;
+   int32 __pbrs_validate_self = 3;
++  int32 __pbrs_validate_self_slice = 4;
+ }
+ message CompactNode {
+   int32 n = 1;

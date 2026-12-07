@@ -1,0 +1,149 @@
+{
+  "source": "8b95739767445025618c5c793e3d88cc6cd3918c",
+  "machine": "AMD EPYC 9V74 80-Core Processor, x86_64 Linux, taskset CPU 4",
+  "quota": "400000 us per 100000 us",
+  "rustc": "1.100.0 (0ef1bc386059596dada8fb65b50425aab2ea637a), LLVM 23.1.5",
+  "protoc": "35.1 (official Linux x86_64 zip SHA-256 6930ebf62bd4ea607b98fff052596c6ee564b9835b4ce172c75a3f53ae9d91b7)",
+  "gen_sha256": {
+    "base": "c231d4e4139fe0e3446db992596af43352ebb003acd91ba7810c1041c51a1ef3",
+    "reuse": "e24c9e3c899411eb7b5858e02b9a516e1f2260b48651f2ca678fd9e81ff2dfb4",
+    "transient": "772632ccf79bcbd82fdf484dc539b52cf0ad33866a54289a0e206a8bff8522de",
+    "final": "fe1a7c3981b093cfa31d40afcd29f231455f0bcb979da6bf8dfe0ce49ecc29c3"
+  },
+  "raw_rows": 10208,
+  "cgroup_deltas": {
+    "reuse/separate": {
+      "usage_usec": 8413333,
+      "user_usec": 8166589,
+      "system_usec": 246744,
+      "nice_usec": 0,
+      "nr_periods": 28,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "transient/separate": {
+      "usage_usec": 8584197,
+      "user_usec": 7200178,
+      "system_usec": 1384020,
+      "nice_usec": 0,
+      "nr_periods": 30,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "transient/ordered": {
+      "usage_usec": 5620299,
+      "user_usec": 4857399,
+      "system_usec": 762901,
+      "nice_usec": 0,
+      "nr_periods": 18,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "transient/swapped": {
+      "usage_usec": 6969863,
+      "user_usec": 5111006,
+      "system_usec": 1858857,
+      "nice_usec": 0,
+      "nr_periods": 21,
+      "nr_throttled": 6,
+      "throttled_usec": 120331,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "final/separate": {
+      "usage_usec": 5449408,
+      "user_usec": 4523861,
+      "system_usec": 925548,
+      "nice_usec": 0,
+      "nr_periods": 28,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "final/ordered": {
+      "usage_usec": 4012540,
+      "user_usec": 3371680,
+      "system_usec": 640861,
+      "nice_usec": 0,
+      "nr_periods": 20,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "final/swapped": {
+      "usage_usec": 3966342,
+      "user_usec": 3438332,
+      "system_usec": 528009,
+      "nice_usec": 0,
+      "nr_periods": 20,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "rebuild/allocations": {
+      "usage_usec": 153596,
+      "user_usec": 137950,
+      "system_usec": 15646,
+      "nice_usec": 0,
+      "nr_periods": 1,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "rebuild/separate-1": {
+      "usage_usec": 6978116,
+      "user_usec": 6515477,
+      "system_usec": 462639,
+      "nice_usec": 0,
+      "nr_periods": 33,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "rebuild/separate-2": {
+      "usage_usec": 7157313,
+      "user_usec": 6809152,
+      "system_usec": 348161,
+      "nice_usec": 0,
+      "nr_periods": 36,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "rebuild/ordered": {
+      "usage_usec": 10176640,
+      "user_usec": 9290995,
+      "system_usec": 885646,
+      "nice_usec": 0,
+      "nr_periods": 50,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "rebuild/swapped": {
+      "usage_usec": 9755070,
+      "user_usec": 9365394,
+      "system_usec": 389676,
+      "nice_usec": 0,
+      "nr_periods": 48,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    }
+  },
+  "rebuild": "Fresh source snapshot and release executables produced by the documented replay, same host, CPU 1 with no exclusive reservation."
+}
