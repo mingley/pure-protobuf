@@ -128,9 +128,12 @@ fixture. Retain the raw samples, including ties and losses.
    A separate change cut the cost of materializing an unread duplicate
    child from 40.2 to 34.8 ns, but slowed complete borrowed-slice parsing and
    reading by 6.6–9.3% across four comparisons. The shipping parser took
-   97.3 ns there and Prost took 28.5 ns. Measure private parent construction
-   and destruction separately from retaining the first child's backing bytes.
-   [Generated consumer, allocations and replay](docs/evidence/native-self-parse-20261207/second-occurrence/README.md)
+   97.3 ns there and Prost took 28.5 ns. A follow-up measured the regression
+   during parsing before parent destruction. Omitting the retained input
+   in the scalar case saved about 2 ns, but a nested control lost 32,774
+   shareable bytes. Profile the first child's materialization and the second
+   merge together inside the generated duplicate-field arm.
+   [Generated consumer, allocation and lifetime measurements](docs/evidence/native-self-parse-20261207/second-occurrence/README.md)
 
    The official Rust binding kernel now takes four heap requests to create
    the six-field message. Linking arena nodes removed one request and cut
