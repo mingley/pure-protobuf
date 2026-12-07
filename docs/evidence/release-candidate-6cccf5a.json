@@ -1,0 +1,94 @@
+{
+  "source": "6cccf5ab3a172656658f341c6b59937511f69e7d",
+  "branch": "candidate/pbrs-0.2.4-6cccf5a",
+  "archive_build": {
+    "environment": {
+      "DRY_RUN": "1",
+      "CARGO_NET_OFFLINE": "true"
+    },
+    "argv": [
+      "bash",
+      "scripts/publish-crates.sh"
+    ]
+  },
+  "archives": {
+    "pbrs-0.2.4": {
+      "tracked_members": 78,
+      "all_members": 81,
+      "sha256": "27a727f67cee104890287eabe9380302ed0f1334138a7916073713c69097dc62"
+    },
+    "pbrs-grpc-0.1.3": {
+      "tracked_members": 349,
+      "all_members": 352,
+      "sha256": "05b2d1bbd856b82bcffc3841841b1f0ec6ca0088dc22fe455f9eb20e22b1f7c0"
+    },
+    "protobuf-tonic-0.1.3": {
+      "tracked_members": 21,
+      "all_members": 24,
+      "sha256": "a71f19d4307d9060cc5f0981f0dd4bf3a0ca5b0b556ac196e1c29a9ce0edb343"
+    }
+  },
+  "package_consumers": {
+    "environment": {
+      "PBRS_PACKAGE_ARCHIVE_DIR": "<directory containing the three verified .crate files>"
+    },
+    "argv": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "pbrs",
+      "--test",
+      "package_consumer",
+      "--",
+      "--test-threads=1",
+      "--nocapture"
+    ],
+    "exit": 0,
+    "application_outputs": [
+      "ada",
+      "OK",
+      "ProtobufCodec"
+    ]
+  },
+  "live_cross_version": {
+    "argv": [
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "pbrs",
+      "--test",
+      "codegen_compat",
+      "test_live_cross_version_stubs_and_unimplemented_behavior",
+      "--",
+      "--exact"
+    ],
+    "exit": 0,
+    "offline_application_dependencies": {
+      "pbrs": "0.2.4",
+      "pbrs-grpc": "0.1.3",
+      "pin-project-lite": "0.2.19"
+    },
+    "application_lock_sha256": "1e3967ff3d1a3e8ee086530370183c885b11fbf0230d7ef15264bdef502d0018"
+  },
+  "embedded": {
+    "argv": [
+      "cargo",
+      "check",
+      "--locked",
+      "--offline",
+      "-p",
+      "pbrs",
+      "--target",
+      "thumbv7em-none-eabi",
+      "--no-default-features",
+      "--features",
+      "alloc-only"
+    ],
+    "exit": 0
+  },
+  "quick_job": "https://github.com/mingley/pure-protobuf/actions/runs/47937520123/job/147042010034"
+}

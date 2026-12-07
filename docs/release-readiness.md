@@ -10,10 +10,48 @@ promotion gates.
 
 ## Next release candidate
 
-**Release hold, December 7, 2026.** The `dc94741` candidate below loses
-subsequent writes when a Google-generated message is copied from an absent
-child view. Select a source with the tested correction for the next
-rehearsal. [Affected API and wire example](upb.md#copying-an-absent-child)
+**Current local release candidate, December 7, 2026.** Use the ordinary
+branch `candidate/pbrs-0.2.4-6cccf5a` at
+`6cccf5ab3a172656658f341c6b59937511f69e7d` for the owner's
+`Release` rehearsal with `dry_run=true`. This source corrects the absent-child
+serialization loss in the previous candidate and preserves a valid W3C trace
+parent when a vendor key repeats. At readback, crates.io still listed
+`pbrs 0.2.3` and both adapters at `0.1.2` as their latest stable releases.
+The remaining hosted gate runs the full CI suite and attests the resulting
+archives and SBOM for this exact commit.
+[Pinned source](https://github.com/mingley/pure-protobuf/tree/candidate/pbrs-0.2.4-6cccf5a) ·
+[Release notes](../CHANGELOG.md#included-in-the-local-rehearsal-at-6cccf5a) ·
+[Release workflow](https://github.com/mingley/pure-protobuf/actions/workflows/release.yml)
+
+| Archive from `6cccf5a` | SHA-256 |
+| --- | --- |
+| `pbrs-0.2.4.crate` | `27a727f67cee104890287eabe9380302ed0f1334138a7916073713c69097dc62` |
+| `pbrs-grpc-0.1.3.crate` | `05b2d1bbd856b82bcffc3841841b1f0ec6ca0088dc22fe455f9eb20e22b1f7c0` |
+| `protobuf-tonic-0.1.3.crate` | `a71f19d4307d9060cc5f0981f0dd4bf3a0ca5b0b556ac196e1c29a9ce0edb343` |
+
+All 448 tracked archive members matched Git. Three applications built
+and ran offline from the unpacked crates. The live cross-version test
+passed all four RPC shapes and the unimplemented-method case with
+`pin-project-lite 0.2.19`. The core also passed the Cortex-M alloc-only
+build. The single hosted Quick job passed in 136 seconds.
+[Package commands, application outputs and resolved versions](evidence/release-candidate-6cccf5a.json) ·
+[Quick checks on the candidate](https://github.com/mingley/pure-protobuf/actions/runs/47937520123/job/147042010034)
+
+The native core passed all 6,540 protobuf v35.1 cases through Edition
+2023 in two required runs and one recommended run. On the separate
+Google-generated path all named responses matched the Google Rust/upb
+reference, including 3,705 skips and the recommended string-extension
+failure. Eight generated copy cases passed on the new archive and Google.
+Five failed on the earlier kernel.
+[Conformance by backend](evidence/kernel-google-conformance-20261207/candidate-6cccf5a.json) ·
+[Packaged copy controls](evidence/kernel-default-view-copy-20261207/candidate-6cccf5a.json)
+
+The gRPC archives reproduced 37 tracing checks, 32 rich-status results
+and 66 binary-log entries from 22 native/grpcio calls. On the optional tracing
+path, both repetitions matched the five recorded allocation measurements.
+[Tracing and library identities](evidence/grpc-w3c-tracestate-20261207/duplicates/README.md#release-archive-at-6cccf5a) ·
+[Rich status](evidence/grpc-rich-status-20261207/README.md#release-archive-at-6cccf5a) ·
+[Decoded binary logs](evidence/grpc-a16-header-budget-20261207/README.md#release-archive-at-6cccf5a)
 
 **Earlier local candidate, held after testing.**
 `candidate/pbrs-0.2.4-dc94741` records `dc947413d2452968ac7ba366395cb272f5927753`.

@@ -4,7 +4,7 @@
 
 ## Development after the 0.2.4 candidate
 
-### Since the local rehearsal at dc94741
+### Included in the local rehearsal at 6cccf5a
 
 - The experimental kernel for Google-generated bindings now preserves the
   destination message type when copying an absent child or default view.
