@@ -1,0 +1,121 @@
+{
+  "source": "72962a5f097368509a8495f73464814fd52efb6e",
+  "archive_sha256": "e019a9b56af63b95de224615ac5d0adca9cab217761b785303895b48d74666ee",
+  "runner_sha256": "a6a7e83b92d0bd8b32112268ef84e9a7431191acaf28576fc5aa2e7922fa2157",
+  "max_edition": 2023,
+  "generated_rust_source_files_verified": 28,
+  "generated_schemas": 14,
+  "case_response_variants_verified": 6540,
+  "extension_control_inputs": 8,
+  "prior_google_rust_upb_peer_sha256": "83143e101821e9311d86d5cb82be1a9ff051862ab733c846fb2529fe9ab3de4f",
+  "prior_registry_control_c_peer_sha256": "3093c8342bdbf89f70e6f856752cef7b68ddc609ab163fca67664c9e866b5657",
+  "fresh_external_peer_runs": 0,
+  "native": {
+    "executable_sha256": "f4bb8dff8d7228a57904c35d13581de4c7aeeec36685d82669d38dbfc43e8658",
+    "runs": {
+      "required_run_1": {
+        "status": "passed",
+        "successes": 5631,
+        "text_successes": 909,
+        "skipped": 0,
+        "text_skipped": 0,
+        "expected_failures": 0,
+        "text_expected_failures": 0,
+        "unexpected_failures": 0,
+        "text_unexpected_failures": 0
+      },
+      "required_run_2": {
+        "status": "passed",
+        "successes": 5631,
+        "text_successes": 909,
+        "skipped": 0,
+        "text_skipped": 0,
+        "expected_failures": 0,
+        "text_expected_failures": 0,
+        "unexpected_failures": 0,
+        "text_unexpected_failures": 0
+      },
+      "recommended": {
+        "status": "passed",
+        "successes": 5631,
+        "text_successes": 909,
+        "skipped": 0,
+        "text_skipped": 0,
+        "expected_failures": 0,
+        "text_expected_failures": 0,
+        "unexpected_failures": 0,
+        "text_unexpected_failures": 0
+      }
+    }
+  },
+  "google_generated_rust": {
+    "executable_sha256": "ac6bc12e23b3066c515106db83224e59e32b2054b1b7b7e6c75ba9ad78f40aac",
+    "runs": {
+      "required": {
+        "exit": 0,
+        "suites": [
+          {
+            "suite": "binary_json",
+            "result": "PASSED",
+            "passed": 2834,
+            "skipped": 2796,
+            "expected_failures": 0,
+            "unexpected_failures": 0
+          },
+          {
+            "suite": "text",
+            "result": "PASSED",
+            "passed": 0,
+            "skipped": 909,
+            "expected_failures": 0,
+            "unexpected_failures": 0
+          }
+        ],
+        "named_warnings_or_errors": [
+          "Recommended.Editions.ProtobufInput.RejectInvalidUtf8.String.Extension"
+        ]
+      },
+      "required-verbose": {
+        "exit": 0,
+        "suites": [
+          {
+            "suite": "binary_json",
+            "result": "PASSED",
+            "passed": 2834,
+            "skipped": 2796,
+            "expected_failures": 0,
+            "unexpected_failures": 0
+          },
+          {
+            "suite": "text",
+            "result": "PASSED",
+            "passed": 0,
+            "skipped": 909,
+            "expected_failures": 0,
+            "unexpected_failures": 0
+          }
+        ],
+        "named_warnings_or_errors": [
+          "Recommended.Editions.ProtobufInput.RejectInvalidUtf8.String.Extension"
+        ]
+      },
+      "recommended": {
+        "exit": 1,
+        "suites": [
+          {
+            "suite": "binary_json",
+            "result": "FAILED",
+            "passed": 2834,
+            "skipped": 2796,
+            "expected_failures": 0,
+            "unexpected_failures": 1
+          }
+        ],
+        "named_warnings_or_errors": [
+          "Recommended.Editions.ProtobufInput.RejectInvalidUtf8.String.Extension"
+        ]
+      }
+    }
+  },
+  "log_bundle_sha256": "49be5d260b302ed5703db27a628963288ccf555d3944faf5b355aa76e8b8314b"
+}

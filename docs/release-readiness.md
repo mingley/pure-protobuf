@@ -48,27 +48,37 @@ also ran from the unpacked archives with registry networking disabled.
 [Packaged consumers](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701733) ·
 [Package and provenance](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146729891753)
 
-**Locally rehearsed follow-up, December 7.** Commit `ded7b60` produced
-three clean, unpublished archives. The audit matched all 448 original source
-members to the selected Git tree. Fresh applications ran offline from these
-exact files and from Cargo’s ordinary workspace packages. The live
-cross-version stubs also passed. The official v35.1 runner passed all 5,631
-binary/JSON and 909 text cases in two required runs and a recommended run
-against the optimized native executable built from the core archive, with a
-maximum Edition of 2023. A separate grpcio loopback peer confirmed all 24
-native binary-log message records across nine calls. The hosted Quick job
-passed in 2 minutes 10 seconds. For the full Release rehearsal, select
-`candidate/pbrs-0.2.4-ded7b60` with `dry_run=true`.
-[Quick check](https://github.com/mingley/pure-protobuf/actions/runs/47902843635) ·
-[Locally rehearsed commit](https://github.com/mingley/pure-protobuf/commit/ded7b6062f1a9d7f1b2bd535b786bbe4a53e8387) ·
-[Native log records and peer bytes](evidence/grpc-a16-segmented-peer-20261207/README.md) ·
-[Google-generated Rust testee coverage](evidence/kernel-google-conformance-20261207/README.md)
+**Current local release candidate, December 7.** Commit
+`72962a5f097368509a8495f73464814fd52efb6e` includes owned string keys for
+generated maps, timeout-only gRPC retries and received trace metadata in
+binary logs. Its three unpublished archives passed offline consumer and live
+cross-version tests. All 448 shipped source members matched their Git blobs.
+The single hosted Quick job passed in 95 seconds. The full hosted Release
+rehearsal is the remaining publication gate for this source. Select
+`candidate/pbrs-0.2.4-72962a5` with `dry_run=true` when ready to generate the
+GitHub provenance attestation.
+[Pinned source](https://github.com/mingley/pure-protobuf/tree/candidate/pbrs-0.2.4-72962a5) ·
+[Quick checks](https://github.com/mingley/pure-protobuf/actions/runs/47908872291) ·
+[Release workflow](https://github.com/mingley/pure-protobuf/actions/workflows/release.yml) ·
+[Release notes](../CHANGELOG.md#post-candidate)
 
-| Local archive from `ded7b60` | SHA-256 |
+The official v35.1 runner exercised two executables built from the core
+archive, with maximum Edition 2023. The native executable passed 5,631
+binary/JSON and 909 text cases in each of two required runs and one
+recommended run. The Google-generated binary-only testee matched the
+recorded official Rust/upb responses on all 6,540 named cases. It skipped
+2,796 binary/JSON cases and 909 text cases and retained one recommended
+UTF-8 extension-string failure. [Exact-archive source and results](evidence/kernel-google-conformance-20261207/candidate-72962a5.json) ·
+[Official testee and extension controls](evidence/kernel-google-conformance-20261207/README.md)
+
+| Archive from `72962a5` | SHA-256 |
 | --- | --- |
-| `pbrs-0.2.4.crate` | `7cdd8a06b7cafa5e0977559c00ca22a810fe232d17d82035dffa4e70eef4c3ef` |
-| `pbrs-grpc-0.1.3.crate` | `1da061d0630e18d7bfc2d0c65970e58456fe560271d102e8bf3be77dea695fbf` |
-| `protobuf-tonic-0.1.3.crate` | `ea1b3175474f6ef533e55bc2f5e31fbdb7d08474854566958cfaae2c3c4cf4de` |
+| `pbrs-0.2.4.crate` | `e019a9b56af63b95de224615ac5d0adca9cab217761b785303895b48d74666ee` |
+| `pbrs-grpc-0.1.3.crate` | `09604eaf0ae13cee2b6e653e9845787336f51b36c72a8e788cbe5f1319c7622d` |
+| `protobuf-tonic-0.1.3.crate` | `c03ad127d0b68dd93b1fbda9fcd36a29e118e14be6b9ae4f42bb3399174f852f` |
+
+The previous local candidate `ded7b60` remains available with its archived
+digests. [Previous local rehearsal](https://github.com/mingley/pure-protobuf/blob/c952272e4878541027c279e0a6845b0cd8f5083b/docs/release-readiness.md#candidate-versions)
 
 For a candidate on current main, use a clean checkout of the intended
 commit, put protoc on PATH and cache its Cargo dependencies. Run the live
