@@ -4,7 +4,9 @@
 //! pattern comes first; after it come per-service (`Svc/*`), per-method
 //! (`Svc/Method`), and exclusion (`-Svc/Method`) patterns. Each keeps an
 //! optional `{h[:N][;m[:M]]}` config: `h` logs headers, `m` logs messages,
-//! and a `:N` suffix caps each header value or message payload at `N` bytes.
+//! and a `:N` suffix limits each header event or message payload to `N` bytes.
+//! Header events count complete metadata keys and their emitted values.
+//! Received `grpc-trace-bin` values are exempt.
 //! A class without a letter is not logged at all; a letter without a number
 //! logs the class in full.
 //!
@@ -20,7 +22,7 @@ use std::fmt;
 pub enum Cap {
     /// Log the class in full.
     Full,
-    /// Log at most this many bytes per header value or message payload.
+    /// Budget for complete metadata pairs in a header event or bytes of a message payload.
     Bytes(u64),
 }
 

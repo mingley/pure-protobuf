@@ -60,7 +60,7 @@ GitHub provenance attestation.
 [Pinned source](https://github.com/mingley/pure-protobuf/tree/candidate/pbrs-0.2.4-72962a5) ·
 [Quick checks](https://github.com/mingley/pure-protobuf/actions/runs/47908872291) ·
 [Release workflow](https://github.com/mingley/pure-protobuf/actions/workflows/release.yml) ·
-[Release notes](../CHANGELOG.md#post-candidate)
+[Release notes at the pinned source](https://github.com/mingley/pure-protobuf/blob/72962a5f097368509a8495f73464814fd52efb6e/CHANGELOG.md#post-candidate)
 
 The official v35.1 runner exercised two executables built from the core
 archive, with maximum Edition 2023. The native executable passed 5,631
@@ -415,9 +415,10 @@ commitment test before a second upload. [Retry contract](retry-contract.md) ·
 Binary logging records peer rejection trailers and distinguishes peer
 `CANCELLED` from local cancellation. It preserves received `grpc-trace-bin` in
 request headers, response headers and trailers. Outstanding A16 cases include
-suppressing events from discarded attempts, client peer addresses and matching
-the aggregate header budget. A queued sender failure can be bypassed by an
-earlier terminal result. Unary cancellation logging starts after local validation
+suppressing events from discarded attempts and reporting client peer addresses.
+The pinned release candidate caps ordinary values individually. Current main
+charges whole key/value pairs to one budget per header or trailer. A queued sender failure
+can be bypassed by an earlier terminal result. Unary cancellation logging starts after local validation
 and admission. Qualify these cases on the intended release source before
 claiming full A6 or A16 coverage. [gRFC coverage](grfc.md) ·
 [Wire capture with grpcio](evidence/grpc-a16-trace-peer-20261207/README.md) ·

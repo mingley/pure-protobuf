@@ -4,6 +4,17 @@
 
 ## Development after the 0.2.4 candidate
 
+### Since the local rehearsal at 72962a5
+
+- A native gRPC binary log header limit now covers all metadata pairs in each
+  request header, response header or trailer. The logger counts the key and
+  emitted value, skips pairs that do not fit, and records later pairs that do.
+  For example, `*{h:4}` can include `x=123`. Earlier versions truncated
+  each value separately. Received `grpc-trace-bin` is exempt.
+  [Binary log capture limits](docs/grpc.md#binary-logging)
+
+### Included in the local rehearsal at 72962a5
+
 - Generated string-key maps accept owned Rust `String` keys in both the
   default and ordered layouts. Inserting a long owned string can transfer its
   buffer into the field. [Map insertion example](docs/guides/maps.md)

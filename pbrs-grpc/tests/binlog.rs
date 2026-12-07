@@ -361,23 +361,82 @@ fn sensitive_opt_out_logs_raw_values() {
 }
 
 #[test]
-fn header_cap_truncates_values_and_flags() {
-    let (sink, call) = logging_call("*{h:3}", Logger::Server);
+fn header_budget_fits_whole_pairs_and_restarts_for_each_event() {
     let mut md = Metadata::new();
-    md.insert("x-long", "abcdef").expect("insert");
-    md.insert("x-ok", "ab").expect("insert");
-    call.log_client_header(&md, "/demo.Echo/Ping", "example.com", None);
-    let record = &sink.records()[0];
-    assert!(record.entry.payload_truncated);
-    let entries = header_payload(&record.entry);
-    let get = |key: &str| {
-        entries
+    md.insert("authorization", "private").unwrap();
+    for value in ["123456", "a", "bc", ""] {
+        md.insert("x", value).unwrap();
+    }
+    let cases: &[(u8, &[&str])] = &[
+        (0, &[]),
+        (1, &[""]),
+        (4, &["a", ""]),
+        (5, &["a", "bc"]),
+        (12, &["123456", "a", "bc"]),
+        (13, &["123456", "a", "bc", ""]),
+    ];
+    for &(cap, expected) in cases {
+        let (sink, call) = logging_call(&format!("*{{h:{cap}}}"), Logger::Client);
+        call.log_client_header(&md, "/demo.Echo/Ping", "example.com", None);
+        call.log_server_header(&md);
+        call.log_trailer(&md, &Status::ok());
+        let records = sink.records();
+        assert_eq!(records.len(), 3);
+        let pairs: Vec<_> = expected
             .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.clone())
-    };
-    assert_eq!(get("x-long").as_deref(), Some(b"abc".as_slice()));
-    assert_eq!(get("x-ok").as_deref(), Some(b"ab".as_slice()));
+            .map(|v| ("x".to_owned(), v.as_bytes().to_vec()))
+            .collect();
+        for record in records {
+            assert_eq!(header_payload(&record.entry), pairs, "cap {cap}");
+            assert_eq!(record.entry.payload_truncated, cap < 13, "cap {cap}");
+        }
+    }
+}
+
+#[test]
+fn header_budget_counts_the_emitted_binary_or_mask_bytes() {
+    let mut md = Metadata::new();
+    md.insert_bin("x-bin", [0xff, 0]).unwrap();
+    md.insert("a", "1").unwrap();
+    for (raw, cap, include_binary, include_ascii) in [
+        (true, 6, false, true),
+        (true, 7, true, false),
+        (true, 9, true, true),
+        (false, 14, false, true),
+        (false, 15, true, false),
+        (false, 17, true, true),
+    ] {
+        let sink = Arc::new(VecSink::new());
+        let filter = BinaryLogFilter::parse(&format!("*{{h:{cap}}}")).unwrap();
+        let logger = BinaryLogger::new(filter, sink.clone());
+        let logger = if raw {
+            logger.allow_sensitive_values()
+        } else {
+            logger
+        };
+        let call = logger
+            .start_call("/demo.Echo/Ping", Logger::Server)
+            .unwrap();
+        call.log_client_header(&md, "/demo.Echo/Ping", "example.com", None);
+        let record = &sink.records()[0];
+        let mut expected = Vec::new();
+        if include_binary {
+            let bytes: &[u8] = if raw { &[0xff, 0] } else { b"[REDACTED]" };
+            expected.push(("x-bin".to_owned(), bytes.to_vec()));
+        }
+        if include_ascii {
+            expected.push(("a".to_owned(), b"1".to_vec()));
+        }
+        assert_eq!(
+            header_payload(&record.entry),
+            expected,
+            "raw {raw}, cap {cap}"
+        );
+        assert_eq!(
+            record.entry.payload_truncated,
+            !(include_binary && include_ascii)
+        );
+    }
 }
 
 #[test]
@@ -821,11 +880,7 @@ async fn server_captures_received_trace_values_even_at_zero_header_budget() {
             .map(|(_, value)| value.as_slice())
             .collect();
         assert_eq!(traces, [&[1][..], &[2], &[0, 255]]);
-        assert!(
-            metadata
-                .iter()
-                .all(|(k, _)| k == "grpc-trace-bin" || k == "x-extra")
-        );
+        assert!(metadata.iter().all(|(k, _)| k == "grpc-trace-bin"));
     }
 }
 
@@ -1649,6 +1704,7 @@ async fn caps_apply_end_to_end() {
     req.metadata_mut()
         .insert("x-long", "abcdef")
         .expect("insert");
+    req.metadata_mut().insert("x", "123").unwrap();
     client.say_hello(req).await.expect("rpc");
 
     for records in [client_sink.records(), server_sink.records()] {
@@ -1665,19 +1721,10 @@ async fn caps_apply_end_to_end() {
                 other => panic!("expected message, got {other:?}"),
             }
         }
-        // The long metadata value truncated to 4 bytes.
-        match records[0].entry.payload.as_ref().expect("payload") {
-            Payload::ClientHeader(h) => {
-                let value = h
-                    .metadata
-                    .iter()
-                    .find(|(k, _)| k == "x-long")
-                    .map(|(_, v)| v.clone())
-                    .expect("x-long logged");
-                assert_eq!(value, b"abcd");
-            }
-            other => panic!("expected client header, got {other:?}"),
-        }
+        assert_eq!(
+            header_payload(&records[0].entry),
+            [("x".to_owned(), b"123".to_vec())]
+        );
         assert!(records[0].entry.payload_truncated);
     }
 }

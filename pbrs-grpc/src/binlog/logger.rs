@@ -33,6 +33,7 @@ use super::filter::{BinaryLogFilter, Cap, FilterError, Rule};
 use super::sink::{LogRecord, Sink};
 use crate::metadata::Metadata;
 use crate::status::Status;
+use std::borrow::Cow;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -378,41 +379,49 @@ impl CallLogger {
         );
     }
 
-    /// Convert application metadata to log entries, omitting transport
-    /// and credential keys, masking sensitive values, and capping each
-    /// value at `cap`. Keys are never cut, so entries stay identifiable;
-    /// only values count toward the cap. Returns the entries and whether
-    /// any value was cut.
+    /// Charge each complete key and emitted value to this event's budget.
+    /// An omitted oversized pair leaves room for later pairs.
     fn metadata_entries(
         &self,
         md: &Metadata,
         cap: Cap,
         receiver: Logger,
     ) -> (Vec<(String, Vec<u8>)>, bool) {
-        let limit = match cap {
+        let mut remaining = match cap {
             Cap::Full => usize::MAX,
             Cap::Bytes(n) => usize::try_from(n).unwrap_or(usize::MAX),
         };
         let client = matches!(self.inner.logger, Logger::Client);
         let mut truncated = false;
         let mut entries = Vec::new();
-        let mut push = |key: &str, value: &[u8]| {
+        for key in md.keys() {
             if omit_key(key, client) {
-                return;
+                continue;
             }
             let masked = self.inner.mask_sensitive && md.is_sensitive(key);
-            let value: &[u8] = if masked { REDACTED } else { value };
-            let full = value.len();
-            let cut = limit.min(full);
-            let value = value.get(..cut).unwrap_or_default();
-            truncated |= cut < full;
-            entries.push((key.to_owned(), value.to_vec()));
-        };
-        for (key, value) in md.iter() {
-            push(key, value.as_bytes());
-        }
-        for (key, value) in md.iter_bin() {
-            push(key, &value);
+            let mut push = |value: Cow<'_, [u8]>| {
+                let value = if masked {
+                    Cow::Borrowed(REDACTED)
+                } else {
+                    value
+                };
+                let size = key.len() + value.len();
+                if size > remaining {
+                    truncated = true;
+                } else {
+                    remaining -= size;
+                    entries.push((key.to_owned(), value.into_owned()));
+                }
+            };
+            if key.ends_with("-bin") {
+                for bytes in md.get_all_bin(key) {
+                    push(Cow::Owned(bytes));
+                }
+            } else {
+                for text in md.get_all(key) {
+                    push(Cow::Borrowed(text.as_bytes()));
+                }
+            }
         }
         // Application code can reuse a received Metadata on another hop.
         // write_to strips reserved keys, so only its incoming log can carry the trace.

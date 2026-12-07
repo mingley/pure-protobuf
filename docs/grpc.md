@@ -360,7 +360,17 @@ See the [interceptors and context guide](guides/interceptors.md).
 - **Health checking (`grpc.health.v1`)**: built-in `HealthReporter`, `Check`, `Watch`, and `Health::list`.
 - **Server reflection (`grpc.reflection.v1`)**: dynamic service discovery for tools such as `grpcurl`.
 - **Channelz (`grpc.channelz.v1`)**: opt into serving `ChannelzService::shared_global()` to expose bounded channel, server, subchannel, socket, and trace snapshots.
-- <a id="binary-logging"></a>**Binary logging.** Attach `binlog::BinaryLogger` to a `Channel`, `Server`, or `Router`. Each message gets one entry even when its encoded bytes span multiple buffers. A filter such as `*{m:5}` captures the first five payload bytes along with the full message length. `*{h;m}` captures headers and messages with no byte cap. Received `grpc-trace-bin` values are always recorded in full when header logging is enabled, including with `*{h:0}`. Binary user metadata remains masked by default and credential headers are omitted. [Retry, hedging and other A16 coverage](grfc.md)
+- <a id="binary-logging"></a>**Binary logging.** Attach `binlog::BinaryLogger` to a
+  `Channel`, `Server`, or `Router`. A message split across buffers still gets
+  one entry. `*{m:5}` captures its first five payload bytes and the full length.
+  `*{h;m}` removes the byte limits. A numeric header limit is a fresh budget for
+  each request header, response header and trailer. For example, `*{h:4}` can
+  capture `x=123`. Each key and its emitted value count in full, including a
+  masking marker. A pair that does not fit sets `payload_truncated` and leaves
+  room for a smaller pair. Received `grpc-trace-bin` stays visible even under
+  `*{h:0}`. Binary user metadata is masked by default and credential headers
+  are omitted. [Capture examples and Java interop](evidence/grpc-a16-header-budget-20261207/README.md) ·
+  [Retry, hedging and other A16 coverage](grfc.md)
 - **OpenTelemetry**: optional `otel` Cargo feature. Install `otel::Metrics` and tracing observers explicitly; without the feature the module compiles out.
 - **ORCA**: backends can publish per-call or out-of-band load reports, and `weighted_round_robin` consumes them when selected.
 - **Keepalive and sockets**: HTTP/2 PINGs and TCP `SO_KEEPALIVE` with `TCP_NODELAY`.
