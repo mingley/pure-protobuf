@@ -133,6 +133,13 @@ host before changing the storage or generated setter. Prior index and
 constructor trials slowed other map workloads.
 [Map ownership and per-stage costs](docs/evidence/map-bulk-construction-20261207/hashmap-stages.md)
 
+Native generated Prost handlers that consume a unary request without reading
+its extensions now avoid three allocations totaling 244 bytes during request
+mapping. The next transport comparison should measure this revision on both
+server and client at a matched offered load, recording CPU, p50, p99 and
+throughput alongside the allocation counts.
+[Generated TCP server and Tonic controls](docs/evidence/grpc-unary-envelope-allocations-20261207/README.md)
+
 Use Rust 1.100.0. The codec survey covers 28 fixtures and five operations.
 Run `python3 tonic-bench/summary.py survey.txt --losses` to see each slower
 fixture. Retain the raw samples, including ties and losses.

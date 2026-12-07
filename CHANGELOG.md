@@ -10,6 +10,7 @@
   extensions until a handler reads them or takes the request parts.
   Generated Prost-compatible handlers that only consume the message avoid
   three allocation requests per mapped TCP request in the measured unary case.
+  [Matched native/Tonic attribution and native before-and-after TCP runs](docs/evidence/grpc-unary-envelope-allocations-20261207/README.md)
 
 - Native gRPC clients now reject a packed `google.rpc.Status` whose code
   conflicts with the outer `grpc-status` when reading typed error details.

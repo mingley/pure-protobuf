@@ -1,0 +1,133 @@
+{
+  "cells": [
+    {
+      "mode": "unread",
+      "variant": "before",
+      "calls": 32,
+      "warm": 8,
+      "completed": 32,
+      "overflows": 0,
+      "mapper": null,
+      "whole": [
+        533,
+        630134
+      ]
+    },
+    {
+      "mode": "unread",
+      "variant": "after",
+      "calls": 32,
+      "warm": 8,
+      "completed": 32,
+      "overflows": 0,
+      "mapper": null,
+      "whole": [
+        401,
+        619190
+      ]
+    },
+    {
+      "mode": "unread",
+      "variant": "after",
+      "calls": 96,
+      "warm": 8,
+      "completed": 96,
+      "overflows": 0,
+      "mapper": [
+        104,
+        0,
+        0
+      ],
+      "whole": [
+        849,
+        1412982
+      ]
+    },
+    {
+      "mode": "unread",
+      "variant": "before",
+      "calls": 96,
+      "warm": 8,
+      "completed": 96,
+      "overflows": 0,
+      "mapper": [
+        104,
+        312,
+        25376
+      ],
+      "whole": [
+        1188,
+        1440894
+      ]
+    },
+    {
+      "mode": "read",
+      "variant": "before",
+      "calls": 32,
+      "warm": 8,
+      "completed": 32,
+      "overflows": 0,
+      "mapper": null,
+      "whole": [
+        524,
+        629146
+      ]
+    },
+    {
+      "mode": "read",
+      "variant": "after",
+      "calls": 32,
+      "warm": 8,
+      "completed": 32,
+      "overflows": 0,
+      "mapper": null,
+      "whole": [
+        543,
+        631082
+      ]
+    },
+    {
+      "mode": "read",
+      "variant": "after",
+      "calls": 96,
+      "warm": 8,
+      "completed": 96,
+      "overflows": 0,
+      "mapper": [
+        104,
+        0,
+        0
+      ],
+      "whole": [
+        1184,
+        1440598
+      ]
+    },
+    {
+      "mode": "read",
+      "variant": "before",
+      "calls": 96,
+      "warm": 8,
+      "completed": 96,
+      "overflows": 0,
+      "mapper": [
+        104,
+        312,
+        25376
+      ],
+      "whole": [
+        1187,
+        1440830
+      ]
+    }
+  ],
+  "sha256": {
+    "before": "e002987ceede11b8934521a94d9f4fd24024d17d7a5ac886cca17ff3bd8162a6",
+    "after": "be05b59ad216e7d970e376261f3411118eafda73cc8bcd6d778c2b43e12515a6",
+    "client": "482c0d5b73441f492f48f4beb2af59de90216a0b03315eccb9a2d61d0ac93d0e"
+  },
+  "generated_sha256": {
+    "grpc.testing.rs": "e5c161157ad793fbfc8ba1d1fb87a1be545d1e63398f1651d4b34f4893584cd1",
+    "grpc/testing/test.pbrs_grpc.rs": "6aa696bebce863b50cd98cac8431250f2ad47a460804d874d3cefe076a1994a8"
+  }
+}
