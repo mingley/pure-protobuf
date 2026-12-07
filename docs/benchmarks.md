@@ -1,5 +1,6 @@
 # Benchmarks
 
+[December 7 codec survey against the 2× Prost goal](evidence/codec-candidate-20261207/README.md) ·
 [Short server streams at fixed total response size](evidence/grpc-stream-shapes-20261203/README.md) ·
 [Matched native and Tonic endpoints with the same Prost codec](evidence/grpc-matched-endpoints-20261203/README.md) ·
 [Recursive full and root-only reads with pbrs and Prost](evidence/nested-read-20261203/README.md) ·
@@ -10,7 +11,7 @@
 
 | Workload | Recorded results | Run it |
 | --- | --- | --- |
-| Message encode, decode and full read | [28-shape comparison with Prost and upb](benchmarks/release-v0.2.2.md#owned-message-codecs) | [Codec survey and slower fixtures](benchmarks/running.md#message-codecs) |
+| Message encode, decode and full read | [Candidate ratios for 28 fixtures](evidence/codec-candidate-20261207/README.md) · [v0.2.2 comparison](benchmarks/release-v0.2.2.md#owned-message-codecs) | [Codec survey and slower fixtures](benchmarks/running.md#message-codecs) |
 | Protoc code generation | [Generator CPU and output checks](benchmarks/scaling-20261119.md#generate-source-by-file) | [Codegen benchmarks](benchmarks/running.md#code-generation-and-consumer-builds) |
 | Payload sharing and gRPC-Web text | [Copy counts, buffer ownership and encoder timings](zero-copy.md) | [Per-operation copy and sharing counters](../bench/devloop/README.md) |
 | Native gRPC client | [Queued and live uploads](benchmarks/scaling-20261119.md#fully-queued-client-uploads) | [RPC benchmarks](benchmarks/running.md#grpc-client-and-server) |

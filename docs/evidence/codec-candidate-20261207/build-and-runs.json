@@ -1,0 +1,39 @@
+{
+  "commit": "9b3b3377510308e7a9838d18788765a36aaaaf6b",
+  "binary_sha256": "170a5b91117c919a03749d424c89c845849a212b50894df8267ce49a2840aba4",
+  "lock_sha256": "7ce2f06b90e336cdb6d0bb1d6461e57d4e5f40c6851d9e1f697c0c0a0e6510c1",
+  "cpu": 4,
+  "kernel": "6.18.64",
+  "compiler": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "protoc": "libprotoc 35.1",
+  "model": "AMD EPYC 9V74 80-Core Processor",
+  "processes": [
+    {
+      "repeat": 1,
+      "elapsed_sec": 59.17,
+      "throttle_delta": {
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "raw_sha256": "f1f59ce1e12f0876709feeeccc745f56b2c02d00543aa3c8fe1ecee63aeea384"
+    },
+    {
+      "repeat": 2,
+      "elapsed_sec": 55.91,
+      "throttle_delta": {
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "raw_sha256": "0358674bcdf6003d1bac468769c4b4618fc0bae69c669b82ea7f48fd99ed5da0"
+    },
+    {
+      "repeat": 3,
+      "elapsed_sec": 58.21,
+      "throttle_delta": {
+        "nr_throttled": 1,
+        "throttled_usec": 789
+      },
+      "raw_sha256": "168de8e22f0f893350acb5e53507fc4c8bb87ff2636da5684a37611f815c53c5"
+    }
+  ]
+}
