@@ -10,12 +10,12 @@ promotion gates.
 
 ## Next release candidate
 
-**Ready for maintainer signing and publication on December 7, 2026.**
-The qualified commit is `9b3b3377510308e7a9838d18788765a36aaaaf6b` for
-`pbrs 0.2.4`, `pbrs-grpc 0.1.3` and `protobuf-tonic 0.1.3`. Both adapters
-require the candidate core at runtime and build time. The maintainer can
-sign the annotated `v0.2.4` tag at this exact commit. At readback, all three
-versions were available to publish and the tag was available to create.
+**Latest full rehearsal, December 7, 2026.** GitHub qualified
+`9b3b3377510308e7a9838d18788765a36aaaaf6b` for `pbrs 0.2.4`,
+`pbrs-grpc 0.1.3` and `protobuf-tonic 0.1.3`. Both adapters require that
+core version at runtime and build time. All three versions were still
+unpublished at readback. To release the sparse-field correction or later
+changes, select the intended commit and qualify that exact source.
 [Qualified source](https://github.com/mingley/pure-protobuf/commit/9b3b3377510308e7a9838d18788765a36aaaaf6b) ·
 [Release notes](../CHANGELOG.md#unreleased) · [Subsequent development on main](../CHANGELOG.md#post-candidate)
 
@@ -23,8 +23,9 @@ The qualified archive contains the earlier experimental Google Rust kernel.
 For schemas with affected sparse field numbers it can emit an incorrect tag
 or return the default for a present value. Commit `35cb2e0` corrects this on
 main. Later development also corrected native gRPC retry accounting for
-unary hedges and streaming requests, and released retired reflection tables
-when applications replace a schema. A release including those changes
+unary hedges and streaming requests, accepted integer status codes in service
+configs, improved kernel parsing and released retired reflection tables when
+applications replace a schema. A release including those changes
 needs qualification at its own source SHA.
 [Sparse wire examples](evidence/kernel-sparse-fields-20261207/README.md) ·
 [Request-stream cases](evidence/grpc-a6-request-stream-throttle-20261207/README.md) ·
