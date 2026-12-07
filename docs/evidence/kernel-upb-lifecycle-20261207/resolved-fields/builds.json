@@ -1,0 +1,204 @@
+{
+  "source": "6efb67c67a7bc32fb32e82a23a32b729a49d8b8f",
+  "linux": "6.18.64",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "toolchain": "rustc 1.100.0 (0ef1bc386 2026-11-09), cargo 1.100.0, libprotoc 35.1, --release --locked -j1",
+  "affinity": {
+    "build": [
+      3
+    ],
+    "measure": [
+      2
+    ]
+  },
+  "cgroup_quota": "400000 100000",
+  "files": [
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/saved/baseline-clone",
+      "size": 1069312,
+      "sha256": "d4a66b106f804e2bf0d2c58439c77fb0993411b1f056caae23e0a6890cdab5db"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/saved/baseline-clone-meter",
+      "size": 1066112,
+      "sha256": "7f9588ef7dac22c6fad9379347ca2b9a928c7095f2bc8ccbea14b1b5aa33532d"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/saved/baseline-cpp",
+      "size": 1062576,
+      "sha256": "488beb8882df8a17941b3a5c9204a388e24b9744645313e2c3c78bec03ba13bb"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/saved/baseline-stage",
+      "size": 1154352,
+      "sha256": "18c06ef42a69ff1b32b7157301ec32ae762dc9b3992a5734f36e51fef7c045ec"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/saved/baseline-stage-meter",
+      "size": 1152472,
+      "sha256": "33e347e4f4308388e7dfea4ea34c1c7d389a45d6bdb5959a1f67067f7aa9bb04"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/saved/baseline-wide",
+      "size": 1050808,
+      "sha256": "a8bc8e7c12d58b04ceb0783cd736836054989ec8b518e70837413a3d3c741800"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/saved/candidate-clone",
+      "size": 1069944,
+      "sha256": "3efd3bce121ebbfb5e553f59bae2fe2d75b1cf338f27b178cc0cd78d17f0990f"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/saved/candidate-clone-meter",
+      "size": 1066760,
+      "sha256": "dc0d4ad8974787d3d8462bd3ba5abc4bc649199738850acd667afa65fad4405f"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/saved/candidate-cpp",
+      "size": 1063208,
+      "sha256": "c9a82359e1b9d8b5bdb32896b103dae455b48d1bd14166061be995edd0cd017d"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/saved/candidate-stage",
+      "size": 1154968,
+      "sha256": "d28d6c78377279264a0534f0ef22799958101ac07161cb0f33768b4eb0d46703"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/saved/candidate-stage-meter",
+      "size": 1153088,
+      "sha256": "2d27ec85f843fe3e93fb2e8b1cfff812e18623351c1b6df782f3072f100152ce"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/saved/candidate-wide",
+      "size": 1051424,
+      "sha256": "5d1043c71581e5359c6dde20aa56c20c15a287ad8c318b5cc5c797185d527989"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/slot.patch",
+      "size": 2435,
+      "sha256": "a1d3b2fcea8c7a745630043f35fe0582c078737bb14750702c6bfe37ce7a0729"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/stages/src/main.rs",
+      "size": 3548,
+      "sha256": "6752bdf670836755e38d599b9cf336db0bc680907688f43233824a00443cfba3"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/stages/src/bin/meter.rs",
+      "size": 4319,
+      "sha256": "5d4441776ff37a611022a5fbb2013305640af0e03ff00fdc635de06847d5309a"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/stages/wire.bin",
+      "size": 23,
+      "sha256": "0cf288e21b4b02780f0cb7777586e29299c064dec1ec4cd9fb10636e100c6cd6"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/stages/lib/liblibupb.a",
+      "size": 756444,
+      "sha256": "428ee54f9a4a8dc6e666143510747b9c8e11d6dca4c9d51c4543d670c526fd7d"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/stages/lib/libprobe.a",
+      "size": 14936,
+      "sha256": "dc73bf653a70df0091a1ff823228b5a2c583056ad298fdda179c9a8692300a0c"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/stages/src/cases.rs",
+      "size": 196648,
+      "sha256": "e46337aa57e11739e462f56fcedcf8f0553fb7a8933356a239893a7f2c0d35af"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/cpp/gen/libcpppeer.so",
+      "size": 156232,
+      "sha256": "e0fe63b711dd2d2603988cfb7971222e878548c91fcba8d11f84fab5563f8532"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/cpp/sysroot/lib/libprotobuf.so.35.1.0",
+      "size": 4294192,
+      "sha256": "b1447a7be876b66bdaa16dc9273dd5f0b3466d458f9148f7b90a1746c74c5c09"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/cpp/rust/src/main.rs",
+      "size": 2169,
+      "sha256": "49e21788335902171d1f3616599a6a0148eb8968aae605f62f2b2ea0f5de954f"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/clone/src/main.rs",
+      "size": 3187,
+      "sha256": "7e1736e0e8f5015da5e20d3aa691ae9cee0f735fb49caee5794b6a78f586c097"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/clone/src/meter.rs",
+      "size": 1496,
+      "sha256": "a32c3dfc5129b19629452a29d85855f30f150ec8522705781b424e485394b17a"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/wide/consumer/src/main.rs",
+      "size": 3048,
+      "sha256": "198bf0ad352b085adccc08b0783ccdd0324e79a294ecec281de60e3e521232a7"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-slot-work/wide/schema/wide.proto",
+      "size": 1732,
+      "sha256": "cd934a2e0e1e3e6d58bb02c5feb2844ae16c6667ca54c2f53887ee4d65b02928"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-clone-integrated-rebuild/upb/peer",
+      "size": 342312,
+      "sha256": "9e92d43d12e35b269fe15478d34193ca47b7249c2f911c9a29962a678eea759c"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-clone-integrated-rebuild/upb/peer-meter",
+      "size": 342432,
+      "sha256": "6d07e1273644d359a4f753e26ad6f5eacffa67abc057083c8e10846d2290b288"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-clone-integrated-rebuild/cpp/copy-cpp",
+      "size": 149392,
+      "sha256": "8bee3cf7e2e0413870c297fb97101b6b175eb43cf4e80917062810cfc2f96822"
+    },
+    {
+      "path": "/workspace/.pbrs-dec07-clone-integrated-rebuild/cpp/meter/copy-cpp",
+      "size": 180032,
+      "sha256": "e2f6745204ca3bedf15ff645167f378aaad64ead570e66fb6f52a4033ee90a34"
+    }
+  ],
+  "first_cgroup": {
+    "before": "usage_usec 13502451254\nuser_usec 11899105703\nsystem_usec 1603345551\nnice_usec 0\nnr_periods 91810\nnr_throttled 1285\nthrottled_usec 40891663\nnr_bursts 0\nburst_usec 0\n",
+    "after": "usage_usec 13540614248\nuser_usec 11935034473\nsystem_usec 1605579774\nnice_usec 0\nnr_periods 91909\nnr_throttled 1310\nthrottled_usec 41061084\nnr_bursts 0\nburst_usec 0\n"
+  },
+  "second_cgroup": {
+    "before": "usage_usec 13872758422\nuser_usec 12231766588\nsystem_usec 1640991833\nnice_usec 0\nnr_periods 94577\nnr_throttled 1355\nthrottled_usec 42966790\nnr_bursts 0\nburst_usec 0\n",
+    "after": "usage_usec 13882175134\nuser_usec 12240509406\nsystem_usec 1641665727\nnice_usec 0\nnr_periods 94689\nnr_throttled 1355\nthrottled_usec 42966790\nnr_bursts 0\nburst_usec 0\n"
+  },
+  "fixed_wide": {
+    "source": "same original source plus the MiniDescriptor skip correction from 35cb2e07b7d383245fff8323ff27c412cca178f0 in both arms; candidate additionally includes candidate.patch",
+    "build_cpus": [
+      3,
+      4
+    ],
+    "timing_cpu": 2,
+    "cgroup": {
+      "before": "usage_usec 15489760127\nuser_usec 13703473754\nsystem_usec 1786286373\nnice_usec 0\nnr_periods 102090\nnr_throttled 1466\nthrottled_usec 46363854\nnr_bursts 0\nburst_usec 0\n",
+      "after": "usage_usec 15494402589\nuser_usec 13707565410\nsystem_usec 1786837178\nnice_usec 0\nnr_periods 102113\nnr_throttled 1466\nthrottled_usec 46363854\nnr_bursts 0\nburst_usec 0\n"
+    },
+    "files": [
+      {
+        "path": "saved/fixed-base-wide",
+        "size": 1050800,
+        "sha256": "3d36d6b35dd611bc8d3f7037bf9c085893cd2e90c61cae247505096e029b0e82"
+      },
+      {
+        "path": "saved/fixed-candidate-wide",
+        "size": 1051416,
+        "sha256": "5da3c375510c80b744e35f7dca2dbc42bf2d32f5ec6ef5f354bc6cb7d0870b88"
+      },
+      {
+        "path": "wide/consumer/Cargo.lock",
+        "size": 3534,
+        "sha256": "4bd144bf056fdaf70fa6c5d3751c1e4bf1004a7f1a9117ef60c38be3bb88f774"
+      }
+    ]
+  }
+}

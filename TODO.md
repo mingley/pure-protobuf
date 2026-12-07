@@ -150,12 +150,17 @@ fixture. Retain the raw samples, including ties and losses.
    eight-message fusion CPU by 22–24%. C upb takes one request and still
    uses about half the CPU on the 23-byte decode. Generated C++ used
    65 ns to decode, read all six fields and drop the arena, against 173 ns
-   for pbrs. Profile the separate slot and presence allocations, retaining
-   depth-four parsing, fusion and teardown controls. Extend the C++ reader
-   to nested messages and repeat on an independent host.
+   for pbrs. Reusing resolved fields during decode raised six-getter
+   operations per CPU second by 2.6–3.2% in two captures. C++ still used
+   38% of the new kernel's CPU on the quiet repeat. Profile the separate
+   slot and presence allocations while preserving the public
+   `MsgData.has: Vec<bool>` representation. Keep depth-four parsing, fusion
+   and teardown controls. Extend the C++ reader to nested messages and
+   repeat on an independent host.
    [Stage breakdown](docs/evidence/kernel-upb-lifecycle-20261207/stages/README.md) ·
    [Arena measurements](docs/evidence/kernel-upb-lifecycle-20261207/first-message/README.md) ·
-   [Generated C++ reader](docs/evidence/kernel-upb-lifecycle-20261207/cpp/README.md)
+   [Generated C++ reader](docs/evidence/kernel-upb-lifecycle-20261207/cpp/README.md) ·
+   [Resolved field writes, sparse controls and allocator counts](docs/evidence/kernel-upb-lifecycle-20261207/resolved-fields/README.md)
 
    A clone now copies only the live bytes of each string field. For an
    overwritten 1 KiB name, requested bytes fell from 9,866 to 1,305 and
@@ -172,7 +177,10 @@ fixture. Retain the raw samples, including ties and losses.
    through linking and the table's lifetime, including manually constructed
    tables. Keep NONE, bytes and map controls. [Typed accessors and descriptor comparison](docs/evidence/kernel-utf8-20261207/README.md#why-the-two-mixed-field-cases-remain-open)
 
-   In Google's generated Rust maps the scalar and closed-enum lookup cases
+   Google's generated Rust bindings now read and write sparse field numbers
+   through field 536870911 in the [51-case Google Rust and C upb comparison](docs/evidence/kernel-sparse-fields-20261207/README.md).
+   Keep the 1/64/4095 shape as a correctness control before timing sparse
+   decode. In Google's generated Rust maps the scalar and closed-enum lookup cases
    now agree with both peers in 59/59 cases. The 105 message-valued inputs
    also match on strict or partial parse and typed lookup. Google reparsed
    all 62 successful outputs to the expected result. Nine forwarded unknown

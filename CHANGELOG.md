@@ -4,6 +4,12 @@
 
 ## Development after the 0.2.4 candidate
 
+- The kernel for Google's generated Rust bindings reuses a field descriptor
+  the decoder has already looked up. Parsing and reading six scalars used
+  less CPU in 15 of 16 paired blocks on one AMD host. Parsing field 4095
+  took 89.93 ns against 92.63 ns before the change. The six-scalar parse
+  still requested four allocations totaling 310 bytes.
+  [Google comparisons, oneof and sparse controls](docs/evidence/kernel-upb-lifecycle-20261207/resolved-fields/README.md)
 - The native gRPC client now accounts exactly for retry credits in
   thousandths of a token. With four tokens and a `0.1` refund, ten successful
   calls could previously leave just enough rounding error to send an extra
