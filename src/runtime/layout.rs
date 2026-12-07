@@ -19,7 +19,7 @@ use std::slice;
 use std::sync::OnceLock;
 
 use super::{
-    Arena, ArenaInner, AssociatedMiniTable, MiniTablePtr, UpbGetArena, UpbGetMessagePtr,
+    Arena, ArenaInner, AssociatedMiniTable, MiniField, MiniTablePtr, UpbGetArena, UpbGetMessagePtr,
     UpbGetMessagePtrMut,
 };
 
@@ -406,6 +406,19 @@ impl<T> MessagePtr<T> {
             .get(index as usize)
             .copied()
             .unwrap_or(FieldKind::Empty)
+    }
+
+    /// The wire decoder has already resolved the field and its presence rules.
+    pub(crate) fn set_decoded_slot(self, index: usize, field: &MiniField, value: FieldKind) {
+        if field.oneof_group == 0 {
+            let data = self.data_mut();
+            if let (Some(slot), Some(has)) = (data.slots.get_mut(index), data.has.get_mut(index)) {
+                *slot = value;
+                *has = !field.proto3_singular || !value.is_implicit_default();
+                return;
+            }
+        }
+        self.set_slot(index as u32, value, true);
     }
 
     pub(crate) fn set_slot(self, index: u32, v: FieldKind, mut has: bool) {

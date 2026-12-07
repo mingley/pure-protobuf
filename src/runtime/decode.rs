@@ -389,7 +389,7 @@ fn decode_field(
         unsafe {
             (*arr).items.borrow_mut().push(v);
         }
-        ptr.set_slot(idx as u32, FieldKind::Repeated(arr), true);
+        ptr.set_decoded_slot(idx, &f, FieldKind::Repeated(arr));
         return Ok(());
     }
     if f.ty == FieldType::Message && !f.repeated {
@@ -400,7 +400,7 @@ fn decode_field(
             _ => context.arena.alloc_msg(f.sub),
         };
         decode_into(child, payload, context, child_depth)?;
-        ptr.set_slot(idx as u32, FieldKind::Msg(child), true);
+        ptr.set_decoded_slot(idx, &f, FieldKind::Msg(child));
         return Ok(());
     }
     if f.ty == FieldType::Group && !f.repeated {
@@ -410,7 +410,7 @@ fn decode_field(
             _ => context.arena.alloc_msg(f.sub),
         };
         decode_group_into(child, buf, pos, f.number, context, child_depth)?;
-        ptr.set_slot(idx as u32, FieldKind::Msg(child), true);
+        ptr.set_decoded_slot(idx, &f, FieldKind::Msg(child));
         return Ok(());
     }
     if matches!(f.ty, FieldType::String | FieldType::Bytes) {
@@ -432,7 +432,7 @@ fn decode_field(
     } else {
         decode_one(f, buf, pos, wire, context, depth, false)?
     };
-    ptr.set_slot(idx as u32, v, true);
+    ptr.set_decoded_slot(idx, &f, v);
     Ok(())
 }
 
