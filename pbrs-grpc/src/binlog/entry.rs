@@ -212,6 +212,10 @@ fn encode_metadata(out: &mut Vec<u8>, metadata: &[(String, Vec<u8>)]) {
     // Metadata, Metadata.entry, and both fields within MetadataEntry have
     // one-byte tags. Empty key/value scalars are omitted, but each entry
     // remains a present submessage even when both are empty.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a u64 varint prefix occupies at most ten bytes"
+    )]
     fn delimited_len(len: usize) -> usize {
         1 + pbrs::rt::varint_len(len as u64) as usize + len
     }
