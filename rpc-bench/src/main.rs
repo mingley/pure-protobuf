@@ -263,6 +263,7 @@ pub struct LoadCliArgs {
     pub req_bytes: Option<usize>,
     pub resp_bytes: Option<usize>,
     pub stream_msgs: Option<u32>,
+    pub first_response_latency: bool,
     pub transport: Option<LoadTransport>,
     pub codec: Option<LoadCodec>,
     pub gzip: bool,
@@ -569,6 +570,15 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
         );
     }
 
+    let first_response_latency = has_flag(args, "--first-response-latency");
+    if first_response_latency
+        && (shape != Some(LoadShape::ServerStream) || codec != Some(LoadCodec::Prost))
+    {
+        return Err(
+            "--first-response-latency requires --shape=server_stream and --codec=prost".into(),
+        );
+    }
+
     let window_mode = if let Some(val) =
         get_arg_val(args, "--window-mode").or_else(|| get_arg_val(args, "--native-window-mode"))
     {
@@ -656,6 +666,7 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
         req_bytes,
         resp_bytes,
         stream_msgs,
+        first_response_latency,
         transport,
         codec,
         gzip,
@@ -685,6 +696,7 @@ pub fn extended_usage() -> String {
            --shape <SHAPE>          Load call shape: unary, server_stream, bidi, client_stream (default: unary)\n  \
            --req-bytes <N>          Unary request payload bytes (default: 0)\n  \
            --resp-bytes <N>         Unary response bytes, or bytes per streaming message (default: 0; 1024 with --benchmark-service)\n  \
+           --first-response-latency Report time from scheduled start to first valid decoded reply (Prost server_stream)\n  \
            --stream-msgs <N>        Messages per streaming RPC (default: 2000 server_stream, 256 bidi)\n  \
            --transport <MODE>       Load client transport: native or tonic (default: native)\n  \
            --rpc-count <N>         Require exactly N successful RPCs before the duration limit\n  \
@@ -2034,7 +2046,7 @@ async fn run_load_prost(
                 });
             }
             Ok(load_gen
-                .run(move || {
+                .run_server_stream(move |mut first_response| {
                     let client = client.clone();
                     let template = template.clone();
                     async move {
@@ -2051,6 +2063,10 @@ async fn run_load_prost(
                             .await
                             .map_err(|e| load::RpcCallError::Other(e.to_string()))?
                         {
+                            // Timestamp delivery before payload verification. Publish only valid replies.
+                            let first_latency = first_response
+                                .take()
+                                .map(|(samples, start)| (samples, start.elapsed()));
                             if prost_payload_len(&msg.payload) != resp_bytes {
                                 return Err(load::RpcCallError::Other(format!(
                                     "stream msg {n} size mismatch: got {}, want {resp_bytes}",
@@ -2058,6 +2074,9 @@ async fn run_load_prost(
                                 )));
                             }
                             validate_prost_response(&msg.payload)?;
+                            if let Some((samples, elapsed)) = first_latency {
+                                samples.record(elapsed);
+                            }
                             n += 1;
                         }
                         if n != stream_msgs {
@@ -2360,7 +2379,10 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
         duration = duration.as_secs_f64(),
     );
 
-    let load_gen = load::LoadGenerator::new(cfg);
+    let mut load_gen = load::LoadGenerator::new(cfg);
+    if opts.first_response_latency {
+        load_gen.first_responses = Some(load::FirstResponseSamples::default());
+    }
 
     let raw_addr: SocketAddr = if let Some(ref addr_str) = opts.server_addr {
         addr_str
@@ -2557,6 +2579,21 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
             "length-only"
         }),
     );
+
+    if let Some(samples) = &load_gen.first_responses {
+        let (count, distribution) = samples.summary();
+        if let Some(d) = &distribution {
+            println!(
+                "first_response_latency_nanos: samples={count} p50={} p99={}",
+                d.p50_nanos, d.p99_nanos
+            );
+        }
+        workload.insert("first_response_samples".into(), serde_json::json!(count));
+        workload.insert(
+            "first_response_latency_nanos".into(),
+            serde_json::json!(distribution),
+        );
+    }
 
     if opts.print_json {
         let json = serde_json::to_string_pretty(&output_metrics)
@@ -3174,6 +3211,149 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct PacedReplies {
+        finish: std::sync::Arc<tokio::sync::Notify>,
+        valid_replies: usize,
+    }
+
+    impl native_prost_gen::TestService for PacedReplies {
+        async fn streaming_output_call(
+            &self,
+            request: pbrs_grpc::Request<prost_gen::StreamingOutputCallRequest>,
+        ) -> Result<
+            pbrs_grpc::Response<
+                pbrs_grpc::codec::prost::Streaming<prost_gen::StreamingOutputCallResponse>,
+            >,
+            pbrs_grpc::Status,
+        > {
+            let (tx, stream) = pbrs_grpc::codec::prost::Streaming::channel(1);
+            let finish = self.finish.clone();
+            let valid = self.valid_replies;
+            tokio::spawn(async move {
+                for (index, parameter) in request
+                    .into_inner()
+                    .response_parameters
+                    .into_iter()
+                    .enumerate()
+                {
+                    if index == 1 {
+                        finish.notified().await;
+                    }
+                    if index == valid {
+                        tx.fail(pbrs_grpc::Status::aborted("test producer stopped"))
+                            .await;
+                        return;
+                    }
+                    let reply = prost_gen::StreamingOutputCallResponse {
+                        payload: Some(prost_gen::Payload {
+                            body: vec![0; usize::try_from(parameter.size).unwrap()],
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    };
+                    tx.send(reply).await.unwrap();
+                }
+            });
+            Ok(pbrs_grpc::Response::new(stream))
+        }
+    }
+
+    #[test]
+    fn first_response_latency_requires_matched_prost_server_streaming() {
+        for args in [
+            vec!["--first-response-latency"],
+            vec!["--first-response-latency", "--shape=server_stream"],
+            vec!["--first-response-latency", "--codec=prost", "--shape=bidi"],
+        ] {
+            assert!(parse_load_cli_args(&load_args(&args)).is_err());
+        }
+        let defaults =
+            parse_load_cli_args(&load_args(&["--codec=prost", "--shape=server_stream"])).unwrap();
+        assert!(!defaults.first_response_latency);
+    }
+
+    #[tokio::test]
+    async fn first_response_latency_observes_a_paced_reply_before_stream_completion() {
+        for native in [true, false] {
+            for valid_replies in 0..=2 {
+                let finish = std::sync::Arc::new(tokio::sync::Notify::new());
+                let service = PacedReplies {
+                    finish: finish.clone(),
+                    valid_replies,
+                };
+                let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let addr = listener.local_addr().unwrap();
+                let server = tokio::spawn(async move {
+                    pbrs_grpc::Server::new(native_prost_gen::TestServiceServer::new(service))
+                        .serve_listener(listener)
+                        .await
+                        .unwrap();
+                });
+                let samples = load::FirstResponseSamples::default();
+                let mut cfg = load::LoadConfig::closed(1, Duration::from_secs(5));
+                cfg.max_calls = Some(1);
+                let mut generator = load::LoadGenerator::new(cfg);
+                generator.first_responses = Some(samples.clone());
+                let call = tokio::spawn(async move {
+                    if native {
+                        let channel = pbrs_grpc::Channel::connect(addr).await.unwrap();
+                        native_prost::run(
+                            &generator,
+                            channel,
+                            LoadShape::ServerStream,
+                            16,
+                            32,
+                            2,
+                            false,
+                        )
+                        .await
+                    } else {
+                        run_load_prost(
+                            &generator,
+                            addr,
+                            ReferenceLoadOptions {
+                                shape: LoadShape::ServerStream,
+                                req_bytes: 16,
+                                resp_bytes: 32,
+                                stream_msgs: 2,
+                                max_message_size: None,
+                                connections: 1,
+                                gzip: false,
+                                tls_ca: None,
+                                tls_name: None,
+                            },
+                        )
+                        .await
+                    }
+                });
+                if valid_replies > 0 {
+                    tokio::time::timeout(Duration::from_secs(5), async {
+                        while samples.summary().0 == 0 {
+                            assert!(
+                                !call.is_finished(),
+                                "RPC ended before the first observation"
+                            );
+                            tokio::task::yield_now().await;
+                        }
+                    })
+                    .await
+                    .expect("first sample while the producer is parked");
+                    assert!(!call.is_finished());
+                    finish.notify_one();
+                }
+                let record = call.await.unwrap().unwrap();
+                assert_eq!(record.successful_calls, u64::from(valid_replies == 2));
+                assert_eq!(record.failed_calls, u64::from(valid_replies < 2));
+                let (count, first) = samples.summary();
+                assert_eq!(count, usize::from(valid_replies > 0));
+                if let Some(first) = first {
+                    assert!(first.max_nanos <= record.e2e_latencies_nanos[0]);
+                }
+                server.abort();
+            }
+        }
+    }
 
     struct WaitForRequest;
 

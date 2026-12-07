@@ -412,6 +412,28 @@ AES-128-GCM and h2 on both transports, with CA and server-name verification.
 A partial run saves its metrics and exits with failure. Fixed counts let
 instruction and allocation measurements subtract setup using N and 2N runs.
 
+For Prost server-streaming calls, add `--first-response-latency` to observe
+when the client receives the first decoded reply. Only valid replies are sampled. For example,
+start `rpc-bench load-server --port=50051 --transport=native --codec=prost`,
+then run the client in a second terminal:
+
+```sh
+rpc-bench load --server_addr=127.0.0.1:50051 --transport=native --codec=prost \
+  --shape=server_stream --stream-msgs=4 --req-bytes=1024 --resp-bytes=1024 \
+  --connections=1 --max-in-flight=8 --rpc-count=64 --duration-secs=10 \
+  --first-response-latency --output=first-reply.json
+```
+
+To compare servers, restart the server with `--transport=tonic` and repeat
+the same client command with a new output path. `first_response_latency_nanos`
+and `e2e_latency_nanos` share the scheduled call start (including scheduling
+lag in open-loop runs). The first timestamp is taken just before payload verification. The second ends
+at RPC completion. A call that ends before its first valid reply
+contributes no first-response sample. A later failure preserves the sample.
+`first_response_samples` gives the observed count and the distribution is
+null at zero. The opt-in uses one extra clock read and synchronized sample
+per observed call. Use the same instrumentation on both sides of a comparison.
+
 Build with `--features allocation-counts` to print allocation operations and
 requested bytes since entry into `main`. Reallocation counts as an allocation
 of the requested new size. These totals include setup and instrumentation;

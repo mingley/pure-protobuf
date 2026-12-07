@@ -516,10 +516,31 @@ impl GeneratorState {
     }
 }
 
+/// Optional per-run samples for the first validated message on a response stream.
+#[derive(Clone, Debug, Default)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "first-reply sample collection uses short synchronous lock scopes"
+)]
+pub(crate) struct FirstResponseSamples(Arc<Mutex<Vec<u64>>>);
+
+impl FirstResponseSamples {
+    pub(crate) fn record(self, latency: Duration) {
+        let elapsed = latency.as_nanos().min(u128::from(u64::MAX)) as u64;
+        self.0.lock().unwrap().push(elapsed);
+    }
+
+    pub(crate) fn summary(&self) -> (usize, Option<LatencyDistribution>) {
+        let samples = self.0.lock().unwrap();
+        (samples.len(), LatencyDistribution::from_samples(&samples))
+    }
+}
+
 /// Load generator driving closed-loop and open-loop benchmark workloads.
 #[derive(Debug, Clone)]
 pub struct LoadGenerator {
     cfg: LoadConfig,
+    pub(crate) first_responses: Option<FirstResponseSamples>,
 }
 
 fn reap_finished_calls(handles: &mut JoinSet<()>) {
@@ -531,7 +552,10 @@ fn reap_finished_calls(handles: &mut JoinSet<()>) {
 impl LoadGenerator {
     /// Create a load generator with the given configuration.
     pub fn new(cfg: LoadConfig) -> Self {
-        Self { cfg }
+        Self {
+            cfg,
+            first_responses: None,
+        }
     }
 
     /// Execute the load benchmark against an async RPC invocation closure.
@@ -542,6 +566,22 @@ impl LoadGenerator {
         Fut: Future<Output = Result<(), RpcCallError>> + Send + 'static,
     {
         self.run_with_rejections(invoke, || {}).await
+    }
+
+    /// Supply a one-shot first-reply observation using the same scheduled start as end-to-end latency.
+    pub(crate) async fn run_server_stream<F, Fut>(&self, invoke: F) -> LoadRecord
+    where
+        F: Fn(Option<(FirstResponseSamples, Instant)>) -> Fut + Send + Sync + 'static + Clone,
+        Fut: Future<Output = Result<(), RpcCallError>> + Send + 'static,
+    {
+        let Some(samples) = self.first_responses.clone() else {
+            return self.run(move || invoke(None)).await;
+        };
+        self.run_scheduled_with_rejections(
+            move |scheduled| invoke(Some((samples.clone(), scheduled))),
+            |_| {},
+        )
+        .await
     }
 
     /// Run while notifying the caller about each offered call rejected before dispatch.

@@ -66,7 +66,7 @@ pub async fn run(
                 });
             }
             Ok(load_gen
-                .run(move || {
+                .run_server_stream(move |mut first_response| {
                     let client = client.clone();
                     let template = template.clone();
                     async move {
@@ -82,6 +82,10 @@ pub async fn run(
                             .await
                             .map_err(|e| load::RpcCallError::Other(e.to_string()))?
                         {
+                            // Timestamp delivery before payload verification. Publish only valid replies.
+                            let first_latency = first_response
+                                .take()
+                                .map(|(samples, start)| (samples, start.elapsed()));
                             if prost_payload_len(&msg.payload) != resp_bytes {
                                 return Err(load::RpcCallError::Other(format!(
                                     "stream msg {n} size mismatch: got {}, want {resp_bytes}",
@@ -89,6 +93,9 @@ pub async fn run(
                                 )));
                             }
                             validate_prost_response(&msg.payload)?;
+                            if let Some((samples, elapsed)) = first_latency {
+                                samples.record(elapsed);
+                            }
                             n += 1;
                         }
                         if n != stream_msgs {
