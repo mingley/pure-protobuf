@@ -1,0 +1,17 @@
+stock: parse_into 1331 bytes, stack subtraction 232 bytes
+   73820:	push   %rbp
+   73821:	push   %r15
+   73823:	push   %r14
+   73825:	push   %r13
+   73827:	push   %r12
+   73829:	push   %rbx
+   7382a:	sub    $0xe8,%rsp
+   73875:	call   73eb0 <_RNvNtNtCs5TW1L92ib5F_4pbrs7runtime6decode11decode_into>
+candidate: parse_into 224 bytes, stack subtraction 40 bytes
+   74160:	push   %rbp
+   74161:	push   %r15
+   74163:	push   %r14
+   74165:	push   %rbx
+   74166:	sub    $0x28,%rsp
+   741a2:	call   74390 <_RNvNtNtCs5TW1L92ib5F_4pbrs7runtime6decode11decode_into>
+   741b5:	call   73270 <_RNvMNtNtCs5TW1L92ib5F_4pbrs7runtime6decodeNtB2_13DecodeContext11finish_maps>

@@ -164,8 +164,13 @@ fixture. Retain the raw samples, including ties and losses.
    64 ns to decode, read all six fields and drop the arena, against 163 ns
    for pbrs after borrowing resolved descriptors through the decoder.
    Borrowing improved parse and drop by 1.063× and 1.069× in two paired
-   captures. Empty input still favored the previous Rust build. Profile the separate
-   slot and presence allocations while preserving the public
+   captures. Empty input still favored the previous Rust build. Moving map
+   finalization out of line left the six-getter caller at 0.994× and 0.993×
+   stock speed on the same host. Compare strict and partial parsing of the
+   same 23 bytes with all six getters to isolate required-field validation.
+   [Map finalization trial and replay](docs/evidence/kernel-upb-lifecycle-20261207/map-finalization/README.md)
+
+   Profile the separate slot and presence allocations while preserving the public
    `MsgData.has: Vec<bool>` representation. Keep depth-four parsing, fusion
    and teardown controls. Extend the C++ reader to nested messages and
    repeat on an independent host.

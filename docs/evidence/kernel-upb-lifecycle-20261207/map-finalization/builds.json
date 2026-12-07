@@ -1,0 +1,52 @@
+{
+  "source": "3c86a3d78bef8e9ffedd9012045aa7c24d258be4",
+  "timing_cpu": 2,
+  "release_build_cpu": 3,
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "linux": "6.18.64",
+  "cgroup_quota": "400000 100000",
+  "toolchain": "rustc 1.100.0 (0ef1bc386 2026-11-09), cargo 1.100.0, protoc 35.1, release --offline --locked -j1; default crate features",
+  "peer_inputs": "identical to borrowed-fields/builds.json",
+  "builds": [
+    {
+      "name": "candidate-cpp",
+      "bytes": 1062296,
+      "sha256": "b80df8fc1a92d08eb75c546b7d8f95ab7c48f5fdb411ebfe96036671ee15d154"
+    },
+    {
+      "name": "candidate-meter",
+      "bytes": 1152160,
+      "sha256": "c15b2c033f3e436a440177e0bf06fe653e6426f0658c3bd871a2b8536c093069"
+    },
+    {
+      "name": "candidate-stage",
+      "bytes": 1154104,
+      "sha256": "b8d0907f847d6c3f595f7c2cfb4f8a2525c919b7114d4373de96bb41ab88f2a6"
+    },
+    {
+      "name": "candidate-wide",
+      "bytes": 1073216,
+      "sha256": "97b958c6b3ee0a6ca5ba50ff20d40f8c93917c0dbf35bd852e8babd465ee0f43"
+    },
+    {
+      "name": "stock-cpp",
+      "bytes": 1062120,
+      "sha256": "2258d06b36f5f56e92ad677fc79931835427d16ef56c65755dac5461c93294f3"
+    },
+    {
+      "name": "stock-meter",
+      "bytes": 1152016,
+      "sha256": "dcd65fa1ea61575e22ab3e570e4be1cd541a9e30ef8c5fdf7135314af50795c1"
+    },
+    {
+      "name": "stock-stage",
+      "bytes": 1153896,
+      "sha256": "2bd44a166045d8207cca29d3366eb92b25e4eb7e68c767af7fb25bd1cd55e988"
+    },
+    {
+      "name": "stock-wide",
+      "bytes": 1073024,
+      "sha256": "d2da7a163e61bf160525847fe7d1bdc1675da50437b092e0dfc667f81e81196f"
+    }
+  ]
+}
