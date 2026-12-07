@@ -111,6 +111,10 @@ Adapters remain free to use different versions from the core crate.
 Routine pushes and pull requests run [Quick checks](../.github/workflows/quick.yml)
 on one Linux runner with a 15-minute limit. The job checks formatting, planner
 and release policy, documentation links, Rust libraries and native wire tests.
+When a push or PR changes only Markdown or archived material under
+`docs/evidence/`, the same job runs the format, planner, policy and link
+checks and skips compiling the Rust tests. A change to a benchmark harness
+outside that directory or any runtime source runs the Rust checks too.
 Pull requests that touch the selected HTTP/2 kernel paths also run focused
 Miri checks. Compatibility, broader Miri, performance and parity campaigns
 are available on demand. On `f1677ea`, the one routine Linux job
