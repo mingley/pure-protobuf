@@ -10,18 +10,57 @@ promotion gates.
 
 ## Next release candidate
 
-The manifests target `pbrs 0.2.4`, `pbrs-grpc 0.1.3` and
-`protobuf-tonic 0.1.3`. Both adapters require the candidate core at runtime
-and build time. Crates.io had no entry for any of these three versions when
-checked December 7, 2026.
+**Ready for maintainer signing and publication on December 7, 2026.**
+The qualified commit is `9b3b3377510308e7a9838d18788765a36aaaaf6b` for
+`pbrs 0.2.4`, `pbrs-grpc 0.1.3` and `protobuf-tonic 0.1.3`. Both adapters
+require the candidate core at runtime and build time. The maintainer can
+sign the annotated `v0.2.4` tag at this exact commit. At readback, all three
+versions were available to publish and the tag was available to create.
+[Qualified source](https://github.com/mingley/pure-protobuf/commit/9b3b3377510308e7a9838d18788765a36aaaaf6b) ·
+[Release notes](../CHANGELOG.md#unreleased) · [Subsequent development on main](../CHANGELOG.md#post-candidate)
 
 The core recognizes short ASCII strings directly when parsing generated
 messages and preserves unknown closed-enum map entries in reflection.
 The native adapter adds balanced plaintext hostname dialing and an A61
 connection-attempt delay setting. The Tonic adapter picks up the new core.
-Exact-source release qualification and the hosted rehearsal are pending for
-this candidate. [Candidate changes](../CHANGELOG.md#unreleased) ·
-[Release checklist](#release-checklist)
+
+Rehearsal `47838504760`, attempt 1, passed all 16 jobs. Its 14 required CI
+jobs included Linux and macOS, fresh unpacked consumers, semver checks,
+protobuf conformance, gRPC-Go and C++ interop. The final jobs selected the
+qualified commit and packaged all three crates. The release context records
+`dry-run`, an empty tag, and successful reusable CI. Local external consumers
+also ran from the unpacked archives with registry networking disabled.
+[Rehearsal](https://github.com/mingley/pure-protobuf/actions/runs/47838504760) ·
+[Linux suite](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701200) ·
+[Packaged consumers](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701733) ·
+[Package and provenance](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146729891753)
+
+To exercise the release entry points from a clean checkout of this commit
+with protoc on PATH and dependencies cached, use these commands.
+
+```sh
+CARGO_NET_OFFLINE=true cargo test --locked -p pbrs --test codegen_compat test_live_cross_version_stubs_and_unimplemented_behavior -- --exact
+CARGO_NET_OFFLINE=true cargo test --locked -p pbrs --test package_consumer
+CARGO_NET_OFFLINE=true DRY_RUN=1 ./scripts/publish-crates.sh
+```
+
+| Rehearsal archive | Local SHA-256 verified against GitHub's build provenance |
+| --- | --- |
+| `pbrs-0.2.4.crate` | `d48cac237f805fc5a0e54e161683b225c39805491d75c22fdfc083f5073cf5ba` |
+| `pbrs-grpc-0.1.3.crate` | `1ba7890f9718ccf86c8ed989404428f4c165b26db91668992141639332e19668` |
+| `protobuf-tonic-0.1.3.crate` | `7807813d883e79bdd6b0280e9813608062cdea9d0ba9cafd3cd8734476ef4e65` |
+
+The five-subject attestation also covers the release context
+(`99d2e6a5eeee20e5eb14d88871b06b3d0e5f2e185fca6d2b7afe954730c86ef9`)
+and CycloneDX SBOM
+(`3d0a8e04b19b71faaa04828f5cc073213df1b0abbf9cec8c42015f64dac36f97`).
+The context reconstructed from the packaging job matched its signed digest.
+GitHub lists the 2,490,094-byte ZIP at
+`79fa93a5874580bd19a72eef01f78ad5ff2427725ffc965bef6b85266412951a`.
+The verification environment's download proxy returned HTTP 403. Independent
+inspection of the ZIP bytes and SBOM contents remains open.
+[Rehearsal artifact](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/artifacts/16072369201) ·
+[Download and verify](RELEASE.md#provenance-rehearsal-and-verification)
 
 ## Published versions
 

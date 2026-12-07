@@ -65,9 +65,10 @@ need it.
 
 ## Next coordinated all-crate release
 
-The coordinated patch candidate targets `pbrs 0.2.4`, `pbrs-grpc 0.1.3`
-and `protobuf-tonic 0.1.3`. Track the exact candidate and its rehearsal in
-the [release record](release-readiness.md#candidate-versions).
+The coordinated patch `pbrs 0.2.4`, `pbrs-grpc 0.1.3` and
+`protobuf-tonic 0.1.3` is ready for owner signing at
+`9b3b3377510308e7a9838d18788765a36aaaaf6b`. The release record includes
+the verified archive digests and exact source. [Candidate and rehearsal](release-readiness.md#candidate-versions)
 
 The next production-ready release must publish **new versions of all three**
 crates: `pbrs`, `protobuf-tonic`, and `pbrs-grpc`. Before tagging, update every
@@ -115,6 +116,10 @@ When a push or PR changes only Markdown or archived material under
 `docs/evidence/`, the same job runs the format, planner, policy and link
 checks and skips compiling the Rust tests. A change to a benchmark harness
 outside that directory or any runtime source runs the Rust checks too.
+On December 7 an evidence-only push passed in 36 seconds. The preceding
+workflow change ran the Rust tests and passed in 2 minutes 22 seconds.
+[Evidence-only run](https://github.com/mingley/pure-protobuf/actions/runs/47843153325) ·
+[Workflow-change run](https://github.com/mingley/pure-protobuf/actions/runs/47842610703)
 Pull requests that touch the selected HTTP/2 kernel paths also run focused
 Miri checks. Compatibility, broader Miri, performance and parity campaigns
 are available on demand. On `f1677ea`, the one routine Linux job

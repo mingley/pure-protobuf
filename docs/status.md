@@ -1,9 +1,10 @@
 # Implementation status
 
 The signed `v0.2.3` release published `pbrs 0.2.3`, `pbrs-grpc 0.1.2` and
-`protobuf-tonic 0.1.2` from `f1677ea` on December 4, 2026. Later development
-on main targets `pbrs 0.2.4` and both adapters at `0.1.3`. Qualification
-for those versions is pending.
+`protobuf-tonic 0.1.2` from `f1677ea` on December 4, 2026. The next patch
+qualified on December 7 at `9b3b337` and is ready for the maintainer to
+publish as `pbrs 0.2.4` and both adapters at `0.1.3`.
+[Qualified source and rehearsal archives](release-readiness.md#candidate-versions) ·
 [Published archives](release-readiness.md#published-versions) · [Release notes](../CHANGELOG.md#release-0-2-3)
 · [Unreleased changes](../CHANGELOG.md#unreleased)
 
@@ -15,6 +16,11 @@ working examples and task guides.
 
 ## Current source and release-rehearsal records
 
+- The December 7 rehearsal passed all 16 jobs. The three locally exercised
+  archives match GitHub's build provenance for `9b3b337`. The changelog
+  tracks subsequent experimental kernel fixes separately.
+  [Rehearsal](https://github.com/mingley/pure-protobuf/actions/runs/47838504760) ·
+  [Later changes](../CHANGELOG.md#post-candidate)
 - The December 4 publisher passed all 14 CI gates on the signed tag. Registry
   readback matched all three GitHub archives, and all five release assets passed
   build-provenance verification. [Publisher](https://github.com/mingley/pure-protobuf/actions/runs/47236943033) ·
