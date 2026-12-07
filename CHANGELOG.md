@@ -4,6 +4,11 @@
 
 ## Development after the 0.2.4 candidate
 
+- The native gRPC client now accounts exactly for retry credits in
+  thousandths of a token. With four tokens and a `0.1` refund, ten successful
+  calls could previously leave just enough rounding error to send an extra
+  retry during an outage. The client now stops at the same boundary as
+  grpc-java and grpcio. [Boundary cases and finer ratios](docs/evidence/grpc-a6-throttle-precision-20261207/README.md)
 - The kernel for Google's generated Rust bindings now reads and writes
   sparse field numbers correctly when a field-number skip starts with
   MiniDescriptor digit 31. In a schema with fields 1, 64 and 4095, older

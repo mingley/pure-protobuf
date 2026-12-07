@@ -244,7 +244,13 @@ that limit are accepted and the parser retains the supplied ratio precision.
 The pinned gRFC specifies the ceiling in both descriptions of the field.
 grpc-go checks the same ceiling when parsing a document with `methodConfig`.
 C-core parses an integer capacity and truncates fractional ratios after three
-decimal places. [A6 validation](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#validation-of-retrythrottling) · [grpc-go parser](https://github.com/grpc/grpc-go/blob/12f41e017d38ce2bc477775348b0f94fa98d168e/service_config.go#L211-L266) · [C-core parser](https://github.com/grpc/grpc/blob/507a953784e9ea8e02b2bae95f0c0568eb1b6ac1/src/core/client_channel/retry_service_config.cc#L56-L110)
+decimal places. When the capacity and effective refund are representable
+in thousandths, native clients count those units exactly. With four starting
+tokens, two refusals and ten successes at `tokenRatio: 0.1`, a failed
+probe leaves exactly two tokens and its retry is suppressed. With a ratio
+of `0.5004` the native client preserves the genuine surplus after two
+successes. Java and C-core truncate that ratio to `0.500`.
+[Measured attempts across three clients](evidence/grpc-a6-throttle-precision-20261207/README.md) · [A6 validation](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#validation-of-retrythrottling) · [grpc-go parser](https://github.com/grpc/grpc-go/blob/12f41e017d38ce2bc477775348b0f94fa98d168e/service_config.go#L211-L266) · [C-core parser](https://github.com/grpc/grpc/blob/507a953784e9ea8e02b2bae95f0c0568eb1b6ac1/src/core/client_channel/retry_service_config.cc#L56-L110)
 
 - The bucket starts full. Sequential unary and replayable pre-commit
   server-streaming attempts debit one token, down to zero, on a retryable
