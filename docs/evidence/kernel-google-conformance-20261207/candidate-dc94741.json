@@ -1,0 +1,176 @@
+{
+  "revision": "dc947413d2452968ac7ba366395cb272f5927753",
+  "archive_sha256": "a7e2a203719747a1cd90894467e0653b1a32e836ca893919974c1b1664b3b57c",
+  "maximum_edition": 2023,
+  "runner_sha256": "a6a7e83b92d0bd8b32112268ef84e9a7431191acaf28576fc5aa2e7922fa2157",
+  "protobuf": "35cd01f9fe9afbeea38cc7b979a3b6bfcde82c03",
+  "official_c_upb_rust_sha256": "83143e101821e9311d86d5cb82be1a9ff051862ab733c846fb2529fe9ab3de4f",
+  "official_driver_sha256": "9cd93c25493e903b422e2b65d4c02097edf8d344727a889bcdadfa21b40c6d43",
+  "official_binding_files_rehashed": 28,
+  "binding_schemas": 14,
+  "baseline_case_count": 6540,
+  "baseline_cases_gz_sha256": "a7353703b4c0e2b6bbb32307586bc72a3db7b31d92f756153bd2d6edc77cbbe7",
+  "arms": {
+    "kernel": {
+      "executable_sha256": "4a941a167b6266ad224af4345a44c44a2ae48321d4343e23bfd85d44aaf9f9b6",
+      "library_features": [],
+      "library_fresh": false,
+      "executable_fresh": false,
+      "build_seconds": 9.676,
+      "runs": {
+        "required": {
+          "exit": 0,
+          "suites": [
+            [
+              "PASSED",
+              "2834",
+              "2796",
+              "0",
+              "0"
+            ],
+            [
+              "PASSED",
+              "0",
+              "909",
+              "0",
+              "0"
+            ]
+          ],
+          "named_warnings_or_errors": [
+            "Recommended.Editions.ProtobufInput.RejectInvalidUtf8.String.Extension"
+          ],
+          "seconds": 0.684,
+          "matching_official_named_cases": 6540,
+          "response_variants": {
+            "parse_error": 786,
+            "protobuf_payload": 2049,
+            "skipped": 3705
+          }
+        },
+        "recommended": {
+          "exit": 1,
+          "suites": [
+            [
+              "FAILED",
+              "2834",
+              "2796",
+              "0",
+              "1"
+            ]
+          ],
+          "named_warnings_or_errors": [
+            "Recommended.Editions.ProtobufInput.RejectInvalidUtf8.String.Extension"
+          ],
+          "seconds": 0.464
+        }
+      },
+      "fresh_control_cases": 8
+    },
+    "native": {
+      "executable_sha256": "67b01edc6d3afafbcdc5c6960536889206f442c1ace848f1886f24cdcc5db9c4",
+      "library_features": [
+        "codegen",
+        "conformance",
+        "default",
+        "json",
+        "reflect",
+        "std",
+        "text"
+      ],
+      "library_fresh": true,
+      "library_built_from_package": true,
+      "executable_fresh": false,
+      "build_seconds": 14.445,
+      "runs": {
+        "required_1": {
+          "exit": 0,
+          "suites": [
+            [
+              "PASSED",
+              "5631",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "PASSED",
+              "909",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "named_warnings_or_errors": [],
+          "seconds": 0.64
+        },
+        "required_2": {
+          "exit": 0,
+          "suites": [
+            [
+              "PASSED",
+              "5631",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "PASSED",
+              "909",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "named_warnings_or_errors": [],
+          "seconds": 0.601
+        },
+        "recommended": {
+          "exit": 0,
+          "suites": [
+            [
+              "PASSED",
+              "5631",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "PASSED",
+              "909",
+              "0",
+              "0",
+              "0"
+            ]
+          ],
+          "named_warnings_or_errors": [],
+          "seconds": 0.83
+        }
+      }
+    }
+  },
+  "suite_columns": [
+    "result",
+    "successes",
+    "skipped",
+    "expected_failures",
+    "unexpected_failures"
+  ],
+  "suite_order": [
+    "binary/JSON",
+    "text (runner stops before text on fatal failures)"
+  ],
+  "wide_prefix_public_controls": {
+    "file": "dc94741-wire-controls.json",
+    "cases": 2,
+    "paths": [
+      "native",
+      "kernel",
+      "official_google"
+    ],
+    "sha256": "10266f8e9ab26ce7cf08e8e5cfb4d01b4cebd4c740f54644d3f4c7046891167f"
+  },
+  "archive_members": 81,
+  "source_members_compared_to_git": 78,
+  "oracle": "Pinned 35.1 runner. Exact official Rust driver. Cached bindings from 14 official schemas were rehashed against the previously regenerated 28 files. New archive builds. Fresh native and generated suites; official Google Rust peer only reran the two targeted wire controls.",
+  "source_report_sha256": "d106ff0b7b54ce92013422dc19954bff9f59ac42deac799c3805baf9fcbb07f2"
+}

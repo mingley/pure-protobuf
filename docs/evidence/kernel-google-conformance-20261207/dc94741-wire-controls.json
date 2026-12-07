@@ -1,0 +1,64 @@
+{
+  "message": "protobuf_test_messages.proto3.TestAllTypesProto3",
+  "python": "7.35.1 upb",
+  "descriptor_sha256": "03b4f586925bb91792337b844fa50f5a623232603b83eecf2e31fb6f0700c40a",
+  "binary_sha256": {
+    "native": "67b01edc6d3afafbcdc5c6960536889206f442c1ace848f1886f24cdcc5db9c4",
+    "kernel": "4a941a167b6266ad224af4345a44c44a2ae48321d4343e23bfd85d44aaf9f9b6",
+    "official_google": "83143e101821e9311d86d5cb82be1a9ff051862ab733c846fb2529fe9ab3de4f"
+  },
+  "cases": {
+    "descend_after_sparse": {
+      "input_hex": "7a01ff0802881909820103676170c201056b6e6f776e08076801",
+      "expected": {
+        "fields": {
+          "1": 7,
+          "13": true,
+          "15": "ff",
+          "24": "known",
+          "401": 9
+        },
+        "unknown": [
+          [
+            16,
+            2,
+            "676170"
+          ]
+        ]
+      },
+      "output_hex": {
+        "native": "080768017a01ffc201056b6e6f776e881909820103676170",
+        "kernel": "080768017a01ffc201056b6e6f776e881909820103676170",
+        "official_google": "080768017a01ffc201056b6e6f776e881909820103676170"
+      }
+    },
+    "revisit_sparse_and_gap": {
+      "input_hex": "88190972086f7264696e6172798201036761700802c201036f6c6488190bc201036e6577820105616761696e",
+      "expected": {
+        "fields": {
+          "1": 2,
+          "14": "ordinary",
+          "24": "new",
+          "401": 11
+        },
+        "unknown": [
+          [
+            16,
+            2,
+            "676170"
+          ],
+          [
+            16,
+            2,
+            "616761696e"
+          ]
+        ]
+      },
+      "output_hex": {
+        "native": "080272086f7264696e617279c201036e657788190b820103676170820105616761696e",
+        "kernel": "080272086f7264696e617279c201036e657788190b820103676170820105616761696e",
+        "official_google": "080272086f7264696e617279c201036e657788190b820103676170820105616761696e"
+      }
+    }
+  }
+}

@@ -69,3 +69,12 @@ The [fixed results](after.jsonl) at [e66ed44](https://github.com/mingley/pure-pr
 use the same eight server fixtures and the same public client APIs. The library SHA-256 is
 `2b244767660131eb2b80f85e297f9edfefc85406f8af67089cec159111c727a7`.
 Each JSONL row preserves the raw bytes separately from the typed outcome.
+
+## Release archive at dc94741
+
+The unpacked `pbrs-grpc 0.1.3` archive exchanged 32 loopback calls with
+grpcio 1.84.0. Both client implementations covered eight cases in each
+response shape, including ordinary initial headers and trailers-only
+errors. Both captures matched the [expected observations](after.jsonl)
+byte for byte. The archive SHA-256 is
+`839afca0eaf4db12325b542c4fa52c80a58146361685b5c499acebad858762f7`.

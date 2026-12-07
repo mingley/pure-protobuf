@@ -13,6 +13,14 @@ The required runs exited 0 for both backends. The verbose repeats returned the s
 
 ## The recommended discrepancy
 
+The later `dc94741` core archive reproduced the named official Rust outcomes
+with the Google-generated bindings. Its separate native testee passed all
+6,540 cases in two required runs and one run enforcing recommendations.
+Two new dense/sparse/unknown wire controls agreed across the native
+runtime, the pure-Rust Google-compatible kernel and the Google Rust/upb
+peer. [Archive, runner and per-suite outcomes](candidate-dc94741.json) ·
+[Decoded wire controls](dc94741-wire-controls.json)
+
 The runner expects the Edition 2023 `TestAllTypesEdition2023.extension_string` field 133 to reject invalid UTF-8. The minimum witness is `aa 08 01 ff` (tag 133, length one, byte FF). Both Rust programs accepted the input and serialized the same bytes. Direct C/upb accepted it with a null extension registry and returned `kUpb_DecodeStatus_BadUtf8` with the generated string and bytes extension descriptors registered. A regular string field rejected FF on all four paths. The registered bytes extension, ordinary bytes field, unregistered field 135, valid UTF-8 and empty string behaved as expected. This isolates the consequence of supplying extension metadata. Coverage for generated Rust extension handling remains open. [Eight control inputs](controls.csv) · [Registry probe](extension.c) · [Official conformance case](https://github.com/protocolbuffers/protobuf/blob/v35.1/conformance/binary_json_conformance_suite.cc#L397-L406)
 
 ### Why the generated Rust testee misses field 133

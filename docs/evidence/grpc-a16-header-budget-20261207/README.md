@@ -69,3 +69,17 @@ python3 -B "$ev/verify_archive.py"
 
 [Captured wire records and listening ports](archive-da138ab.jsonl.gz) ·
 [Address and metadata checks](verify_archive.py)
+
+## Release archive at dc94741
+
+The same grpcio fixture completed 15 native-client calls and seven
+native-server calls against the unpacked `dc94741` archive. All 66
+header/trailer records passed the original byte-budget, peer and metadata
+checks. Each native-client connection recorded its grpcio listener’s actual
+port once. The uncompressed capture SHA-256 is
+`3e266f2559943145f4597f0067673ab2d1c5d81323f9a87d49ad9b793bb6e0c1`.
+[Wire records and bound ports](archive-dc94741.jsonl.gz)
+
+```sh
+python3 -B "$ev/verify_archive.py" "$ev/archive-dc94741.jsonl.gz"
+```

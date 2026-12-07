@@ -1,4 +1,5 @@
 """Compare each archive log with the budget fixture and the connected grpcio socket."""
+import argparse
 import collections
 import gzip
 import json
@@ -13,7 +14,9 @@ from verify import complete, truncate
 HERE = Path(__file__).resolve().parent
 SCHEMA = Path(os.environ["REPO"]) / "tests/frontend_corpus/proto/grpc"
 
-with gzip.open(HERE / "archive-da138ab.jsonl.gz", "rt") as stream:
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("capture", nargs="?", type=Path, default=HERE / "archive-da138ab.jsonl.gz")
+with gzip.open(parser.parse_args().capture, "rt") as stream:
     records = [json.loads(line) for line in stream]
 with gzip.open(HERE / "records.json.gz", "rt") as stream:
     reference = json.load(stream)["native-after"]

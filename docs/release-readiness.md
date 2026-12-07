@@ -10,14 +10,45 @@ promotion gates.
 
 ## Next release candidate
 
-**Current local release candidate, December 7, 2026.** The three unpublished
+**Current local release candidate, December 7, 2026.** Use
+`candidate/pbrs-0.2.4-dc94741` at `dc947413d2452968ac7ba366395cb272f5927753`
+for the next coordinated release. It contains the dense-field kernel speedup,
+lazy TCP request extensions, and validation of typed gRPC errors.
+All three unpublished archives passed their external offline consumers.
+All 448 shipped source files matched Git. The exact source passed the
+live v1/v2 stub test for every RPC shape, the `UNIMPLEMENTED` check,
+the Cortex-M alloc-only compile and all 26 documentation tests. Its one
+hosted Quick job passed in 141 seconds. The remaining gate is the
+maintainer's hosted **Release** rehearsal on this branch with `dry_run=true`,
+which checks the full release matrix and produces artifact provenance.
+[Pinned source](https://github.com/mingley/pure-protobuf/tree/candidate/pbrs-0.2.4-dc94741) ·
+[Quick job](https://github.com/mingley/pure-protobuf/actions/runs/47923385573/job/146992172145) ·
+[Changes included at this source](https://github.com/mingley/pure-protobuf/blob/dc947413d2452968ac7ba366395cb272f5927753/CHANGELOG.md) ·
+[Release workflow](https://github.com/mingley/pure-protobuf/actions/workflows/release.yml)
+
+| Archive from `dc94741` | SHA-256 |
+| --- | --- |
+| `pbrs-0.2.4.crate` | `a7e2a203719747a1cd90894467e0653b1a32e836ca893919974c1b1664b3b57c` |
+| `pbrs-grpc-0.1.3.crate` | `839afca0eaf4db12325b542c4fa52c80a58146361685b5c499acebad858762f7` |
+| `protobuf-tonic-0.1.3.crate` | `d047aea2faadbcae94bdd2707416b02e1627d6812b7c42915ad62f7de990e905` |
+
+The native core archive passed all 5,631 binary/JSON and 909 text cases
+through Edition 2023 with the v35.1 runner. The Google-generated Rust
+testee matched the official Rust peer's 6,540 recorded response variants,
+including its skips and one recommended UTF-8 extension failure.
+The packaged gRPC library passed 32 rich-status and 22 binary-log RPCs
+against grpcio 1.84.0. The handoff bundle with logs and replay commands
+has SHA-256 `ea6cedaaf20eafecb4633abf18f5ec9fc62c9549a1e0ceda917cff14fca0b7f4`.
+[Archived native and generated conformance](evidence/kernel-google-conformance-20261207/candidate-dc94741.json) ·
+[Rich-status calls](evidence/grpc-rich-status-20261207/README.md#release-archive-at-dc94741) ·
+[Binary-log records](evidence/grpc-a16-header-budget-20261207/README.md#release-archive-at-dc94741)
+
+**Earlier local release candidate, December 7.** The three
 archives at `da138ab2fd4d1bd4673b43ec3faaea62c573ca2e` passed their
 isolated offline consumers and the live cross-version stub test. All 448
 shipped source members matched Git. The source's single hosted Quick job took
-109 seconds. The remaining publication gate is the full hosted Release
-rehearsal on that exact commit. The maintainer can select
-`candidate/pbrs-0.2.4-da138ab` in the Release workflow with
-`dry_run=true` to run its full checks and produce its provenance attestation.
+109 seconds. The earlier source remains pinned for comparison at
+`candidate/pbrs-0.2.4-da138ab`.
 [Pinned source](https://github.com/mingley/pure-protobuf/tree/candidate/pbrs-0.2.4-da138ab) ·
 [Quick job](https://github.com/mingley/pure-protobuf/actions/runs/47916474197/job/146967630456) ·
 [Release workflow](https://github.com/mingley/pure-protobuf/actions/workflows/release.yml) ·
@@ -35,8 +66,8 @@ Edition 2023. Two compiled applications checked the generated map setter and
 an Edition 2024 option import. The native gRPC archive exchanged 22 loopback
 RPCs with grpcio 1.84.0. All 66 captured header/trailer records decoded against
 the official schema. Balanced and CONNECT integration tests covered additional
-TCP peer addresses. The separate Google-generated Rust testee's latest
-exact-archive results are from `72962a5` below.
+TCP peer addresses. The previous `72962a5` archive below also includes
+results for the separate Google-generated Rust testee.
 [Packaged native conformance and consumers](evidence/edition-2024-import-option-20261207/archive-da138ab.json) ·
 [grpcio wire records and replay](evidence/grpc-a16-header-budget-20261207/README.md#exact-release-archive-at-da138ab) ·
 [Map performance and Prost comparison](evidence/map-bulk-construction-20261207/README.md)
