@@ -223,10 +223,10 @@ Commitment here means "this call will not be re-sent by the kernel":
   committed because the reset can hide whether it ended the stream.
   Transparent retry still requires the evidence in
   [retry-contract.md](retry-contract.md).
-- **Opt-in unary hedging:** the current executor does not stop competing
-  attempts when an attempt receives ordinary response headers. Another hedge
-  can continue or win after those headers, so this path does not yet enforce
-  the A6 response-header commitment rule.
+- **Opt-in unary hedging.** Ordinary initial response headers select that
+  attempt as the winner. The coordinator cancels in-flight siblings and
+  suppresses scheduled hedges. An error in the winning attempt's final
+  trailers is the call outcome. [Wire test for header commitment and cancellation](../pbrs-grpc/tests/policy_retry.rs)
 - **Client-streaming and bidirectional:** arbitrary replay stays
   **unsupported**. The kernel holds no replay buffer for caller-driven
   outbound streams; application code that wants retries re-invokes the call
@@ -289,13 +289,13 @@ parsed gRPC status block:
 | Field value | Meaning |
 |---|---|
 | Negative integer, unparseable or non-ASCII value, value outside the signed 32-bit range, or repeated field values in that block | `DoNotRetry`: once processed, no new policy retry or hedge is started. An outcome ready when the coordinator polls takes priority over a waiting send; an outcome becoming ready afterward can still race admission. The sequential retry path can record `pushback_refusals`; already-started hedges may continue, including transparent redials under the existing limits. |
-| Non-negative signed 32-bit integer `ms` | With `retryPolicy`, the next retry waits this long and a dispatched retry records `pushback_delays`. The next ordinary backoff starts at `initialBackoff`. With `hedgingPolicy`, the next unsent hedge waits this long. A later outcome from an in-flight attempt may replace the schedule. Subsequent hedge sends use `hedgingDelay`. |
+| Canonical non-negative decimal `ms` up to 2,147,483,647 | With `retryPolicy`, the next retry waits this long and a dispatched retry records `pushback_delays`. The next ordinary backoff starts at `initialBackoff`. With `hedgingPolicy`, the next unsent hedge waits this long. A later outcome from an in-flight attempt may replace the schedule. Subsequent hedge sends use `hedgingDelay`. |
 
-The pbrs-grpc server emits decimal values without redundant leading zeros.
-For compatibility with common gRPC clients, the receiver also accepts a leading
-plus sign and redundant zeros; signed zero, including `-0`, is a zero delay.
-Redundant zeros differ from the A6 wire format. Pushback travels on the
-`Status` itself, never in user metadata (`grpc-*` keys are kernel-owned).
+The native receiver accepts `0` for immediate retry. A leading sign or a
+redundant leading zero triggers `DoNotRetry`, including `+0`, `-0`, `00`
+and `0001`. The same parser handles initial headers and trailers. The server
+sends the delay through `Status` and reserves `grpc-*` metadata keys.
+[A6 pushback](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#pushback) · [Wire parsing cases](../pbrs-grpc/src/wire/frame_reader.rs)
 Cancellation and overall-deadline expiry interrupt a pushback wait. The
 `pushback_delays` counter applies to dispatched sequential retries; hedged
 sends use `hedged_sends`.
@@ -308,8 +308,10 @@ retry rates). Counters: `calls`, `policy_retries` (attempts actually sent,
 per-attempt timeouts included), `transparent_retries`, `hedged_sends` past
 the first, `throttled`, `pushback_delays`, `pushback_refusals`,
 `per_attempt_timeouts`, `exhausted`, `committed_ok`, `committed_err`.
-Invariant: `committed_ok + committed_err == calls` once in-flight calls
-settle.
+Once in-flight calls settle, `committed_ok + committed_err == calls`. On
+server-streaming calls, `committed_ok` records a response stream returned to
+the caller. A later error reported while reading that stream can still debit
+the retry budget under §8.
 
 Other observability surfaces include:
 
