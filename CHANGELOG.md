@@ -1,7 +1,16 @@
 # Changelog
 
-<a id="unreleased"></a>
 <a id="post-candidate"></a>
+
+## Development after the 0.2.4 candidate
+
+- The experimental kernel that runs Google's unmodified Rust bindings now
+  preserves destination values when merging an object with implicit proto3
+  defaults. An explicit zero on the wire still overwrites the destination.
+  Optional fields, oneofs and signed floating-point zero keep their presence.
+  This fix follows the candidate at `9b3b337`. [Generated consumer and peer checks](docs/upb.md#field-presence-with-googles-generated-rust-bindings)
+
+<a id="unreleased"></a>
 
 ## 0.2.4 / 0.1.3 (release candidate)
 

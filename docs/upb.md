@@ -81,6 +81,33 @@ storage, including a caller-supplied `Bytes` buffer, but there is no generated
 wire-view root API yet. That design is tracked in the
 [borrowed-view proposal](decisions/borrowed-views.md).
 
+### Field presence with Google's generated Rust bindings
+
+When a proto3 field uses implicit presence, merging a source object with
+`id = 0` into a destination with `id = 7` keeps the destination's 7.
+Merging wire bytes that explicitly contain field 1 with value 0 sets the
+destination to 0. An `optional` field set to its default keeps explicit
+presence. The experimental Rust kernel on main now preserves all three
+behaviors. The fix follows the `0.2.4` candidate at `9b3b337`.
+[Field-presence specification](https://protobuf.dev/programming-guides/field_presence/) ·
+[Generated Rust regression](../rust_out_person/tests/implicit_presence.rs)
+
+The regression checks unmodified Rust gencode from protoc 35.1, including
+unknown fields, map, repeated and oneof defaults, and negative zero.
+The same fixture passed with the official upb-backed Python packages
+`protobuf 7.35.1` and `7.36.1`. The broader pinned suite passed 248 tests
+in 19 original upstream suites and one local regression suite.
+[Upstream suite scope and exclusions](codegen-compatibility.md)
+
+To run the focused checks, use Python with the indicated `protobuf` wheel
+installed and protoc 35.1. Run these commands from the repository root.
+
+```sh
+cargo test --locked --manifest-path rust_out_person/Cargo.toml --test implicit_presence
+protoc -I proto --descriptor_set_out=/tmp/presence.fds proto/person.proto proto/codec_cases.proto
+python3 rust_out_person/tests/upb_presence.py /tmp/presence.fds --version 7.35.1
+```
+
 ### tonic and pbrs-grpc
 
 Google Rust gRPC is not Tonic. Existing Tonic 0.14+ services using Prost cannot

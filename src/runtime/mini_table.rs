@@ -313,12 +313,8 @@ fn decode_mini_table(bytes: &[u8]) -> MiniTable {
                 if modv & 2 != 0 {
                     f.required = true;
                 }
-                if modv & 4 != 0 {
-                    f.proto3_singular = true;
-                }
-                if modv & 8 != 0 {
-                    f.proto3_singular = !f.proto3_singular;
-                }
+                // IsProto3Singular is independent of FlipValidateUtf8 (bit 3).
+                f.proto3_singular |= modv & 4 != 0;
             } else if modv & 1 != 0 {
                 enforce_utf8 = true;
             }

@@ -23,6 +23,22 @@ fn enum_table_build_returns_owned_validation_metadata() {
 }
 
 #[test]
+fn generated_person_keeps_utf8_and_field_presence_independent() {
+    // From rust_out_person/src/person.u.pb.rs. The first three fields are
+    // implicit id, implicit name and explicit optional email.
+    let mt = unsafe { build_mini_table("$(P1X1TETG3iG") };
+    // SAFETY: this test owns the fresh table and publishes no references.
+    let table = unsafe { Box::from_raw(mt.0.cast_mut()) };
+    let fields: Vec<_> = table
+        .fields
+        .iter()
+        .take(3)
+        .map(|field| (field.number, field.proto3_singular))
+        .collect();
+    assert_eq!(fields, [(1, true), (2, true), (3, false)]);
+}
+
+#[test]
 fn link_tolerates_empty_subtables() {
     let mt = unsafe { build_mini_table("$M1P") };
     unsafe { link_mini_table(mt, &[], &[]) };

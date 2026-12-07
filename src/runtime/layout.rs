@@ -88,6 +88,26 @@ pub enum FieldKind {
     Map(*const RawMapInner),
 }
 
+impl FieldKind {
+    fn is_implicit_default(self) -> bool {
+        match self {
+            Self::Empty
+            | Self::I32(0)
+            | Self::I64(0)
+            | Self::U32(0)
+            | Self::U64(0)
+            | Self::Bool(false) => true,
+            // Negative zero is a nondefault wire value.
+            Self::F32(value) => value.to_bits() == 0,
+            Self::F64(value) => value.to_bits() == 0,
+            // SAFETY: setters and the decoder retain these boxed buffers in
+            // the message or its arena for the lifetime of the slot.
+            Self::Bytes(raw) => unsafe { raw.as_ref() }.is_none_or(Vec::is_empty),
+            _ => false,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct RawArrayInner {
     pub items: RefCell<Vec<FieldKind>>,
@@ -388,7 +408,7 @@ impl<T> MessagePtr<T> {
             .unwrap_or(FieldKind::Empty)
     }
 
-    pub(crate) fn set_slot(self, index: u32, v: FieldKind, has: bool) {
+    pub(crate) fn set_slot(self, index: u32, v: FieldKind, mut has: bool) {
         let d = self.data_mut();
         let i = index as usize;
         if i >= d.slots.len() {
@@ -397,7 +417,8 @@ impl<T> MessagePtr<T> {
         }
         if has {
             if let Some(mt) = unsafe { d.mt.0.as_ref() } {
-                let group = mt.fields.get(i).map(|f| f.oneof_group).unwrap_or(0);
+                let field = mt.fields.get(i);
+                let group = field.map_or(0, |f| f.oneof_group);
                 if group != 0 {
                     for (j, f) in mt.fields.iter().enumerate() {
                         if f.oneof_group == group && j != i && j < d.has.len() {
@@ -405,6 +426,8 @@ impl<T> MessagePtr<T> {
                             d.slots[j] = FieldKind::Empty;
                         }
                     }
+                } else if field.is_some_and(|f| f.proto3_singular) {
+                    has = !v.is_implicit_default();
                 }
             }
         }

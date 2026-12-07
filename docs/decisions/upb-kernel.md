@@ -363,6 +363,12 @@ reference the fast path is differentially tested against.
 
 ## Performance targets (per UK-13)
 
+The product goal is at least **1.5× the speed of each matched C upb and
+C++ kernel operation** with equivalent inputs, outputs and message lifetimes.
+Score the original Rust binding layer separately. The following internal
+screen identifies regressions during development. Qualification uses the
+[per-workload benchmark contract](../benchmark-contract.md#product-performance-targets).
+
 UK-13 benchmarks identical `rust_out` gencode on this kernel vs C upb on
 TestAllTypes, google_message1/2, OTLP and Envoy corpora. Dev-loop bar: **win
 or tie every primary cell; any loss gets a filed follow-up card.** No
