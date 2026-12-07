@@ -37,6 +37,12 @@ and 133 to 70. Requested bytes rose by four in the three-member case.
 [Native TCP regression](../../../pbrs-grpc/tests/otel_trace.rs) ·
 [Allocation measurements and matched inputs](allocations/README.md)
 
+A grpcio client also called the native generated Greeter with
+`ServerTracing` enabled. Across 36 calls the old and fixed servers saw
+the same raw metadata. The fixed tracer delivered every supported member
+to the application's span in order, including members after an empty
+field or an unsupported key. [Cross-language captures and replay](grpcio-native/README.md)
+
 ## Replay
 
 Use Python 3.12 in a scratch environment. The public API package contains the

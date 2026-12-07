@@ -1,0 +1,9 @@
+{"case":"absent","received":[],"parent_state":""}
+{"case":"single_ascii","received":["first=1,mid=2,last=3"],"parent_state":"first=1,mid=2,last=3"}
+{"case":"split_ascii","received":["first=1","mid=2,last=3"],"parent_state":"first=1,mid=2,last=3"}
+{"case":"split_reverse","received":["last=3","mid=2","first=1"],"parent_state":"last=3,mid=2,first=1"}
+{"case":"tenant_punctuation","received":["9a-_*/@sys-name=ok"],"parent_state":"9a-_*/@sys-name=ok"}
+{"case":"tilde","received":["mid=left~right~"],"parent_state":"mid=left~right~"}
+{"case":"combined","received":["first=1","9a-_*/@sys-name=ok","mid=left~right~"],"parent_state":"first=1,9a-_*/@sys-name=ok,mid=left~right~"}
+{"case":"empty_between","received":["","first=1","","last=3"],"parent_state":"first=1,last=3"}
+{"case":"sdk_boundary","received":["first=1,t@vvvvvvvvvvvvvv=ok,last=3"],"parent_state":"first=1,last=3"}
