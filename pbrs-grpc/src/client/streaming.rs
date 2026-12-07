@@ -321,7 +321,7 @@ where
         }
         if matches!(&result, Err(status) if !is_direct_cancellation(status)) {
             if let (Some(tap), Some((trailers, trailer_status))) = (tap, &rejection_trailer) {
-                tap.log_trailer(trailers, trailer_status);
+                tap.log_trailer_from(trailers, trailer_status, || send_stream.tcp_peer());
             }
         }
         return result;
@@ -900,7 +900,7 @@ fn closed_upload_transport_failure(
     let final_status = prefer_closed_deadline(status, deadline);
     if !is_direct_cancellation(&final_status) {
         if let (Some(tap), Some((trailers, trailer_status))) = (tap, &rejection_trailer) {
-            tap.log_trailer(trailers, trailer_status);
+            tap.log_trailer_from(trailers, trailer_status, || send.tcp_peer());
         }
     }
     final_status

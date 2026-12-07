@@ -386,6 +386,10 @@ impl<B: Buf> SendStream<B> {
         self.inner.poll_reset(cx, proto::PollReset::Streaming)
     }
 
+    pub(crate) fn tcp_peer(&self) -> Option<std::net::SocketAddr> {
+        self.inner.tcp_peer()
+    }
+
     /// Poll until all queued, in-flight, and retiring outbound DATA frames for
     /// this stream have been dropped, or the send side is no longer streaming.
     pub(crate) fn poll_send_drained(&mut self, cx: &mut Context) -> Poll<()> {
@@ -426,6 +430,10 @@ impl StreamId {
 impl RecvStream {
     pub(crate) fn new(inner: FlowControl) -> Self {
         RecvStream { inner }
+    }
+
+    pub(crate) fn tcp_peer(&self) -> Option<std::net::SocketAddr> {
+        self.inner.inner.tcp_peer()
     }
 
     /// Get the next data frame.

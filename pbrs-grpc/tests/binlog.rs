@@ -784,6 +784,26 @@ async fn logged_pair(filter: &str) -> (GreeterClient, Arc<VecSink>, Arc<VecSink>
     panic!("could not connect to {addr}: {last}");
 }
 
+fn assert_client_peer(records: &[LogRecord], event: EventType, addr: std::net::SocketAddr) {
+    let entries = records
+        .iter()
+        .filter_map(|r| r.entry.peer.as_ref().map(|peer| (r.entry.event, peer)))
+        .collect::<Vec<_>>();
+    assert_eq!(entries.len(), 1, "expected one client peer in {records:?}");
+    let (observed_event, peer) = entries[0];
+    assert_eq!(observed_event, event);
+    assert_eq!(
+        peer.addr_type,
+        if addr.is_ipv4() {
+            AddressType::Ipv4
+        } else {
+            AddressType::Ipv6
+        }
+    );
+    assert_eq!(peer.address, addr.ip().to_string());
+    assert_eq!(peer.ip_port, u32::from(addr.port()));
+}
+
 fn events_of(records: &[pbrs_grpc::binlog::LogRecord]) -> Vec<EventType> {
     records.iter().map(|r| r.entry.event).collect()
 }
@@ -910,6 +930,11 @@ async fn unary_logs_full_sequence_both_sides() {
         .into_inner();
     assert_eq!(reply.message().to_str().unwrap_or(""), "world");
 
+    assert_client_peer(
+        &client_sink.records(),
+        EventType::ServerHeader,
+        client.channel().authority().parse().expect("TCP address"),
+    );
     let client_records = client_sink.records();
     let server_records = server_sink.records();
     assert_eq!(events_of(&client_records), UNARY_EVENTS);
@@ -985,6 +1010,11 @@ async fn server_streaming_logs_every_message() {
         EventType::ServerMessage,
         EventType::ServerTrailer,
     ];
+    assert_client_peer(
+        &client_sink.records(),
+        EventType::ServerHeader,
+        client.channel().authority().parse().expect("TCP address"),
+    );
     let client_records = client_sink.records();
     let server_records = server_sink.records();
     assert_eq!(events_of(&client_records), expected);
@@ -1017,6 +1047,11 @@ async fn client_streaming_logs_every_message() {
         EventType::ServerMessage,
         EventType::ServerTrailer,
     ];
+    assert_client_peer(
+        &client_sink.records(),
+        EventType::ServerHeader,
+        client.channel().authority().parse().expect("TCP address"),
+    );
     let client_records = client_sink.records();
     let server_records = server_sink.records();
     assert_eq!(events_of(&client_records), expected);
@@ -1042,6 +1077,11 @@ async fn bidi_logs_both_directions() {
     }
     assert_eq!(seen, vec!["x", "y"]);
 
+    assert_client_peer(
+        &client_sink.records(),
+        EventType::ServerHeader,
+        client.channel().authority().parse().expect("TCP address"),
+    );
     // Interleavings vary; both directions log two messages each.
     for (records, role) in [
         (&client_sink.records(), Logger::Client),
@@ -1198,6 +1238,15 @@ async fn check_peer_cancelled_log(split: bool, logging: bool) {
     handle.cancel();
     let records = sink.records();
     if logging {
+        assert_client_peer(
+            &records,
+            if split {
+                EventType::ServerHeader
+            } else {
+                EventType::ServerTrailer
+            },
+            addr,
+        );
         let events = events_of(&records);
         assert!(
             !events.contains(&EventType::Cancel),

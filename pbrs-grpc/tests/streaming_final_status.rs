@@ -472,7 +472,19 @@ async fn valid_trailers_only_ok_remains_clean_for_both_streaming_shapes() {
         })
         .collect();
     let (channel, peer) = Peer::start(replies).await;
+    let sink = Arc::new(VecSink::new());
+    let channel = channel.binary_logger(BinaryLogger::new(
+        BinaryLogFilter::parse("*").expect("filter"),
+        sink.clone(),
+    ));
     let mut stream = server_stream(&channel).await;
+    assert_eq!(
+        sink.records()
+            .iter()
+            .filter(|r| r.entry.event == EventType::ServerTrailer)
+            .count(),
+        1
+    );
     assert!(
         bounded(stream.message())
             .await
@@ -498,6 +510,21 @@ async fn valid_trailers_only_ok_remains_clean_for_both_streaming_shapes() {
             .is_none()
     );
     peer.finish(2).await;
+    let records = sink.records();
+    assert!(
+        records
+            .iter()
+            .all(|r| r.entry.event != EventType::ServerHeader)
+    );
+    assert_eq!(
+        records
+            .iter()
+            .filter(|r| r.entry.event == EventType::ServerTrailer)
+            .count(),
+        2
+    );
+    // User-supplied duplex IO has no TCP peer address.
+    assert!(records.iter().all(|r| r.entry.peer.is_none()));
 }
 
 #[tokio::test]

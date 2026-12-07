@@ -21,6 +21,11 @@
   from 22 to eight. [Wire and allocation comparisons](docs/evidence/grpc-a16-metadata-encode-20261207/README.md) ·
   [Binary log capture limits](docs/grpc.md#binary-logging)
 
+- Native gRPC clients now record the connected TCP peer once in binary
+  logs, including balanced endpoints and plaintext or TLS CONNECT tunnels.
+  A trailers-only reply records the peer on the trailer.
+  [Binary logging](docs/grpc.md#binary-logging)
+
 ### Included in the local rehearsal at 72962a5
 
 - Generated string-key maps accept owned Rust `String` keys in both the

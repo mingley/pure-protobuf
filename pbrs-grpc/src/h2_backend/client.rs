@@ -589,6 +589,10 @@ where
         self.inner.current_max_send_streams()
     }
 
+    pub(crate) fn set_tcp_peer(&self, peer: std::net::SocketAddr) {
+        self.inner.set_tcp_peer(peer);
+    }
+
     /// Returns the current max recv streams
     pub fn current_max_recv_streams(&self) -> usize {
         self.inner.current_max_recv_streams()

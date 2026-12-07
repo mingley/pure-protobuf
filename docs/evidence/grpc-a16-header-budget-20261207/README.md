@@ -28,7 +28,7 @@ python3 "$ev/verify.py" "$ev/records.json.gz"
 
 Use CPython 3.12 with grpcio 1.84.0 on `PYTHONPATH`, Java 21 and Rust 1.100.0. The baseline library was built from the native runtime at `72962a5f097368509a8495f73464814fd52efb6e` with no optional features. The candidate used that runtime plus the two changed files listed in the checksum manifest and enabled `tonic,tower`. Both drivers used native TCP with identical logger and call APIs. The baseline and candidate library SHA-256 values were `8b5261a913d5cf41bff05f132a9c8b5e3cd97dd3ff43ffccfe0fa138ed136cb2` and `536d520e33c46cb68c9b557975cc4639295c5315f218e195442017f996a08aff`. Rebuilds can produce different binaries. [Source hashes](candidate-source.sha256) · [Existing grpcio wheel and Java transport pins](../grpc-a6-hedge-throttle-20261207/README.md#replay) · [Additional Java library pins](java-jars.sha256)
 
-Run in a scratch directory. Set `base` and `candidate` to the source checkouts. The binary logger and protobuf libraries come unmodified from Maven Central. The fetch script reads its adjacent pin list.
+Run in a scratch directory. Set `base` to the `72962a5` checkout and `candidate` to [the measured metadata budget change](https://github.com/mingley/pure-protobuf/commit/13ba60a169ec3288cc1675219181a0a1b8ee28fb). The binary logger and protobuf libraries come unmodified from Maven Central. The fetch script reads its adjacent pin list.
 
 ```sh
 work=$PWD

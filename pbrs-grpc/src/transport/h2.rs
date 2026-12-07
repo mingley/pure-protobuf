@@ -336,6 +336,10 @@ impl Buf for DataBuf {
 }
 
 impl SendStream {
+    pub(crate) fn tcp_peer(&self) -> Option<std::net::SocketAddr> {
+        self.0.tcp_peer()
+    }
+
     #[expect(
         clippy::unreachable,
         reason = "the backend returns the same DATA variant on refusal"
@@ -428,6 +432,10 @@ pub(crate) struct RecvStream {
 }
 
 impl RecvStream {
+    pub(crate) fn tcp_peer(&self) -> Option<std::net::SocketAddr> {
+        self.inner.tcp_peer()
+    }
+
     fn new(inner: crate::h2_backend::RecvStream, recorder: bdp::Recorder) -> Self {
         Self { inner, recorder }
     }
@@ -560,6 +568,10 @@ pub(crate) struct SendRequest {
 }
 
 impl SendRequest {
+    pub(crate) fn set_tcp_peer(&self, peer: std::net::SocketAddr) {
+        self.inner.set_tcp_peer(peer);
+    }
+
     fn new(inner: crate::h2_backend::client::SendRequest<DataBuf>) -> Self {
         Self {
             inner,

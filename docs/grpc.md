@@ -369,7 +369,10 @@ See the [interceptors and context guide](guides/interceptors.md).
   masking marker. A pair that does not fit sets `payload_truncated` and leaves
   room for a smaller pair. Received `grpc-trace-bin` stays visible even under
   `*{h:0}`. Binary user metadata is masked by default and credential headers
-  are omitted. [Capture examples and Java interop](evidence/grpc-a16-header-budget-20261207/README.md) ·
+  are omitted. Native clients record the connected TCP address once on the
+  first incoming response header, or on the trailer for a trailers-only reply.
+  A CONNECT tunnel records the immediate proxy. A channel built from generic
+  I/O leaves the peer address empty. [Capture examples and Java interop](evidence/grpc-a16-header-budget-20261207/README.md) ·
   [Retry, hedging and other A16 coverage](grfc.md)
 - **OpenTelemetry**: optional `otel` Cargo feature. Install `otel::Metrics` and tracing observers explicitly; without the feature the module compiles out.
 - **ORCA**: backends can publish per-call or out-of-band load reports, and `weighted_round_robin` consumes them when selected.

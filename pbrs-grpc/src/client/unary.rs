@@ -449,7 +449,7 @@ where
             (tap, &rejection_trailer, &result)
         {
             if !is_direct_cancellation(final_status) && final_status.code() == peer_status.code() {
-                tap.log_trailer(md, final_status);
+                tap.log_trailer_from(md, final_status, || send_stream.stream_mut().tcp_peer());
             }
         }
         return result.map_err(|status| UnaryFailure {

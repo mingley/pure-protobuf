@@ -1088,7 +1088,12 @@ async fn endpoint_balance_list_uses_round_robin() {
     )
     .await
     .expect("balance_list");
-    let client = GreeterClient::new(channel);
+    let sink = Arc::new(pbrs_grpc::binlog::VecSink::new());
+    let logger = pbrs_grpc::binlog::BinaryLogger::new(
+        pbrs_grpc::binlog::BinaryLogFilter::parse("*").expect("filter"),
+        sink.clone(),
+    );
+    let client = GreeterClient::new(channel.binary_logger(logger));
     let tags = [
         unary_tag(&client).await,
         unary_tag(&client).await,
@@ -1098,6 +1103,24 @@ async fn endpoint_balance_list_uses_round_robin() {
     assert_eq!(tags, ["EA:ada", "EB:ada", "EA:ada", "EB:ada"]);
     assert_eq!(unaries_a.load(Ordering::SeqCst), 2);
     assert_eq!(unaries_b.load(Ordering::SeqCst), 2);
+    let peers: Vec<_> = sink
+        .records()
+        .into_iter()
+        .filter_map(|record| {
+            record.entry.peer.map(|peer| {
+                assert_eq!(
+                    record.entry.event,
+                    pbrs_grpc::binlog::EventType::ServerHeader
+                );
+                assert_eq!(peer.address, addr_a.ip().to_string());
+                peer.ip_port
+            })
+        })
+        .collect();
+    assert_eq!(
+        peers,
+        [addr_a, addr_b, addr_a, addr_b].map(|addr| u32::from(addr.port()))
+    );
 }
 
 async fn serve_named_v6(tag: &'static str) -> Option<(SocketAddr, Arc<AtomicUsize>, ServerGuard)> {

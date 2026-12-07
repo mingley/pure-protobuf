@@ -414,12 +414,14 @@ commitment test before a second upload. [Retry contract](retry-contract.md) ·
 
 Binary logging records peer rejection trailers and distinguishes peer
 `CANCELLED` from local cancellation. It preserves received `grpc-trace-bin` in
-request headers, response headers and trailers. Outstanding A16 cases include
-suppressing events from discarded attempts and reporting client peer addresses.
-The pinned release candidate caps ordinary values individually. Current main
-charges whole key/value pairs to one budget per header or trailer. A queued sender failure
-can be bypassed by an earlier terminal result. Unary cancellation logging starts after local validation
-and admission. Qualify these cases on the intended release source before
+request headers, response headers and trailers. The pinned `72962a5` candidate
+caps ordinary values individually. Later commits charge whole key/value pairs
+to one budget per header or trailer and record the native client's connected
+TCP peer on its first incoming event. Balanced and CONNECT tests check the
+actual socket address. Suppression of discarded attempt events remains open.
+An earlier terminal result can bypass a queued sender failure. Unary
+cancellation logging starts after local validation and admission. Qualify
+these cases on the intended release source before
 claiming full A6 or A16 coverage. [gRFC coverage](grfc.md) ·
 [Wire capture with grpcio](evidence/grpc-a16-trace-peer-20261207/README.md) ·
 [Native cancellation and rejection tests](../pbrs-grpc/tests/binlog.rs)

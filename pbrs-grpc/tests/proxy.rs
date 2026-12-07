@@ -21,6 +21,7 @@
 mod common;
 
 use common::{Echo, ServerGuard, name_of, req};
+use pbrs_grpc::binlog::{AddressType, BinaryLogFilter, BinaryLogger, EventType, VecSink};
 use pbrs_grpc::hello::{GreeterClient, GreeterServer};
 use pbrs_grpc::{Channel, ClientTls, Identity, Request, Router, ServerTls};
 use std::net::SocketAddr;
@@ -175,6 +176,29 @@ impl Drop for EnvGuard {
     }
 }
 
+fn logged_client(channel: Channel) -> (GreeterClient, Arc<VecSink>) {
+    let sink = Arc::new(VecSink::new());
+    let logger = BinaryLogger::new(BinaryLogFilter::parse("*").expect("filter"), sink.clone());
+    (GreeterClient::new(channel.binary_logger(logger)), sink)
+}
+
+fn assert_tcp_peer(sink: &VecSink, proxy_addr: SocketAddr) {
+    let records = sink.records();
+    let mut peers = records.iter().filter_map(|record| {
+        record
+            .entry
+            .peer
+            .as_ref()
+            .map(|peer| (record.entry.event, peer))
+    });
+    let (event, peer) = peers.next().expect("logged TCP peer");
+    assert_eq!(event, EventType::ServerHeader);
+    assert_eq!(peer.addr_type, AddressType::Ipv4);
+    assert_eq!(peer.address, proxy_addr.ip().to_string());
+    assert_eq!(peer.ip_port, u32::from(proxy_addr.port()));
+    assert!(peers.next().is_none());
+}
+
 #[tokio::test]
 async fn proxy_tunnels_plaintext_rpc() {
     let _env = ENV_LOCK.lock().await;
@@ -188,7 +212,7 @@ async fn proxy_tunnels_plaintext_rpc() {
     let channel = Channel::connect(format!("127.0.0.1:{}", addr.port()))
         .await
         .expect("connect via proxy");
-    let client = GreeterClient::new(channel);
+    let (client, sink) = logged_client(channel);
     let resp = client
         .say_hello(Request::new(req("ada")))
         .await
@@ -197,6 +221,7 @@ async fn proxy_tunnels_plaintext_rpc() {
 
     let targets = log.targets.lock().expect("log").clone();
     assert_eq!(targets, vec![addr.to_string()], "CONNECT went to proxy");
+    assert_tcp_peer(&sink, proxy_addr);
 }
 
 #[tokio::test]
@@ -318,12 +343,14 @@ async fn proxy_tunnels_tls_end_to_end() {
     let client = GreeterClient::connect_tls(addr, client_tls.clone())
         .await
         .expect("tls connect via proxy");
+    let (client, sink) = logged_client(client.channel().clone());
     let resp = client
         .say_hello(Request::new(req("ada")))
         .await
         .expect("tls unary through proxy");
     assert_eq!(name_of(&resp.into_inner()), "ada");
     assert_eq!(log.targets.lock().expect("log").len(), 1);
+    assert_tcp_peer(&sink, proxy_addr);
 }
 
 #[tokio::test]

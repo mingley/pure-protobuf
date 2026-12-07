@@ -1157,13 +1157,13 @@ struct PreparedUnary {
 fn prepare_unary(
     response: http::Response<backend::RecvStream>,
     accept_gzip: bool,
-    tap: Option<&CallLogger>,
-) -> Result<PreparedUnary, Status> {
+    mut tap: Option<&CallLogger>,
+) -> Result<(PreparedUnary, Option<&CallLogger>), Status> {
     if response.status() != StatusCode::OK {
         let status = status_from_http_error(response.status(), response.headers());
         if status.code() != Code::Ok {
             if let Some(tap) = tap {
-                tap.log_trailer(status.metadata(), &status);
+                tap.log_trailer_from(status.metadata(), &status, || response.body().tcp_peer());
             }
             return Err(status);
         }
@@ -1171,18 +1171,21 @@ fn prepare_unary(
     let (parts, body) = response.into_parts();
     if body.is_end_stream() {
         let status = status_from(&parts.headers, None);
+        if let Some(tap) = tap.take() {
+            tap.log_trailer_from(
+                &Metadata::from_owned_headers(parts.headers.clone()),
+                &status,
+                || body.tcp_peer(),
+            );
+        }
         if status.code() != Code::Ok {
-            if let Some(tap) = tap {
-                tap.log_trailer(
-                    &Metadata::from_owned_headers(parts.headers.clone()),
-                    &status,
-                );
-            }
             return Err(status);
         }
     }
     if let Some(tap) = tap {
-        tap.log_server_header(&Metadata::from_owned_headers(parts.headers.clone()));
+        tap.log_server_header_from(&Metadata::from_owned_headers(parts.headers.clone()), || {
+            body.tcp_peer()
+        });
     }
     let stock_response = crate::h2_backend::header_pool::is_stock_response(&parts.headers);
     let encoding = if stock_response.is_some() {
@@ -1197,13 +1200,16 @@ fn prepare_unary(
         return Err(status);
     }
     let codec = inbound_codec_from_token(encoding.as_deref());
-    Ok(PreparedUnary {
-        parts,
-        body,
-        codec,
-        stock_response,
-        encoding,
-    })
+    Ok((
+        PreparedUnary {
+            parts,
+            body,
+            codec,
+            stock_response,
+            encoding,
+        },
+        tap,
+    ))
 }
 
 pub(crate) fn finish_unary<Resp: CodecMessage>(
@@ -1214,7 +1220,9 @@ pub(crate) fn finish_unary<Resp: CodecMessage>(
 ) -> impl Future<Output = Result<crate::request::Response<Resp>, Status>> {
     match prepare_unary(response, accept_gzip, tap) {
         Err(status) => Either::Left(std::future::ready(Err(status))),
-        Ok(prepared) => Either::Right(complete_unary::<Resp>(prepared, limits, accept_gzip, tap)),
+        Ok((prepared, tap)) => {
+            Either::Right(complete_unary::<Resp>(prepared, limits, accept_gzip, tap))
+        }
     }
 }
 
@@ -1310,14 +1318,14 @@ pub(crate) fn finish_stream<Resp: CodecMessage + Send + 'static>(
     limits: MessageLimits,
     deadline: Option<tokio::time::Instant>,
     accept_gzip: bool,
-    tap: Option<CallLogger>,
+    mut tap: Option<CallLogger>,
 ) -> Result<crate::request::Response<Streaming<Resp>>, Status> {
     let mut non_200_initial_ok = false;
     if response.status() != StatusCode::OK {
         let status = status_from_http_error(response.status(), response.headers());
         if status.code() != Code::Ok {
             if let Some(tap) = &tap {
-                tap.log_trailer(status.metadata(), &status);
+                tap.log_trailer_from(status.metadata(), &status, || response.body().tcp_peer());
             }
             return Err(status);
         }
@@ -1328,13 +1336,14 @@ pub(crate) fn finish_stream<Resp: CodecMessage + Send + 'static>(
     if trailers_only {
         // Trailers-Only: the status is in the headers and there is no stream.
         let status = status_from(&parts.headers, None);
+        if let Some(tap) = tap.take() {
+            tap.log_trailer_from(
+                &Metadata::from_owned_headers(parts.headers.clone()),
+                &status,
+                || body.tcp_peer(),
+            );
+        }
         if status.code() != Code::Ok {
-            if let Some(tap) = &tap {
-                tap.log_trailer(
-                    &Metadata::from_owned_headers(parts.headers.clone()),
-                    &status,
-                );
-            }
             return Err(status);
         }
     }
@@ -1348,7 +1357,10 @@ pub(crate) fn finish_stream<Resp: CodecMessage + Send + 'static>(
     };
     if let Err(status) = refuse_encoding_reply(encoding_token, accept_gzip) {
         if let Some(tap) = &tap {
-            tap.log_server_header(&Metadata::from_owned_headers(parts.headers.clone()));
+            tap.log_server_header_from(
+                &Metadata::from_owned_headers(parts.headers.clone()),
+                || body.tcp_peer(),
+            );
             tap.log_trailer(&Metadata::new(), &status);
         }
         return Err(status);
@@ -1357,7 +1369,7 @@ pub(crate) fn finish_stream<Resp: CodecMessage + Send + 'static>(
     let codec = inbound_codec_from_token(encoding_token);
     let header_md = metadata_from_response(parts.headers, stock_response);
     if let Some(tap) = &tap {
-        tap.log_server_header(&header_md);
+        tap.log_server_header_from(&header_md, || body.tcp_peer());
     }
     let mut stream = WireStream::<Resp>::new(body, limits, deadline, accept_gzip, codec, tap)
         .requiring_response_status(!trailers_only)

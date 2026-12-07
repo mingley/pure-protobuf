@@ -3115,7 +3115,7 @@ async fn finish_tcp(
         .local_addr()
         .ok()
         .map(crate::channelz::EndpointAddr::Tcp);
-    let peer_addr = tcp.peer_addr().ok().map(crate::channelz::EndpointAddr::Tcp);
+    let peer_addr = tcp.peer_addr().ok();
     let mut dialed = match tls {
         None => finish_h2_with_executor(config, tcp, executor).await?,
         Some(tls) => {
@@ -3132,7 +3132,10 @@ async fn finish_tcp(
         }
     };
     dialed.local_addr = local_addr;
-    dialed.peer_addr = peer_addr;
+    if let Some(peer) = peer_addr {
+        dialed.send.set_tcp_peer(peer);
+    }
+    dialed.peer_addr = peer_addr.map(crate::channelz::EndpointAddr::Tcp);
     Ok(dialed)
 }
 

@@ -136,6 +136,21 @@ struct CallState {
     mask_sensitive: bool,
 }
 
+fn log_address(peer: SocketAddr) -> Address {
+    match peer {
+        SocketAddr::V4(addr) => Address {
+            addr_type: AddressType::Ipv4,
+            address: addr.ip().to_string(),
+            ip_port: u32::from(addr.port()),
+        },
+        SocketAddr::V6(addr) => Address {
+            addr_type: AddressType::Ipv6,
+            address: addr.ip().to_string(),
+            ip_port: u32::from(addr.port()),
+        },
+    }
+}
+
 impl CallLogger {
     /// Record the peer address for the first incoming event.
     ///
@@ -143,19 +158,7 @@ impl CallLogger {
     /// to the server header, or to the trailer when the response is
     /// trailers-only. Later events never repeat it.
     pub fn set_peer(&self, peer: SocketAddr) {
-        let address = match peer {
-            SocketAddr::V4(addr) => Address {
-                addr_type: AddressType::Ipv4,
-                address: addr.ip().to_string(),
-                ip_port: u32::from(addr.port()),
-            },
-            SocketAddr::V6(addr) => Address {
-                addr_type: AddressType::Ipv6,
-                address: addr.ip().to_string(),
-                ip_port: u32::from(addr.port()),
-            },
-        };
-        *self.inner.peer.lock().unwrap_or_else(|e| e.into_inner()) = Some(address);
+        *self.inner.peer.lock().unwrap_or_else(|e| e.into_inner()) = Some(log_address(peer));
     }
 
     /// Log a header sent from client to server.
@@ -173,7 +176,7 @@ impl CallLogger {
             return;
         };
         let (metadata, truncated) = self.metadata_entries(md, cap, Logger::Server);
-        let peer = self.take_peer(matches!(self.inner.logger, Logger::Server));
+        let peer = self.take_peer(matches!(self.inner.logger, Logger::Server), || None);
         self.emit(
             EventType::ClientHeader,
             Some(Payload::ClientHeader(ClientHeader {
@@ -192,11 +195,19 @@ impl CallLogger {
     /// Emitted only when the rule logs headers. A client logger attaches
     /// the peer set by [`Self::set_peer`].
     pub fn log_server_header(&self, md: &Metadata) {
+        self.log_server_header_from(md, || None);
+    }
+
+    pub(crate) fn log_server_header_from(
+        &self,
+        md: &Metadata,
+        peer: impl FnOnce() -> Option<SocketAddr>,
+    ) {
         let Some(cap) = self.inner.rule.headers else {
             return;
         };
         let (metadata, truncated) = self.metadata_entries(md, cap, Logger::Client);
-        let peer = self.take_peer(matches!(self.inner.logger, Logger::Client));
+        let peer = self.take_peer(matches!(self.inner.logger, Logger::Client), peer);
         self.emit(
             EventType::ServerHeader,
             Some(Payload::ServerHeader(ServerHeader { metadata })),
@@ -268,11 +279,20 @@ impl CallLogger {
     /// Emitted only when the rule logs headers. A client logger attaches
     /// a not-yet-logged peer here, which is the trailers-only case.
     pub fn log_trailer(&self, md: &Metadata, status: &Status) {
+        self.log_trailer_from(md, status, || None);
+    }
+
+    pub(crate) fn log_trailer_from(
+        &self,
+        md: &Metadata,
+        status: &Status,
+        peer: impl FnOnce() -> Option<SocketAddr>,
+    ) {
         let Some(cap) = self.inner.rule.headers else {
             return;
         };
         let (metadata, truncated) = self.metadata_entries(md, cap, Logger::Client);
-        let peer = self.take_peer(matches!(self.inner.logger, Logger::Client));
+        let peer = self.take_peer(matches!(self.inner.logger, Logger::Client), peer);
         self.emit(
             EventType::ServerTrailer,
             Some(Payload::Trailer(Trailer {
@@ -435,9 +455,19 @@ impl CallLogger {
     }
 
     /// Take the pending peer when this event may carry it.
-    fn take_peer(&self, eligible: bool) -> Option<Address> {
+    fn take_peer(
+        &self,
+        eligible: bool,
+        peer: impl FnOnce() -> Option<SocketAddr>,
+    ) -> Option<Address> {
         if !eligible || self.inner.peer_logged.swap(true, Ordering::Relaxed) {
             return None;
+        }
+        // Consult the stream that supplied this event after winning the shared
+        // first-event gate. Concurrent attempts never publish an address into
+        // a shared slot from which a sibling could subsequently read it.
+        if let Some(peer) = peer() {
+            return Some(log_address(peer));
         }
         self.inner
             .peer

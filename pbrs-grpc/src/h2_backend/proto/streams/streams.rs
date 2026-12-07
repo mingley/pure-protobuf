@@ -168,6 +168,9 @@ impl<B> Drop for PendingDrainWakes<'_, B> {
 /// TODO: better name
 #[derive(Debug)]
 struct Inner {
+    /// The TCP socket this connection owns, including the immediate peer of a tunnel.
+    tcp_peer: Option<std::net::SocketAddr>,
+
     /// Tracks send & recv stream concurrency.
     counts: Counts,
 
@@ -829,6 +832,10 @@ where
             .is_extended_connect_protocol_enabled()
     }
 
+    pub(crate) fn set_tcp_peer(&self, peer: std::net::SocketAddr) {
+        self.inner.lock().unwrap().tcp_peer = Some(peer);
+    }
+
     pub fn current_max_send_streams(&self) -> usize {
         let me = self.inner.lock().unwrap();
         me.counts.max_send_streams()
@@ -948,6 +955,7 @@ impl Inner {
         let counts = Counts::new(peer, &config, buffer_idle.clone());
         let streams_open = counts.streams_open_flag();
         let inner = Arc::new(Mutex::new(Inner {
+            tcp_peer: None,
             counts,
             actions: Actions {
                 recv: Recv::new(peer, &config, buffer_idle.clone()),
@@ -2526,6 +2534,10 @@ impl<B> StreamRef<B> {
         }
     }
 
+    pub(crate) fn tcp_peer(&self) -> Option<std::net::SocketAddr> {
+        self.opaque.tcp_peer()
+    }
+
     pub fn clone_to_opaque(&self) -> OpaqueStreamRef {
         self.opaque.clone()
     }
@@ -2547,6 +2559,10 @@ impl<B> Clone for StreamRef<B> {
 // ===== impl OpaqueStreamRef =====
 
 impl OpaqueStreamRef {
+    pub(crate) fn tcp_peer(&self) -> Option<std::net::SocketAddr> {
+        self.inner.lock().unwrap().tcp_peer
+    }
+
     fn new(inner: Arc<Mutex<Inner>>, stream: &mut store::Ptr) -> OpaqueStreamRef {
         stream.ref_inc();
         OpaqueStreamRef {
