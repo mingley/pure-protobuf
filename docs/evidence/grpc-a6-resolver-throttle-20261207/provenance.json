@@ -1,0 +1,79 @@
+{
+  "versions": {
+    "baseline": {
+      "module_sha256": "fc822e96045d8c7445c8048818316c553d95d3b9f110d923b1893f5a6a29570d",
+      "production_prefix_sha256": "754e01bcc80ecc4efd26d3b2a8fe419b6f0742e64c7406868e415ae015565a83",
+      "binary_sha256": "73ec8d8d9fd9d070b718017532fe209df57ff08c19a01ce9360050d1c24fa051",
+      "binary_bytes": 751360,
+      "git_ref": "ed631498399144cceff581e0c3112f9faa493771"
+    },
+    "guarded": {
+      "module_sha256": "7719bd02ab0363f7108799bd7ce857ae5ad6e8bb9abfaaa217ee550beed52629",
+      "production_prefix_sha256": "51e7252df9e3501601717036744c07373cd771ee0e4f10fac2897f7e7c15fb2f",
+      "binary_sha256": "7f9e3968195e19b46e8a698513a691360e708624735c5d85582ea0aaaaa57f3c",
+      "binary_bytes": 760000,
+      "git_ref": null
+    },
+    "packed": {
+      "module_sha256": "69b868d367dc385501f52b96e65606df78c1953dfd3f8528d639bbd28e1581c9",
+      "production_prefix_sha256": "452bd6f1e01cc36918fe7a627036cb5732ccb22b15da35a5bf8d58db26bef688",
+      "binary_sha256": "16a45fbbfadfe1ab7c777a4b19458228880d6169eb8c8470557bfb42a9056a11",
+      "binary_bytes": 760496,
+      "git_ref": null
+    },
+    "alwayspacked": {
+      "module_sha256": "2a4bd832247083a944b5a45299c24cec85ef97ddc158a329622ddaf451953e07",
+      "production_prefix_sha256": "de93c23e0538a8274da3641ecb658642e5a47d660bd6f5ba9173590d941be266",
+      "binary_sha256": "edc27561b455eb507c26bc50e019070092552dccb85043f208b652060a5fa01d",
+      "binary_bytes": 760672,
+      "git_ref": null
+    },
+    "forced": {
+      "module_sha256": "5cd0a9fed9ccdf8b5236ec3b8e68286b34b7328069723200215d0dc6288d3219",
+      "production_prefix_sha256": "352b99a948a329ae43bf1e08e58a6515e661ffa3bb4b6887c14642e6c0823de9",
+      "binary_sha256": "819fc94a348068fba1a88095000b8ebb383be1db75f655921d9173203d5482a4",
+      "binary_bytes": 762064,
+      "git_ref": null
+    }
+  },
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0\nLLVM version: 23.1.5\n",
+  "dependency_rlibs": {
+    "pbrs_grpc": {
+      "file": "libpbrs_grpc-b6c18e70106fc0c7.rlib",
+      "sha256": "536c3c89d0b0b00dad89900ef751780efcd4d1cfdd86b8c9250e56c2e218d734"
+    },
+    "tokio": {
+      "file": "libtokio-37710b67f79e67a7.rlib",
+      "sha256": "3f05c6f7d0ad7cca11261cfd692981dadca9f86a3f98cc7405f2e711ff41afe6"
+    },
+    "serde_json": {
+      "file": "libserde_json-2523644bba26d7f4.rlib",
+      "sha256": "2864a06166a59f0f6819b1f880490bbe6e25196e5a266db767d89b67d2453aa6"
+    },
+    "libc": {
+      "file": "liblibc-8b814a2aca3dfcc1.rlib",
+      "sha256": "2216ffab66a2de8149310f1d948e6395613f1842277e94ffe75d1342818fb62f"
+    },
+    "http": {
+      "file": "libhttp-11cacaec7a833993.rlib",
+      "sha256": "dd680c7fda383c2838aa7bb20d1841b339414b674e8736acb4ad0ae854a82c99"
+    }
+  },
+  "kernel": "Linux x86_64",
+  "model": "AMD EPYC 9V74 80-Core Processor",
+  "cgroup_quota": "400000 100000",
+  "rustc_flags": [
+    "--edition=2024",
+    "-C opt-level=3",
+    "-C codegen-units=1",
+    "-C debuginfo=0",
+    "-C strip=symbols"
+  ],
+  "main_sha256": "c523831bc3374979335879dea96f323018d3e1c4080aae1e1ed5252c7c7ba722",
+  "final_untimed": {
+    "git_ref": "5a14e6159420380f1170ac9f353a29c705faaa82",
+    "module_sha256": "15648262a9a85c3b62a47ca34462fd57cc1830b35cfb732c70c2460f9d3e3ab7",
+    "production_prefix_sha256": "a616b30a058c3bddcb6be13547c6201b240bbe4512fa765d8b92045f72c39216",
+    "differences": "Post-screen rescale arithmetic and a doubled-balance check for the half threshold."
+  }
+}

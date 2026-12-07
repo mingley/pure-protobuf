@@ -1,0 +1,42 @@
+{
+  "cpu_list": "0,1,2,4",
+  "machine": {
+    "system": "Linux",
+    "release": "6.18.64",
+    "version": "#1 SMP Fri Nov 20 00:21:14 UTC 2026",
+    "machine": "x86_64",
+    "processor": ""
+  },
+  "start_epoch": 1796668748.1618073,
+  "rounds": 8,
+  "cgroup_max": "400000 100000",
+  "cpu_pressure": null,
+  "cpuset": "0-4",
+  "before": {
+    "usage_usec": 19373653939,
+    "user_usec": 17140476509,
+    "system_usec": 2233177430,
+    "nice_usec": 0,
+    "nr_periods": 127913,
+    "nr_throttled": 1637,
+    "throttled_usec": 49631122,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  },
+  "binaries": {
+    "baseline": "73ec8d8d9fd9d070b718017532fe209df57ff08c19a01ce9360050d1c24fa051",
+    "guarded": "7f9e3968195e19b46e8a698513a691360e708624735c5d85582ea0aaaaa57f3c"
+  },
+  "after": {
+    "usage_usec": 19388593021,
+    "user_usec": 17146282720,
+    "system_usec": 2242310300,
+    "nice_usec": 0,
+    "nr_periods": 128065,
+    "nr_throttled": 1637,
+    "throttled_usec": 49631122,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  },
+  "end_epoch": 1796668763.2855973
+}

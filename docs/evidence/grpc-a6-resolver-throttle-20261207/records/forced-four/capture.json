@@ -1,0 +1,43 @@
+{
+  "cpu_list": "1,2,3,4",
+  "machine": {
+    "system": "Linux",
+    "release": "6.18.64",
+    "version": "#1 SMP Fri Nov 20 00:21:14 UTC 2026",
+    "machine": "x86_64",
+    "processor": ""
+  },
+  "start_epoch": 1796669213.7711363,
+  "rounds": 12,
+  "cgroup_max": "400000 100000",
+  "cpu_pressure": null,
+  "cpuset": "0-4",
+  "before": {
+    "usage_usec": 19899256221,
+    "user_usec": 17570931167,
+    "system_usec": 2328325053,
+    "nice_usec": 0,
+    "nr_periods": 131850,
+    "nr_throttled": 1643,
+    "throttled_usec": 49724499,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  },
+  "binaries": {
+    "baseline": "73ec8d8d9fd9d070b718017532fe209df57ff08c19a01ce9360050d1c24fa051",
+    "alwayspacked": "edc27561b455eb507c26bc50e019070092552dccb85043f208b652060a5fa01d",
+    "forced": "819fc94a348068fba1a88095000b8ebb383be1db75f655921d9173203d5482a4"
+  },
+  "after": {
+    "usage_usec": 19922835870,
+    "user_usec": 17584227137,
+    "system_usec": 2338608732,
+    "nice_usec": 0,
+    "nr_periods": 132001,
+    "nr_throttled": 1643,
+    "throttled_usec": 49724499,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  },
+  "end_epoch": 1796669228.8708458
+}

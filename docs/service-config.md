@@ -284,6 +284,7 @@ successes. Java and C-core truncate that ratio to `0.500`.
   and forwards old call completions to the replacement. grpc-go creates a
   fresh full bucket when it reapplies service config.
   [Native DNS and wire regressions](../pbrs-grpc/tests/service_config.rs) ·
+  [Contention measurements and balance conversion](evidence/grpc-a6-resolver-throttle-20261207/README.md) ·
   [C-core](https://github.com/grpc/grpc/blob/3252a89f10d8e92997862167ca7d095ecda85973/src/core/client_channel/retry_throttle.cc#L44-L126) ·
   [grpc-go](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/clientconn.go#L1133-L1153)
 - A client-streaming call credits a complete, decoded OK response. A
