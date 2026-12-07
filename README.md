@@ -42,16 +42,20 @@ messages. See the [current measurements and tradeoffs](docs/evidence/runtime-and
   `ProtoStr`, `RepeatedView`, and `DynamicMessage`.
 - **Recorded conformance:** Google's `conformance_test_runner` v35.1 passes
   5,631 binary + JSON cases and 909 text cases with no unexpected results.
-- **Formats and reflection:** proto2, proto3, Edition 2023, well-known types
-  (WKT), dynamic reflection, JSON, and text format.
+- **Native descriptors and reflection.** `DescriptorPool` loads a binary
+  `FileDescriptorSet`. `DynamicMessage` reads and edits messages without a
+  generated Rust type. The runtime supports proto2, proto3, Edition 2023,
+  well-known types, JSON and text format. [Read and edit a message from descriptors](docs/guides/codegen.md#read-and-edit-a-message-with-runtime-descriptors)
 - **Storage:** small-string optimization, zero-allocation
   empty collections, lazy materialization after wire validation, and specialized
   packed-scalar handling are built into the runtime.
 
-`pbrs` is an application API alternative, not a drop-in replacement for
-official generated internals or `prost::Message`. See the
-[upb comparison](docs/upb.md) and [implementation status](docs/status.md) for
-the tested boundaries.
+Native `pbrs` bindings use the Google v4 application traits. Callers that use
+`prost::Message` can keep their generated types with the native transport's
+Prost codec. For Google's unmodified `protoc --rust_out` bindings, the project
+also provides an experimental pure-Rust kernel. Its compatibility report
+covers maps, encoding depth and remaining per-field UTF-8 differences.
+[Google-generated bindings and kernel coverage](docs/upb.md) · [Performance targets and measured gaps](docs/scoreboard.md#product-goals)
 
 ## Quick start: install, generate, use
 
