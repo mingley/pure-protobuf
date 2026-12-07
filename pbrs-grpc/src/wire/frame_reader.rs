@@ -86,7 +86,7 @@ pub(crate) fn status_from(headers: &HeaderMap, trailers: Option<&HeaderMap>) -> 
                 status.set_retry_pushback(pushback);
             }
             if let Some(details) = details {
-                status.set_details(details);
+                status.set_details_trailer(details.into());
             }
             status
         }

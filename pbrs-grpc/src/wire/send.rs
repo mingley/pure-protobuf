@@ -209,7 +209,6 @@ pub(crate) fn grpc_trailers(status: &Status) -> Result<HeaderMap, Status> {
     if status.code() == Code::Ok
         && status.message().is_empty()
         && status.metadata().is_empty()
-        && status.details().is_empty()
         && status.retry_pushback().is_none()
     {
         // The overwhelmingly common case: one static header, no formatting.
@@ -263,8 +262,11 @@ pub(crate) fn grpc_trailers(status: &Status) -> Result<HeaderMap, Status> {
         }
         None => {}
     }
-    if !status.details().is_empty() {
-        let encoded = STANDARD_NO_PAD.encode(status.details());
+    if let Some(details) = status
+        .details_trailer()
+        .filter(|_| status.code() != Code::Ok)
+    {
+        let encoded = STANDARD_NO_PAD.encode(details);
         let val = HeaderValue::try_from(encoded).map_err(|e| Status::internal(e.to_string()))?;
         map.insert(GRPC_STATUS_DETAILS_BIN, val);
     }

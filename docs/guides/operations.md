@@ -173,6 +173,11 @@ A proxy can read the original bytes through `status.details()`. When the codes
 match, `status.rpc()?.message()` gives the packed text and `status.message()`
 gives the text from `grpc-message`. [gRPC response trailers](https://github.com/grpc/grpc/blob/d1487957db6658bc532b72871775148229836627/doc/PROTOCOL-HTTP2.md#responses)
 
+A missing trailer produces a typed status with the outer code and message.
+A present, zero-byte trailer contains the default protobuf with code zero,
+which conflicts with any non-OK gRPC code. Native servers send
+`grpc-status-details-bin` only on errors.
+
 ```rust recipe=rich_error
 use pbrs_grpc::pb::{BadRequest, ErrorDetails, ErrorInfo, RetryInfo};
 use pbrs_grpc::{Code, Status};

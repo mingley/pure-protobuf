@@ -340,6 +340,45 @@ mod tests {
     }
 
     #[test]
+    fn received_empty_rich_status_is_distinct_from_a_missing_trailer() {
+        use super::{grpc_trailers, status_from};
+        use http::{HeaderMap, HeaderValue};
+
+        let mut block = HeaderMap::new();
+        block.insert("grpc-status", HeaderValue::from_static("7"));
+        let absent = status_from(&block, None);
+        assert_eq!(absent.rpc().expect("synthesized status").code(), 7);
+
+        block.insert("grpc-status-details-bin", HeaderValue::from_static(""));
+        for mut received in [
+            status_from(&block, None),
+            status_from(&HeaderMap::new(), Some(&block)),
+        ] {
+            assert_eq!(received.code(), Code::PermissionDenied);
+            assert!(received.details().is_empty());
+            assert_eq!(
+                received
+                    .rpc()
+                    .expect_err("default protobuf code is zero")
+                    .code(),
+                Code::Internal
+            );
+            let forwarded = grpc_trailers(&received).expect("forward error");
+            assert_eq!(
+                forwarded.get("grpc-status-details-bin"),
+                block.get("grpc-status-details-bin")
+            );
+            received.set_details(Vec::new());
+            assert_eq!(received.rpc().expect("cleared status").code(), 7);
+            assert!(
+                !grpc_trailers(&received)
+                    .expect("trailers")
+                    .contains_key("grpc-status-details-bin")
+            );
+        }
+    }
+
+    #[test]
     fn retry_pushback_delay_uses_bounded_rounded_milliseconds() {
         use super::{grpc_trailers, status_from};
         use crate::status::{Pushback, Status};
@@ -486,7 +525,7 @@ mod tests {
                 trailers
                     .get("grpc-status-details-bin")
                     .and_then(|v| v.to_str().ok()),
-                Some("CAc"),
+                (code != Code::Ok).then_some("CAc"),
                 "details {code:?}"
             );
             assert_eq!(
@@ -514,7 +553,10 @@ mod tests {
             let restored = status_from(&HeaderMap::new(), Some(&trailers));
             assert_eq!(restored.code(), code);
             assert_eq!(restored.message(), "bad %\t\u{00e9}");
-            assert_eq!(restored.details(), &[0x08, 0x07]);
+            assert_eq!(
+                restored.details_trailer(),
+                (code != Code::Ok).then_some([0x08, 0x07].as_slice())
+            );
             assert_eq!(restored.retry_pushback(), Some(Pushback::DoNotRetry));
             // OK response metadata is handled separately by the response
             // reader; status_from retains custom metadata only for errors.

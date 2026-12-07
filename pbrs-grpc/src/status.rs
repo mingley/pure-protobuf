@@ -258,7 +258,7 @@ struct Detail {
     message: String,
     metadata: Metadata,
     origin: ErrorOrigin,
-    details: Bytes,
+    details: Option<Bytes>,
     /// Transport failure evidence if the error originated from the transport
     /// (not a peer gRPC status trailer).
     transport: Option<TransportEvidence>,
@@ -302,7 +302,10 @@ impl fmt::Debug for DetailDebug<'_> {
         f.debug_struct("Detail")
             .field("message", &message)
             .field("metadata", &self.detail.metadata)
-            .field("details_len", &self.detail.details.len())
+            .field(
+                "details_len",
+                &self.detail.details.as_ref().map_or(0, Bytes::len),
+            )
             .field("transport", &self.detail.transport)
             .field("source", &self.detail.source.as_ref().map(|_| "[REDACTED]"))
             .finish()
@@ -568,7 +571,16 @@ impl Status {
     /// ```
     #[must_use]
     pub fn details(&self) -> &[u8] {
-        self.detail.as_ref().map_or(&[], |d| d.details.as_ref())
+        self.details_trailer().unwrap_or_default()
+    }
+
+    pub(crate) fn details_trailer(&self) -> Option<&[u8]> {
+        self.detail.as_ref()?.details.as_deref()
+    }
+
+    /// The empty protobuf is a valid received value, distinct from an absent trailer.
+    pub(crate) fn set_details_trailer(&mut self, details: Bytes) {
+        self.detail.get_or_insert_with(Box::default).details = Some(details);
     }
 
     /// Attach `details` as `grpc-status-details-bin`.
@@ -578,7 +590,7 @@ impl Status {
     /// This method accepts raw bytes. An empty slice omits the trailer.
     /// To build the protobuf, use [`Self::with_error_details`].
     ///
-    /// A non-empty blob is `grpc-status-details-bin` on the wire for every
+    /// A non-empty blob is `grpc-status-details-bin` on error responses for every
     /// call shape, including over TLS, mTLS, Unix, and [`crate::Channel::from_io`].
     /// [`Self::details`] returns those bytes; they do not appear as a metadata
     /// key.
@@ -599,11 +611,11 @@ impl Status {
         let details = details.into();
         if details.is_empty() {
             if let Some(detail) = self.detail.as_mut() {
-                detail.details = Bytes::new();
+                detail.details = None;
             }
             return;
         }
-        self.detail.get_or_insert_with(Box::default).details = details;
+        self.set_details_trailer(details);
     }
 
     /// [`Self::new`] plus [`Self::set_details`].
@@ -757,7 +769,8 @@ impl Status {
     /// Parse `grpc-status-details-bin` as [`crate::pb::Status`].
     ///
     /// When the trailer is absent, this synthesizes a protobuf with this
-    /// status's code and message and no `Any` payloads. A malformed protobuf
+    /// status's code and message and no `Any` payloads. A present, empty
+    /// trailer decodes as a protobuf with code zero. A malformed protobuf
     /// or a packed code that disagrees with [`Self::code`] returns
     /// [`Code::Internal`]. When the codes match, the returned message text
     /// comes from the protobuf. [`Self::message`] exposes the outer text and
@@ -779,14 +792,14 @@ impl Status {
     /// # Ok::<(), Status>(())
     /// ```
     pub fn rpc(&self) -> Result<crate::pb::Status, Self> {
-        if self.details().is_empty() {
+        let Some(details) = self.details_trailer() else {
             return Ok(crate::pb::Status::with_details(
                 self.code(),
                 self.message().to_owned(),
                 [],
             ));
-        }
-        let rpc = <crate::pb::Status as pbrs::Parse>::parse(self.details())
+        };
+        let rpc = <crate::pb::Status as pbrs::Parse>::parse(details)
             .map_err(|_| Self::internal("grpc-status-details-bin is not a google.rpc.Status"))?;
         if rpc.code() != self.code().to_i32() {
             return Err(Self::internal(format!(
@@ -918,8 +931,9 @@ impl Status {
 
     /// Decode [`crate::pb::ErrorDetails`] from this status.
     ///
-    /// Absent or empty `grpc-status-details-bin` yields an empty bag, not an
-    /// error. Corrupt bytes are [`Code::Internal`].
+    /// An absent trailer yields an empty bag. [`Self::rpc`] validates a
+    /// present trailer, returning [`Code::Internal`] for a malformed
+    /// protobuf or a conflicting code.
     ///
     /// ```
     /// use pbrs_grpc::Status;

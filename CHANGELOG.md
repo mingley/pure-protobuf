@@ -11,7 +11,9 @@
   `Status::rpc()` and `Status::error_details()` return `INTERNAL`. The
   original code, message and raw bytes remain available to callers. A
   server constructing a typed status with an unrecognized numeric code
-  receives `INVALID_ARGUMENT`. [Handling rich errors](docs/guides/operations.md#rich-errors-with-errordetails)
+  receives `INVALID_ARGUMENT`. An empty details trailer on an error is
+  distinguished from an absent trailer. Native servers omit status details on
+  successful responses. [Handling rich errors](docs/guides/operations.md#rich-errors-with-errordetails)
 
 ### Since the local rehearsal at 72962a5
 
