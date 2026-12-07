@@ -19,6 +19,19 @@ measurement categories, comparators and corpora. In the table below,
 diagnostic exists. The table is a manual index, not a certification of the
 latest commit or CI run.
 
+## Product goals
+
+| Product target | Evidence available today | What remains to qualify |
+| --- | --- | --- |
+| Pure-Rust wire kernel ≥1.5× upb C and C++ | The shipped Rust/upb API took 52.951 ns for sparse owned decode on Intel, against 54.535 ns for pbrs. This includes binding costs. The direct C and C++ harnesses use descriptors. | Compare each raw-kernel operation with equivalent allocation and message lifetimes, including generated C++ as its own baseline. [Survey](benchmarks/release-v0.2.2.md#owned-message-codecs) · [Kernel plan](decisions/upb-kernel.md#performance-targets-per-uk-13) |
+| Rust bindings ≥2× Prost | For depth-eight root-only reads the default pbrs profile reached 1.66× Prost. Full traversal reached 0.36× with defaults and 1.06× with owned fields. | Record all fixture and operation ratios, including construction and mutation. Native reflection has semantic tests. Compare its costs to `prost-reflect`. [Reproducible generated consumer](evidence/nested-read-20261203/README.md) |
+| gRPC client and server ≥2× Tonic throughput and ≤0.5× Tonic latency | With a fixed Tonic server, the native client reached 1.19× unary and 1.41× four-reply throughput. With a fixed native client, the native server reached 1.50× unary and 0.80× four-reply throughput. A later fixed-total four-reply screen reached 0.90× throughput with 1.75× the p99 time. | Verify all RPC shapes at matched offered load and independently measure throughput at the same p99/error budget. Retain CPU, allocations and paced first-reply measurements. [Endpoint matrix](evidence/grpc-matched-endpoints-20261203/README.md) · [Fixed-response-size streams](evidence/grpc-stream-shapes-20261203/README.md) |
+
+See the [contract](benchmark-contract.md#product-performance-targets)
+for the comparisons and the [parity audit](parity.md) for outstanding
+Edition 2024 and official gRPC coverage. These are release diagnostics at
+their recorded revisions. All three qualification targets remain open.
+
 ## Current standing
 
 | Category | Standing | Evidence / note |
@@ -129,6 +142,6 @@ findings behind this order.
   SB-20 calibrates the thresholds from observed noise. Never leadership.
 - **Qualified** (SB-15/22/16): contract §6–§10 — dedicated x86_64
   and arm64 hosts, 5+ randomized paired runs, 95% intervals,
-  §7 margins (≥20% CPU/RPC or throughput, ≤5% p99 regression).
+  the §7 margins for each [product goal](#product-goals).
 - **Wording** (§10.2): every claim names cells, peer versions,
   hosts, budgets, intervals. No universal "fastest" claims.

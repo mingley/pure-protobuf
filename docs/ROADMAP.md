@@ -21,10 +21,24 @@ live task status. Use the two [task plans](plan/README.md) and
 
 ## Goal and next milestone
 
-Close the documented feature gaps and publish qualified new versions of
-`pbrs`, `protobuf-tonic` and `pbrs-grpc`. Beat pinned upb and Prost in the
-applicable protobuf and codegen comparisons, and beat tonic with Prost in
-the applicable client, server and end-to-end RPC comparisons.
+The product has three performance goals. Each is open.
+
+| Product | Target for every applicable case | Production evidence |
+| --- | --- | --- |
+| Pure-Rust protobuf kernel | ≥1.5× Google's upb C and C++ kernels at equivalent wire operations. | Applicable official conformance, unmodified Google-generated Rust consumers, and validated ownership and memory behavior. |
+| Generated Rust bindings | ≥2× Prost speed at corresponding operations, with native descriptors and reflection. | Generated consumers and independent round trips. Compare dynamic workloads with `prost-reflect`. |
+| Native gRPC client and server | Each endpoint achieves ≥2× Tonic throughput at the same p99/error budget and ≤0.5× its p50 and p99 time at the same offered load. | Tonic migration, applicable gRFCs, official cross-language interop, cancellation, recovery and sustained-load qualification. |
+
+The [benchmark contract](benchmark-contract.md#product-performance-targets)
+defines the ratios, comparable work and required evidence. The [scoreboard](scoreboard.md#product-goals)
+records the strongest observations and the missing comparisons. The kernel
+goal is a pure-Rust backend that supports unmodified Google Rust gencode.
+Earlier pure-Rust protobuf implementations include `rust-protobuf` (published
+in 2014) and Prost (2017). Google documents C++, C++ Lite and upb as its
+Rust binding kernels.
+[Prior Rust implementation](https://crates.io/crates/protobuf/0.0.1) ·
+[Prost release](https://crates.io/crates/prost/0.1.0) ·
+[Google's kernel design](https://protobuf.dev/reference/rust/rust-design-decisions/)
 
 The fixed starting inventory is the five migration gaps recorded at
 [`0ae8a43d`](https://github.com/mingley/pure-protobuf/tree/0ae8a43d3d08617c249c84a3f0d30f614494d70e):
@@ -138,7 +152,7 @@ target change needs a rationale, not a retrospective adjustment to get green.
 | Correctness | Zero unexplained conformance/interop failures, corrupt messages, lost acknowledged stream elements, or forbidden replays. | Peer/version matrix, numbered request/message histories, seeds, minimized failures and rerun logs. RPCs with an unknown outcome remain unknown, not silently successful. |
 | Recovery | In a controlled local failure fixture, new eligible calls recover within 5 seconds after service restoration; pending calls honor their own earlier deadline. | At least 1,000 seeded disconnect/drain/cancel cycles per advertised transport; separately state that an in-flight stream is not automatically resumable. |
 | Resource bounds | No unbounded growth under overload; explicit caps for connections, calls, queues, bytes and decompression. | A resource-budget equation plus a 24-hour soak. After warmup, final-hour median RSS no more than 10% above first steady-state hour; active tasks/permits return to quiescent counts. RSS alone is not a leak detector. |
-| Performance leadership | At least 20% lower CPU per successful RPC **or** 20% more successful RPC/s at equal latency/error budgets on named target workloads. | GR-09 repeated cross-host comparisons; no hidden correctness tradeoff, no more than 5% p99 regression at matched offered load, and explicit losing cells. |
+| Performance leadership | Meet the [per-case kernel, bindings and gRPC targets](#goal-and-next-milestone) on preregistered equivalent workloads. | GR-09 paired cross-host measurements with confidence intervals, verified behavior, equal resource budgets and explicit losing cells. |
 | Ergonomics | A newcomer reaches a working generated unary service in 15 minutes using only the guide; all four shapes have runnable examples. | Fresh-directory package-consumer runs and feedback from at least two users not authoring those examples. Record tool installation time separately. |
 | Operations and support | A failed call and a saturation event can be diagnosed without payload logging; every supported release has a rollback path. | Telemetry example, runbook exercise, support matrix, release artifact inventory and adoption signoff. |
 

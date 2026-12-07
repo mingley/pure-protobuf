@@ -55,7 +55,7 @@ questions.
 | Tier | What changes | What stays equivalent |
 |---|---|---|
 | 1: codec | Serialization implementation | Schema, values, ownership, and lifecycle operation |
-| 2: transport | gRPC/HTTP/2 implementation | The same pbrs codec, handler work, and endpoint settings |
+| 2: transport | gRPC/HTTP/2 implementation | The same codec and generated messages on both stacks, handler work, and endpoint settings |
 | 3: application RPC | Complete Rust, Go, or C++ stack | Application behavior, offered load, and resource budget |
 
 ### 2.1 Tier 1: Codec-Only Workloads
@@ -383,28 +383,64 @@ Latencies must be recorded using high-dynamic-range histograms (e.g., HDR Histog
 
 ---
 
+<a id="product-performance-targets"></a>
+
 ## 7. Leadership Acceptance Criteria & Budgets
 
-To claim performance leadership over reference implementations (Tonic, grpc-go, C++), the candidate implementation must satisfy the following criteria:
+Evaluate each declared operation, fixture, ownership mode and endpoint direction
+separately. For elapsed time use **reference time / pbrs time**. For throughput
+use **successful pbrs operations / successful reference operations** over equal
+steady-state windows. A 2× time goal means half the reference time. Record
+misses, failures and unmeasured cases. A broad claim requires every applicable
+cell to meet its target on the independent hosts specified below, with the
+paired 95% interval supporting the margin.
 
-### 7.1 Primary Workload Leadership Thresholds
-1. **Efficiency / Throughput Margin**:
-   * **$\ge 20\%$ lower CPU per successful RPC** at matched offered load, **OR**
-   * **$\ge 20\%$ higher sustainable throughput** (maximum load maintaining error rate $< 0.001\%$ and p99 within SLA).
-2. **Tail latency limits**:
-   * **No unexplained $> 5\%$ regression in p99 latency** on any primary workload compared to the reference baseline.
-3. **Memory limits**:
-   * Peak and steady-state RSS within $+10\%$ of reference implementation, with zero memory growth over a 1-hour soak test.
-4. **Correctness Pre-requisite**:
-   * Zero unhandled transport panics, zero data corruptions, and 100% pass on applicable official gRPC interoperability tests.
+### 7.1 Protobuf wire kernel
 
-### 7.2 Codec Leadership Thresholds
-* $\ge 15\%$ lower CPU (encode + owned decode) vs `prost` and `protobuf` v4 upb across all common unary shapes.
-* Zero-copy view decode must match or exceed `buffa view` within a 5% margin on borrowed string/bytes payloads.
+Target **at least 1.5× speed** against each of Google's upb C and C++ kernels
+for like-for-like binary operations. Freeze equivalent schemas, input bytes,
+outputs, arena/heap lifetimes and allocation boundaries. Separate first encode,
+re-encode, decode, full access and merge. Measure C++ generated and dynamic
+messages separately. The public Rust API backed by upb adds binding costs;
+identify that path explicitly. The upstream-compatible pure-Rust kernel also
+needs unmodified official generated consumers and the applicable original tests.
+[Kernel design and qualification](decisions/upb-kernel.md) ·
+[upb C harness](../bench/xlang/upb/README.md) · [C++ harness](../bench/xlang/cpp/README.md)
 
-### 7.3 Transport Leadership Thresholds
-* Strictly lower p50 and p99 latency on unary calls vs `tonic` under identical hardware and single-stream conditions.
-* Streaming throughput parity: $\ge 90\%$ of `tonic` on single-stream loopback; $\ge 20\%$ higher throughput on multi-connection saturated load.
+### 7.2 Rust generated bindings and reflection
+
+Target **at least 2× speed versus Prost** per comparable generated operation
+on the same schema and workload. Score the default profile separately from
+configured owned or borrowed profiles. Preserve unknowns, presence and
+round-trip semantics in the semantic controls. Report cold/warm encode,
+owned decode, partial/full read, construction and mutation separately.
+Exercise native descriptor loading and reflection through a consumer.
+Compare dynamic parsing, lookup, edit and serialization with `prost-reflect`
+on the same descriptor set. Report code generation and build costs separately.
+[Binding measurements](benchmarks.md) · [Prost descriptor-set API](https://docs.rs/prost-build/0.14.6/prost_build/struct.Config.html#method.file_descriptor_set_path) ·
+[prost-reflect](https://docs.rs/prost-reflect/0.16.5/prost_reflect/)
+
+### 7.3 gRPC client and server
+
+Target **at least 2× Tonic's sustainable successful throughput and at most
+half its p50 and p99 latency** for each endpoint on each matched workload.
+For a client comparison fix the server. For a server comparison fix the
+client. Hold codec, call shape, payload, compression, TLS, windows, connection
+count, hardware and CPU budget fixed. Measure latency at the same offered
+load. Find throughput separately at the same p99 service-level objective and
+error budget (error rate below 0.001%). Report whole-stack pairings as a
+third comparison. Track all four RPC shapes, paced and bulk replies, and
+both endpoint CPU and allocations. Apply the same method to official SDK
+peers before making a cross-implementation leadership claim.
+[Endpoint screen](evidence/grpc-matched-endpoints-20261203/README.md) · [gRFC inventory](grfc.md)
+
+For production qualification, retain the existing limits on peak and
+steady-state RSS (within 10% of the reference), zero growing memory trend
+over the one-hour soak, and the longer applicable production campaigns.
+Require successful applicable conformance and interop tests, bounded resources,
+verified values and statuses, and zero unhandled transport panics or data
+corruptions. Local performance screens can guide small changes while these
+qualification gates are open.
 
 ---
 
@@ -444,7 +480,7 @@ All authoritative benchmark runs must record and report their execution profile:
 [Statistical Validation: 95% Confidence Intervals, Sample Counts Checked]
                  |
                  v
-[Leadership Audit: >=20% Efficiency Gain, <=5% p99 Regression]
+[Leadership audit against the per-case 1.5× kernel and 2× binding and RPC targets]
 ```
 
 ---

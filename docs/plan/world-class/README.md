@@ -57,7 +57,7 @@ Evidence comes in two tiers. They are never mixed.
 | Tier | Purpose | Rule |
 |---|---|---|
 | **Dev-loop** (SB-03/04) | Fast iteration on any Linux host and in CI | Instructions retired, exact allocation counts, syscalls and copies per operation, then wall time. A change is a **dev-loop win** when instructions or allocations fall by at least 2% on the targeted cells and no primary cell regresses by more than 1% (2% for RPC cells), with all F gates green. Results are labeled "dev-loop" and are never called leadership. |
-| **Claim-grade** (SB-15, SB-22, SB-16) | Publishable category results | [Benchmark contract](../../benchmark-contract.md) §6-§10: dedicated x86_64 and arm64 hosts, five or more randomized paired runs, 95% intervals, percentile sample floors, and the §7 margins (for example ≥20% lower CPU per RPC, or ≥20% higher sustainable throughput, with no p99 regression above 5%). |
+| **Claim-grade** (SB-15, SB-22, SB-16) | Publishable category results | [Benchmark contract](../../benchmark-contract.md) §6-§10: dedicated x86_64 and arm64 hosts, five or more randomized paired runs, 95% intervals, percentile sample floors, and the §7 per-case targets for the pure-Rust kernel, Rust bindings, and native client and server. |
 
 
 ## Strategy
