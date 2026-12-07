@@ -24,7 +24,8 @@ For schemas with affected sparse field numbers it can emit an incorrect tag
 or return the default for a present value. Commit `35cb2e0` corrects this on
 main. Later development also corrected native gRPC retry accounting for
 unary hedges and streaming requests, accepted integer status codes in service
-configs, improved kernel parsing and released retired reflection tables when
+configs, corrected binary logs for segmented messages in both directions,
+improved kernel parsing and released retired reflection tables when
 applications replace a schema. A release including those changes
 needs qualification at its own source SHA.
 [Sparse wire examples](evidence/kernel-sparse-fields-20261207/README.md) ·
@@ -47,14 +48,22 @@ also ran from the unpacked archives with registry networking disabled.
 [Packaged consumers](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701733) ·
 [Package and provenance](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146729891753)
 
-To exercise the release entry points from a clean checkout of this commit
-with protoc on PATH and dependencies cached, use these commands.
+For a candidate on current main, use a clean checkout of the intended
+commit, put protoc on PATH and cache its Cargo dependencies. Run the live
+compatibility check, package the crates, then run the isolated applications.
 
 ```sh
 CARGO_NET_OFFLINE=true cargo test --locked -p pbrs --test codegen_compat test_live_cross_version_stubs_and_unimplemented_behavior -- --exact
-CARGO_NET_OFFLINE=true cargo test --locked -p pbrs --test package_consumer
-CARGO_NET_OFFLINE=true DRY_RUN=1 ./scripts/publish-crates.sh
+archive_target=$(mktemp -d)
+CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$archive_target" DRY_RUN=1 ./scripts/publish-crates.sh
+PBRS_PACKAGE_ARCHIVE_DIR="$archive_target/package" CARGO_NET_OFFLINE=true cargo test --locked -p pbrs --test package_consumer
 ```
+
+The package-consumer test runs applications against the three archives in
+`PBRS_PACKAGE_ARCHIVE_DIR`. With the variable unset it builds its own
+workspace packages. Cargo can generate different adapter lockfiles in those
+two packaging modes. Use the rehearsal's archive directory to exercise the
+files selected for publication and retain their SHA-256 digests.
 
 | Rehearsal archive | Local SHA-256 verified against GitHub's build provenance |
 | --- | --- |

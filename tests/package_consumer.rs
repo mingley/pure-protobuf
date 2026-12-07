@@ -5,6 +5,11 @@
 //! `[patch.crates-io]` points that at the unpacked core so this test does not
 //! need the version to be live.
 //!
+//! Set `PBRS_PACKAGE_ARCHIVE_DIR` to exercise three existing, version-matched
+//! archives with `unpacked_crates_build_isolated_consumers`. This skips
+//! repacking and tests consumer behavior. Verify archive digests and provenance
+//! separately. The independent source-inventory test still inventories the workspace.
+//!
 //! Adapter packing rewrites the path `pbrs` dep to crates.io. Try cargo
 //! without `--offline` first (GitHub Actions can download it); fall back to
 //! `--offline` when `crates-io` is `replace-with` artifactory and the cache
@@ -277,31 +282,44 @@ fn unpacked_crates_build_isolated_consumers() {
     assert_eq!(grpc_name, "pbrs-grpc");
     assert_eq!(tonic_name, "protobuf-tonic");
 
-    let pack_target = repo_root().join("target").join("package-consumer-pack");
-    let _ = std::fs::remove_dir_all(&pack_target);
-    std::fs::create_dir_all(&pack_target).unwrap();
+    let crate_dir = if let Some(input) = std::env::var_os("PBRS_PACKAGE_ARCHIVE_DIR") {
+        let dir = PathBuf::from(input);
+        assert!(
+            dir.is_dir(),
+            "PBRS_PACKAGE_ARCHIVE_DIR must be an existing directory: {}",
+            dir.display()
+        );
+        // tar is launched from the extraction directory, so resolve a relative input here.
+        dir.canonicalize().unwrap_or_else(|err| {
+            panic!("cannot resolve archive directory {}: {err}", dir.display())
+        })
+    } else {
+        let pack_target = repo_root().join("target").join("package-consumer-pack");
+        let _ = std::fs::remove_dir_all(&pack_target);
+        std::fs::create_dir_all(&pack_target).unwrap();
 
-    for (pkg, ver) in [
-        (pbrs_name.as_str(), pbrs_ver.as_str()),
-        (grpc_name.as_str(), grpc_ver.as_str()),
-        (tonic_name.as_str(), tonic_ver.as_str()),
-    ] {
-        let list = cargo_package_list(pkg, &pack_target);
-        println!("--- cargo package -p {pkg} --list ({pkg}-{ver}.crate) ---");
-        for line in &list {
-            println!("{line}");
+        for (pkg, ver) in [
+            (pbrs_name.as_str(), pbrs_ver.as_str()),
+            (grpc_name.as_str(), grpc_ver.as_str()),
+            (tonic_name.as_str(), tonic_ver.as_str()),
+        ] {
+            let list = cargo_package_list(pkg, &pack_target);
+            println!("--- cargo package -p {pkg} --list ({pkg}-{ver}.crate) ---");
+            for line in &list {
+                println!("{line}");
+            }
+            assert_licenses(pkg, &list);
         }
-        assert_licenses(pkg, &list);
-    }
-    cargo_package_all(&[&pbrs_name, &tonic_name, &grpc_name], &pack_target);
+        cargo_package_all(&[&pbrs_name, &tonic_name, &grpc_name], &pack_target);
 
-    let crate_dir = pack_target.join("package");
+        pack_target.join("package")
+    };
     let pbrs_crate = crate_dir.join(format!("{pbrs_name}-{pbrs_ver}.crate"));
     let grpc_crate = crate_dir.join(format!("{grpc_name}-{grpc_ver}.crate"));
     let tonic_crate = crate_dir.join(format!("{tonic_name}-{tonic_ver}.crate"));
     for p in [&pbrs_crate, &grpc_crate, &tonic_crate] {
         assert!(p.is_file(), "missing {}", p.display());
-        println!("packed {}", p.file_name().unwrap().to_string_lossy());
+        println!("consumer archive: {}", p.display());
     }
 
     let unpack_root = outside_dir("unpacked", "crates");
