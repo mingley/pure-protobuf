@@ -493,9 +493,17 @@ fn copy_msg(dst: *mut MsgData, src: *mut MsgData, arena: &Arena) {
     unsafe {
         let s = &*src;
         let d = &mut *dst;
-        d.mt = s.mt;
-        d.has.clone_from(&s.has);
         d.unknown = s.unknown.clone();
+        // An absent generated child exposes a shared empty view with no
+        // MiniTable or field slots. The destination already has its type's
+        // table and must still be writable after copying this default value.
+        if s.slots.is_empty() {
+            d.slots.fill(FieldKind::Empty);
+            d.has.fill(false);
+            d.strs.clear();
+            return;
+        }
+        d.has.clone_from(&s.has);
         d.slots.clone_from(&s.slots);
         // Copy each live string slot once. The source owner list can also
         // contain bytes from earlier assignments. Keep the destination's

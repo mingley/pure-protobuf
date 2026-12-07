@@ -1,5 +1,5 @@
-use pbrs::{Parse, Serialize};
-use rust_out_person::Person;
+use pbrs::{CopyFrom, Parse, Serialize, View};
+use rust_out_person::{Address, Person};
 
 #[test]
 fn official_rust_out_person_parse_serialize_roundtrip() {
@@ -40,4 +40,57 @@ fn official_rust_out_person_parse_serialize_roundtrip() {
     assert_eq!(again.address().city(), p.address().city());
     assert_eq!(again.tags().len(), p.tags().len());
     assert_eq!(again.scores().len(), p.scores().len());
+}
+
+#[test]
+fn absent_address_copies_clear_previous_fields_and_remain_writable() {
+    let source = Person::new();
+    let mut destination = Address::parse(b"\x0a\x01x\x38\x07").unwrap();
+    destination.copy_from(source.address());
+    assert!(destination.serialize().unwrap().is_empty());
+    destination.set_city("y");
+    assert_eq!(destination.serialize().unwrap(), b"\x0a\x01y");
+
+    let mut from_view = source.address().to_owned();
+    from_view.set_city("z");
+    assert_eq!(from_view.serialize().unwrap(), b"\x0a\x01z");
+
+    let mut parent = Person::new();
+    parent.set_address(source.address());
+    assert!(parent.has_address());
+    assert_eq!(parent.serialize().unwrap(), b"\x32\x00");
+    parent.address_mut().set_city("q");
+    let decoded = Person::parse(&parent.serialize().unwrap()).unwrap();
+    assert_eq!(decoded.address().city(), "q");
+    parent.address_mut().copy_from(source.address());
+    assert!(parent.has_address());
+    assert_eq!(parent.serialize().unwrap(), b"\x32\x00");
+    parent.address_mut().set_city("r");
+    assert_eq!(parent.serialize().unwrap(), b"\x32\x03\x0a\x01r");
+    assert!(!source.has_address());
+}
+
+#[test]
+fn default_person_copy_allows_new_map_repeated_and_nested_entries() {
+    let mut person = Person::new();
+    person.tags_mut().push("old");
+    person.scores_mut().insert("old", 1);
+    person.address_mut().set_city("old");
+    person.copy_from(View::<Person>::default());
+    assert!(person.serialize().unwrap().is_empty());
+    assert!(person.tags().is_empty());
+    assert!(person.scores().is_empty());
+    assert!(!person.has_address());
+
+    person.tags_mut().push("new");
+    person.scores_mut().insert("k", 4);
+    person.address_mut().set_city("new");
+    let mut copy = Person::new();
+    copy.copy_from(person.as_view());
+    person.address_mut().set_city("changed");
+    drop(person);
+    let decoded = Person::parse(&copy.serialize().unwrap()).unwrap();
+    assert_eq!(decoded.tags().get(0).unwrap(), "new");
+    assert_eq!(decoded.scores().get("k"), Some(4));
+    assert_eq!(decoded.address().city(), "new");
 }

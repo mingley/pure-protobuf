@@ -6,6 +6,13 @@
 
 ### Since the local rehearsal at dc94741
 
+- The experimental kernel for Google-generated bindings now preserves the
+  destination message type when copying an absent child or default view.
+  Previously a subsequent setter could return the new field value while
+  serialization emitted an empty message. `copy_from`, `to_owned`, and
+  nested, repeated and map writes have generated-consumer regression tests.
+  [Copying default views](docs/upb.md#copying-an-absent-child)
+
 - With the optional `otel` feature, native gRPC servers now preserve vendor
   state split across multiple W3C `tracestate` fields, in wire order.
   Valid tenant punctuation and printable `~` values survive propagation.

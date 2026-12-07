@@ -10,17 +10,21 @@ promotion gates.
 
 ## Next release candidate
 
-**Current local release candidate, December 7, 2026.** Use
-`candidate/pbrs-0.2.4-dc94741` at `dc947413d2452968ac7ba366395cb272f5927753`
-for the next coordinated release. It contains the dense-field kernel speedup,
+**Release hold, December 7, 2026.** The `dc94741` candidate below loses
+subsequent writes when a Google-generated message is copied from an absent
+child view. Select a source with the tested correction for the next
+rehearsal. [Affected API and wire example](upb.md#copying-an-absent-child)
+
+**Earlier local candidate, held after testing.**
+`candidate/pbrs-0.2.4-dc94741` records `dc947413d2452968ac7ba366395cb272f5927753`.
+It contains the dense-field kernel speedup,
 lazy TCP request extensions, and validation of typed gRPC errors.
 All three unpublished archives passed their external offline consumers.
 All 448 shipped source files matched Git. The exact source passed the
 live v1/v2 stub test for every RPC shape, the `UNIMPLEMENTED` check,
 the Cortex-M alloc-only compile and all 26 documentation tests. Its one
-hosted Quick job passed in 141 seconds. The remaining gate is the
-maintainer's hosted **Release** rehearsal on this branch with `dry_run=true`,
-which checks the full release matrix and produces artifact provenance.
+hosted Quick job passed in 141 seconds. Those checks preceded the
+absent-child copy regression.
 [Pinned source](https://github.com/mingley/pure-protobuf/tree/candidate/pbrs-0.2.4-dc94741) ·
 [Quick job](https://github.com/mingley/pure-protobuf/actions/runs/47923385573/job/146992172145) ·
 [Changes included at this source](https://github.com/mingley/pure-protobuf/blob/dc947413d2452968ac7ba366395cb272f5927753/CHANGELOG.md) ·

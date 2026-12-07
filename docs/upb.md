@@ -87,6 +87,18 @@ storage, including a caller-supplied `Bytes` buffer, but there is no generated
 wire-view root API yet. That design is tracked in the
 [borrowed-view proposal](decisions/borrowed-views.md).
 
+### Copying an absent child
+
+In Google's generated Rust API, reading an absent child returns a default
+view. Copying it into an owned message clears the previous contents.
+Subsequent writes must serialize with the destination's field numbers.
+For example, after `address.copy_from(Person::new().address())`,
+`address.set_city("y")` encodes as `0a 01 79`. Copying the child with
+`to_owned()` has the same wire behavior. The `dc94741` experimental
+kernel lost the field on serialization in both cases. The corrected kernel
+matches the official Rust/upb 4.35.1-release peer.
+[Generated consumer and wire assertions](../rust_out_person/tests/roundtrip.rs)
+
 ### Field presence with Google's generated Rust bindings
 
 When a proto3 field uses implicit presence, merging a source object with

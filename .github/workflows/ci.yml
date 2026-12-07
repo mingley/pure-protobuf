@@ -149,6 +149,8 @@ jobs:
       - name: Build workspace binaries and examples (DX-07 documentation contract)
         run: cargo build --workspace --bins --examples
       - run: cargo test --workspace
+      - name: Mutate and serialize messages from Google's checked-in Rust generator
+        run: cargo test --locked --manifest-path rust_out_person/Cargo.toml --target-dir target --test roundtrip
       - name: Compressed buffer lifecycle and OpenTelemetry controls
         run: |
           cargo test --locked -p pbrs-grpc --all-features --test encode_workspace --test decode_workspace --test output_workspace --test otel --test otel_trace
