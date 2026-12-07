@@ -36,8 +36,8 @@ pub async fn run(
     match shape {
         LoadShape::Unary => {
             let client = native_prost_gen::TestServiceClient::new(channel);
-            Ok(load_gen
-                .run(move || {
+            load_gen
+                .run_load(move || {
                     let client = client.clone();
                     async move {
                         let resp = client
@@ -58,7 +58,7 @@ pub async fn run(
                         Ok(())
                     }
                 })
-                .await)
+                .await
         }
         LoadShape::ServerStream => {
             let client = native_prost_gen::TestServiceClient::new(channel);
@@ -69,7 +69,7 @@ pub async fn run(
                     ..Default::default()
                 });
             }
-            Ok(load_gen
+            load_gen
                 .run_server_stream(move |mut first_response| {
                     let client = client.clone();
                     let template = template.clone();
@@ -110,14 +110,14 @@ pub async fn run(
                         Ok(())
                     }
                 })
-                .await)
+                .await
         }
         LoadShape::ClientStream => {
             let client = native_prost_gen::TestServiceClient::new(channel);
             let template = upload_prost_req(req_bytes as i32);
             let want = process::upload_want_bytes(stream_msgs as i32, req_bytes as i32);
-            Ok(load_gen
-                .run(move || {
+            load_gen
+                .run_load(move || {
                     let client = client.clone();
                     let template = template.clone();
                     async move {
@@ -146,13 +146,13 @@ pub async fn run(
                         Ok(())
                     }
                 })
-                .await)
+                .await
         }
         LoadShape::Bidi | LoadShape::BidiPipelined => {
             let client = native_prost_gen::TestServiceClient::new(channel);
             let template = bidi_prost_request(req_bytes, resp_bytes);
-            Ok(load_gen
-                .run(move || {
+            load_gen
+                .run_load(move || {
                     let client = client.clone();
                     let template = template.clone();
                     async move {
@@ -260,7 +260,7 @@ pub async fn run(
                         Ok(())
                     }
                 })
-                .await)
+                .await
         }
     }
 }

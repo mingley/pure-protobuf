@@ -412,6 +412,18 @@ AES-128-GCM and h2 on both transports, with CA and server-name verification.
 A partial run saves its metrics and exits with failure. Fixed counts let
 instruction and allocation measurements subtract setup using N and 2N runs.
 
+Use `load --warmup-rpcs=W` to complete W sequential RPCs on the connected
+client before starting the measured schedule (default 0, maximum 10,000).
+Each warmup call uses the selected shape, codec, payload checks and per-call
+timeout. A failed warmup stops the run before measurement. With one connection,
+all calls use the same channel. With a pool, normal client routing applies.
+The JSON records `warmup_successful_rpcs` separately when W is positive.
+`--rpc-count`, throughput, scheduling lag, latency and first-reply histograms
+cover the measured phase only. Process-lifetime CPU and allocator counters
+include startup and warmup. For per-measured-RPC resource estimates from those
+counters, use matched N and 2N runs with the same W and divide the difference
+by N. Keep W and the server response-channel depth equal across transports.
+
 For Prost server-streaming calls, add `--first-response-latency` to observe
 when the client receives the first decoded reply. Only valid replies are sampled. For example,
 start `rpc-bench load-server --port=50051 --transport=native --codec=prost`,

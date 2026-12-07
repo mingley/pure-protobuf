@@ -541,6 +541,7 @@ impl FirstResponseSamples {
 pub struct LoadGenerator {
     cfg: LoadConfig,
     pub(crate) first_responses: Option<FirstResponseSamples>,
+    pub(crate) warmup_rpcs: u32,
 }
 
 fn reap_finished_calls(handles: &mut JoinSet<()>) {
@@ -555,6 +556,7 @@ impl LoadGenerator {
         Self {
             cfg,
             first_responses: None,
+            warmup_rpcs: 0,
         }
     }
 
@@ -568,20 +570,56 @@ impl LoadGenerator {
         self.run_with_rejections(invoke, || {}).await
     }
 
+    async fn warm_up<F, Fut>(&self, invoke: F) -> Result<(), String>
+    where
+        F: Fn() -> Fut,
+        Fut: Future<Output = Result<(), RpcCallError>>,
+    {
+        for index in 1..=self.warmup_rpcs {
+            let call = invoke();
+            let outcome = match self.cfg.timeout {
+                Some(limit) => tokio::time::timeout(limit, call)
+                    .await
+                    .unwrap_or(Err(RpcCallError::Timeout)),
+                None => call.await,
+            };
+            outcome.map_err(|error| {
+                format!(
+                    "warmup RPC {index}/{} failed: {}",
+                    self.warmup_rpcs,
+                    error.code_name()
+                )
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Drive the CLI workload on its connected client, including opt-in warmup.
+    pub(crate) async fn run_load<F, Fut>(&self, invoke: F) -> Result<LoadRecord, String>
+    where
+        F: Fn() -> Fut + Send + Sync + 'static + Clone,
+        Fut: Future<Output = Result<(), RpcCallError>> + Send + 'static,
+    {
+        self.warm_up(&invoke).await?;
+        Ok(self.run(invoke).await)
+    }
+
     /// Supply a one-shot first-reply observation using the same scheduled start as end-to-end latency.
-    pub(crate) async fn run_server_stream<F, Fut>(&self, invoke: F) -> LoadRecord
+    pub(crate) async fn run_server_stream<F, Fut>(&self, invoke: F) -> Result<LoadRecord, String>
     where
         F: Fn(Option<(FirstResponseSamples, Instant)>) -> Fut + Send + Sync + 'static + Clone,
         Fut: Future<Output = Result<(), RpcCallError>> + Send + 'static,
     {
+        self.warm_up(|| invoke(None)).await?;
         let Some(samples) = self.first_responses.clone() else {
-            return self.run(move || invoke(None)).await;
+            return Ok(self.run(move || invoke(None)).await);
         };
-        self.run_scheduled_with_rejections(
-            move |scheduled| invoke(Some((samples.clone(), scheduled))),
-            |_| {},
-        )
-        .await
+        Ok(self
+            .run_scheduled_with_rejections(
+                move |scheduled| invoke(Some((samples.clone(), scheduled))),
+                |_| {},
+            )
+            .await)
     }
 
     /// Run while notifying the caller about each offered call rejected before dispatch.
@@ -935,6 +973,58 @@ impl LoadGenerator {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn application_warmup_counts_only_verified_measured_calls_and_first_replies() {
+        let mut generator = LoadGenerator::new(
+            LoadConfig::open_constant(1000.0, Duration::from_secs(2)).with_max_calls(3),
+        );
+        generator.warmup_rpcs = 2;
+        let samples = FirstResponseSamples::default();
+        generator.first_responses = Some(samples.clone());
+        let calls = Arc::new(AtomicUsize::new(0));
+        let observed = calls.clone();
+        let record = generator
+            .run_server_stream(move |sample| {
+                let call = observed.fetch_add(1, Ordering::SeqCst);
+                assert_eq!(sample.is_some(), call >= 2);
+                async move {
+                    if let Some((samples, start)) = sample {
+                        samples.record(start.elapsed());
+                    }
+                    Ok(())
+                }
+            })
+            .await
+            .unwrap();
+        record.require_success().unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 5);
+        assert_eq!(record.offered_calls, 3);
+        assert_eq!(record.e2e_latencies_nanos.len(), 3);
+        assert_eq!(samples.summary().0, 3);
+    }
+
+    #[tokio::test]
+    async fn application_warmup_stops_at_first_unsuccessful_call() {
+        let mut generator = LoadGenerator::new(LoadConfig::default());
+        generator.warmup_rpcs = 3;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let observed = calls.clone();
+        let error = generator
+            .run_load(move || {
+                let call = observed.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    if call == 1 {
+                        return Err(RpcCallError::Other("payload mismatch".into()));
+                    }
+                    Ok(())
+                }
+            })
+            .await
+            .unwrap_err();
+        assert!(error.contains("warmup RPC 2/3 failed: payload mismatch"));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
 
     struct Active(Arc<AtomicUsize>);
 

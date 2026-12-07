@@ -253,6 +253,7 @@ pub struct LoadCliArgs {
     pub payload_seed: u64,
     pub max_in_flight: Option<usize>,
     pub rpc_count: Option<u64>,
+    pub warmup_rpcs: u32,
     pub duration_secs: Option<f64>,
     pub server_addr: Option<String>,
     pub output_file: Option<String>,
@@ -356,6 +357,17 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
         None
     };
 
+    let warmup_rpcs = if has_flag(args, "--warmup-rpcs") {
+        if args.get(1).map(String::as_str) != Some("load") {
+            return Err("--warmup-rpcs requires the load client".into());
+        }
+        get_arg_val(args, "--warmup-rpcs")
+            .and_then(|value| value.parse::<u32>().ok())
+            .filter(|&count| count <= 10_000)
+            .ok_or("--warmup-rpcs requires an integer in 0..=10000")?
+    } else {
+        0
+    };
     let rpc_count = get_arg_val(args, "--rpc-count")
         .map(|value| {
             let count = value
@@ -679,6 +691,7 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
 
     Ok(LoadCliArgs {
         rpc_count,
+        warmup_rpcs,
         distribution,
         rate,
         seed,
@@ -732,6 +745,7 @@ pub fn extended_usage() -> String {
            --first-response-latency Report time from scheduled start to first valid decoded reply (Prost server_stream)\n  \
            --stream-msgs <N>        Messages per streaming RPC (default: 2000 server_stream, 256 bidi)\n  \
            --transport <MODE>       Load client transport: native or tonic (default: native)\n  \
+           --warmup-rpcs <N>       Run N verified sequential RPCs before starting the load schedule (0..=10000, default: 0)\n  \
            --rpc-count <N>         Require exactly N successful RPCs before the duration limit\n  \
            --codec <CODEC>          Message codec: pbrs or prost (default: pbrs)\n  \
            --compression <MODE>     identity or gzip; validates matching response encoding\n  \
@@ -1024,8 +1038,8 @@ async fn run_load_native(
     match (shape, benchmark_service) {
         (LoadShape::Unary, true) => {
             let client = benchmark_service::BenchmarkServiceClient::new(channel);
-            Ok(load_gen
-                .run(move || {
+            load_gen
+                .run_load(move || {
                     let client = client.clone();
                     async move {
                         let mut req = benchmark_service::SimpleRequest::new();
@@ -1049,12 +1063,12 @@ async fn run_load_native(
                         Ok(())
                     }
                 })
-                .await)
+                .await
         }
         (LoadShape::Unary, false) => {
             let client = pbrs_grpc::TestServiceClient::new(channel);
-            Ok(load_gen
-                .run(move || {
+            load_gen
+                .run_load(move || {
                     let client = client.clone();
                     async move {
                         let resp = client
@@ -1073,7 +1087,7 @@ async fn run_load_native(
                         Ok(())
                     }
                 })
-                .await)
+                .await
         }
         (LoadShape::ServerStream, _) => {
             let client = pbrs_grpc::TestServiceClient::new(channel);
@@ -1083,8 +1097,8 @@ async fn run_load_native(
                 payload.set_body(vec![0u8; req_bytes]);
                 template.set_payload(payload);
             }
-            Ok(load_gen
-                .run(move || {
+            load_gen
+                .run_load(move || {
                     let client = client.clone();
                     let template = template.clone();
                     async move {
@@ -1116,14 +1130,14 @@ async fn run_load_native(
                         Ok(())
                     }
                 })
-                .await)
+                .await
         }
         (LoadShape::ClientStream, _) => {
             let client = pbrs_grpc::TestServiceClient::new(channel);
             let template = process::upload_kernel_req(req_bytes as i32);
             let want = process::upload_want_bytes(stream_msgs as i32, req_bytes as i32);
-            Ok(load_gen
-                .run(move || {
+            load_gen
+                .run_load(move || {
                     let client = client.clone();
                     let template = template.clone();
                     async move {
@@ -1152,13 +1166,13 @@ async fn run_load_native(
                         Ok(())
                     }
                 })
-                .await)
+                .await
         }
         (LoadShape::Bidi | LoadShape::BidiPipelined, _) => {
             let client = pbrs_grpc::TestServiceClient::new(channel);
             let template = bidi_request(req_bytes, resp_bytes);
-            Ok(load_gen
-                .run(move || {
+            load_gen
+                .run_load(move || {
                     let client = client.clone();
                     let template = template.clone();
                     async move {
@@ -1264,7 +1278,7 @@ async fn run_load_native(
                         Ok(())
                     }
                 })
-                .await)
+                .await
         }
     }
 }
@@ -1825,8 +1839,8 @@ async fn run_load_tonic(
     match shape {
         LoadShape::Unary => {
             let client = tonic_compression(tonic_load_client(channel, max_message_size), gzip);
-            Ok(load_gen
-                .run(move || {
+            load_gen
+                .run_load(move || {
                     let client = client.clone();
                     async move {
                         let mut client = client;
@@ -1846,7 +1860,7 @@ async fn run_load_tonic(
                         Ok(())
                     }
                 })
-                .await)
+                .await
         }
         LoadShape::ServerStream => {
             let client = tonic_compression(tonic_load_client(channel, max_message_size), gzip);
@@ -1856,8 +1870,8 @@ async fn run_load_tonic(
                 payload.set_body(vec![0u8; req_bytes]);
                 template.set_payload(payload);
             }
-            Ok(load_gen
-                .run(move || {
+            load_gen
+                .run_load(move || {
                     let client = client.clone();
                     let template = template.clone();
                     async move {
@@ -1890,14 +1904,14 @@ async fn run_load_tonic(
                         Ok(())
                     }
                 })
-                .await)
+                .await
         }
         LoadShape::ClientStream => {
             let client = tonic_compression(tonic_load_client(channel, max_message_size), gzip);
             let template = process::upload_tonic_req(req_bytes as i32);
             let want = process::upload_want_bytes(stream_msgs as i32, req_bytes as i32);
-            Ok(load_gen
-                .run(move || {
+            load_gen
+                .run_load(move || {
                     let client = client.clone();
                     let template = template.clone();
                     async move {
@@ -1930,13 +1944,13 @@ async fn run_load_tonic(
                         Ok(())
                     }
                 })
-                .await)
+                .await
         }
         LoadShape::Bidi | LoadShape::BidiPipelined => {
             let client = tonic_compression(tonic_load_client(channel, max_message_size), gzip);
             let template = bidi_tonic_request(req_bytes, resp_bytes);
-            Ok(load_gen
-                .run(move || {
+            load_gen
+                .run_load(move || {
                     let client = client.clone();
                     let template = template.clone();
                     async move {
@@ -2046,7 +2060,7 @@ async fn run_load_tonic(
                         Ok(())
                     }
                 })
-                .await)
+                .await
         }
     }
 }
@@ -2087,8 +2101,8 @@ async fn run_load_prost(
     match shape {
         LoadShape::Unary => {
             let client = prost_compression(prost_load_client(channel, max_message_size), gzip);
-            Ok(load_gen
-                .run(move || {
+            load_gen
+                .run_load(move || {
                     let client = client.clone();
                     async move {
                         let mut client = client;
@@ -2110,7 +2124,7 @@ async fn run_load_prost(
                         Ok(())
                     }
                 })
-                .await)
+                .await
         }
         LoadShape::ServerStream => {
             let client = prost_compression(prost_load_client(channel, max_message_size), gzip);
@@ -2121,7 +2135,7 @@ async fn run_load_prost(
                     ..Default::default()
                 });
             }
-            Ok(load_gen
+            load_gen
                 .run_server_stream(move |mut first_response| {
                     let client = client.clone();
                     let template = template.clone();
@@ -2163,14 +2177,14 @@ async fn run_load_prost(
                         Ok(())
                     }
                 })
-                .await)
+                .await
         }
         LoadShape::ClientStream => {
             let client = prost_compression(prost_load_client(channel, max_message_size), gzip);
             let template = upload_prost_req(req_bytes as i32);
             let want = process::upload_want_bytes(stream_msgs as i32, req_bytes as i32);
-            Ok(load_gen
-                .run(move || {
+            load_gen
+                .run_load(move || {
                     let client = client.clone();
                     let template = template.clone();
                     async move {
@@ -2203,13 +2217,13 @@ async fn run_load_prost(
                         Ok(())
                     }
                 })
-                .await)
+                .await
         }
         LoadShape::Bidi | LoadShape::BidiPipelined => {
             let client = prost_compression(prost_load_client(channel, max_message_size), gzip);
             let template = bidi_prost_request(req_bytes, resp_bytes);
-            Ok(load_gen
-                .run(move || {
+            load_gen
+                .run_load(move || {
                     let client = client.clone();
                     let template = template.clone();
                     async move {
@@ -2321,7 +2335,7 @@ async fn run_load_prost(
                         Ok(())
                     }
                 })
-                .await)
+                .await
         }
     }
 }
@@ -2456,6 +2470,7 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
     );
 
     let mut load_gen = load::LoadGenerator::new(cfg);
+    load_gen.warmup_rpcs = opts.warmup_rpcs;
     if opts.first_response_latency {
         load_gen.first_responses = Some(load::FirstResponseSamples::default());
     }
@@ -2639,6 +2654,12 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
     let workload = output_metrics
         .as_object_mut()
         .expect("RpcMetrics serializes as object");
+    if opts.warmup_rpcs > 0 {
+        workload.insert(
+            "warmup_successful_rpcs".into(),
+            serde_json::json!(opts.warmup_rpcs),
+        );
+    }
     workload.insert(
         "payload_pattern".into(),
         serde_json::json!(opts.payload_pattern.to_string()),
@@ -3360,6 +3381,31 @@ mod tests {
         }
         assert!(server(&["--codec=pbrs", "--reply-gap-ms=20"]).is_err());
         assert!(parse_load_cli_args(&load_args(&["--codec=prost", "--reply-gap-ms=20"])).is_err());
+    }
+
+    #[test]
+    fn application_warmup_is_a_bounded_load_client_option() {
+        assert_eq!(parse_load_cli_args(&load_args(&[])).unwrap().warmup_rpcs, 0);
+        for count in [0, 1, 10_000] {
+            let flag = format!("--warmup-rpcs={count}");
+            assert_eq!(
+                parse_load_cli_args(&load_args(&[&flag]))
+                    .unwrap()
+                    .warmup_rpcs,
+                count
+            );
+        }
+        for flag in [
+            "--warmup-rpcs",
+            "--warmup-rpcs=10001",
+            "--warmup-rpcs=-1",
+            "--warmup-rpcs=1.5",
+        ] {
+            assert!(parse_load_cli_args(&load_args(&[flag])).is_err());
+        }
+        let mut server = load_args(&["--warmup-rpcs=1"]);
+        server[1] = "load-server".into();
+        assert!(parse_load_cli_args(&server).is_err());
     }
 
     #[test]
