@@ -1,0 +1,11 @@
+--- a/pbrs-grpc/src/server/rpc.rs
++++ b/pbrs-grpc/src/server/rpc.rs
+@@ -1392,7 +1392,7 @@
+         async move {
+             // Box the read here, in a synchronous helper, so this future stores
+             // a pointer instead of the read state machine.
+-            let outcome = read_unary_fut(&mut inbound, handler, retain_path).await;
++            let outcome = inbound.read_unary(handler, retain_path).await;
+             Some((*inbound).into_prepared(outcome))
+         }
+     }

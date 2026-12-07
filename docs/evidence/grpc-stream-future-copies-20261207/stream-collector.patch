@@ -1,0 +1,24 @@
+--- a/collect.py
++++ b/collect.py
+@@ -68 +68 @@
+-def measure(args, delta, root, role, request, response, count):
++def measure(args, delta, root, role, request, response, count, replies):
+@@ -79 +79 @@
+-        [*pin, args.server, "load-server", "--port=0", "--transport=" + role, *common],
++        [*pin, args.server, "load-server", "--port=0", "--response-channel-depth=8", "--transport=" + role, *common],
+@@ -93 +93 @@
+-                    [*pin, args.client, "load", "--transport=native", "--shape=unary",
++                    [*pin, args.client, "load", "--transport=native", "--shape=server_stream", "--first-response-latency", f"--stream-msgs={replies}",
+@@ -117 +117 @@
+-            allocs=used, bytes=sum(size * n for (size, _), n in histogram.items()),
++            replies=replies, allocs=used, bytes=sum(size * n for (size, _), n in histogram.items()),
+@@ -134 +134 @@
+-    shapes = [(1024, 1024), (0, 0), (1024, 0), (0, 1024)]
++    shapes = [(1, 4080), (4, 1009), (16, 244)]
+@@ -141 +141,2 @@
+-    for request, response in shapes:
++    for replies, response in shapes:
++        request = 1024
+@@ -144 +145 @@
+-                row = measure(args, delta, Path(temp), role, request, response, count)
++                row = measure(args, delta, Path(temp), role, request, response, count, replies)

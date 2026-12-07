@@ -1,0 +1,16 @@
+--- a/collect.py
++++ b/collect.py
+@@ -18 +18 @@
+-TRACE_SLOTS = 16384
++TRACE_SLOTS = 65536
+@@ -113 +113 @@
+-                histogram[size, pcs] += 1
++                histogram[size >> 63, size & ((1 << 63) - 1), pcs] += 1
+@@ -117,2 +117,2 @@
+-            replies=replies, allocs=used, bytes=sum(size * n for (size, _), n in histogram.items()),
+-            hist=[[size, stack, n] for (size, stack), n in histogram.most_common()],
++            replies=replies, allocs=used, bytes=sum(size * n for (_, size, _), n in histogram.items()),
++            hist=[[op, size, stack, n] for (op,size,stack),n in histogram.most_common()],
+@@ -147 +147 @@
+-            for _, stack, _ in row["hist"]:
++            for _, _, stack, _ in row["hist"]:

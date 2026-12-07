@@ -37,6 +37,7 @@ remain workload-specific. Use the [full gRFC inventory](docs/grfc.md) and
 | Original HTTP/2 interop probes | Partial. The [December 7 candidate Go job](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701534) passed eight local client cases and two local server probes. Its original server framing and TLS runner recorded two unrun cases because the pinned upstream checkout was unavailable. | Run the original probes on the pinned source in the existing [interop harness](tests/interop/README.md). Record original client and server results independently. |
 | A6 retries | Partial. All four native call shapes settle the shared retry budget. The upload and bidi tests corrected 17 previously wrong decisions in 24 cases. The policy parser accepts integer and case-insensitive status codes for retry and hedging. Both official clients replayed a two-message upload after trailers-only UNAVAILABLE. The native client sent it once. [Status-code results](docs/evidence/grpc-a6-status-codes-20261207/README.md) · [Closed and live uploads](docs/evidence/grpc-a6-closed-upload-replay-20261207/README.md) [Request-stream results](docs/evidence/grpc-a6-request-stream-throttle-20261207/README.md) · [Sequential attempts](docs/evidence/grpc-a6-throttle-20261207/README.md) · [Hedging](docs/evidence/grpc-a6-hedge-throttle-20261207/README.md) | Resolver changes now preserve the channel budget and settle calls already in flight. Qualify bounded replay for preclosed uploads before live or bidirectional inputs. [Resolver behavior](docs/service-config.md#8-throttling) |
 | A18 TCP user timeout | Implemented on native Linux clients and servers. [Socket-option tests](pbrs-grpc/src/tcp.rs) check the timeout applied to connected and accepted sockets. | Connection-loss timing under packet loss remains unmeasured. |
+| A72 OpenTelemetry tracing | Partial. The native server extracts ordered repeated W3C `tracestate` metadata. The [grpcio and OpenTelemetry Python probe](docs/evidence/grpc-w3c-tracestate-20261207/README.md) covers ordering and key boundaries. | Finish client and terminal streaming spans and binary propagation. Preserve the 14-byte system-ID case when the Rust SDK can represent it. |
 | A61 dual-stack addresses | Partial. Resolver-managed `pick_first` races full handshakes. After `f1677ea`, its [connection-attempt delay](docs/guides/transport-controls.md#race-resolved-addresses) is configurable. Static and watched plaintext balanced channels also accept DNS names. | Qualify grouping multiple addresses under a single resolver endpoint, destination sorting, changing DNS answers and balanced TLS. |
 | Native source IP and Tonic endpoint migration | The `0.1.2` candidate supports same-family IPv4/IPv6 source selection, OS-assigned ports and clearing an inherited bind. [Native and Tonic socket tests](pbrs-grpc/tests/transport_policies.rs) cover actual loopback dials. | Qualify mixed-family resolution and per-endpoint policy in balanced deployments. |
 | Edition 2024 repeated/map closed enums | The generator rejects both shapes. [Reflection](docs/edition-2024.md#exclusions-blocking-a-full-2024-claim) preserves rejected map entries after `f1677ea`. The [nine-vector oracle](tests/fixtures/edition2024/README.md) covers C++ 36.1 and Python/upb 6.33.1 and 7.36.1. Duplicate value tags in a single entry and wide unknown varints have additional peer differences. | Decide how pbrs encodes wide unknown varints, then test generated Rust reads, edits and open-reader round trips before enabling either shape. |
@@ -65,6 +66,15 @@ the native client fixed, the native server reached 1.50× Tonic throughput on
 unary and 0.80× on four-reply streams. Streaming p99 was 1.88× Tonic's across
 paired medians. Use this case to profile per-stream allocation and scheduling,
 retaining unary, long streams and a fixed Tonic peer as controls.
+
+On December 7, three fixed-native-client, shared-core blocks reached
+0.98×, 1.07× and 1.11× Tonic throughput for 4 × 1,024-byte replies.
+Native requested 23.8 kB per stream and Tonic 30.5 kB in separate allocation
+runs. Removing a nested request-read box saved 3,256 bytes of future storage
+per call but increased first-reply and completion p99 in all three blocks.
+Keep the box. Separate the endpoint cores on the next run and measure CPU
+and tail latency at matched offered load before changing dispatch.
+[Generated service, raw cells and rejected trial](docs/evidence/grpc-stream-future-copies-20261207/README.md)
 
 Sizing the response scratch space to the producer channel cut requested bytes
 by 12% on the four-reply case. Tonic still had lower short-stream p99 and higher
