@@ -4,6 +4,11 @@
 
 ## Development after the 0.2.4 candidate
 
+- Native gRPC binary logs now include received `grpc-trace-bin` values in
+  full, even with a zero-byte header limit. Repeated trace values keep
+  their wire order. Application metadata continues to omit reserved headers.
+  [Binary log capture and limits](docs/grpc.md#binary-logging)
+
 - A native gRPC client can now retry solely when an attempt takes too long.
   Set `retryableStatusCodes` to `[]` and supply `perAttemptRecvTimeout`.
   A prompt `UNAVAILABLE` is returned after one attempt.

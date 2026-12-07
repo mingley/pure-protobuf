@@ -651,6 +651,15 @@ impl Metadata {
             })
     }
 
+    /// A16 records the wire trace on receipt, including repeated or joined values.
+    /// Application metadata access and forwarding still exclude reserved names.
+    pub(crate) fn received_trace_bin(&self) -> impl Iterator<Item = Vec<u8>> + '_ {
+        self.headers()
+            .get_all("grpc-trace-bin")
+            .iter()
+            .flat_map(|value| binary_values(value, true).flatten())
+    }
+
     /// Take ownership of a received header map.
     ///
     /// No per-entry copying: reserved keys are filtered on read and on write,

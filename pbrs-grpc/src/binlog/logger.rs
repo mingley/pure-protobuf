@@ -8,9 +8,9 @@
 //!
 //! # Metadata policy
 //!
-//! Entries starting with `grpc-` never reach the log: [`Metadata`] rejects
-//! them on insert, so `grpc-trace-bin` — which A16 would otherwise always
-//! log — is never present at the taps. Transport keys (`user-agent`,
+//! A16 includes each received `grpc-trace-bin` value in full, outside the
+//! header budget. Application metadata hides reserved `grpc-` keys and
+//! cannot forward them to a subsequent call. Transport keys (`user-agent`,
 //! `content-encoding`, `lb-token`) are omitted on both sides, and
 //! credential headers are omitted too (`authorization` everywhere,
 //! `proxy-authorization` on the client). Everything else that
@@ -171,7 +171,7 @@ impl CallLogger {
         let Some(cap) = self.inner.rule.headers else {
             return;
         };
-        let (metadata, truncated) = self.metadata_entries(md, cap);
+        let (metadata, truncated) = self.metadata_entries(md, cap, Logger::Server);
         let peer = self.take_peer(matches!(self.inner.logger, Logger::Server));
         self.emit(
             EventType::ClientHeader,
@@ -194,7 +194,7 @@ impl CallLogger {
         let Some(cap) = self.inner.rule.headers else {
             return;
         };
-        let (metadata, truncated) = self.metadata_entries(md, cap);
+        let (metadata, truncated) = self.metadata_entries(md, cap, Logger::Client);
         let peer = self.take_peer(matches!(self.inner.logger, Logger::Client));
         self.emit(
             EventType::ServerHeader,
@@ -270,7 +270,7 @@ impl CallLogger {
         let Some(cap) = self.inner.rule.headers else {
             return;
         };
-        let (metadata, truncated) = self.metadata_entries(md, cap);
+        let (metadata, truncated) = self.metadata_entries(md, cap, Logger::Client);
         let peer = self.take_peer(matches!(self.inner.logger, Logger::Client));
         self.emit(
             EventType::ServerTrailer,
@@ -383,7 +383,12 @@ impl CallLogger {
     /// value at `cap`. Keys are never cut, so entries stay identifiable;
     /// only values count toward the cap. Returns the entries and whether
     /// any value was cut.
-    fn metadata_entries(&self, md: &Metadata, cap: Cap) -> (Vec<(String, Vec<u8>)>, bool) {
+    fn metadata_entries(
+        &self,
+        md: &Metadata,
+        cap: Cap,
+        receiver: Logger,
+    ) -> (Vec<(String, Vec<u8>)>, bool) {
         let limit = match cap {
             Cap::Full => usize::MAX,
             Cap::Bytes(n) => usize::try_from(n).unwrap_or(usize::MAX),
@@ -408,6 +413,14 @@ impl CallLogger {
         }
         for (key, value) in md.iter_bin() {
             push(key, &value);
+        }
+        // Application code can reuse a received Metadata on another hop.
+        // write_to strips reserved keys, so only its incoming log can carry the trace.
+        if self.inner.logger == receiver {
+            entries.extend(
+                md.received_trace_bin()
+                    .map(|value| ("grpc-trace-bin".to_owned(), value)),
+            );
         }
         (entries, truncated)
     }

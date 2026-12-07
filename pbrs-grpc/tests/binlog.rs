@@ -757,6 +757,78 @@ fn message_data(records: &[pbrs_grpc::binlog::LogRecord], index: usize) -> Vec<u
     }
 }
 
+#[tokio::test]
+async fn server_captures_received_trace_values_even_at_zero_header_budget() {
+    let sink = Arc::new(VecSink::new());
+    let binlog = BinaryLogger::new(BinaryLogFilter::parse("*{h:0}").unwrap(), sink.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = Server::new(GreeterServer::new(Echo))
+        .binary_logger(binlog)
+        .intercept(|rpc: &mut pbrs_grpc::Rpc| {
+            assert!(
+                rpc.metadata()
+                    .get_all_bin("grpc-trace-bin")
+                    .next()
+                    .is_none()
+            );
+            Ok(())
+        });
+    let _server = Guard {
+        task: tokio::spawn(async move { server.serve_listener(listener).await.unwrap() }),
+    };
+    let tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let (mut client, connection) = h2::client::handshake(tcp).await.unwrap();
+    let _driver = Guard {
+        task: tokio::spawn(async move { connection.await.unwrap() }),
+    };
+    for ordinary_metadata in [false, true] {
+        let mut request = http::Request::post(format!("http://{addr}/helloworld.Greeter/SayHello"))
+            .header("content-type", "application/grpc")
+            .header("te", "trailers")
+            .header("grpc-trace-bin", "AQ==, !, Ag")
+            .header("grpc-trace-bin", "AP8=")
+            .header("grpc-other-bin", "Aw")
+            .header("authorization", "private");
+        if ordinary_metadata {
+            request = request.header("x-extra", "abc");
+        }
+        let (response, mut send) = client
+            .send_request(request.body(()).unwrap(), false)
+            .unwrap();
+        send.send_data(bytes::Bytes::from_static(&[0; 5]), true)
+            .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            let mut body = response.await.unwrap().into_body();
+            while let Some(data) = body.data().await {
+                data.unwrap();
+            }
+            assert_eq!(body.trailers().await.unwrap().unwrap()["grpc-status"], "0");
+        })
+        .await
+        .unwrap();
+        let records = sink.records();
+        let entry = &records
+            .iter()
+            .rfind(|r| r.entry.event == EventType::ClientHeader)
+            .unwrap()
+            .entry;
+        assert_eq!(entry.payload_truncated, ordinary_metadata);
+        let metadata = header_payload(entry);
+        let traces: Vec<_> = metadata
+            .iter()
+            .filter(|(k, _)| k == "grpc-trace-bin")
+            .map(|(_, value)| value.as_slice())
+            .collect();
+        assert_eq!(traces, [&[1][..], &[2], &[0, 255]]);
+        assert!(
+            metadata
+                .iter()
+                .all(|(k, _)| k == "grpc-trace-bin" || k == "x-extra")
+        );
+    }
+}
+
 /// `HelloRequest`/`HelloReply` with a one-field string payload.
 fn framed_string(value: &str) -> Vec<u8> {
     let mut out = vec![0x0A, value.len() as u8];
@@ -1003,7 +1075,8 @@ async fn check_peer_cancelled_log(split: bool, logging: bool) {
         }
         let mut builder = http::Response::builder()
             .status(http::StatusCode::OK)
-            .header(http::header::CONTENT_TYPE, "application/grpc");
+            .header(http::header::CONTENT_TYPE, "application/grpc")
+            .header("grpc-trace-bin", "AAE=");
         if !split {
             builder = builder
                 .header("grpc-status", "1")
@@ -1018,6 +1091,7 @@ async fn check_peer_cancelled_log(split: bool, logging: bool) {
             }
             let mut trailers = http::HeaderMap::new();
             trailers.insert("grpc-status", http::HeaderValue::from_static("1"));
+            trailers.insert("grpc-trace-bin", http::HeaderValue::from_static("AgM"));
             trailers.insert(
                 "grpc-message",
                 http::HeaderValue::from_static("peer-cancelled"),
@@ -1083,9 +1157,29 @@ async fn check_peer_cancelled_log(split: bool, logging: bool) {
             Some(Payload::Trailer(trailer)) => {
                 assert_eq!(trailer.status_code, 1);
                 assert_eq!(trailer.status_message, "peer-cancelled");
+                let expected_trace = if split { [2, 3] } else { [0, 1] };
+                assert_eq!(
+                    trailer.metadata,
+                    [("grpc-trace-bin".to_owned(), expected_trace.to_vec())]
+                );
             }
             other => panic!("expected server trailer, got {other:?}"),
         }
+        if split {
+            let head = records
+                .iter()
+                .find(|r| r.entry.event == EventType::ServerHeader)
+                .unwrap();
+            assert_eq!(
+                header_payload(&head.entry),
+                [("grpc-trace-bin".to_owned(), vec![0, 1])]
+            );
+        }
+        assert!(status.metadata().get_bin("grpc-trace-bin").is_none());
+        // Reusing received metadata on another call does not send its reserved trace.
+        let (outgoing, call) = logging_call("*", Logger::Client);
+        call.log_client_header(status.metadata(), "/demo.Echo/Ping", "example.com", None);
+        assert!(header_payload(&outgoing.records()[0].entry).is_empty());
     } else {
         assert!(records.is_empty());
     }
