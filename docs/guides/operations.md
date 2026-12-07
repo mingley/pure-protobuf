@@ -276,6 +276,10 @@ on the channel and `otel::trace::ServerTracing` on the server. The client forwar
 active context. The server reads all `tracestate` metadata fields in arrival
 order and keeps up to 32 supported members. For example, two fields
 containing `first=one` and `last=~` propagate as `first=one,last=~`.
+If a vendor key repeats among the retained entries, the server keeps the
+parent trace and drops its vendor list. A client injecting a context built
+by the application omits a list with a duplicate key, more than 32 entries
+or an invalid value. It still sends the valid `traceparent`.
 The pinned OpenTelemetry Rust 0.31 API drops a member with a 14-byte system
 identifier in a multi-tenant key. Other valid members still propagate.
 [Working interceptor setup](../../pbrs-grpc/tests/otel_trace.rs) ·

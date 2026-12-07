@@ -16,6 +16,11 @@
 - With the optional `otel` feature, native gRPC servers now preserve vendor
   state split across multiple W3C `tracestate` fields, in wire order.
   Valid tenant punctuation and printable `~` values survive propagation.
+  A duplicate vendor key among the first 32 supported members discards
+  the vendor list and preserves the parent trace. Native clients also
+  omit duplicate or oversized application-supplied lists. For 32 valid
+  members, direct context injection now requests 35 allocations, down
+  from 103 in the matched consumer.
   [Using trace propagation and its SDK limit](docs/guides/operations.md#propagate-w3c-trace-context)
 
 ### Included in the local rehearsal at dc94741

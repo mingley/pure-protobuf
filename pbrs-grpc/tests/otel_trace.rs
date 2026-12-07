@@ -424,6 +424,65 @@ fn tracestate_keeps_representable_neighbors_and_enforces_one_list_limit() {
     }
 }
 
+#[test]
+fn duplicate_tracestate_drops_the_list_and_keeps_the_remote_parent() {
+    const PARENT: &str = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    let propagator = W3CPropagator::new();
+    for fields in [
+        vec!["first=a,vendor=one,vendor=two"],
+        vec!["vendor=one", "first=a,vendor=one"],
+    ] {
+        let mut md = metadata_with(&[("traceparent", PARENT)]);
+        for field in fields {
+            md.insert("tracestate", field).unwrap();
+        }
+        let cx = propagator.extract(&MetadataExtractor(&md));
+        let span = cx.span();
+        assert!(span.span_context().is_remote());
+        assert_eq!(span.span_context().trace_state().header(), "");
+        let mut output = Metadata::new();
+        propagator.inject_context(&cx, &mut MetadataInjector(&mut output));
+        assert_eq!(output.get("traceparent"), Some(PARENT));
+        assert_eq!(output.get("tracestate"), None);
+    }
+}
+
+#[test]
+fn application_tracestate_injection_checks_the_wire_list() {
+    let propagator = W3CPropagator::new();
+    let keys: Vec<_> = (0..33).map(|i| format!("vendor{i}")).collect();
+    for (members, emit) in [
+        (vec![("vendor", "x"), ("vendor", "y")], false),
+        (vec![("", "x")], false),
+        (vec![("vendor", "")], false),
+        (vec![("vendor", "x\ty")], false),
+        (vec![("7vendor", " leading ~")], true),
+        (keys.iter().map(|key| (key.as_str(), "x")).collect(), false),
+        (
+            keys[..32].iter().map(|key| (key.as_str(), "x")).collect(),
+            true,
+        ),
+    ] {
+        let state = TraceState::from_key_value(members).unwrap();
+        let expected = state.header();
+        let span = SpanContext::new(
+            TraceId::from(42),
+            SpanId::from(13),
+            TraceFlags::SAMPLED,
+            false,
+            state,
+        );
+        let cx = Context::new().with_remote_span_context(span);
+        let mut out = Metadata::new();
+        propagator.inject_context(&cx, &mut MetadataInjector(&mut out));
+        assert_eq!(
+            out.get("traceparent"),
+            Some("00-0000000000000000000000000000002a-000000000000000d-01")
+        );
+        assert_eq!(out.get("tracestate"), emit.then_some(expected.as_str()));
+    }
+}
+
 /// W3C Trace Context vectors: the spec examples plus rejects.
 #[test]
 fn trace_w3c_vectors() {

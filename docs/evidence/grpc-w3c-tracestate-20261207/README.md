@@ -43,6 +43,13 @@ the same raw metadata. The fixed tracer delivered every supported member
 to the application's span in order, including members after an empty
 field or an unsupported key. [Cross-language captures and replay](grpcio-native/README.md)
 
+The next test covered repeated vendor keys and application-created
+OpenTelemetry contexts. The native server preserved the valid parent on
+all nine grpcio calls. Duplicate keys within the retained vendor list
+discarded that list. Injecting a 32-member valid application context used
+35 heap requests and 1,314 requested bytes, compared with 103 and 3,117.
+[Duplicate-key wire cases, allocation counts and replay](duplicates/README.md)
+
 ## Replay
 
 Use Python 3.12 in a scratch environment. The public API package contains the

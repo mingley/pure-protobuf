@@ -1,0 +1,30 @@
+{
+  "baseline_commit": "73738704d093cc9b01f2a3f277b5131d73bfeeab",
+  "host": "x86_64-unknown-linux-gnu",
+  "rustc": "1.100.0 (0ef1bc386 2026-11-09)",
+  "python": "3.12.14",
+  "grpcio": "1.84.0",
+  "protobuf": "7.35.1",
+  "protoc": "35.1",
+  "opentelemetry-api": "1.46.1",
+  "rust_opentelemetry": "0.31.0",
+  "rust_opentelemetry_rlib_sha256": "dd05896b9f8fbe429a0b821649fa83d7689b46a2ebd3736983adc85bcb52592e",
+  "peer_fixture_sha256": "621f3c6e865298b6a48d4eb2cc5fef95b949ee109196222901ca886924a60e13",
+  "rust_greeter_source_sha256": "25cfdd3ed0cd0a196edc1f217e33f6bde7ba07b9808dc877c5486dd50dfc8857",
+  "before": {
+    "pbrs_grpc_rlib_sha256": "12e47e51a6339c44e14e7876fb464611f8563d59cfd4dcfc8ceb4282ddef7ae0",
+    "heap_sha256": "c1524b82e2cf56ab47ff583850a1ad5ffb807bc2d5344ce632330ee3c8744445",
+    "fields_sha256": "83cd18b5cc0a5bde185de55e6f86edfa923538e661bbfd44877e98c8cbfb29d8",
+    "server_sha256": "cc295ec9c04ce857107dae2e08f936debff173a715ad900e1cd29bda2b7e5551",
+    "trace_source_sha256": "b28b9d7ab1c6e28405ea3c322734a879c1c67b1863c7650820723bee07d158e9",
+    "workspace_lock_sha256": "2278cf1321b6571942fcc1127e4324e283a116f0e113eaea20b9440499905fb4"
+  },
+  "after": {
+    "pbrs_grpc_rlib_sha256": "df6be2d6892ba30a538175a258c3457f0278167378f1b363b16ea330e4aeaf5c",
+    "heap_sha256": "ac56daa4fad6fda859bfa2da7ab3acde4f3580473103584e37a8c189f2c986d5",
+    "fields_sha256": "e83de4bc0f68d3438800c57ccf027f1d4785f3a7e8d01967c5114e52a2adbaa3",
+    "server_sha256": "89cd17bf426778e6744f8a48421897e4c3903f4ecd5b884f0808ace359e837e4",
+    "trace_source_sha256": "a937e8ae5215c8daced25fdd3898d894c94c5d951b0173157545e728ccbb6c2d",
+    "workspace_lock_sha256": "2278cf1321b6571942fcc1127e4324e283a116f0e113eaea20b9440499905fb4"
+  }
+}

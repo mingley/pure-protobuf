@@ -39,6 +39,7 @@ use opentelemetry::trace::{
     Span, SpanId, SpanKind, TraceContextExt, TraceFlags, TraceId, TraceState, Tracer,
 };
 use opentelemetry::{Context, KeyValue};
+use std::fmt::Write;
 use std::sync::Mutex;
 
 /// W3C Trace Context header names.
@@ -71,8 +72,9 @@ const MAX_TRACESTATE_MEMBERS: usize = 32;
 ///
 /// Extract is lenient the way interop requires: a missing or malformed
 /// `traceparent` yields the input context unchanged (the RPC keeps a
-/// root span), and invalid `tracestate` members are skipped. Inject
-/// writes nothing when the context holds no valid span.
+/// root span), and invalid `tracestate` members are skipped. Duplicate
+/// vendor keys discard the retained state while preserving the parent.
+/// Inject writes nothing when the context holds no valid span.
 #[derive(Clone, Debug)]
 pub struct W3CPropagator {
     fields: [String; 2],
@@ -99,21 +101,27 @@ impl W3CPropagator {
 
 impl TextMapPropagator for W3CPropagator {
     fn inject_context(&self, cx: &Context, injector: &mut dyn Injector) {
-        let span_cx = cx.span().span_context().clone();
+        let span = cx.span();
+        let span_cx = span.span_context();
         if !span_cx.is_valid() {
             return;
         }
-        injector.set(
-            header::TRACEPARENT,
-            format!(
-                "00-{:032x}-{:016x}-{:02x}",
-                span_cx.trace_id(),
-                span_cx.span_id(),
-                span_cx.trace_flags(),
-            ),
-        );
+        // The version-00 parent is always 55 ASCII bytes.
+        let mut parent = String::with_capacity(55);
+        if write!(
+            parent,
+            "00-{:032x}-{:016x}-{:02x}",
+            span_cx.trace_id(),
+            span_cx.span_id(),
+            span_cx.trace_flags(),
+        )
+        .is_err()
+        {
+            return;
+        }
+        injector.set(header::TRACEPARENT, parent);
         let state = span_cx.trace_state().header();
-        if !state.is_empty() {
+        if valid_outgoing_tracestate(&state) {
             injector.set(header::TRACESTATE, state);
         }
     }
@@ -185,6 +193,43 @@ fn is_hex(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// The W3C ordered list holds at most 32 distinct vendor keys.
+#[derive(Default)]
+struct TraceStateKeys<'a> {
+    keys: [&'a str; MAX_TRACESTATE_MEMBERS],
+    len: usize,
+}
+
+impl<'a> TraceStateKeys<'a> {
+    fn insert(&mut self, key: &'a str) -> bool {
+        let (previous, available) = self.keys.split_at_mut(self.len);
+        let Some(slot) = available.first_mut() else {
+            return false;
+        };
+        if previous.contains(&key) {
+            return false;
+        }
+        *slot = key;
+        self.len += 1;
+        true
+    }
+}
+
+fn valid_outgoing_tracestate(header: &str) -> bool {
+    // Application-created SDK states can contain duplicates, too many entries
+    // or empty members. A valid Level 2 key can begin with a digit.
+    let mut keys = TraceStateKeys::default();
+    !header.is_empty()
+        && header.split(',').all(|member| {
+            member.split_once('=').is_some_and(|(key, value)| {
+                !key.is_empty()
+                    && is_tracestate_value(value)
+                    && !value.ends_with(' ')
+                    && keys.insert(key)
+            })
+        })
+}
+
 /// Scan the ordered list across field boundaries, keeping up to 32 members.
 fn parse_tracestate(fields: &[&str]) -> TraceState {
     let members = fields
@@ -194,12 +239,23 @@ fn parse_tracestate(fields: &[&str]) -> TraceState {
             let (key, value) = member.trim_matches([' ', '\t']).split_once('=')?;
             (is_tracestate_key(key) && is_tracestate_value(value)).then_some((key, value))
         });
-    TraceState::from_key_value(members.clone().take(MAX_TRACESTATE_MEMBERS)).unwrap_or_else(|_| {
+    build_tracestate(members.clone()).unwrap_or_else(|| {
         // OpenTelemetry 0.31 rejects a W3C multi-tenant key with a 14-byte
         // system ID. Keep the surrounding members its public API can carry.
         let supported = members.filter(|pair| TraceState::from_key_value([*pair]).is_ok());
-        TraceState::from_key_value(supported.take(MAX_TRACESTATE_MEMBERS)).unwrap_or_default()
+        build_tracestate(supported).unwrap_or_default()
     })
+}
+
+fn build_tracestate<'a>(members: impl Iterator<Item = (&'a str, &'a str)>) -> Option<TraceState> {
+    let mut keys = TraceStateKeys::default();
+    let mut unique = true;
+    let members = members.take(MAX_TRACESTATE_MEMBERS).take_while(|(key, _)| {
+        unique = keys.insert(key);
+        unique
+    });
+    let state = TraceState::from_key_value(members).ok()?;
+    Some(if unique { state } else { TraceState::NONE })
 }
 
 /// W3C `tracestate` key shape (single or multi-tenant `tenant@vendor`).
