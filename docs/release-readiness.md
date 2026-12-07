@@ -394,30 +394,24 @@ release source and retain its evidence.
 
 ## Retry and binary-log claims
 
-Opt-in native unary hedging does not yet enforce A6 commitment when ordinary
-response headers arrive: another attempt can continue or win. An outcome
-becoming ready after the coordinator polls can still race a new send. The
-receiver accepts
-redundant leading zeros; the pbrs-grpc server emits canonical decimal values.
-Client binary logs can include uncommitted retry or hedge attempts or omit an
-early rejection trailer. A streaming peer or codec `CANCELLED` can be reported
-as a client cancellation, and some local streaming cancellations can be missed.
-With binary logging enabled, an explicit native `StreamSender::fail` can emit
-`Cancel` after the upload loop reaches it. A queued failure bypassed by an
-earlier error or final response does not itself emit an event. A Tower input
-error does not establish an application cancellation request; existing
-status-based inference can still emit an event for `CANCELLED`.
+Native unary hedges commit on ordinary response headers and cancel sibling attempts.
+A malformed or repeated retry pushback value stops further retries. A client can
+opt into replacing unresponsive attempts with an empty status list and
+`perAttemptRecvTimeout`. Request-stream retries still need bounded replay and a
+commitment test before a second upload. [Retry contract](retry-contract.md) ·
+[Timeout-only configuration across SDKs](evidence/grpc-a6-timeout-only-20261207/README.md) ·
+[Upload replay across SDKs](evidence/grpc-a6-closed-upload-replay-20261207/README.md)
 
-Unary cancellation logging starts after local validation and concurrency
-admission; a never-polled call or earlier rejection can omit the event. See
-[service-config](service-config.md) and the [A6/A16 coverage notes](grfc.md).
-
-Do not claim full A6 hedging or pushback conformance, or A16 binary-log
-conformance, until the implementation is fixed and final-source tests cover
-header commitment, hedge scheduling and pushback, committed versus discarded
-attempts, early rejections, and cancellation. These are qualification
-requirements for those claims; the profile-specific release gates above still
-apply.
+Binary logging records peer rejection trailers and distinguishes peer
+`CANCELLED` from local cancellation. It preserves received `grpc-trace-bin` in
+request headers, response headers and trailers. Outstanding A16 cases include
+suppressing events from discarded attempts, client peer addresses and matching
+the aggregate header budget. A queued sender failure can be bypassed by an
+earlier terminal result. Unary cancellation logging starts after local validation
+and admission. Qualify these cases on the intended release source before
+claiming full A6 or A16 coverage. [gRFC coverage](grfc.md) ·
+[Wire capture with grpcio](evidence/grpc-a16-trace-peer-20261207/README.md) ·
+[Native cancellation and rejection tests](../pbrs-grpc/tests/binlog.rs)
 
 ## Performance claims
 
