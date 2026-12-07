@@ -759,6 +759,10 @@ pub(crate) struct WireStream<T> {
     /// Requests may half-close without status; responses normally require a
     /// status in trailers unless the initial response already supplied OK.
     status_requirement: StatusRequirement,
+    // True for a validated trailers-only OK at open, or an explicit peer
+    // error in the final trailers. Local read failures leave this clear.
+    peer_terminal_status: bool,
+    retry_throttle: Option<crate::service_config::StreamRetryThrottle>,
     trailers: Metadata,
     tap: Option<CallLogger>,
 }
@@ -787,6 +791,8 @@ impl<T: CodecMessage> WireStream<T> {
             ended: false,
             trailers_done: false,
             status_requirement: StatusRequirement::Optional,
+            peer_terminal_status: false,
+            retry_throttle: None,
             trailers: Metadata::new(),
             tap,
         }
@@ -794,6 +800,38 @@ impl<T: CodecMessage> WireStream<T> {
 }
 
 impl<T> WireStream<T> {
+    pub(crate) fn bind_retry_throttle(
+        &mut self,
+        throttle: crate::service_config::StreamRetryThrottle,
+    ) {
+        if self.peer_terminal_status {
+            // The successful END_STREAM headers already carry final status.
+            throttle.success();
+        } else {
+            self.retry_throttle = Some(throttle);
+        }
+    }
+
+    pub(crate) fn account_terminal(&mut self, result: &Result<Option<Framed<T>>, Status>) {
+        match result {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                if let Some(throttle) = self.retry_throttle.take() {
+                    throttle.success();
+                }
+            }
+            Err(status) => {
+                // Any error consumes the observer: a later trailers() poll
+                // may encounter EOF after an error has already been delivered.
+                if let Some(throttle) = self.retry_throttle.take() {
+                    if self.peer_terminal_status {
+                        throttle.peer_failure(status);
+                    }
+                }
+            }
+        }
+    }
+
     fn requiring_response_status(mut self, required: bool) -> Self {
         self.status_requirement = if required {
             StatusRequirement::Trailers
@@ -832,7 +870,9 @@ impl<T> WireStream<T> {
 
     /// Preserve deadline precedence when a local cancellation bypasses the
     /// asynchronous HTTP/2 reset that normally supplies the read error.
-    pub(crate) fn local_cancel_status(&self) -> Status {
+    pub(crate) fn cancel_read(&mut self) -> Status {
+        self.retry_throttle.take();
+        self.release_terminal();
         if self
             .deadline
             .is_some_and(|at| tokio::time::Instant::now() >= at)
@@ -878,6 +918,7 @@ impl<T> WireStream<T> {
                         .deadline
                         .is_some_and(|at| tokio::time::Instant::now() >= at) =>
             {
+                self.peer_terminal_status = false;
                 Poll::Ready(Err(Status::deadline_exceeded()))
             }
             other => other,
@@ -999,11 +1040,15 @@ impl<T> WireStream<T> {
                 } else {
                     status_from(&map, Some(&map))
                 };
+                if self.retry_throttle.is_some() && status.code() != Code::Ok {
+                    self.peer_terminal_status = has_error_status(&map);
+                }
                 if self.status_requirement != StatusRequirement::Optional {
                     if let Err(framing_error) = self.reader.finish() {
                         if self.status_requirement == StatusRequirement::InitialOk
                             || !has_error_status(&map)
                         {
+                            self.peer_terminal_status = false;
                             status = framing_error;
                         }
                     }
@@ -1319,12 +1364,12 @@ pub(crate) fn finish_stream<Resp: CodecMessage + Send + 'static>(
     if let Some(tap) = &tap {
         tap.log_server_header(&header_md);
     }
+    let mut stream = WireStream::<Resp>::new(body, limits, deadline, accept_gzip, codec, tap)
+        .requiring_response_status(!trailers_only)
+        .accepting_initial_ok(non_200_initial_ok);
+    stream.peer_terminal_status = trailers_only;
     Ok(crate::request::Response::from_parts(
-        Streaming::from_wire(
-            WireStream::<Resp>::new(body, limits, deadline, accept_gzip, codec, tap)
-                .requiring_response_status(!trailers_only)
-                .accepting_initial_ok(non_200_initial_ok),
-        ),
+        Streaming::from_wire(stream),
         header_md,
         Metadata::new(),
     )

@@ -31,6 +31,7 @@ use bytes::Bytes;
 use http::HeaderValue;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 #[allow(
@@ -1879,9 +1880,14 @@ impl super::Channel {
                         Ok(response) => {
                             let hooked = channel.apply_response_hooks(path, response);
                             match hooked {
-                                Ok(response) => {
+                                Ok(mut response) => {
                                     if let Some(bucket) = throttler {
-                                        bucket.on_success().await;
+                                        response.get_mut().bind_retry_throttle(
+                                            crate::service_config::StreamRetryThrottle::new(
+                                                bucket,
+                                                retry_policy,
+                                            ),
+                                        );
                                     }
                                     finish_attempt(&mut attempt_guard, &Status::ok());
                                     call_guard.finish(&Status::ok());
@@ -1953,7 +1959,7 @@ impl super::Channel {
                                 && !cancelled;
                             let decision = if !response_committed && replay.allowed() {
                                 policy_retry_delay(
-                                    throttler,
+                                    throttler.map(Arc::as_ref),
                                     retry_policy,
                                     &status,
                                     policy_attempts,

@@ -1839,6 +1839,83 @@ async fn sequential_throttling_qualifies_attempts_across_methods() {
 }
 
 #[tokio::test]
+async fn server_stream_credits_one_observed_success_across_methods() {
+    let config = r#"{"methodConfig":[{"name":[{"service":"helloworld.Greeter","method":"SayHello"}],
+        "retryPolicy":{"maxAttempts":2,"initialBackoff":"0s","maxBackoff":"0s",
+        "backoffMultiplier":1,"retryableStatusCodes":["UNAVAILABLE"]}}],
+        "retryThrottling":{"maxTokens":4,"tokenRatio":2}}"#;
+    let refused = Step::FailPushback(Code::Unavailable, Pushback::DoNotRetry);
+    let fail = Step::Fail(Code::Unavailable);
+    let service = Scripted::new(vec![
+        refused,
+        refused,
+        fail,
+        fail,
+        fail,
+        Step::Ok("recovered"),
+    ])
+    .with_streams(vec![StreamStep::Messages(&["first"])]);
+    let (service, channel, _guard) = channel_with(service, config).await;
+    for _ in 0..2 {
+        assert_eq!(
+            say_hello(&channel).await.unwrap_err().code(),
+            Code::Unavailable
+        );
+    }
+
+    let mut stream = channel
+        .server_streaming::<_, HelloReply>(SERVER_HELLO, Request::new(req("ada")))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(name_of(&stream.message().await.unwrap().unwrap()), "first");
+    // At two tokens, headers and a message cannot finance a retry.
+    assert_eq!(
+        say_hello(&channel).await.unwrap_err().code(),
+        Code::Unavailable
+    );
+    assert_eq!(service.calls(), 3);
+    stream.trailers().await.unwrap();
+    assert!(stream.message().await.unwrap().is_none());
+    stream.trailers().await.unwrap();
+    // One terminal credit moves one token to three. The next failure
+    // reaches the threshold again, including after repeated terminal reads.
+    assert_eq!(
+        say_hello(&channel).await.unwrap_err().code(),
+        Code::Unavailable
+    );
+    assert_eq!(service.calls(), 4);
+    collect_stream(&channel).await.unwrap();
+    assert_eq!(
+        name_of(say_hello(&channel).await.unwrap().get_ref()),
+        "recovered"
+    );
+    assert_eq!(service.calls(), 6);
+}
+
+#[tokio::test]
+async fn committed_stream_debits_only_a_qualifying_peer_failure() {
+    let config = r#"{"methodConfig":[{"name":[{}],"retryPolicy":{"maxAttempts":2,
+        "initialBackoff":"0s","maxBackoff":"0s","backoffMultiplier":1,
+        "retryableStatusCodes":["UNAVAILABLE"]}}],"retryThrottling":{"maxTokens":4,"tokenRatio":1}}"#;
+    for code in [Code::Unavailable, Code::InvalidArgument] {
+        let service = Scripted::new(vec![Step::Fail(Code::Unavailable), Step::Ok("retried")])
+            .with_streams(vec![StreamStep::FailAfter(&["committed"], code)]);
+        let (service, channel, _guard) = channel_with(service, config).await;
+        assert_eq!(collect_stream(&channel).await.unwrap_err().code(), code);
+        let result = say_hello(&channel).await;
+        if code == Code::Unavailable {
+            assert_eq!(result.unwrap_err().code(), Code::Unavailable);
+            assert_eq!(service.calls(), 1);
+        } else {
+            assert_eq!(name_of(result.unwrap().get_ref()), "retried");
+            assert_eq!(service.calls(), 2);
+        }
+        assert_eq!(service.stream_calls(), 1);
+    }
+}
+
+#[tokio::test]
 async fn sequential_throttling_debits_exhausted_attempts() {
     let json = r#"{"methodConfig":[{"name":[{}],"retryPolicy":{"maxAttempts":2,
       "initialBackoff":"0s","maxBackoff":"0s","backoffMultiplier":1,

@@ -16,6 +16,7 @@ use crate::status::{Code, Status};
 use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::Mutex;
 
@@ -263,8 +264,8 @@ pub struct RetryThrottling {
 
 /// Runtime token bucket for [`RetryThrottling`].
 ///
-/// Starts full at `max_tokens`. Each failed call removes one token; each
-/// successful call refunds `token_ratio`, capped at `max_tokens`. A retry (or
+/// Starts full at `max_tokens`. Each qualifying failure removes one token.
+/// Each successful call refunds `token_ratio`, capped at `max_tokens`. A retry (or
 /// a hedged send past the first) is allowed only while more than half the
 /// bucket remains.
 ///
@@ -275,7 +276,11 @@ pub struct RetryThrottling {
 pub struct RetryThrottler {
     max_tokens: f64,
     token_ratio: f64,
-    tokens: Mutex<f64>,
+    // Async admission and public bucket operations retain their shared gate.
+    // A stream can observe terminal status in a synchronous poll. Its update
+    // must be visible to the next RPC before that poll returns.
+    gate: Mutex<()>,
+    tokens: AtomicU64,
 }
 
 impl RetryThrottler {
@@ -285,15 +290,44 @@ impl RetryThrottler {
         Self {
             max_tokens: config.max_tokens,
             token_ratio: config.token_ratio,
-            tokens: Mutex::new(config.max_tokens),
+            gate: Mutex::new(()),
+            tokens: AtomicU64::new(config.max_tokens.to_bits()),
         }
     }
 
-    /// Record a failed call. Returns the remaining tokens.
+    fn update_tokens(&self, update: impl Fn(f64) -> f64) -> f64 {
+        // Only the balance is shared. Concurrent credits and debits each
+        // clamp against the value immediately preceding their update.
+        let mut previous = self.tokens.load(Ordering::Relaxed);
+        loop {
+            let next = update(f64::from_bits(previous));
+            if previous == next.to_bits() {
+                return next;
+            }
+            match self.tokens.compare_exchange_weak(
+                previous,
+                next.to_bits(),
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return next,
+                Err(current) => previous = current,
+            }
+        }
+    }
+
+    fn debit(&self) -> f64 {
+        self.update_tokens(|tokens| (tokens - 1.0).max(0.0))
+    }
+
+    fn credit(&self) -> f64 {
+        self.update_tokens(|tokens| (tokens + self.token_ratio).min(self.max_tokens))
+    }
+
+    /// Record a qualifying failure. Returns the remaining tokens.
     pub async fn on_failure(&self) -> f64 {
-        let mut tokens = self.tokens.lock().await;
-        *tokens = (*tokens - 1.0).max(0.0);
-        *tokens
+        let _guard = self.gate.lock().await;
+        self.debit()
     }
 
     /// Check admission from this debit's balance. Reading the bucket again
@@ -304,25 +338,57 @@ impl RetryThrottler {
 
     /// Record a successful call. Returns the remaining tokens.
     pub async fn on_success(&self) -> f64 {
-        let mut tokens = self.tokens.lock().await;
-        *tokens = (*tokens + self.token_ratio).min(self.max_tokens);
-        *tokens
+        let _guard = self.gate.lock().await;
+        self.credit()
     }
 
     /// Whether another retry or hedged send is allowed right now.
     pub async fn retry_allowed(&self) -> bool {
-        *self.tokens.lock().await > self.max_tokens / 2.0
+        self.tokens().await > self.max_tokens / 2.0
     }
 
     /// Hold the token mutex for deterministic internal contention tests.
     #[cfg(test)]
-    pub(crate) async fn hold_tokens_for_test(&self) -> tokio::sync::MutexGuard<'_, f64> {
-        self.tokens.lock().await
+    pub(crate) async fn hold_tokens_for_test(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.gate.lock().await
     }
 
     /// Current token balance, for tests and telemetry.
     pub async fn tokens(&self) -> f64 {
-        *self.tokens.lock().await
+        let _guard = self.gate.lock().await;
+        f64::from_bits(self.tokens.load(Ordering::Relaxed))
+    }
+}
+
+/// Retains the selected bucket and retryable codes after response headers.
+pub(crate) struct StreamRetryThrottle {
+    bucket: Arc<RetryThrottler>,
+    retryable_codes: u32,
+}
+
+impl StreamRetryThrottle {
+    pub(crate) fn new(bucket: &Arc<RetryThrottler>, policy: Option<&RetryPolicy>) -> Self {
+        let retryable_codes = policy.map_or(0, |p| {
+            p.retryable_status_codes
+                .iter()
+                .fold(0, |mask, &code| mask | (1 << code as u32))
+        });
+        Self {
+            bucket: Arc::clone(bucket),
+            retryable_codes,
+        }
+    }
+
+    pub(crate) fn success(self) {
+        self.bucket.credit();
+    }
+
+    pub(crate) fn peer_failure(self, status: &Status) {
+        if self.retryable_codes & (1 << status.code() as u32) != 0
+            || matches!(status.retry_pushback(), Some(crate::Pushback::DoNotRetry))
+        {
+            self.bucket.debit();
+        }
     }
 }
 
@@ -1468,7 +1534,7 @@ pub(crate) struct ServiceConfigState {
     /// The parsed document.
     pub(crate) config: ServiceConfig,
     /// Channel-wide throttling bucket, if the document sets one.
-    pub(crate) throttler: Option<RetryThrottler>,
+    pub(crate) throttler: Option<Arc<RetryThrottler>>,
 }
 
 impl SharedServiceConfig {
@@ -1482,7 +1548,9 @@ impl SharedServiceConfig {
     /// Replace the lineage's document (A21 adoption), rebuilding its
     /// throttling bucket. In-flight calls keep their old `Arc`.
     pub(crate) fn set(&self, config: ServiceConfig) {
-        let throttler = config.retry_throttling().map(RetryThrottler::new);
+        let throttler = config
+            .retry_throttling()
+            .map(|config| Arc::new(RetryThrottler::new(config)));
         let state = Arc::new(ServiceConfigState { config, throttler });
         match self.inner.state.write() {
             Ok(mut guard) => *guard = Some(state),

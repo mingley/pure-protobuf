@@ -684,7 +684,7 @@ impl super::Channel {
                 let state = channel.local.service_config.get();
                 let method = Self::method_entry(state.as_deref(), path);
                 let retry_policy = method.and_then(|m| m.retry_policy.as_ref());
-                let throttler = state.as_ref().and_then(|s| s.throttler.as_ref());
+                let throttler = state.as_ref().and_then(|s| s.throttler.as_deref());
                 if let Some(policy) = method.and_then(|m| m.hedging_policy.clone()) {
                     return channel
                         .execute_hedged(HedgeUnary {

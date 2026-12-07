@@ -64,6 +64,7 @@ enum Terminal {
     DeadlineExceeded,
     Malformed,
     HeadersOnlyOk,
+    HeadersOnlyUnavailable,
     HeadersOnlyMissing,
 }
 
@@ -71,6 +72,7 @@ struct Reply {
     path: &'static str,
     chunks: Vec<Bytes>,
     terminal: Terminal,
+    non_200_initial_ok: bool,
     // Deliver initial headers before the application permits the empty DATA
     // half-close. Otherwise h2 may already classify it as headers-only, which
     // is an existing, distinct rejection path.
@@ -83,6 +85,7 @@ impl Reply {
             path,
             chunks: vec![Bytes::from_static(REPLY)],
             terminal: Terminal::Missing,
+            non_200_initial_ok: false,
             hold_data: false,
         }
     }
@@ -151,12 +154,17 @@ impl Peer {
                             }
                             assert!(recv.trailers().await.expect("request trailers").is_none());
                             state.half_closes.fetch_add(1, Ordering::SeqCst);
-                            let headers_only = matches!(reply.terminal, Terminal::HeadersOnlyOk | Terminal::HeadersOnlyMissing);
+                            let headers_only = matches!(reply.terminal, Terminal::HeadersOnlyOk | Terminal::HeadersOnlyUnavailable | Terminal::HeadersOnlyMissing);
                             let mut response = HttpResponse::builder()
                                 .header("content-type", "application/grpc")
                                 .header("x-initial", "kept");
-                            if matches!(reply.terminal, Terminal::HeadersOnlyOk) {
+                            if reply.non_200_initial_ok {
+                                response = response.status(http::StatusCode::SERVICE_UNAVAILABLE);
+                            }
+                            if reply.non_200_initial_ok || matches!(reply.terminal, Terminal::HeadersOnlyOk) {
                                 response = response.header("grpc-status", "0");
+                            } else if matches!(reply.terminal, Terminal::HeadersOnlyUnavailable) {
+                                response = response.header("grpc-status", "14");
                             }
                             let mut send = respond.send_response(response.body(()).expect("headers"), headers_only).expect("send headers");
                             if !headers_only {
@@ -457,6 +465,70 @@ async fn valid_trailers_only_ok_remains_clean_for_both_streaming_shapes() {
 }
 
 #[tokio::test]
+async fn server_stream_throttle_distinguishes_final_from_provisional_initial_ok() {
+    let policy = r#"{"methodConfig":[{"name":[{"service":"helloworld.Greeter","method":"SayHello"}],
+        "retryPolicy":{"maxAttempts":2,"initialBackoff":"0s","maxBackoff":"0s",
+        "backoffMultiplier":1,"retryableStatusCodes":["UNAVAILABLE"]}}],
+        "retryThrottling":{"maxTokens":4,"tokenRatio":4}}"#;
+    let refusal = || Reply {
+        terminal: Terminal::HeadersOnlyUnavailable,
+        ..Reply::missing(UNARY)
+    };
+    for (non_200_initial_ok, terminal, data, error) in [
+        (false, Terminal::HeadersOnlyOk, &[][..], None),
+        (true, Terminal::HeadersOnlyOk, &[][..], None),
+        (
+            true,
+            Terminal::RichError,
+            &[][..],
+            Some(Code::InvalidArgument),
+        ),
+        (true, Terminal::Ok, &[0, 0][..], Some(Code::Internal)),
+    ] {
+        let reply = Reply {
+            non_200_initial_ok,
+            terminal,
+            chunks: vec![Bytes::from_static(data)],
+            hold_data: error.is_some(),
+            ..Reply::missing(SERVER_STREAM)
+        };
+        let mut replies = vec![refusal(), refusal(), reply, refusal()];
+        if error.is_some() {
+            replies.push(refusal());
+        }
+        replies.push(Reply::ok(UNARY));
+        let (channel, peer) = Peer::start(replies).await;
+        let channel = channel.service_config(policy).expect("valid retry policy");
+        let probe =
+            || bounded(channel.unary::<HelloRequest, HelloReply>(UNARY, Request::new(request())));
+        // Two qualifying failures leave the bucket exactly at its threshold.
+        assert_eq!(probe().await.expect_err("drain").code(), Code::Unavailable);
+        assert_eq!(channel.retry_stats().policy_retries, 1);
+        let mut stream = server_stream(&channel).await;
+        if let Some(code) = error {
+            let pending = probe().await.expect_err("open initial OK cannot refund");
+            assert_eq!(pending.code(), Code::Unavailable);
+            assert_eq!(channel.retry_stats().policy_retries, 1);
+            peer.observed.permit_data.notify_one();
+            let final_status = bounded(stream.message()).await.expect_err("terminal error");
+            assert_eq!(final_status.code(), code);
+            for _ in 0..2 {
+                let _ = bounded(stream.trailers()).await;
+            }
+        }
+        // Probe while the stream is still live. A headers-only OK needs no read or drop.
+        let outcome = probe().await.map(|_| ()).map_err(|s| s.code());
+        let expected = if error.is_none() {
+            Ok(())
+        } else {
+            Err(Code::Unavailable)
+        };
+        assert_eq!(outcome, expected);
+        peer.finish(5).await;
+    }
+}
+
+#[tokio::test]
 async fn header_only_missing_status_is_rejected_at_call_completion() {
     let reply = Reply {
         terminal: Terminal::HeadersOnlyMissing,
@@ -706,6 +778,7 @@ async fn partial_response_preserves_explicit_peer_errors_for_all_shapes() {
                     path,
                     chunks: vec![Bytes::copy_from_slice(partial)],
                     terminal,
+                    non_200_initial_ok: false,
                     hold_data: false,
                 };
                 let (channel, peer) = Peer::start(vec![reply]).await;
@@ -759,6 +832,7 @@ async fn partial_response_with_ok_missing_or_malformed_status_is_still_invalid()
                     path,
                     chunks: vec![Bytes::copy_from_slice(partial)],
                     terminal,
+                    non_200_initial_ok: false,
                     hold_data: false,
                 };
                 let (channel, peer) = Peer::start(vec![reply]).await;

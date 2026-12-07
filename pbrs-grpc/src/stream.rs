@@ -412,6 +412,15 @@ impl<T> Streaming<T> {
         }
     }
 
+    pub(crate) fn bind_retry_throttle(
+        &mut self,
+        throttle: crate::service_config::StreamRetryThrottle,
+    ) {
+        if let Source::Wire(wire) = &mut self.source {
+            wire.bind_retry_throttle(throttle);
+        }
+    }
+
     pub(crate) fn bind_cancel_log(
         mut self,
         cancel_log: Option<crate::rpc_cancel::UnaryCancelLog>,
@@ -581,14 +590,15 @@ impl<T> Streaming<T> {
                         .is_some_and(crate::rpc_cancel::RpcCancel::is_cancelled)
                 };
                 if cancelled() {
-                    wire.release_terminal();
-                    return Poll::Ready(Err(wire.local_cancel_status()));
+                    return Poll::Ready(Err(wire.cancel_read()));
                 }
                 let poll = wire.poll_next(cx);
                 if cancelled() {
-                    wire.release_terminal();
-                    Poll::Ready(Err(wire.local_cancel_status()))
+                    Poll::Ready(Err(wire.cancel_read()))
                 } else {
+                    if let Poll::Ready(result) = &poll {
+                        wire.account_terminal(result);
+                    }
                     poll
                 }
             }
