@@ -8,6 +8,7 @@ exercises unary, client-streaming, server-streaming and bidirectional calls.
 | Task | Read |
 |---|---|
 | Generate and use protobuf messages | [Message quickstart](../README.md#quick-start-install-generate-use) |
+| Read and edit protobuf at runtime from a descriptor set | [Native reflection with `DescriptorPool` and `DynamicMessage`](guides/codegen.md#read-and-edit-a-message-with-runtime-descriptors) |
 | Build a gRPC service | [Generated client and server guide](grpc.md) |
 | Use streaming calls | [RPC shapes](guides/rpc-shapes.md) |
 | Tune connections and scheduling | [Transport controls](guides/transport-controls.md) |
@@ -25,7 +26,7 @@ exercises unary, client-streaming, server-streaming and bidirectional calls.
 | Review runtime and generator changes | [Evidence guide](evidence/README.md) |
 | Check release readiness | [Release checklist](release-readiness.md), [recorded checks](status.md), [release policy](RELEASE.md), [changelog](../CHANGELOG.md) |
 | Compare native gRPC and Tonic with the same message codec | [Matched-codec TCP results](benchmarks/native-data-20261123.md#standard-tcp-comparison-with-tonic), [benchmark commands](benchmarks/running.md), [all workloads including codec-only tests](benchmarks.md) |
-| Follow the implementation goal | [Goal and next milestone](ROADMAP.md#goal-and-next-milestone), [current work queue](../TODO.md) |
+| Evaluate the kernel, bindings or gRPC performance goals | [Targets and comparison rules](ROADMAP.md#goal-and-next-milestone), [measured results against upb, Prost and Tonic](scoreboard.md#product-goals), [current work queue](../TODO.md) |
 
 For exact API signatures, see [docs.rs/pbrs](https://docs.rs/pbrs),
 [docs.rs/pbrs-grpc](https://docs.rs/pbrs-grpc), and

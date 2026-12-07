@@ -33,10 +33,11 @@ authors = ["Michael Ingley <michael.ingley@gmail.com>"]
 edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
-description = "Protocol Buffers runtime and code generator with the Google protobuf v4 application API"
+description = "Protocol Buffers runtime and code generator with native descriptors, reflection, and the Google protobuf v4 application API"
 repository = "https://github.com/mingley/pure-protobuf"
+documentation = "https://docs.rs/pbrs/"
 readme = "README.md"
-keywords = ["protobuf", "serialization", "proto"]
+keywords = ["protobuf", "serialization", "proto", "reflection", "codegen"]
 categories = ["encoding"]
 include = [
     "/src/**",
