@@ -17,7 +17,7 @@ For sixteen replies at concurrency eight, the next scheduled stream frame was an
 
 When paced at 50 ms, the two single calls produced one DATA per reply. Each first reply arrived in under 1 ms, and completion took 154 ms and 791 ms respectively. These two observations only establish delivery before completion.
 
-The native scheduler requeues a stream with remaining frames at the ordinary queue tail after DATA (`pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs` at source lines 1118–1122). A narrowly scoped future experiment could move one **already queued**, same-stream END_STREAM HEADERS into the same encoder pass, with capacity rechecked after DATA, no waiting for application output and a bound on consecutive grants. The 55 ready-but-interleaved cases describe where this could change scheduling. They do not predict how many socket writes would be saved. Require peer-validated wire counts, meaningful C8 improvement without instrumentation, and mixed-stream fairness, first-delivery, status/cancel and flow-control checks before adopting a scheduling change.
+The native scheduler requeues a stream with remaining frames at the ordinary queue tail after DATA (`pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs` at source lines 1118–1122). A candidate prioritized one already queued stock terminal trailer when the encoder still had capacity after DATA. Grouping improved on the target case, but 141 writes became 142, first-reply p99 rose 29.8% and server CPU/RPC rose 12.9%. The shipping scheduler keeps ordinary queue order. [Candidate, wire comparison and Tonic controls](terminal-grant/README.md)
 
 ## Replay
 

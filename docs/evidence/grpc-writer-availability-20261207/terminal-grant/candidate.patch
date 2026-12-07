@@ -1,0 +1,75 @@
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs b/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs
+index e9bc413..8c26a6d 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs
+@@ -1098,11 +1098,22 @@ impl Prioritize {
+                                 frame.set_end_stream(false);
+                             }
+
+-                            // The requeue and close checks do not read this
+-                            // payload. Building the prioritized frame before
+-                            // them left a 56-byte value live across the calls,
+-                            // and `buffer_data` then copied it again.
+                             let key = stream.key();
++                            debug_assert_eq!(self.in_flight_data_frame, InFlightData::Nothing);
++                            self.in_flight_data_frame = InFlightData::DataFrame(key);
++                            let data = frame.map(|buf| Prioritized {
++                                inner: buf,
++                                limit: len as u32,
++                                end_of_stream: eos,
++                                stream: key,
++                            });
++                            // A 1 KiB body is chained. Writing it here keeps
++                            // the frame out of `buffer_data`'s argument slot.
++                            if dst.wants_chain(len) {
++                                dst.buffer_chained_data(data);
++                            } else {
++                                dst.buffer_data(data).expect("invalid frame");
++                            }
+                             // SAFETY: sp is the occupied slot resolved by the current send operation.
+                             // Queue/flow updates do not grow the stream slab; close cleanup is last.
+                             if cfg!(debug_assertions) && unsafe { (*sp).state.is_idle() } {
+@@ -1118,7 +1129,20 @@ impl Prioritize {
+                             if unsafe {
+                                 !(*sp).pending_send.is_empty() || (*sp).state.is_scheduled_reset()
+                             } {
+-                                self.pending_send.push_resolved(&mut stream, sp);
++                                // One terminal stock status can complete this stream before the
++                                // next peer's DATA. Partial DATA and scheduled resets retain
++                                // the ordinary rotation. The next pop still checks capacity.
++                                if !self.pending_send.is_empty()
++                                    && len == sz
++                                    && dst.has_send_capacity()
++                                    && !stream.state.is_scheduled_reset()
++                                    && matches!(stream.pending_send.front(buffer),
++                                        Some(Frame::Headers(h)) if h.is_end_stream() && h.is_stock_trailers())
++                                {
++                                    self.pending_send.push_front_resolved(&mut stream, sp);
++                                } else {
++                                    self.pending_send.push_resolved(&mut stream, sp);
++                                }
+                             }
+                             // SAFETY: sp is the occupied slot resolved by the current send operation.
+                             // Queue/flow updates do not grow the stream slab; close cleanup is last.
+@@ -1129,21 +1153,6 @@ impl Prioritize {
+                             if closing {
+                                 counts.transition_after(stream, is_pending_reset);
+                             }
+-                            debug_assert_eq!(self.in_flight_data_frame, InFlightData::Nothing);
+-                            self.in_flight_data_frame = InFlightData::DataFrame(key);
+-                            let data = frame.map(|buf| Prioritized {
+-                                inner: buf,
+-                                limit: len as u32,
+-                                end_of_stream: eos,
+-                                stream: key,
+-                            });
+-                            // A 1 KiB body is chained. Writing it here keeps
+-                            // the frame out of `buffer_data`'s argument slot.
+-                            if dst.wants_chain(len) {
+-                                dst.buffer_chained_data(data);
+-                            } else {
+-                                dst.buffer_data(data).expect("invalid frame");
+-                            }
+                             return true;
+                         }
+                         Some(Frame::PushPromise(pp)) => {

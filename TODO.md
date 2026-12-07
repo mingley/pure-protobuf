@@ -80,10 +80,14 @@ bytes, all 384 burst calls had the stream's trailer queued when final DATA
 was selected. With sixteen replies and eight concurrent calls, 55 of 96
 had enough encoder space for the trailer but another stream ran and the
 writer flushed first. With one call in flight, both shapes sent their own
-trailer next in all 192 calls. Test one bounded grant for an already queued
-terminal frame. Check actual socket writes, fair service to other streams,
-paced first-reply latency, cancellation and flow control before comparing
-uninstrumented endpoints against Tonic. [Throughput and allocation costs](docs/evidence/grpc-stream-shapes-20261203/README.md) · [Peer-checked wire frames](docs/evidence/grpc-data-chain-boundary-20261207/README.md) · [Writer trace and replay](docs/evidence/grpc-writer-availability-20261207/README.md)
+trailer next in all 192 calls. Prioritizing one queued trailer grouped it
+with DATA on 73/96 calls, up from 8/96, but total server writes rose from
+141 to 142. First-reply p99 rose 29.8% and server CPU/RPC rose 12.9% across
+paired medians. Keep the existing scheduler. Classify writes carrying
+initial headers, DATA and trailers, then measure CPU and wakeups before
+changing frame selection again. The matched clean native server reached
+35,105 RPC/s against Tonic's 25,889 in this closed-loop case.
+[Throughput and allocation costs](docs/evidence/grpc-stream-shapes-20261203/README.md) · [Writer trace](docs/evidence/grpc-writer-availability-20261207/README.md) · [Timed trial and rejection](docs/evidence/grpc-writer-availability-20261207/terminal-grant/README.md)
 
 ## Start here
 
