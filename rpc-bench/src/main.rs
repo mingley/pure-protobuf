@@ -264,6 +264,7 @@ pub struct LoadCliArgs {
     pub resp_bytes: Option<usize>,
     pub stream_msgs: Option<u32>,
     pub first_response_latency: bool,
+    pub reply_gap: Duration,
     pub transport: Option<LoadTransport>,
     pub codec: Option<LoadCodec>,
     pub gzip: bool,
@@ -570,6 +571,20 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
         );
     }
 
+    let reply_gap = if has_flag(args, "--reply-gap-ms") {
+        if args.get(1).map(String::as_str) != Some("load-server") || codec != Some(LoadCodec::Prost)
+        {
+            return Err("--reply-gap-ms requires load-server --codec=prost".into());
+        }
+        let ms = get_arg_val(args, "--reply-gap-ms")
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|&v| v <= 1_000)
+            .ok_or("--reply-gap-ms requires an integer in 0..=1000")?;
+        Duration::from_millis(ms)
+    } else {
+        Duration::ZERO
+    };
+
     let first_response_latency = has_flag(args, "--first-response-latency");
     if first_response_latency
         && (shape != Some(LoadShape::ServerStream) || codec != Some(LoadCodec::Prost))
@@ -667,6 +682,7 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
         resp_bytes,
         stream_msgs,
         first_response_latency,
+        reply_gap,
         transport,
         codec,
         gzip,
@@ -696,6 +712,7 @@ pub fn extended_usage() -> String {
            --shape <SHAPE>          Load call shape: unary, server_stream, bidi, client_stream (default: unary)\n  \
            --req-bytes <N>          Unary request payload bytes (default: 0)\n  \
            --resp-bytes <N>         Unary response bytes, or bytes per streaming message (default: 0; 1024 with --benchmark-service)\n  \
+           --reply-gap-ms <MS>      load-server --codec=prost: delay between streaming replies (0..=1000, default: 0)\n  \
            --first-response-latency Report time from scheduled start to first valid decoded reply (Prost server_stream)\n  \
            --stream-msgs <N>        Messages per streaming RPC (default: 2000 server_stream, 256 bidi)\n  \
            --transport <MODE>       Load client transport: native or tonic (default: native)\n  \
@@ -1238,7 +1255,29 @@ async fn run_load_native(
 
 /// TC-24: prost-codec tonic TestService, mirroring `process::TonicInterop`
 /// (pbrs codec) method for method so the only delta under test is the codec.
-pub struct ProstInterop;
+pub struct ProstInterop {
+    reply_gap: Duration,
+}
+
+/// Both benchmark servers wait after enqueueing the previous reply. A zero
+/// gap keeps the burst producer off the timer path.
+async fn prost_stream_reply(
+    size: i32,
+    index: usize,
+    gap: Duration,
+) -> Result<prost_gen::StreamingOutputCallResponse, String> {
+    if index > 0 && !gap.is_zero() {
+        tokio::time::sleep(gap).await;
+    }
+    let body = payload::response_body(usize::try_from(size.max(0)).unwrap_or(0))?;
+    Ok(prost_gen::StreamingOutputCallResponse {
+        payload: Some(prost_gen::Payload {
+            body,
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
 
 #[tonic::async_trait]
 impl prost_gen::test_service_server::TestService for ProstInterop {
@@ -1289,21 +1328,15 @@ impl prost_gen::test_service_server::TestService for ProstInterop {
         let sizes: Vec<i32> = request.response_parameters.iter().map(|p| p.size).collect();
         drop(request);
         let (tx, rx) = tokio::sync::mpsc::channel(8);
+        let gap = self.reply_gap;
         tokio::spawn(async move {
-            for size in sizes {
-                let body = match payload::response_body(usize::try_from(size.max(0)).unwrap_or(0)) {
-                    Ok(body) => body,
+            for (index, size) in sizes.into_iter().enumerate() {
+                let msg = match prost_stream_reply(size, index, gap).await {
+                    Ok(reply) => reply,
                     Err(error) => {
                         let _ = tx.send(Err(tonic::Status::invalid_argument(error))).await;
                         return;
                     }
-                };
-                let msg = prost_gen::StreamingOutputCallResponse {
-                    payload: Some(prost_gen::Payload {
-                        body,
-                        ..Default::default()
-                    }),
-                    ..Default::default()
                 };
                 if tx.send(Ok(msg)).await.is_err() {
                     break;
@@ -1414,7 +1447,15 @@ pub async fn serve_prost_tonic(
     listener: TcpListener,
     max_message_size: Option<usize>,
 ) -> Result<(), String> {
-    serve_load_tonic(listener, max_message_size, LoadCodec::Prost, false, None).await
+    serve_load_tonic(
+        listener,
+        max_message_size,
+        LoadCodec::Prost,
+        false,
+        None,
+        Duration::ZERO,
+    )
+    .await
 }
 
 async fn serve_load_tonic(
@@ -1423,6 +1464,7 @@ async fn serve_load_tonic(
     codec: LoadCodec,
     gzip: bool,
     tls: Option<tonic::transport::ServerTlsConfig>,
+    reply_gap: Duration,
 ) -> Result<(), String> {
     let incoming = process::NodelayIncoming::new(listener).0;
     let mut builder = process::fair_tonic_server();
@@ -1448,7 +1490,8 @@ async fn serve_load_tonic(
             .await
             .map_err(|e| format!("tonic server: {e}"));
     }
-    let service = prost_gen::test_service_server::TestServiceServer::new(ProstInterop);
+    let service =
+        prost_gen::test_service_server::TestServiceServer::new(ProstInterop { reply_gap });
     let service = match max_message_size {
         Some(n) => service.max_decoding_message_size(n),
         None => service,
@@ -1647,8 +1690,13 @@ async fn run_load_server(args: &[String], opts: LoadCliArgs) -> Result<(), Strin
         .await
         .map_err(|e| e.to_string())?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
+    let pacing = if opts.reply_gap.is_zero() {
+        String::new()
+    } else {
+        format!(" reply_gap_ms={}", opts.reply_gap.as_millis())
+    };
     println!(
-        "READY port={} addr={} transport={} compression={} payload_pattern={} payload_seed={} payload_validation={} payload_request_bytes={} payload_response_bytes={}",
+        "READY port={} addr={} transport={} compression={} payload_pattern={} payload_seed={} payload_validation={} payload_request_bytes={} payload_response_bytes={}{pacing}",
         addr.port(),
         addr,
         transport,
@@ -1666,7 +1714,7 @@ async fn run_load_server(args: &[String], opts: LoadCliArgs) -> Result<(), Strin
     match transport {
         LoadTransport::Native => {
             let router = if opts.codec == Some(LoadCodec::Prost) {
-                native_prost::router()
+                native_prost::router(opts.reply_gap)
             } else {
                 create_dual_server(opts.max_message_size)
             }
@@ -1698,6 +1746,7 @@ async fn run_load_server(args: &[String], opts: LoadCliArgs) -> Result<(), Strin
                 opts.codec.unwrap_or(LoadCodec::Pbrs),
                 opts.gzip,
                 tonic_tls,
+                opts.reply_gap,
             )
             .await
         }
@@ -2414,6 +2463,7 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
                     LoadCodec::Prost,
                     opts.gzip,
                     None,
+                    Duration::ZERO,
                 )
                 .await
                 .ok();
@@ -2433,7 +2483,7 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
             let small_window_override = opts.small_window_override;
             tokio::spawn(async move {
                 let router = if codec == LoadCodec::Prost {
-                    native_prost::router()
+                    native_prost::router(Duration::ZERO)
                 } else {
                     create_dual_server(max_message_size)
                 };
@@ -3260,6 +3310,31 @@ mod tests {
     }
 
     #[test]
+    fn reply_gap_is_bounded_and_specific_to_the_prost_load_server() {
+        let server = |flags: &[&str]| {
+            let mut args = vec!["rpc-bench".to_owned(), "load-server".to_owned()];
+            args.extend(flags.iter().map(|flag| (*flag).to_owned()));
+            parse_load_cli_args(&args)
+        };
+        assert_eq!(
+            server(&["--codec=prost"]).unwrap().reply_gap,
+            Duration::ZERO
+        );
+        for ms in [0, 1, 1000] {
+            let gap = format!("--reply-gap-ms={ms}");
+            assert_eq!(
+                server(&["--codec=prost", &gap]).unwrap().reply_gap,
+                Duration::from_millis(ms)
+            );
+        }
+        for flag in ["--reply-gap-ms", "--reply-gap-ms=-1", "--reply-gap-ms=1001"] {
+            assert!(server(&["--codec=prost", flag]).is_err());
+        }
+        assert!(server(&["--codec=pbrs", "--reply-gap-ms=20"]).is_err());
+        assert!(parse_load_cli_args(&load_args(&["--codec=prost", "--reply-gap-ms=20"])).is_err());
+    }
+
+    #[test]
     fn first_response_latency_requires_matched_prost_server_streaming() {
         for args in [
             vec!["--first-response-latency"],
@@ -3787,7 +3862,8 @@ mod tests {
                     LoadTransport::Tonic => {
                         let config = tonic::transport::ServerTlsConfig::new()
                             .identity(tonic::transport::Identity::from_pem(cert, key));
-                        serve_load_tonic(listener, None, codec, false, Some(config)).await
+                        serve_load_tonic(listener, None, codec, false, Some(config), Duration::ZERO)
+                            .await
                     }
                 }
             });

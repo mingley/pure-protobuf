@@ -434,6 +434,22 @@ contributes no first-response sample. A later failure preserves the sample.
 null at zero. The opt-in uses one extra clock read and synchronized sample
 per observed call. Use the same instrumentation on both sides of a comparison.
 
+<a id="paced-server-streaming"></a>
+
+To measure a paced producer, add `--reply-gap-ms=20` to each
+`load-server --codec=prost` command and keep the client command unchanged.
+Both servers enqueue the first reply immediately.
+After enqueueing each successful reply, the producer waits at least the
+configured gap before constructing the next reply. A four-reply RPC at 20 ms
+therefore includes three application pauses in its completion latency.
+The default is zero (burst mode). The server accepts whole milliseconds from
+0 through 1,000 and includes a nonzero `reply_gap_ms` in its `READY` line.
+Keep that line with the client report and record the gap, reply count and
+offered rate for each comparison. This option applies to the Prost
+`TestService/StreamingOutputCall` benchmark on a separate server process.
+The loopback regression observes the first and final replies for all four
+native/Tonic client and server combinations. [TCP load-shape tests](tests/load_shapes.rs)
+
 Build with `--features allocation-counts` to print allocation operations and
 requested bytes since entry into `main`. Reallocation counts as an allocation
 of the requested new size. These totals include setup and instrumentation;

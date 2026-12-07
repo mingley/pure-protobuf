@@ -446,3 +446,61 @@ fn fixed_rpc_count_is_exact_and_cannot_pass_on_partial_work() {
         assert_eq!(run_load(&[value]).0, 2);
     }
 }
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "synchronous CLI test reads its saved report outside an async runtime"
+)]
+fn reply_gap_delivers_the_first_reply_before_completion_on_both_transports() {
+    for peer in ["native", "tonic"] {
+        let mut server = StopServer(
+            Command::new(env!("CARGO_BIN_EXE_rpc-bench"))
+                .args([
+                    "load-server",
+                    "--codec=prost",
+                    "--reply-gap-ms=200",
+                    "--timeout-secs=30",
+                ])
+                .arg(format!("--transport={peer}"))
+                .stdout(Stdio::piped())
+                .spawn()
+                .expect("start paced server"),
+        );
+        let port = read_ready_port(&mut server.0);
+        for client in ["native", "tonic"] {
+            let report = std::env::temp_dir().join(format!(
+                "pbrs-reply-gap-{}-{peer}-{client}.json",
+                std::process::id()
+            ));
+            let (exit, text) = run_load(&[
+                &format!("--server_addr=127.0.0.1:{port}"),
+                &format!("--transport={client}"),
+                "--codec=prost",
+                "--shape=server_stream",
+                "--stream-msgs=2",
+                "--resp-bytes=64",
+                "--rpc-count=1",
+                "--max-in-flight=1",
+                "--duration-secs=5",
+                "--first-response-latency",
+                &format!("--output={}", report.display()),
+            ]);
+            assert_eq!(exit, 0, "{client} client / {peer} server: {text}");
+            let metrics: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&report).expect("read report")).unwrap();
+            std::fs::remove_file(report).expect("remove report");
+            assert_eq!(metrics["successful_rpcs"], 1, "{metrics}");
+            assert_eq!(metrics["first_response_samples"], 1, "{metrics}");
+            let first = metrics["first_response_latency_nanos"]["p50_nanos"]
+                .as_u64()
+                .unwrap();
+            let complete = metrics["e2e_latency_nanos"]["p50_nanos"].as_u64().unwrap();
+            // One RPC, two messages and one 200 ms gap. Allow half the gap for
+            // client scheduling, while requiring visible progress before the last reply.
+            assert!(
+                complete.saturating_sub(first) >= 100_000_000,
+                "{client} / {peer}: {metrics}"
+            );
+        }
+    }
+}

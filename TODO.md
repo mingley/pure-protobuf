@@ -142,8 +142,11 @@ fixture. Retain the raw samples, including ties and losses.
    Collapsing ready-handler polls changed throughput by −0.65% and +0.45%
    on two hosts. Measure server CPU per RPC and end-to-end p99 alongside
    throughput, with unary and single-stream controls. Measure when ready
-   DATA and trailers reach the writer, and retain paced first-message latency
-   as a control. [Fixed-total stream profile](docs/evidence/grpc-stream-shapes-20261203/README.md)
+   DATA and trailers reach the writer. For paced first-message latency, use
+   the same `--reply-gap-ms` on native and Tonic servers and record the gap
+   with the offered rate, successes, first-reply p99 and complete-stream p99.
+   [Paced server commands](rpc-bench/README.md#paced-server-streaming) ·
+   [Fixed-total stream profile](docs/evidence/grpc-stream-shapes-20261203/README.md)
    Include the
    [large-unary latency case](docs/benchmarks/release-v0.2.2.md#grpc-over-tcp) when testing buffer changes.
    [Scheduler host one](https://github.com/mingley/pure-protobuf/actions/runs/44677356908/artifacts/14602583169) ·

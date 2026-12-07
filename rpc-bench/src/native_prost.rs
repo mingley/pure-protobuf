@@ -16,8 +16,11 @@ use crate::{
 use pbrs_grpc::codec::prost::Streaming;
 use pbrs_grpc::{Channel, Request, Response, Status};
 
-pub fn router() -> pbrs_grpc::Router {
-    pbrs_grpc::Server::new(native_prost_gen::TestServiceServer::new(Interop)).into_router()
+pub fn router(reply_gap: std::time::Duration) -> pbrs_grpc::Router {
+    pbrs_grpc::Server::new(native_prost_gen::TestServiceServer::new(Interop {
+        reply_gap,
+    }))
+    .into_router()
 }
 
 pub async fn run(
@@ -261,7 +264,9 @@ pub async fn run(
     }
 }
 
-pub struct Interop;
+pub struct Interop {
+    reply_gap: std::time::Duration,
+}
 
 impl native_prost_gen::TestService for Interop {
     async fn empty_call(
@@ -299,21 +304,15 @@ impl native_prost_gen::TestService for Interop {
         let sizes: Vec<i32> = request.response_parameters.iter().map(|p| p.size).collect();
         drop(request);
         let (tx, stream) = Streaming::channel(8);
+        let gap = self.reply_gap;
         tokio::spawn(async move {
-            for size in sizes {
-                let body = match payload::response_body(usize::try_from(size.max(0)).unwrap_or(0)) {
-                    Ok(body) => body,
+            for (index, size) in sizes.into_iter().enumerate() {
+                let response = match crate::prost_stream_reply(size, index, gap).await {
+                    Ok(reply) => reply,
                     Err(error) => {
                         tx.fail(Status::invalid_argument(error)).await;
                         return;
                     }
-                };
-                let response = prost_gen::StreamingOutputCallResponse {
-                    payload: Some(prost_gen::Payload {
-                        body,
-                        ..Default::default()
-                    }),
-                    ..Default::default()
                 };
                 if tx.send(response).await.is_err() {
                     break;
