@@ -1,0 +1,8 @@
+{"shape": "unary", "pushback_ms": 25, "terminal": "UNAVAILABLE", "previous_attempts": [null, "1", "2", "3", "4"], "arrival_ms": [68.232, 28.16, 68.516, 229.714]}
+{"shape": "unary", "pushback_ms": 25, "terminal": "OK", "previous_attempts": [null, "1", "2", "3", "4"], "arrival_ms": [65.856, 27.888, 55.16, 196.008]}
+{"shape": "unary", "pushback_ms": 0, "terminal": "UNAVAILABLE", "previous_attempts": [null, "1", "2", "3", "4"], "arrival_ms": [55.454, 1.82, 66.865, 200.562]}
+{"shape": "unary", "pushback_ms": 0, "terminal": "OK", "previous_attempts": [null, "1", "2", "3", "4"], "arrival_ms": [68.639, 1.703, 55.558, 286.594]}
+{"shape": "server-stream", "pushback_ms": 25, "terminal": "UNAVAILABLE", "previous_attempts": [null, "1", "2", "3", "4"], "arrival_ms": [51.039, 28.623, 128.911, 293.492]}
+{"shape": "server-stream", "pushback_ms": 25, "terminal": "OK", "previous_attempts": [null, "1", "2", "3", "4"], "arrival_ms": [70.698, 27.795, 61.155, 209.95]}
+{"shape": "server-stream", "pushback_ms": 0, "terminal": "UNAVAILABLE", "previous_attempts": [null, "1", "2", "3", "4"], "arrival_ms": [59.498, 1.718, 53.457, 209.837]}
+{"shape": "server-stream", "pushback_ms": 0, "terminal": "OK", "previous_attempts": [null, "1", "2", "3", "4"], "arrival_ms": [54.376, 1.798, 58.236, 257.739]}

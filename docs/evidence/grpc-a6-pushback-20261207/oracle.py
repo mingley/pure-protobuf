@@ -1,8 +1,8 @@
 """Official grpcio server, with either its own or a supplied native TCP client."""
+import argparse
 import concurrent.futures
 import json
 import subprocess
-import sys
 import time
 
 import grpc
@@ -27,12 +27,15 @@ def official_client(addr, kind):
         raise AssertionError("expected terminal failure")
 
 
-def capture(kind, push_ms, native, succeeds):
+def capture(kind, push_ms, native, succeeds, check_counts):
     attempts = []
 
     def handle(request, context):
         assert request == (b"\x0a\x01x" if native else b"x")
-        previous = dict(context.invocation_metadata()).get("grpc-previous-rpc-attempts")
+        counts = [value for key, value in context.invocation_metadata()
+                  if key == "grpc-previous-rpc-attempts"]
+        assert len(counts) <= 1, counts
+        previous = counts[0] if counts else None
         attempts.append((time.monotonic_ns(), previous))
         if succeeds and len(attempts) == 5:
             return b"\x0a\x02ok"
@@ -66,7 +69,7 @@ def capture(kind, push_ms, native, succeeds):
     else:
         assert terminal == ("OK" if succeeds else "UNAVAILABLE"), terminal
         assert len(previous) == 5, previous
-        if not native:
+        if not native or check_counts:
             assert previous == [None, "1", "2", "3", "4"], previous
     gaps = [(b[0] - a[0]) / 1e6 for a, b in zip(attempts, attempts[1:])]
     print(json.dumps({"shape": kind, "pushback_ms": push_ms, "terminal": terminal,
@@ -74,8 +77,11 @@ def capture(kind, push_ms, native, succeeds):
                       "arrival_ms": [round(gap, 3) for gap in gaps]}), flush=True)
 
 
-native_client = sys.argv[1] if len(sys.argv) > 1 else None
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("native_client", nargs="?")
+parser.add_argument("--check-native-counts", action="store_true")
+args = parser.parse_args()
 for shape in ("unary", "server-stream"):
     for push in (25, 0):
-        for recovered in ((False, True) if native_client else (False,)):
-            capture(shape, push, native_client, recovered)
+        for recovered in ((False, True) if args.native_client else (False,)):
+            capture(shape, push, args.native_client, recovered, args.check_native_counts)

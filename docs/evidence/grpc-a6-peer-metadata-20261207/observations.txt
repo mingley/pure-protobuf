@@ -1,0 +1,10 @@
+unary 1 None
+unary 2 Some(1)
+unary 3 Some(2)
+unary 4 Some(3)
+unary 5 Some(4)
+server-stream 1 None
+server-stream 2 Some(1)
+server-stream 3 Some(2)
+server-stream 4 Some(3)
+server-stream 5 Some(4)

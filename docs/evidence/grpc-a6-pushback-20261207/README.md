@@ -46,3 +46,15 @@ evidence=docs/evidence/grpc-a6-pushback-20261207
 python3 "$evidence/build_native.py" "$work/native"
 PYTHONPATH="$work/wheel" python3.12 "$evidence/oracle.py" "$work/native"
 ```
+
+With the transport at `5303c71`, the same grpcio server received
+the A6 header exactly once on each retry in all eight calls. Each sequence
+was absent, 1, 2, 3, 4. Four calls recovered on attempt five, and four
+ended with their scripted `UNAVAILABLE`. The standalone Cargo consumer
+uses the checkout's public API and verifies its registry dependencies
+against the workspace lockfile.
+[Post-fix wire observations](native-counts.jsonl) · [Official client against native server handlers](../grpc-a6-peer-metadata-20261207/README.md)
+
+```sh
+PYTHONPATH="$work/wheel" python3.12 "$evidence/oracle.py" --check-native-counts "$work/native"
+```

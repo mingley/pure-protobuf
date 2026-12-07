@@ -132,7 +132,7 @@ Native server handlers and interceptors can read the received count with
 `metadata().previous_rpc_attempts()`. The accessor accepts one unsigned
 decimal header that fits in a `u32`. It returns `None` for an absent,
 duplicate or malformed field. Applications can use the peer-reported value
-for diagnostics. [A6 exposed retry metadata](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#exposed-retry-metadata) · [HTTP/2 assertions](../pbrs-grpc/tests/policy_retry.rs)
+for diagnostics. [A6 exposed retry metadata](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#exposed-retry-metadata) · [HTTP/2 assertions](../pbrs-grpc/tests/policy_retry.rs) · [Official client to native handler](evidence/grpc-a6-peer-metadata-20261207/README.md) · [Native client to official server](evidence/grpc-a6-pushback-20261207/README.md#native-client-against-the-official-server)
 
 ## 2. Call and Attempt Lifecycle State Machine
 
