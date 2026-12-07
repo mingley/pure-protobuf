@@ -6,6 +6,11 @@
 
 ### Since the local rehearsal at da138ab
 
+- Mapping a native server request now defers building TCP connection
+  extensions until a handler reads them or takes the request parts.
+  Generated Prost-compatible handlers that only consume the message avoid
+  three allocation requests per mapped TCP request in the measured unary case.
+
 - Native gRPC clients now reject a packed `google.rpc.Status` whose code
   conflicts with the outer `grpc-status` when reading typed error details.
   `Status::rpc()` and `Status::error_details()` return `INTERNAL`. The

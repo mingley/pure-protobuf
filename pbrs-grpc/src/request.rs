@@ -283,6 +283,10 @@ impl<T> Request<T> {
     #[must_use]
     pub fn into_message_and_parts(self) -> (T, Parts) {
         self.publish_connect_info();
+        self.into_parts_inner()
+    }
+
+    fn into_parts_inner(self) -> (T, Parts) {
         let extensions = self.extensions.into_inner();
         (
             self.message,
@@ -364,7 +368,8 @@ impl<T> Request<T> {
     /// extensions, and a [`Self::set_user_agent`] override.
     #[must_use]
     pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Request<U> {
-        let (message, parts) = self.into_message_and_parts();
+        // Both envelopes retain the addresses needed for lazy connect info.
+        let (message, parts) = self.into_parts_inner();
         Request::<U>::from_message_and_parts(f(message), parts)
     }
 
@@ -3507,6 +3512,34 @@ mod tests {
                 assert_eq!(info.remote_addr(), request.remote_addr());
                 assert_eq!(info.local_addr(), request.local_addr());
             }
+        }
+    }
+
+    #[test]
+    fn mapping_keeps_unobserved_connect_info_lazy() {
+        let peer = "127.0.0.1:12345".parse().expect("peer");
+        for read_before_split in [false, true] {
+            let request = Request::from_metadata(1, crate::Metadata::new(), Some(peer), None, None);
+            let mapped = request.map(|number| number.to_string());
+            assert!(mapped.extensions.get().is_empty());
+            assert_eq!(mapped.get_ref(), "1");
+            if read_before_split {
+                assert_eq!(
+                    mapped
+                        .extensions()
+                        .get::<TcpConnectInfo>()
+                        .and_then(TcpConnectInfo::remote_addr),
+                    Some(peer)
+                );
+            }
+            let (_, parts) = mapped.into_message_and_parts();
+            assert_eq!(
+                parts
+                    .extensions
+                    .get::<TcpConnectInfo>()
+                    .and_then(TcpConnectInfo::remote_addr),
+                Some(peer)
+            );
         }
     }
 
