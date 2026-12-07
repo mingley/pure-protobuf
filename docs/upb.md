@@ -108,6 +108,16 @@ protoc -I proto --descriptor_set_out=/tmp/presence.fds proto/person.proto proto/
 python3 rust_out_person/tests/upb_presence.py /tmp/presence.fds --version 7.35.1
 ```
 
+### Sparse field numbers in Google's generated Rust bindings
+
+The runtime at `35cb2e0` decodes the full field-number skip range in
+Google's MiniDescriptors. On a message with fields 1, 64 and 4095 the
+older table builder could encode field 64 as field 2 and expose a received
+field 4095 as unknown. The fixed runtime matched Google's Rust and C upb
+on typed reads, presence and exact output bytes in 51 cases, including
+two oneofs and field 536870911.
+[Schemas, exact wire bytes and replay](evidence/kernel-sparse-fields-20261207/README.md)
+
 ### Map defaults in Google's generated Rust bindings
 
 For a scalar-valued map, a key-only entry is present and its value is the

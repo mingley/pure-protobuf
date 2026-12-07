@@ -4,6 +4,12 @@
 
 ## Development after the 0.2.4 candidate
 
+- The kernel for Google's generated Rust bindings now reads and writes
+  sparse field numbers correctly when a field-number skip starts with
+  MiniDescriptor digit 31. In a schema with fields 1, 64 and 4095, older
+  builds could write field 64 as field 2 or return the default for a
+  present field 4095. All 51 fixed cases matched Google Rust and C upb.
+  [Affected schemas and wire examples](docs/upb.md#sparse-field-numbers-in-googles-generated-rust-bindings)
 - A native gRPC client now charges each failed unary hedge that qualifies
   for throttling. With four starting tokens, consecutive calls to an
   unavailable backend sent two attempts and then one, down from four on

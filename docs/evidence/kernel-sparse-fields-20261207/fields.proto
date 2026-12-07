@@ -1,0 +1,17 @@
+syntax = "proto2";
+message Sparse {
+  required int32 id = 1;
+  optional int32 near = 64;
+  optional int32 far = 4095;
+}
+message Gaps {
+  optional int32 first = 1;
+  optional int32 before = 31;
+  optional int32 at = 62;
+  optional int32 after = 94;
+  optional int32 multiple = 157;
+  optional int32 longer = 1180;
+  oneof alpha { int32 x = 1181; int32 y = 1212; }
+  oneof beta { int32 p = 1213; int32 q = 1244; }
+  optional int32 high = 536870911;
+}

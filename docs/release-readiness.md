@@ -19,6 +19,13 @@ versions were available to publish and the tag was available to create.
 [Qualified source](https://github.com/mingley/pure-protobuf/commit/9b3b3377510308e7a9838d18788765a36aaaaf6b) ·
 [Release notes](../CHANGELOG.md#unreleased) · [Subsequent development on main](../CHANGELOG.md#post-candidate)
 
+The qualified archive contains the earlier experimental Google Rust kernel.
+For schemas with affected sparse field numbers it can emit an incorrect tag
+or return the default for a present value. Commit `35cb2e0` corrects this on
+main. The native gRPC client also gained per-attempt hedging throttling at
+`317f75a`. A release including these changes needs qualification at its own
+source SHA. [Sparse wire examples](evidence/kernel-sparse-fields-20261207/README.md) · [Hedging results](evidence/grpc-a6-hedge-throttle-20261207/README.md)
+
 The core recognizes short ASCII strings directly when parsing generated
 messages and preserves unknown closed-enum map entries in reflection.
 The native adapter adds balanced plaintext hostname dialing and an A61
