@@ -2,6 +2,9 @@
 
 import importlib.util
 import json
+import os
+import shlex
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -93,6 +96,114 @@ class ConformanceReportTest(unittest.TestCase):
             saved = json.loads((root / "summary.json").read_text())
             self.assertFalse(saved["overall_passed"])
             self.assertEqual(saved["test_counts"]["required_text_run_1"], 0)
+
+
+@unittest.skipUnless(shutil.which("cargo") and shutil.which("rustc") and shutil.which("git"),
+                     "requires Cargo, rustc, and Git")
+class ConformanceExecutableTest(unittest.TestCase):
+    """Real Cargo build with a small pinned-runner stand-in, without downloads."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="conformance fixture ")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        for directory in ("scripts", "vendor/google", "third_party/protobuf/conformance",
+                          "target/conformance-build", "target/release", ".cargo", "src/bin"):
+            (self.root / directory).mkdir(parents=True)
+        scripts = SCRIPT.parent
+        for filename in ("conformance.sh", "conformance-report.py"):
+            shutil.copy2(scripts / filename, self.root / "scripts" / filename)
+        self.executable("scripts/fetch-protobuf.sh", "#!/bin/sh\nexit 0\n")
+        self.executable("target/conformance-build/protoc", "#!/bin/sh\necho fixture-protoc\n")
+        self.executable("target/conformance-build/conformance_test_runner", """#!/usr/bin/env bash
+set -eu
+binary="${!#}"
+printf '%s\\n' "$binary" >> fixture-runs
+"$binary" >> fixture-output
+""" + f"printf '%s' '{both()}'\n")
+        self.executable("target/release/conformance", "#!/bin/sh\necho stale\n")
+        (self.root / "vendor/google/PIN").write_text("v35.1\n")
+        (self.root / "vendor/google/SHA").write_text("fixture-only\n")
+        (self.root / "target/conformance-build/.pbrs-protobuf-pin").write_text("v35.1 fixture-only\n")
+        (self.root / "Cargo.toml").write_text('[package]\nname="pbrs"\nversion="0.0.0"\nedition="2021"\n')
+        (self.root / "src/bin/conformance.rs").write_text('fn main() { println!("current"); }\n')
+        self.env = {**os.environ, "CARGO_NET_OFFLINE": "true", "CARGO_HOME": str(self.root / "cargo-home")}
+        for name in ("CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_TARGET", "CONFORMANCE_OUTPUT_DIR"):
+            self.env.pop(name, None)
+        self.host = next(line.removeprefix("host: ") for line in
+                         subprocess.check_output(["rustc", "-vV"], text=True).splitlines()
+                         if line.startswith("host: "))
+        (self.root / ".cargo/config.toml").write_text(
+            f'[build]\ntarget-dir = "configured target"\ntarget = "{self.host}"\n')
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "Cargo.toml", "src", "scripts"], cwd=self.root, check=True)
+        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                        "-c", "commit.gpgSign=false", "commit", "-qm", "fixture"], cwd=self.root, check=True)
+
+    def executable(self, path, content):
+        path = self.root / path
+        path.write_text(content)
+        path.chmod(0o755)
+
+    def qualify(self):
+        return subprocess.run(["bash", "scripts/conformance.sh"], cwd=self.root, env=self.env,
+                              text=True, capture_output=True, timeout=30)
+
+    def test_runner_receives_current_cargo_executable_for_config_and_env_targets(self):
+        for target in ("configured target", "environment override"):
+            with self.subTest(target=target):
+                if target == "environment override":
+                    self.env["CARGO_TARGET_DIR"] = str(self.root / target)
+                (self.root / "fixture-output").write_text("")
+                (self.root / "fixture-runs").write_text("")
+                result = self.qualify()
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                observed = (self.root / "fixture-output").read_text().splitlines()
+                self.assertEqual(observed, ["current"] * 3)
+                expected = self.root / target / self.host / "release/conformance"
+                self.assertEqual((self.root / "fixture-runs").read_text().splitlines(), [str(expected)] * 3)
+
+    def test_failed_build_cannot_reuse_preceding_pass_logs(self):
+        result = self.qualify()
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        before = (self.root / "fixture-runs").read_bytes()
+        (self.root / "src/bin/conformance.rs").write_text('compile_error!("fixture build failed");\n')
+        result = self.qualify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("fixture build failed", result.stderr)
+        self.assertEqual((self.root / "fixture-runs").read_bytes(), before)
+        summary = json.loads((self.root / "target/conformance-out/summary.json").read_text())
+        self.assertFalse(summary["overall_passed"])
+        self.assertEqual([run["status"] for run in summary["runs"].values()], ["not_run"] * 3)
+
+    def test_failed_runner_setup_cannot_reuse_old_summary(self):
+        result = self.qualify()
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.executable("scripts/fetch-protobuf.sh", "#!/bin/sh\nexit 17\n")
+        result = self.qualify()
+        self.assertEqual(result.returncode, 17, result.stderr + result.stdout)
+        summary = json.loads((self.root / "target/conformance-out/summary.json").read_text())
+        self.assertFalse(summary["overall_passed"])
+        self.assertEqual([run["status"] for run in summary["runs"].values()], ["not_run"] * 3)
+
+    def test_unusable_or_failed_cargo_build_never_launches_runner(self):
+        (self.root / "bin").mkdir()
+        self.env["PATH"] = str(self.root / "bin") + os.pathsep + self.env["PATH"]
+        artifact = {"reason": "compiler-artifact", "manifest_path": str(self.root / "Cargo.toml"),
+                    "target": {"kind": ["bin"], "name": "conformance"},
+                    "executable": str(self.root / "target/release/conformance")}
+        for label, messages, status in (
+            ("other package", [dict(artifact, manifest_path=str(self.root / "other/Cargo.toml"))], 0),
+            ("missing file", [dict(artifact, executable=str(self.root / "absent"))], 0),
+            ("ambiguous", [artifact, dict(artifact, executable=str(self.root / "another"))], 0),
+            ("failed build with artifact", [artifact], 73),
+        ):
+            with self.subTest(label=label):
+                output = "\n".join(map(json.dumps, messages))
+                self.executable("bin/cargo", f"#!/bin/sh\nprintf '%s\\n' {shlex.quote(output)}\nexit {status}\n")
+                result = self.qualify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse((self.root / "fixture-runs").exists())
 
 
 if __name__ == "__main__":

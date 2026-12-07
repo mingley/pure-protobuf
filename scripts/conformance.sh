@@ -5,12 +5,36 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+OUT="${CONFORMANCE_OUTPUT_DIR:-$ROOT/target/conformance-out}"
+OUT_REQ1="$OUT/required_1"
+OUT_REQ2="$OUT/required_2"
+OUT_REC="$OUT/recommended"
+mkdir -p "$OUT" "$OUT_REQ1" "$OUT_REQ2" "$OUT_REC"
+# Only qualification evidence from this invocation can feed its summary.
+rm -f -- "$OUT/summary.json" "$OUT_REQ1/runner.log" "$OUT_REQ2/runner.log" "$OUT_REC/runner.log"
+PIN="$(cat "$ROOT/vendor/google/PIN")"
+SHA="$(cat "$ROOT/vendor/google/SHA")"
+
+GIT_COMMIT="$(git rev-parse HEAD 2>/dev/null || echo "${GITHUB_SHA:-unknown}")"
+GIT_DIRTY=0
+if ! git diff --quiet HEAD --; then
+  GIT_DIRTY=1
+fi
+TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+EDITION="2023"
+
+write_summary() {
+  python3 "$ROOT/scripts/conformance-report.py" \
+    "$OUT" "$PIN" "$SHA" "$GIT_COMMIT" "$TIMESTAMP" "$EDITION" "$GIT_DIRTY"
+}
+
+trap 'write_summary || echo "::error::conformance report incomplete" >&2' EXIT
+
+# Cargo configuration can change both the target directory and the target triple.
 ./scripts/fetch-protobuf.sh
 BUILD="$ROOT/target/conformance-build"
 RUNNER="$BUILD/conformance_test_runner"
 PROTOC="$BUILD/protoc"
-PIN="$(cat "$ROOT/vendor/google/PIN")"
-SHA="$(cat "$ROOT/vendor/google/SHA")"
 STAMP="$BUILD/.pbrs-protobuf-pin"
 EXPECTED_STAMP="$PIN $SHA"
 if [[ ! -x "$RUNNER" || ! -x "$PROTOC" || ! -f "$STAMP" || "$(cat "$STAMP")" != "$EXPECTED_STAMP" ]]; then
@@ -45,29 +69,30 @@ if grep -rni "edition[_]*2024" "$ROOT/third_party/protobuf/conformance/" 2>/dev/
   exit 1
 fi
 echo "pinned conformance runner has no Edition 2024 cases; max-2023 remains the qualification ceiling"
-OUT="${CONFORMANCE_OUTPUT_DIR:-$ROOT/target/conformance-out}"
-OUT_REQ1="$OUT/required_1"
-OUT_REQ2="$OUT/required_2"
-OUT_REC="$OUT/recommended"
-mkdir -p "$OUT" "$OUT_REQ1" "$OUT_REQ2" "$OUT_REC"
+BIN="$(cargo build --release --bin conformance --message-format=json-render-diagnostics |
+  python3 -c '
+import json
+import os
+from pathlib import Path
+import sys
 
-GIT_COMMIT="$(git rev-parse HEAD 2>/dev/null || echo "${GITHUB_SHA:-unknown}")"
-GIT_DIRTY=0
-if ! git diff --quiet HEAD --; then
-  GIT_DIRTY=1
-fi
-TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-EDITION="2023"
-
-write_summary() {
-  python3 "$ROOT/scripts/conformance-report.py" \
-    "$OUT" "$PIN" "$SHA" "$GIT_COMMIT" "$TIMESTAMP" "$EDITION" "$GIT_DIRTY"
-}
-
-trap 'write_summary || echo "::error::conformance report incomplete" >&2' EXIT
-
-cargo build --release --bin conformance
-BIN="$ROOT/target/release/conformance"
+manifest = Path("Cargo.toml").resolve()
+paths = set()
+for line in sys.stdin:
+    message = json.loads(line)
+    target = message.get("target", {})
+    if (message.get("reason") == "compiler-artifact"
+            and target.get("name") == "conformance" and target.get("kind") == ["bin"]
+            and message.get("executable") and Path(message["manifest_path"]).resolve() == manifest):
+        paths.add(message["executable"])
+if len(paths) != 1:
+    sys.exit(f"expected one conformance executable from {manifest}, got {len(paths)}")
+path = paths.pop()
+if not os.path.isfile(path) or not os.access(path, os.X_OK):
+    sys.exit(f"Cargo conformance executable is missing or not executable: {path}")
+print(path)
+')"
+echo "using Cargo conformance executable: $BIN"
 
 OVERALL_FAILED=0
 
