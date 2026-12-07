@@ -653,6 +653,37 @@ fn fl07_vec20_throttling_validated() {
     );
 }
 
+#[tokio::test]
+async fn retry_throttling_capacity_is_bounded() {
+    let channel = Channel::connect_lazy("127.0.0.1:1").expect("lazy channel");
+    for (capacity, expected) in [("999.5", 999.5), ("1000", 1000.0), ("1e3", 1000.0)] {
+        let doc = format!(
+            r#"{{"methodConfig": [], "retryThrottling": {{"maxTokens": {capacity}, "tokenRatio": 0.5466}}}}"#
+        );
+        let attached = channel
+            .clone()
+            .service_config(&doc)
+            .expect("valid capacity");
+        let config = attached.service_config_doc().expect("attached document");
+        let throttle = config.retry_throttling().expect("throttling");
+        assert_eq!(throttle.max_tokens, expected);
+        assert_eq!(throttle.token_ratio, 0.5466);
+    }
+
+    for doc in [
+        r#"{"retryThrottling":{"maxTokens":1000.001,"tokenRatio":0.5}}"#,
+        r#"{"methodConfig":[],"retryThrottling":{"maxTokens":1001,"tokenRatio":0.5}}"#,
+        r#"{"retryThrottling":{"maxTokens":18014398509481984,"tokenRatio":0.5}}"#,
+    ] {
+        assert_invalid(doc, &["retryThrottling.maxTokens", "1000"]);
+        let err = channel
+            .clone()
+            .service_config(doc)
+            .expect_err("oversized capacity");
+        assert_eq!(err.code(), Code::InvalidArgument);
+    }
+}
+
 #[test]
 fn fl07_vec21_unknown_lb_policy_skips() {
     let doc = format!(

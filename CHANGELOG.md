@@ -4,6 +4,10 @@
 
 ## Development after the 0.2.4 candidate
 
+- The gRPC service-config parser rejects `retryThrottling.maxTokens` above
+  the A6 ceiling of 1000. This also prevents a configuration so large that
+  a one-token debit rounds back to the original balance.
+  [Service-config bounds](docs/service-config.md#8-throttling)
 - The native gRPC client restarts exponential backoff after a server asks it
   to retry immediately or after a delay. This fixes unary and server-streaming
   calls that could miss their deadline on a later retry. The configured

@@ -238,9 +238,14 @@ Commitment here means "this call will not be re-sent by the kernel":
 
 ## 8. Throttling
 
-Channel-wide `retryThrottling` (`maxTokens`, `tokenRatio`, both required,
-positive, finite) is a token bucket shared by every method on the channel
-(lineage-shared across clones):
+Channel clones share one retry token bucket across their methods. Service
+config JSON requires finite positive `maxTokens` and `tokenRatio`.
+The maximum capacity is 1000 tokens inclusive. Fractional capacities up to
+that limit are accepted and the parser retains the supplied ratio precision.
+The pinned gRFC specifies the ceiling in both descriptions of the field.
+grpc-go checks the same ceiling when parsing a document with `methodConfig`.
+C-core parses an integer capacity and truncates fractional ratios after three
+decimal places. [A6 validation](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#validation-of-retrythrottling) · [grpc-go parser](https://github.com/grpc/grpc-go/blob/12f41e017d38ce2bc477775348b0f94fa98d168e/service_config.go#L211-L266) · [C-core parser](https://github.com/grpc/grpc/blob/507a953784e9ea8e02b2bae95f0c0568eb1b6ac1/src/core/client_channel/retry_service_config.cc#L56-L110)
 
 - Starts full at `maxTokens`. Each failed call removes 1 token; each
   successful call refunds `tokenRatio`, capped at `maxTokens`.
@@ -419,7 +424,7 @@ baseline `f0 = {"maxAttempts": 3, "initialBackoff": "0.1s", "maxBackoff":
 ### 13.3 Throttling, LB, precedence
 
 19. `{"retryThrottling": {"maxTokens": 10, "tokenRatio": 0.5}}` → valid.
-20. `retryThrottling` non-object / missing either field / `maxTokens: 0` /
+20. `retryThrottling` non-object / missing either field / `maxTokens: 0` or above 1000 /
     `tokenRatio: -1` / non-finite → invalid.
 21. `loadBalancingConfig` with an unknown policy name → valid; selection
     skips it (A24). LB entries never invalidate the retry/throttling parse.

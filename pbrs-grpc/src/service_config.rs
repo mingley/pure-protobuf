@@ -255,7 +255,7 @@ pub struct HedgingPolicy {
 /// A6 retry-throttling budget shared by every method on the channel.
 #[derive(Clone, Debug)]
 pub struct RetryThrottling {
-    /// Token bucket capacity.
+    /// Token bucket capacity. Service config JSON accepts values greater than zero and at most 1000.
     pub max_tokens: f64,
     /// Tokens refunded per successful call.
     pub token_ratio: f64,
@@ -952,6 +952,11 @@ fn parse_throttling(value: &serde_json::Value) -> Result<RetryThrottling, Status
         .as_object()
         .ok_or_else(|| Status::invalid_argument("retryThrottling must be an object"))?;
     let max_tokens = parse_throttle_field(obj, "maxTokens")?;
+    if max_tokens > 1000.0 {
+        return Err(Status::invalid_argument(
+            "retryThrottling.maxTokens must be at most 1000",
+        ));
+    }
     let token_ratio = parse_throttle_field(obj, "tokenRatio")?;
     Ok(RetryThrottling {
         max_tokens,
