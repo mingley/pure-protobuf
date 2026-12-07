@@ -272,15 +272,20 @@ successes. Java and C-core truncate that ratio to `0.500`.
   retryable peer status or a peer refusal debits the bucket once. Commitment
   prevents another attempt on that call. Local read and framing errors leave
   the bucket alone. [Public clients against an official server](evidence/grpc-a6-stream-throttle-20261207/README.md)
-- A resolver update retains the shared bucket when `maxTokens` and
-  `tokenRatio` have the same numeric values. Changing a method's retry limit
-  during an outage therefore preserves the depleted budget. Changing either
-  throttling parameter starts a full bucket for new calls. Calls already in
-  progress retain their original bucket. Pinned C-core also reuses an
-  unchanged bucket and scales its balance when the capacity changes.
-  Pinned grpc-go installs a full bucket when it reapplies service config.
-  A6 specifies initialization and per-call accounting and leaves config
-  replacement unspecified. [Resolver regression](../pbrs-grpc/tests/service_config.rs) · [C-core](https://github.com/grpc/grpc/blob/3252a89f10d8e92997862167ca7d095ecda85973/src/core/client_channel/retry_throttle.cc#L49-L93) · [grpc-go](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/clientconn.go#L1133-L1153)
+- While throttling stays enabled, a resolver update preserves the fraction
+  of the channel's retry budget that remains. For instance, a balance of
+  two out of four tokens becomes four out of eight. A new credit ratio
+  applies to later completions, including those from calls already in flight.
+  Each call still uses the qualifying statuses in its original method policy.
+  Ordinary decimal configurations round the scaled balance down to the
+  nearest milli-token. Disabling and re-enabling throttling starts a fresh
+  bucket. A separately connected channel also starts full.
+- A6 leaves config replacement unspecified. C-core scales the old balance
+  and forwards old call completions to the replacement. grpc-go creates a
+  fresh full bucket when it reapplies service config.
+  [Native DNS and wire regressions](../pbrs-grpc/tests/service_config.rs) ·
+  [C-core](https://github.com/grpc/grpc/blob/3252a89f10d8e92997862167ca7d095ecda85973/src/core/client_channel/retry_throttle.cc#L44-L126) ·
+  [grpc-go](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/clientconn.go#L1133-L1153)
 - A client-streaming call credits a complete, decoded OK response. A
   bidirectional call settles an observed terminal response like a server
   stream. A qualifying peer error on either shape debits the bucket even
@@ -582,14 +587,11 @@ Each policy attempt re-acquires a connection through the pool/LB in force:
 2. **Replay for client-streaming and bidirectional methods.** The method's
    configured failure codes affect throttling. Additional attempts require
    rules and limits for buffering the caller's messages (§7).
-3. **Changed throttling parameters.** Qualify balance continuity when a
-   resolver replaces a bucket with a different capacity or credit ratio.
-   Section 8 covers same-parameter refreshes and per-call accounting.
-4. **`"0s"` backoff/pushback semantics:** vector 13 accepts `"0s"`. A zero
+3. **`"0s"` backoff/pushback semantics:** vector 13 accepts `"0s"`. A zero
    initial backoff plus jitter yields ~zero sleeps (hot retry loop until
    throttling or attempts bite). Should `initialBackoff: "0s"` be invalid,
    or is operator's-choice with the attempt cap sufficient?
-5. **Throttler scope:** the bucket is channel-lineage-wide. With a shared
+4. **Throttler scope:** the bucket is channel-lineage-wide. With a shared
    `Channel` serving hot and cold methods, one method's outage throttles
    the other's retries. Acceptable per A6, or do we want a documented
    per-method opt-out later?

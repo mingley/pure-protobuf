@@ -49,9 +49,10 @@
   unavailable backend sent two attempts and then one, down from four on
   each call. A previously dispatched attempt can still succeed.
   [Attempt counts against grpcio and grpc-java](docs/evidence/grpc-a6-hedge-throttle-20261207/README.md)
-- Resolver updates that change a method policy preserve the channel's retry
-  budget when the throttling parameters match. A DNS service-config refresh
-  during an outage can no longer grant extra retries by refilling that bucket.
+- A native gRPC client's retry budget survives DNS service-config changes.
+  Doubling the capacity doubles the remaining balance. A call already in
+  flight uses the new refund rate and the failure codes selected at its
+  start. A resolver refresh during an outage therefore preserves throttling.
   [Retry throttling on resolver updates](docs/service-config.md#8-throttling)
 - A pending or abandoned server stream no longer refunds the native gRPC
   client's retry budget. A completed OK stream refunds once. A qualifying

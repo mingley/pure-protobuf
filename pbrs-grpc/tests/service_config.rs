@@ -28,7 +28,7 @@ use pbrs_grpc::resolver::{
 };
 use pbrs_grpc::{
     Channel, Code, LbPolicyConfig, MethodName, Request, Response, RetryPolicy, ServerConfig,
-    ServiceConfig, Status,
+    ServiceConfig, Status, Streaming,
 };
 use std::future::Future;
 use std::io;
@@ -64,10 +64,26 @@ struct Flaky {
 impl Greeter for Flaky {
     async fn say_hello(
         &self,
-        _request: Request<HelloRequest>,
+        request: Request<HelloRequest>,
     ) -> Result<Response<HelloReply>, Status> {
         self.attempts.fetch_add(1, Ordering::SeqCst);
-        Err(Status::unavailable("flaky"))
+        let mut status = Status::unavailable("flaky");
+        if request.get_ref().name().as_bytes() == b"single debit" {
+            status.set_retry_pushback(pbrs_grpc::Pushback::DoNotRetry);
+        }
+        Err(status)
+    }
+
+    async fn server_hello(
+        &self,
+        request: Request<HelloRequest>,
+    ) -> Result<Response<Streaming<HelloReply>>, Status> {
+        let (sender, stream) = Streaming::channel(2);
+        sender.send(HelloReply::new()).await?;
+        if request.get_ref().name().as_bytes() == b"held failure" {
+            sender.fail(Status::deadline_exceeded()).await;
+        }
+        Ok(Response::new(stream))
     }
 }
 
@@ -94,7 +110,7 @@ impl DnsLookup for ScriptA {
 
 /// TXT cell the test rewrites between refreshes.
 enum TxtOutcome {
-    Doc(&'static str),
+    Doc(String),
     Garbage,
     Fail,
 }
@@ -109,7 +125,7 @@ impl TxtLookup for CellTxt {
         _name: &str,
     ) -> Pin<Box<dyn Future<Output = Result<Vec<String>, io::Error>> + Send + '_>> {
         Box::pin(async move {
-            match *self.current.lock().await {
+            match &*self.current.lock().await {
                 TxtOutcome::Doc(doc) => Ok(vec![doc.to_owned()]),
                 TxtOutcome::Garbage => Ok(vec!["{not json".to_owned()]),
                 TxtOutcome::Fail => Err(io::Error::other("scripted txt failure")),
@@ -161,7 +177,7 @@ async fn wait_for_retry(channel: &Channel, want: bool) {
 #[tokio::test]
 async fn snapshot_carries_txt_document() {
     let txt = Arc::new(CellTxt {
-        current: tokio::sync::Mutex::new(TxtOutcome::Doc(RETRY_DOC)),
+        current: tokio::sync::Mutex::new(TxtOutcome::Doc(RETRY_DOC.into())),
     });
     let a = Arc::new(ScriptA {
         steps: tokio::sync::Mutex::new(vec![vec!["10.9.9.9:443".parse().expect("addr")]]),
@@ -219,7 +235,7 @@ async fn resolver_update_with_unchanged_throttling_preserves_retry_budget() {
     .await
     .expect("serve");
     let txt = Arc::new(CellTxt {
-        current: tokio::sync::Mutex::new(TxtOutcome::Doc(INITIAL)),
+        current: tokio::sync::Mutex::new(TxtOutcome::Doc(INITIAL.into())),
     });
     let dns = Arc::new(ScriptA {
         steps: tokio::sync::Mutex::new(vec![vec![addr]]),
@@ -238,7 +254,7 @@ async fn resolver_update_with_unchanged_throttling_preserves_retry_budget() {
     assert_eq!(err.code(), Code::Unavailable);
     assert_eq!(attempts.load(Ordering::SeqCst), 2);
 
-    *txt.current.lock().await = TxtOutcome::Doc(UPDATED);
+    *txt.current.lock().await = TxtOutcome::Doc(UPDATED.into());
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let adopted = channel.service_config_doc().is_some_and(|doc| {
@@ -267,10 +283,141 @@ async fn resolver_update_with_unchanged_throttling_preserves_retry_budget() {
     );
 }
 
+fn budget_doc(capacity: u32, ratio: u32, attempts: u32) -> String {
+    // In-flight calls retain the status codes selected at their start.
+    let codes = if attempts == 2 {
+        vec!["UNAVAILABLE", "DEADLINE_EXCEEDED"]
+    } else {
+        vec!["UNAVAILABLE"]
+    };
+    serde_json::json!({
+        "retryThrottling": {"maxTokens": capacity, "tokenRatio": ratio},
+        "methodConfig": [{"name":[{}], "retryPolicy": {
+            "maxAttempts": attempts, "initialBackoff":"0s", "maxBackoff":"0s",
+            "backoffMultiplier":1, "retryableStatusCodes":codes
+        }}]
+    })
+    .to_string()
+}
+
+async fn probe_attempts(client: &GreeterClient, attempts: &AtomicUsize, name: &str) -> usize {
+    let before = attempts.load(Ordering::SeqCst);
+    let status = client
+        .say_hello(Request::new(req(name)))
+        .await
+        .expect_err("scripted UNAVAILABLE");
+    assert_eq!(status.code(), Code::Unavailable);
+    attempts.load(Ordering::SeqCst) - before
+}
+
+async fn check_delayed_settlement(old_capacity: u32, capacity: u32, old_ratio: u32, success: bool) {
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let (addr, _guard) = common::serve(
+        Flaky {
+            attempts: attempts.clone(),
+        },
+        ServerConfig::new(),
+    )
+    .await
+    .expect("serve");
+    let txt = Arc::new(CellTxt {
+        current: tokio::sync::Mutex::new(TxtOutcome::Doc(budget_doc(old_capacity, old_ratio, 2))),
+    });
+    let dns = Arc::new(ScriptA {
+        steps: tokio::sync::Mutex::new(vec![vec![addr]]),
+    });
+    let resolver = ResolverConfig::with_dns_provider(bounds(), dns).with_txt_provider(txt.clone());
+    let target = "dns:///cfg.invalid:443";
+    let channel = Channel::connect_uri(target, resolver.clone())
+        .await
+        .expect("initial channel");
+    let client = GreeterClient::new(channel.clone());
+    if success {
+        // Each two-attempt call consumes two tokens. Stop at exactly half.
+        for _ in 0..old_capacity / 4 {
+            assert_eq!(probe_attempts(&client, &attempts, "prime").await, 2);
+        }
+    } else if capacity == 8 {
+        assert_eq!(probe_attempts(&client, &attempts, "single debit").await, 1); // 4 → 3
+    }
+    let name = if success { "held OK" } else { "held failure" };
+    let mut held = client
+        .server_hello(Request::new(req(name)))
+        .await
+        .expect("old RPC headers")
+        .into_inner();
+    assert!(held.message().await.expect("first DATA").is_some());
+
+    *txt.current.lock().await = TxtOutcome::Doc(budget_doc(capacity, 3, 3));
+    while !channel.service_config_doc().is_some_and(|doc| {
+        doc.method_config("helloworld.Greeter", "SayHello")
+            .and_then(|m| m.retry_policy.as_ref())
+            .is_some_and(|policy| policy.max_attempts == 3)
+    }) {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    if success {
+        assert_eq!(
+            probe_attempts(&client, &attempts, "before old OK").await,
+            1,
+            "depleted budget refilled during update"
+        );
+        let independent = GreeterClient::new(
+            Channel::connect_uri(target, resolver)
+                .await
+                .expect("independent channel"),
+        );
+        let fresh = if capacity == 8 { 3 } else { 2 };
+        assert_eq!(
+            probe_attempts(&independent, &attempts, "fresh").await,
+            fresh,
+            "separate channel starts full"
+        );
+        held.trailers().await.expect("old successful trailers");
+        assert_eq!(
+            probe_attempts(&client, &attempts, "after old OK").await,
+            2,
+            "old OK uses the new refund"
+        );
+    } else {
+        let error = held.trailers().await.expect_err("old qualifying failure");
+        assert_eq!(error.code(), Code::DeadlineExceeded);
+        assert_eq!(
+            probe_attempts(&client, &attempts, "after old failure").await,
+            1,
+            "old attempt debits the current balance"
+        );
+    }
+}
+
+#[tokio::test]
+async fn resolver_preserves_balance_and_credits_old_calls_at_the_new_ratio() {
+    for (old_capacity, capacity, old_ratio) in [(4, 4, 3), (4, 8, 3), (8, 4, 3), (4, 4, 1)] {
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            check_delayed_settlement(old_capacity, capacity, old_ratio, true),
+        )
+        .await
+        .expect("resolver and peer completed");
+    }
+}
+
+#[tokio::test]
+async fn resolver_debits_old_calls_using_their_original_qualifying_statuses() {
+    for (old_capacity, capacity, old_ratio) in [(4, 4, 3), (4, 8, 3), (8, 4, 3), (4, 4, 1)] {
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            check_delayed_settlement(old_capacity, capacity, old_ratio, false),
+        )
+        .await
+        .expect("resolver and peer completed");
+    }
+}
+
 #[tokio::test]
 async fn invalid_updates_keep_last_good_and_valid_updates_apply() {
     let txt = Arc::new(CellTxt {
-        current: tokio::sync::Mutex::new(TxtOutcome::Doc(RETRY_DOC)),
+        current: tokio::sync::Mutex::new(TxtOutcome::Doc(RETRY_DOC.into())),
     });
     let attempts = Arc::new(AtomicUsize::new(0));
     let worker = Arc::clone(&attempts);
@@ -319,7 +466,7 @@ async fn invalid_updates_keep_last_good_and_valid_updates_apply() {
     assert!(has_retry(&channel.service_config_doc().expect("kept good")));
 
     // Phase 3: a new valid document applies live: 1 attempt, no retry.
-    *txt.current.lock().await = TxtOutcome::Doc(PLAIN_DOC);
+    *txt.current.lock().await = TxtOutcome::Doc(PLAIN_DOC.into());
     wait_for_retry(&channel, false).await;
     let before = attempts.load(Ordering::SeqCst);
     client
@@ -329,7 +476,7 @@ async fn invalid_updates_keep_last_good_and_valid_updates_apply() {
     assert_eq!(attempts.load(Ordering::SeqCst) - before, 1);
 
     // Recovery: the retry document returns and retries resume.
-    *txt.current.lock().await = TxtOutcome::Doc(RETRY_DOC);
+    *txt.current.lock().await = TxtOutcome::Doc(RETRY_DOC.into());
     wait_for_retry(&channel, true).await;
     let before = attempts.load(Ordering::SeqCst);
     client
