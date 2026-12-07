@@ -2,6 +2,8 @@
 
 A default generated map can take ownership of a `Vec<(K, V)>` through its setter. For a prebuilt vector of 512 typed entries with 8-byte keys, transferring the vector reduced median CPU per complete message from 17.93 to 12.42 µs and allocator requests from 11 to 3. Both paths cloned an equivalent input, serialized to owned bytes and dropped the result. When the source was a standard Rust HashMap, Prost kept an advantage by assigning it directly to its generated field. [Map guide](../../guides/maps.md) · [Implementation](https://github.com/mingley/pure-protobuf/commit/9990089e1e65b76881e5994411d10c01380d47d8)
 
+For a handler that retains its application HashMap, collecting from borrowed entries avoids cloning the table. The follow-up measures the two ownership contracts, including conversion, encoding and message destruction. [Borrowed and owned sources against Prost](hashmap-stages.md)
+
 ## Whole-operation costs
 
 Each row uses 512 unique string keys. A fresh process ran all routes on the same prepared input, rotating the route order across six blocks. The timed operation clones that input, performs the conversion or collection required by the public API, builds the message and returns owned serialized bytes. The source key length is in bytes. Values are eight-byte strings. The native append route moves each pair with `Map::push_entry`. The transfer route collects an application map or vector into typed entries, or directly consumes an existing typed vector. The generated outputs cross-decode with Prost and have equal wire length across routes in each fixture.

@@ -15,6 +15,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 PINS = json.loads((HERE / "host.json").read_text())
 ORIGINAL = PINS["source"]
+HASHMAP_SOURCE = "ef55ff1be55fdbbb393ad89d677a1741c4ecb466"
 INPUTS = ["Cargo.toml", "Cargo.lock", "README.md", "build.rs", "src", "proto/codec_cases.proto", "vendor/google"]
 PATCHES = {"base": None, "candidate": "position-index.patch", "refined": "sampled-index.patch",
            "adopted": None}
@@ -30,21 +31,23 @@ def main():
     parser.add_argument("--repo", type=Path, default=HERE.parents[2])
     parser.add_argument("--cpu", type=int, default=min(os.sched_getaffinity(0)))
     parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--hashmap-stages", action="store_true",
+                        help="rebuild only the borrowed and owned HashMap comparison at its measured source")
     parser.add_argument("--include-trials", action="store_true", help="also build the held runtime variants")
-    parser.add_argument("--measure", action="store_true", help="run the six time blocks and two counted import blocks")
+    parser.add_argument("--measure", action="store_true", help="repeat the timing and allocator capture for the selected comparison")
     parser.add_argument("--target-dir", type=Path, help="optional warm Cargo target")
     args = parser.parse_args()
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=False)
     source = work / "source"
     source.mkdir()
+    source_ref = HASHMAP_SOURCE if args.hashmap_stages else ORIGINAL
     with tempfile.TemporaryFile(dir=work) as stream:
-        checked("git", "-C", args.repo, "archive", ORIGINAL, *INPUTS, stdout=stream)
+        checked("git", "-C", args.repo, "archive", source_ref, *INPUTS, stdout=stream)
         stream.seek(0)
         with tarfile.open(fileobj=stream, mode="r|") as archive:
             archive.extractall(source, filter="data")
-    with tarfile.open(HERE / "trial-sources.tar.gz", "r:gz") as archive:
-        archive.extractall(work, filter="data")
+
     consumer = work / "consumer"
     code = consumer / "src"
     code.mkdir(parents=True)
@@ -57,12 +60,17 @@ def main():
         if hashlib.sha256(data).hexdigest() != pins["bindings_sha256"][label]:
             raise ValueError(f"{label} does not match measured bindings")
         (code / filename).write_bytes(data)
-    for name in ("main.rs", "panic.rs", "owned_hash.rs"):
-        shutil.copyfile(work / "probe" / name, code / name)
-    shutil.copyfile(HERE / "adoption.rs", code / "adoption.rs")
-    with (consumer / "Cargo.toml").open("a") as manifest:
-        for name in ("panic", "owned_hash", "adoption"):
-            manifest.write(f'\n[[bin]]\nname = "{name}"\npath = "src/{name}.rs"\n')
+    if args.hashmap_stages:
+        shutil.copyfile(HERE / "hashmap-stages.rs", code / "main.rs")
+    else:
+        with tarfile.open(HERE / "trial-sources.tar.gz", "r:gz") as archive:
+            archive.extractall(work, filter="data")
+        for name in ("main.rs", "panic.rs", "owned_hash.rs"):
+            shutil.copyfile(work / "probe" / name, code / name)
+        shutil.copyfile(HERE / "adoption.rs", code / "adoption.rs")
+        with (consumer / "Cargo.toml").open("a") as manifest:
+            for name in ("panic", "owned_hash", "adoption"):
+                manifest.write(f'\n[[bin]]\nname = "{name}"\npath = "src/{name}.rs"\n')
 
     runtime = source / "src/map.rs"
     original = runtime.read_bytes()
@@ -80,6 +88,23 @@ def main():
             binary = bins / (tag + "-" + mode)
             shutil.copy2(target / "release" / name, binary)
             checked(binary, *arguments)
+
+    if args.hashmap_stages:
+        if args.prepare_only:
+            return
+        build("owned-map-key-screen", "stage")
+        variants = ["stage"]
+        if args.include_trials:
+            patch = gzip.decompress((HERE / "hashmap-constructor.patch.gz").read_bytes())
+            checked("git", "apply", "--no-index", "--whitespace=error", "-", cwd=source, input=patch)
+            build("owned-map-key-screen", "direct")
+            for mode in ("time", "counts"):
+                (bins / f"unchanged-{mode}").symlink_to(f"stage-{mode}")
+            variants += ["direct", "unchanged"]
+        if args.measure:
+            checked(sys.executable, "-B", HERE / "hashmap_stages.py", "--measure", work,
+                    "--cpu", str(args.cpu), "--build", *variants)
+        return
 
     for tag, patch in PATCHES.items():
         runtime.write_bytes(original)

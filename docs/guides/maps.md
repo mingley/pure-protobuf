@@ -68,6 +68,29 @@ the life of the map. If your application starts with a `HashMap`, include the
 cost of converting its keys and collecting the entries when comparing with
 Prost's direct field assignment. [Generated map construction measurements](../evidence/map-bulk-construction-20261207/README.md)
 
+### Copy a borrowed application map
+
+If a handler must keep its `HashMap<String, i32>`, iterate it by reference and
+convert each key directly into the generated field type. This skips cloning the
+source table and its strings. The following uses the default `Inventory.stock`
+map and a unique key for each entry.
+
+```rust
+fn inventory_from_stock(stock: &std::collections::HashMap<String, i32>) -> example::Inventory {
+    let entries: Vec<_> = stock.iter().map(|(k, &v)| (k.as_str().into(), v)).collect();
+    let mut inventory = example::Inventory::new();
+    inventory.set_stock(entries.into());
+    inventory
+}
+```
+
+For `map<string, string>`, convert both borrowed strings with
+`(k.as_str().into(), v.as_str().into())`. Short strings fit inline in the
+generated entries. Long strings need their own buffers because the caller
+keeps the originals. A handler that owns the source can move long strings
+with `.into_iter().map(|(k, v)| (k.into(), v.into()))`. HashMap iteration
+order can vary across maps and processes. [Borrowed and owned source costs against Prost](../evidence/map-bulk-construction-20261207/hashmap-stages.md)
+
 ## Select fields
 
 Selectors use protobuf names and match whole name components. A leading dot

@@ -1,0 +1,40 @@
+{
+  "source": "ef55ff1be55fdbbb393ad89d677a1741c4ecb466",
+  "cpu": {
+    "model": "AMD EPYC 9V74 80-Core Processor",
+    "logical": 3,
+    "system": "Linux 6.18.64 x86_64",
+    "cgroup_quota": "400000 100000"
+  },
+  "rustc": "1.100.0",
+  "profile": {
+    "opt_level": 3,
+    "thin_lto": true,
+    "codegen_units": 1,
+    "allocator": "System (allocation requests measured in a separate build)"
+  },
+  "schema_sha256": "9e208951e54267cce75193bc763b0c0cf5bdac7b79e21808a0ea9cbe13348256",
+  "hashes": {
+    "consumer": "c27403b3aaf02dcb0d292e6fb4e4c75a3091b75a875c940b48eae7e607fea317",
+    "native_bindings": "c231d4e4139fe0e3446db992596af43352ebb003acd91ba7810c1041c51a1ef3",
+    "prost_bindings": "c06e4de88697f943ea1fc46bb3493bdb0cbceb47083f78d98f153e0cbb164bda",
+    "consumer_lock": "8529ee682aee6c4614ec79ccaad21c0c4739d2ed56a163a9ddcd3d27426964d1",
+    "shipping_src_lazy_rs": "6684ab42cd3c05dd5e0224ada59bcfa56fac848d176419e160b2edd8114d693e",
+    "trial_src_lazy_rs": "948bc8ee98a641c5aca5f72922efa02dda1f5d0a170d274ab241043e9702e25a",
+    "shipping_csv": "c49a95644be75810701ecce8597540824cf5c795a57465e08e7bcd8545caa5dc",
+    "trial_csv": "f56fdc272529bb194d07d6de8e29bb7e5e335195cdb585b3b4d9f9cacaf91519"
+  },
+  "binaries": {
+    "stage-time": "cd94e826a000ade3f492ad067dada6e4553096ff428d961c147b8924baf8a362",
+    "stage-counts": "ad3fa93705a435b21c4f3059b789a1582a825ddab4100d97fb721249c49aa485",
+    "direct-time": "77eb719343c2c64886d8d4f619500ccd01b26f0043c8c9cdd5e183ed10d3e683",
+    "direct-counts": "dac653702d74801df23be2d4edfd7db329ef035f69aa334300d0714b62a06ef4",
+    "unchanged-time": "cd94e826a000ade3f492ad067dada6e4553096ff428d961c147b8924baf8a362",
+    "unchanged-counts": "ad3fa93705a435b21c4f3059b789a1582a825ddab4100d97fb721249c49aa485"
+  },
+  "text_bytes": {
+    "stage": 330909,
+    "direct": 330189,
+    "unchanged": 330909
+  }
+}
