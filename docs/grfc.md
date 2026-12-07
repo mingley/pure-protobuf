@@ -18,7 +18,7 @@ The matrix covers cross-language (`A`) and protocol-level (`G`) proposals in
 
 | gRFC | Title | Status | Notes |
 |---|---|---|---|
-| A6 | Client retries | partial | Transparent retry, unary policy retry/hedging, strict A6 pushback ABNF, and pre-commit server-streaming policy retry are available. Client-streaming/bidi require call-site retries; streaming throttling accounting is approximate. See the [retry contract](retry-contract.md) and `tests/policy_retry.rs`. |
+| A6 | Client retries | partial | Transparent retry, unary policy retry and hedging, and pre-commit server-streaming policy retry are available. An accepted pushback resets the ordinary backoff for either replayable call shape. Client-streaming and bidi need call-site replay. Unary throttling counts final call outcomes and streaming accounting is approximate. [Retry contract](retry-contract.md) · [Transport tests](../pbrs-grpc/tests/policy_retry.rs) |
 | A8 | Client-side keepalive | shipped | `keep_alive_interval` / `keep_alive_timeout`, idle PINGs. |
 | A9 | Server-side connection management | shipped | `max_connection_age`/`idle`, GOAWAY drain, `serve_with_shutdown`. |
 | A15 | Promote reflection | shipped | `grpc.reflection.v1` server. |

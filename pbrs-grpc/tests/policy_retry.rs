@@ -1669,6 +1669,77 @@ async fn pushback_delay_still_retries() {
 }
 
 #[tokio::test]
+async fn explicit_pushback_resets_the_next_unpushed_retry_for_both_rpc_shapes() {
+    let json = r#"{"methodConfig": [{"name": [{}], "timeout": "2s", "retryPolicy": {
+        "maxAttempts": 4, "initialBackoff": "0.01s", "maxBackoff": "10s",
+        "backoffMultiplier": 200.0, "retryableStatusCodes": ["UNAVAILABLE"]}}]}"#;
+    for delay in [Duration::ZERO, Duration::from_millis(5)] {
+        let pushback = Pushback::Delay(delay);
+        let service = Scripted::new(vec![
+            Step::Fail(Code::Unavailable),
+            Step::FailPushback(Code::Unavailable, pushback),
+            Step::Fail(Code::Unavailable),
+            Step::Ok("recovered"),
+        ])
+        .with_streams(vec![
+            StreamStep::Fail(Code::Unavailable),
+            StreamStep::FailPushback(Code::Unavailable, pushback),
+            StreamStep::Fail(Code::Unavailable),
+            StreamStep::Messages(&["recovered"]),
+        ]);
+        let (service, channel, _guard) = channel_with(service, json).await;
+        // Reusing the cumulative retry count yields at least eight seconds
+        // of jittered backoff at attempt three, beyond the two-second deadline.
+        let unary = say_hello(&channel).await;
+        let streaming = collect_stream(&channel).await;
+        assert_eq!(
+            name_of(unary.expect("unary retry after pushback").get_ref()),
+            "recovered"
+        );
+        assert_eq!(
+            streaming.expect("streaming retry after pushback"),
+            ["recovered"]
+        );
+        assert_eq!(service.calls(), 4);
+        assert_eq!(service.stream_calls(), 4);
+        assert_eq!(channel.retry_stats().pushback_delays, 2);
+    }
+}
+
+#[tokio::test]
+async fn repeated_pushback_respects_the_total_attempt_limit() {
+    let json = r#"{"methodConfig": [{"name": [{}], "retryPolicy": {
+        "maxAttempts": 3, "initialBackoff": "0.01s", "maxBackoff": "0.1s",
+        "backoffMultiplier": 2, "retryableStatusCodes": ["UNAVAILABLE"]}}]}"#;
+    let immediate = Pushback::Delay(Duration::ZERO);
+    let delayed = Pushback::Delay(Duration::from_millis(3));
+    let service = Scripted::new(vec![
+        Step::FailPushback(Code::Unavailable, immediate),
+        Step::FailPushback(Code::Unavailable, delayed),
+        Step::Fail(Code::Unavailable),
+        Step::Ok("beyond limit"),
+    ])
+    .with_streams(vec![
+        StreamStep::FailPushback(Code::Unavailable, immediate),
+        StreamStep::FailPushback(Code::Unavailable, delayed),
+        StreamStep::Fail(Code::Unavailable),
+        StreamStep::Messages(&["beyond limit"]),
+    ]);
+    let (service, channel, _guard) = channel_with(service, json).await;
+    assert_eq!(
+        say_hello(&channel).await.unwrap_err().code(),
+        Code::Unavailable
+    );
+    assert_eq!(
+        collect_stream(&channel).await.unwrap_err().code(),
+        Code::Unavailable
+    );
+    assert_eq!(service.calls(), 3);
+    assert_eq!(service.stream_calls(), 3);
+    assert_eq!(channel.retry_stats().pushback_delays, 4);
+}
+
+#[tokio::test]
 async fn throttling_disables_retries_when_drained() {
     let json = r#"{"methodConfig": [{"name": [{}], "retryPolicy": {
         "maxAttempts": 3, "initialBackoff": "0.005s", "maxBackoff": "0.01s",

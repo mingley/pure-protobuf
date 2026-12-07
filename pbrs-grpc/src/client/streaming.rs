@@ -1757,6 +1757,7 @@ impl super::Channel {
                 let mut replay = RequestReplay::new(frame, retry_policy.is_some(), wire.limits);
                 let mut attempt_idx = 1u32;
                 let mut policy_attempts = 1u32;
+                let mut backoff_index = 0;
                 let mut policy_dispatch = retry_policy
                     .as_ref()
                     .map(|_| PolicyRetryDispatch::new(&channel.local.retry_stats));
@@ -1956,6 +1957,7 @@ impl super::Channel {
                                     retry_policy.as_ref(),
                                     &status,
                                     policy_attempts,
+                                    &mut backoff_index,
                                     per_attempt_timeout,
                                     cancelled,
                                 )

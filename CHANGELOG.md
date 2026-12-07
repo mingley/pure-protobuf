@@ -4,6 +4,10 @@
 
 ## Development after the 0.2.4 candidate
 
+- The native gRPC client restarts exponential backoff after a server asks it
+  to retry immediately or after a delay. This fixes unary and server-streaming
+  calls that could miss their deadline on a later retry. The configured
+  attempt limit still applies. [Retry contract](docs/retry-contract.md#1b-shipped-policy-engine-unary)
 - Google's generated Rust bindings now reject invalid UTF-8 in repeated
   strings and map keys and values when their linked MiniTable requires
   verification. Fields configured with `NONE` and fields declared `bytes`

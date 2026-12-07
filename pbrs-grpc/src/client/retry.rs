@@ -235,9 +235,8 @@ impl RequestReplay {
 /// [`RetryStats`] counter to record. `Declined` covers no policy, exhausted
 /// attempts, cancellation, and non-retryable codes.
 pub(crate) enum PolicyDecision {
-    /// Retry after this delay; `via_pushback` names a server pushback delay
-    /// rather than the computed jittered backoff for retry number
-    /// `attempts_made` (1-based, so the first retry uses index 0).
+    /// Retry after this delay. `via_pushback` records whether the server
+    /// supplied it.
     Proceed { delay: Duration, via_pushback: bool },
     /// The throttling bucket refused another send.
     Throttled,
@@ -254,6 +253,7 @@ pub(crate) async fn policy_retry_delay(
     policy: Option<&RetryPolicy>,
     status: &Status,
     attempts_made: u32,
+    backoff_index: &mut u32,
     per_attempt_timeout: bool,
     cancelled: bool,
 ) -> PolicyDecision {
@@ -277,18 +277,23 @@ pub(crate) async fn policy_retry_delay(
         return PolicyDecision::Throttled;
     }
     if let Some(crate::status::Pushback::Delay(delay)) = status.retry_pushback() {
+        // A6 resets the next ordinary backoff after any accepted pushback,
+        // including zero. The total attempt budget remains cumulative.
+        *backoff_index = 0;
         return PolicyDecision::Proceed {
             delay,
             via_pushback: true,
         };
     }
+    let delay = retry_backoff(
+        policy.initial_backoff,
+        policy.max_backoff,
+        policy.backoff_multiplier,
+        *backoff_index,
+    );
+    *backoff_index += 1;
     PolicyDecision::Proceed {
-        delay: retry_backoff(
-            policy.initial_backoff,
-            policy.max_backoff,
-            policy.backoff_multiplier,
-            attempts_made.saturating_sub(1),
-        ),
+        delay,
         via_pushback: false,
     }
 }

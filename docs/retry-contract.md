@@ -48,7 +48,11 @@ method entry, then apply the configured policy:
 - `retryPolicy` retries a failed attempt while attempts remain, the status code
   is in `retryableStatusCodes`, throttling allows it, and no `DoNotRetry`
   pushback arrived. Backoff is jittered exponential. A `Delay` pushback
-  overrides the backoff. In a valid parsed gRPC status block, negative,
+  supplies the delay before the next attempt. After any accepted delay,
+  including zero, the next ordinary retry starts at `initialBackoff`.
+  The total number of allowed attempts stays capped by `maxAttempts`.
+  [A6 server pushback](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#L203-L209)
+  In a valid parsed gRPC status block, negative,
   unparseable, non-ASCII, out-of-range, redundant-leading-zero, or repeated
   pushback values stop further retries per the pinned A6 wire syntax (`0` or
   `[1-9][0-9]*`).
@@ -70,6 +74,9 @@ method entry, then apply the configured policy:
   accounting can wait for the throttling mutex before returning.
 - `retryThrottling` debits every failed unary call and credits every success.
   Retries and hedged sends past the first need more than half the bucket.
+  A6 charges qualifying failed attempts, including retryable or non-fatal
+  status codes and server pushback that prohibits a retry. The native client
+  still accounts at call completion. [A6 throttling](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#throttling-retry-attempts-and-hedged-rpcs)
 - Transparent retry runs first, is at most once per attempt, requires proof
   of non-execution before response commitment, and does not consume a policy
   attempt. Each hedged attempt retains its own response commitment when
