@@ -95,7 +95,11 @@ blocks. Sixteen slots nearly eliminated sends that had to wait, but raised
 native requested bytes per RPC and moved tail latency in opposite directions
 across blocks. Keep the eight-slot default. Next, hold the application queue
 constant and measure the writer and trailer scheduling under paced offered
-load with a warmed connection and a separate load-generator core.
+load with a warmed connection and a separate load-generator core. Use
+`load --warmup-rpcs` on the connected client. The crossed traces verified
+that three warmup and five measured streams shared the same TCP connection.
+Use matched N and 2N runs with the same warmup to estimate per-RPC process costs.
+[Warmup verification in four native/Tonic pairings](docs/evidence/grpc-load-warmup-20261207/README.md)
 [Equal-depth Tonic comparison, CPU, allocations and framing](docs/evidence/grpc-response-channel-depth-20261207/README.md) · [Throughput and allocation costs](docs/evidence/grpc-stream-shapes-20261203/README.md) · [Writer trace](docs/evidence/grpc-writer-availability-20261207/README.md) · [Timed trial and rejection](docs/evidence/grpc-writer-availability-20261207/terminal-grant/README.md) · [Socket writes and CPU samples](docs/evidence/grpc-writer-availability-20261207/write-mix/README.md) · [First DATA availability](docs/evidence/grpc-writer-availability-20261207/first-data/README.md)
 
 ## Start here
