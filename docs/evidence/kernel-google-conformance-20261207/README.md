@@ -15,6 +15,26 @@ The required runs exited 0 for both backends. The verbose repeats returned the s
 
 The runner expects the Edition 2023 `TestAllTypesEdition2023.extension_string` field 133 to reject invalid UTF-8. The minimum witness is `aa 08 01 ff` (tag 133, length one, byte FF). Both Rust programs accepted the input and serialized the same bytes. Direct C/upb accepted it with a null extension registry and returned `kUpb_DecodeStatus_BadUtf8` with the generated string and bytes extension descriptors registered. A regular string field rejected FF on all four paths. The registered bytes extension, ordinary bytes field, unregistered field 135, valid UTF-8 and empty string behaved as expected. This isolates the consequence of supplying extension metadata. Coverage for generated Rust extension handling remains open. [Eight control inputs](controls.csv) · [Registry probe](extension.c) · [Official conformance case](https://github.com/protocolbuffers/protobuf/blob/v35.1/conformance/binary_json_conformance_suite.cc#L397-L406)
 
+### Why the generated Rust testee misses field 133
+
+Google's public Rust generators at v35.1 and v36.1 return before emitting
+extension declarations. The tested v35.1 Rust/upb parser does request the
+generated extension registry. Its executable contains zero entries in
+`linkme_EXTENSIONS`, so the registry supplies no string type for field 133.
+The pbrs Google-compatible backend currently has pointer aliases for extensions.
+A full implementation needs generated descriptors, registration for the
+containing message and field number, and decoding with that registry. Keep
+the registered string, bytes and unregistered controls above in this gate.
+[v35.1 generator](https://github.com/protocolbuffers/protobuf/blob/v35.1/src/google/protobuf/compiler/rust/extension.cc#L45-L53) ·
+[v36.1 generator](https://github.com/protocolbuffers/protobuf/blob/v36.1/src/google/protobuf/compiler/rust/extension.cc#L45-L53) ·
+[Google Rust/upb registry](https://github.com/protocolbuffers/protobuf/blob/v35.1/rust/upb_kernel/extension.rs) ·
+[pbrs extension ABI](../../../src/runtime/extension.rs)
+
+For the Google testee whose SHA-256 is recorded in [builds.json](builds.json),
+`readelf -SW "$GOOGLE_TESTEE" | grep linkme_EXTENSIONS` shows a zero-byte
+section. `nm "$GOOGLE_TESTEE" | grep -E '__(start|stop)_linkme_EXTENSIONS'`
+places both bounds at `0xb88d8`.
+
 ## Replay
 
 Use a clean pbrs checkout at the commit above, the Google protobuf source checkout at `35cd01f9fe9afbeea38cc7b979a3b6bfcde82c03` (v35.1), the v35.1 `conformance_test_runner`, Rust/Cargo 1.100.0, a C compiler and Python 3.10+. Put `protoc` and `protoc-gen-upb_minitable` from 35.1 on PATH. The Rust test program and generated bindings are compiled unchanged. The public C/upb probe links the same archive as the official Rust crate. The local runner compiled the eight upstream runner sources and seven generated C++ schema sources, linking 35.1 libprotobuf plus Abseil and jsoncpp. The upstream CMake target builds the same runner. [Runner target](https://github.com/protocolbuffers/protobuf/blob/v35.1/cmake/conformance.cmake) · [Tested executable and source hashes](builds.json)
