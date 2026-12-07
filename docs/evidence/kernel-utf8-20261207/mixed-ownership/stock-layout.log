@@ -1,0 +1,2 @@
+MiniField size=40 align=8 offsets number=24 ty=37 repeated=32 packed=33 proto3_singular=34 required=35 is_map=36 sub=16 closed_enum=0 oneof_group=28
+MiniTable 32 MiniTablePtr 8

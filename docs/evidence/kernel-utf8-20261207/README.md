@@ -21,6 +21,16 @@ Protoc emits `$1TE` for a verified singular string and a permissive repeated str
 
 The pinned Rust generator passes the MiniDescriptor to the table builder once, links the table, and returns the cached `MiniTablePtr`. It emits the serialized file descriptor into a separate static. Its generated message parser receives no reference to that static. An implementation retaining public table literals, the single-pointer handle and unmodified upstream bindings needs a way to carry the policy throughout the table's lifetime. [Google Rust table generation](https://github.com/protocolbuffers/protobuf/blob/v35.1/src/google/protobuf/compiler/rust/message.cc#L223-L266) · [Google file descriptor generation](https://github.com/protocolbuffers/protobuf/blob/v35.1/src/google/protobuf/compiler/rust/generator.cc#L157-L179).
 
+With the public generated getters, Google Rust and C/upb agreed on all 72
+field checks across those 36 schemas. At `e756bdd`, pbrs agreed on 56.
+Every mismatch accepted invalid UTF-8 in a verified field. A trial storing
+policy on each field matched all 72 decisions and all 54 wire inputs.
+It made existing external `MiniField` literals fail to compile. The
+external ownership test also reconstructed a manual table at exactly the
+same field and table addresses as a generated table. A transition to a
+versioned field representation remains open.
+[Typed decisions, ownership test and replay](mixed-ownership/README.md)
+
 ## Reproduction
 
 Use protoc 35.1, Cargo, Python 3.10 or newer and a C compiler. Supply two existing pbrs source trees and a new output directory. The baseline is commit `da798cc79bc2b5cd65d4e115a0c0d789d81bbd16` and the candidate is that source plus the uniform UTF-8 fix.

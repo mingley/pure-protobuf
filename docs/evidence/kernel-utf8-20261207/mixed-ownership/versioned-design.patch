@@ -1,0 +1,101 @@
+--- a/src/runtime/layout.rs
++++ b/src/runtime/layout.rs
+@@ -802,6 +802,7 @@
+             sub: MiniTablePtr::dangling(),
+             closed_enum: None,
+             oneof_group: 0,
++            verify_string: false,
+         }
+     }
+
+--- a/src/runtime/decode.rs
++++ b/src/runtime/decode.rs
+@@ -311,7 +311,7 @@
+     let verify_string = || {
+         // SAFETY: the linked table outlives this arena message.
+         f.ty == FieldType::String
+-            && unsafe { ptr.data().mt.0.as_ref() }.is_some_and(|t| t.enforce_utf8)
++            && (f.verify_string || unsafe { ptr.data().mt.0.as_ref() }.is_some_and(|t| t.enforce_utf8))
+     };
+     let expected_wire = field_wire_type(f.ty);
+     let packable = expected_wire != WIRE_LEN && expected_wire != WIRE_SGROUP;
+@@ -488,8 +488,8 @@
+             1 => match field.map(|f| f.ty) {
+                 Some(FieldType::String) | Some(FieldType::Bytes) | None => {
+                     if wire == WIRE_LEN {
+-                        let verify = field.is_some_and(|f| f.ty == FieldType::String)
+-                            && table.is_some_and(|t| t.enforce_utf8);
++                        let verify = field.is_some_and(|f| f.ty == FieldType::String
++                            && (f.verify_string || table.is_some_and(|t| t.enforce_utf8)));
+                         key = read_string_bytes(buf, &mut pos, verify)?.to_vec();
+                     } else {
+                         skip_field_with_number_and_depth(buf, &mut pos, num, wire, depth)?;
+@@ -555,7 +555,7 @@
+                         wire,
+                         context,
+                         depth,
+-                        f.ty == FieldType::String && table.is_some_and(|t| t.enforce_utf8),
++                        f.ty == FieldType::String && (f.verify_string || table.is_some_and(|t| t.enforce_utf8)),
+                     )?;
+                     if let FieldKind::I32(number) = val {
+                         entry_unknown |= !f.accepts_enum(number);
+@@ -799,6 +799,7 @@
+             sub: MiniTablePtr::dangling(),
+             closed_enum: None,
+             oneof_group: 0,
++            verify_string: false,
+         }
+     }
+
+--- a/src/runtime/encode.rs
++++ b/src/runtime/encode.rs
+@@ -391,6 +391,7 @@
+                         sub: MiniTablePtr::dangling(),
+                         closed_enum: None,
+                         oneof_group: 0,
++                        verify_string: false,
+                     });
+                 (kf, vf)
+             })
+@@ -407,6 +408,7 @@
+                     sub: MiniTablePtr::dangling(),
+                     closed_enum: None,
+                     oneof_group: 0,
++                    verify_string: false,
+                 },
+             ))
+     }
+@@ -529,6 +531,7 @@
+             sub: MiniTablePtr::dangling(),
+             closed_enum: None,
+             oneof_group: 0,
++            verify_string: false,
+         }
+     }
+
+--- a/src/runtime/mini_table.rs
++++ b/src/runtime/mini_table.rs
+@@ -79,6 +79,7 @@
+     /// Some(null) is only the not-yet-linked descriptor-building state.
+     pub closed_enum: Option<MiniTableEnumPtr>,
+     pub oneof_group: u32,
++    pub verify_string: bool,
+ }
+
+ impl MiniField {
+@@ -307,6 +308,7 @@
+                 sub: MiniTablePtr::dangling(),
+                 closed_enum: (tyv == 18).then_some(std::ptr::null()),
+                 oneof_group: 0,
++                verify_string: false,
+             });
+         } else if (b'L'..=b'[').contains(&ch) {
+             let modv = decode_base92_varint(bytes, &mut i, ch, b'L', b'[');
+@@ -319,6 +321,7 @@
+                 }
+                 f.proto3_singular |= modv & 4 != 0;
+                 if f.ty == FieldType::String && modv & 8 != 0 {
++                    f.verify_string = true;
+                     verified_strings += 1;
+                 }
+             } else {

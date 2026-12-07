@@ -1,0 +1,23 @@
+# Mixed string validation and public MiniTable ownership
+
+At `e756bdd1db8279024507901708d4dd288c5f18c7`, Google's unmodified Rust bindings and C/upb agree on all 54 wire inputs and all 72 typed field decisions across 36 Edition 2023 schemas. Pbrs agrees on 52/54 and 56/72. In the 16 schemas with mixed policies, pbrs accepts invalid bytes in the string that requires VERIFY. Every NONE field agrees, including the cases where its sibling enables VERIFY. The parse checks include strict and partial parsing. On accepted mixed strings, the generated getters return the original bytes through `&ProtoStr` and serialization reproduces the wire. The original 54 inputs include map keys, map values, repeated strings, opaque bytes, empty text and valid non-ASCII text.
+
+A diagnostic branch retains the descriptor's field-level flag in a real `MiniField` member and consults it when reading string payloads. It passes 54/54 and 72/72 using the same generated source. Adding that member makes an existing external `MiniField { ... }` literal fail to compile with Rust error E0063. On rustc 1.100.0 x86-64, the field struct stays 40 bytes with 8-byte alignment, while its public `ty` member moves from byte 37 to byte 38. These are observations for this compiler. No timing was taken for this incompatible change.
+
+The production change remains open. Google internally lowers an unchecked string to Bytes and marks it as an alternate. Its public type accessor turns that combination back into String. Both the 35.1 and 36.2 C sources implement that distinction. The pbrs `MiniField.ty` public member directly exposes the field kind, and a downstream match can exhaust all its variants. Lowering an unchecked string to the existing Bytes kind loses the public distinction from a genuine bytes field. [35.1 lowering](https://github.com/protocolbuffers/protobuf/blob/v35.1/upb/mini_descriptor/decode.c#L122-L137) · [Public logical type](https://github.com/protocolbuffers/protobuf/blob/v35.1/upb/mini_table/internal/field.h#L119-L130) · [36.2 vendored C decoder](https://docs.rs/crate/google-protobuf/0.36.2-release/source/libupb/upb/mini_descriptor/decode.c)
+
+The external ownership witness uses both the generator's builder path and the ordinary public path. Each returns the same tuple handle and supports reclaiming the unlinked Box. The witness moves out the fields, reconstructs a hand-built table at the identical table **and** fields allocation addresses, and keeps all public metadata equal to the opposite-policy descriptor. It requires no allocator address reuse. An address-keyed lookup could then apply an old generated policy to this manual table. Taking permanent ownership in a registry also conflicts with the existing ability to reclaim a fresh Box. Adding Drop to MiniTable would preclude safe movement of its fields, which this same witness exercises. [Public re-export](https://github.com/mingley/pure-protobuf/blob/e756bdd1db8279024507901708d4dd288c5f18c7/src/lib.rs#L86-L94) · [Existing table ownership test](https://github.com/mingley/pure-protobuf/blob/e756bdd1db8279024507901708d4dd288c5f18c7/src/runtime/decode.rs#L846-L869)
+
+A versioned field descriptor can retain UTF-8 policy while keeping the logical type String and providing constructors for hand-built tables. An alternative would require the upstream generator to provide an explicitly owned metadata handle at parse time. Its current MiniTable handle is one pointer, and its separately emitted file descriptor is not passed to the parser. The diagnostic patch exists to reproduce the tradeoff.
+
+## Reproduction
+
+Use protoc 35.1, Linux, a C compiler, Cargo and two checkouts of `e756bdd`. Set the three paths to the original checked-in UTF-8 evidence directory, an unchanged checkout, and a private second checkout. Run these commands from the packet directory.
+
+~~~sh
+git -C "$PROTOTYPE" apply "$PWD/versioned-design.patch"
+python3 typed.py --evidence "$UTF8_EVIDENCE" --stock "$STOCK" \
+  --prototype "$PROTOTYPE" --output /tmp/fresh-typed-utf8
+~~~
+
+A shared Cargo target directory and cached registry work offline. Omit `--prototype` to run the stock, Google Rust and direct C comparison. The script obtains the exact upb archive and headers from the successful Cargo build of `protobuf = "=4.35.1-release"`. Each observation is checked against the schema's effective policy or the specific expected stock discrepancy. The output includes all 72 typed rows. To reproduce the source compatibility error, create the prototype consumer's `src/bin/` directory and copy `ownership.rs` into it and run `cargo check --manifest-path /tmp/fresh-typed-utf8/prototype/Cargo.toml --bin ownership`. The same witness compiles and runs against stock on every replay.

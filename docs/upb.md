@@ -179,8 +179,10 @@ contain valid UTF-8. The current table builder gives both the same public
 MiniTable. Strict and partial parsing therefore expose invalid bytes through
 the typed string accessor in the two failing cases. The generated parser
 receives only the table pointer, so a repair must retain field-specific
-policy through linking and for the table's lifetime.
-[Typed accessor and table comparison](evidence/kernel-utf8-20261207/README.md#why-the-two-mixed-field-cases-remain-open)
+policy through linking and for the table's lifetime. Expanded tests across
+36 schemas matched 56 of 72 field decisions. A trial field-level flag
+matched all 72 and broke external struct literals. A versioned descriptor
+is the next compatibility gate. [Typed decisions and public ownership test](evidence/kernel-utf8-20261207/mixed-ownership/README.md)
 
 ### Packed repeated scalars in Google's generated Rust bindings
 

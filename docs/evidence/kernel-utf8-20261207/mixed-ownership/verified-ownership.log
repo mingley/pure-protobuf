@@ -1,0 +1,2 @@
+literal, exhaustive match, ownership, moved fields and same-address replacement: pass
+MiniField 40/8 MiniTable 32/8 MiniTablePtr 8/8
