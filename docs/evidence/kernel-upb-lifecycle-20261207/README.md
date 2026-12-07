@@ -9,6 +9,11 @@ was **1.931**, ranging from 1.802 to 2.081. C upb won every pair. A
 
 The [presence-buffer experiment](presence-reuse/README.md) identifies each of the four allocations in a fresh six-field message and reports the cost of reusing the six-byte buffer across requests.
 
+The [field lookup comparison](dense-prefix/README.md) uses a 68-field schema
+and the same public parse, read and drop operation in Rust, C/upb and C++.
+It includes repeated occurrences of a late field, oneof replacement, sparse
+controls and allocation counts.
+
 | Request lifecycle | Median ns/decode | Range ns/decode |
 | --- | ---: | ---: |
 | Unmodified official Rust binding on the pure-Rust pbrs MiniTable kernel | 178.30 | 173.24–187.18 |

@@ -123,6 +123,13 @@ of eligible work, not an instruction to start every lane at once.
 
 ## Current priorities
 
+The Google-generated kernel now spends 283 ns parsing and reading eight
+occurrences of field 64, down from 502 ns. The same operation took 126 ns in
+upb and 139 ns in C++. Profile the remaining parse, ownership and destruction
+costs on this input and on six ordinary scalar fields. Include field 4095
+as a control. It slowed up to 3.8% on one release binary layout.
+[Matched wire, CPU, allocation and conformance results](docs/evidence/kernel-upb-lifecycle-20261207/dense-prefix/README.md)
+
 Generated default map setters can now take an owned vector of typed entries.
 A 512-entry short-key vector took 12.42 µs to build and serialize, down from
 17.93 µs with per-entry appends. For borrowed `HashMap<String, String>`

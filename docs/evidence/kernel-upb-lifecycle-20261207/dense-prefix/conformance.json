@@ -1,0 +1,61 @@
+{
+  "runner": "a6a7e83b92d0bd8b32112268ef84e9a7431191acaf28576fc5aa2e7922fa2157",
+  "testee": "37932148c0d1a8e5d684d993d0adb6c2442405860900ac1f78482582ea1ac110",
+  "source": "9cd93c25493e903b422e2b65d4c02097edf8d344727a889bcdadfa21b40c6d43",
+  "runs": {
+    "required": {
+      "argv": [
+        "/workspace/.pbrs-dec07-kernel-conformance/runner/conformance_test_runner",
+        "--maximum_edition",
+        "2023",
+        "--output_dir",
+        "/workspace/.pbrs-dec07-presence/guarded/official-required",
+        "/workspace/.pbrs-dec07-presence/target/release/upstream-testee"
+      ],
+      "status": 0,
+      "suites": [
+        [
+          "PASSED",
+          "2834",
+          "2796",
+          "0",
+          "0"
+        ],
+        [
+          "PASSED",
+          "0",
+          "909",
+          "0",
+          "0"
+        ]
+      ],
+      "warnings_errors": [
+        "Recommended.Editions.ProtobufInput.RejectInvalidUtf8.String.Extension"
+      ]
+    },
+    "recommended": {
+      "argv": [
+        "/workspace/.pbrs-dec07-kernel-conformance/runner/conformance_test_runner",
+        "--enforce_recommended",
+        "--maximum_edition",
+        "2023",
+        "--output_dir",
+        "/workspace/.pbrs-dec07-presence/guarded/official-recommended",
+        "/workspace/.pbrs-dec07-presence/target/release/upstream-testee"
+      ],
+      "status": 1,
+      "suites": [
+        [
+          "FAILED",
+          "2834",
+          "2796",
+          "0",
+          "1"
+        ]
+      ],
+      "warnings_errors": [
+        "Recommended.Editions.ProtobufInput.RejectInvalidUtf8.String.Extension"
+      ]
+    }
+  }
+}

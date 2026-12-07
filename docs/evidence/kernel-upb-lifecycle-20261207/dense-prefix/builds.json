@@ -1,0 +1,180 @@
+{
+  "revision": "ef55ff1be55fdbbb393ad89d677a1741c4ecb466",
+  "machine": "Linux x86_64 AMD EPYC 9V74, CPU 2, cgroup cpu.max 400000 100000",
+  "rustc": "1.100.0 (0ef1bc386 2026-11-09) LLVM 23.1.5",
+  "cargo": "release, locked offline -j1, incremental=0, minimal Google-binding runtime (std); no rustflags; LLD section seed 73 for layout control",
+  "cc": "GCC/G++ Debian 14.2.0-19, -O3 -DNDEBUG, C99 or C++17",
+  "cgroups": {
+    "guarded-0": {
+      "before": {
+        "usage_usec": "25318921120",
+        "user_usec": "22230996014",
+        "system_usec": "3087925105",
+        "nice_usec": "0",
+        "nr_periods": "184746",
+        "nr_throttled": "1658",
+        "throttled_usec": "50168514",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      },
+      "after": {
+        "usage_usec": "25334058261",
+        "user_usec": "22244937180",
+        "system_usec": "3089121081",
+        "nice_usec": "0",
+        "nr_periods": "184847",
+        "nr_throttled": "1658",
+        "throttled_usec": "50168514",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      }
+    },
+    "guarded-1": {
+      "before": {
+        "usage_usec": "25334290423",
+        "user_usec": "22245111173",
+        "system_usec": "3089179250",
+        "nice_usec": "0",
+        "nr_periods": "184848",
+        "nr_throttled": "1658",
+        "throttled_usec": "50168514",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      },
+      "after": {
+        "usage_usec": "25351201671",
+        "user_usec": "22259952525",
+        "system_usec": "3091249146",
+        "nice_usec": "0",
+        "nr_periods": "184955",
+        "nr_throttled": "1658",
+        "throttled_usec": "50168514",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      }
+    },
+    "threshold-0": {
+      "before": {
+        "usage_usec": "25497490536",
+        "user_usec": "22382547627",
+        "system_usec": "3114942909",
+        "nice_usec": "0",
+        "nr_periods": "186349",
+        "nr_throttled": "1658",
+        "throttled_usec": "50168514",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      },
+      "after": {
+        "usage_usec": "25507354269",
+        "user_usec": "22391856183",
+        "system_usec": "3115498086",
+        "nice_usec": "0",
+        "nr_periods": "186449",
+        "nr_throttled": "1658",
+        "throttled_usec": "50168514",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      }
+    },
+    "threshold-1": {
+      "before": {
+        "usage_usec": "25507451663",
+        "user_usec": "22391912916",
+        "system_usec": "3115538746",
+        "nice_usec": "0",
+        "nr_periods": "186450",
+        "nr_throttled": "1658",
+        "throttled_usec": "50168514",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      },
+      "after": {
+        "usage_usec": "25516981335",
+        "user_usec": "22400931312",
+        "system_usec": "3116050023",
+        "nice_usec": "0",
+        "nr_periods": "186545",
+        "nr_throttled": "1658",
+        "throttled_usec": "50168514",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      }
+    },
+    "cold": {
+      "before": {
+        "usage_usec": "25475470865",
+        "user_usec": "22365855680",
+        "system_usec": "3109615184",
+        "nice_usec": "0",
+        "nr_periods": "186063",
+        "nr_throttled": "1658",
+        "throttled_usec": "50168514",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      },
+      "after": {
+        "usage_usec": "25477144800",
+        "user_usec": "22367121140",
+        "system_usec": "3110023659",
+        "nice_usec": "0",
+        "nr_periods": "186072",
+        "nr_throttled": "1658",
+        "throttled_usec": "50168514",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      }
+    },
+    "peers": {
+      "before": {
+        "usage_usec": "25605484410",
+        "user_usec": "22477353376",
+        "system_usec": "3128131033",
+        "nice_usec": "0",
+        "nr_periods": "187162",
+        "nr_throttled": "1658",
+        "throttled_usec": "50168514",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      },
+      "after": {
+        "usage_usec": "25613489378",
+        "user_usec": "22484247351",
+        "system_usec": "3129242027",
+        "nice_usec": "0",
+        "nr_periods": "187202",
+        "nr_throttled": "1658",
+        "throttled_usec": "50168514",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      }
+    }
+  },
+  "file_sha256": {
+    "probe/wire.bin": "0cf288e21b4b02780f0cb7777586e29299c064dec1ec4cd9fb10636e100c6cd6",
+    "probe/Cargo.lock": "4f1d831e3875a402ee5976f9921a96a40a9bb8b1f11fd2a8926112db007b39b0",
+    "probe/src/cases.rs": "e46337aa57e11739e462f56fcedcf8f0553fb7a8933356a239893a7f2c0d35af",
+    "probe/src/wide.u.pb.rs": "b4430c18e183627751251dc24dc2c7c19a48128926af59a1033259022df642ce",
+    "probe/src/controls.u.pb.rs": "6aa709dd1b4782793888fd01d7f787390666d3c83ffb79eb2d09a0614444d729",
+    "guarded/wide.mini": "0b02c84a7d8ffbaa509b6449aac9af93bd82438672dbab237fd6a32719e0e833",
+    "google-cpp/wide.pb.cc": "3edcb7c82765458fa93b463c7e334c642e0558dd63f4f0842945fb33720cae55",
+    "google-cpp/wide.pb.h": "72d6ac3af1c7f52d37daa86bd2ea508a9f43923b42217a3930793f7e2f184425",
+    "google-cpp/google-wide": "f0ed347c99f721bd528f9477e82c34a7c50e1674767dfdd138600cec370c6074",
+    "/tmp/pbrs-dec07-cpp/sysroot/lib/libprotobuf.so.35.1.0": "b1447a7be876b66bdaa16dc9273dd5f0b3466d458f9148f7b90a1746c74c5c09",
+    "/workspace/.pbrs-dec07-borrowed-fields/stages/lib/liblibupb.a": "428ee54f9a4a8dc6e666143510747b9c8e11d6dca4c9d51c4543d670c526fd7d",
+    "guarded/candidate-table.rs": "598d1410da67c5fecb924e9863c0804a5e6e4f8a50ae7410f6a21aee8453999c",
+    "guarded/table-final.rs": "54eaba0376a4d1ca4bbaa0deb6620b7b4614044f70dbd3704e889a1cdea7b07b",
+    "prefix2/candidate-decode.rs": "88b970d97d5adbe50a8b349de82b462ef898f16d43220a0e88c0796172a4401d",
+    "guarded/out/stock-seed73": "c2ec08a5e2a861c6d69c9a913b515fc64975a53ee81f05d683df92bac6ef93d6",
+    "guarded/out/google-wide": "91aa6e187dd142c735e4155338ff68832eab4cb075d73ba7a49f1e0b8c92b6fc",
+    "guarded/out/candidate-seed73": "94127141110639a7e82e85db4f49c110c0339dd75db9686a9d4e5593cc1adf02",
+    "guarded/out/stock-meter": "b4d20a8e05503ba0447fd645f982225d0d5f4b473d441209c6e250868b417b94",
+    "guarded/out/candidate-meter": "3e43237032d97a4fa034927285fe5478de7b17747550f009d157a87e952f6933",
+    "guarded/out/candidate-ordinary": "e20e7341aade22baff6733aa4628e495f7425665030716c0d5398d839411226c",
+    "guarded/out/stock-ordinary": "13ba535cada327ba0a283e2f2f0db26e94077ea377d291c4568a1e791c104dda",
+    "threshold/out/stock-seed73": "c2ec08a5e2a861c6d69c9a913b515fc64975a53ee81f05d683df92bac6ef93d6",
+    "threshold/out/candidate-seed73": "b009295d70fc25ecc8643dd3d423940f952aa6608756d89108ee5b153fc37d39",
+    "threshold/out/candidate-ordinary": "21948ce13bfac4af43f5474928ccab78591b4c1e5bf1d408e6868a6ec25d7408",
+    "threshold/out/stock-ordinary": "13ba535cada327ba0a283e2f2f0db26e94077ea377d291c4568a1e791c104dda"
+  }
+}

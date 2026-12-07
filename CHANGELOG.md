@@ -11,6 +11,7 @@
   one host, parsing eight occurrences of field 64 in a 68-field schema
   fell from 502 ns to 283 ns. Google upb used 126 ns and C++ used 139 ns
   on the same input. Allocation counts were unchanged.
+  [Kernel comparisons, sparse controls and official conformance](docs/evidence/kernel-upb-lifecycle-20261207/dense-prefix/README.md)
 
 - Mapping a native server request now defers building TCP connection
   extensions until a handler reads them or takes the request parts.
