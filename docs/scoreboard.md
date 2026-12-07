@@ -28,7 +28,7 @@ requires matched operations and workloads. A broad ranking also needs an indepen
 | --- | --- | --- |
 | Pure-Rust wire kernel ≥1.5× Google upb and C++ | A dense late-field parse took 283 ns in Rust, 126 ns in C/upb and 139 ns in C++. | C++ decode allocations, generated extension handling and the per-operation CPU target. [Kernel results](#wire-kernel) |
 | Generated bindings ≥2× Prost | 13 of 140 fixture/operation pairs reached 2× in each of three processes. | Owned decode, full reads, map ownership, reflection and duplicate children still have losses. [Bindings results](#generated-bindings-and-reflection) |
-| gRPC client and server ≥2× Tonic throughput and ≤0.5× latency | The native client reached 1.19× unary throughput with a fixed Tonic server. Four-reply server throughput was 0.80× in the original comparison and 0.98–1.11× in three shared-core repeats. | Qualify both endpoint directions at the same offered load, p99 and error budget. [Transport results](#grpc-client-and-server) |
+| gRPC client and server ≥2× Tonic throughput and ≤0.5× latency | The native client reached 1.19× unary throughput with a fixed Tonic server. At 16,000 four-reply calls/s, the native server met the admission and p99 budget twice. At 8,000/s, Tonic met it twice and native once. | Repeat with independent hosts and test both endpoint directions at the same load and error budget. [Transport results](#grpc-client-and-server) |
 
 ### Wire kernel
 
@@ -86,8 +86,11 @@ requires matched operations and workloads. A broad ranking also needs an indepen
   For a present empty metadata child alongside a borrowed 64 KiB body, field-local
   boxing reduced parse/read from 3.06 to 1.94 µs. Prost used 2.53 µs.
   Two proposed defaults saved a copy but slowed short nonempty controls and
-  changed the backing slot visible to low-level callers. A future optimization
-  can target slice parsing while preserving that contract and shared forwarding.
+  changed the backing slot visible to low-level callers. A private slice parser
+  preserved that contract and reduced a leading-empty 64 KiB parse from 3.04 to
+  1.94 µs. An ordinary 8-byte body without metadata slowed 1.8–6.3% across four
+  captures. The shipping parser keeps its existing behavior.
+  [Private slice trial and short-input controls](evidence/native-self-parse-20261207/empty-child-backing/borrowed-prefix/README.md) ·
   [Empty child and large forwards](evidence/native-self-parse-20261207/empty-child-backing/README.md) ·
   [Field-local boxing](evidence/native-self-parse-20261207/second-occurrence/boxed-profile/README.md) ·
   [Fused merge trial](evidence/native-self-parse-20261207/second-occurrence/fused-merge/README.md) ·
@@ -108,12 +111,18 @@ requires matched operations and workloads. A broad ranking also needs an indepen
   flight, with 16 replies and eight producer slots on both servers, native
   reached 1.11× and 1.83× Tonic throughput. With 16 slots it reached 1.10× and
   1.48×. With four replies and 16 slots the faster server changed between blocks.
-  The next end-to-end run needs separately placed endpoints and a load generator,
-  paced tails and admitted throughput at matched p99 and error budgets.
   [Matched producer depth](evidence/grpc-response-channel-depth-20261207/README.md) ·
   [Fixed payloads](evidence/grpc-stream-shapes-20261203/README.md) ·
   [Paced and burst streams](evidence/grpc-paced-replies-20261207/README.md) ·
   [Trailer scheduling](evidence/grpc-writer-availability-20261207/terminal-grant/README.md)
+- With the fixed native client and each server on separate physical cores of one
+  host, native served 99.56% and 99.73% of 16,000 offered four-reply RPCs/s.
+  Completion p99 was 2.41 and 2.18 ms. Tonic served 98.29% and 97.49%, with
+  p99 of 2.60 and 3.03 ms. The preset budget required 99% served, zero RPC
+  failures and p99 ≤5 ms. Both servers missed admission at 32,000/s. Tonic met
+  the budget twice at 8,000/s and native once. The frozen binaries, two blocks
+  and shared host leave sustained capacity and candidate transport speed open.
+  [Offered calls, rejections, CPU, allocations and replay](evidence/grpc-four-reply-offered-load-20261207/README.md)
 - At 256 offered RPC/s the native 4 KiB boundary added one socket write per
   stream. Paired completion p99 changes had opposite signs. For 4,096 DATA
   bytes, copying cut writes from 99 to 66 over 32 streams and worsened p99
@@ -164,7 +173,7 @@ The measurements above apply to the source revisions named in each linked record
 | C7 time to first RPC | unmeasured | SB-12 same-process diagnostic favors tonic; no qualified external-peer campaign |
 | C8 CPU/RPC matched load | unmeasured | SB-11 open-loop harness exists; smoke is not a controlled campaign |
 | D1 latency at load | unmeasured | grpc-go tables are separate-process but one host, best-of, no intervals |
-| D2 QPS (queries per second)/core in SLO | unmeasured | No measurements |
+| D2 QPS (queries per second)/core in SLO | unmeasured | [Four-reply admission and p99](evidence/grpc-four-reply-offered-load-20261207/README.md) cover four offered rates on one host. Sustained capacity and independent repetitions remain open. |
 | D3 streaming/core | unmeasured | grpc-go ping_pong/upload tables unqualified (contended, best-of) |
 | D4 CPU/allocs per RPC | unmeasured | Native counter and selected instruction campaigns retain losses; native CPU and full cross-peer qualification remain open |
 | D5 memory per conn | unmeasured | SB-12 diagnostics and scale scenarios exist; 100k topology/OS limits need qualification |

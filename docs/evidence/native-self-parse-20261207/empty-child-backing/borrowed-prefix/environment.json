@@ -1,0 +1,22 @@
+{
+  "source": "73738704d093cc9b01f2a3f277b5131d73bfeeab",
+  "host": "AMD EPYC 9V74, Linux 6.18.64 x86_64, pinned CPU 3, shared host",
+  "profile": "Rust 1.100.0, opt-level 3, ThinLTO, one codegen unit, System allocator",
+  "generated_baseline": "c231d4e4139fe0e3446db992596af43352ebb003acd91ba7810c1041c51a1ef3",
+  "generated_trial": "925b284eda003edaba1401f030b8e1aa7cd1c602f2dd443d0bb6f16c1fcd2150",
+  "measured_consumer": "46430ce5b9346c510b110f48758b34e956fa521c5e2b64969e2bc17fbc86391b",
+  "measured_runtime_rlib": "a46c826ad4f6617c060ea37b08575cddcfccc934884eaa95ee80b5cc8ce1ba3d",
+  "raw": {
+    "raw-prefix.csv": "9d3ce9349696c63895065ce89d402955659d06135957a2c13fc68c16df5fb79a",
+    "raw-swap.csv": "b2ce60425bb5ca7349a3495f05ae45dbc0a79bf635860ecd5835e63662be8eb0",
+    "raw-unchanged.csv": "738974c992e95cc8316280799fd7ac31c8716bdf555d2aa49fdd2511e726fa1c"
+  },
+  "binaries": {
+    "prefix-counts": "f0d34f5cecdfac3eb6cba7e4d641dbab461c4d84dbe0f8ec955057bb7f5b9ac2",
+    "prefix-time": "3687f997cf8ce9f0c72a5457e89fa441b6c4370a2c880cb8e5beac8b77967240",
+    "swap-counts": "8dbc75eb35f6892a6a63092cd20f5189ba6cd42096c8ee8d505cc53342bd4eba",
+    "swap-time": "50a889027094bdb8aa8b10b10d80f9ca8091afcf8a154e268fb593a80e206fca",
+    "unchanged-counts": "2e54d244d7989b8e2ac05120aae1837f608a2ed91160b07013caccdaf2af950b",
+    "unchanged-time": "981638cba43595cc53fdca8df2a731107a40feddfce10a340ae559629dd5e4e3"
+  }
+}

@@ -1,6 +1,7 @@
 # Benchmarks
 
 [December 7 codec survey against the 2× Prost goal](evidence/codec-candidate-20261207/README.md) ·
+[Four-reply server admission, tail latency and CPU at 2,000–32,000 offered RPCs/s](evidence/grpc-four-reply-offered-load-20261207/README.md) ·
 [Google-generated Rust kernel vs. direct C upb](evidence/kernel-upb-lifecycle-20261207/README.md) ·
 [Native and Tonic server throughput, tails, CPU and allocations at matched queue depths](evidence/grpc-response-channel-depth-20261207/README.md) ·
 [Same-connection warmup and measured RPC counts](evidence/grpc-load-warmup-20261207/README.md) ·

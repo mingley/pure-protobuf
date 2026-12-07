@@ -72,9 +72,16 @@ On December 7, three fixed-native-client, shared-core blocks reached
 Native requested 23.8 kB per stream and Tonic 30.5 kB in separate allocation
 runs. Removing a nested request-read box saved 3,256 bytes of future storage
 per call but increased first-reply and completion p99 in all three blocks.
-Keep the box. Separate the endpoint cores on the next run and measure CPU
-and tail latency at matched offered load before changing dispatch.
+Keep the box.
 [Generated service, raw cells and rejected trial](docs/evidence/grpc-stream-future-copies-20261207/README.md)
+
+A later separate-core test offered 4,096 calls per rate and block. At
+16,000 four-reply RPCs/s native served at least 99% with completion p99
+below 5 ms in both blocks. Tonic missed the admission floor twice. At
+8,000/s Tonic met the budget twice and native once. Both missed it at
+32,000/s. Repeat on an independent host, record actual inter-arrival times
+and occupied concurrency slots around rejected offers, and exercise the
+client with a fixed Tonic server. [Per-rate throughput, tails, CPU and allocations](docs/evidence/grpc-four-reply-offered-load-20261207/README.md)
 
 Sizing the response scratch space to the producer channel cut requested bytes
 by 12% on the four-reply case. Tonic still had lower short-stream p99 and higher

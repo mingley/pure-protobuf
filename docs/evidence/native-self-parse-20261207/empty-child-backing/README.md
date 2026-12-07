@@ -40,6 +40,11 @@ Two held generator experiments skipped backing creation for empty first occurren
 
 In both type placements the second experiment reduced the 64 KiB borrowed empty-metadata case by 35.5–38.5% across field orders and paired runs. At the same time it increased the short, nonempty metadata slice case by **7.5–10.5%**. Running the original source in both placements changed that control by −0.3% in each capture. The ordinary duplicate-child slice also increased 2.1–3.0% in the two placements. A low-level caller could observe a change to its backing slot. After an empty child followed by a malformed duplicate, both parsers returned an error at offset seven and preserved the partially merged child value three. The shipping parser left the original seven input bytes in the slot, while the trial left it empty. Nonempty first-child failures retained their original backing in both versions. The next implementation should preserve that caller-visible behavior while specializing the private backing used by the public slice parser. [Backing and partial-state control](backing.rs)
 
+The later private slice-parser trial preserved the caller's backing slot in all
+24 controls and removed one 64 KiB copy. Short inputs without a metadata field
+took more CPU in both type placements, so the generated default stays in place.
+[Results and reproduction](borrowed-prefix/README.md)
+
 ## Reproduction
 
 The stock generator at the inspected `dc94741` source produced both profiles with protoc 35.1. The original output matches the archived fixture byte for byte. The local consumer reused a cached pbrs runtime from `8b95739`, Prost 0.14.4 and Rust 1.100.0 with ThinLTO. The lazy message and Wire implementation, merge macros and wire codec in use here match the inspected source. Later owned-map key conversions are outside these cases. The timing captures ran on shared logical CPU 3 of one Linux AMD EPYC 9V74. Two six-block captures rotated fields, reversed run order and rotated the three backends in each process. The private trials include exchanged type positions and an unchanged-source control. Code and host layout can affect timings across different executables. Independent-host qualification remains open. [Source, binary and data hashes](environment.json)
