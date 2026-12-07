@@ -1,0 +1,16 @@
+{"case":"matching","client":"grpcio","outer_code":7,"outer_message":"outer","trailer":["080712056f757465721a280a22747970652e676f6f676c65617069732e636f6d2f6578616d706c652e44657461696c12020801"],"typed":"ok,7,outer,1"}
+{"case":"conflicting_code","client":"grpcio","outer_code":7,"outer_message":"outer","trailer":["080e12056f757465721a280a22747970652e676f6f676c65617069732e636f6d2f6578616d706c652e44657461696c12020801"],"typed":"ValueError"}
+{"case":"no_trailer","client":"grpcio","outer_code":7,"outer_message":"outer","trailer":[],"typed":"absent"}
+{"case":"malformed","client":"grpcio","outer_code":7,"outer_message":"outer","trailer":["0a"],"typed":"DecodeError"}
+{"case":"different_message","client":"grpcio","outer_code":7,"outer_message":"outer","trailer":["08071205696e6e65721a280a22747970652e676f6f676c65617069732e636f6d2f6578616d706c652e44657461696c12020801"],"typed":"ValueError"}
+{"case":"omitted_code","client":"grpcio","outer_code":7,"outer_message":"outer","trailer":["12056f757465721a280a22747970652e676f6f676c65617069732e636f6d2f6578616d706c652e44657461696c12020801"],"typed":"ValueError"}
+{"case":"explicit_zero","client":"grpcio","outer_code":7,"outer_message":"outer","trailer":["080012056f757465721a280a22747970652e676f6f676c65617069732e636f6d2f6578616d706c652e44657461696c12020801"],"typed":"ValueError"}
+{"case":"empty_present","client":"grpcio","outer_code":7,"outer_message":"outer","trailer":[""],"typed":"ValueError"}
+{"case":"matching","client":"pbrs-grpc","outer_code":7,"outer_message":"outer","details":"080712056f757465721a280a22747970652e676f6f676c65617069732e636f6d2f6578616d706c652e44657461696c12020801","typed":"ok,7,outer,1"}
+{"case":"conflicting_code","client":"pbrs-grpc","outer_code":7,"outer_message":"outer","details":"080e12056f757465721a280a22747970652e676f6f676c65617069732e636f6d2f6578616d706c652e44657461696c12020801","typed":"ok,14,outer,1"}
+{"case":"no_trailer","client":"pbrs-grpc","outer_code":7,"outer_message":"outer","details":"","typed":"ok,7,outer,0"}
+{"case":"malformed","client":"pbrs-grpc","outer_code":7,"outer_message":"outer","details":"0a","typed":"error,13"}
+{"case":"different_message","client":"pbrs-grpc","outer_code":7,"outer_message":"outer","details":"08071205696e6e65721a280a22747970652e676f6f676c65617069732e636f6d2f6578616d706c652e44657461696c12020801","typed":"ok,7,inner,1"}
+{"case":"omitted_code","client":"pbrs-grpc","outer_code":7,"outer_message":"outer","details":"12056f757465721a280a22747970652e676f6f676c65617069732e636f6d2f6578616d706c652e44657461696c12020801","typed":"ok,0,outer,1"}
+{"case":"explicit_zero","client":"pbrs-grpc","outer_code":7,"outer_message":"outer","details":"080012056f757465721a280a22747970652e676f6f676c65617069732e636f6d2f6578616d706c652e44657461696c12020801","typed":"ok,0,outer,1"}
+{"case":"empty_present","client":"pbrs-grpc","outer_code":7,"outer_message":"outer","details":"","typed":"ok,7,outer,0"}
