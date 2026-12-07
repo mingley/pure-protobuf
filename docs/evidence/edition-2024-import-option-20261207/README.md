@@ -34,3 +34,7 @@ cargo run --manifest-path "$OUTPUT/Cargo.toml"
 ```
 
 On this host we compiled the plugin and generated consumer against the already-built candidate archive library with rustc 1.100.0. The generated `item.rs` SHA-256 was `91f21844e6df08efc62d90bd0baddaee90273579cb6e2c3c6a5b875660cfed7e`. The protoc descriptor set with imports and retained options had SHA-256 `5e34acd31f9162745f5d6eba5af45c2883df435b4dd68c6283dfc57dd14d7755`.
+
+The [later da138ab archive record](archive-da138ab.json) identifies its
+rebuilt native executable, compiled setter and option-import consumers, and
+the required and recommended conformance results.

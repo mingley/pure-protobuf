@@ -51,3 +51,21 @@ python3 "$ev/verify.py"
 
 A subsequent [encoder comparison](../grpc-a16-metadata-encode-20261207/README.md)
 checks wire compatibility and the cost of serializing the selected pairs.
+
+## Exact release archive at da138ab
+
+The packaged native runtime at `da138ab2fd4d1bd4673b43ec3faaea62c573ca2e`
+made 15 client calls and served seven calls against grpcio 1.84.0. All 66
+official-schema records matched the earlier candidate's ordered entries and
+truncation flags. The first incoming response header carried the actual
+grpcio listener IP and port on all 15 native-client calls. All seven server
+calls reported the peer on their request header. The uncompressed capture
+SHA-256 is `555dc0ac6ecd06fdc044143f9ffdefe8b538b7da20d5e16dbe9f101e8566ca1d`.
+Use the same `REPO`, `PROTO_INCLUDE` and protoc 35.1 as above for replay.
+
+```sh
+python3 -B "$ev/verify_archive.py"
+```
+
+[Captured wire records and listening ports](archive-da138ab.jsonl.gz) ·
+[Address and metadata checks](verify_archive.py)

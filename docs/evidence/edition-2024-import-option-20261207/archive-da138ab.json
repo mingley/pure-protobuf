@@ -1,0 +1,70 @@
+{
+  "commit": "da138ab2fd4d1bd4673b43ec3faaea62c573ca2e",
+  "archive_sha256": "2076a143d4a8c6f3c9b2f5d45ddb81bf15b2c306597fab9da344a7c7fed702b6",
+  "runner_commit": "35cd01f9fe9afbeea38cc7b979a3b6bfcde82c03",
+  "runner_sha256": "a6a7e83b92d0bd8b32112268ef84e9a7431191acaf28576fc5aa2e7922fa2157",
+  "features": [
+    "codegen",
+    "conformance",
+    "default",
+    "json",
+    "reflect",
+    "std",
+    "text"
+  ],
+  "library_sha256": "efb4c1396094085a467a83dfcaa0079825767c68c00e046169d7734410743f05",
+  "native_sha256": "334366f7e86d0988a5bbf516b5bc9c02a9bac010229ec03a1140799b1c3f0f5c",
+  "plugin_sha256": "4e04e204efc097ff6a865d42f0efe52ad78510349bf8cabf52b88e9aef8d91c2",
+  "suites": {
+    "required": {
+      "binary_json": 5631,
+      "text": 909,
+      "skips": 0,
+      "expected_failures": 0,
+      "unexpected_failures": 0,
+      "elapsed_seconds": 0.646
+    },
+    "recommended": {
+      "binary_json": 5631,
+      "text": 909,
+      "skips": 0,
+      "expected_failures": 0,
+      "unexpected_failures": 0,
+      "elapsed_seconds": 0.593
+    }
+  },
+  "cache_fresh": {
+    "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.229": true,
+    "registry+https://github.com/rust-lang/crates.io-index#zmij@1.0.23": true,
+    "registry+https://github.com/rust-lang/crates.io-index#itoa@1.0.18": true,
+    "registry+https://github.com/rust-lang/crates.io-index#memchr@2.8.3": true,
+    "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.151": true,
+    "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229": true,
+    "registry+https://github.com/rust-lang/crates.io-index#bytes@1.12.1": true,
+    "registry+https://github.com/rust-lang/crates.io-index#simdutf8@0.1.5": true,
+    "path+file:///workspace/scratch/pbrs-final-da138ab-native/source/pbrs-0.2.4#pbrs@0.2.4": false
+  },
+  "edition_option": {
+    "consumer_sha256": "dfb2c32285150ad1294ea8019062d571a6a0326ac75137d556c9c0ecffe40261",
+    "generated_sha256": "91f21844e6df08efc62d90bd0baddaee90273579cb6e2c3c6a5b875660cfed7e",
+    "fds_sha256": "5e34acd31f9162745f5d6eba5af45c2883df435b4dd68c6283dfc57dd14d7755"
+  },
+  "generated_setter": {
+    "consumer_sha256": "2042961fbbb55b06d0c61313536706a61d6969f78d5c8393eee4ed6e7036370d",
+    "generated_sha256": "d778840a06c171324eecb4381b427795de49b6a78736c1f7bcce8669f967f4cc"
+  },
+  "toolchain": {
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+    "protoc": "libprotoc 35.1",
+    "python_protobuf": "7.35.1 upb"
+  },
+  "native_coverage": "v35.1 binary/JSON and text, maximum edition 2023",
+  "setter_coverage": "Nonempty Vec<(i32,i32)> transferred its backing address into Map, then through a generated setter; exact duplicate wire order, last-visible value and remove-reveals-earlier behavior",
+  "import_option_coverage": "protoc 35.1 regular and option import controls; native generated Rust and official Python/upb descriptor/custom option/explicit default wire",
+  "price": "One Cargo package build with private locked registry dependency cache, two native suites, two compiled consumers. No hosted CI.",
+  "build": [
+    "elapsed_seconds=109.518",
+    "max_rss_kib=1384504"
+  ]
+}

@@ -10,6 +10,37 @@ promotion gates.
 
 ## Next release candidate
 
+**Current local release candidate, December 7, 2026.** The three unpublished
+archives at `da138ab2fd4d1bd4673b43ec3faaea62c573ca2e` passed their
+isolated offline consumers and the live cross-version stub test. All 448
+shipped source members matched Git. The source's single hosted Quick job took
+109 seconds. The remaining publication gate is the full hosted Release
+rehearsal on that exact commit. The maintainer can select
+`candidate/pbrs-0.2.4-da138ab` in the Release workflow with
+`dry_run=true` to run its full checks and produce its provenance attestation.
+[Pinned source](https://github.com/mingley/pure-protobuf/tree/candidate/pbrs-0.2.4-da138ab) ·
+[Quick job](https://github.com/mingley/pure-protobuf/actions/runs/47916474197/job/146967630456) ·
+[Release workflow](https://github.com/mingley/pure-protobuf/actions/workflows/release.yml) ·
+[Release notes at this source](https://github.com/mingley/pure-protobuf/blob/da138ab2fd4d1bd4673b43ec3faaea62c573ca2e/CHANGELOG.md#unreleased)
+
+| Archive from `da138ab` | SHA-256 |
+| --- | --- |
+| `pbrs-0.2.4.crate` | `2076a143d4a8c6f3c9b2f5d45ddb81bf15b2c306597fab9da344a7c7fed702b6` |
+| `pbrs-grpc-0.1.3.crate` | `4e717a62bd00d66b698e35f32bf288a6a301ebe0347aac0af1cc3afff66e98b4` |
+| `protobuf-tonic-0.1.3.crate` | `980f84af9788fe6e2883a7b9ebe713bbe205757bc9115102b84394f87efc84aa` |
+
+The native executable rebuilt from this core archive passed 5,631 binary/JSON
+and 909 text cases in each of the v35.1 required and recommended runs through
+Edition 2023. Two compiled applications checked the generated map setter and
+an Edition 2024 option import. The native gRPC archive exchanged 22 loopback
+RPCs with grpcio 1.84.0. All 66 captured header/trailer records decoded against
+the official schema. Balanced and CONNECT integration tests covered additional
+TCP peer addresses. The separate Google-generated Rust testee's latest
+exact-archive results are from `72962a5` below.
+[Packaged native conformance and consumers](evidence/edition-2024-import-option-20261207/archive-da138ab.json) ·
+[grpcio wire records and replay](evidence/grpc-a16-header-budget-20261207/README.md#exact-release-archive-at-da138ab) ·
+[Map performance and Prost comparison](evidence/map-bulk-construction-20261207/README.md)
+
 **Latest full rehearsal, December 7, 2026.** GitHub qualified
 `9b3b3377510308e7a9838d18788765a36aaaaf6b` for `pbrs 0.2.4`,
 `pbrs-grpc 0.1.3` and `protobuf-tonic 0.1.3`. Both adapters require that
@@ -48,15 +79,13 @@ also ran from the unpacked archives with registry networking disabled.
 [Packaged consumers](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701733) ·
 [Package and provenance](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146729891753)
 
-**Current local release candidate, December 7.** Commit
+**Earlier local release candidate, December 7.** Commit
 `72962a5f097368509a8495f73464814fd52efb6e` includes owned string keys for
 generated maps, timeout-only gRPC retries and received trace metadata in
 binary logs. Its three unpublished archives passed offline consumer and live
 cross-version tests. All 448 shipped source members matched their Git blobs.
-The single hosted Quick job passed in 95 seconds. The full hosted Release
-rehearsal is the remaining publication gate for this source. Select
-`candidate/pbrs-0.2.4-72962a5` with `dry_run=true` when ready to generate the
-GitHub provenance attestation.
+Its single hosted Quick job passed in 95 seconds. The earlier source remains
+pinned at `candidate/pbrs-0.2.4-72962a5`.
 [Pinned source](https://github.com/mingley/pure-protobuf/tree/candidate/pbrs-0.2.4-72962a5) ·
 [Quick checks](https://github.com/mingley/pure-protobuf/actions/runs/47908872291) ·
 [Release workflow](https://github.com/mingley/pure-protobuf/actions/workflows/release.yml) ·
@@ -414,9 +443,9 @@ commitment test before a second upload. [Retry contract](retry-contract.md) ·
 
 Binary logging records peer rejection trailers and distinguishes peer
 `CANCELLED` from local cancellation. It preserves received `grpc-trace-bin` in
-request headers, response headers and trailers. The pinned `72962a5` candidate
-caps ordinary values individually. Later commits charge whole key/value pairs
-to one budget per header or trailer and record the native client's connected
+request headers, response headers and trailers. The earlier `72962a5` candidate
+caps ordinary values individually. The `da138ab` candidate charges whole key/value pairs
+to one budget per header or trailer and records the native client's connected
 TCP peer on its first incoming event. Balanced and CONNECT tests check the
 actual socket address. Suppression of discarded attempt events remains open.
 An earlier terminal result can bypass a queued sender failure. Unary
