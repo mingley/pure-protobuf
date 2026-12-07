@@ -1,0 +1,15 @@
+WARNING: All log messages before absl::InitializeLog() is called are written to STDERR
+I0000 00:00:1796669213.231425  225616 fork_pipe_runner.cc:178] /workspace/.pbrs-dec07-kernel-conformance/target/debug/google-rust-upb-35
+CONFORMANCE TEST BEGIN ====================================
+
+WARNING, test=Recommended.Editions.ProtobufInput.RejectInvalidUtf8.String.Extension: Should have failed to parse, but didn't., request=goo.gle/debugproto   protobuf_payload: "\252\010\004\240\260\300\320" requested_output_format: PROTOBUF message_type: "protobuf_test_messages.editions.TestAllTypesEdition2023" test_category: BINARY_TEST, response=goo.gle/debugproto   protobuf_payload: "\252\010\004\240\260\300\320"
+CONFORMANCE SUITE PASSED: 2834 successes, 2796 skipped, 0 expected failures, 0 unexpected failures.
+
+WARNING: All log messages before absl::InitializeLog() is called are written to STDERR
+I0000 00:00:1796669213.757634  236937 fork_pipe_runner.cc:178] /workspace/.pbrs-dec07-kernel-conformance/target/debug/google-rust-upb-35
+CONFORMANCE TEST BEGIN ====================================
+
+CONFORMANCE SUITE PASSED: 0 successes, 909 skipped, 0 expected failures, 0 unexpected failures.
+
+conformance_rust: received EOF from test runner after 909 tests
+conformance_rust: received EOF from test runner after 5631 tests

@@ -1,0 +1,15 @@
+{
+  "pbrs": "1476e23308825aa2ea6a4298216346358eb88dec",
+  "protobuf": "35cd01f9fe9afbeea38cc7b979a3b6bfcde82c03",
+  "protoc": "35.1",
+  "rust": "1.100.0",
+  "google_crate": "4.35.1-release",
+  "sha256": {
+    "runner": "a6a7e83b92d0bd8b32112268ef84e9a7431191acaf28576fc5aa2e7922fa2157",
+    "pbrs": "06c68e60fc655a48eeffec3559a189b01256ac4b89a166b8360aff734e32e8b9",
+    "google": "83143e101821e9311d86d5cb82be1a9ff051862ab733c846fb2529fe9ab3de4f",
+    "upb_archive": "f96c9c53cc1668e0e848809a25ce92d420005c4da635bfdde01ee0beac98889a",
+    "extension_probe": "3093c8342bdbf89f70e6f856752cef7b68ddc609ab163fca67664c9e866b5657",
+    "official_testee_source": "9cd93c25493e903b422e2b65d4c02097edf8d344727a889bcdadfa21b40c6d43"
+  }
+}

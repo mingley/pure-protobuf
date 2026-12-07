@@ -40,16 +40,22 @@ results do not describe the newer shared-buffer native transport path. See
 [benchmark evidence](benchmarks.md) and [large-payload copies](zero-copy.md)
 for the different workloads and measurement limits.
 
-## Tests we share with rust_upb
+<a id="tests-we-share-with-rust_upb"></a>
 
-1. Official `conformance_test_runner` v35.1: 5631 binary+JSON + 909 text,
-   0 unexpected. `--enforce_recommended` also reports 0 unexpected. rust_upb
-   still ships `failure_list_rust_upb.txt` for proto2 UTF-8. We do not skip it.
-2. `rust/test/shared` behaviors, ported in `tests/google_shared.rs` as
-   38 cargo tests against plugin-generated types.
+## Protobuf conformance by Rust backend
 
-`upb/test/*.cc` and `rust/test/upb/` test C, minitable, and arena internals.
-They are not applicable and are not vendored.
+| Public consumer | Official v35.1 runner result | Coverage |
+| --- | --- | --- |
+| Native bindings from `protoc-gen-pbrs` | 5,631 binary/JSON and 909 text cases passed, including with recommended checks enforced. | The project conformance executable exercises the native message and reflection paths. [Native conformance runs](evidence/grpc-required-merge-20261026/README.md) |
+| Google's unmodified `conformance_rust.rs` and generated Rust types, linked to the pure-Rust kernel at `1476e23` | 2,834 successes and 2,796 skips in the binary/JSON suite. The required run passed with one warning. Enforcing recommended behavior exposed one failure on an Edition 2023 string extension. All 909 text cases were skipped. | The official Rust testee supports binary input and output. The same testee linked to Google's C upb reported identical counts. [Exact runs and extension controls](evidence/kernel-google-conformance-20261207/README.md) |
+
+Extension 133 reproduces the recommendation with four bytes, `aa 08 01 ff`.
+The official C decoder rejects the invalid UTF-8 when given the extension's
+descriptor. Without the registry it retains the same unknown bytes as the
+two Rust test programs. [Eight registry and wire controls](evidence/kernel-google-conformance-20261207/controls.csv)
+
+The separate [shared Rust behavior tests](../tests/google_shared.rs) exercise
+plugin-generated types. Their 38 Cargo tests cover caller-visible operations.
 
 ## Gaps vs the upb kernel and vs Google rust_out
 

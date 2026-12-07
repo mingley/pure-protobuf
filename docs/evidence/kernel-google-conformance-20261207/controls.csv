@@ -1,0 +1,9 @@
+case,wire_hex,pbrs_rust,google_rust,upb_no_registry,upb_registered
+"extension string, minimum invalid",aa0801ff,OK,OK,OK,BAD_UTF8
+"extension string, official invalid",aa0804a0b0c0d0,OK,OK,OK,BAD_UTF8
+"extension string, valid",aa0802cebb,OK,OK,OK,OK
+"extension string, empty",aa0800,OK,OK,OK,OK
+"extension bytes, invalid text",b20801ff,OK,OK,OK,OK
+unregistered field 135,ba0801ff,OK,OK,OK,OK
+"ordinary string, invalid",7201ff,BAD_UTF8,BAD_UTF8,BAD_UTF8,BAD_UTF8
+"ordinary bytes, invalid text",7a01ff,OK,OK,OK,OK

@@ -1,0 +1,13 @@
+backend,invocation,exit,suite,result,successes,skipped,expected_failures,unexpected_failures
+pbrs,required,0,binary_json,PASSED,2834,2796,0,0
+pbrs,required,0,text_format,PASSED,0,909,0,0
+pbrs,recommended,1,binary_json,FAILED,2834,2796,0,1
+pbrs,recommended,1,text_format,NOT_RUN,,,,
+pbrs,required-verbose,0,binary_json,PASSED,2834,2796,0,0
+pbrs,required-verbose,0,text_format,PASSED,0,909,0,0
+google,required,0,binary_json,PASSED,2834,2796,0,0
+google,required,0,text_format,PASSED,0,909,0,0
+google,recommended,1,binary_json,FAILED,2834,2796,0,1
+google,recommended,1,text_format,NOT_RUN,,,,
+google,required-verbose,0,binary_json,PASSED,2834,2796,0,0
+google,required-verbose,0,text_format,PASSED,0,909,0,0

@@ -14,7 +14,7 @@ messages with the native transport. [Compare migration paths](docs/guides/compar
 · [gRFC coverage](docs/grfc.md) · [Tonic/Prost parity](docs/parity.md)
 · [Benchmark results](docs/benchmarks.md) · [Run benchmarks](docs/benchmarks/running.md)
 
-**Status:** conformance is tested through Protocol Buffers Edition 2023.
+Native generated bindings have conformance coverage through Protocol Buffers Edition 2023.
 Edition 2024 generation supports a [defined subset](docs/edition-2024.md).
 See the [support policy](docs/support-policy.md)
 for supported versions and deployment guidance.
@@ -33,15 +33,18 @@ Regenerate bindings to let lazy child getters reuse earlier wire validation.
 Applications that read or mutate nested trees can also select
 [`Config::owned_message_fields(true)`](docs/guides/codegen.md#owned-nested-message-fields).
 The default lazy profile supports partial reads and forwarding unchanged
-messages. See the [current measurements and tradeoffs](docs/evidence/runtime-and-codegen-20261029/README.md).
+messages. For a duplicate nested field, the codegen guide compares the default,
+boxing just that field, and Prost, including the cost of forwarding a 32 KiB
+unread child. [Choose storage for a specific field](docs/guides/codegen.md#box-selected-nested-fields)
 
 <a id="why-use-pbrs"></a>
 ## Features
 
 - **Google protobuf v4 API:** generated types use `Parse`, `Serialize`, `Clear`, `proto!`,
   `ProtoStr`, `RepeatedView`, and `DynamicMessage`.
-- **Recorded conformance:** Google's `conformance_test_runner` v35.1 passes
-  5,631 binary + JSON cases and 909 text cases with no unexpected results.
+- **Native binding conformance.** Google's v35.1 runner passed 5,631
+  binary/JSON cases and 909 text cases using the project's generated bindings.
+  [Conformance coverage by backend](docs/upb.md#protobuf-conformance-by-rust-backend)
 - **Native descriptors and reflection.** `DescriptorPool` loads a binary
   `FileDescriptorSet`. `DynamicMessage` reads and edits messages without a
   generated Rust type. The runtime supports proto2, proto3, Edition 2023,
@@ -54,7 +57,8 @@ Native `pbrs` bindings use the Google v4 application traits. Callers that use
 `prost::Message` can keep their generated types with the native transport's
 Prost codec. For Google's unmodified `protoc --rust_out` bindings, the project
 also provides an experimental pure-Rust kernel. Its compatibility report
-covers maps, encoding depth and remaining per-field UTF-8 differences.
+covers the official binary runner, maps, encoding depth and remaining per-field
+and extension UTF-8 differences. [Official kernel conformance results](docs/evidence/kernel-google-conformance-20261207/README.md) ·
 [Google-generated bindings and kernel coverage](docs/upb.md) · [Performance targets and measured gaps](docs/scoreboard.md#product-goals)
 
 ## Quick start: install, generate, use
