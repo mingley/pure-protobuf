@@ -2140,10 +2140,33 @@ async fn hedge_do_not_retry_stays_sticky_across_later_nonfatal_results() {
 }
 
 #[tokio::test]
+async fn each_nonfatal_hedge_failure_debits_before_the_next_send() {
+    let json = r#"{"methodConfig":[{"name":[{}],"hedgingPolicy":{
+        "maxAttempts":4,"hedgingDelay":"60s","nonFatalStatusCodes":["UNAVAILABLE"]}}],
+        "retryThrottling":{"maxTokens":4,"tokenRatio":1.0}}"#;
+    let (service, channel, _guard) =
+        channel_with(Scripted::new(vec![Step::Fail(Code::Unavailable)]), json).await;
+
+    // Immediate nonfatal completions drive the sends. The second qualifying
+    // failure reaches half of capacity, so later hedges must be suppressed.
+    assert_eq!(
+        say_hello(&channel).await.unwrap_err().code(),
+        Code::Unavailable
+    );
+    assert_eq!(service.calls(), 2);
+    // Even while throttled a new logical call still sends its first attempt.
+    assert_eq!(
+        say_hello(&channel).await.unwrap_err().code(),
+        Code::Unavailable
+    );
+    assert_eq!(service.calls(), 3);
+}
+
+#[tokio::test]
 async fn hedge_delayed_send_returns_last_error_when_throttled() {
     let json = r#"{"methodConfig":[{"name":[{}],"hedgingPolicy":{
         "maxAttempts":2,"hedgingDelay":"5s","nonFatalStatusCodes":["UNAVAILABLE"]}}],
-        "retryThrottling":{"maxTokens":2,"tokenRatio":1}}"#;
+        "retryThrottling":{"maxTokens":4,"tokenRatio":1}}"#;
     let (service, channel, _guard) = channel_with(
         Scripted::new(vec![
             Step::FailPushback(Code::Unavailable, Pushback::Delay(Duration::from_secs(2))),
@@ -2156,6 +2179,8 @@ async fn hedge_delayed_send_returns_last_error_when_throttled() {
     let first_channel = channel.clone();
     let task = tokio::spawn(async move { say_hello(&first_channel).await });
     first_attempt_end(&ended).await;
+    // The first failure leaves three tokens. This independent refusal drops
+    // the shared balance to two before the first call's timer tries to send.
     let second = say_hello(&channel).await.expect_err("drain throttle");
     assert_eq!(second.code(), Code::Unavailable);
     let first = tokio::time::timeout(Duration::from_secs(5), task)

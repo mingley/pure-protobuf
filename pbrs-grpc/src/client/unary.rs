@@ -686,25 +686,37 @@ impl super::Channel {
                 let retry_policy = method.and_then(|m| m.retry_policy.as_ref());
                 let throttler = state.as_ref().and_then(|s| s.throttler.as_deref());
                 if let Some(policy) = method.and_then(|m| m.hedging_policy.clone()) {
+                    let hedge_throttle = state
+                        .as_ref()
+                        .and_then(|state| state.throttler.as_ref())
+                        .map(|bucket| {
+                            crate::service_config::CallRetryThrottle::new(
+                                bucket,
+                                Some(&policy.non_fatal_status_codes),
+                            )
+                        });
                     return channel
-                        .execute_hedged(HedgeUnary {
-                            path,
-                            md,
-                            req_timeout,
-                            deadline,
-                            wait,
-                            compress,
-                            frame,
-                            cancel_rx,
-                            wire,
-                            ua,
-                            policy,
-                            call_guard,
-                            owned_labels,
-                            observer,
-                            permit: _permit,
-                            binlog: tap,
-                        })
+                        .execute_hedged(
+                            HedgeUnary {
+                                path,
+                                md,
+                                req_timeout,
+                                deadline,
+                                wait,
+                                compress,
+                                frame,
+                                cancel_rx,
+                                wire,
+                                ua,
+                                policy,
+                                call_guard,
+                                owned_labels,
+                                observer,
+                                permit: _permit,
+                                binlog: tap,
+                            },
+                            hedge_throttle,
+                        )
                         .await;
                 }
                 let mut replay = RequestReplay::new(frame, retry_policy.is_some(), wire.limits);

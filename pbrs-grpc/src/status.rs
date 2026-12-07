@@ -249,6 +249,8 @@ pub(crate) fn parse_pushback_value(raw: &str) -> Pushback {
 struct Detail {
     message: String,
     metadata: Metadata,
+    /// A parsed non-OK peer status or the HTTP fallback for an error response.
+    peer_status: bool,
     details: Bytes,
     /// Transport failure evidence if the error originated from the transport
     /// (not a peer gRPC status trailer).
@@ -508,6 +510,19 @@ impl Status {
             Some(detail) => &detail.metadata,
             None => empty_metadata(),
         }
+    }
+
+    /// Preserve the origin of a received error even when its metadata is empty.
+    pub(crate) fn set_peer_metadata(&mut self, metadata: Metadata) {
+        let detail = self.detail.get_or_insert_with(Box::default);
+        detail.metadata = metadata;
+        detail.peer_status = true;
+    }
+
+    pub(crate) fn is_peer_or_transport_error(&self) -> bool {
+        self.detail
+            .as_ref()
+            .is_some_and(|detail| detail.peer_status || detail.transport.is_some())
     }
 
     /// Trailing metadata, allocating the detail block on first use.

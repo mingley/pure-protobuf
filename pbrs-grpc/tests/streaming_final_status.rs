@@ -66,6 +66,7 @@ enum Terminal {
     HeadersOnlyOk,
     HeadersOnlyUnavailable,
     HeadersOnlyMissing,
+    HeldOk,
 }
 
 struct Reply {
@@ -104,6 +105,9 @@ struct Observed {
     half_closes: AtomicUsize,
     responses: AtomicUsize,
     permit_data: Notify,
+    waiting_headers: Notify,
+    release_headers: Notify,
+    cancelled_before_headers: Notify,
 }
 
 struct Peer {
@@ -154,6 +158,17 @@ impl Peer {
                             }
                             assert!(recv.trailers().await.expect("request trailers").is_none());
                             state.half_closes.fetch_add(1, Ordering::SeqCst);
+                            if matches!(reply.terminal, Terminal::HeldOk) {
+                                state.waiting_headers.notify_one();
+                                tokio::select! {
+                                    () = state.release_headers.notified() => {}
+                                    reset = std::future::poll_fn(|cx| respond.poll_reset(cx)) => {
+                                        assert_eq!(reset.expect("reset before response"), h2::Reason::CANCEL);
+                                        state.cancelled_before_headers.notify_one();
+                                        return;
+                                    }
+                                }
+                            }
                             let headers_only = matches!(reply.terminal, Terminal::HeadersOnlyOk | Terminal::HeadersOnlyUnavailable | Terminal::HeadersOnlyMissing);
                             let mut response = HttpResponse::builder()
                                 .header("content-type", "application/grpc")
@@ -513,7 +528,7 @@ async fn server_stream_throttle_distinguishes_final_from_provisional_initial_ok(
             let final_status = bounded(stream.message()).await.expect_err("terminal error");
             assert_eq!(final_status.code(), code);
             for _ in 0..2 {
-                let _ = bounded(stream.trailers()).await;
+                drop(bounded(stream.trailers()).await);
             }
         }
         // Probe while the stream is still live. A headers-only OK needs no read or drop.
@@ -525,6 +540,111 @@ async fn server_stream_throttle_distinguishes_final_from_provisional_initial_ok(
         };
         assert_eq!(outcome, expected);
         peer.finish(5).await;
+    }
+}
+
+fn unary_call(channel: &Channel, path: &'static str) -> pbrs_grpc::Call<Response<HelloReply>> {
+    channel.unary(path, Request::new(request()))
+}
+
+#[tokio::test]
+async fn hedge_throttle_preserves_the_running_original() {
+    let original = Reply {
+        terminal: Terminal::HeldOk,
+        ..Reply::ok(UNARY)
+    };
+    let nonfatal = Reply {
+        terminal: Terminal::HeadersOnlyUnavailable,
+        ..Reply::missing(UNARY)
+    };
+    let (channel, peer) = Peer::start(vec![original, nonfatal]).await;
+    let channel = channel
+        .service_config(
+            r#"{"methodConfig":[{"name":[{}],"hedgingPolicy":{
+        "maxAttempts":3,"hedgingDelay":"30s","nonFatalStatusCodes":["UNAVAILABLE"]}}],
+        "retryThrottling":{"maxTokens":2,"tokenRatio":1}}"#,
+        )
+        .expect("hedging policy");
+    let call = tokio::spawn(unary_call(&channel, UNARY));
+    bounded(peer.observed.waiting_headers.notified()).await;
+    // Make precisely the second attempt eligible while the first has sent no response.
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(30)).await;
+    tokio::time::resume();
+    bounded(async {
+        while channel.retry_stats().throttled == 0 {
+            assert!(
+                !call.is_finished(),
+                "the original attempt is still in flight"
+            );
+            assert!(
+                channel.retry_stats().hedged_sends <= 1,
+                "third attempt dispatched"
+            );
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    assert_eq!(peer.observed.calls.load(Ordering::SeqCst), 2);
+    peer.observed.release_headers.notify_one();
+    let response = bounded(call)
+        .await
+        .expect("join")
+        .expect("original survives throttling");
+    assert_reply(response.into_inner(), "reply");
+    assert_eq!(channel.retry_stats().hedged_sends, 1);
+    peer.finish(2).await;
+}
+
+#[tokio::test]
+async fn hedge_throttle_exempts_cancellation_local_decode_and_fatal_status() {
+    const PROBE: &str = "/test.Budget/Probe";
+    let policy = r#"{"methodConfig":[
+      {"name":[{"service":"helloworld.Greeter","method":"SayHello"}],"hedgingPolicy":{
+        "maxAttempts":2,"hedgingDelay":"30s","nonFatalStatusCodes":["CANCELLED","INTERNAL"]}},
+      {"name":[{"service":"test.Budget","method":"Probe"}],"retryPolicy":{
+        "maxAttempts":2,"initialBackoff":"0s","maxBackoff":"0s","backoffMultiplier":1,
+        "retryableStatusCodes":["UNAVAILABLE"]}}],"retryThrottling":{"maxTokens":4,"tokenRatio":1}}"#;
+    for (terminal, bytes, code) in [
+        (Terminal::HeldOk, REPLY, Code::Cancelled),
+        (
+            Terminal::Ok,
+            &b"\x00\x00\x00\x00\x01\x80"[..],
+            Code::Internal,
+        ),
+        (Terminal::RichError, REPLY, Code::InvalidArgument),
+    ] {
+        let first = Reply {
+            terminal,
+            chunks: vec![Bytes::from_static(bytes)],
+            ..Reply::ok(UNARY)
+        };
+        let retryable = Reply {
+            terminal: Terminal::HeadersOnlyUnavailable,
+            ..Reply::missing(PROBE)
+        };
+        let (channel, peer) = Peer::start(vec![first, retryable, Reply::ok(PROBE)]).await;
+        let channel = channel
+            .service_config(policy)
+            .expect("hedge and probe policies");
+        let call = unary_call(&channel, UNARY);
+        let handle = call.handle();
+        let task = tokio::spawn(call);
+        if code == Code::Cancelled {
+            bounded(peer.observed.waiting_headers.notified()).await;
+            handle.cancel();
+            bounded(peer.observed.cancelled_before_headers.notified()).await;
+        }
+        let status = bounded(task).await.expect("join").expect_err("first call");
+        assert_eq!(status.code(), code);
+        // The probe debits once. From a full bucket 4 -> 3 permits its retry.
+        // An incorrect debit on the first call would take 3 -> 2 and suppress it.
+        let reply = bounded(unary_call(&channel, PROBE))
+            .await
+            .expect("probe may retry");
+        assert_reply(reply.into_inner(), "reply");
+        assert_eq!(channel.retry_stats().policy_retries, 1);
+        assert_eq!(peer.observed.calls.load(Ordering::SeqCst), 3);
     }
 }
 

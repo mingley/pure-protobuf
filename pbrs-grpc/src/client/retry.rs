@@ -5,7 +5,7 @@ use super::unary::{UnaryFailure, run_unary_frame};
 use crate::codec::CodecMessage;
 use crate::config::Wire;
 use crate::request::Response;
-use crate::service_config::{HedgingPolicy, RetryPolicy, retry_backoff};
+use crate::service_config::{CallRetryThrottle, HedgingPolicy, RetryPolicy, retry_backoff};
 use crate::status::Status;
 use crate::telemetry::{
     AttemptGuard, AttemptLabels, CallGuard, CancellationReason, LifecycleObserver, OwnedCallLabels,
@@ -361,14 +361,16 @@ pub(crate) struct HedgeCommit {
     winner: std::sync::atomic::AtomicU32,
     stopped: std::sync::atomic::AtomicBool,
     notify: tokio::sync::Notify,
+    throttle: Option<CallRetryThrottle>,
 }
 
 impl HedgeCommit {
-    fn new() -> Self {
+    fn new(throttle: Option<CallRetryThrottle>) -> Self {
         Self {
             winner: std::sync::atomic::AtomicU32::new(0),
             stopped: std::sync::atomic::AtomicBool::new(false),
             notify: tokio::sync::Notify::new(),
+            throttle,
         }
     }
 
@@ -452,6 +454,8 @@ impl HedgeCommit {
 struct HedgeCompleted<Resp> {
     outcome: Result<Response<Resp>, Status>,
     committed_headers: bool,
+    /// This attempt's debit reached or crossed half of the selected budget.
+    throttled: bool,
 }
 
 /// A finished hedged attempt: its 1-based index plus `Some` on completion or
@@ -553,6 +557,7 @@ fn spawn_hedge_attempt<Resp>(
                     break Some(HedgeCompleted {
                         outcome: Err(status),
                         committed_headers: false,
+                        throttled: false,
                     });
                 }
             };
@@ -571,6 +576,7 @@ fn spawn_hedge_attempt<Resp>(
                     break Some(HedgeCompleted {
                         outcome: Err(status),
                         committed_headers: false,
+                        throttled: false,
                     });
                 }
             };
@@ -631,6 +637,17 @@ fn spawn_hedge_attempt<Resp>(
                         Err(failure) => failure.response_committed,
                     };
                     let result = result.map_err(|failure| failure.status);
+                    // Settle the attempt before yielding or publishing its outcome.
+                    // Several failures can arrive before the coordinator selects one.
+                    let throttled = match (&commit.throttle, &result) {
+                        (Some(bucket), Err(status)) => {
+                            status.is_peer_or_transport_error()
+                                && !cancel_rx.is_cancelled()
+                                && deadline.is_none_or(|end| tokio::time::Instant::now() < end)
+                                && !bucket.failure_allows_retry(status)
+                        }
+                        _ => false,
+                    };
                     // Channelz: the hedged attempt's stream ends here
                     // (completed unaries claim one message each way).
                     stream_accounting.finish(result.is_ok());
@@ -671,6 +688,7 @@ fn spawn_hedge_attempt<Resp>(
                     break Some(HedgeCompleted {
                         outcome: result,
                         committed_headers,
+                        throttled,
                     });
                 }
             }
@@ -876,13 +894,14 @@ impl super::Channel {
     pub(crate) async fn execute_hedged<Resp>(
         &self,
         mut req: HedgeUnary,
+        throttle: Option<CallRetryThrottle>,
     ) -> Result<Response<Resp>, Status>
     where
         Resp: CodecMessage + Send + 'static,
     {
         let _held = req.permit.take();
         let max = req.policy.max_attempts.max(1);
-        let commit = Arc::new(HedgeCommit::new());
+        let commit = Arc::new(HedgeCommit::new(throttle));
         let mut commit_observed = false;
         let mut handles = JoinSet::new();
         let mut sent = 1u32;
@@ -911,7 +930,12 @@ impl super::Channel {
                     timer,
                 },
                 (!commit_observed).then_some(commit.as_ref()),
-                self.retry_allowed(),
+                async {
+                    match &commit.throttle {
+                        Some(bucket) => bucket.retry_allowed().await,
+                        None => true,
+                    }
+                },
             )
             .await;
             let event = match event {
@@ -929,7 +953,6 @@ impl super::Channel {
                     req.call_guard.cancel(CancellationReason::CallerCancelled);
                     let status = Status::cancelled();
                     req.call_guard.finish(&status);
-                    self.note_call_outcome(false).await;
                     self.local.retry_stats.record_committed(false);
                     return Err(status);
                 }
@@ -939,7 +962,6 @@ impl super::Channel {
                     req.call_guard.cancel(CancellationReason::DeadlineExceeded);
                     let status = Status::deadline_exceeded();
                     req.call_guard.finish(&status);
-                    self.note_call_outcome(false).await;
                     self.local.retry_stats.record_committed(false);
                     return Err(status);
                 }
@@ -951,7 +973,6 @@ impl super::Channel {
                     abort_hedges(&mut handles);
                     let status = Status::internal("hedged attempt ended unexpectedly");
                     req.call_guard.finish(&status);
-                    self.note_call_outcome(false).await;
                     self.local.retry_stats.record_committed(false);
                     return Err(status);
                 }
@@ -970,11 +991,12 @@ impl super::Channel {
                             match &final_result {
                                 Ok(_) => {
                                     req.call_guard.finish(&Status::ok());
-                                    self.note_call_outcome(true).await;
+                                    if let Some(bucket) = &commit.throttle {
+                                        bucket.success();
+                                    }
                                 }
                                 Err(status) => {
                                     req.call_guard.finish(status);
-                                    self.note_call_outcome(false).await;
                                 }
                             }
                             self.local
@@ -985,6 +1007,7 @@ impl super::Channel {
                         Some(HedgeCompleted {
                             outcome: Err(status),
                             committed_headers,
+                            throttled,
                         }) => {
                             if commit.has_lost(attempt) {
                                 commit_observed = true;
@@ -999,7 +1022,6 @@ impl super::Channel {
                                     commit.stop_all();
                                     abort_hedges(&mut handles);
                                     req.call_guard.finish(&status);
-                                    self.note_call_outcome(false).await;
                                     self.local.retry_stats.record_committed(false);
                                     return Err(status);
                                 }
@@ -1007,11 +1029,23 @@ impl super::Channel {
                                     commit_observed = true;
                                     schedule.stop();
                                 } else {
-                                    schedule.nonfatal(
-                                        status.retry_pushback(),
-                                        max.saturating_sub(sent),
-                                        tokio::time::Instant::now(),
-                                    );
+                                    if throttled
+                                        && !schedule.stopped
+                                        && sent < max
+                                        && !matches!(
+                                            status.retry_pushback(),
+                                            Some(crate::Pushback::DoNotRetry)
+                                        )
+                                    {
+                                        self.local.retry_stats.record_throttled();
+                                        schedule.stop();
+                                    } else {
+                                        schedule.nonfatal(
+                                            status.retry_pushback(),
+                                            max.saturating_sub(sent),
+                                            tokio::time::Instant::now(),
+                                        );
+                                    }
                                     last_err = Some(status);
                                 }
                             }
@@ -1050,7 +1084,6 @@ impl super::Channel {
                     .take()
                     .unwrap_or_else(|| Status::unknown("hedging ended without an outcome"));
                 req.call_guard.finish(&status);
-                self.note_call_outcome(false).await;
                 self.local.retry_stats.record_committed(false);
                 return Err(status);
             }

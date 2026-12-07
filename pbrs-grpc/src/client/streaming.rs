@@ -1883,9 +1883,9 @@ impl super::Channel {
                                 Ok(mut response) => {
                                     if let Some(bucket) = throttler {
                                         response.get_mut().bind_retry_throttle(
-                                            crate::service_config::StreamRetryThrottle::new(
+                                            crate::service_config::CallRetryThrottle::new(
                                                 bucket,
-                                                retry_policy,
+                                                retry_policy.map(|p| &p.retryable_status_codes),
                                             ),
                                         );
                                     }

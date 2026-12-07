@@ -360,16 +360,16 @@ impl RetryThrottler {
     }
 }
 
-/// Retains the selected bucket and retryable codes after response headers.
-pub(crate) struct StreamRetryThrottle {
+/// The bucket and failure codes selected when a streaming or hedged call starts.
+pub(crate) struct CallRetryThrottle {
     bucket: Arc<RetryThrottler>,
     retryable_codes: u32,
 }
 
-impl StreamRetryThrottle {
-    pub(crate) fn new(bucket: &Arc<RetryThrottler>, policy: Option<&RetryPolicy>) -> Self {
-        let retryable_codes = policy.map_or(0, |p| {
-            p.retryable_status_codes
+impl CallRetryThrottle {
+    pub(crate) fn new(bucket: &Arc<RetryThrottler>, codes: Option<&BTreeSet<Code>>) -> Self {
+        let retryable_codes = codes.map_or(0, |codes| {
+            codes
                 .iter()
                 .fold(0, |mask, &code| mask | (1 << code as u32))
         });
@@ -379,16 +379,23 @@ impl StreamRetryThrottle {
         }
     }
 
-    pub(crate) fn success(self) {
+    pub(crate) fn success(&self) {
         self.bucket.credit();
     }
 
-    pub(crate) fn peer_failure(self, status: &Status) {
+    pub(crate) async fn retry_allowed(&self) -> bool {
+        self.bucket.retry_allowed().await
+    }
+
+    /// Charge a qualifying failure synchronously. An attempt can finish while
+    /// the coordinator is waiting for admission to send a different hedge.
+    pub(crate) fn failure_allows_retry(&self, status: &Status) -> bool {
         if self.retryable_codes & (1 << status.code() as u32) != 0
             || matches!(status.retry_pushback(), Some(crate::Pushback::DoNotRetry))
         {
-            self.bucket.debit();
+            return self.bucket.debit() > self.bucket.max_tokens / 2.0;
         }
+        true
     }
 }
 

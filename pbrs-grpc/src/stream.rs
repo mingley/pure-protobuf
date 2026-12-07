@@ -414,7 +414,7 @@ impl<T> Streaming<T> {
 
     pub(crate) fn bind_retry_throttle(
         &mut self,
-        throttle: crate::service_config::StreamRetryThrottle,
+        throttle: crate::service_config::CallRetryThrottle,
     ) {
         if let Source::Wire(wire) = &mut self.source {
             wire.bind_retry_throttle(throttle);

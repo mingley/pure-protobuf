@@ -80,7 +80,7 @@ pub(crate) fn status_from(headers: &HeaderMap, trailers: Option<&HeaderMap>) -> 
         Some(((code, message, pushback, details), map)) => {
             let mut status = Status::new(code, message);
             if code != Code::Ok {
-                *status.metadata_mut() = Metadata::from_headers(map);
+                status.set_peer_metadata(Metadata::from_headers(map));
             }
             if let Some(pushback) = pushback {
                 status.set_retry_pushback(pushback);
@@ -762,7 +762,7 @@ pub(crate) struct WireStream<T> {
     // True for a validated trailers-only OK at open, or an explicit peer
     // error in the final trailers. Local read failures leave this clear.
     peer_terminal_status: bool,
-    retry_throttle: Option<crate::service_config::StreamRetryThrottle>,
+    retry_throttle: Option<crate::service_config::CallRetryThrottle>,
     trailers: Metadata,
     tap: Option<CallLogger>,
 }
@@ -802,7 +802,7 @@ impl<T: CodecMessage> WireStream<T> {
 impl<T> WireStream<T> {
     pub(crate) fn bind_retry_throttle(
         &mut self,
-        throttle: crate::service_config::StreamRetryThrottle,
+        throttle: crate::service_config::CallRetryThrottle,
     ) {
         if self.peer_terminal_status {
             // The successful END_STREAM headers already carry final status.
@@ -825,7 +825,7 @@ impl<T> WireStream<T> {
                 // may encounter EOF after an error has already been delivered.
                 if let Some(throttle) = self.retry_throttle.take() {
                     if self.peer_terminal_status {
-                        throttle.peer_failure(status);
+                        throttle.failure_allows_retry(status);
                     }
                 }
             }
@@ -1147,7 +1147,7 @@ pub(crate) fn status_from_http_error(http_status: StatusCode, headers: &HeaderMa
         _ => Code::Unknown,
     };
     let mut status = Status::new(code, format!("http {http_status}"));
-    *status.metadata_mut() = Metadata::from_headers(headers);
+    status.set_peer_metadata(Metadata::from_headers(headers));
     status
 }
 

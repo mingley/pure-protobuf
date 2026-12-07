@@ -80,35 +80,6 @@ impl super::Channel {
         lb.request_hash(&md)
     }
 
-    /// Record a finished hedged unary call in the throttling bucket, if configured.
-    ///
-    /// Success refunds `tokenRatio`; any failure (including cancellation and
-    /// deadline) removes one token. Local rejections that never ran (a
-    /// refused interceptor, an unencodable message, a full concurrency
-    /// semaphore) are not call outcomes and are not recorded.
-    pub(crate) async fn note_call_outcome(&self, ok: bool) {
-        if let Some(state) = self.local.service_config.get() {
-            if let Some(throttler) = &state.throttler {
-                if ok {
-                    throttler.on_success().await;
-                } else {
-                    throttler.on_failure().await;
-                }
-            }
-        }
-    }
-
-    /// Whether the throttling bucket allows another retry or hedged send.
-    ///
-    /// `true` when no `retryThrottling` is configured.
-    pub(crate) async fn retry_allowed(&self) -> bool {
-        let state = self.local.service_config.get();
-        match state.as_ref().and_then(|state| state.throttler.as_ref()) {
-            Some(throttler) => throttler.retry_allowed().await,
-            None => true,
-        }
-    }
-
     /// Per-call wire settings: channel settings tightened by the method entry.
     ///
     /// `maxRequestMessageBytes` tightens the encoding cap and
