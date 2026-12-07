@@ -88,3 +88,6 @@ are listed below. Locally rebuilt native binaries can have different hashes.
 | Official release C archive | `428ee54f9a4a8dc6e666143510747b9c8e11d6dca4c9d51c4543d670c526fd7d` |
 | Measured executable | `feb95c5e41a613f5b1998bc880f00373c5bac5887d9f7cc9c2f40d9ed5830255` |
 | Protoc fixture | `0cf288e21b4b02780f0cb7777586e29299c064dec1ec4cd9fb10636e100c6cd6` |
+
+[Construction, decoding and allocation breakdown](stages/README.md) compares
+the frozen package and later kernel source with the same C upb archive.

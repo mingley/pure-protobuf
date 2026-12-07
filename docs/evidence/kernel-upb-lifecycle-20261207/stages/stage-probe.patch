@@ -1,0 +1,121 @@
+--- a/peer.c
++++ b/peer.c
+@@ -10,0 +11 @@
++static const upb_MiniTable* empty;
+@@ -20 +21,2 @@
+-    if (!table || upb_MiniTable_FieldCount(table) != 6) abort();
++    empty = upb_MiniTable_Build("$", 1, descriptor_arena, NULL);
++    if (!table || !empty || upb_MiniTable_FieldCount(table) != 6 || upb_MiniTable_FieldCount(empty) != 0) abort();
+@@ -58,0 +61,28 @@
++
++void run_c_new(int is_empty, size_t n) {
++    const upb_MiniTable* t = is_empty ? empty : table;
++    for (size_t i = 0; i < n; ++i) {
++        upb_Arena* a = upb_Arena_New();
++        upb_Message* message = upb_Message_New(t, a);
++        if (!message) abort();
++        __asm__ __volatile__("" : : "r"(message) : "memory");
++        upb_Arena_Free(a);
++    }
++}
++void verify_stage(int stage, const char* data, size_t len) {
++    if (stage == 5) { verify_c(data, len); return; }
++    upb_Arena* arena = upb_Arena_New();
++    const upb_MiniTable* t = stage == 0 ? empty : table;
++    upb_Message* m = stage < 2 ? upb_Message_New(t, arena) : decode(data, len, arena);
++    if (!m) abort();
++    if (stage != 0 && (upb_Message_GetInt64(m, FIELD(1), 0) != (stage == 3 ? 7 : 0) ||
++                      upb_Message_GetUInt32(m, FIELD(2), 0) != 0 ||
++                      upb_Message_GetBool(m, FIELD(3), false) ||
++                      upb_Message_GetInt32(m, FIELD(4), 0) != 0 ||
++                      upb_Message_GetInt64(m, FIELD(5), 0) != (stage == 4 ? 7 : 0) ||
++                      upb_Message_GetDouble(m, FIELD(6), 0.0) != 0.0)) abort();
++    char* out = NULL; size_t size = 0;
++    if (upb_Encode(m, t, 0, arena, &out, &size) != kUpb_EncodeStatus_Ok ||
++        size != len || (size && memcmp(data, out, size))) abort();
++    upb_Arena_Free(arena);
++}
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -17,0 +18,2 @@
++    fn run_c_new(is_empty: i32, n: usize);
++    fn verify_stage(stage: i32, data: *const u8, len: usize);
+@@ -37,0 +40,40 @@
++
++#[inline(never)]
++fn construct<T: Default>(n: usize) {
++    for _ in 0..n {
++        let message = T::default();
++        black_box(&message);
++        drop(message);
++    }
++}
++const NAMES: [&str; 6] = ["new_empty", "new_scalars", "parse_empty", "parse_id", "parse_ts", "parse_full"];
++fn data(stage: usize) -> &'static [u8] {
++    match stage { 0..=2 => &[], 3 => &[0x08, 0x07], 4 => &[0x28, 0x07], 5 => include_bytes!("../wire.bin"), _ => unreachable!() }
++}
++fn check_stage(stage: usize) {
++    let d = data(stage);
++    match stage {
++        0 => assert!(cases::Empty::new().serialize().unwrap().is_empty()),
++        1..=4 => {
++            let m = if stage == 1 { cases::Scalars::new() } else { cases::Scalars::parse(d).unwrap() };
++            assert_eq!((m.id(), m.seq(), m.ok(), i32::from(m.status()), m.ts(), m.lat()), (if stage == 3 {7} else {0}, 0, false, 0, if stage == 4 {7} else {0}, 0.0));
++            assert_eq!(m.serialize().unwrap(), d);
++        }
++        _ => verify(d),
++    }
++    unsafe { verify_stage(stage as i32, d.as_ptr(), d.len()); }
++}
++fn run(stage: usize, rust: bool, n: usize) {
++    let d = data(stage);
++    if rust {
++        match stage {
++            0 => construct::<cases::Empty>(n),
++            1 => construct::<cases::Scalars>(n),
++            _ => run_rust(d, n),
++        }
++    } else if stage < 2 {
++        unsafe { run_c_new(i32::from(stage == 0), n) }
++    } else {
++        unsafe { run_c(d.as_ptr(), d.len(), n) }
++    }
++}
+@@ -39,13 +81,7 @@
+-    let data: &[u8] = include_bytes!("../wire.bin");
+-    let descriptor = include_bytes!("../mini.txt");
+-    unsafe { initialize_c(descriptor.as_ptr(), descriptor.len()); }
+-    verify(data);
+-    if std::env::args().nth(1).as_deref() == Some("verify") {
+-        unsafe { finish_c(); }
+-        println!("six typed fields, exact round trips and invalid control passed");
+-        return;
+-    }
+-    let n = 600_000usize;
+-    run_rust(data, 20_000);
+-    unsafe { run_c(data.as_ptr(), data.len(), 20_000); }
+-    println!("pair,slot,implementation,iterations,cpu_ns");
++    let desc = include_bytes!("../mini.txt");
++    unsafe { initialize_c(desc.as_ptr(), desc.len()); }
++    for stage in 0..6 { check_stage(stage); }
++    if std::env::args().nth(1).as_deref() == Some("verify") { unsafe { finish_c() }; println!("all six stage prechecks passed"); return; }
++    for stage in 0..6 { for rust in [true,false] { run(stage, rust, 10_000); } }
++    println!("pair,position,stage,slot,implementation,iterations,cpu_ns");
++    let n = 200000;
+@@ -53,6 +89,7 @@
+-        for slot in 0..2 {
+-            let rust = (pair + slot) % 2 == 0;
+-            let start = unsafe { process_ns() };
+-            if rust { run_rust(data, n) } else { unsafe { run_c(data.as_ptr(), data.len(), n) } }
+-            let elapsed = unsafe { process_ns() } - start;
+-            println!("{pair},{slot},{},{n},{elapsed}", if rust { "pbrs" } else { "upb" });
++        for position in 0..6 {
++            let stage = (position + pair) % 6;
++            for slot in 0..2 {
++                let rust = (pair + stage + slot) % 2 == 0;
++                let start = unsafe { process_ns() }; run(stage, rust, n); let total = unsafe { process_ns() } - start;
++                println!("{pair},{position},{},{slot},{},{n},{total}",NAMES[stage],if rust {"pbrs"} else {"upb"});
++            }
+@@ -61 +98 @@
+-    verify(data);
++    for stage in 0..6 { check_stage(stage); }

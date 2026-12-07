@@ -117,11 +117,12 @@ fixture. Retain the raw samples, including ties and losses.
    default took 107 ns. A proposed reuse of a child wire window helped the
    depth-eight case but slowed depth four. Keep both depths and access patterns
    when measuring the next change.
-   For the official Rust binding kernel, profile fresh message and arena
-   construction separately from scalar decoding. On identical 23-byte input,
-   create/decode/drop took 178.30 ns for pbrs against 92.92 ns for direct
-   C upb. Repeat the same-lifetime control with generated C++.
-   [Direct kernel samples](docs/evidence/kernel-upb-lifecycle-20261207/README.md)
+   For the official Rust binding kernel, reduce the five heap requests required
+   to construct a six-field message, then recheck arena fusion and nested
+   messages. Direct C upb used one request. Construction explained 41–52% of
+   the CPU gap in the 23-byte scalar decode. Repeat the same-lifetime
+   control with generated C++.
+   [Stage times and allocation counts](docs/evidence/kernel-upb-lifecycle-20261207/stages/README.md)
 2. **Live client uploads.** Measure 64 messages of 512 bytes on a fixed
    server with the same codec. A larger first buffer saved 24% of requested
    allocation bytes per RPC. Interactive eight-message bidi lost 2.45% in

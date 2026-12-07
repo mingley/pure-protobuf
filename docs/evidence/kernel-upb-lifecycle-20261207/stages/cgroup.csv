@@ -1,0 +1,5 @@
+series,total_cpu_usec,cgroup_throttled_events
+frozen-a,3913892,0
+current-a,2754323,0
+frozen-b,2709042,0
+current-b,2928663,0
