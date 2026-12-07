@@ -267,6 +267,15 @@ decimal places. [A6 validation](https://github.com/grpc/proposal/blob/6342be729b
   retryable peer status or a peer refusal debits the bucket once. Commitment
   prevents another attempt on that call. Local read and framing errors leave
   the bucket alone. [Public clients against an official server](evidence/grpc-a6-stream-throttle-20261207/README.md)
+- A resolver update retains the shared bucket when `maxTokens` and
+  `tokenRatio` have the same numeric values. Changing a method's retry limit
+  during an outage therefore preserves the depleted budget. Changing either
+  throttling parameter starts a full bucket for new calls. Calls already in
+  progress retain their original bucket. Pinned C-core also reuses an
+  unchanged bucket and scales its balance when the capacity changes.
+  Pinned grpc-go installs a full bucket when it reapplies service config.
+  A6 specifies initialization and per-call accounting and leaves config
+  replacement unspecified. [Resolver regression](../pbrs-grpc/tests/service_config.rs) · [C-core](https://github.com/grpc/grpc/blob/3252a89f10d8e92997862167ca7d095ecda85973/src/core/client_channel/retry_throttle.cc#L49-L93) · [grpc-go](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/clientconn.go#L1133-L1153)
 - Unary hedging still accounts on the logical call's final outcome.
   [Sequential attempts against an official server](evidence/grpc-a6-throttle-20261207/README.md)
 - A throttled call reports its last RPC status and increments `throttled`
@@ -555,8 +564,8 @@ Each policy attempt re-acquires a connection through the pool/LB in force:
    `InvalidArgument` on the call. Which failure mode do we want — silent
    no-retry or loud per-call error?
 3. **Remaining throttling coverage.** Qualify per-attempt hedge accounting,
-   client-streaming and bidirectional terminal outcomes, and bucket continuity
-   across resolver service-config replacements. §8 describes the tested
+   client-streaming and bidirectional terminal outcomes, and the policy for
+   changed throttling parameters on resolver updates. §8 describes the tested
    sequential paths.
 4. **`"0s"` backoff/pushback semantics:** vector 13 accepts `"0s"`. A zero
    initial backoff plus jitter yields ~zero sleeps (hot retry loop until

@@ -4,6 +4,10 @@
 
 ## Development after the 0.2.4 candidate
 
+- Resolver updates that change a method policy preserve the channel's retry
+  budget when the throttling parameters match. A DNS service-config refresh
+  during an outage can no longer grant extra retries by refilling that bucket.
+  [Retry throttling on resolver updates](docs/service-config.md#8-throttling)
 - A pending or abandoned server stream no longer refunds the native gRPC
   client's retry budget. A completed OK stream refunds once. A qualifying
   failure in final trailers charges the budget for future calls, even after

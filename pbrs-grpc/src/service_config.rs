@@ -1545,17 +1545,25 @@ impl SharedServiceConfig {
         shared
     }
 
-    /// Replace the lineage's document (A21 adoption), rebuilding its
-    /// throttling bucket. In-flight calls keep their old `Arc`.
+    /// Adopt a resolver document without replenishing an unchanged retry budget.
     pub(crate) fn set(&self, config: ServiceConfig) {
-        let throttler = config
-            .retry_throttling()
-            .map(|config| Arc::new(RetryThrottler::new(config)));
-        let state = Arc::new(ServiceConfigState { config, throttler });
-        match self.inner.state.write() {
-            Ok(mut guard) => *guard = Some(state),
-            Err(poisoned) => *poisoned.into_inner() = Some(state),
-        }
+        let mut state = self
+            .inner
+            .state
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let throttler = config.retry_throttling().map(|params| {
+            state
+                .as_ref()
+                .and_then(|old| old.throttler.as_ref())
+                .filter(|bucket| {
+                    bucket.max_tokens == params.max_tokens
+                        && bucket.token_ratio == params.token_ratio
+                })
+                .cloned()
+                .unwrap_or_else(|| Arc::new(RetryThrottler::new(params)))
+        });
+        *state = Some(Arc::new(ServiceConfigState { config, throttler }));
     }
 
     /// The attached state, if any.
@@ -1814,6 +1822,36 @@ mod tests {
             assert!(secs >= capped * 0.79, "attempt {n}: {secs} vs {capped}");
             assert!(secs <= capped * 1.21, "attempt {n}: {secs} vs {capped}");
         }
+    }
+
+    #[tokio::test]
+    async fn resolver_reuses_only_the_same_retry_throttle_parameters() {
+        fn config(capacity: u32, ratio: f64) -> ServiceConfig {
+            ServiceConfig::parse_value(&serde_json::json!({
+                "retryThrottling": {"maxTokens": capacity, "tokenRatio": ratio}
+            }))
+            .unwrap()
+        }
+
+        let shared = SharedServiceConfig::new(config(4, 0.5));
+        let bucket = || shared.get().unwrap().throttler.clone().unwrap();
+        let initial = bucket();
+        assert_eq!(initial.on_failure().await, 3.0);
+        shared.set(config(4, 0.5));
+        let adopted = bucket();
+        assert!(Arc::ptr_eq(&initial, &adopted));
+        assert_eq!(initial.on_success().await, 3.5);
+        assert_eq!(adopted.tokens().await, 3.5);
+
+        for (capacity, ratio) in [(4, 0.25), (6, 0.25)] {
+            let old = bucket();
+            shared.set(config(capacity, ratio));
+            let changed = bucket();
+            assert!(!Arc::ptr_eq(&old, &changed));
+            assert_eq!(changed.tokens().await, f64::from(capacity));
+        }
+        shared.set(ServiceConfig::parse("{}").unwrap());
+        assert!(shared.get().unwrap().throttler.is_none());
     }
 
     #[tokio::test]

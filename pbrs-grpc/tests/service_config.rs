@@ -198,6 +198,76 @@ async fn invalid_initial_config_fails_the_channel() {
 }
 
 #[tokio::test]
+async fn resolver_update_with_unchanged_throttling_preserves_retry_budget() {
+    const INITIAL: &str = r#"{
+        "retryThrottling":{"maxTokens":4,"tokenRatio":1.0},
+        "methodConfig":[{"name":[{}],"retryPolicy":{"maxAttempts":3,"initialBackoff":"0.001s",
+            "maxBackoff":"0.005s","backoffMultiplier":1,"retryableStatusCodes":["UNAVAILABLE"]}}]
+    }"#;
+    const UPDATED: &str = r#"{
+        "retryThrottling":{"maxTokens":4,"tokenRatio":1.0},
+        "methodConfig":[{"name":[{}],"retryPolicy":{"maxAttempts":4,"initialBackoff":"0.001s",
+            "maxBackoff":"0.005s","backoffMultiplier":1,"retryableStatusCodes":["UNAVAILABLE"]}}]
+    }"#;
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let (addr, _guard) = common::serve(
+        Flaky {
+            attempts: Arc::clone(&attempts),
+        },
+        ServerConfig::new(),
+    )
+    .await
+    .expect("serve");
+    let txt = Arc::new(CellTxt {
+        current: tokio::sync::Mutex::new(TxtOutcome::Doc(INITIAL)),
+    });
+    let dns = Arc::new(ScriptA {
+        steps: tokio::sync::Mutex::new(vec![vec![addr]]),
+    });
+    let resolver = ResolverConfig::with_dns_provider(bounds(), dns).with_txt_provider(txt.clone());
+    let channel = Channel::connect_uri("dns:///cfg.invalid:443", resolver)
+        .await
+        .expect("channel");
+    let client = GreeterClient::new(channel.clone());
+
+    // Two qualifying failures take a four-token bucket down to its threshold.
+    let err = client
+        .say_hello(Request::new(req("before")))
+        .await
+        .expect_err("flaky");
+    assert_eq!(err.code(), Code::Unavailable);
+    assert_eq!(attempts.load(Ordering::SeqCst), 2);
+
+    *txt.current.lock().await = TxtOutcome::Doc(UPDATED);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let adopted = channel.service_config_doc().is_some_and(|doc| {
+                doc.method_config("helloworld.Greeter", "SayHello")
+                    .and_then(|entry| entry.retry_policy.as_ref())
+                    .is_some_and(|policy| policy.max_attempts == 4)
+            });
+            if adopted {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("updated attempt limit adopted");
+
+    let err = client
+        .say_hello(Request::new(req("after")))
+        .await
+        .expect_err("flaky");
+    assert_eq!(err.code(), Code::Unavailable);
+    assert_eq!(
+        attempts.load(Ordering::SeqCst),
+        3,
+        "only the initial attempt is allowed"
+    );
+}
+
+#[tokio::test]
 async fn invalid_updates_keep_last_good_and_valid_updates_apply() {
     let txt = Arc::new(CellTxt {
         current: tokio::sync::Mutex::new(TxtOutcome::Doc(RETRY_DOC)),
