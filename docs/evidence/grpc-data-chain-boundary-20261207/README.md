@@ -15,6 +15,8 @@ At sixteen replies, a short native frame stays eligible for a copied write, but 
 
 For 16 × 244 bytes, 95 of 96 native RPCs put the entire 4,080-byte response in one DATA frame. All 97 DATA frames were below the native 4,096-byte chaining threshold. Only 14 RPCs shared a write with trailers, so at least 81 complete single-frame responses sent trailers separately. For 4 × 1,012 bytes the corresponding counts were 94 full responses and 90 shared writes. The replay prints both the frame counts and the lower bound from the original cells. [Captured frame lengths and trailer writes](cells.json)
 
+At 256 offered RPC/s, increasing each of four replies from 1,012 to 1,013 bytes split the trailer from the last DATA write in all 32 native streams. Completion p99 moved in opposite directions across the two pairs that completed every call. [Warmed runs with CPU, allocations, tails and admission losses](warmed-load/README.md)
+
 ## Capture and scope
 
 The measured binaries are the uninstrumented release build of `65e44a4872940dbf874f1c88cdbebe3e385cb036`. The response drain and native HTTP/2 writer sources match the documentation base `9b3b3377510308e7a9838d18788765a36aaaaf6b`. We ran 32 and 64 successful RPCs per endpoint/shape, reversing size and server order for the second block. The denominator counts RPCs from both blocks.
