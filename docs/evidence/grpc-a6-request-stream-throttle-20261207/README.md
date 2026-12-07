@@ -37,10 +37,14 @@ Use the Linux x86-64 CPython 3.12 grpcio wheel, Java 21, Rust 1.100.0 and the de
 ```sh
 repo=$PWD
 ev=$repo/docs/evidence/grpc-a6-request-stream-throttle-20261207
-# Set baseline to the earlier checkout and work to the scratch directory holding the wheel and jars.
+# Set work to the scratch directory holding the wheel and jars.
+baseline="$work/native-e756bdd"
+candidate="$work/native-06f71b4"
+git worktree add --detach "$baseline" e756bdd1db8279024507901708d4dd288c5f18c7
+git worktree add --detach "$candidate" 06f71b4
 builder=$repo/docs/evidence/grpc-a6-pushback-20261207/build_native.py
 (cd "$baseline" && python3 "$builder" --source "$ev/native.rs" "$work/input-before")
-(cd "$repo" && sha256sum -c "$ev/candidate-source.sha256" && python3 "$builder" --source "$ev/native.rs" "$work/input-after")
+(cd "$candidate" && sha256sum -c "$ev/candidate-source.sha256" && python3 "$builder" --source "$ev/native.rs" "$work/input-after")
 cd "$work"
 export PYTHONPATH="$work/wheel"
 mkdir -p classes

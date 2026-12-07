@@ -22,9 +22,13 @@ versions were available to publish and the tag was available to create.
 The qualified archive contains the earlier experimental Google Rust kernel.
 For schemas with affected sparse field numbers it can emit an incorrect tag
 or return the default for a present value. Commit `35cb2e0` corrects this on
-main. The native gRPC client also gained per-attempt hedging throttling at
-`317f75a`. A release including these changes needs qualification at its own
-source SHA. [Sparse wire examples](evidence/kernel-sparse-fields-20261207/README.md) · [Hedging results](evidence/grpc-a6-hedge-throttle-20261207/README.md)
+main. Later development also corrected native gRPC retry accounting for
+unary hedges and streaming requests, and released retired reflection tables
+when applications replace a schema. A release including those changes
+needs qualification at its own source SHA.
+[Sparse wire examples](evidence/kernel-sparse-fields-20261207/README.md) ·
+[Request-stream cases](evidence/grpc-a6-request-stream-throttle-20261207/README.md) ·
+[Reflection ownership and measured cost](evidence/reflection-person-20261207/pool-reuse/README.md)
 
 The core recognizes short ASCII strings directly when parsing generated
 messages and preserves unknown closed-enum map entries in reflection.
