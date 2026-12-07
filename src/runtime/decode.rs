@@ -297,7 +297,7 @@ fn check_map_child(
 fn decode_field(
     data: *mut MsgData,
     idx: usize,
-    f: MiniField,
+    f: &MiniField,
     buf: &[u8],
     pos: &mut usize,
     wire: u32,
@@ -389,7 +389,7 @@ fn decode_field(
         unsafe {
             (*arr).items.borrow_mut().push(v);
         }
-        ptr.set_decoded_slot(idx, &f, FieldKind::Repeated(arr));
+        ptr.set_decoded_slot(idx, f, FieldKind::Repeated(arr));
         return Ok(());
     }
     if f.ty == FieldType::Message && !f.repeated {
@@ -400,7 +400,7 @@ fn decode_field(
             _ => context.arena.alloc_msg(f.sub),
         };
         decode_into(child, payload, context, child_depth)?;
-        ptr.set_decoded_slot(idx, &f, FieldKind::Msg(child));
+        ptr.set_decoded_slot(idx, f, FieldKind::Msg(child));
         return Ok(());
     }
     if f.ty == FieldType::Group && !f.repeated {
@@ -410,7 +410,7 @@ fn decode_field(
             _ => context.arena.alloc_msg(f.sub),
         };
         decode_group_into(child, buf, pos, f.number, context, child_depth)?;
-        ptr.set_decoded_slot(idx, &f, FieldKind::Msg(child));
+        ptr.set_decoded_slot(idx, f, FieldKind::Msg(child));
         return Ok(());
     }
     if matches!(f.ty, FieldType::String | FieldType::Bytes) {
@@ -432,12 +432,12 @@ fn decode_field(
     } else {
         decode_one(f, buf, pos, wire, context, depth, false)?
     };
-    ptr.set_decoded_slot(idx, &f, v);
+    ptr.set_decoded_slot(idx, f, v);
     Ok(())
 }
 
 fn decode_enum(
-    field: MiniField,
+    field: &MiniField,
     buf: &[u8],
     pos: &mut usize,
     message: MessagePtr<()>,
@@ -476,7 +476,7 @@ fn decode_map_entry(
     let mut pos = 0usize;
     while pos < buf.len() {
         let (num, wire) = decode_tag(buf, &mut pos)?;
-        let field = table.and_then(|t| t.fields.iter().copied().find(|f| f.number == num));
+        let field = table.and_then(|t| t.fields.iter().find(|f| f.number == num));
         if let Some(field) = field {
             if wire != field_wire_type(field.ty) {
                 entry_unknown |= value_field.is_some();
@@ -662,7 +662,7 @@ fn read_string_bytes<'a>(
 }
 
 fn decode_one(
-    f: MiniField,
+    f: &MiniField,
     buf: &[u8],
     pos: &mut usize,
     wire: u32,
@@ -830,7 +830,7 @@ mod tests {
         // fail before either action, even though the payload is empty.
         assert!(
             decode_one(
-                field,
+                &field,
                 &[0],
                 &mut pos,
                 WIRE_LEN,
@@ -896,7 +896,7 @@ mod tests {
         let mut pos = 0;
         let field = string_field(false);
         let kind = decode_one(
-            field,
+            &field,
             &[1, b'a'],
             &mut pos,
             WIRE_LEN,

@@ -4,6 +4,11 @@
 
 ## Development after the 0.2.4 candidate
 
+- The Google-generated Rust wire kernel now borrows each resolved field
+  descriptor during parsing. On one AMD host, parsing and dropping a
+  six-scalar message improved by 1.06–1.07× in paired runs. Parsing all
+  six fields still requested four allocations totaling 310 bytes.
+  [Kernel performance and Google controls](docs/scoreboard.md#product-goals)
 - Native gRPC service configs now accept integer status codes and
   case-insensitive names in retry and hedging policies. For example,
   `[14]` and `["unavailable"]` both retry an eligible `UNAVAILABLE` call.

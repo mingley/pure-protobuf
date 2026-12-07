@@ -82,7 +82,7 @@ pub struct MiniField {
 }
 
 impl MiniField {
-    pub(crate) fn accepts_enum(self, value: i32) -> bool {
+    pub(crate) fn accepts_enum(&self, value: i32) -> bool {
         self.closed_enum.is_none_or(|table| {
             // SAFETY: generated linking installs an immutable enum table that
             // outlives the message MiniTable, just like a linked submessage.
@@ -365,12 +365,8 @@ fn decode_mini_table(bytes: &[u8]) -> MiniTable {
 }
 
 impl MiniTable {
-    pub(crate) fn field_by_number(&self, n: u32) -> Option<(usize, MiniField)> {
-        self.fields
-            .iter()
-            .copied()
-            .enumerate()
-            .find(|(_, f)| f.number == n)
+    pub(crate) fn field_by_number(&self, n: u32) -> Option<(usize, &MiniField)> {
+        self.fields.iter().enumerate().find(|(_, f)| f.number == n)
     }
 }
 
