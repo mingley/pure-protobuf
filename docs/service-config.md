@@ -228,9 +228,9 @@ Commitment here means "this call will not be re-sent by the kernel":
   trailers is the call outcome. [Wire test for header commitment and cancellation](../pbrs-grpc/tests/policy_retry.rs)
 - **Client-streaming and bidirectional:** arbitrary replay stays
   **unsupported**. The kernel holds no replay buffer for caller-driven
-  outbound streams; application code that wants retries re-invokes the call
-  (call-site retry). FL-08/FL-09 must not smuggle kernel replay into these
-  shapes.
+  outbound streams. Applications can re-invoke the call with fresh input. On a two-message upload, both grpcio and grpc-java replayed
+  the complete input after trailers-only UNAVAILABLE.
+  [Closed and live inputs across three clients](evidence/grpc-a6-closed-upload-replay-20261207/README.md)
 - In the sequential retry path, committed, oversized, cancelled, or expired
   calls cannot retry. A retryable code on an already-committed stream is a
   terminal outcome.

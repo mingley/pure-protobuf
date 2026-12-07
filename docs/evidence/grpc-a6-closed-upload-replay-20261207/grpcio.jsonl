@@ -1,0 +1,6 @@
+{"source": "preclosed", "response": "recover", "status": "OK", "previous": [null, "1"]}
+{"source": "live", "response": "recover", "status": "OK", "previous": [null, "1"]}
+{"source": "preclosed", "response": "committed", "status": "UNAVAILABLE", "previous": [null]}
+{"source": "preclosed", "response": "refusal", "status": "UNAVAILABLE", "previous": [null]}
+{"source": "preclosed", "response": "positive", "status": "OK", "previous": [null, "1"]}
+{"source": "preclosed", "response": "exhaust", "status": "UNAVAILABLE", "previous": [null, "1"]}

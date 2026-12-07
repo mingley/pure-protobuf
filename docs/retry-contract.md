@@ -43,7 +43,10 @@ transport-evidence replay rules for RT-02.
 
 `Channel::service_config` attaches the A6 document.
 `ServiceConfig::parse` validates it eagerly per A21. Unary calls resolve the
-method entry, then apply the configured policy:
+method entry, then apply the configured policy. Both status-code sets accept
+JSON integers and case-insensitive names. Some official clients require the
+uppercase name even when the selected gRFC permits either form.
+[64 config and attempt observations across native, grpcio and grpc-java](evidence/grpc-a6-status-codes-20261207/README.md)
 
 - `retryPolicy` retries a failed attempt while attempts remain, the status code
   is in `retryableStatusCodes`, throttling allows it, and no `DoNotRetry`
@@ -131,6 +134,12 @@ or encountering a local decoding error leaves the balance alone.
 [Server-streaming cases and peer differences](evidence/grpc-a6-stream-throttle-20261207/README.md)
 
 ### Streaming request accounting
+
+The native client sends each upload once. In the same two-message upload
+against a grpcio server, grpcio and grpc-java replayed both messages after
+trailers-only UNAVAILABLE, including with positive pushback. Ordinary
+response headers or negative pushback stopped retries on all three clients.
+[Upload replay, with closed and live inputs](evidence/grpc-a6-closed-upload-replay-20261207/README.md)
 
 Client-streaming credits a successful call once after the peer supplies the
 required response message and OK status. Bidirectional calls credit a valid

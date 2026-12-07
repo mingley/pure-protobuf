@@ -1,0 +1,16 @@
+{"policy": "retry", "form": "integer", "value": 14, "result": "INVALID_ARGUMENT", "previous": [], "detail": "methodConfig[0].retryPolicy.retryableStatusCodes[0]: expected a JSON string, found 14"}
+{"policy": "retry", "form": "canonical", "value": "UNAVAILABLE", "result": "OK", "previous": [null, "1"], "detail": null}
+{"policy": "retry", "form": "lower", "value": "unavailable", "result": "INVALID_ARGUMENT", "previous": [], "detail": "methodConfig[0].retryPolicy.retryableStatusCodes[0]: unknown status \"unavailable\""}
+{"policy": "retry", "form": "mixed", "value": "UnAvAiLaBlE", "result": "INVALID_ARGUMENT", "previous": [], "detail": "methodConfig[0].retryPolicy.retryableStatusCodes[0]: unknown status \"UnAvAiLaBlE\""}
+{"policy": "retry", "form": "numeric-string", "value": "14", "result": "OK", "previous": [null, "1"], "detail": null}
+{"policy": "retry", "form": "out-of-range", "value": 17, "result": "INVALID_ARGUMENT", "previous": [], "detail": "methodConfig[0].retryPolicy.retryableStatusCodes[0]: expected a JSON string, found 17"}
+{"policy": "retry", "form": "unknown", "value": "NOT_A_CODE", "result": "INVALID_ARGUMENT", "previous": [], "detail": "methodConfig[0].retryPolicy.retryableStatusCodes[0]: unknown status \"NOT_A_CODE\""}
+{"policy": "retry", "form": "fractional", "value": 14.5, "result": "INVALID_ARGUMENT", "previous": [], "detail": "methodConfig[0].retryPolicy.retryableStatusCodes[0]: expected a JSON string, found 14.5"}
+{"policy": "hedge", "form": "integer", "value": 14, "result": "INVALID_ARGUMENT", "previous": [], "detail": "methodConfig[0].hedgingPolicy.nonFatalStatusCodes[0]: expected a JSON string, found 14"}
+{"policy": "hedge", "form": "canonical", "value": "UNAVAILABLE", "result": "OK", "previous": [null, "1"], "detail": null}
+{"policy": "hedge", "form": "lower", "value": "unavailable", "result": "INVALID_ARGUMENT", "previous": [], "detail": "methodConfig[0].hedgingPolicy.nonFatalStatusCodes[0]: unknown status \"unavailable\""}
+{"policy": "hedge", "form": "mixed", "value": "UnAvAiLaBlE", "result": "INVALID_ARGUMENT", "previous": [], "detail": "methodConfig[0].hedgingPolicy.nonFatalStatusCodes[0]: unknown status \"UnAvAiLaBlE\""}
+{"policy": "hedge", "form": "numeric-string", "value": "14", "result": "OK", "previous": [null, "1"], "detail": null}
+{"policy": "hedge", "form": "out-of-range", "value": 17, "result": "INVALID_ARGUMENT", "previous": [], "detail": "methodConfig[0].hedgingPolicy.nonFatalStatusCodes[0]: expected a JSON string, found 17"}
+{"policy": "hedge", "form": "unknown", "value": "NOT_A_CODE", "result": "INVALID_ARGUMENT", "previous": [], "detail": "methodConfig[0].hedgingPolicy.nonFatalStatusCodes[0]: unknown status \"NOT_A_CODE\""}
+{"policy": "hedge", "form": "fractional", "value": 14.5, "result": "INVALID_ARGUMENT", "previous": [], "detail": "methodConfig[0].hedgingPolicy.nonFatalStatusCodes[0]: expected a JSON string, found 14.5"}
