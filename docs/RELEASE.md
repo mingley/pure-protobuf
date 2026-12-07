@@ -120,6 +120,13 @@ On December 7 an evidence-only push passed in 36 seconds. The preceding
 workflow change ran the Rust tests and passed in 2 minutes 22 seconds.
 [Evidence-only run](https://github.com/mingley/pure-protobuf/actions/runs/47843153325) ·
 [Workflow-change run](https://github.com/mingley/pure-protobuf/actions/runs/47842610703)
+
+The ten successful main Quick runs through `3c86a3d` each used one Linux
+job. Median job time was 2 minutes 16 seconds, with a range of 31 seconds
+to 2 minutes 40 seconds. The last full Release rehearsal used 16 jobs and
+117.7 combined runner-minutes across Linux and macOS. These figures measure
+elapsed job time. [Per-job timings and GitHub runs](evidence/ci-runner-time-20261207.csv)
+
 Pull requests that touch the selected HTTP/2 kernel paths also run focused
 Miri checks. Compatibility, broader Miri, performance and parity campaigns
 are available on demand. On `f1677ea`, the one routine Linux job

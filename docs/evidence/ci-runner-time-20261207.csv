@@ -1,0 +1,27 @@
+workflow,run_id,commit,job,runner,elapsed_seconds,job_url
+Quick checks,47897214756,3c86a3d78bef8e9ffedd9012045aa7c24d258be4,check,ubuntu-latest,136,https://github.com/mingley/pure-protobuf/actions/runs/47897214756/job/146902952995
+Quick checks,47889407786,ed631498399144cceff581e0c3112f9faa493771,check,ubuntu-latest,141,https://github.com/mingley/pure-protobuf/actions/runs/47889407786/job/146875224982
+Quick checks,47883274695,e756bdd1db8279024507901708d4dd288c5f18c7,check,ubuntu-latest,133,https://github.com/mingley/pure-protobuf/actions/runs/47883274695/job/146853451227
+Quick checks,47876067498,6efb67c67a7bc32fb32e82a23a32b729a49d8b8f,check,ubuntu-latest,142,https://github.com/mingley/pure-protobuf/actions/runs/47876067498/job/146827950861
+Quick checks,47873610594,78b12d54422f93cdd472678e28bf19bd71460b9a,check,ubuntu-latest,154,https://github.com/mingley/pure-protobuf/actions/runs/47873610594/job/146819338076
+Quick checks,47869048187,84a79e840bca6f58665ed1d275e9dd1063036c75,check,ubuntu-latest,160,https://github.com/mingley/pure-protobuf/actions/runs/47869048187/job/146803159005
+Quick checks,47861389194,8b95739767445025618c5c793e3d88cc6cd3918c,check,ubuntu-latest,136,https://github.com/mingley/pure-protobuf/actions/runs/47861389194/job/146776113889
+Quick checks,47856129984,6a02108ebf9ce3220cdd173ca0d4320b33dde681,check,ubuntu-latest,44,https://github.com/mingley/pure-protobuf/actions/runs/47856129984/job/146757456418
+Quick checks,47854440486,66340c3021f9217a228f3f4fc051461b5f2f30b0,check,ubuntu-latest,127,https://github.com/mingley/pure-protobuf/actions/runs/47854440486/job/146751490212
+Quick checks,47849161426,da798cc79bc2b5cd65d4e115a0c0d789d81bbd16,check,ubuntu-latest,31,https://github.com/mingley/pure-protobuf/actions/runs/47849161426/job/146732926800
+Release,47838504760,9b3b3377510308e7a9838d18788765a36aaaaf6b,required / conformance,ubuntu-latest,152,https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695700504
+Release,47838504760,9b3b3377510308e7a9838d18788765a36aaaaf6b,required / grpc-interop-cpp,ubuntu-latest,221,https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701101
+Release,47838504760,9b3b3377510308e7a9838d18788765a36aaaaf6b,required / dep-audit,ubuntu-latest,31,https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701126
+Release,47838504760,9b3b3377510308e7a9838d18788765a36aaaaf6b,required / gRPC-Web protocol,ubuntu-latest,136,https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701195
+Release,47838504760,9b3b3377510308e7a9838d18788765a36aaaaf6b,required / test,ubuntu-latest,2922,https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701200
+Release,47838504760,9b3b3377510308e7a9838d18788765a36aaaaf6b,required / Public API semver,ubuntu-latest,207,https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701263
+Release,47838504760,9b3b3377510308e7a9838d18788765a36aaaaf6b,required / msrv-tonic,ubuntu-latest,252,https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701337
+Release,47838504760,9b3b3377510308e7a9838d18788765a36aaaaf6b,required / macos,macos-latest,1108,https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701379
+Release,47838504760,9b3b3377510308e7a9838d18788765a36aaaaf6b,required / grpc-interop,ubuntu-latest,222,https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701534
+Release,47838504760,9b3b3377510308e7a9838d18788765a36aaaaf6b,required / msrv-core,ubuntu-latest,262,https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701594
+Release,47838504760,9b3b3377510308e7a9838d18788765a36aaaaf6b,required / package-consumers,ubuntu-latest,586,https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701733
+Release,47838504760,9b3b3377510308e7a9838d18788765a36aaaaf6b,required / Native gRPC i686 portability / grpc_i686 (stable),ubuntu-latest,349,https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701759
+Release,47838504760,9b3b3377510308e7a9838d18788765a36aaaaf6b,required / generated-output,ubuntu-latest,59,https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701785
+Release,47838504760,9b3b3377510308e7a9838d18788765a36aaaaf6b,required / Native gRPC i686 portability / grpc_i686 (1.85.0),ubuntu-latest,470,https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695702030
+Release,47838504760,9b3b3377510308e7a9838d18788765a36aaaaf6b,Select qualified release source,ubuntu-latest,19,https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146729639508
+Release,47838504760,9b3b3377510308e7a9838d18788765a36aaaaf6b,Package or publish crates,ubuntu-latest,65,https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146729891753

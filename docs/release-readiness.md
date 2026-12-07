@@ -48,6 +48,28 @@ also ran from the unpacked archives with registry networking disabled.
 [Packaged consumers](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701733) ·
 [Package and provenance](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146729891753)
 
+**Locally rehearsed follow-up, December 7.** Commit `ded7b60` produced
+three clean, unpublished archives. The audit matched all 448 original source
+members to the selected Git tree. Fresh applications ran offline from these
+exact files and from Cargo’s ordinary workspace packages. The live
+cross-version stubs also passed. The official v35.1 runner passed all 5,631
+binary/JSON and 909 text cases in two required runs and a recommended run
+against the optimized native executable built from the core archive, with a
+maximum Edition of 2023. A separate grpcio loopback peer confirmed all 24
+native binary-log message records across nine calls. The hosted Quick job
+passed in 2 minutes 10 seconds. For the full Release rehearsal, select
+`candidate/pbrs-0.2.4-ded7b60` with `dry_run=true`.
+[Quick check](https://github.com/mingley/pure-protobuf/actions/runs/47902843635) ·
+[Locally rehearsed commit](https://github.com/mingley/pure-protobuf/commit/ded7b6062f1a9d7f1b2bd535b786bbe4a53e8387) ·
+[Native log records and peer bytes](evidence/grpc-a16-segmented-peer-20261207/README.md) ·
+[Google-generated Rust testee coverage](evidence/kernel-google-conformance-20261207/README.md)
+
+| Local archive from `ded7b60` | SHA-256 |
+| --- | --- |
+| `pbrs-0.2.4.crate` | `7cdd8a06b7cafa5e0977559c00ca22a810fe232d17d82035dffa4e70eef4c3ef` |
+| `pbrs-grpc-0.1.3.crate` | `1da061d0630e18d7bfc2d0c65970e58456fe560271d102e8bf3be77dea695fbf` |
+| `protobuf-tonic-0.1.3.crate` | `ea1b3175474f6ef533e55bc2f5e31fbdb7d08474854566958cfaae2c3c4cf4de` |
+
 For a candidate on current main, use a clean checkout of the intended
 commit, put protoc on PATH and cache its Cargo dependencies. Run the live
 compatibility check, package the crates, then run the isolated applications.
