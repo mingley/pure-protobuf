@@ -119,11 +119,20 @@ parent unknown field. A preceding valid entry for that key survives.
 
 Across 59 scalar and enum cases, the kernel's parse result and generated
 lookup matched Google Rust and direct C/upb in every case, up from 36.
-Fifty-three outputs matched byte for byte. In the other six, the order of
-fields inside a forwarded unknown entry differed. Direct C/upb decoded
-every successful Rust output to the expected value. Omitted message-valued
-entries have separate required-field and default semantics.
+All five malformed inputs were rejected. Of 54 successful encodings, 48
+matched byte for byte. In the other six, the order of fields inside a
+forwarded unknown entry differed. Direct C/upb decoded every successful
+Rust output to the expected value.
 [Fixtures, all 92 results and replay](evidence/kernel-map-defaults-20261207/README.md)
+
+For a message-valued map, a key-only entry gets its own default child.
+Accessors can read a proto2 default from it, and editing one child leaves
+other keys independent. With 105 message-valued inputs, the generated
+lookup and parse outcomes agree with Google Rust and C/upb in 102 cases,
+up from 81. In three strict parses, a later field or entry completes a
+required value that Google had already rejected. Two depth-limit inputs
+can produce Rust encodings that Google's reader rejects. The replay records
+these cases alongside successful forwards. [Message-valued map results](evidence/kernel-map-message-defaults-20261207/README.md)
 
 ### UTF-8 validation in Google's generated Rust bindings
 

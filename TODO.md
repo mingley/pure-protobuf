@@ -137,9 +137,11 @@ fixture. Retain the raw samples, including ties and losses.
    [54 wire cases and 36 descriptor configurations](docs/evidence/kernel-utf8-20261207/README.md)
 
    In Google's generated Rust maps the scalar and closed-enum lookup cases
-   now agree with both peers in 59/59 cases. The same comparison exposes
-   omitted message values and required-child handling. Track typed presence,
-   duplicate-key replacement and forwarding when fixing that path.
+   now agree with both peers in 59/59 cases. Message-valued inputs agree
+   on parse and lookup in 102/105 cases. Three strict required-field cases
+   differ after completion or replacement, and two accepted depth-boundary
+   inputs produce encodings that C/upb rejects. Qualify encoder depth and
+   the required-field contract before claiming full map interoperability.
    [Map defaults and peer results](docs/upb.md#map-defaults-in-googles-generated-rust-bindings)
 
    For native reflection, an already parsed name read took 3.68 ns versus

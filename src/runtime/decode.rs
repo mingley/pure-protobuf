@@ -47,6 +47,7 @@ fn parse_into(
     depth: u32,
 ) -> Result<(), ParseError> {
     let mut context = DecodeContext {
+        enforce_required,
         arena,
         maps: Vec::new(),
     };
@@ -64,6 +65,7 @@ fn parse_into(
 }
 
 struct DecodeContext<'a> {
+    enforce_required: bool,
     arena: &'a Arena,
     maps: Vec<RawMap>,
 }
@@ -227,28 +229,44 @@ fn check_initialized(data: &MsgData, depth: u32) -> Result<(), ParseError> {
                     else {
                         continue;
                     };
-                    let default_missing_required = unsafe { value_field.sub.0.as_ref() }
-                        .is_some_and(|table| table.fields.iter().any(|field| field.required));
                     for (_, value) in map.entries.borrow().iter() {
-                        match *value {
-                            FieldKind::Msg(raw) => {
-                                if let Some(child) = unsafe { raw.as_ref() } {
-                                    check_initialized(child, descend(descend(depth)?)?)?;
-                                }
-                            }
-                            FieldKind::Empty if default_missing_required => {
-                                // An omitted message value is the empty default.
-                                // No message was present on the wire, so checking
-                                // its direct required fields consumes no depth.
-                                return Err(ParseError::new("required"));
-                            }
-                            _ => {}
-                        }
+                        check_map_child(*value, value_field, descend(depth)?)?;
                     }
                 }
             }
             _ => {}
         }
+    }
+    Ok(())
+}
+
+/// A map entry consumes a wire level. Its absent child has no wire payload:
+/// checking that child's direct required fields must not consume another level.
+fn check_map_child(
+    value: FieldKind,
+    field: &MiniField,
+    entry_depth: u32,
+) -> Result<(), ParseError> {
+    match value {
+        FieldKind::Msg(raw) => {
+            // SAFETY: the owning arena keeps this parsed or default child alive.
+            let Some(child) = (unsafe { raw.as_ref() }) else {
+                return Ok(());
+            };
+            if entry_depth < crate::RECURSION_LIMIT
+                || child.has.iter().any(|present| *present)
+                || !child.unknown.fields.is_empty()
+            {
+                return check_initialized(child, descend(entry_depth)?);
+            }
+        }
+        FieldKind::Empty => {}
+        _ => return Ok(()),
+    }
+    // SAFETY: the linked child table outlives this parse.
+    if unsafe { field.sub.0.as_ref() }.is_some_and(|table| table.fields.iter().any(|f| f.required))
+    {
+        return Err(ParseError::new("required"));
     }
     Ok(())
 }
@@ -303,7 +321,7 @@ fn decode_field(
             }
         } else {
             // An unknown field (including an unrecognized closed enum) in a
-            // scalar-valued entry belongs to the parent unknown fields. It
+            // map entry belongs to the parent unknown fields. It
             // must not overwrite a valid entry for the same key.
             ptr.data_mut()
                 .unknown
@@ -433,9 +451,7 @@ fn decode_map_entry(
     }
     let table = unsafe { sub.0.as_ref() };
     let mut key = Vec::new();
-    let value_type = table.and_then(|t| t.fields.iter().find(|f| f.number == 2).map(|f| f.ty));
-    let scalar_value =
-        value_type.is_some_and(|ty| !matches!(ty, FieldType::Message | FieldType::Group));
+    let value_field = table.and_then(|t| t.fields.iter().find(|f| f.number == 2));
     let mut val = FieldKind::Empty;
     let mut entry_unknown = false;
     let mut pos = 0usize;
@@ -444,7 +460,7 @@ fn decode_map_entry(
         let field = table.and_then(|t| t.fields.iter().copied().find(|f| f.number == num));
         if let Some(field) = field {
             if wire != field_wire_type(field.ty) {
-                entry_unknown |= scalar_value;
+                entry_unknown |= value_field.is_some();
                 skip_field_with_number_and_depth(buf, &mut pos, num, wire, depth)?;
                 continue;
             }
@@ -530,18 +546,26 @@ fn decode_map_entry(
                 }
             }
             _ => {
-                entry_unknown |= scalar_value;
+                entry_unknown |= value_field.is_some();
                 skip_field_with_number_and_depth(buf, &mut pos, num, wire, depth)?;
             }
         }
     }
     if entry_unknown {
+        // A discarded map value is invisible to the final initialization walk.
+        if context.enforce_required {
+            if let Some(field) =
+                value_field.filter(|f| matches!(f.ty, FieldType::Message | FieldType::Group))
+            {
+                check_map_child(val, field, depth)?;
+            }
+        }
         return Ok(None);
     }
-    // Omitted scalar values are typed map values. Filling after the parse
-    // avoids allocating empty strings when field 2 was supplied or rejected.
-    if let (FieldKind::Empty, Some(ty)) = (val, value_type) {
-        val = match ty {
+    // Materialize absent values only for retained entries; supplied strings
+    // and explicit submessages already own their arena storage.
+    if let (FieldKind::Empty, Some(field)) = (val, value_field) {
+        val = match field.ty {
             FieldType::Int32 | FieldType::SInt32 | FieldType::Enum => FieldKind::I32(0),
             FieldType::Int64 | FieldType::SInt64 => FieldKind::I64(0),
             FieldType::UInt32 | FieldType::Fixed32 | FieldType::SFixed32 => FieldKind::U32(0),
@@ -552,7 +576,9 @@ fn decode_map_entry(
             FieldType::String | FieldType::Bytes => {
                 FieldKind::Bytes(context.arena.alloc_bytes(Vec::new()))
             }
-            FieldType::Message | FieldType::Group => FieldKind::Empty,
+            FieldType::Message | FieldType::Group => {
+                FieldKind::Msg(context.arena.alloc_msg(field.sub))
+            }
         };
     }
     if key.is_empty() {
@@ -762,6 +788,7 @@ mod tests {
     fn message_value_at_the_limit_is_rejected_before_null_table_access() {
         let arena = Arena::new();
         let mut context = DecodeContext {
+            enforce_required: true,
             arena: &arena,
             maps: Vec::new(),
         };
@@ -834,6 +861,7 @@ mod tests {
     fn parsed_string_storage_is_owned_by_the_arena() {
         let arena = Arena::new();
         let mut context = DecodeContext {
+            enforce_required: true,
             arena: &arena,
             maps: Vec::new(),
         };
@@ -852,6 +880,47 @@ mod tests {
         let mut encoded = Vec::new();
         encode_slot(&field, kind, &mut encoded);
         assert_eq!(encoded, [0x0a, 1, b'a']);
+    }
+
+    #[test]
+    fn omitted_map_messages_get_independent_arena_children_at_the_wire_depth_limit() {
+        use crate::runtime::{MiniTable, build_mini_table, link_mini_table};
+
+        fn table(descriptor: &'static str) -> Box<MiniTable> {
+            // SAFETY: these are generated descriptors. Each fresh Box remains
+            // exclusively owned by the test and outlives its linked messages.
+            unsafe { Box::from_raw(build_mini_table(descriptor).0.cast_mut()) }
+        }
+        let child = table("$(");
+        let mut entry = table("%(3");
+        let mut parent = table("$G");
+        unsafe {
+            link_mini_table(MiniTablePtr(&raw mut *entry), &[MiniTablePtr(&*child)], &[]);
+            link_mini_table(
+                MiniTablePtr(&raw mut *parent),
+                &[MiniTablePtr(&*entry)],
+                &[],
+            );
+        }
+        let arena = Arena::new();
+        let data = arena.alloc_msg(MiniTablePtr(&*parent));
+        let depth = crate::RECURSION_LIMIT - 1;
+        parse_into(data, &[10, 2, 8, 1, 10, 2, 8, 2], &arena, true, depth).unwrap();
+        // SAFETY: parsing produced both entries in this live arena.
+        let FieldKind::Map(raw) = (unsafe { &*data }).slots[0] else {
+            panic!("missing map")
+        };
+        let stored = unsafe { &*raw }.entries.borrow();
+        let [(_, FieldKind::Msg(a)), (_, FieldKind::Msg(b))] = stored.as_slice() else {
+            panic!("each omitted value must have a typed message");
+        };
+        assert!(!a.is_null() && !b.is_null());
+        assert_ne!(a, b);
+        assert!((unsafe { &**a }).has.iter().all(|present| !present));
+        drop(stored);
+        // Encoding a child on the wire introduces another recursion level.
+        let other = arena.alloc_msg(MiniTablePtr(&*parent));
+        assert!(parse_into(other, &[10, 2, 18, 0], &arena, true, depth).is_err());
     }
 
     #[test]
@@ -883,6 +952,7 @@ mod tests {
             let table = unsafe { Box::from_raw(build_mini_table(descriptor).0.cast_mut()) };
             let arena = Arena::new();
             let mut context = DecodeContext {
+                enforce_required: true,
                 arena: &arena,
                 maps: Vec::new(),
             };

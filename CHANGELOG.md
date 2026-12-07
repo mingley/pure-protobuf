@@ -13,6 +13,10 @@
   a key whose scalar or enum value was omitted on the wire. Unknown fields
   in a scalar-valued entry are forwarded without replacing an existing key.
   [Wire cases against Google Rust and C/upb](docs/upb.md#map-defaults-in-googles-generated-rust-bindings)
+- A message-valued map entry with an omitted value now owns a default
+  child. Generated accessors can read its proto2 defaults, and each key's
+  child can be modified independently. Unknown entry fields are forwarded
+  as parent unknown data. [Message-map compatibility and depth limits](docs/evidence/kernel-map-message-defaults-20261207/README.md)
 - The gRPC service-config parser rejects `retryThrottling.maxTokens` above
   the A6 ceiling of 1000. This also prevents a configuration so large that
   a one-token debit rounds back to the original balance.

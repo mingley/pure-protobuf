@@ -1,0 +1,16 @@
+syntax = "proto2";
+package maps;
+message Child { optional int32 value = 1 [default = 71]; optional int32 extra = 2; }
+message RequiredChild { required int32 value = 1; optional int32 extra = 2; }
+enum Flag { ZERO = 0; ONE = 1; }
+message Maps {
+  map<int32, int32> ints = 1;
+  map<int32, bool> bools = 2;
+  map<int32, string> strs = 3;
+  map<int32, bytes> blobs = 4;
+  map<int32, Child> children = 5;
+  map<int32, RequiredChild> required_children = 6;
+  map<int32, Flag> flags = 7;
+}
+
+message Layer { optional Layer next = 1; optional Maps maps = 2; }
