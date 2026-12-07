@@ -4,6 +4,15 @@
 
 ## Development after the 0.2.4 candidate
 
+### Since the local rehearsal at da138ab
+
+- Native gRPC clients now reject a packed `google.rpc.Status` whose code
+  conflicts with the outer `grpc-status` when reading typed error details.
+  `Status::rpc()` and `Status::error_details()` return `INTERNAL`. The
+  original code, message and raw bytes remain available to callers. A
+  server constructing a typed status with an unrecognized numeric code
+  receives `INVALID_ARGUMENT`. [Handling rich errors](docs/guides/operations.md#rich-errors-with-errordetails)
+
 ### Since the local rehearsal at 72962a5
 
 - Generated default map setters now accept a typed vector of key/value pairs

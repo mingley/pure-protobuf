@@ -573,11 +573,10 @@ impl Status {
 
     /// Attach `details` as `grpc-status-details-bin`.
     ///
-    /// The gRPC spec puts a serialized [`crate::pb::Status`] here: the same
-    /// code and message as the ASCII trailers, plus a repeated
-    /// [`crate::pb::Any`] payload. This method ships whatever bytes you give
-    /// it. An empty slice omits the trailer. To build the protobuf, use
-    /// [`Self::with_error_details`].
+    /// A serialized [`crate::pb::Status`] carries the same code as the
+    /// `grpc-status` trailer and can include [`crate::pb::Any`] payloads.
+    /// This method accepts raw bytes. An empty slice omits the trailer.
+    /// To build the protobuf, use [`Self::with_error_details`].
     ///
     /// A non-empty blob is `grpc-status-details-bin` on the wire for every
     /// call shape, including over TLS, mTLS, Unix, and [`crate::Channel::from_io`].
@@ -665,7 +664,8 @@ impl Status {
     }
 
     /// Replace code, message, and `grpc-status-details-bin` from `rpc`.
-    /// Trailing metadata is left alone.
+    /// An unrecognized numeric code returns [`Code::InvalidArgument`]
+    /// before changing this status. Trailing metadata is preserved.
     ///
     /// Prefer this over [`Self::from_rpc`] when the status already carries
     /// trailers such as `x-retry-after`.
@@ -698,9 +698,16 @@ impl Status {
     /// # Ok::<(), Status>(())
     /// ```
     pub fn set_rpc(&mut self, rpc: &crate::pb::Status) -> Result<(), Self> {
+        let code = Code::from_i32(rpc.code());
+        if code.to_i32() != rpc.code() {
+            return Err(Self::invalid_argument(format!(
+                "invalid google.rpc.Status code {}",
+                rpc.code()
+            )));
+        }
         let bytes = pbrs::Serialize::serialize(rpc)
             .map_err(|e| Self::internal(format!("serialize google.rpc.Status: {e}")))?;
-        self.code = Code::from_i32(rpc.code());
+        self.code = code;
         let message = rpc.message().to_str().unwrap_or("").to_owned();
         self.set_details(bytes);
         if message.is_empty() {
@@ -750,15 +757,11 @@ impl Status {
     /// Parse `grpc-status-details-bin` as [`crate::pb::Status`].
     ///
     /// When the trailer is absent, this synthesizes a protobuf with this
-    /// status's code and message and no `Any` payloads. Corrupt bytes are
-    /// [`Code::Internal`].
-    ///
-    /// Receiving does not overwrite ASCII `grpc-status` / `grpc-message`
-    /// from the protobuf. [`Self::code`] and [`Self::message`] are the
-    /// trailers; this returns the packed message as-is when details are
-    /// present. A peer can send a protobuf whose code or message disagrees
-    /// with the ASCII half. [`Self::set_code`] / [`Self::set_message`] only
-    /// rewrite the protobuf when it still matches.
+    /// status's code and message and no `Any` payloads. A malformed protobuf
+    /// or a packed code that disagrees with [`Self::code`] returns
+    /// [`Code::Internal`]. When the codes match, the returned message text
+    /// comes from the protobuf. [`Self::message`] exposes the outer text and
+    /// [`Self::details`] exposes the original bytes.
     ///
     /// A handler or interceptor [`Err`] built with [`Self::with_error_details`]
     /// is this protobuf on the client for every call shape, including a
@@ -783,8 +786,16 @@ impl Status {
                 [],
             ));
         }
-        pbrs::Parse::parse(self.details())
-            .map_err(|_| Self::internal("grpc-status-details-bin is not a google.rpc.Status"))
+        let rpc = <crate::pb::Status as pbrs::Parse>::parse(self.details())
+            .map_err(|_| Self::internal("grpc-status-details-bin is not a google.rpc.Status"))?;
+        if rpc.code() != self.code().to_i32() {
+            return Err(Self::internal(format!(
+                "google.rpc.Status code {} disagrees with grpc-status {}",
+                rpc.code(),
+                self.code().to_i32()
+            )));
+        }
+        Ok(rpc)
     }
 
     /// Pack `details` into a `google.rpc.Status` and attach it as
@@ -1921,7 +1932,54 @@ mod tests {
         status.set_details(packed.details().to_vec());
         status.set_code(Code::Unavailable);
         assert_eq!(status.code(), Code::Unavailable);
-        assert_eq!(status.rpc().expect("parse").code(), Code::NotFound.to_i32());
+        assert_eq!(status.details(), packed.details());
+        assert_eq!(
+            status.rpc().expect_err("conflicting code").code(),
+            Code::Internal
+        );
+    }
+
+    #[test]
+    fn rpc_validates_the_numeric_code_and_preserves_packed_text() {
+        let status = Status::with_details(Code::Unknown, "outer", vec![8, 2, 18, 1, b'x']);
+        assert_eq!(
+            status.rpc().expect("matching code").message().to_str(),
+            Ok("x")
+        );
+        assert_eq!(status.message(), "outer");
+
+        for bytes in [vec![18, 1, b'x'], vec![8, 0], vec![8, 17], vec![0xff]] {
+            let status = Status::with_details(Code::Unknown, "", bytes);
+            assert_eq!(
+                status.rpc().expect_err("invalid details").code(),
+                Code::Internal
+            );
+        }
+    }
+
+    #[test]
+    fn set_rpc_rejects_unrecognized_codes_before_changing_the_status() {
+        let mut status = Status::with_details(Code::NotFound, "gone", vec![8, 5]);
+        status
+            .metadata_mut()
+            .insert("x-name", "svc")
+            .expect("metadata");
+        for number in [-1, 17] {
+            let mut rpc = crate::pb::Status::new();
+            rpc.set_code(number);
+            assert_eq!(
+                Status::from_rpc(&rpc).expect_err("invalid code").code(),
+                Code::InvalidArgument
+            );
+            assert_eq!(
+                status.set_rpc(&rpc).expect_err("invalid code").code(),
+                Code::InvalidArgument
+            );
+            assert_eq!(status.code(), Code::NotFound);
+            assert_eq!(status.message(), "gone");
+            assert_eq!(status.details(), &[8, 5]);
+            assert_eq!(status.metadata().get("x-name"), Some("svc"));
+        }
     }
 
     #[test]

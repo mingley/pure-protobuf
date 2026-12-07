@@ -165,8 +165,13 @@ Status::unavailable("service temporarily overloaded");
 
 ### Rich Errors with `ErrorDetails`
 
-Use `ErrorDetails` when a server needs to return structured
-`google.rpc.Status` payloads in the `grpc-status-details-bin` trailer:
+Use `ErrorDetails` when a server needs to return a structured
+`google.rpc.Status` in the `grpc-status-details-bin` trailer. On the
+client, `status.rpc()?` and `status.error_details()?` verify the packed
+code against `status.code()`. A conflicting code returns `INTERNAL`.
+A proxy can read the original bytes through `status.details()`. When the codes
+match, `status.rpc()?.message()` gives the packed text and `status.message()`
+gives the text from `grpc-message`. [gRPC response trailers](https://github.com/grpc/grpc/blob/d1487957db6658bc532b72871775148229836627/doc/PROTOCOL-HTTP2.md#responses)
 
 ```rust recipe=rich_error
 use pbrs_grpc::pb::{BadRequest, ErrorDetails, ErrorInfo, RetryInfo};

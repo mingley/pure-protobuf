@@ -9507,9 +9507,13 @@ impl Greeter for FailGreeter {
 }
 
 fn mismatched_packed_status() -> Status {
-    let packed =
-        Status::with_error_details(Code::NotFound, "gone", Vec::<pbrs_grpc::pb::Any>::new())
-            .expect("pack");
+    let info = pbrs_grpc::pb::ErrorInfo::with_reason("MISSING", "example.com");
+    let packed = Status::with_error_details(
+        Code::NotFound,
+        "gone",
+        [pbrs_grpc::Any::pack(&info).expect("pack")],
+    )
+    .expect("encode");
     let mut status = Status::permission_denied("no");
     status.set_details(packed.details().to_vec());
     status
@@ -9518,9 +9522,16 @@ fn mismatched_packed_status() -> Status {
 fn assert_ascii_wins_over_mismatched_packed(err: &Status) {
     assert_eq!(err.code(), Code::PermissionDenied, "{err}");
     assert_eq!(err.message(), "no");
-    let rpc = err.rpc().expect("google.rpc.Status");
-    assert_eq!(rpc.code(), Code::NotFound.to_i32());
-    assert_eq!(rpc.message().to_str().unwrap_or(""), "gone");
+    assert_eq!(err.details(), mismatched_packed_status().details());
+    assert_eq!(
+        err.rpc().expect_err("conflicting code").code(),
+        Code::Internal
+    );
+    assert_eq!(
+        err.error_details().expect_err("conflicting code").code(),
+        Code::Internal
+    );
+    assert!(err.error_info().is_none());
 }
 
 async fn assert_ascii_wins_mismatched_packed_every_shape(client: &GreeterClient) {

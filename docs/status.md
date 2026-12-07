@@ -364,7 +364,7 @@ transport backends: TCP/h2c, TLS, mTLS, Unix Domain Sockets, and in-process
 
 - **Message caps**: inbound messages are capped at 4 MiB by default through `max_decoding_message_size`; oversize frames fail with `Code::ResourceExhausted`.
 - **Metadata and trailers**: ASCII metadata and binary `-bin` trailers are supported (with ASCII case-insensitive `-bin` validation on mutations), plus read-only raw wire value accessors (`Metadata::get_raw`, `Metadata::get_all_raw`). OK-path custom trailers are available through `Response::trailers` and `Streaming::trailers`.
-- **Rich status**: packed `google.rpc.Status` is supported on `grpc-status-details-bin`. When ASCII `grpc-status` headers and binary status details disagree, wire ASCII trailers take precedence.
+- **Rich status.** `Status::rpc()` verifies the code in a packed `google.rpc.Status` before exposing its details. A conflicting code returns `INTERNAL` from the typed accessor. `Status::code()` and `Status::message()` report the outer trailers. [Handling rich errors](guides/operations.md#rich-errors-with-errordetails)
 - **Defensive caps**: rapid reset (CVE-2023-44487) defense uses `ServerConfig::max_pending_accept_reset_streams`; CONTINUATION flood prevention uses `max_header_list_size` (16 KiB); connection recycling uses `max_connection_age` (plus or minus 10% jitter).
 
 - **Small-response burst:** On source
