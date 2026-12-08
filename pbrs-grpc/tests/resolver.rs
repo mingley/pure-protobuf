@@ -1379,6 +1379,40 @@ async fn a2_dns_choice_routes_real_calls() {
 }
 
 #[tokio::test]
+async fn a2_dns_legacy_policy_and_modern_precedence_route_real_calls() {
+    let (a, _, _guard_a) = serve_named("A").await;
+    let (b, _, _guard_b) = serve_named("B").await;
+    let dns = Arc::new(FixedAddrs(vec![a, b]));
+    for (records, alternate) in [
+        (
+            &[r#"grpc_config=[{"serviceConfig":{"loadBalancingPolicy":"round_robin"}}]"#][..],
+            true,
+        ),
+        (
+            &[r#"grpc_config=[{"serviceConfig":{"loadBalancingPolicy":"ROUND_ROBIN"}}]"#][..],
+            true,
+        ),
+        (
+            &[
+                r#"grpc_config=[{"serviceConfig":{"loadBalancingPolicy":"round_robin","loadBalancingConfig":[{"pick_first":{}}]}}]"#,
+            ][..],
+            false,
+        ),
+    ] {
+        let (resolver, _) = a2_resolver(dns.clone(), records);
+        let channel = Channel::connect_uri(A2_URI, resolver)
+            .await
+            .expect("policy");
+        let client = GreeterClient::new(channel);
+        let first = unary_tag(&client).await;
+        let second = unary_tag(&client).await;
+        assert_eq!(first != second, alternate, "{records:?}");
+        unary_tag_is(&client, &first).await;
+        unary_tag_is(&client, &second).await;
+    }
+}
+
+#[tokio::test]
 async fn a2_dns_invalid_refresh_preserves_the_effective_policy() {
     let (a, _, _guard_a) = serve_named("A").await;
     let (b, _, _guard_b) = serve_named("B").await;

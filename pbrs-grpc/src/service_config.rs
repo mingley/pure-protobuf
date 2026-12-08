@@ -71,10 +71,21 @@ impl ServiceConfig {
             }
         }
         check_duplicate_names(&methods)?;
-        let mut lb_policies = Vec::new();
-        if let Some(list) = obj.get("loadBalancingConfig") {
-            lb_policies = parse_lb_list(list)?;
-        }
+        let lb_policies = if let Some(list) = obj.get("loadBalancingConfig") {
+            parse_lb_list(list)?
+        } else if let Some(legacy) = obj.get("loadBalancingPolicy") {
+            // A2's original DNS example uses a policy name. A24 gives the
+            // modern ordered list precedence whenever it is present.
+            let name = legacy
+                .as_str()
+                .ok_or_else(|| Status::invalid_argument("loadBalancingPolicy must be a string"))?;
+            vec![parse_named_lb(
+                &name.to_ascii_lowercase(),
+                &serde_json::json!({}),
+            )?]
+        } else {
+            Vec::new()
+        };
         let throttling = obj
             .get("retryThrottling")
             .map(parse_throttling)
@@ -1342,7 +1353,11 @@ fn parse_lb_entry(value: &serde_json::Value) -> Result<LbPolicyConfig, Status> {
         .iter()
         .next()
         .ok_or_else(|| Status::invalid_argument("loadBalancingConfig entry is empty"))?;
-    match name.as_str() {
+    parse_named_lb(name, config)
+}
+
+fn parse_named_lb(name: &str, config: &serde_json::Value) -> Result<LbPolicyConfig, Status> {
+    match name {
         "pick_first" => {
             let shuffle = config
                 .as_object()

@@ -510,6 +510,23 @@ fn lb_selection_prefers_first_registered() {
     assert_eq!(selected.name, "test_custom");
 }
 
+#[test]
+fn load_balancing_config_overrides_the_legacy_name_even_when_invalid() {
+    let modern = ServiceConfig::parse(
+        r#"{"loadBalancingPolicy":false,"loadBalancingConfig":[{"pick_first":{}}]}"#,
+    )
+    .expect("modern list wins");
+    assert_eq!(
+        modern.lb_policies().first().expect("policy").name(),
+        "pick_first"
+    );
+    assert_invalid(r#"{"loadBalancingPolicy":false}"#, &["loadBalancingPolicy"]);
+    assert_invalid(
+        r#"{"loadBalancingPolicy":"round_robin","loadBalancingConfig":[]}"#,
+        &["loadBalancingConfig"],
+    );
+}
+
 // --- FL-07: approved-contract §13 vectors ------------------------------------
 // Numbered per docs/service-config.md §13. "Invalid" always means
 // `Code::InvalidArgument` with a message naming the offending entry/field.
