@@ -353,7 +353,7 @@ transport backends: TCP/h2c, TLS, mTLS, Unix Domain Sockets, and in-process
 
 - **Direct dialing remains default**: `Channel::connect` and generated `FooClient::connect` dial one `host:port`.
 - **Resolver URI channels are opt-in**: `Channel::connect_uri` accepts `dns:`, `passthrough:`, `ipv4:`, `ipv6:`, `unix:`, and `unix-abstract:`. DNS hostnames need explicit `DnsConfig` refresh and retry bounds.
-- **Service config adoption**: DNS TXT service configs can be adopted by resolver-managed channels; invalid updates keep the last good document.
+- **Service config adoption.** Resolver-managed channels accept bare service-config JSON from a resolver and retain the last good document on invalid updates. The official A2 DNS TXT choice list still needs selection and routing coverage. [DNS gap and acceptance test](gap-audit.md#grpc-client-and-server)
 - **Load balancing**: resolver-managed channels default to `pick_first`. `loadBalancingConfig` can select `round_robin`, `weighted_round_robin`, `ring_hash`, `least_request`, `random_subsetting_experimental`, `priority`, or `outlier_detection`. These are source- and test-covered, not production-qualified traffic management.
 - **Transparent retry**: Each attempt retries transparently at most once with proof of non-execution and before response commitment; see the [retry contract](retry-contract.md).
 - **Service-config retry**: `Channel::service_config` and resolver service config support `retryPolicy` with backoff, throttling, per-attempt receive timeout, pushback, and retry stats. Unary and server-streaming calls retry before response commitment; client-streaming and bidirectional calls keep only transparent setup redial.
@@ -438,7 +438,7 @@ The completed QG-05 compatibility recovery and QG-07 guide checks do not
 close those qualification gates. CRL and SPIFFE verification, service-config
 retries, hedging, channelz, binary logging, ORCA, authorization and optional
 OpenTelemetry hooks exist in source. Their limits remain documented in the
-[gRFC matrix](grfc.md) and the [audit](audit-2026-09-29.md).
+[gRFC matrix](grfc.md) and the [living gap audit](gap-audit.md).
 
 ## Skipped rust/test/shared files
 

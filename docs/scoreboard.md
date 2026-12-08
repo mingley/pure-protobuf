@@ -166,7 +166,7 @@ The measurements above apply to the source revisions named in each linked record
 | B6 release build | unmeasured | SB-09 reports broad pbrs losses; later changes need a full matched rerun |
 | B7 build RSS | unmeasured | Included in SB-09; same qualification gap |
 | B8 binary size | unmeasured | Included in SB-09; historical six-message pair is not the whole matrix |
-| B9 no protoc/no C | unmeasured | Rust frontend selected (CG-16/GN-05); integration and packaged-consumer proof remain CG-17/18 |
+| B9 no protoc/no C | unmeasured | The [Rust frontend proposal](rust-frontend.md) awaits a maintainer decision. Integration and a packaged no-protoc consumer remain CG-17/18. |
 | C1 unary latency | unmeasured | SB-01 fair rerun favors pbrs p50, tonic empty-unary p99; old mismatched-settings tables are invalid |
 | C2 QPS/core | unmeasured | Fair loopback QPS exists; controlled CPU budgets/scaling campaign remains open |
 | C3 streaming msgs/s | unmeasured | Fair rerun favors pbrs server-stream/upload, tonic ping-pong; still local diagnostic |
@@ -226,20 +226,12 @@ retains the detailed verdicts for the archived tables.
 
 ## Next evidence to produce
 
-1. Finish claim-runner accounting, scenario loading, repeat ordering, and
-   peer-setting validation (SB-21/SB-24). SB-21's scenario files alone do not
-   satisfy these; optional competitor harnesses are tracked in SB-25.
-2. Verify under SB-23 that the repaired perf workflow produces usable base/head
-   measurements, then collect at least 30 qualifying runs before SB-20 chooses
-   blocking thresholds. Placeholder/error artifacts do not count as measurements.
-3. Close QG-05 recovery and QG-06 current-backend resource/soak gates, then run
-   SB-15 and SB-22 on controlled Linux x86_64 and arm64 hosts. Preserve
-   every loss, unsupported cell, offered-call count, and raw artifact.
-4. Publish SB-16's generated scoreboard with reproducible intervals and
-   revision-specific correctness links.
+1. Run SB-27b with a fixed Tonic/Prost server and swapped clients at equal offered load. Reconcile every offer, response, rejection and timeout. Record p50/p99, both process CPU windows and separate allocation runs. The existing four-reply control covers the opposite direction.
+2. Complete the remaining SB-21/SB-24 accounting and peer-setting evidence, including observed TLS parameters, equivalent compression and rate limits. SB-23 already produced usable base/head pairs. SB-20 needs 30 compatible samples before selecting blocking thresholds.
+3. QG-05 delivered its recovery evidence. QG-06 still needs terminal current-backend resource and soak results. SB-15 and SB-22 require repeated matched x86_64 and arm64 campaigns with the actual corpora, declared concurrency, losses and intervals.
+4. Generate the SB-16 scoreboard from the qualified raw artifacts and link the correctness gates for each measured revision.
 
-See the [2026-09-29 audit](audit-2026-09-29.md) for the repository-wide
-findings behind this order.
+The [living gap audit](gap-audit.md) also lists lower-cost kernel, bindings and transport experiments that can proceed now.
 
 ## Win rules
 

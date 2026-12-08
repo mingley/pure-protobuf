@@ -3,7 +3,7 @@
 The goal is lower client and server CPU and memory costs and faster RPCs than
 tonic/prost, with predictable resources and straightforward protobuf and gRPC APIs.
 The [current queue](../TODO.md) says what to do next. The
-[2026-09-29 audit](audit-2026-09-29.md) explains why, and the
+[living gap audit](gap-audit.md) records what passed, where parity or speed falls short and how to reproduce it. The
 [performance plan](plan/world-class/README.md) defines the required measurements
 and release checks.
 
@@ -17,7 +17,7 @@ live task status. Use the two [task plans](plan/README.md) and
 | What should we fix first? | [Current priorities](../TODO.md#current-priorities) |
 | What counts as a performance win? | [Benchmark contract](benchmark-contract.md) |
 | What is required for a supported release? | GR packages below, then [release policy](RELEASE.md) |
-| What did the audit find? | [Repository audit](audit-2026-09-29.md) |
+| Which gaps have evidence and an actionable next test? | [Performance and functional gap audit](gap-audit.md) |
 
 ## Goal and next milestone
 
@@ -70,7 +70,7 @@ A passing component test or a faster local row closes only its tested scope;
 use the existing task cards to assign the next batch.
 
 GR-01/GR-02 foundation slices have landed. Their presence does not imply
-every current check passes: the audit found a rustdoc failure and an upstream
+every current check passes. The September audit found a rustdoc failure and an upstream
 enum-map regression. Later GR packages remain qualification outcomes, even
 when many of their features already exist. No release date or universal
 performance claim follows from the roadmap.

@@ -4,8 +4,8 @@ Improve pbrs codec, client, and server performance. Measure CPU, allocations,
 and latency on comparable workloads, and preserve protocol behavior and
 resource limits. Publish the workload, competitors, and results, including losses.
 
-**Current audit:** [2026-09-29](../../audit-2026-09-29.md), source
-[`37683917`](https://github.com/mingley/pure-protobuf/tree/37683917c65fd06082a392f07e4d71bd587b18b9).
+The [living performance and functional gap audit](../../gap-audit.md) ranks the
+next experiments and records their source revisions, comparators and acceptance tests.
 **Coordinator:** Michael Ingley.
 **Start work:** [current priorities](../../../TODO.md).
 **Every-cell bar:** the [dominance program](../dominance/README.md) tracks
@@ -128,11 +128,10 @@ M4 (upb) and M5 (tonic) can start during M0.
 
 ## First assignments
 
-Use the ordered [current queue](../../../TODO.md#current-priorities). The
-initial 2026-09-26 assignments have largely landed and are no longer the
-starting wave. QG-05 and QG-07 are delivered. Current ownership should
-prioritize SB-21/SB-24; SB-20's noise study after SB-23; equivalent-work RX-09
-measurements; and the unfinished codec/codegen measurements.
+Start with the [ranked audit assignments](../../gap-audit.md#start-the-next-task)
+and check eligibility with `python3 scripts/plan-status.py --ready`. The
+[current queue](../../../TODO.md#current-priorities) and individual card record
+carry dependencies, ownership and evidence. QG-05 and QG-07 are delivered.
 
 Hardware-backed campaigns are operator tasks. Prepare commands, pins and
 artifact schemas before booking hosts. This plan does not authorize spending

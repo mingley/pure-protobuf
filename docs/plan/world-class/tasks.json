@@ -12831,11 +12831,198 @@
     "PK-14"
    ],
    "notes": "Pinpointed from Track 3 codec benchmark audit after 7caa502e: Repeated<T>(Option<Box<Vec<T>>>) in src/repeated.rs:19 allocates both a 24B Box<Vec<T>> and the Vec backing buffer on first push (driving query.d4.b4.owned_decode to 171 allocs vs prost 86 and repeated.n64.owned_decode to 130 allocs vs prost 65), and src/codegen/messages.rs:105-110 boxes every optional/oneof LazyStr and LazyBytes on Dense messages."
+  },
+  {
+   "id": "CH-03a",
+   "title": "Select an A2 service config from DNS TXT choices",
+   "lane": "CH",
+   "milestone": "M6",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "CH-03"
+   ],
+   "read": [
+    "docs/grfc.md",
+    "docs/resolver-contract.md",
+    "pbrs-grpc/src/resolver/dns.rs",
+    "pbrs-grpc/src/client/pool.rs",
+    "pbrs-grpc/tests/resolver.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/resolver/",
+    "pbrs-grpc/src/client/config_glue.rs",
+    "pbrs-grpc/src/client/pool.rs",
+    "pbrs-grpc/tests/resolver.rs",
+    "docs/resolver-contract.md",
+    "docs/grfc.md"
+   ],
+   "deliverable": "Reproduce the difference between a direct service-config object and the A2 DNS attribute, then implement ordered DNS choices in the resolver path.",
+   "accept": [
+    "Use Channel::connect_uri, an injected TXT provider and two real listeners. A standard _grpc_config record selecting round_robin must affect routing. Keep a programmatic bare-config control and document any compatibility treatment for older TXT providers.",
+    "Check the first matching choice, case-insensitive client language, exact hostname, deterministic percentage 0/100, malformed and unknown choice keys, and an absent or unmatched choice. Treat TXT character strings, distinct records and unrelated attributes explicitly. Record the chosen Rust language identifier and compare a language-neutral control with pinned grpc-go or C-core.",
+    "Exercise initial resolution and good-to-invalid refresh, preserving last-good semantics where A21 requires it. Record cold-channel recovery, multi-nameserver or TCP fallback separately if still open."
+   ],
+   "checks": [
+    "native-lib",
+    "native-rpc"
+   ],
+   "scoreboard": [
+    "F2",
+    "F4"
+   ],
+   "relates": [
+    "CH-02",
+    "FL-02"
+   ],
+   "evidence": [
+    "At 13f0a89 fetch_txt joins records and the public resolver test injects a bare JSON object. The official A2 choice-list path is source-audited. docs/gap-audit.md#grpc-client-and-server"
+   ]
+  },
+  {
+   "id": "UK-09a",
+   "title": "Qualify repeated-message mutable iteration on Google-generated Rust",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "UK-01"
+   ],
+   "read": [
+    "src/repeated.rs",
+    "docs/upb.md",
+    "rust_out_person/tests/roundtrip.rs",
+    "docs/gap-audit.md"
+   ],
+   "write": [
+    "src/repeated.rs",
+    "rust_out_person/tests/",
+    "docs/upb.md",
+    "docs/unsafe-invariants.md"
+   ],
+   "deliverable": "Port the two public v36.2 repeated-message iterator tests to a generated consumer and implement the missing lending cursor for the supported Rust proxy surface.",
+   "accept": [
+    "Use unmodified Google-generated types and an official v36.2 peer. Compare forward/backward iteration, remaining length, mixed direction, empty and exhausted cases and serialized field values after mutation.",
+    "Keep indexed mutation and existing v35.1 generated consumers working. Demonstrate lifetime safety in the public API; run relevant Miri coverage if the implementation introduces unsafe code. Record any independent generator-version issue under UK-19."
+   ],
+   "checks": [
+    "upb-kernel",
+    "shared-out"
+   ],
+   "scoreboard": [
+    "F1"
+   ],
+   "relates": [
+    "UK-09",
+    "UK-11",
+    "UK-19"
+   ],
+   "evidence": [
+    "Source comparison at 13f0a89 and Google's v36.2 public tests: https://github.com/protocolbuffers/protobuf/blob/v36.2/rust/test/shared/accessors_repeated_test.rs#L257-L307. docs/gap-audit.md#google-generated-protobuf-kernel"
+   ]
+  },
+  {
+   "id": "GF-07a",
+   "title": "Replay a bounded, preclosed gRPC client upload after trailers-only failure",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "GF-07",
+    "FL-08"
+   ],
+   "read": [
+    "docs/evidence/grpc-a6-closed-upload-replay-20261207/README.md",
+    "docs/retry-contract.md",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/client/retry.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/",
+    "pbrs-grpc/tests/policy_retry.rs",
+    "docs/service-config.md",
+    "docs/grfc.md"
+   ],
+   "deliverable": "Add configured sequential retries for an already-closed, bounded upload whose response has not committed.",
+   "accept": [
+    "The archived two-message native upload replays exactly once on eligible trailers-only UNAVAILABLE and agrees with grpcio and grpc-java on message order, half-close and grpc-previous-rpc-attempts.",
+    "Ordinary initial headers commit. Negative pushback, exhausted attempts, deadline, cancellation and buffer overflow prevent further replay as applicable. Positive pushback and exact-fit budgets retain their existing semantics. Check empty/compressed messages, concurrent byte limits, permits and per-attempt telemetry.",
+    "A gated live producer continues to make progress on the existing streaming path. Record live and bidi replay as separate coverage."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile"
+   ],
+   "scoreboard": [
+    "F2",
+    "F4"
+   ],
+   "relates": [
+    "FL-09",
+    "GF-07"
+   ],
+   "evidence": [
+    "Six scenarios per implementation and explicit commitment/buffer controls: docs/evidence/grpc-a6-closed-upload-replay-20261207/README.md."
+   ]
+  },
+  {
+   "id": "SB-27b",
+   "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "SB-01",
+    "SB-27a"
+   ],
+   "read": [
+    "docs/evidence/grpc-four-reply-offered-load-20261207/README.md",
+    "docs/evidence/grpc-matched-endpoints-20261203/README.md",
+    "docs/benchmark-contract.md",
+    "rpc-bench/src/"
+   ],
+   "write": [
+    "rpc-bench/",
+    "docs/evidence/",
+    "docs/scoreboard.md"
+   ],
+   "deliverable": "Produce a reproducible one-host client screen with a fixed Tonic/Prost server, the same verified response work and the same queue and CPU budgets.",
+   "accept": [
+    "Pin candidate and peer binaries. Run native and Tonic clients over warmed connections, using equal four-reply payloads and at least two counterbalanced rate sweeps; include a low rate and an overload control. Check every payload and retain rejected offers in the denominator.",
+    "Report first-reply and completion p50/p99 from scheduled arrival, generator lag, successful rate, errors, per-endpoint active CPU windows and separately counted allocations. Retain all cells and identify any unsupported counters or headroom problems.",
+    "Document the next independent-host comparison under SB-22. This local screen alone cannot establish the project throughput or latency targets."
+   ],
+   "checks": [
+    "rpc-bench-tests"
+   ],
+   "scoreboard": [
+    "C1",
+    "C2",
+    "C3",
+    "C8",
+    "D2"
+   ],
+   "relates": [
+    "SB-11",
+    "SB-21",
+    "SB-24",
+    "SB-27"
+   ],
+   "evidence": [
+    "The separate-core four-reply study fixed the native client and switched servers. The reciprocal matched-load comparison remains open. docs/gap-audit.md#endpoint-performance"
+   ]
   }
  ],
  "last_audit": {
-  "date": "2026-09-29",
-  "source_revision": "37683917c65fd06082a392f07e4d71bd587b18b9",
-  "report": "docs/audit-2026-09-29.md"
+  "date": "2026-12-08",
+  "source_revision": "13f0a893a6d573fb51bfd6cea948993f6b647e85",
+  "report": "docs/gap-audit.md"
  }
 }

@@ -8,7 +8,7 @@ are retained below. SB-20's calibration remains open.
 
 ## Delivered
 
-- Relevant pushes to `main` and explicit full-SHA dispatches run the comparison.
+- At the time of these captures, relevant pushes and full-SHA dispatches ran the comparison. The current [performance workflow](../../.github/workflows/perf.yml) runs on explicit dispatch. Routine pushes use Quick.
 - Base and head build from isolated source trees and locked dependencies on the
   same runner. Both receive the verified pinned protobuf schemas and compiler.
 - Reports retain source, host, compiler, tool availability, sample counts, units,

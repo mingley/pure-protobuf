@@ -58,7 +58,7 @@ and production qualification gates.
 | How do the pieces fit? | [Architecture](architecture.md), [runtime design](design.md) |
 | How does this differ from upb? | [API and kernel comparison](upb.md) |
 | Why was a design chosen? | [Decision index](decisions/README.md) |
-| What should I work on next? | [Current queue](../TODO.md), [repository audit](audit-2026-09-29.md) |
+| What should I work on next? | [Current queue](../TODO.md), [performance and functional gap audit with agent assignments](gap-audit.md) |
 | What is the performance strategy? | [gRPC performance plan](plan/world-class/README.md) |
 | What must change for existing prost/tonic systems to adopt pbrs? | [Adoption program](plan/adoption/README.md) |
 | Which workload cells still lose to tonic and prost, and who owns each? | [Workload comparison plan](plan/dominance/README.md) |

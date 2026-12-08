@@ -2,7 +2,7 @@
 
 This is the original 2026-09-18 gap assessment and the execution contract for
 its task cards. Many of those gaps are now closed. Start with the
-[current queue](../../TODO.md) and [current audit](../audit-2026-09-29.md);
+[current queue](../../TODO.md) and [current audit](../gap-audit.md);
 use this page for the original scope, official-suite references and
 [worker contract](#small-executor-contract).
 
@@ -51,7 +51,7 @@ not rerun performance, fuzz, soak, or official upstream campaigns.
 |---|---|
 | What is the source of truth for card scope? | [`tasks.json`](tasks.json), with defaults applied by the small-executor contract. |
 | What was already delivered at this baseline? | Fresh-directory onboarding, source-bind repair, separate minimum supported Rust version (MSRV) jobs, package consumers and one CI-gated publisher. |
-| Where are current gaps recorded? | The [current audit](../audit-2026-09-29.md), [queue](../../TODO.md), and each card's acceptance evidence. |
+| Where are current gaps recorded? | The [current audit](../gap-audit.md), [queue](../../TODO.md), and each card's acceptance evidence. |
 | What is not proved by this page? | Production certification, performance leadership, fuzz/soak completion or complete official upstream coverage. |
 
 ## What is actually missing

@@ -59,7 +59,7 @@ Prost codec. For Google's unmodified `protoc --rust_out` bindings, the project
 also provides an experimental pure-Rust kernel. Its compatibility report
 covers the official binary runner, maps, encoding depth and remaining per-field
 and extension UTF-8 differences. [Official kernel conformance results](docs/evidence/kernel-google-conformance-20261207/README.md) ·
-[Google-generated bindings and kernel coverage](docs/upb.md) · [Performance targets and measured gaps](docs/scoreboard.md#product-goals)
+[Google-generated bindings and kernel coverage](docs/upb.md) · [Performance targets](docs/scoreboard.md#product-goals) · [Open gaps and next agent tasks](docs/gap-audit.md)
 
 ## Quick start: install, generate, use
 

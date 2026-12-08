@@ -4,7 +4,7 @@ The [product goals](docs/scoreboard.md#product-goals) are a spec-compliant
 pure-Rust wire kernel at least 1.5× as fast as Google's upb C and C++ kernels,
 full-featured Rust bindings at least 2× as fast as Prost, and a native gRPC
 client and server each reaching 2× Tonic throughput and half its latency. The
-[2026-09-29 audit](docs/audit-2026-09-29.md) explains the current gaps. The
+[living gap audit](docs/gap-audit.md) links each priority to its evidence and next test. The
 [performance program](docs/plan/world-class/README.md) defines the required
 comparisons and checks; [task cards](docs/plan/world-class/tasks.json) carry
 acceptance criteria and dependencies.
@@ -35,6 +35,7 @@ remain workload-specific. Use the [full gRFC inventory](docs/grfc.md) and
 | Standard binary metadata | Implemented. CH-09 recorded ordinary echoes against Go and C++ in both directions. The native parser decodes padded and unpadded peer values in one pass. Joined header values have a registry-h2-to-native unary regression in `interop_assertions`. grpcio 1.86.0 echoed an ordinary binary value with the native server, but its own server returned INTERNAL for a raw `AQ==,Ag` field. | Exercise joined initial metadata and trailers across a proxy in both directions. |
 | G1 negotiated binary metadata | Missing. Draft G1 specifies HTTP/2 setting `0xfe03` and NUL-prefixed values. Ordinary base64 echoes exercise the default protocol. | Establish a supporting official peer and deployment need before implementing the draft extension. |
 | Original HTTP/2 interop probes | Partial. The [December 7 candidate Go job](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701534) passed eight local client cases and two local server probes. Its original server framing and TLS runner recorded two unrun cases because the pinned upstream checkout was unavailable. | Run the original probes on the pinned source in the existing [interop harness](tests/interop/README.md). Record original client and server results independently. |
+| A2 DNS service configs | Partial. The resolver passes concatenated TXT data to the bare service-config parser. The official wire format wraps configs in a `grpc_config=` choice list. | CH-03a exercises first-match selection and invalid updates with two real backends. [Audit and A2 specification](docs/gap-audit.md#grpc-client-and-server) |
 | A6 retries | Partial. All four native call shapes settle the shared retry budget. The upload and bidi tests corrected 17 previously wrong decisions in 24 cases. The policy parser accepts integer and case-insensitive status codes for retry and hedging. Both official clients replayed a two-message upload after trailers-only UNAVAILABLE. The native client sent it once. [Status-code results](docs/evidence/grpc-a6-status-codes-20261207/README.md) · [Closed and live uploads](docs/evidence/grpc-a6-closed-upload-replay-20261207/README.md) [Request-stream results](docs/evidence/grpc-a6-request-stream-throttle-20261207/README.md) · [Sequential attempts](docs/evidence/grpc-a6-throttle-20261207/README.md) · [Hedging](docs/evidence/grpc-a6-hedge-throttle-20261207/README.md) | Resolver changes now preserve the channel budget and settle calls already in flight. Qualify bounded replay for preclosed uploads before live or bidirectional inputs. [Resolver behavior](docs/service-config.md#8-throttling) |
 | A18 TCP user timeout | Implemented on native Linux clients and servers. [Socket-option tests](pbrs-grpc/src/tcp.rs) check the timeout applied to connected and accepted sockets. | Connection-loss timing under packet loss remains unmeasured. |
 | A72 OpenTelemetry tracing | Partial. Native servers extract repeated W3C `tracestate` in wire order and preserve the trace parent when a vendor key repeats. Clients omit invalid duplicate or oversized application state. [Wire order and key boundaries](docs/evidence/grpc-w3c-tracestate-20261207/README.md) · [Rust and Python duplicate-key checks](docs/evidence/grpc-w3c-tracestate-20261207/duplicates/README.md) | Finish client and terminal streaming spans and binary propagation. Preserve the 14-byte system-ID case when the Rust SDK can represent it. |
@@ -539,8 +540,9 @@ CL-08, CL-07, CL-09, PK-26, PK-27 and PK-29.
 Goal: teams on prost and tonic adopt pbrs one layer at a time, without
 rewriting handlers, middleware or build pipelines, and get clearly lower CPU
 and memory cost. The [adoption program](docs/plan/adoption/README.md) defines
-targets, phases and cards. Start with SB-26 (measure what adopters run), then
-the P0 cards: GN-10, PK-26 then PK-27, TC-25, TC-29, TC-30 and AD-04.
+targets, phases and cards. The original sequence started with SB-26 and the
+P0 adoption cards. Use the [current audit](docs/gap-audit.md#start-the-next-task)
+and `python3 scripts/plan-status.py --ready` for today's assignments.
 
 ### Findings that opened the program (2026-09-29)
 
@@ -553,7 +555,7 @@ card's `notes`.
 | GN-10 | P0 | Fields named `default`, `clone` or `serialize` generate code that does not compile. |
 | PK-26 | P0 | Message getters take a global mutex and hash a `TypeId` on every read of a present field. |
 | PK-27 | P0 | Reading every field after decode costs 2-5x prost instructions on deep or `Any`-heavy messages. |
-| TC-25 | P0 | TLS hard-wires the graviola provider; callers cannot pass rustls configs, providers or cert resolvers. |
+| TC-25 | P0 | TLS originally fixed the provider to graviola. TC-25 and TC-25a added and tested caller-owned rustls configuration. |
 | GN-11 | P1 | Each generated file carries private well-known-type copies; `::pbrs::wkt` in the docs does not exist. |
 | TC-26 | P1 | Services cannot mount in tonic-typed frameworks (`NamedService`, tonic connect-info types). |
 | TC-27 | P1 | The original adapter covered unary only; all four shapes now have typed Tower adapters. Continue checking stream ownership and middleware lifetime semantics. |
