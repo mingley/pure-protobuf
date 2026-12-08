@@ -5,6 +5,9 @@ Without a policy, the kernel performs at most one transparent retry and only
 with proof the server did not process the request. A policy may re-execute the
 handler; applications must provide their own idempotency or deduplication.
 
+A DNS resolver selects the inner document from an ordered TXT choice list.
+[DNS publishing example and refresh rules](resolver-contract.md#dns-service-config-choices)
+
 This is the implementation contract for selection, replay, throttling, and
 pushback. Unary retry and hedging ship, as does server-streaming retry before
 commitment. All four native call shapes settle the retry budget (§8).

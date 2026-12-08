@@ -12877,7 +12877,101 @@
     "FL-02"
    ],
    "evidence": [
-    "At 13f0a89 fetch_txt joins records and the public resolver test injects a bare JSON object. The official A2 choice-list path is source-audited. docs/gap-audit.md#grpc-client-and-server"
+    "At a72eaf8 genuine A2 input failed Channel::connect_uri with InvalidArgument; an unrelated RR also changed the raw snapshot generation.",
+    "4cd21912652b2ef46f9eaa5dcf8b33ca299cc07b implements A2 choice selection. fcc4d0a18e78ab3ff10f96d492d1240e8610b764 adds the legacy policy fallback and modern precedence. Native real-channel tests, a UDP split-record check and pinned grpc-go DNS/RPCs are in docs/evidence/grpc-a2-dns-20261208/README.md."
+   ],
+   "status": "done"
+  },
+  {
+   "id": "CH-03b",
+   "title": "Switch the runtime load balancer when DNS selects a new policy",
+   "lane": "CH",
+   "milestone": "M6",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "CH-03a"
+   ],
+   "read": [
+    "docs/evidence/grpc-a2-dns-20261208/README.md",
+    "pbrs-grpc/src/client/pool.rs",
+    "pbrs-grpc/src/lb/mod.rs",
+    "pbrs-grpc/tests/resolver.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/",
+    "pbrs-grpc/src/lb/",
+    "pbrs-grpc/tests/resolver.rs",
+    "docs/resolver-contract.md",
+    "docs/grfc.md"
+   ],
+   "deliverable": "Install the validated resolver-selected runtime policy for new RPCs on an existing channel.",
+   "accept": [
+    "Reproduce the saved public two-backend test. After pick_first to round_robin, the same channel sends new RPCs to both ready backends. A transition back to pick_first selects a stable backend.",
+    "Keep a previously open stream working. Invalid configs retain the last good picker. An identical selected config preserves routing state. Keep connection, cancellation and admission limits across multiple rapid refreshes.",
+    "Compare observable routing to a pinned official client and record actual destinations and omissions. Update the gRFC and audit rows."
+   ],
+   "checks": [
+    "native-lib",
+    "native-rpc"
+   ],
+   "scoreboard": [
+    "F2",
+    "F4"
+   ],
+   "relates": [
+    "FL-03",
+    "FL-04",
+    "CH-03a"
+   ],
+   "evidence": [
+    "At fcc4d0a the public service_config_doc changed to round_robin but all twelve subsequent RPCs still reached A. See docs/evidence/grpc-a2-dns-20261208/README.md#native-load-balancer-refresh."
+   ]
+  },
+  {
+   "id": "CH-03c",
+   "title": "Qualify DNS service-config defaults and recovery at channel startup",
+   "lane": "CH",
+   "milestone": "M6",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "CH-03a"
+   ],
+   "read": [
+    "docs/resolver-contract.md",
+    "docs/evidence/grpc-a2-dns-20261208/README.md",
+    "pbrs-grpc/src/client/channel.rs",
+    "pbrs-grpc/src/client/pool.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/",
+    "pbrs-grpc/src/resolver/",
+    "pbrs-grpc/tests/resolver.rs",
+    "docs/resolver-contract.md",
+    "docs/grfc.md"
+   ],
+   "deliverable": "Define and qualify a channel startup path with A21 cold recovery and a caller default.",
+   "accept": [
+    "Pin current eager constructor behavior. Preserve that contract for existing callers. Qualify a long-lived channel while DNS first delivers an invalid config and later a valid one.",
+    "Use real calls to cover initial invalid, no match and absence with and without a caller default. Observe readiness, call deadlines, cancellation, last-good retention and shutdown. Compare with the A21 text and an official peer, recording any differences."
+   ],
+   "checks": [
+    "native-lib",
+    "native-rpc"
+   ],
+   "scoreboard": [
+    "F2",
+    "F4"
+   ],
+   "relates": [
+    "CH-02",
+    "CH-03a"
+   ],
+   "evidence": [
+    "The eager constructor returns InvalidArgument immediately for an invalid first document; the Go fixture independently records default, absent, invalid and no-match outcomes."
    ]
   },
   {

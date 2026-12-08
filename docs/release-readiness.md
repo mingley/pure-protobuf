@@ -10,15 +10,40 @@ promotion gates.
 
 ## Next release candidate
 
-**Current local release candidate, December 7, 2026.** Use the ordinary
+**Current local release candidate, December 8, 2026 UTC.** For the coordinated
+`pbrs 0.2.4`, `pbrs-grpc 0.1.3` and `protobuf-tonic 0.1.3` rehearsal,
+select branch `candidate/pbrs-0.2.4-fcc4d0a` at
+`fcc4d0a18e78ab3ff10f96d492d1240e8610b764`. This source adds native A2
+DNS selection, the legacy policy fallback and precedence for the modern list.
+The owner's remaining gate is the **Release** workflow with `dry_run=true`
+on that branch. It runs exact-source CI and attests the artifacts.
+[Pinned source](https://github.com/mingley/pure-protobuf/tree/candidate/pbrs-0.2.4-fcc4d0a) ·
+[Release notes](../CHANGELOG.md#included-in-the-local-rehearsal-at-fcc4d0a) ·
+[Release workflow](https://github.com/mingley/pure-protobuf/actions/workflows/release.yml)
+
+| Offline archive from `fcc4d0a` | SHA-256 |
+| --- | --- |
+| `pbrs-0.2.4.crate` | `da9c912059efe2396e6d79a6a0831d7d8b30e050148669b372a134f995416b98` |
+| `pbrs-grpc-0.1.3.crate` | `6f9858f4fcbd653b62a3eb6c45a31ae6c3fdd517c2ccbfb599d05caaa8e47a00` |
+| `protobuf-tonic-0.1.3.crate` | `a87a435f50c3f2d6a94ab93443ce8f18e414a832dbc4d0d973eab7dc9157bfef` |
+
+All 449 Git-sourced archive members matched this commit. Three unpacked
+applications ran offline. The archived gRPC crate passed the four A2 tests
+through real channels. A fresh downstream workspace resolved `hostname 0.4.2`
+and `pin-project-lite 0.2.19` and passed the live cross-version stub check.
+Native runtime tests and the Rust 1.85 build passed locally. The broader
+protobuf conformance and other peer captures below are scoped to their
+original source revisions.
+[Archive provenance, commands and consumer results](evidence/release-candidate-fcc4d0a.json) ·
+[Native and grpc-go cases](evidence/grpc-a2-dns-20261208/README.md)
+
+**Earlier local release candidate, December 7, 2026.** The ordinary
 branch `candidate/pbrs-0.2.4-6cccf5a` at
-`6cccf5ab3a172656658f341c6b59937511f69e7d` for the owner's
-`Release` rehearsal with `dry_run=true`. This source corrects the absent-child
+`6cccf5ab3a172656658f341c6b59937511f69e7d` remains available. This source corrects the absent-child
 serialization loss in the previous candidate and preserves a valid W3C trace
 parent when a vendor key repeats. At readback, crates.io still listed
 `pbrs 0.2.3` and both adapters at `0.1.2` as their latest stable releases.
-The remaining hosted gate runs the full CI suite and attests the resulting
-archives and SBOM for this exact commit.
+Its package and conformance records are pinned to that commit.
 [Pinned source](https://github.com/mingley/pure-protobuf/tree/candidate/pbrs-0.2.4-6cccf5a) ·
 [Release notes](../CHANGELOG.md#included-in-the-local-rehearsal-at-6cccf5a) ·
 [Release workflow](https://github.com/mingley/pure-protobuf/actions/workflows/release.yml)

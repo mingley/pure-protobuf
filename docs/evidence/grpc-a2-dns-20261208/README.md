@@ -1,0 +1,85 @@
+# DNS service config selection in pbrs-grpc and official gRPC-Go
+
+[Native client results](#native-client) · [Pending runtime refresh](#native-load-balancer-refresh)
+
+The repository's pinned gRPC-Go client selected an A2 service config from a real DNS TXT response and routed unary health calls to two loopback servers. This packet covers 21 initial selections and seven channel scenarios. Each full replay observed 32 resolver updates and completed 203 RPCs, including the two expected `UNAVAILABLE` responses. [Peer source at dd51b1c](https://github.com/grpc/grpc-go/tree/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef) · [DNS inputs and expectations](cases.jsonl) · [Captured results](results.jsonl)
+
+## Which backends received calls?
+
+| TXT choice or service config | Calls to 127.0.0.1 | Calls to 127.0.0.2 |
+| --- | ---: | ---: |
+| First choice selects modern `round_robin` | 16 | 16 |
+| Language excludes first choice, next selects `pick_first` | 32 | 0 |
+| Modern `round_robin` split across two strings of one TXT record | 17 | 15 |
+| Legacy `loadBalancingPolicy: "round_robin"` alone | 16 | 16 |
+| Legacy `loadBalancingPolicy: "ROUND_ROBIN"` alone | 32 | 0 |
+| Legacy `round_robin` and modern `loadBalancingConfig` selecting `pick_first` | 32 | 0 |
+
+The `selected_json` field records the actual string passed to the channel's parser. `rpc_backend_counts` records the peer address of each successful call. For uppercase legacy `ROUND_ROBIN`, the parser received that exact spelling. Under this pin's default case-sensitive balancer registry, lookup falls back to pick-first. The modern list takes precedence when both fields are present. During a repeat, the round-robin cases still reached both servers. The initial split varies as connections become ready. [Go service-config parsing](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/service_config.go#L174-L212) · [Balancer lookup](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/balancer/balancer.go#L84-L96) · [A24](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A24-lb-policy-config.md)
+
+The resolver honored the first eligible choice, exact hostname matching, and the 0% and 100% boundaries. Go matched `GO`, skipped `go` and an empty language list, and accepted an unknown choice field and 101%. A2 specifies case-insensitive languages, empty selectors matching all clients, and rejection of unknown choice fields or out-of-range percentages. A bare service config and a response with an unrelated TXT record before the config produced no parser call at this pin. [A2 wire and selector rules](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A2-service-configs-in-dns.md) · [Go TXT processing](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/internal/resolver/dns/dns_resolver.go#L293-L319) · [Go choice matching](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/internal/resolver/dns/dns_resolver.go#L419-L468)
+
+## Initial resolution and refresh
+
+Each channel scenario supplies a default configuration. Its method-level `waitForReady` is false. The DNS configuration sets that field to true. The fixture reads the active marker through `ClientConn.GetMethodConfig` after the resolver update and checks the outcome of a health RPC.
+
+| Incoming state | Config observed through the client | RPC |
+| --- | --- | --- |
+| Initial absent TXT | Channel default | OK |
+| Initial list with no eligible choice | Unset | UNAVAILABLE |
+| Initial malformed JSON | Unset | UNAVAILABLE |
+| Good followed by malformed JSON | Previous DNS config | OK |
+| Good followed by no eligible choice | Previous DNS config | OK |
+| Good followed by absent TXT | Previous DNS config | OK |
+| Good followed by selected empty object | Empty config | OK |
+
+A21 requires a channel default or empty config when no service config is chosen. Invalid initial data and invalid updates after a previous success are separate cases. The captured no-choice behavior documents a difference in this Go pin. [A21 error handling](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A21-service-config-error-handling.md#behavior-on-receiving-a-new-grpc-config) · [Go channel update path](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/clientconn.go#L794-L863)
+
+## Replay
+
+Run from the repository root on a host that can bind UDP and TCP on IPv4 loopback, including 127.0.0.2. The recorded host ran Linux x86_64 and Go 1.27.4. The first run needs module downloads. The peer versions and checksums live beside the fixture. [Go module](go.mod) · [Checksums](go.sum) · [Fixture](peer.go)
+
+```sh
+cd docs/evidence/grpc-a2-dns-20261208
+out=$(mktemp -d)
+GRPC_ENABLE_TXT_SERVICE_CONFIG=true GODEBUG=netdns=go \
+  GRPC_GO_EXPERIMENTAL_CASE_SENSITIVE_BALANCER_REGISTRIES=true \
+  go run -mod=readonly -buildvcs=false . < cases.jsonl > "$out/results.jsonl"
+wc -l "$out/results.jsonl"
+```
+
+A successful replay writes 28 JSON lines. The program checks the expected policy or channel state, two resolved addresses, and the required number of distinct backends for each routing case. In the input, each outer `txt` array element is one resource record and each inner string is one character string of that record. `@HOST@` denotes the local hostname. The packet exercises the Go peer on plaintext loopback with deterministic selectors and bounded calls. Statistical rollout distribution, DNS deployment behavior and performance have separate test requirements.
+
+
+## Native client
+
+On [a72eaf8](https://github.com/mingley/pure-protobuf/tree/a72eaf8f5d90b5f5078140e89a746b632bc25946), substituting the A2 TXT value into the existing round-robin socket test caused `Channel::connect_uri` to return `InvalidArgument`. All three new A2 tests failed on that source. After [4cd2191](https://github.com/mingley/pure-protobuf/commit/4cd21912652b2ef46f9eaa5dcf8b33ca299cc07b), those tests passed. A fourth test found that the old field in A2's published example still sent successive calls to the same backend. [fcc4d0a](https://github.com/mingley/pure-protobuf/commit/fcc4d0a18e78ab3ff10f96d492d1240e8610b764) fixed that policy selection.
+
+| Input or transition | Native observation |
+| --- | --- |
+| Unrelated TXT records surround an ordered choice with `RuSt` and 100% | The channel kept its original authority. Four real RPCs returned A, B, A, B. |
+| Legacy `round_robin` or `ROUND_ROBIN` with no modern list | Successive RPCs alternated. With modern `pick_first` also present they stayed on the same backend. |
+| No eligible initial choice | Real calls succeeded on the default picker. A separately applied bare JSON config enforced its request-size cap. |
+| Invalid first choice envelope | The eager constructor returned `InvalidArgument`. |
+| Valid 16-byte request limit, then malformed choice | A successful RPC reached the replacement address. The large request still received `RESOURCE_EXHAUSTED`. |
+| Then no eligible choice, followed by a valid limit | The same large request succeeded and was rejected again after the next valid selection. |
+| An unrelated TXT attribute changes | The selected document and resolver generation stayed stable. A later selected method config advanced the generation. |
+| Two character-strings inside one RR alongside another RR | The loopback UDP reader kept the records separate. Choice selection extracted the inner config. |
+
+The local Rust 1.100.0 run on Linux x86_64 passed 919 library, 40 resolver and 35 service-config tests. The library suite retained its pre-existing ignored HPACK test. The default native library also compiled with Rust 1.85.0. These are functional observations. [Public resolver tests](../../../pbrs-grpc/tests/resolver.rs) · [DNS choice tests](../../../pbrs-grpc/src/resolver/choices.rs) · [UDP reader](../../../pbrs-grpc/src/resolver/txt.rs)
+
+```sh
+cargo test --locked -p pbrs-grpc --lib --test resolver --test service_config
+cargo +1.85.0 check --locked -p pbrs-grpc --lib
+```
+
+## Native load balancer refresh
+
+CH-03b remains open on `fcc4d0a`. A single channel changed from an empty DNS config to a valid `round_robin` config. The probe waited until `Channel::service_config_doc` exposed the new policy by name. The next twelve real RPCs all reached backend A. This distinguishes config adoption from an actual change in routing. [Probe](lb-refresh.rs) · [Channel construction and adoption](../../../pbrs-grpc/src/client/pool.rs)
+
+In a disposable checkout of the evidence commit, run from the repository root. The final assertion expects two destinations and fails on the recorded implementation.
+
+```sh
+cat pbrs-grpc/tests/resolver.rs docs/evidence/grpc-a2-dns-20261208/lb-refresh.rs > pbrs-grpc/tests/ch03b_observation.rs
+cargo test --locked -p pbrs-grpc --test ch03b_observation dns_refresh_changes_runtime_balancer -- --exact
+```

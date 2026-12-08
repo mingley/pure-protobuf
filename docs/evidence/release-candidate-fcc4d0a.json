@@ -1,0 +1,105 @@
+{
+  "source": "fcc4d0a18e78ab3ff10f96d492d1240e8610b764",
+  "branch": "candidate/pbrs-0.2.4-fcc4d0a",
+  "platform": "Linux x86_64",
+  "toolchain": "rustc/cargo 1.100.0",
+  "archive_build": {
+    "environment": {
+      "DRY_RUN": "1",
+      "CARGO_NET_OFFLINE": "true"
+    },
+    "argv": [
+      "bash",
+      "scripts/publish-crates.sh"
+    ],
+    "exit": 0
+  },
+  "archives": {
+    "pbrs-0.2.4.crate": {
+      "sha256": "da9c912059efe2396e6d79a6a0831d7d8b30e050148669b372a134f995416b98",
+      "members": 81,
+      "matched_source_files": 78,
+      "vcs_info": {
+        "git": {
+          "sha1": "fcc4d0a18e78ab3ff10f96d492d1240e8610b764"
+        },
+        "path_in_vcs": ""
+      },
+      "hostname_0_4_2_in_archive_lock": false
+    },
+    "pbrs-grpc-0.1.3.crate": {
+      "sha256": "6f9858f4fcbd653b62a3eb6c45a31ae6c3fdd517c2ccbfb599d05caaa8e47a00",
+      "members": 353,
+      "matched_source_files": 350,
+      "vcs_info": {
+        "git": {
+          "sha1": "fcc4d0a18e78ab3ff10f96d492d1240e8610b764"
+        },
+        "path_in_vcs": "pbrs-grpc"
+      },
+      "hostname_0_4_2_in_archive_lock": true
+    },
+    "protobuf-tonic-0.1.3.crate": {
+      "sha256": "a87a435f50c3f2d6a94ab93443ce8f18e414a832dbc4d0d973eab7dc9157bfef",
+      "members": 24,
+      "matched_source_files": 21,
+      "vcs_info": {
+        "git": {
+          "sha1": "fcc4d0a18e78ab3ff10f96d492d1240e8610b764"
+        },
+        "path_in_vcs": "protobuf-tonic"
+      },
+      "hostname_0_4_2_in_archive_lock": false
+    }
+  },
+  "unpacked_consumers": {
+    "command": "PBRS_PACKAGE_ARCHIVE_DIR=<archive_directory> cargo test --locked --offline -p pbrs --test package_consumer -- --test-threads=1 --nocapture",
+    "applications": [
+      "ada",
+      "OK",
+      "ProtobufCodec"
+    ],
+    "resolved_versions": {
+      "pbrs": {
+        "pbrs": "0.2.4"
+      },
+      "pbrs-grpc": {
+        "hostname": "0.4.2",
+        "pbrs": "0.2.4",
+        "pbrs-grpc": "0.1.3",
+        "pin-project-lite": "0.2.19"
+      },
+      "protobuf-tonic": {
+        "pbrs": "0.2.4",
+        "pin-project-lite": "0.2.19",
+        "protobuf-tonic": "0.1.3"
+      }
+    },
+    "exit": 0
+  },
+  "unpacked_dns_tests": {
+    "working_directory": "unpacked pbrs-grpc-0.1.3",
+    "command": "cargo test --locked --offline --config 'patch.crates-io.pbrs.path=\"<unpacked-core>\"' --test resolver a2_dns_ -- --nocapture",
+    "passed": 4,
+    "exit": 0
+  },
+  "cross_version": {
+    "command": "cargo test --locked --offline -p pbrs --test codegen_compat test_live_cross_version_stubs_and_unimplemented_behavior -- --exact --nocapture",
+    "passed": 1,
+    "isolated_application_versions": {
+      "pbrs": "0.2.4",
+      "pbrs-grpc": "0.1.3",
+      "hostname": "0.4.2",
+      "pin-project-lite": "0.2.19"
+    },
+    "exit": 0
+  },
+  "source_checks": {
+    "grpc_library_passed": 919,
+    "grpc_library_ignored": 1,
+    "resolver_passed": 40,
+    "service_config_passed": 35,
+    "rust_1_85_default_grpc_check": "passed"
+  },
+  "next_gate": "Owner dispatches Release on this exact branch with dry_run=true to run the full qualification and attest the archives."
+}

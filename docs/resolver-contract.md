@@ -47,6 +47,44 @@ addresses, not a fleet of unrelated authorities. TLS and HTTP authority stay
 stable across updates. Unix sockets and already-connected `from_io` channels
 retain their current path and non-redialable semantics.
 
+## DNS service config choices
+
+For a target such as `dns:///api.example.com:443`, publish an A2 TXT record at
+`_grpc_config.api.example.com`. The following value routes a new Rust channel
+to ready backends in round-robin order. Clients in other languages select
+the final, empty service config.
+
+```text
+grpc_config=[{"clientLanguage":["rust"],"serviceConfig":{"loadBalancingConfig":[{"round_robin":{}}]}},{"serviceConfig":{}}]
+```
+
+The first matching choice wins. The local language identifier is `rust`, matched
+without ASCII case sensitivity. `clientHostname` compares the exact OS hostname
+on Unix and Windows. An absent or empty selector list matches every client.
+An eligible `percentage` from 1 through 99 samples once for that choice on each
+lookup. Zero skips it and 100 selects it. An unknown choice key, malformed
+selector or missing `serviceConfig` object invalidates the envelope. The channel
+validates the contents of the selected object. The older `loadBalancingPolicy`
+string also works. A supplied `loadBalancingConfig` list takes precedence.
+
+TXT character-strings within one resource record join before selection. Other
+records can carry unrelated attributes. Publish one `grpc_config` attribute
+per record set with ASCII JSON (Unicode escapes are supported). Conflicting
+attributes fail validation. A lone bare JSON object remains supported for
+existing providers. A programmatic `Channel::service_config` continues to take
+the inner object directly.
+
+On a successful lookup with no matching choice or absent attribute, the default
+is an empty config. A malformed refresh or TXT I/O failure preserves the last
+working method policy. Address updates can still reach the channel. An invalid
+initial config causes the eager constructor to return an error. Method policy
+changes take effect on existing channels. Changing the load-balancer type still
+requires a new channel. The system TXT reader uses one UDP nameserver and
+rejects truncated answers. The [native and official peer evidence](evidence/grpc-a2-dns-20261208/README.md)
+records both the passing routes and the pending live-balancer test.
+[Upstream A2](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A2-service-configs-in-dns.md) ·
+[A21 error handling](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A21-service-config-error-handling.md)
+
 ## Proposed internal interface for FL-02
 
 An injectable resolver returns a full `Resolution` snapshot:

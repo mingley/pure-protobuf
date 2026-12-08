@@ -4,6 +4,14 @@
 
 ## Development after the 0.2.4 candidate
 
+### Included in the local rehearsal at fcc4d0a
+
+- Native `pbrs-grpc` clients now select the first matching A2
+  `grpc_config` DNS TXT choice. Rust language, OS hostname and percentage
+  selectors work with either an ordered `loadBalancingConfig` or the older
+  `loadBalancingPolicy` name. Two-backend tests cover actual routing and
+  method-policy refresh. [DNS configuration and compatibility](docs/resolver-contract.md#dns-service-config-choices)
+
 ### Included in the local rehearsal at 6cccf5a
 
 - The experimental kernel for Google-generated bindings now preserves the
