@@ -20,6 +20,7 @@
 //! Other DNS names fetch `_grpc_config.` TXT service configs (A2),
 //! adopted with A21 fallback by resolver-managed channels.
 
+mod choices;
 mod dns;
 mod fixed;
 mod registry;

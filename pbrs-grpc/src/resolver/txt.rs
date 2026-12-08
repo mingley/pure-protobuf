@@ -344,19 +344,24 @@ mod tests {
 
     #[tokio::test]
     async fn loopback_fetch_round_trip() {
-        // Fake nameserver: answer every query with one TXT record.
+        // Publish an unrelated attribute and one gRPC attribute split across
+        // two character-strings in its own RR.
         let server = tokio::net::UdpSocket::bind("127.0.0.1:0")
             .await
             .expect("bind");
         let addr = server.local_addr().expect("addr");
         tokio::spawn(async move {
             let mut buf = [0u8; 512];
-            let (len, peer) = server.recv_from(&mut buf).await.expect("recv");
+            let (_, peer) = server.recv_from(&mut buf).await.expect("recv");
             let id = u16::from_be_bytes([buf[0], buf[1]]);
-            let _ = len;
-            let mut rdata = vec![4];
-            rdata.extend_from_slice(b"grpc");
-            let packet = response(id, &txt_answer(&rdata), 1, 0);
+            let mut rdata = Vec::new();
+            for chunk in [b"grpc_config=[".as_slice(), br#"{"serviceConfig":{}}]"#] {
+                rdata.push(u8::try_from(chunk.len()).expect("DNS character-string length"));
+                rdata.extend_from_slice(chunk);
+            }
+            let mut answers = txt_answer(b"\x06note=x");
+            answers.extend(txt_answer(&rdata));
+            let packet = response(id, &answers, 2, 0);
             server.send_to(&packet, peer).await.expect("send");
         });
         let txt = super::SystemTxt::nameserver(SocketAddr::new(
@@ -364,7 +369,13 @@ mod tests {
             addr.port(),
         ));
         let records = txt.fetch_txt("_grpc_config.x.test").await.expect("fetch");
-        assert_eq!(records, vec!["grpc"]);
+        assert_eq!(records, ["note=x", r#"grpc_config=[{"serviceConfig":{}}]"#]);
+        assert_eq!(
+            crate::resolver::choices::select(records)
+                .expect("A2 choice")
+                .as_deref(),
+            Some("{}")
+        );
         assert!(TXT_TIMEOUT >= Duration::from_secs(1));
     }
 }

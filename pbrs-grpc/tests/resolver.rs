@@ -1302,6 +1302,187 @@ async fn unary_tag(client: &GreeterClient) -> String {
         .to_string()
 }
 
+const A2_URI: &str = "dns:///a2.invalid:443";
+const A2_ROUTE: &str = r#"grpc_config=[
+    {"clientLanguage":["go"],"serviceConfig":{}},
+    {"percentage":0,"serviceConfig":{}},
+    {"clientLanguage":["RuSt"],"percentage":100,"serviceConfig":{"loadBalancingConfig":[{"round_robin":{}}]}},
+    {"serviceConfig":{}}
+]"#;
+const A2_LIMIT: &str = r#"grpc_config=[{"serviceConfig":{"methodConfig":[{"name":[{}],"maxRequestMessageBytes":16}]}}]"#;
+const A2_UNMATCHED: &str = r#"grpc_config=[{"clientLanguage":["go"],"serviceConfig":{"loadBalancingConfig":[{"round_robin":{}}]}}]"#;
+const A2_INVALID: &str = r#"grpc_config=[{"unexpected":true,"serviceConfig":{}}]"#;
+
+/// Each element is one RR after its component character-strings have been joined.
+struct A2Records(tokio::sync::watch::Receiver<&'static [&'static str]>);
+
+impl TxtLookup for A2Records {
+    fn fetch_txt(
+        &self,
+        name: &str,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<String>, io::Error>> + Send + '_>> {
+        assert_eq!(name, "_grpc_config.a2.invalid");
+        Box::pin(async move { Ok(self.0.borrow().iter().map(|s| (*s).to_owned()).collect()) })
+    }
+}
+
+fn a2_resolver(
+    dns: Arc<dyn DnsLookup>,
+    records: &'static [&'static str],
+) -> (
+    ResolverConfig,
+    tokio::sync::watch::Sender<&'static [&'static str]>,
+) {
+    let (update, rx) = tokio::sync::watch::channel(records);
+    let resolver = ResolverConfig::with_dns_provider(fast_bounds(), dns)
+        .with_txt_provider(Arc::new(A2Records(rx)));
+    (resolver, update)
+}
+
+#[tokio::test]
+async fn a2_dns_choice_routes_real_calls() {
+    let (a, _, _guard_a) = serve_named("A").await;
+    let (b, _, _guard_b) = serve_named("B").await;
+    let dns = Arc::new(FixedAddrs(vec![a, b]));
+    let (resolver, _) = a2_resolver(dns.clone(), &["note=before", A2_ROUTE, "note=after"]);
+    let routed = Channel::connect_uri(A2_URI, resolver)
+        .await
+        .expect("matching A2 choice");
+    assert_eq!(routed.authority(), "a2.invalid:443");
+    let client = GreeterClient::new(routed);
+    for tag in ["A:ada", "B:ada", "A:ada", "B:ada"] {
+        unary_tag_is(&client, tag).await;
+    }
+
+    let (resolver, _) = a2_resolver(dns.clone(), &[A2_UNMATCHED]);
+    let unmatched = Channel::connect_uri(A2_URI, resolver)
+        .await
+        .expect("no matching choice");
+    let client = GreeterClient::new(unmatched.clone());
+    let picked = unary_tag(&client).await;
+    unary_tag_is(&client, &picked).await;
+    // A programmatic service config remains ordinary JSON. The cap applies to a real call.
+    let bare = unmatched
+        .service_config(r#"{"methodConfig":[{"name":[{}],"maxRequestMessageBytes":1}]}"#)
+        .expect("bare service config");
+    let err = GreeterClient::new(bare)
+        .say_hello(Request::new(req("ada")))
+        .await
+        .expect_err("size cap");
+    assert_eq!(err.code(), Code::ResourceExhausted);
+
+    let (resolver, _) = a2_resolver(dns, &[A2_INVALID]);
+    let err = Channel::connect_uri(A2_URI, resolver)
+        .await
+        .expect_err("invalid first config");
+    assert_eq!(err.code(), Code::InvalidArgument);
+}
+
+#[tokio::test]
+async fn a2_dns_invalid_refresh_preserves_the_effective_policy() {
+    let (a, _, _guard_a) = serve_named("A").await;
+    let (b, _, _guard_b) = serve_named("B").await;
+    let (addresses, rx) = tokio::sync::watch::channel(vec![a]);
+    let (resolver, records) = a2_resolver(Arc::new(CurrentAddrs(rx)), &[A2_LIMIT]);
+    let channel = Channel::connect_uri(A2_URI, resolver)
+        .await
+        .expect("valid initial choice");
+    let client = GreeterClient::new(channel);
+    let long_name = "too long for sixteen bytes";
+    unary_tag_is(&client, "A:ada").await;
+    let err = client
+        .say_hello(Request::new(req(long_name)))
+        .await
+        .expect_err("initial cap");
+    assert_eq!(err.code(), Code::ResourceExhausted);
+
+    // A successful call on B proves the resolver consumed the new address generation.
+    records.send(&[A2_INVALID]).expect("TXT provider is live");
+    addresses.send(vec![b]).expect("DNS provider is live");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match client.say_hello(Request::new(req("ada"))).await {
+                Ok(reply) if reply.get_ref().message() == "B:ada" => return,
+                Ok(_) => {}
+                Err(err) => assert_eq!(err.code(), Code::Unavailable),
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("new address serves despite invalid config");
+    let err = client
+        .say_hello(Request::new(req(long_name)))
+        .await
+        .expect_err("last good cap");
+    assert_eq!(err.code(), Code::ResourceExhausted);
+
+    // A well-formed list which selects nothing falls back to the empty default.
+    records
+        .send(&[A2_UNMATCHED])
+        .expect("unmatched replacement");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match client.say_hello(Request::new(req(long_name))).await {
+                Ok(reply) => {
+                    assert_eq!(reply.into_inner().message(), "B:too long for sixteen bytes");
+                    return;
+                }
+                Err(err) => assert_eq!(err.code(), Code::ResourceExhausted),
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("no matching choice lifts the cap on the current backend");
+
+    records
+        .send(&[A2_LIMIT])
+        .expect("valid matching replacement");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Err(err) = client.say_hello(Request::new(req(long_name))).await {
+                assert_eq!(err.code(), Code::ResourceExhausted);
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("later valid choice restores the cap");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a2_dns_generation_tracks_the_selected_config() {
+    let dns = Arc::new(Script::new(vec![Step::Addrs(vec![socket(
+        "127.0.0.1",
+        80,
+    )])]));
+    let (resolver, records) = a2_resolver(dns.clone(), &[A2_ROUTE]);
+    let target = parse_target_uri(A2_URI).expect("target");
+    let built = resolver_for(&target, &resolver).await.expect("resolver");
+    let mut snapshots = built.watch.clone();
+    assert_eq!(built.initial.generation(), 0);
+    records
+        .send(&["note=changed", A2_ROUTE])
+        .expect("source update");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(dns.calls() > 1);
+    assert_eq!(snapshots.borrow().generation(), 0);
+    records.send(&[A2_LIMIT]).expect("new selected config");
+    wait_generation(&mut snapshots, 1).await;
+    let snapshot = snapshots.borrow();
+    assert_eq!(snapshot.addresses(), built.initial.addresses());
+    let json = snapshot.service_config().expect("selected service config");
+    let doc = pbrs_grpc::ServiceConfig::parse(json).expect("parse selected object");
+    assert_eq!(
+        doc.method_config("helloworld.Greeter", "SayHello")
+            .expect("method default")
+            .max_request_message_bytes,
+        Some(16)
+    );
+}
+
 #[tokio::test]
 async fn round_robin_distributes_evenly() {
     let (addr_a, unaries_a, _guard_a) = serve_named("A").await;

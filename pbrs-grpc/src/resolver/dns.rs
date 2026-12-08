@@ -184,7 +184,12 @@ impl ResolverFactory for DnsScheme {
             let initial = lookup_snapshot(&provider, &dial).await.map_err(|e| {
                 Status::unavailable(format!("dns: initial lookup of {dial:?} failed: {e}"))
             })?;
-            let initial_txt = fetch_txt(&txt, txt_name.as_deref()).await;
+            let txt = TxtSource {
+                provider: txt,
+                name: txt_name,
+            };
+            let mut initial_txt = None;
+            txt.update(&mut initial_txt).await?;
             let initial =
                 Arc::new(Resolution::new(initial, 0).with_service_config(initial_txt.clone()));
             let (tx, rx) = watch::channel(Arc::clone(&initial));
@@ -195,10 +200,7 @@ impl ResolverFactory for DnsScheme {
                 tx,
                 Arc::clone(&initial),
                 initial_txt,
-                TxtSource {
-                    provider: txt,
-                    name: txt_name,
-                },
+                txt,
             ));
             Ok(BuiltResolver::refreshing(
                 initial,
@@ -221,23 +223,29 @@ async fn lookup_snapshot(
         .collect())
 }
 
-/// Fetch the service-config TXT set, joined into one document.
-/// `None` when TXT is skipped, fails, or answers empty: failures and
-/// empty answers keep the previous config rather than clearing it.
-async fn fetch_txt(txt: &Option<Arc<dyn TxtLookup>>, name: Option<&str>) -> Option<String> {
-    let (provider, name) = (txt.as_ref()?, name?);
-    let records = provider.fetch_txt(name).await.ok()?;
-    if records.iter().all(|r| r.is_empty()) {
-        return None;
-    }
-    Some(records.concat())
-}
-
-/// TXT source for the refresh loop: provider plus query name, or
-/// nothing when TXT is skipped (A10) or unconfigured.
+/// The optional DNS source for the initial lookup and every refresh.
 struct TxtSource {
     provider: Option<Arc<dyn TxtLookup>>,
     name: Option<String>,
+}
+
+impl TxtSource {
+    async fn update(&self, previous: &mut Option<String>) -> Result<(), Status> {
+        let (Some(provider), Some(name)) = (&self.provider, &self.name) else {
+            return Ok(());
+        };
+        let Ok(records) = provider.fetch_txt(name).await else {
+            return Ok(());
+        };
+        let selected = super::choices::select(records)?;
+        if selected.is_some() || previous.is_some() {
+            // On a successful lookup with no choice, A21 restores the empty
+            // default. A channel that already adopted a document needs an
+            // explicit replacement. A cold channel can keep its empty slot.
+            *previous = Some(selected.unwrap_or_else(|| "{}".to_owned()));
+        }
+        Ok(())
+    }
 }
 
 /// One refresh task per resolver. Successful answers republish only on
@@ -263,8 +271,10 @@ async fn refresh_loop(
             Ok(addrs) => {
                 backoff = dns.retry_min;
                 valid_until = tokio::time::Instant::now() + dns.refresh_without_ttl;
-                if let Some(txt) = fetch_txt(&txt.provider, txt.name.as_deref()).await {
-                    service_config = Some(txt);
+                // Invalid choice lists retain the prior policy, but the
+                // independent address update must still reach the channel.
+                if let Err(error) = txt.update(&mut service_config).await {
+                    tracing::debug!(%error, "ignoring an invalid DNS service config");
                 }
                 let next = Arc::new(
                     Resolution::new(addrs, generation + 1)

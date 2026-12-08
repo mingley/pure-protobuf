@@ -46,7 +46,7 @@ prost = { version = "0.14", optional = true }
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
 rustls-pemfile = "2"
 rustls-native-certs = { version = "0.8", optional = true }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 slab = "0.4.12"
 # Socket options, including SO_KEEPALIVE. Tokio also depends on socket2.
 # `all` is an empty feature that unlocks `TCP_KEEPCNT` (`with_retries`).
@@ -134,6 +134,10 @@ path = "src/bin/pbrs-grpc-interop-client.rs"
 [[bin]]
 name = "pbrs-grpc-http2-client"
 path = "src/bin/pbrs-grpc-http2-client.rs"
+
+# A2 DNS service-config choices match the client hostname reported by the OS.
+[target.'cfg(any(unix, windows))'.dependencies]
+hostname = "0.4.2"
 
 # Select the built-in TLS provider on these architectures. On other targets,
 # applications can supply their own rustls config where supported.
