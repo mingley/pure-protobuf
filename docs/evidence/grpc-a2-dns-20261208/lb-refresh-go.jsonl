@@ -1,0 +1,1 @@
+{"name":"same_channel_lb_refresh","steps":[{"txt":[["grpc_config=[{\"serviceConfig\":{\"loadBalancingConfig\":[{\"pick_first\":{}}]}}]"]],"want":{"selection":"pick_first","backends":1}},{"txt":[["grpc_config=[{\"serviceConfig\":{\"loadBalancingConfig\":[{\"round_robin\":{}}]}}]"]],"want":{"selection":"round_robin","backends":2}}]}

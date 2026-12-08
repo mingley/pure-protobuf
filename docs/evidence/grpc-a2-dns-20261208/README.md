@@ -77,6 +77,15 @@ cargo +1.85.0 check --locked -p pbrs-grpc --lib
 
 CH-03b remains open on `fcc4d0a`. A single channel changed from an empty DNS config to a valid `round_robin` config. The probe waited until `Channel::service_config_doc` exposed the new policy by name. The next twelve real RPCs all reached backend A. This distinguishes config adoption from an actual change in routing. [Probe](lb-refresh.rs) · [Channel construction and adoption](../../../pbrs-grpc/src/client/pool.rs)
 
+A second comparison used the same two language-neutral TXT values in both clients and made 32 real unary RPCs in each phase. Native used the injected TXT provider and waited for the selected policy to appear in the public channel document. Go used its DNS resolver and waited for its channel update. The native endpoints served Greeter RPCs and the Go endpoints served health RPCs. The comparison checks the destination reached after a policy change.
+
+| Client | Initial `pick_first`, A / B | Same channel after `round_robin`, A / B |
+| --- | ---: | ---: |
+| Native, `fcc4d0a` | 32 / 0 | 32 / 0 |
+| grpc-go, `dd51b1c` | 32 / 0 | 17 / 15 in both replays |
+
+To replay the two-phase official case, use the Go command above with `lb-refresh-go.jsonl` as its input. The peer asserts one backend before the update and two afterward. [Wire values and expectations](lb-refresh-go.jsonl) · [Go destinations and selected JSON](lb-refresh-go-result.jsonl)
+
 In a disposable checkout of the evidence commit, run from the repository root. The final assertion expects two destinations and fails on the recorded implementation.
 
 ```sh
