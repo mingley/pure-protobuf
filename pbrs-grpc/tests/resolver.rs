@@ -1312,6 +1312,7 @@ const A2_ROUTE: &str = r#"grpc_config=[
 const A2_LIMIT: &str = r#"grpc_config=[{"serviceConfig":{"methodConfig":[{"name":[{}],"maxRequestMessageBytes":16}]}}]"#;
 const A2_UNMATCHED: &str = r#"grpc_config=[{"clientLanguage":["go"],"serviceConfig":{"loadBalancingConfig":[{"round_robin":{}}]}}]"#;
 const A2_INVALID: &str = r#"grpc_config=[{"unexpected":true,"serviceConfig":{}}]"#;
+const A24_UNSUPPORTED: &str = r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"unknown_one":{}},{"unknown_two":{}}]}}]"#;
 
 /// Each element is one RR after its component character-strings have been joined.
 struct A2Records(tokio::sync::watch::Receiver<&'static [&'static str]>);
@@ -1398,6 +1399,12 @@ async fn a2_dns_legacy_policy_and_modern_precedence_route_real_calls() {
             ][..],
             false,
         ),
+        (
+            &[
+                r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"unknown_one":{}},{"round_robin":{}},{"pick_first":{}}]}}]"#,
+            ][..],
+            true,
+        ),
     ] {
         let (resolver, _) = a2_resolver(dns.clone(), records);
         let channel = Channel::connect_uri(A2_URI, resolver)
@@ -1410,10 +1417,38 @@ async fn a2_dns_legacy_policy_and_modern_precedence_route_real_calls() {
         unary_tag_is(&client, &first).await;
         unary_tag_is(&client, &second).await;
     }
+
+    let (resolver, _) = a2_resolver(
+        dns,
+        &[
+            r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"pick_first":{"shuffleAddressList":"wrong"}},{"round_robin":{}}]}}]"#,
+        ],
+    );
+    let err = Channel::connect_uri(A2_URI, resolver)
+        .await
+        .expect_err("invalid first supported policy");
+    assert_eq!(err.code(), Code::InvalidArgument);
 }
 
 #[tokio::test]
 async fn a2_dns_invalid_refresh_preserves_the_effective_policy() {
+    assert_invalid_dns_refresh_keeps_limit(&[A2_INVALID]).await;
+}
+
+#[tokio::test]
+async fn a21_dns_unsupported_lb_refresh_preserves_the_effective_policy() {
+    let (resolver, _) = a2_resolver(
+        Arc::new(FixedAddrs(vec![socket("127.0.0.1", 80)])),
+        &[A24_UNSUPPORTED],
+    );
+    let err = Channel::connect_uri(A2_URI, resolver)
+        .await
+        .expect_err("no supported initial policy");
+    assert_eq!(err.code(), Code::InvalidArgument);
+    assert_invalid_dns_refresh_keeps_limit(&[A24_UNSUPPORTED]).await;
+}
+
+async fn assert_invalid_dns_refresh_keeps_limit(invalid: &'static [&'static str]) {
     let (a, _, _guard_a) = serve_named("A").await;
     let (b, _, _guard_b) = serve_named("B").await;
     let (addresses, rx) = tokio::sync::watch::channel(vec![a]);
@@ -1431,7 +1466,7 @@ async fn a2_dns_invalid_refresh_preserves_the_effective_policy() {
     assert_eq!(err.code(), Code::ResourceExhausted);
 
     // A successful call on B proves the resolver consumed the new address generation.
-    records.send(&[A2_INVALID]).expect("TXT provider is live");
+    records.send(invalid).expect("TXT provider is live");
     addresses.send(vec![b]).expect("DNS provider is live");
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -1451,7 +1486,7 @@ async fn a2_dns_invalid_refresh_preserves_the_effective_policy() {
         .expect_err("last good cap");
     assert_eq!(err.code(), Code::ResourceExhausted);
 
-    // A well-formed list which selects nothing falls back to the empty default.
+    // No matching outer A2 choice falls back to the channel's empty default.
     records
         .send(&[A2_UNMATCHED])
         .expect("unmatched replacement");
@@ -1470,8 +1505,11 @@ async fn a2_dns_invalid_refresh_preserves_the_effective_policy() {
     .await
     .expect("no matching choice lifts the cap on the current backend");
 
+    // A later explicit list can restore the cap when one of its entries is supported.
     records
-        .send(&[A2_LIMIT])
+        .send(&[
+            r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"unknown_one":{}},{"pick_first":{}}],"methodConfig":[{"name":[{}],"maxRequestMessageBytes":16}]}}]"#,
+        ])
         .expect("valid matching replacement");
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {

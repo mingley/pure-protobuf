@@ -8,10 +8,7 @@ use crate::health::{HealthCheckRequest, HealthCheckResponse};
 use crate::lb::{
     HealthSignal, LbPolicy, LeastRequest, OutlierDetection, Pick, PickFirst, Priority,
     RandomSubsetting, RingHash, RoundRobin, WeightedRoundRobin, disables_health_check,
-    ensure_least_request_registered, ensure_outlier_detection_registered,
-    ensure_pick_first_registered, ensure_priority_registered, ensure_random_subsetting_registered,
-    ensure_ring_hash_registered, ensure_round_robin_registered,
-    ensure_weighted_round_robin_registered, instantiate, select_lb_policy, signal_for,
+    ensure_default_policies_registered, first_registered_policy, instantiate, signal_for,
     transient_backoff,
 };
 use crate::limits::{ByteBudgetTracker, BytePermit};
@@ -21,7 +18,7 @@ use crate::resolver::{
     Resolution, ResolvedAddress, ResolverConfig, ResolverHandle, ResolverTask, parse_target_uri,
     resolver_for,
 };
-use crate::service_config::{ServiceConfig, SharedServiceConfig};
+use crate::service_config::{LbPolicyConfig, ServiceConfig, SharedServiceConfig};
 use crate::status::{Code, Status};
 use crate::stream::Streaming;
 use crate::telemetry::{LifecycleObserver, ReconnectEvent};
@@ -495,35 +492,21 @@ pub(crate) async fn connect_uri_inner(
     }
     // Effective LB policy: explicit selection wins, else pick_first
     // is the default. Anything selected but unrunnable fails fast.
-    ensure_least_request_registered();
-    ensure_outlier_detection_registered();
-    ensure_pick_first_registered();
-    ensure_priority_registered();
-    ensure_random_subsetting_registered();
-    ensure_ring_hash_registered();
-    ensure_round_robin_registered();
-    ensure_weighted_round_robin_registered();
+    ensure_default_policies_registered();
     let doc = shared.get();
-    let (lb, lb_name) = match doc.as_ref().and_then(|state| {
-        if state.config.lb_policies().is_empty() {
-            None
-        } else {
-            Some(select_lb_policy(&state.config))
-        }
-    }) {
-        Some(Some(selected)) => match instantiate(&selected.policy) {
-            Ok(lb) => (Some(lb), selected.name.clone()),
-            Err(_) => {
-                return Err(Status::invalid_argument(format!(
-                    "loadBalancingConfig selected {:?}, which has no runtime in this build",
-                    selected.name
-                )));
-            }
-        },
-        Some(None) => {
-            return Err(Status::invalid_argument(
-                "loadBalancingConfig lists no registered policy",
-            ));
+    let selected = match doc.as_ref() {
+        Some(state) => resolver_lb_policy(&state.config)?,
+        None => None,
+    };
+    let (lb, lb_name) = match selected {
+        Some(entry) => {
+            let name = entry.name();
+            let lb = instantiate(entry).map_err(|_| {
+                Status::invalid_argument(format!(
+                    "loadBalancingConfig selected {name:?}, which has no runtime in this build"
+                ))
+            })?;
+            (Some(lb), name.to_owned())
         }
         None => (
             Some(LbPolicy::PickFirst(PickFirst::from_config(None))),
@@ -629,6 +612,15 @@ pub(crate) async fn connect_uri_inner(
     ))
 }
 
+fn resolver_lb_policy(config: &ServiceConfig) -> Result<Option<&LbPolicyConfig>, Status> {
+    if config.lb_policies().is_empty() {
+        return Ok(None);
+    }
+    first_registered_policy(config)
+        .map(Some)
+        .ok_or_else(|| Status::invalid_argument("loadBalancingConfig lists no registered policy"))
+}
+
 /// Adopt resolver-delivered service configs (A21): valid documents
 /// replace the lineage's config, invalid ones are ignored. Adoptions
 /// trace on the channel (A3).
@@ -650,6 +642,9 @@ async fn adopt_loop(
             continue;
         }
         if let Ok(parsed) = ServiceConfig::parse(json) {
+            if resolver_lb_policy(&parsed).is_err() {
+                continue;
+            }
             shared.set(parsed);
             adopted = Some(json.to_owned());
             crate::channelz::Registry::global().trace_channel(
