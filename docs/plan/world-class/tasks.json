@@ -12878,7 +12878,8 @@
    ],
    "evidence": [
     "At a72eaf8 genuine A2 input failed Channel::connect_uri with InvalidArgument; an unrelated RR also changed the raw snapshot generation.",
-    "4cd21912652b2ef46f9eaa5dcf8b33ca299cc07b implements A2 choice selection. fcc4d0a18e78ab3ff10f96d492d1240e8610b764 adds the legacy policy fallback and modern precedence. Native real-channel tests, a UDP split-record check and pinned grpc-go DNS/RPCs are in docs/evidence/grpc-a2-dns-20261208/README.md."
+    "4cd21912652b2ef46f9eaa5dcf8b33ca299cc07b implements A2 choice selection. fcc4d0a18e78ab3ff10f96d492d1240e8610b764 adds the legacy policy fallback and modern precedence. Native real-channel tests, a UDP split-record check and pinned grpc-go DNS/RPCs are in docs/evidence/grpc-a2-dns-20261208/README.md.",
+    "The A21 resolver regression fails at 29a6072: an unsupported-only policy list removed the active request cap. ecb5c49cfebf174a26375b30f1db5601b817b4a1 fixes the refresh. The regression and pinned Go comparison are covered by a21_dns_unsupported_lb_refresh_preserves_the_effective_policy and docs/evidence/grpc-a2-dns-20261208/README.md#dns-load-balancing-policy-validation."
    ],
    "status": "done"
   },
@@ -12972,6 +12973,38 @@
    ],
    "evidence": [
     "The eager constructor returns InvalidArgument immediately for an invalid first document; the Go fixture independently records default, absent, invalid and no-match outcomes."
+   ]
+  },
+  {
+   "id": "CH-03d",
+   "title": "Ignore unused policy payloads after the first supported DNS load balancer",
+   "lane": "CH",
+   "milestone": "M6",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": ["CH-03a"],
+   "read": [
+    "docs/evidence/grpc-a2-dns-20261208/README.md",
+    "docs/evidence/grpc-a2-dns-20261208/lb-unused-tail.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/service_config.rs",
+    "pbrs-grpc/src/client/pool.rs",
+    "pbrs-grpc/src/lb/",
+    "pbrs-grpc/tests/resolver.rs",
+    "docs/grfc.md"
+   ],
+   "deliverable": "Apply A24 selection order to validation of the top-level resolver policy list.",
+   "accept": [
+    "Promote the unused-tail probe to a passing two-backend regression. Keep invalid first-supported and all-unknown startup and refresh controls. Preserve the public preference order for well-formed config documents.",
+    "On a same-channel refresh, use a method limit to verify the accepted document takes effect. Compare the equivalent DNS policy lists with the recorded grpc-go peer."
+   ],
+   "checks": ["native-lib", "native-rpc"],
+   "scoreboard": ["F2", "F4"],
+   "relates": ["CH-03c"],
+   "evidence": [
+    "With shuffleAddressList set to a string after a usable round_robin, the native eager constructor returns InvalidArgument. Pinned grpc-go dd51b1c routes 16/16 across the two backends. See docs/evidence/grpc-a2-dns-20261208/README.md#dns-load-balancing-policy-validation."
    ]
   },
   {

@@ -4,6 +4,13 @@
 
 ## Development after the 0.2.4 candidate
 
+### Since the local rehearsal at fcc4d0a
+
+- `pbrs-grpc` keeps the last working method config when a DNS refresh lists
+  only unregistered load-balancing policies. Previously this could silently
+  remove a request-size limit. New backend addresses still take effect.
+  [Native and grpc-go regression cases](docs/evidence/grpc-a2-dns-20261208/README.md#dns-load-balancing-policy-validation)
+
 ### Included in the local rehearsal at fcc4d0a
 
 - Native `pbrs-grpc` clients now select the first matching A2

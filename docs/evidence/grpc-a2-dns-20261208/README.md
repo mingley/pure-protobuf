@@ -1,6 +1,6 @@
 # DNS service config selection in pbrs-grpc and official gRPC-Go
 
-[Native client results](#native-client) · [Pending runtime refresh](#native-load-balancer-refresh)
+[Native client results](#native-client) · [A21/A24 policy validation](#dns-load-balancing-policy-validation) · [Pending runtime refresh](#native-load-balancer-refresh)
 
 The repository's pinned gRPC-Go client selected an A2 service config from a real DNS TXT response and routed unary health calls to two loopback servers. This packet covers 21 initial selections and seven channel scenarios. Each full replay observed 32 resolver updates and completed 203 RPCs, including the two expected `UNAVAILABLE` responses. [Peer source at dd51b1c](https://github.com/grpc/grpc-go/tree/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef) · [DNS inputs and expectations](cases.jsonl) · [Captured results](results.jsonl)
 
@@ -71,6 +71,29 @@ The local Rust 1.100.0 run on Linux x86_64 passed 919 library, 40 resolver and 3
 ```sh
 cargo test --locked -p pbrs-grpc --lib --test resolver --test service_config
 cargo +1.85.0 check --locked -p pbrs-grpc --lib
+```
+
+## DNS load-balancing policy validation
+
+On December 9, the same ordered policy lists went through native `Channel::connect_uri` with an injected TXT provider and through grpc-go's DNS resolver on loopback. The native client made Greeter calls and the Go client made health calls. Native used a 16-byte request limit to observe the last valid method config. Go used the public `GetMethodConfig` value for `waitForReady`. [Native regressions](../../../pbrs-grpc/tests/resolver.rs) · [Go inputs](lb-validation.jsonl) · [Go results at dd51b1c](lb-validation-result.jsonl)
+
+| Selected DNS service config | Native | grpc-go |
+| --- | --- | --- |
+| Only unknown policies at startup | Eager constructor returned `InvalidArgument` | Resolver reported an error. First RPC returned `Unavailable`. |
+| Working method config, then only unknown policies | On [29a6072](https://github.com/mingley/pure-protobuf/commit/29a6072fa1950ef303cd2e78a34db34be00db009), the oversized call reached the replacement backend. At [ecb5c49](https://github.com/mingley/pure-protobuf/commit/ecb5c49cfebf174a26375b30f1db5601b817b4a1), the small call reached B and the oversized call received `ResourceExhausted`. | Resolver reported an error. The previous method marker stayed active and the RPC succeeded. |
+| Unknown, then `round_robin`, then valid `pick_first` | Four RPCs alternated between A and B. | 16 of 32 RPCs reached each backend. |
+| Same list, but the unused `pick_first.shuffleAddressList` is the string `"wrong"` | Eager constructor returned `InvalidArgument` before any RPC. CH-03d tracks this gap. | 16 of 32 RPCs reached each backend. |
+| Invalid `pick_first` first, valid `round_robin` second | Eager constructor returned `InvalidArgument`. | Resolver reported an error and the first RPC returned `Unavailable`. |
+
+A24 ends selection at the first supported policy. An invalid option in that policy invalidates the document. The native parser still visits the later option as well. A21 governs retention of the previous config after a rejected refresh. [A24 selection](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A24-lb-policy-config.md) · [A21 update handling](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A21-service-config-error-handling.md#behavior-on-receiving-a-new-grpc-config)
+
+On Rust 1.100.0, `cargo test --locked -p pbrs-grpc --lib --test resolver --test service_config --test rpc --test gaps` passed 1,013 tests with one ignored. The Go replay command above accepts `lb-validation.jsonl` as input. Run the native regression tests from the repository root. The last command below runs the open CH-03d case in a disposable checkout and currently fails with `expected a JSON boolean, found "wrong"`.
+
+```sh
+cargo test --locked -p pbrs-grpc --test resolver a21_dns_unsupported_lb_refresh_preserves_the_effective_policy -- --exact
+cargo test --locked -p pbrs-grpc --test resolver a2_dns_legacy_policy_and_modern_precedence_route_real_calls -- --exact
+cat pbrs-grpc/tests/resolver.rs docs/evidence/grpc-a2-dns-20261208/lb-unused-tail.rs > pbrs-grpc/tests/a24_tail_observation.rs
+cargo test --locked -p pbrs-grpc --test a24_tail_observation dns_ignores_unused_policy_config -- --exact
 ```
 
 ## Native load balancer refresh

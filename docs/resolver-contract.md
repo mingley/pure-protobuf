@@ -75,8 +75,9 @@ existing providers. A programmatic `Channel::service_config` continues to take
 the inner object directly.
 
 On a successful lookup with no matching choice or absent attribute, the default
-is an empty config. A malformed refresh or TXT I/O failure preserves the last
-working method policy. Address updates can still reach the channel. An invalid
+is an empty config. A malformed refresh, a selected `loadBalancingConfig` listing
+only unregistered policies, or a TXT I/O failure preserves the last working
+method policy. Address updates can still reach the channel. An invalid
 initial config causes the eager constructor to return an error. Method policy
 changes take effect on existing channels. Changing the load-balancer type still
 requires a new channel. The system TXT reader uses one UDP nameserver and
