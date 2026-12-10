@@ -6,6 +6,11 @@
 
 ### Since the local rehearsal at fcc4d0a
 
+- `pbrs::ProtoStr::to_cow_lossy()` gives Google-generated string getters
+  the upstream borrowing API. Valid UTF-8 borrows the field bytes. Malformed
+  sequences produce owned replacement text and preserve the original field.
+  [Generated getter and official peer comparison](docs/upb.md#reading-a-generated-string-as-utf-8)
+
 - `pbrs-grpc` DNS channels now accept a usable load-balancing policy even
   when a later alternative contains an invalid option. This applies at startup
   and on live configuration refresh. An invalid option in the selected policy

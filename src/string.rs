@@ -54,6 +54,12 @@ impl ProtoStr {
     pub fn to_str(&self) -> Result<&str, Utf8Error> {
         core::str::from_utf8(&self.0).map_err(|_| Utf8Error)
     }
+
+    /// Borrows valid UTF-8. For invalid UTF-8, returns an owned string with
+    /// each invalid sequence replaced by U+FFFD.
+    pub fn to_cow_lossy(&self) -> alloc::borrow::Cow<'_, str> {
+        String::from_utf8_lossy(self.as_bytes())
+    }
 }
 
 impl fmt::Debug for ProtoStr {
@@ -92,7 +98,7 @@ impl PartialEq<ProtoString> for ProtoStr {
 
 impl fmt::Display for ProtoStr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&String::from_utf8_lossy(self.as_bytes()), f)
+        fmt::Display::fmt(&self.to_cow_lossy(), f)
     }
 }
 

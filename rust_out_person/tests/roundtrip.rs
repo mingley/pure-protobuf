@@ -1,5 +1,32 @@
 use pbrs::{CopyFrom, Parse, Serialize, View};
 use rust_out_person::{Address, Person};
+use std::borrow::Cow;
+
+#[test]
+fn generated_string_getter_borrows_valid_utf8_and_replaces_invalid_sequences() {
+    let mut person = Person::new();
+    for text in ["", "Zoë 東京"] {
+        person.set_name(text);
+        let name = person.name();
+        let Cow::Borrowed(borrowed) = name.to_cow_lossy() else {
+            panic!("expected to borrow valid UTF-8");
+        };
+        assert_eq!(borrowed, text);
+        if !text.is_empty() {
+            assert_eq!(borrowed.as_ptr(), name.as_bytes().as_ptr());
+        }
+    }
+
+    let bytes = b"a\xffb\xe2\x82";
+    person.set_name(pbrs::ProtoStr::from_utf8_unchecked(bytes));
+    let name = person.name();
+    let Cow::Owned(replaced) = name.to_cow_lossy() else {
+        panic!("expected owned replacement text");
+    };
+    assert_eq!(replaced, "a\u{fffd}b\u{fffd}");
+    assert_eq!(name.to_string(), replaced);
+    assert_eq!(name.as_bytes(), bytes);
+}
 
 #[test]
 fn official_rust_out_person_parse_serialize_roundtrip() {

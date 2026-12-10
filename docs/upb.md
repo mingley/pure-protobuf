@@ -208,6 +208,24 @@ policy through linking and for the table's lifetime. Expanded tests across
 matched all 72 and broke external struct literals. A versioned descriptor
 is the next compatibility gate. [Typed decisions and public ownership test](evidence/kernel-utf8-20261207/mixed-ownership/README.md)
 
+### Reading a generated string as UTF-8
+
+Use `person.name().to_cow_lossy()` when displaying a protobuf string that may
+contain invalid UTF-8. Empty, ASCII and other valid UTF-8 borrow the field's
+bytes. Invalid sequences produce an owned string with U+FFFD replacements.
+The protobuf field keeps its original bytes.
+
+The same `Person` getter and test body passed with fresh protoc 36.2 output
+against pbrs and Google's `google-protobuf = 0.36.2-release`. The test checks
+the borrowed pointer for a nonempty Unicode name, plus replacement and byte
+preservation for malformed input. The checked-in protoc 35.1 consumer also
+passed. This covers one generated getter. [Google's API](https://github.com/protocolbuffers/protobuf/blob/v36.2/rust/string.rs#L401-L419) · [Consumer test](../rust_out_person/tests/roundtrip.rs) · [Peer replay](evidence/kernel-string-view-20261210/replay.sh)
+
+```sh
+cargo test --locked --manifest-path rust_out_person/Cargo.toml --test roundtrip
+PROTOC=/path/to/protoc-36.2 bash docs/evidence/kernel-string-view-20261210/replay.sh
+```
+
 ### Packed repeated scalars in Google's generated Rust bindings
 
 After the `0.2.4` candidate at `9b3b337`, the experimental kernel honors the
