@@ -12,6 +12,30 @@ import tempfile
 import time
 
 
+BURST_RATES = (2000, 8000, 16000, 32000)
+ROLES = ("native", "tonic")
+
+
+def schedule(mode):
+    if mode == "smoke":
+        return [(role, 0, 1000, 256, 0, "alloc") for role in ROLES]
+    if mode == "alloc":
+        return [(role, 1, 8000, 2048, 0, mode) for role in ROLES]
+
+    jobs = []
+    for block in (1, 2):
+        rates = BURST_RATES if block == 1 else reversed(BURST_RATES)
+        for rate in rates:
+            roles = ROLES if (BURST_RATES.index(rate) + block) % 2 else reversed(ROLES)
+            jobs.extend((role, block, rate, 4096, 0, mode) for role in roles)
+    jobs.extend((role, 1, 200, 128, 10, mode) for role in ROLES)
+    return jobs
+
+
+def warmup_calls(gap):
+    return 32 if gap == 0 else 8
+
+
 def stats(path):
     return {k: int(v) for k, v in (line.split() for line in Path(path).read_text().splitlines())}
 
@@ -22,7 +46,7 @@ def host_cpus():
 
 
 def capture(args, role, block, rate, calls, gap, mode, root):
-    warm = 32 if gap == 0 else 8
+    warm = warmup_calls(gap)
     common = ["--codec=prost", "--compression=identity", "--req-bytes=1024", "--resp-bytes=1024",
               "--payload-pattern=noise", "--payload-seed=7"]
     env = dict(os.environ, TOKIO_WORKER_THREADS="2")
@@ -100,19 +124,7 @@ def main():
                topology={i:{k:Path(f"/sys/devices/system/cpu/cpu{i}/topology/{k}").read_text().strip()
                             for k in ["core_id","physical_package_id","thread_siblings_list"]} for i in [1,4]},
                cells=[])
-    rates = [2000, 8000, 16000, 32000]
-    jobs = []
-    if args.mode=="smoke":
-        jobs = [(role,0,1000,256,0,"alloc") for role in ["native","tonic"]]
-    elif args.mode=="alloc":
-        jobs = [(role,1,8000,2048,0,"alloc") for role in ["native","tonic"]]
-    else:
-        for b in [1,2]:
-            for i,rate in enumerate(rates if b==1 else list(reversed(rates))):
-                for role in (["native","tonic"] if (rates.index(rate)+b)%2 else ["tonic","native"]):
-                    jobs.append((role,b,rate,4096,0,args.mode))
-        jobs += [(role,1,200,128,10,args.mode) for role in ["native","tonic"]]
-    for job in jobs:
+    for job in schedule(args.mode):
         with tempfile.TemporaryDirectory() as tmp:
             row = capture(args,*job,Path(tmp))
         doc["cells"].append(row)
