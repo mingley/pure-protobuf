@@ -6,6 +6,10 @@
 
 ### Since the local rehearsal at fcc4d0a
 
+- The release lockfile selects Serde, serde_core and serde_derive 1.0.230.
+  Previously a fresh offline application seeded from the lockfile could fail
+  before making its first RPC because the only cached versions had been yanked.
+
 - `pbrs::ProtoStr::to_cow_lossy()` gives Google-generated string getters
   the upstream borrowing API. Valid UTF-8 borrows the field bytes. Malformed
   sequences produce owned replacement text and preserve the original field.
