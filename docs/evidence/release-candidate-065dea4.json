@@ -1,0 +1,167 @@
+{
+  "source": "065dea442747afacab6c224c8f9ac1977c3082e1",
+  "platform": "Linux x86_64",
+  "toolchain": "Rust/Cargo 1.100.0",
+  "cache": {
+    "initial_state": "empty isolated Cargo home and target",
+    "seed_command": "cargo fetch --locked",
+    "workspace_lock_sha256": "b3dea6af125156521db1346152e41dca668a75b0a5a944fd9485d9a945faf567",
+    "registry_archives_verified_against_lock": 167,
+    "exclusive_versions": {
+      "hostname": "0.4.2",
+      "pin-project-lite": "0.2.19",
+      "serde": "1.0.230",
+      "serde_core": "1.0.230",
+      "serde_derive": "1.0.230"
+    }
+  },
+  "archive_build": "DRY_RUN=1 CARGO_NET_OFFLINE=true bash scripts/publish-crates.sh",
+  "archive_audit": {
+    "script": "docs/evidence/readiness-followup-20261102/committed-08cbcafb/records/publisher/audit-release-archives.py",
+    "script_sha256": "5e15129e3531f0ed9fff831d5125137fa6136ea23f15efbb7c5ddf30fdc7d73e",
+    "git_matched_source_files": 449,
+    "yanked_package_warnings": 0
+  },
+  "archives": {
+    "pbrs-0.2.4.crate": {
+      "members": 81,
+      "git_matched_source_files": 78,
+      "sha256": "ceb3d58d1e61f5716ab9e71c4798f5660848b6644d767648c496aae64350c5f3",
+      "vcs": {
+        "git": {
+          "sha1": "065dea442747afacab6c224c8f9ac1977c3082e1"
+        },
+        "path_in_vcs": ""
+      },
+      "locked_serde_family": {
+        "serde": "1.0.230",
+        "serde_core": "1.0.230",
+        "serde_derive": "1.0.230"
+      }
+    },
+    "protobuf-tonic-0.1.3.crate": {
+      "members": 24,
+      "git_matched_source_files": 21,
+      "sha256": "da6a7795cec2c4a0ec6a24cb4b34d8ea4efc40cd1ce1a041ff31202ae011b3f9",
+      "vcs": {
+        "git": {
+          "sha1": "065dea442747afacab6c224c8f9ac1977c3082e1"
+        },
+        "path_in_vcs": "protobuf-tonic"
+      },
+      "locked_serde_family": {
+        "serde": "1.0.230",
+        "serde_core": "1.0.230",
+        "serde_derive": "1.0.230"
+      }
+    },
+    "pbrs-grpc-0.1.3.crate": {
+      "members": 353,
+      "git_matched_source_files": 350,
+      "sha256": "c2a0b09406e925e0a2280e23c0ee62d335cbbcb6fb8da1eb2ea6a3f54f23d012",
+      "vcs": {
+        "git": {
+          "sha1": "065dea442747afacab6c224c8f9ac1977c3082e1"
+        },
+        "path_in_vcs": "pbrs-grpc"
+      },
+      "locked_serde_family": {
+        "serde": "1.0.230",
+        "serde_core": "1.0.230",
+        "serde_derive": "1.0.230"
+      }
+    }
+  },
+  "unpacked_applications": {
+    "command": "PBRS_PACKAGE_ARCHIVE_DIR=<archives> CARGO_NET_OFFLINE=true cargo test --locked --offline -p pbrs --test package_consumer -- --test-threads=1 --nocapture",
+    "tests_passed": 2,
+    "outputs": [
+      "ada",
+      "OK",
+      "ProtobufCodec"
+    ],
+    "fresh_lock_versions": {
+      "pbrs-pkg-consumer": {
+        "pbrs": "0.2.4",
+        "serde": "1.0.230",
+        "serde_core": "1.0.230",
+        "serde_derive": "1.0.230"
+      },
+      "pbrs-grpc-pkg-consumer": {
+        "hostname": "0.4.2",
+        "pbrs": "0.2.4",
+        "pbrs-grpc": "0.1.3",
+        "pin-project-lite": "0.2.19",
+        "serde": "1.0.230",
+        "serde_core": "1.0.230",
+        "serde_derive": "1.0.230"
+      },
+      "protobuf-tonic-pkg-consumer": {
+        "pbrs": "0.2.4",
+        "pin-project-lite": "0.2.19",
+        "protobuf-tonic": "0.1.3",
+        "serde": "1.0.230",
+        "serde_core": "1.0.230",
+        "serde_derive": "1.0.230",
+        "tonic": "0.14.6"
+      }
+    }
+  },
+  "unpacked_dns": {
+    "command": "cargo test --locked --offline --config 'patch.crates-io.pbrs.path=\"<unpacked-core>\"' --test resolver -- a2 --test-threads=1 --nocapture",
+    "working_directory": "unpacked pbrs-grpc-0.1.3",
+    "archive_lock_unchanged": true,
+    "passed": [
+      "a21_dns_unsupported_lb_refresh_preserves_the_effective_policy",
+      "a24_dns_refresh_validates_only_the_first_supported_policy",
+      "a2_dns_choice_routes_real_calls",
+      "a2_dns_generation_tracks_the_selected_config",
+      "a2_dns_invalid_refresh_preserves_the_effective_policy",
+      "a2_dns_legacy_policy_and_modern_precedence_route_real_calls"
+    ]
+  },
+  "unpacked_lossy_utf8": {
+    "command": "cargo generate-lockfile --offline && cargo run --locked --offline",
+    "dependency": "pbrs = { version = \"=0.2.4\", path = \"<unpacked-core>\" }",
+    "probe_sha256": "a036f74caa236fe373f02cac7e1a431cc2dfa4dd6002ba821d11171d91da2ff8",
+    "output": "borrowed valid and empty fields, owned replacement text, original field bytes preserved"
+  },
+  "cross_version": {
+    "workspace_test": "cargo test --locked --offline -p pbrs --test codegen_compat test_live_cross_version_stubs_and_unimplemented_behavior -- --exact --nocapture",
+    "workspace_passed": 1,
+    "archive_test": "Retain the generated application and exact-source v1/v2 stubs, point pbrs and pbrs-grpc to the unpacked archives, patch crates-io.pbrs to the unpacked core, then cargo generate-lockfile --offline && cargo run --locked --offline.",
+    "identical_application_source": true,
+    "archive_output": "all cross-version gRPC assertions passed",
+    "validated": [
+      "unary",
+      "client streaming",
+      "server streaming",
+      "bidirectional streaming",
+      "UNIMPLEMENTED for the new method on the v1 server"
+    ],
+    "fresh_lock_versions_for_both": {
+      "hostname": "0.4.2",
+      "pbrs": "0.2.4",
+      "pbrs-grpc": "0.1.3",
+      "pin-project-lite": "0.2.19",
+      "serde": "1.0.230",
+      "serde_core": "1.0.230",
+      "serde_derive": "1.0.230"
+    }
+  },
+  "prior_held_source": {
+    "source": "48df038944875c976b165ba8fd8b260de1bf6b33",
+    "lock_sha256": "43d34346a4f78da2cf606c140c461e0685953186143a60e5865e2d23b5cbff49",
+    "registry_archives_checked": 167,
+    "lock_only_failures": {
+      "packaged_consumer": "0 passed, 1 failed; exit 101",
+      "cross_version": "0 passed, 1 failed; exit 101",
+      "reason": "failed to select serde ^1.0 because the only cached version 1.0.229 was yanked",
+      "failure_stage": "dependency resolution before any RPC"
+    },
+    "shared_cache_package_tests_passed": 2,
+    "shared_cache_resolved_serde": "1.0.230"
+  },
+  "next_gate": "Owner runs Release with dry_run=true on a branch pinned to this exact source for full required CI, SBOM, release context and hosted artifact attestations.",
+  "scope": "Local package and downstream checks on the named source. The earlier fcc4d0a candidate and its hosted gate retain their separate evidence."
+}

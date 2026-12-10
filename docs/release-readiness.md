@@ -10,13 +10,25 @@ promotion gates.
 
 ## Next release candidate
 
-**Current local release candidate, December 8, 2026 UTC.** For the coordinated
-`pbrs 0.2.4`, `pbrs-grpc 0.1.3` and `protobuf-tonic 0.1.3` rehearsal,
-select branch `candidate/pbrs-0.2.4-fcc4d0a` at
+**Current local release candidate, December 10, 2026 UTC.** The three crates were rehearsed from `065dea442747afacab6c224c8f9ac1977c3082e1`. To qualify this exact source for publication, select `candidate/pbrs-0.2.4-065dea4` in the **Release** workflow, set `dry_run=true` and leave `confirm` empty. This maintainer run performs the full CI policy and produces hosted artifact attestations. [Pinned source](https://github.com/mingley/pure-protobuf/tree/candidate/pbrs-0.2.4-065dea4) · [Release notes](../CHANGELOG.md#included-in-the-local-rehearsal-at-065dea4) · [Release workflow](https://github.com/mingley/pure-protobuf/actions/workflows/release.yml)
+
+| Rehearsed archive | SHA-256 |
+| --- | --- |
+| `pbrs-0.2.4.crate` | `ceb3d58d1e61f5716ab9e71c4798f5660848b6644d767648c496aae64350c5f3` |
+| `pbrs-grpc-0.1.3.crate` | `c2a0b09406e925e0a2280e23c0ee62d335cbbcb6fb8da1eb2ea6a3f54f23d012` |
+| `protobuf-tonic-0.1.3.crate` | `da6a7795cec2c4a0ec6a24cb4b34d8ea4efc40cd1ce1a041ff31202ae011b3f9` |
+
+All 449 Git-sourced files matched the candidate. A fresh Cargo home was seeded by `cargo fetch --locked`, and all 167 downloaded registry archives matched the workspace lock. Three applications ran offline against the unpacked crates. The archived gRPC client passed six DNS cases. The cross-version consumer passed unary, client-streaming, server-streaming, bidirectional and `UNIMPLEMENTED` calls against both the workspace and the archives. The unpacked core's string getter preserved the original bytes. [Commands and evidence](evidence/release-candidate-065dea4.json) · [Packaged getter consumer](evidence/kernel-string-view-20261210/archive-consumer.rs)
+
+The preceding `48df038` built all three archives and passed with a populated cache, but a fresh offline application failed dependency resolution before its first RPC. The lock now selects the available Serde 1.0.230 family. Core and native gRPC passed `cargo check --lib` on Rust 1.85 with default features. The Tonic adapter passed the same check on Rust 1.88. Broader performance and production qualification retain their own source and workload records. [Performance and functional audit](gap-audit.md)
+
+**Earlier local release candidate, December 8, 2026 UTC.** The coordinated
+`pbrs 0.2.4`, `pbrs-grpc 0.1.3` and `protobuf-tonic 0.1.3` rehearsal
+used branch `candidate/pbrs-0.2.4-fcc4d0a` at
 `fcc4d0a18e78ab3ff10f96d492d1240e8610b764`. This source adds native A2
 DNS selection, the legacy policy fallback and precedence for the modern list.
-The owner's remaining gate is the **Release** workflow with `dry_run=true`
-on that branch. It runs exact-source CI and attests the artifacts.
+Its separate owner gate was the **Release** workflow with `dry_run=true`
+on that branch. The checks below record its December 8 rehearsal.
 [Pinned source](https://github.com/mingley/pure-protobuf/tree/candidate/pbrs-0.2.4-fcc4d0a) ·
 [Release notes](../CHANGELOG.md#included-in-the-local-rehearsal-at-fcc4d0a) ·
 [Release workflow](https://github.com/mingley/pure-protobuf/actions/workflows/release.yml)

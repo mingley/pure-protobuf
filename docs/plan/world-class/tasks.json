@@ -7419,7 +7419,10 @@
    "scoreboard": [
     "F1"
    ],
-   "relates": []
+   "relates": [],
+   "evidence": [
+    "48df038944875c976b165ba8fd8b260de1bf6b33 qualifies one public string getter using identical protoc 36.2 output against pbrs and google-protobuf 0.36.2-release. Replay docs/evidence/kernel-string-view-20261210/replay.sh. The version guard and full release-line matrix are still open."
+   ]
   },
   {
    "id": "H2-04b",
@@ -12927,7 +12930,8 @@
     "CH-03a"
    ],
    "evidence": [
-    "At fcc4d0a the public service_config_doc changed to round_robin but all twelve subsequent RPCs still reached A. See docs/evidence/grpc-a2-dns-20261208/README.md#native-load-balancer-refresh."
+    "At fcc4d0a the public service_config_doc changed to round_robin but all twelve subsequent RPCs still reached A. See docs/evidence/grpc-a2-dns-20261208/README.md#native-load-balancer-refresh.",
+    "At 065dea442747afacab6c224c8f9ac1977c3082e1, after the independent A24 validation fix, all 32 later native RPCs went to A. A fresh replay against grpc-go dd51b1c yielded 17 on A and 15 on B. Start with the same saved probe."
    ]
   },
   {
@@ -13004,8 +13008,10 @@
    "scoreboard": ["F2", "F4"],
    "relates": ["CH-03c"],
    "evidence": [
-    "With shuffleAddressList set to a string after a usable round_robin, the native eager constructor returns InvalidArgument. Pinned grpc-go dd51b1c routes 16/16 across the two backends. See docs/evidence/grpc-a2-dns-20261208/README.md#dns-load-balancing-policy-validation."
-   ]
+    "Reproduced on 05567916a5f77e61a579b95c3f2303cf51cd887f: unused invalid pick_first options rejected startup and kept a later method limit from taking effect. Pinned grpc-go dd51b1c accepted the same preference lists.",
+    "ad8b3b2ce1d65420ebf2991dcbc81ff83194bbc0 fixes top-level resolver validation. Two-backend startup, same-channel method updates, direct strict parsing, preserved typed alternatives and malformed-envelope controls passed. Peer captures and commands: docs/evidence/grpc-a2-dns-20261208/README.md#dns-load-balancing-policy-validation."
+   ],
+   "status": "done"
   },
   {
    "id": "UK-09a",
@@ -13143,7 +13149,8 @@
     "SB-27"
    ],
    "evidence": [
-    "The separate-core four-reply study fixed the native client and switched servers. The reciprocal matched-load comparison remains open. docs/gap-audit.md#endpoint-performance"
+    "The separate-core four-reply study fixed the native client and switched servers. The reciprocal matched-load comparison remains open. docs/gap-audit.md#endpoint-performance",
+    "51fe991277ebfd5e025aaa526aaaeca2cd751a85 rejects duplicate and missing measurement slots in the historical server report. Original captures produce identical output. Run python3 -B docs/evidence/grpc-four-reply-offered-load-20261207/test_report.py before using them. The fixed-server client campaign remains pending."
    ]
   }
  ],

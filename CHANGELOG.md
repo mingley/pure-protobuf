@@ -4,7 +4,7 @@
 
 ## Development after the 0.2.4 candidate
 
-### Since the local rehearsal at fcc4d0a
+### Included in the local rehearsal at 065dea4
 
 - The release lockfile selects Serde, serde_core and serde_derive 1.0.230.
   Previously a fresh offline application seeded from the lockfile could fail

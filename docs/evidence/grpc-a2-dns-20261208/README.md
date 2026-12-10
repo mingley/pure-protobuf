@@ -82,7 +82,7 @@ On December 9, the same ordered policy lists went through native `Channel::conne
 | Only unknown policies at startup | Eager constructor returned `InvalidArgument` | Resolver reported an error. First RPC returned `Unavailable`. |
 | Working method config, then only unknown policies | On [29a6072](https://github.com/mingley/pure-protobuf/commit/29a6072fa1950ef303cd2e78a34db34be00db009), the oversized call reached the replacement backend. At [ecb5c49](https://github.com/mingley/pure-protobuf/commit/ecb5c49cfebf174a26375b30f1db5601b817b4a1), the small call reached B and the oversized call received `ResourceExhausted`. | Resolver reported an error. The previous method marker stayed active and the RPC succeeded. |
 | Unknown, then `round_robin`, then valid `pick_first` | Four RPCs alternated between A and B. | 16 of 32 RPCs reached each backend. |
-| Same list, but the unused `pick_first.shuffleAddressList` is the string `"wrong"` | At `0556791` the constructor returned `InvalidArgument`. With CH-03d, four RPCs alternate between the two backends. | 16 of 32 RPCs reached each backend. |
+| Same list, but the unused `pick_first.shuffleAddressList` is the string `"wrong"` | At `0556791` the constructor returned `InvalidArgument`. At [ad8b3b2](https://github.com/mingley/pure-protobuf/commit/ad8b3b2ce1d65420ebf2991dcbc81ff83194bbc0), four RPCs alternated between the two backends. | 16 of 32 RPCs reached each backend. |
 | Invalid `pick_first` first, valid `round_robin` second | Eager constructor returned `InvalidArgument`. | Resolver reported an error and the first RPC returned `Unavailable`. |
 
 A24 ends selection at the first supported policy. An invalid option in that policy invalidates the document. A21 preserves the previous method config on a rejected refresh. Native also keeps the other valid alternatives in order for callers of `Channel::service_config_doc`. Direct `ServiceConfig::parse` and `parse_value` validate the entire document. [A24 selection](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A24-lb-policy-config.md) · [A21 update handling](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A21-service-config-error-handling.md#behavior-on-receiving-a-new-grpc-config)
@@ -109,9 +109,10 @@ A second comparison used the same two language-neutral TXT values in both client
 | Client | Initial `pick_first`, A / B | Same channel after `round_robin`, A / B |
 | --- | ---: | ---: |
 | Native, `fcc4d0a` | 32 / 0 | 32 / 0 |
+| Native, `065dea4` (December 10) | 32 / 0 | 32 / 0 |
 | grpc-go, `dd51b1c` | 32 / 0 | 17 / 15 in both replays |
 
-To replay the two-phase official case, use the Go command above with `lb-refresh-go.jsonl` as its input. The peer asserts one backend before the update and two afterward. [Wire values and expectations](lb-refresh-go.jsonl) · [Go destinations and selected JSON](lb-refresh-go-result.jsonl)
+After the A24 fix, the native probe still sent all 32 later calls to A. The December 10 Go replay matched the saved Go JSON byte for byte. To replay the two-phase official case, use the Go command above with `lb-refresh-go.jsonl` as its input. The peer asserts one backend before the update and two afterward. [Wire values and expectations](lb-refresh-go.jsonl) · [Go destinations and selected JSON](lb-refresh-go-result.jsonl)
 
 In a disposable checkout of the evidence commit, run from the repository root. The final assertion expects two destinations and fails on the recorded implementation.
 
