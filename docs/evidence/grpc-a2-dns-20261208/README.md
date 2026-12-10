@@ -82,18 +82,22 @@ On December 9, the same ordered policy lists went through native `Channel::conne
 | Only unknown policies at startup | Eager constructor returned `InvalidArgument` | Resolver reported an error. First RPC returned `Unavailable`. |
 | Working method config, then only unknown policies | On [29a6072](https://github.com/mingley/pure-protobuf/commit/29a6072fa1950ef303cd2e78a34db34be00db009), the oversized call reached the replacement backend. At [ecb5c49](https://github.com/mingley/pure-protobuf/commit/ecb5c49cfebf174a26375b30f1db5601b817b4a1), the small call reached B and the oversized call received `ResourceExhausted`. | Resolver reported an error. The previous method marker stayed active and the RPC succeeded. |
 | Unknown, then `round_robin`, then valid `pick_first` | Four RPCs alternated between A and B. | 16 of 32 RPCs reached each backend. |
-| Same list, but the unused `pick_first.shuffleAddressList` is the string `"wrong"` | Eager constructor returned `InvalidArgument` before any RPC. CH-03d tracks this gap. | 16 of 32 RPCs reached each backend. |
+| Same list, but the unused `pick_first.shuffleAddressList` is the string `"wrong"` | At `0556791` the constructor returned `InvalidArgument`. With CH-03d, four RPCs alternate between the two backends. | 16 of 32 RPCs reached each backend. |
 | Invalid `pick_first` first, valid `round_robin` second | Eager constructor returned `InvalidArgument`. | Resolver reported an error and the first RPC returned `Unavailable`. |
 
-A24 ends selection at the first supported policy. An invalid option in that policy invalidates the document. The native parser still visits the later option as well. A21 governs retention of the previous config after a rejected refresh. [A24 selection](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A24-lb-policy-config.md) · [A21 update handling](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A21-service-config-error-handling.md#behavior-on-receiving-a-new-grpc-config)
+A24 ends selection at the first supported policy. An invalid option in that policy invalidates the document. A21 preserves the previous method config on a rejected refresh. Native also keeps the other valid alternatives in order for callers of `Channel::service_config_doc`. Direct `ServiceConfig::parse` and `parse_value` validate the entire document. [A24 selection](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A24-lb-policy-config.md) · [A21 update handling](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A21-service-config-error-handling.md#behavior-on-receiving-a-new-grpc-config)
 
-On Rust 1.100.0, `cargo test --locked -p pbrs-grpc --lib --test resolver --test service_config --test rpc --test gaps` passed 1,013 tests with one ignored. The Go replay command above accepts `lb-validation.jsonl` as input. Run the native regression tests from the repository root. The last command below runs the open CH-03d case in a disposable checkout and currently fails with `expected a JSON boolean, found "wrong"`.
+On December 10, both peers accepted this sequence on an existing channel: an unknown name, valid `pick_first`, then a second `pick_first` with the invalid option. The native test observed the newly active 16-byte cap through a real RPC to backend B. On `0556791` that update timed out waiting for the cap to apply. Go observed `waitForReady` change from false to true. When invalid `pick_first` was placed first and requested false again, Go retained true. All three health calls succeeded. The native control likewise retained its limit on an invalid-first refresh and still adopted the new address. [Single-channel Go inputs](lb-validation-refresh.jsonl) · [Observed method config and RPC results](lb-validation-refresh-result.jsonl)
+
+Entry shape has separate compatibility behavior. Native requires every entry to be a single-policy object. In a trailing position the Go pin accepted an empty object, a multi-key object and `null`. Both rejected a trailing string. Validation of nested wrapper policies and switching the active picker are separate from CH-03d. [Go envelope cases](lb-envelope-shapes.jsonl) · [Go results](lb-envelope-shapes-result.jsonl) · [Native parser controls](../../../pbrs-grpc/src/service_config.rs)
+
+Run these native tests from the repository root. The [Go replay](#replay) accepts each linked JSONL input independently.
 
 ```sh
-cargo test --locked -p pbrs-grpc --test resolver a21_dns_unsupported_lb_refresh_preserves_the_effective_policy -- --exact
-cargo test --locked -p pbrs-grpc --test resolver a2_dns_legacy_policy_and_modern_precedence_route_real_calls -- --exact
-cat pbrs-grpc/tests/resolver.rs docs/evidence/grpc-a2-dns-20261208/lb-unused-tail.rs > pbrs-grpc/tests/a24_tail_observation.rs
-cargo test --locked -p pbrs-grpc --test a24_tail_observation dns_ignores_unused_policy_config -- --exact
+cargo test --locked -p pbrs-grpc --test resolver -- --exact \
+  a21_dns_unsupported_lb_refresh_preserves_the_effective_policy \
+  a2_dns_legacy_policy_and_modern_precedence_route_real_calls \
+  a24_dns_refresh_validates_only_the_first_supported_policy
 ```
 
 ## Native load balancer refresh

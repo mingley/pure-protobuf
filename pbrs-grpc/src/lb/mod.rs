@@ -523,17 +523,16 @@ pub fn ensure_default_policies_registered() {
 /// or none of its policies is registered.
 #[must_use]
 pub fn select_lb_policy(config: &ServiceConfig) -> Option<SelectedPolicy> {
-    let entry = first_registered_policy(config)?;
+    let entry = first_registered_policy(config.lb_policies())?;
     Some(SelectedPolicy {
         name: entry.name().to_owned(),
         policy: entry.clone(),
     })
 }
 
-pub(crate) fn first_registered_policy(config: &ServiceConfig) -> Option<&LbPolicyConfig> {
+pub(crate) fn first_registered_policy(policies: &[LbPolicyConfig]) -> Option<&LbPolicyConfig> {
     let guard = registry().lock().ok()?;
-    config
-        .lb_policies()
+    policies
         .iter()
         .find(|entry| guard.contains_key(entry.name()))
 }

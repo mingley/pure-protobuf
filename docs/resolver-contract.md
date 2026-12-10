@@ -67,6 +67,14 @@ selector or missing `serviceConfig` object invalidates the envelope. The channel
 validates the contents of the selected object. The older `loadBalancingPolicy`
 string also works. A supplied `loadBalancingConfig` list takes precedence.
 
+Each entry in that list must be an object naming one policy. The resolver
+selects the first registered policy. An invalid option in that policy rejects
+the document, even when a later policy would work. Invalid options in later
+policies do not prevent startup or a method-config refresh.
+`Channel::service_config_doc` retains the valid alternatives in preference
+order. Direct `ServiceConfig::parse` still validates every supplied payload.
+[Native and grpc-go examples](evidence/grpc-a2-dns-20261208/README.md#dns-load-balancing-policy-validation)
+
 TXT character-strings within one resource record join before selection. Other
 records can carry unrelated attributes. Publish one `grpc_config` attribute
 per record set with ASCII JSON (Unicode escapes are supported). Conflicting

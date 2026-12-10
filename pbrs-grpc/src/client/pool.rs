@@ -484,15 +484,15 @@ pub(crate) async fn connect_uri_inner(
     };
     // A21: adopt the initial document, failing the channel when it is
     // invalid and nothing good precedes it.
+    ensure_default_policies_registered();
     let shared = SharedServiceConfig::default();
     let mut adopted = None;
     if let Some(json) = built.initial.service_config() {
-        shared.set(ServiceConfig::parse(json)?);
+        shared.set(ServiceConfig::parse_for_resolver(json)?);
         adopted = Some(json.to_owned());
     }
     // Effective LB policy: explicit selection wins, else pick_first
     // is the default. Anything selected but unrunnable fails fast.
-    ensure_default_policies_registered();
     let doc = shared.get();
     let selected = match doc.as_ref() {
         Some(state) => resolver_lb_policy(&state.config)?,
@@ -616,7 +616,7 @@ fn resolver_lb_policy(config: &ServiceConfig) -> Result<Option<&LbPolicyConfig>,
     if config.lb_policies().is_empty() {
         return Ok(None);
     }
-    first_registered_policy(config)
+    first_registered_policy(config.lb_policies())
         .map(Some)
         .ok_or_else(|| Status::invalid_argument("loadBalancingConfig lists no registered policy"))
 }
@@ -641,7 +641,7 @@ async fn adopt_loop(
         if adopted.as_deref() == Some(json) {
             continue;
         }
-        if let Ok(parsed) = ServiceConfig::parse(json) {
+        if let Ok(parsed) = ServiceConfig::parse_for_resolver(json) {
             if resolver_lb_policy(&parsed).is_err() {
                 continue;
             }

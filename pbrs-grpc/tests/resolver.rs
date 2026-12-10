@@ -1313,6 +1313,8 @@ const A2_LIMIT: &str = r#"grpc_config=[{"serviceConfig":{"methodConfig":[{"name"
 const A2_UNMATCHED: &str = r#"grpc_config=[{"clientLanguage":["go"],"serviceConfig":{"loadBalancingConfig":[{"round_robin":{}}]}}]"#;
 const A2_INVALID: &str = r#"grpc_config=[{"unexpected":true,"serviceConfig":{}}]"#;
 const A24_UNSUPPORTED: &str = r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"unknown_one":{}},{"unknown_two":{}}]}}]"#;
+const A24_INVALID_FIRST: &str = r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"pick_first":{"shuffleAddressList":"wrong"}},{"round_robin":{}}]}}]"#;
+const A24_VALID_LIMIT: &str = r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"unknown_one":{}},{"pick_first":{}}],"methodConfig":[{"name":[{}],"maxRequestMessageBytes":16}]}}]"#;
 
 /// Each element is one RR after its component character-strings have been joined.
 struct A2Records(tokio::sync::watch::Receiver<&'static [&'static str]>);
@@ -1405,6 +1407,12 @@ async fn a2_dns_legacy_policy_and_modern_precedence_route_real_calls() {
             ][..],
             true,
         ),
+        (
+            &[
+                r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"unknown_one":{}},{"round_robin":{}},{"pick_first":{"shuffleAddressList":"wrong"}}]}}]"#,
+            ][..],
+            true,
+        ),
     ] {
         let (resolver, _) = a2_resolver(dns.clone(), records);
         let channel = Channel::connect_uri(A2_URI, resolver)
@@ -1418,12 +1426,7 @@ async fn a2_dns_legacy_policy_and_modern_precedence_route_real_calls() {
         unary_tag_is(&client, &second).await;
     }
 
-    let (resolver, _) = a2_resolver(
-        dns,
-        &[
-            r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"pick_first":{"shuffleAddressList":"wrong"}},{"round_robin":{}}]}}]"#,
-        ],
-    );
+    let (resolver, _) = a2_resolver(dns, &[A24_INVALID_FIRST]);
     let err = Channel::connect_uri(A2_URI, resolver)
         .await
         .expect_err("invalid first supported policy");
@@ -1432,7 +1435,7 @@ async fn a2_dns_legacy_policy_and_modern_precedence_route_real_calls() {
 
 #[tokio::test]
 async fn a2_dns_invalid_refresh_preserves_the_effective_policy() {
-    assert_invalid_dns_refresh_keeps_limit(&[A2_INVALID]).await;
+    assert_invalid_dns_refresh_keeps_limit(&[A2_INVALID], &[A24_VALID_LIMIT]).await;
 }
 
 #[tokio::test]
@@ -1445,10 +1448,24 @@ async fn a21_dns_unsupported_lb_refresh_preserves_the_effective_policy() {
         .await
         .expect_err("no supported initial policy");
     assert_eq!(err.code(), Code::InvalidArgument);
-    assert_invalid_dns_refresh_keeps_limit(&[A24_UNSUPPORTED]).await;
+    assert_invalid_dns_refresh_keeps_limit(&[A24_UNSUPPORTED], &[A24_VALID_LIMIT]).await;
 }
 
-async fn assert_invalid_dns_refresh_keeps_limit(invalid: &'static [&'static str]) {
+#[tokio::test]
+async fn a24_dns_refresh_validates_only_the_first_supported_policy() {
+    // The accepted refresh keeps pick_first and its single backend. The new
+    // request limit is observable even though a later policy's option is invalid.
+    let valid = &[r#"grpc_config=[{"serviceConfig":{
+        "loadBalancingConfig":[{"unknown_one":{}},{"pick_first":{}},{"pick_first":{"shuffleAddressList":"wrong"}}],
+        "methodConfig":[{"name":[{}],"maxRequestMessageBytes":16}]
+    }}]"#];
+    assert_invalid_dns_refresh_keeps_limit(&[A24_INVALID_FIRST], valid).await;
+}
+
+async fn assert_invalid_dns_refresh_keeps_limit(
+    invalid: &'static [&'static str],
+    valid: &'static [&'static str],
+) {
     let (a, _, _guard_a) = serve_named("A").await;
     let (b, _, _guard_b) = serve_named("B").await;
     let (addresses, rx) = tokio::sync::watch::channel(vec![a]);
@@ -1506,11 +1523,7 @@ async fn assert_invalid_dns_refresh_keeps_limit(invalid: &'static [&'static str]
     .expect("no matching choice lifts the cap on the current backend");
 
     // A later explicit list can restore the cap when one of its entries is supported.
-    records
-        .send(&[
-            r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"unknown_one":{}},{"pick_first":{}}],"methodConfig":[{"name":[{}],"maxRequestMessageBytes":16}]}}]"#,
-        ])
-        .expect("valid matching replacement");
+    records.send(valid).expect("valid matching replacement");
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             if let Err(err) = client.say_hello(Request::new(req(long_name))).await {
@@ -1522,6 +1535,7 @@ async fn assert_invalid_dns_refresh_keeps_limit(invalid: &'static [&'static str]
     })
     .await
     .expect("later valid choice restores the cap");
+    unary_tag_is(&client, "B:ada").await;
 }
 
 #[tokio::test(start_paused = true)]

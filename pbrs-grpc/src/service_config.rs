@@ -40,16 +40,31 @@ struct MethodConfigEntry {
     config: MethodConfig,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PolicyValidation {
+    All,
+    FirstRegistered,
+}
+
 impl ServiceConfig {
     /// Parse a JSON service-config document.
     ///
     /// Returns [`Code::InvalidArgument`] naming the first invalid entry.
     /// Unknown fields are ignored. Duplicate method names are rejected.
     pub fn parse(json: &str) -> Result<Self, Status> {
+        Self::parse_json(json, PolicyValidation::All)
+    }
+
+    /// Resolve policy preference after the channel has registered its factories.
+    pub(crate) fn parse_for_resolver(json: &str) -> Result<Self, Status> {
+        Self::parse_json(json, PolicyValidation::FirstRegistered)
+    }
+
+    fn parse_json(json: &str, validation: PolicyValidation) -> Result<Self, Status> {
         let value: serde_json::Value = serde_json::from_str(json).map_err(|e| {
             Status::invalid_argument(format!("service config is not valid JSON: {e}"))
         })?;
-        Self::parse_value(&value)
+        Self::from_value(&value, validation)
     }
 
     /// Parse an already-decoded JSON value (for resolvers that merge documents).
@@ -58,6 +73,10 @@ impl ServiceConfig {
     /// takes a decoded value so a resolver can overlay DNS-TXT and bootstrap
     /// fragments before validating once.
     pub fn parse_value(value: &serde_json::Value) -> Result<Self, Status> {
+        Self::from_value(value, PolicyValidation::All)
+    }
+
+    fn from_value(value: &serde_json::Value, validation: PolicyValidation) -> Result<Self, Status> {
         let obj = value
             .as_object()
             .ok_or_else(|| Status::invalid_argument("service config must be a JSON object"))?;
@@ -72,7 +91,7 @@ impl ServiceConfig {
         }
         check_duplicate_names(&methods)?;
         let lb_policies = if let Some(list) = obj.get("loadBalancingConfig") {
-            parse_lb_list(list)?
+            parse_lb_list(list, validation)?
         } else if let Some(legacy) = obj.get("loadBalancingPolicy") {
             // A2's original DNS example uses a policy name. A24 gives the
             // modern ordered list precedence whenever it is present.
@@ -136,7 +155,8 @@ impl ServiceConfig {
     /// The `loadBalancingConfig` list in preference order (first is preferred).
     ///
     /// The channel uses the first entry it supports and skips the rest, per
-    /// A24. Empty when the document sets no LB config.
+    /// A24. Resolver documents keep valid alternatives in order and omit
+    /// unparseable payloads after that selection. Empty when no LB config is set.
     #[must_use]
     pub fn lb_policies(&self) -> &[LbPolicyConfig] {
         &self.lb_policies
@@ -1328,7 +1348,10 @@ fn parse_throttle_field(
     Ok(n)
 }
 
-fn parse_lb_list(value: &serde_json::Value) -> Result<Vec<LbPolicyConfig>, Status> {
+fn parse_lb_list(
+    value: &serde_json::Value,
+    validation: PolicyValidation,
+) -> Result<Vec<LbPolicyConfig>, Status> {
     let list = value
         .as_array()
         .ok_or_else(|| Status::invalid_argument("loadBalancingConfig must be an array"))?;
@@ -1337,10 +1360,36 @@ fn parse_lb_list(value: &serde_json::Value) -> Result<Vec<LbPolicyConfig>, Statu
             "loadBalancingConfig must not be empty",
         ));
     }
-    list.iter().map(parse_lb_entry).collect()
+    parse_lb_entries(list, validation)
 }
 
-fn parse_lb_entry(value: &serde_json::Value) -> Result<LbPolicyConfig, Status> {
+fn parse_lb_entries(
+    list: &[serde_json::Value],
+    validation: PolicyValidation,
+) -> Result<Vec<LbPolicyConfig>, Status> {
+    let mut policies = Vec::new();
+    let mut ignore_unused_errors = false;
+    for value in list {
+        let (name, options) = lb_entry_parts(value)?;
+        match parse_named_lb(name, options) {
+            Ok(policy) => policies.push(policy),
+            Err(err) if !ignore_unused_errors => {
+                // Only a previous registered policy can make this payload
+                // irrelevant. Fully valid documents need no registry lookup here.
+                if validation == PolicyValidation::All
+                    || crate::lb::first_registered_policy(&policies).is_none()
+                {
+                    return Err(err);
+                }
+                ignore_unused_errors = true;
+            }
+            Err(_) => {}
+        }
+    }
+    Ok(policies)
+}
+
+fn lb_entry_parts(value: &serde_json::Value) -> Result<(&str, &serde_json::Value), Status> {
     let obj = value
         .as_object()
         .ok_or_else(|| Status::invalid_argument("loadBalancingConfig entries must be objects"))?;
@@ -1353,7 +1402,7 @@ fn parse_lb_entry(value: &serde_json::Value) -> Result<LbPolicyConfig, Status> {
         .iter()
         .next()
         .ok_or_else(|| Status::invalid_argument("loadBalancingConfig entry is empty"))?;
-    parse_named_lb(name, config)
+    Ok((name, config))
 }
 
 fn parse_named_lb(name: &str, config: &serde_json::Value) -> Result<LbPolicyConfig, Status> {
@@ -1540,7 +1589,7 @@ fn parse_random_subsetting(value: &serde_json::Value) -> Result<RandomSubsetting
                     "random_subsetting_experimental.childPolicy must not be empty",
                 ));
             }
-            list.iter().map(parse_lb_entry).collect()
+            parse_lb_entries(list, PolicyValidation::All)
         })?;
     if child_policy
         .iter()
@@ -1574,7 +1623,7 @@ fn parse_priority(value: &serde_json::Value) -> Result<PriorityConfig, Status> {
                 .ok_or_else(|| {
                     Status::invalid_argument(format!("priority.children[{name}] requires config"))
                 })
-                .and_then(parse_lb_list)?;
+                .and_then(|v| parse_lb_list(v, PolicyValidation::All))?;
             let ignore = entry
                 .get("ignoreReresolutionRequests")
                 .map(parse_json_bool)
@@ -1719,7 +1768,7 @@ fn parse_outlier_detection(value: &serde_json::Value) -> Result<OutlierDetection
     out.child_policy = obj
         .get("childPolicy")
         .ok_or_else(|| Status::invalid_argument("outlier_detection requires childPolicy"))
-        .and_then(parse_lb_list)?;
+        .and_then(|v| parse_lb_list(v, PolicyValidation::All))?;
     Ok(out)
 }
 
@@ -1857,6 +1906,40 @@ impl SharedServiceConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolver_keeps_typed_alternatives_after_an_invalid_unused_payload() {
+        crate::lb::ensure_default_policies_registered();
+        let json = r#"{"loadBalancingConfig":[
+            {"unknown_one":{}}, {"ring_hash_experimental":{}},
+            {"pick_first":{"shuffleAddressList":"wrong"}},
+            {"pick_first":{"shuffleAddressList":true}}
+        ]}"#;
+        let doc = ServiceConfig::parse_for_resolver(json).unwrap();
+        assert!(matches!(
+            doc.lb_policies(),
+            [
+                LbPolicyConfig::Unknown(name),
+                LbPolicyConfig::RingHash(_),
+                LbPolicyConfig::PickFirst { shuffle_address_list: true }
+            ] if name == "unknown_one"
+        ));
+        // Direct document parsing validates all supplied alternatives.
+        assert!(ServiceConfig::parse(json).is_err());
+        assert!(ServiceConfig::parse_value(&serde_json::from_str(json).unwrap()).is_err());
+    }
+
+    #[test]
+    fn resolver_requires_single_policy_objects_even_after_selection() {
+        crate::lb::ensure_default_policies_registered();
+        for tail in [r#""malformed entry""#, "null", "{}", r#"{"a":{},"b":{}}"#] {
+            let json = format!(r#"{{"loadBalancingConfig":[{{"pick_first":{{}}}},{tail}]}}"#);
+            assert_eq!(
+                ServiceConfig::parse_for_resolver(&json).unwrap_err().code(),
+                Code::InvalidArgument
+            );
+        }
+    }
 
     const FULL: &str = r#"{
         "loadBalancingConfig": [{"round_robin": {}}, {"pick_first": {"shuffleAddressList": true}}],

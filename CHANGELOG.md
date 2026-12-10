@@ -6,6 +6,12 @@
 
 ### Since the local rehearsal at fcc4d0a
 
+- `pbrs-grpc` DNS channels now accept a usable load-balancing policy even
+  when a later alternative contains an invalid option. This applies at startup
+  and on live configuration refresh. An invalid option in the selected policy
+  still rejects the document and preserves the previous method settings.
+  [DNS policy validation](docs/resolver-contract.md#dns-service-config-choices)
+
 - `pbrs-grpc` keeps the last working method config when a DNS refresh lists
   only unregistered load-balancing policies. Previously this could silently
   remove a request-size limit. New backend addresses still take effect.
