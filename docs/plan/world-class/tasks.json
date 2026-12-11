@@ -757,6 +757,7 @@
     "PK-04a",
     "PK-04b",
     "PK-04c",
+    "PK-04d",
     "PK-06",
     "PK-10",
     "PK-11",
@@ -2245,6 +2246,31 @@
     "cf21565589608cdfb452689b05555dbb885867bc passed 17,843,009 differential inputs, the native v35.1 conformance runs through Edition 2023 and 248 shared-consumer tests. See docs/evidence/packed-boundaries-20261211/README.md for instructions, CPU and allocation data, replay and five held alternatives.",
     "The longer local comparison improved full reads of negative, mixed short/negative and nine-byte IDs by 1.08x, 1.08x and 1.38x respectively versus 3680a6b. Seven of 14 parse/drop inputs and no full reads met 3x Prost in all 32 pairs.",
     "Next, profile five-, six- and seven-byte materialization in bulk_decode_varints. Keep all ten widths, overlong zero, callback conversion, partial error prefixes, small inputs and the generated consumer as controls."
+   ]
+  },
+  {
+   "id": "PK-04d",
+   "title": "Measure full reads of five- through nine-byte packed values",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": ["PK-04c"],
+   "read": ["src/packed.rs", "docs/evidence/packed-boundaries-20261211/README.md"],
+   "write": ["src/wire.rs", "tests/runtime.rs", "docs/unsafe-invariants.md", "docs/benchmarks.md", "docs/gap-audit.md", "docs/evidence/packed-wide-reads-20261211/"],
+   "deliverable": "Measure the fallback cost on five- through nine-byte packed integers. Compare alternatives to repeated scalar decoding and retain regression tests even if no candidate qualifies.",
+   "accept": [
+    "Compare all seven codecs with the scalar reference across adjacent widths, prefix cuts and malformed values after complete ones.",
+    "Measure fresh generated full reads of each width, a mixture of all ten, and a mixture of five through nine against Prost. Preserve tiny fields, negative IDs, short widths, parse/drop and cached reads.",
+    "Publish local CPU, elapsed, instruction and allocation evidence, including held trials, and require a dev-loop win plus compatibility gates before landing a runtime change."
+   ],
+   "checks": ["core-lib", "conformance", "shared-out", "docs-contract"],
+   "scoreboard": ["A3", "A5", "A13", "F1"],
+   "status": "done",
+   "evidence": [
+    "docs/evidence/packed-wide-reads-20261211/README.md compares six patches against 92db3a21931acae91b12f13f631b64b6228bf44d. Use measure_reads.py with samples/word-main.csv.gz and samples/word-long.csv.gz --long for the current runtime and the held patch. Profiles, binary hashes, replay commands and all paired samples are included.",
+    "Local dev-loop only. In the longer mixed five- to nine-byte case current pbrs measured 0.46x Prost for a full read and 0.70x for a cached read. Zero of 18 fresh full reads reached 3x in every pair. No runtime change cleared the gate. The word trial won 32/32 mixed wide reads but lost 30/32 negative-ID parses.",
+    "Regression tests at e98db0396484cb9f8b6b27abc60f174aba429ca6 cover every prefix and errors across seven codecs plus split runs and canonical serialization through the generated getter. The pinned v35.1 runner passed required twice and recommended once through Edition 2023. See conformance.json.",
+    "Next, test two complete values per 16-byte mask. Recheck negative-ID parsing with an independent consumer. Keep short values, overlong encodings, cached reads and partial output on errors as controls."
    ]
   },
   {

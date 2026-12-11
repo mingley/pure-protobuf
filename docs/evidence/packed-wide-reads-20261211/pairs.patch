@@ -1,0 +1,21 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -468,6 +468,18 @@
+         } else if mask & 8 == 0 {
+             i += 4;
+             packed_value::<4>(chunk)
++        } else if mask & 0x01ff != 0x01ff {
++            // The first clear bit is at position 4..=8. Pack the low
++            // seven bits of each byte into pairs, then groups of four.
++            let width = mask.trailing_ones() as usize + 1;
++            let word = u64::from_le_bytes(*chunk.first_chunk::<8>().unwrap());
++            let pairs = (word & 0x007f_007f_007f_007f) | ((word >> 1) & 0x3f80_3f80_3f80_3f80);
++            let quads = (pairs & 0x0000_3fff_0000_3fff) | ((pairs >> 2) & 0x0fff_c000_0fff_c000);
++            let bits = (quads & 0x0fff_ffff) | ((quads >> 32) << 28) | (u64::from(chunk[8]) << 56);
++            // Discard any bits belonging to later values, including the
++            // ninth continuation bit. The largest shift here is 63.
++            i += width;
++            bits & ((1u64 << (7 * width)) - 1)
+         } else {
+             decode_varint_slow(buf, &mut i)?
+         };

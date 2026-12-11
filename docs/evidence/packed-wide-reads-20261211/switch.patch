@@ -1,0 +1,22 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -468,6 +468,19 @@
+         } else if mask & 8 == 0 {
+             i += 4;
+             packed_value::<4>(chunk)
++        } else if mask & 0x01ff != 0x01ff {
++            // The first four bytes continue and at least one of the
++            // next five terminates. The first clear bit fixes the width.
++            let width = mask.trailing_ones() + 1;
++            debug_assert!((5..=9).contains(&width));
++            i += width as usize;
++            match width {
++                5 => packed_value::<5>(chunk),
++                6 => packed_value::<6>(chunk),
++                7 => packed_value::<7>(chunk),
++                8 => packed_value::<8>(chunk),
++                _ => packed_value::<9>(chunk),
++            }
+         } else {
+             decode_varint_slow(buf, &mut i)?
+         };

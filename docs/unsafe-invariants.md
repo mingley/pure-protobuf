@@ -826,6 +826,13 @@ is involved.
 
 ### 11.3 Test anchors
 
+- `packed_decode_handles_adjacent_wide_values_and_cuts` checks each
+  prefix of a mixed-width run against the scalar decoder for all seven
+  codecs. It checks errors after valid values with 15 or 16 bytes left.
+  `packed_wide_int64_runs_read_and_reserialize_in_order` reads a second
+  16-byte run starting with an overlong zero through the generated
+  getter and checks canonical serialization. See the
+  [wide-read comparison](evidence/packed-wide-reads-20261211/README.md).
 - `packed_mixed_widths_check_tenth_bytes_after_a_full_block` shifts a
   negative ID across nine offsets in a generated message and checks
   truncation and overflow before reading any field. The mask sweep

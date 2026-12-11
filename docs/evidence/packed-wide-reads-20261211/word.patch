@@ -1,0 +1,46 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -406,10 +406,32 @@
+     value
+ }
+
++/// Decode a five- through nine-byte varint or reject an invalid tenth
++/// byte. Keep this fallback shared across the packed integer codecs.
++#[inline(never)]
++fn decode_packed_wide(buf: &[u8], pos: &mut usize) -> Result<u64, ParseError> {
++    let chunk = buf[*pos..].first_chunk::<9>().unwrap();
++    let word = u64::from_le_bytes(*chunk.first_chunk::<8>().unwrap());
++    // A zero mask has 64 trailing zeros, selecting byte nine.
++    let ends = !word & 0x8080_8080_8080_8080;
++    if ends == 0 && chunk[8] >= 0x80 {
++        // Valid ten-byte values were already consumed by the caller.
++        return Err(ParseError::new("varint overflow"));
++    }
++    // Compact pairs of seven-bit groups into 14 bits, then join
++    // pairs into 28-bit groups. The last mask keeps only this value.
++    let width = (ends.trailing_zeros() / 8) as usize + 1;
++    let pairs = (word & 0x007f_007f_007f_007f) | ((word >> 1) & 0x3f80_3f80_3f80_3f80);
++    let quads = (pairs & 0x0000_3fff_0000_3fff) | ((pairs >> 2) & 0x0fff_c000_0fff_c000);
++    let bits = (quads & 0x0fff_ffff) | ((quads >> 32) << 28) | (u64::from(chunk[8]) << 56);
++    *pos += width;
++    Ok(bits & ((1u64 << (7 * width)) - 1))
++}
++
+ /// Decode complete packed varints until fewer than 16 bytes remain.
+ /// Only consume a known width if the mask proves the value ends there.
+-/// Invalid values reach the scalar decoder at the same offset, preserving
+-/// the partial output prefix for every packed integer and boolean codec.
++/// Reject overflow before pushing the value, preserving the partial
++/// output prefix for every packed integer and boolean codec.
+ /// Out-of-line by design: one call per field keeps the `decode` shells
+ /// (and their inlining) unchanged for short buffers.
+ #[inline(never)]
+@@ -469,7 +491,7 @@
+             i += 4;
+             packed_value::<4>(chunk)
+         } else {
+-            decode_varint_slow(buf, &mut i)?
++            decode_packed_wide(buf, &mut i)?
+         };
+         out.push(conv(value));
+     }

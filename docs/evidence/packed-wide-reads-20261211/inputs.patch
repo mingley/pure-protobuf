@@ -1,0 +1,46 @@
+--- a/validate.rs
++++ b/validate.rs
+@@ -33,6 +33,19 @@
+                     let payload = bits & ((1u64 << (7 * width)) - 1);
+                     (payload | (1u64 << (7 * (width - 1)))) as i64
+                 }
++                "large" | "range" => {
++                    let bits = (u64::from(state) << 32) | u64::from(state.reverse_bits());
++                    let width = if case == "large" {
++                        5 + (state >> 8) % 5
++                    } else {
++                        1 + (state >> 8) % 10
++                    };
++                    if width == 10 {
++                        (bits | (1 << 63)) as i64
++                    } else {
++                        ((bits & ((1u64 << (7 * width)) - 1)) | (1u64 << (7 * (width - 1)))) as i64
++                    }
++                }
+                 "parse" => i as i64,
+                 _ => panic!("unknown case"),
+             }
+@@ -49,7 +62,7 @@
+         a[3].parse::<usize>().unwrap(),
+         a[4].parse::<u64>().unwrap(),
+     );
+-    let expected = input(case.trim_start_matches("read"), n);
++    let expected = input(case.trim_start_matches("read").trim_start_matches("cached"), n);
+     let bytes = expected.encode_to_vec();
+     let p = p::Ids::parse(&bytes).unwrap();
+     let r = r::Ids::decode(bytes.as_slice()).unwrap();
+@@ -57,6 +70,14 @@
+     assert_eq!(p.ids().iter().collect::<Vec<_>>(), expected.ids);
+     assert_eq!(p.serialize().unwrap(), bytes);
+     assert_eq!(r.encode_to_vec(), bytes);
++    if case.starts_with("cached") {
++        match peer {
++            "pbrs" => measure(iters, || black_box(&p).ids().iter().sum::<i64>()),
++            "prost" => measure(iters, || black_box(&r).ids.iter().sum::<i64>()),
++            _ => panic!("unknown peer"),
++        }
++        return;
++    }
+     match (peer, case.starts_with("read")) {
+         ("pbrs", false) => measure(iters, || p::Ids::parse(black_box(&bytes)).unwrap()),
+         ("prost", false) => measure(iters, || {
