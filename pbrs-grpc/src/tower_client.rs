@@ -380,19 +380,19 @@ mod tonic_transport {
                 })
             })
             .transpose()?;
-        let hash = channel.ring_request_hash_headers(&parts.headers);
         let mut live = channel
             .inner
             .acquire(
                 channel.local.config.waits_for_ready(),
                 channel.local.observer.as_deref(),
                 channel.health_directive(),
-                hash,
+                Some(crate::client::pool::RequestMetadata::Headers(
+                    &parts.headers,
+                )),
             )
             .await
             .map_err(status)?;
-        let load =
-            track_least_request(&channel.inner.endpoint, live.route.resolved_address()).await;
+        let load = track_least_request(live.route.resolved()).await;
         let routing = channel.local.for_attempt(live.route.balanced());
         let mut uri_parts = http::uri::Parts::default();
         uri_parts.scheme = Some(routing.request_scheme().map_err(status)?.clone());
@@ -440,7 +440,7 @@ mod tonic_transport {
             Err(error) => {
                 channel
                     .inner
-                    .discard_conn(live.slot, live.r#gen, live.route.resolved_address())
+                    .discard_conn(live.slot, live.r#gen, live.route.resolved())
                     .await;
                 return Err(status(crate::Status::from_h2_pre_headers(error)));
             }
@@ -563,7 +563,7 @@ mod tonic_transport {
                     done: false,
                     guard: None,
                     idle_send,
-                    channel,
+                    _channel: channel,
                     initial_status,
                     reported: false,
                     live: Some(live),
@@ -599,7 +599,7 @@ mod tonic_transport {
                     done: false,
                     guard: None,
                     idle_send: Some(SendResetOnDrop(Some(send))),
-                    channel,
+                    _channel: channel,
                     initial_status,
                     reported: false,
                     live: Some(live),
@@ -679,7 +679,7 @@ mod tonic_transport {
                 done: false,
                 guard: Some(guard),
                 idle_send: None,
-                channel,
+                _channel: channel,
                 initial_status,
                 reported: false,
                 live: Some(live),
@@ -852,7 +852,8 @@ mod tonic_transport {
         done: bool,
         guard: Option<CancelOnDrop>,
         idle_send: Option<SendResetOnDrop>,
-        channel: Channel,
+        // Keep the pool, resolver and channel telemetry alive through trailers.
+        _channel: Channel,
         initial_status: Option<crate::Status>,
         reported: bool,
         live: Option<LiveConn>,
@@ -879,10 +880,7 @@ mod tonic_transport {
         fn report(&mut self, status: &crate::Status) {
             if !self.reported {
                 ingest_call_status(
-                    &self.channel.inner.endpoint,
-                    self.live
-                        .as_ref()
-                        .and_then(|live| live.route.resolved_address()),
+                    self.live.as_ref().and_then(|live| live.route.resolved()),
                     status,
                 );
                 self.reported = true;

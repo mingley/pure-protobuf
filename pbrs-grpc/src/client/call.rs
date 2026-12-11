@@ -684,12 +684,17 @@ async fn grab_wait<R: Runtime>(
     inner: Arc<ChannelInner>,
     obs: Option<Arc<dyn LifecycleObserver>>,
     health: Option<HealthDirective>,
-    hash: Option<u64>,
+    metadata: Option<&crate::metadata::Metadata>,
     cancel_rx: crate::rpc_cancel::RpcCancel,
     deadline: Option<tokio::time::Instant>,
     wait_for_ready: bool,
 ) -> Result<LiveConn, Status> {
-    let acquire = inner.acquire(wait_for_ready, obs.as_deref(), health, hash);
+    let acquire = inner.acquire(
+        wait_for_ready,
+        obs.as_deref(),
+        health,
+        metadata.map(super::pool::RequestMetadata::Native),
+    );
     tokio::pin!(acquire);
     let raced = match poll_now(acquire.as_mut()) {
         Some(result) if deadline.is_none() => return result,
@@ -891,8 +896,8 @@ impl super::Channel {
         if cancel_requested(cancel_rx) {
             return Either::Left(std::future::ready(Err(Status::cancelled())));
         }
-        // A warm direct connection does not acquire. Cloning the pool, the
-        // observer, and the ring hash only to drop them was an atomic pair
+        // A warm direct connection does not acquire. Cloning the pool and the
+        // observer only to drop them was an atomic pair
         // on every RPC.
         // A timed call can use the ready sender in a single-slot pool. In
         // a multi-slot pool, a blocked probe would advance the picker before
@@ -906,7 +911,6 @@ impl super::Channel {
         }
         let inner = Arc::clone(&self.inner);
         let obs = self.local.observer.clone();
-        let hash = md.and_then(|md| self.ring_request_hash(md));
         // A pending acquire may already have picked a backend or started a
         // health/dial operation. Keep that same future in grab_wait instead
         // of dropping a speculative poll and repeating those side effects.
@@ -914,12 +918,12 @@ impl super::Channel {
             inner,
             obs,
             self.health_directive(),
-            hash,
+            md,
             cancel_rx.clone(),
             deadline,
             wait_for_ready,
         ))
-            as Pin<Box<dyn Future<Output = Result<LiveConn, Status>> + Send>>)
+            as Pin<Box<dyn Future<Output = Result<LiveConn, Status>> + Send + '_>>)
     }
 
     /// Grab a slot and send request HEADERS, retrying once on a raced
@@ -1022,15 +1026,11 @@ impl super::Channel {
                         && self.inner.endpoint.can_redial() =>
                 {
                     retried = true;
-                    self.inner
-                        .discard_conn(slot, r#gen, route.resolved_address())
-                        .await;
+                    self.inner.discard_conn(slot, r#gen, route.resolved()).await;
                 }
                 Err(status) => {
                     if status.is_transport() {
-                        self.inner
-                            .discard_conn(slot, r#gen, route.resolved_address())
-                            .await;
+                        self.inner.discard_conn(slot, r#gen, route.resolved()).await;
                     }
                     return Err(status);
                 }

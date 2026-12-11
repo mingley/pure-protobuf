@@ -685,7 +685,7 @@ impl CallRetryThrottle {
 ///
 /// Unknown policy names parse as [`Self::Unknown`] so selection can skip them
 /// per A24 instead of failing the whole document.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum LbPolicyConfig {
     /// `pick_first` with optional address-list shuffling (A62/A113).
     PickFirst {
@@ -787,7 +787,7 @@ impl LbPolicyConfig {
 }
 
 /// A58 client-side weighted-round-robin tunables.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct WeightedRoundRobinConfig {
     /// Enable out-of-band ORCA utilization reports.
     pub enable_oob_load_report: bool,
@@ -821,7 +821,7 @@ impl Default for WeightedRoundRobinConfig {
 }
 
 /// A48 least-request tunables.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LeastRequestConfig {
     /// Candidates sampled per pick. Default 2, clamped to [2, 10]
     /// at parse (below 2 rejects, above 10 clamps).
@@ -835,7 +835,7 @@ impl Default for LeastRequestConfig {
 }
 
 /// A68 rendezvous-subsetting tunables.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RandomSubsettingConfig {
     /// Subset size; required, must be > 0. Larger than the address
     /// list keeps every address.
@@ -847,7 +847,7 @@ pub struct RandomSubsettingConfig {
 }
 
 /// A56 priority-failover tunables.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct PriorityConfig {
     /// Named children; names decouple children from priority slots so
     /// updates can move a child across priorities without recreating
@@ -859,7 +859,7 @@ pub struct PriorityConfig {
 }
 
 /// One A56 priority child entry.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct PriorityChildConfig {
     /// Child policy list; the first registered entry wins at build.
     pub config: Vec<LbPolicyConfig>,
@@ -869,7 +869,7 @@ pub struct PriorityChildConfig {
 }
 
 /// A50 outlier-detection tunables.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct OutlierDetectionConfig {
     /// Sweep interval; ejections, unejections, and multiplier decay
     /// all happen on this cadence. Default 10s.
@@ -904,7 +904,7 @@ impl Default for OutlierDetectionConfig {
 }
 
 /// A50 success-rate ejection tunables.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SuccessRateEjectionConfig {
     /// Stdev factor in per-mille: an address ejects when its success
     /// rate is below `mean - stdev * factor / 1000`. Default 1900.
@@ -930,7 +930,7 @@ impl Default for SuccessRateEjectionConfig {
 }
 
 /// A50 failure-percentage ejection tunables.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FailurePercentageEjectionConfig {
     /// Eject when failures * 100 / total strictly exceeds this.
     /// Default 85.
@@ -956,7 +956,7 @@ impl Default for FailurePercentageEjectionConfig {
 }
 
 /// A42/A76 ring-hash tunables.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RingHashConfig {
     /// Minimum ring entries. Default 1024.
     pub min_ring_size: u64,

@@ -1938,7 +1938,7 @@ impl super::Channel {
                             channel.local.retry_stats.record_transparent_retry();
                             channel
                                 .inner
-                                .discard_conn(slot, r#gen, route.resolved_address())
+                                .discard_conn(slot, r#gen, route.resolved())
                                 .await;
                             attempt_idx += 1;
                         }
@@ -1979,7 +1979,7 @@ impl super::Channel {
                                     if status.is_transport() {
                                         channel
                                             .inner
-                                            .discard_conn(slot, r#gen, route.resolved_address())
+                                            .discard_conn(slot, r#gen, route.resolved())
                                             .await;
                                     }
                                     finish_attempt(&mut attempt_guard, &status);
@@ -2033,7 +2033,7 @@ impl super::Channel {
                             if status.is_transport() {
                                 channel
                                     .inner
-                                    .discard_conn(slot, r#gen, route.resolved_address())
+                                    .discard_conn(slot, r#gen, route.resolved())
                                     .await;
                             }
                             if cancel_rx.is_cancelled() {

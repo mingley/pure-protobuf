@@ -785,11 +785,7 @@ impl super::Channel {
                     let _load = live.load;
                     // A48 least-request: RAII in-flight count for this
                     // attempt; drops (releasing) on every exit path.
-                    let _lr = super::pool::track_least_request(
-                        &channel.inner.endpoint,
-                        route.resolved_address(),
-                    )
-                    .await;
+                    let _lr = super::pool::track_least_request(route.resolved()).await;
                     let byte_permit = match channel.local.byte_budget.acquire(replay.total_len()) {
                         Ok(p) => p,
                         Err(status) => {
@@ -863,7 +859,7 @@ impl super::Channel {
                             }
                             channel
                                 .inner
-                                .discard_conn(slot, r#gen, route.resolved_address())
+                                .discard_conn(slot, r#gen, route.resolved())
                                 .await;
                             attempt_idx += 1;
                         }
@@ -895,25 +891,16 @@ impl super::Channel {
                                 Ok(response) => response.trailers(),
                                 Err(status) => status.metadata(),
                             };
-                            super::pool::ingest_orca_report(
-                                &channel.inner.endpoint,
-                                route.resolved_address(),
-                                trailers,
-                            )
-                            .await;
+                            super::pool::ingest_orca_report(route.resolved(), trailers).await;
                             // A50 outlier detection: every attempt's
                             // outcome feeds the detectors.
                             match &result {
-                                Ok(_) => super::pool::ingest_call_status(
-                                    &channel.inner.endpoint,
-                                    route.resolved_address(),
-                                    &Status::ok(),
-                                ),
-                                Err(status) => super::pool::ingest_call_status(
-                                    &channel.inner.endpoint,
-                                    route.resolved_address(),
-                                    status,
-                                ),
+                                Ok(_) => {
+                                    super::pool::ingest_call_status(route.resolved(), &Status::ok())
+                                }
+                                Err(status) => {
+                                    super::pool::ingest_call_status(route.resolved(), status)
+                                }
                             }
                             if let Err(status) = &result {
                                 let cancelled = cancel_rx.is_cancelled()
@@ -946,7 +933,7 @@ impl super::Channel {
                                         if status.is_transport() {
                                             channel
                                                 .inner
-                                                .discard_conn(slot, r#gen, route.resolved_address())
+                                                .discard_conn(slot, r#gen, route.resolved())
                                                 .await;
                                         }
                                         finish_attempt(&mut attempt_guard, status);
@@ -1004,7 +991,7 @@ impl super::Channel {
                                 if status.is_transport() {
                                     channel
                                         .inner
-                                        .discard_conn(slot, r#gen, route.resolved_address())
+                                        .discard_conn(slot, r#gen, route.resolved())
                                         .await;
                                 }
                             }

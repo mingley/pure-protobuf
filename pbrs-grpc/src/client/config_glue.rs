@@ -79,30 +79,6 @@ impl super::Channel {
         })
     }
 
-    /// Request hash for ring_hash picks (A76): the configured header's
-    /// value hashed, a random hash when the header is configured but
-    /// absent, or `None` when this channel runs another policy or the
-    /// policy has no hash source (picks fail then). Resolved per
-    /// acquire from the call's metadata.
-    pub(crate) fn ring_request_hash(&self, md: &crate::metadata::Metadata) -> Option<u64> {
-        let super::pool::Endpoint::Resolved { lb: Some(lb), .. } = &self.inner.endpoint else {
-            return None;
-        };
-        lb.request_hash(md)
-    }
-
-    #[cfg(feature = "tonic")]
-    pub(crate) fn ring_request_hash_headers(&self, headers: &http::HeaderMap) -> Option<u64> {
-        let super::pool::Endpoint::Resolved { lb: Some(lb), .. } = &self.inner.endpoint else {
-            return None;
-        };
-        if !lb.uses_request_hash() {
-            return None;
-        }
-        let md = crate::metadata::Metadata::from_headers(headers);
-        lb.request_hash(&md)
-    }
-
     /// Per-call wire settings: channel settings tightened by the method entry.
     ///
     /// `maxRequestMessageBytes` tightens the encoding cap and

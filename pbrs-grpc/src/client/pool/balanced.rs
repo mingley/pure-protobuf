@@ -192,7 +192,6 @@ pub(in crate::client) async fn connect(
         Vec::new(),
         None,
         shared,
-        None,
         channelz,
     ))
 }

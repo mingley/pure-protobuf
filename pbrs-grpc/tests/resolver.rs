@@ -1316,6 +1316,10 @@ const A24_UNSUPPORTED: &str = r#"grpc_config=[{"serviceConfig":{"loadBalancingCo
 const A24_INVALID_FIRST: &str = r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"pick_first":{"shuffleAddressList":"wrong"}},{"round_robin":{}}]}}]"#;
 const A24_PICK_FIRST_STRING: &str = r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"pick_first":"wrong"},{"round_robin":{}}]}}]"#;
 const A24_VALID_LIMIT: &str = r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"unknown_one":{}},{"pick_first":{}}],"methodConfig":[{"name":[{}],"maxRequestMessageBytes":16}]}}]"#;
+const A24_PICK_FIRST: &str =
+    r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"pick_first":{}}]}}]"#;
+const A24_ROUND_ROBIN: &str =
+    r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"round_robin":{}}]}}]"#;
 
 /// Each element is one RR after its component character-strings have been joined.
 struct A2Records(tokio::sync::watch::Receiver<&'static [&'static str]>);
@@ -1478,6 +1482,227 @@ async fn a24_dns_rejects_string_pick_first_on_refresh() {
         "methodConfig":[{"name":[{}],"maxRequestMessageBytes":16}]
     }}]"#];
     assert_invalid_dns_refresh_keeps_limit(&[A24_PICK_FIRST_STRING], null_policy).await;
+}
+
+async fn wait_for_dns_policy(channel: &Channel, name: &str, cap: Option<usize>) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !channel.service_config_doc().is_some_and(|doc| {
+            doc.lb_policies().first().is_some_and(|p| p.name() == name)
+                && doc
+                    .method_config("helloworld.Greeter", "SayHello")
+                    .and_then(|m| m.max_request_message_bytes)
+                    == cap
+        }) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("channel adopted DNS service config");
+}
+
+/// Count server-side TCP connections, including streams on retired pickers.
+async fn serve_counted(
+    tag: &'static str,
+    gate: tokio::sync::watch::Receiver<bool>,
+) -> (SocketAddr, tokio::sync::watch::Receiver<usize>, ServerGuard) {
+    let (addr, listener) = bind().await;
+    let server = GreeterServer::new(Named {
+        tag,
+        unaries: Arc::new(AtomicUsize::new(0)),
+        second_item: Some(gate),
+    });
+    let (count, rx) = tokio::sync::watch::channel(0);
+    let handle = tokio::spawn(async move {
+        let mut connections = tokio::task::JoinSet::new();
+        loop {
+            tokio::select! {
+                accepted = listener.accept() => {
+                    let (io, _) = accepted.expect("accept");
+                    connections.spawn(server.clone().serve_connection(io));
+                }
+                _ = connections.join_next(), if !connections.is_empty() => {}
+            }
+            count.send_replace(connections.len());
+        }
+    });
+    (addr, rx, ServerGuard(handle))
+}
+
+async fn wait_for_sockets(count: &mut tokio::sync::watch::Receiver<usize>, want: usize) {
+    tokio::time::timeout(Duration::from_secs(5), count.wait_for(|n| *n == want))
+        .await
+        .expect("live socket count settled")
+        .expect("server running");
+}
+
+#[tokio::test]
+async fn dns_refresh_changes_runtime_balancer() {
+    let (release, gate) = tokio::sync::watch::channel(false);
+    let (a, mut sockets_a, _guard_a) = serve_counted("A", gate.clone()).await;
+    let (b, mut sockets_b, _guard_b) = serve_counted("B", gate).await;
+    let (resolver, records) = a2_resolver(Arc::new(FixedAddrs(vec![a, b])), &[A24_PICK_FIRST]);
+    let channel = Channel::connect_uri(A2_URI, resolver)
+        .await
+        .expect("pick_first")
+        .max_concurrent_rpcs(2);
+    let client = GreeterClient::new(channel.clone());
+    for _ in 0..32 {
+        unary_tag_is(&client, "A:ada").await;
+    }
+    assert!(channel.connected());
+    let mut held = client
+        .server_hello(Request::new(req("ada")))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(held.message().await.unwrap().unwrap().message(), "A:1:ada");
+
+    // Match the peer's 32-call phase, then switch twice more as soon as each
+    // adopted config is observable. The first A stream stays open throughout.
+    for pairs in [16, 1, 1] {
+        records.send(&[A24_ROUND_ROBIN]).unwrap();
+        wait_for_dns_policy(&channel, "round_robin", None).await;
+        assert!(
+            !channel.connected(),
+            "old stream belongs to the retired picker"
+        );
+        for _ in 0..pairs {
+            unary_tag_is(&client, "A:ada").await;
+            unary_tag_is(&client, "B:ada").await;
+        }
+
+        assert!(channel.connected());
+
+        // The parked A stream and one live connection per RR backend.
+        wait_for_sockets(&mut sockets_a, 2).await;
+        wait_for_sockets(&mut sockets_b, 1).await;
+
+        // Occupy both RPC slots across the transition back to pick_first.
+        unary_tag_is(&client, "A:ada").await;
+        let mut cancelled = client
+            .server_hello(Request::new(req("ada")))
+            .await
+            .expect("second stream")
+            .into_inner();
+        assert_eq!(
+            cancelled.message().await.unwrap().unwrap().message(),
+            "B:1:ada"
+        );
+        records.send(&[A24_PICK_FIRST]).unwrap();
+        wait_for_dns_policy(&channel, "pick_first", None).await;
+        assert!(!channel.connected());
+        let err = client
+            .say_hello(Request::new(req("ada")))
+            .await
+            .expect_err("both permits held");
+        assert_eq!(err.code(), Code::ResourceExhausted);
+        drop(cancelled);
+        for _ in 0..4 {
+            unary_tag_is(&client, "A:ada").await;
+        }
+        // The old RR pair drains after cancellation. Only the original
+        // stream and the current sticky connection should remain.
+        wait_for_sockets(&mut sockets_a, 2).await;
+        wait_for_sockets(&mut sockets_b, 0).await;
+    }
+    release.send(true).expect("A stream still live");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        assert_eq!(held.message().await.unwrap().unwrap().message(), "A:2:ada");
+        assert!(held.message().await.unwrap().is_none());
+    })
+    .await
+    .expect("original stream drained");
+    drop(held);
+    wait_for_sockets(&mut sockets_a, 1).await;
+    drop(client);
+    drop(channel);
+    wait_for_sockets(&mut sockets_a, 0).await;
+}
+
+#[tokio::test]
+async fn dns_refresh_retries_a_pending_pick_with_the_new_hash_config() {
+    let (a, calls, _guard) = serve_named("A").await;
+    let (resolver, records) = a2_resolver(
+        Arc::new(FixedAddrs(vec![a])),
+        &[
+            r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"ring_hash":{"minRingSize":100}}]}}]"#,
+        ],
+    );
+    let channel = Channel::connect_uri(A2_URI, resolver)
+        .await
+        .unwrap()
+        .max_concurrent_rpcs(1);
+    let client = GreeterClient::new(channel);
+    let mut request = Request::new(req("ada"));
+    request.metadata_mut().set("x-session", "one").unwrap();
+    request.set_wait_for_ready(true);
+    let waiting = client.say_hello(request);
+    tokio::pin!(waiting);
+    // No hash source yet. Poll the RPC into the picker and observe the
+    // admission permit before changing the config of the same policy.
+    tokio::select! {
+        biased;
+        result = &mut waiting => panic!("unexpected completion: {result:?}"),
+        () = tokio::task::yield_now() => {}
+    }
+    let err = client
+        .say_hello(Request::new(req("ada")))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::ResourceExhausted);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    records
+        .send(&[
+            r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"ring_hash":{
+        "minRingSize":100,"requestHashHeader":"x-session"
+    }}]}}]"#,
+        ])
+        .unwrap();
+    let response = tokio::time::timeout(Duration::from_secs(5), waiting)
+        .await
+        .expect("pending pick switched to the new hash source")
+        .unwrap();
+    assert_eq!(response.into_inner().message(), "A:ada");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    unary_tag_is(&client, "A:ada").await;
+}
+
+#[tokio::test]
+async fn dns_refresh_preserves_round_robin_cursor_and_last_good_picker() {
+    let (a, _, _guard_a) = serve_named("A").await;
+    let (b, _, _guard_b) = serve_named("B").await;
+    let (addresses, rx) = tokio::sync::watch::channel(vec![a]);
+    let (resolver, records) = a2_resolver(Arc::new(CurrentAddrs(rx)), &[A24_ROUND_ROBIN]);
+    let channel = Channel::connect_uri(A2_URI, resolver).await.unwrap();
+    let client = GreeterClient::new(channel.clone());
+    unary_tag_is(&client, "A:ada").await;
+
+    // Seeing B proves the invalid policy refresh reached the live picker.
+    records.send(&[A24_PICK_FIRST_STRING]).unwrap();
+    addresses.send(vec![a, b]).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while unary_tag(&client).await != "B:ada" {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("new address reached");
+    wait_for_dns_policy(&channel, "round_robin", None).await;
+    unary_tag_is(&client, "A:ada").await;
+
+    // The new method cap must apply without restarting rotation at A.
+    let with_cap = &[r#"grpc_config=[{"serviceConfig":{
+        "loadBalancingConfig":[{"round_robin":{}}],
+        "methodConfig":[{"name":[{}],"maxRequestMessageBytes":16}]
+    }}]"#];
+    records.send(with_cap).unwrap();
+    wait_for_dns_policy(&channel, "round_robin", Some(16)).await;
+    unary_tag_is(&client, "B:ada").await;
+    let err = client
+        .say_hello(Request::new(req("too long for sixteen bytes")))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::ResourceExhausted);
 }
 
 async fn assert_invalid_dns_refresh_keeps_limit(

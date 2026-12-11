@@ -583,9 +583,7 @@ fn spawn_hedge_attempt<Resp>(
             // A48 least-request: RAII in-flight count for this
             // attempt; drops (releasing) on every exit path and
             // on hedged-task abort.
-            let _lr =
-                super::pool::track_least_request(&channel.inner.endpoint, route.resolved_address())
-                    .await;
+            let _lr = super::pool::track_least_request(route.resolved()).await;
             let byte_permit = match channel.local.byte_budget.acquire(frame.total_len()) {
                 Ok(permit) => permit,
                 Err(status) => {
@@ -644,7 +642,7 @@ fn spawn_hedge_attempt<Resp>(
                     stream_accounting.finish(false);
                     channel
                         .inner
-                        .discard_conn(slot, r#gen, route.resolved_address())
+                        .discard_conn(slot, r#gen, route.resolved())
                         .await;
                 }
                 result => {
@@ -672,31 +670,18 @@ fn spawn_hedge_attempt<Resp>(
                         Ok(response) => response.trailers(),
                         Err(status) => status.metadata(),
                     };
-                    super::pool::ingest_orca_report(
-                        &channel.inner.endpoint,
-                        route.resolved_address(),
-                        trailers,
-                    )
-                    .await;
+                    super::pool::ingest_orca_report(route.resolved(), trailers).await;
                     // A50 outlier detection: every hedged attempt's
                     // outcome feeds the detectors.
                     match &result {
-                        Ok(_) => super::pool::ingest_call_status(
-                            &channel.inner.endpoint,
-                            route.resolved_address(),
-                            &Status::ok(),
-                        ),
-                        Err(status) => super::pool::ingest_call_status(
-                            &channel.inner.endpoint,
-                            route.resolved_address(),
-                            status,
-                        ),
+                        Ok(_) => super::pool::ingest_call_status(route.resolved(), &Status::ok()),
+                        Err(status) => super::pool::ingest_call_status(route.resolved(), status),
                     }
                     if let Err(status) = &result {
                         if status.is_transport() {
                             channel
                                 .inner
-                                .discard_conn(slot, r#gen, route.resolved_address())
+                                .discard_conn(slot, r#gen, route.resolved())
                                 .await;
                         }
                     }

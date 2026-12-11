@@ -819,13 +819,19 @@ impl Channel {
 
 impl fmt::Debug for Channel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Channel")
+        let mut debug = f.debug_struct("Channel");
+        debug
             .field(
                 "authority",
                 &diagnostic_identity(self.local.authority.as_str(), None),
             )
-            .field("endpoint", &"[REDACTED]")
-            .field("connections", &self.inner.slots.len())
+            .field("endpoint", &"[REDACTED]");
+        if let PoolEndpoint::Resolved { current, .. } = &self.inner.endpoint {
+            debug.field("resolved_addresses", &current.borrow().addresses().len());
+        } else {
+            debug.field("connections", &self.inner.slots.len());
+        }
+        debug
             .field("tls", &self.inner.tls.is_some())
             .field("https", &self.local.https)
             .field("interceptors", &self.local.interceptors.len())
@@ -1024,7 +1030,6 @@ impl super::Channel {
             pool::empty_slots(config.connection_count()),
             None,
             SharedServiceConfig::default(),
-            None,
             channelz,
         ))
     }
@@ -1258,7 +1263,6 @@ impl super::Channel {
             pool::live_slots(vec![send], channel_id, false),
             None,
             SharedServiceConfig::default(),
-            None,
             channelz,
             executor,
         ))
@@ -1342,6 +1346,9 @@ impl super::Channel {
     /// Client interceptors see the same snapshot as [`crate::Outgoing::connected`].
     #[must_use]
     pub fn connected(&self) -> bool {
+        if let PoolEndpoint::Resolved { picker, .. } = &self.inner.endpoint {
+            return picker.borrow().connected();
+        }
         let mut contended = false;
         for slot in &self.inner.slots {
             match slot.try_lock() {
