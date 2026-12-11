@@ -82,9 +82,14 @@ A later separate-core test offered 4,096 calls per rate and block. At
 16,000 four-reply RPCs/s native served at least 99% with completion p99
 below 5 ms in both blocks. Tonic missed the admission floor twice. At
 8,000/s Tonic met the budget twice and native once. Both missed it at
-32,000/s. Repeat on an independent host, record actual inter-arrival times
-and occupied concurrency slots around rejected offers, and exercise the
-client with a fixed Tonic server. [Per-rate throughput, tails, CPU and allocations](docs/evidence/grpc-four-reply-offered-load-20261207/README.md)
+32,000/s. [Historical server study](docs/evidence/grpc-four-reply-offered-load-20261207/README.md)
+
+The [fixed Tonic server comparison](docs/evidence/grpc-client-four-reply-20261211/README.md)
+uses a corrected throughput clock that includes drained calls. In that local
+study the native client met the budget twice at 8,000 and 16,000 offers/s.
+Both clients missed a low-rate block. SB-27c should record actual arrival
+intervals and available permits around rejections. SB-22 still needs
+independent hosts and sustained load.
 
 Sizing the response scratch space to the producer channel cut requested bytes
 by 12% on the four-reply case. Tonic still had lower short-stream p99 and higher

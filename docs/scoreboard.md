@@ -28,7 +28,7 @@ requires matched operations and workloads. A broad ranking also needs an indepen
 | --- | --- | --- |
 | Pure-Rust wire kernel ≥1.5× Google upb and C++ | A dense late-field parse took 283 ns in Rust, 126 ns in C/upb and 139 ns in C++. | C++ decode allocations, generated extension handling and the per-operation CPU target. [Kernel results](#wire-kernel) |
 | Generated bindings ≥3× Prost | 6 of 140 fixture/operation pairs reached 3× in all three processes. On 63 pairs Prost was faster in all three. | Owned decode, full reads, map ownership, reflection and duplicate children still have losses. [Bindings results](#generated-bindings-and-reflection) |
-| Each gRPC endpoint ≥3× Tonic's successful throughput and at most one third of its p50 and p99 latency | The native client reached 1.19× unary throughput with a fixed Tonic server. At 16,000 four-reply calls/s, the native server met the admission and p99 budget twice. At 8,000/s, Tonic met it twice and native once. | Compare sustained throughput at the same p99 and error budget and latency at equal offered load on independent hosts. [Transport results](#grpc-client-and-server) |
+| Each gRPC endpoint ≥3× Tonic's successful throughput and at most one third of its p50 and p99 latency | The native client reached 1.19× unary throughput with a fixed Tonic server. In separate one-host four-reply tests at 16,000 offers/s, the native client and server each met the admission and p99 budget twice. Both clients missed a 2,000/s block. | Compare sustained throughput at the same p99 and error budget and latency at equal offered load on independent hosts. [Transport results](#grpc-client-and-server) |
 
 ### Wire kernel
 
@@ -120,6 +120,14 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
 
 ### gRPC client and server
 
+- With a fixed Tonic/Prost server, the native client served 99.19% and 99.68%
+  of 16,000 four-reply offers/s. Tonic served 97.58% and 93.02%. Completion
+  p99 was 2.30 and 2.31 ms for native, 2.74 and 3.90 ms for Tonic.
+  Native requested about 13 kB per covered call against 33 kB for Tonic.
+  Both missed the latency budget in one 2,000/s block and admission in
+  both 32,000/s blocks. The dev-loop binary at `7235370` includes drain in
+  successful RPCs/s. Earlier open-loop rates require a rerun before comparison.
+  [Client rates, first reply, generator lag, CPU and allocations](evidence/grpc-client-four-reply-20261211/README.md)
 - With a fixed Tonic server, the native client reached 1.19× unary and 1.41×
   four-reply throughput. With a fixed native client, the native server reached
   1.50× unary and 0.80× four-reply throughput. Three newer shared-core
@@ -186,7 +194,7 @@ The measurements above apply to the source revisions named in each linked record
 | B8 binary size | unmeasured | Included in SB-09; historical six-message pair is not the whole matrix |
 | B9 no protoc/no C | unmeasured | The [Rust frontend proposal](rust-frontend.md) awaits a maintainer decision. Integration and a packaged no-protoc consumer remain CG-17/18. |
 | C1 unary latency | unmeasured | SB-01 fair rerun favors pbrs p50, tonic empty-unary p99; old mismatched-settings tables are invalid |
-| C2 QPS/core | unmeasured | Fair loopback QPS exists; controlled CPU budgets/scaling campaign remains open |
+| C2 QPS/core | unmeasured | [Fixed-server client sweep](evidence/grpc-client-four-reply-20261211/README.md) found low-rate generator lag. Controlled scaling and host headroom remain open. |
 | C3 streaming msgs/s | unmeasured | Fair rerun favors pbrs server-stream/upload, tonic ping-pong; still local diagnostic |
 | C4 large messages | unmeasured | SB-01/SB-13 diagnostics exist; no qualified network campaign |
 | C5 instructions/RPC | unmeasured | A 72-capture allocation-instrumented server diagnostic improves selected source costs; native shipping CPU and client coverage remain open |
@@ -244,7 +252,7 @@ retains the detailed verdicts for the archived tables.
 
 ## Next evidence to produce
 
-1. Run SB-27b with a fixed Tonic/Prost server and swapped clients at equal offered load. Reconcile every offer, response, rejection and timeout. Record p50/p99, both process CPU windows and separate allocation runs. The existing four-reply control covers the opposite direction.
+1. Run SB-27c to distinguish delayed offers from a full concurrency window. Retain admission decisions and actual inter-arrival times for delayed-generator and slow-service controls. Repeat the [two-client sweep](evidence/grpc-client-four-reply-20261211/README.md) at low and overload rates.
 2. Complete the remaining SB-21/SB-24 accounting and peer-setting evidence, including observed TLS parameters, equivalent compression and rate limits. SB-23 already produced usable base/head pairs. SB-20 needs 30 compatible samples before selecting blocking thresholds.
 3. QG-05 delivered its recovery evidence. QG-06 still needs terminal current-backend resource and soak results. SB-15 and SB-22 require repeated matched x86_64 and arm64 campaigns with the actual corpora, declared concurrency, losses and intervals.
 4. Generate the SB-16 scoreboard from the qualified raw artifacts and link the correctness gates for each measured revision.

@@ -419,6 +419,9 @@ Keep rejected offers in the success fraction. A high completion rate with
 many rejections can miss the admission budget. Older open-loop reports through
 `c756df6` stopped the clock before drain while counting successes during it.
 Rebuild both peers and rerun when comparing rates, especially for short runs.
+See the [four-reply client comparison](../docs/evidence/grpc-client-four-reply-20261211/README.md)
+for a worked example with rejected offers, scheduled latency and separate CPU
+and allocation runs.
 
 Use `load --warmup-rpcs=W` to complete W sequential RPCs on the connected
 client before starting the measured schedule (default 0, maximum 10,000).

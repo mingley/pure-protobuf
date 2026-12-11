@@ -735,7 +735,7 @@ pub fn extended_usage() -> String {
            --payload-pattern <P>   zero (default) or noise; noise requires Prost and explicit sizes on both peers\n  \
            --payload-seed <SEED>   Deterministic noise seed, independent of arrival scheduling\n  \
            --max-in-flight <CAP>    Maximum in-flight calls before queue overflow (default: 1000)\n  \
-           --duration-secs <SECS>   Duration of load test in seconds\n  \
+           --duration-secs <SECS>   Stop scheduling new calls after SECS. Throughput includes drain time.\n  \
            --benchmark-service      Target BenchmarkService.UnaryCall instead of TestService.UnaryCall\n  \
            --shape <SHAPE>          Load call shape: unary, server_stream, bidi, client_stream (default: unary)\n  \
            --req-bytes <N>          Unary request payload bytes (default: 0)\n  \
@@ -746,7 +746,7 @@ pub fn extended_usage() -> String {
            --stream-msgs <N>        Messages per streaming RPC (default: 2000 server_stream, 256 bidi)\n  \
            --transport <MODE>       Load client transport: native or tonic (default: native)\n  \
            --warmup-rpcs <N>       Run N verified sequential RPCs before starting the load schedule (0..=10000, default: 0)\n  \
-           --rpc-count <N>         Require exactly N successful RPCs before the duration limit\n  \
+           --rpc-count <N>         Require N successful RPCs, including calls completed during drain\n  \
            --codec <CODEC>          Message codec: pbrs or prost (default: pbrs)\n  \
            --compression <MODE>     identity or gzip; validates matching response encoding\n  \
            load-server             Separate-process native/tonic load peer; same codec/compression flags\n  \
@@ -1525,8 +1525,10 @@ async fn serve_load_tonic(
             .await
             .map_err(|e| format!("tonic server: {e}"));
     }
-    let service =
-        prost_gen::test_service_server::TestServiceServer::new(ProstInterop { reply_gap, response_channel_depth });
+    let service = prost_gen::test_service_server::TestServiceServer::new(ProstInterop {
+        reply_gap,
+        response_channel_depth,
+    });
     let service = match max_message_size {
         Some(n) => service.max_decoding_message_size(n),
         None => service,
@@ -3415,17 +3417,28 @@ mod tests {
             args.extend(extra.iter().map(|arg| arg.to_string()));
             parse_load_cli_args(&args)
         };
-        assert_eq!(server(&["--codec=prost"]).unwrap().response_channel_depth, 8);
+        assert_eq!(
+            server(&["--codec=prost"]).unwrap().response_channel_depth,
+            8
+        );
         for depth in [1, 16, 64] {
             let flag = format!("--response-channel-depth={depth}");
-            assert_eq!(server(&["--codec=prost", &flag]).unwrap().response_channel_depth, depth);
+            assert_eq!(
+                server(&["--codec=prost", &flag])
+                    .unwrap()
+                    .response_channel_depth,
+                depth
+            );
         }
         for val in ["0", "65", "-1", "invalid"] {
             let flag = format!("--response-channel-depth={val}");
             assert!(server(&["--codec=prost", &flag]).is_err());
         }
         assert!(server(&["--codec=pbrs", "--response-channel-depth=8"]).is_err());
-        assert!(parse_load_cli_args(&load_args(&["--codec=prost", "--response-channel-depth=8"])).is_err());
+        assert!(
+            parse_load_cli_args(&load_args(&["--codec=prost", "--response-channel-depth=8"]))
+                .is_err()
+        );
     }
 
     #[test]
@@ -3956,8 +3969,16 @@ mod tests {
                     LoadTransport::Tonic => {
                         let config = tonic::transport::ServerTlsConfig::new()
                             .identity(tonic::transport::Identity::from_pem(cert, key));
-                        serve_load_tonic(listener, None, codec, false, Some(config), Duration::ZERO, DEFAULT_RESPONSE_CHANNEL_DEPTH)
-                            .await
+                        serve_load_tonic(
+                            listener,
+                            None,
+                            codec,
+                            false,
+                            Some(config),
+                            Duration::ZERO,
+                            DEFAULT_RESPONSE_CHANNEL_DEPTH,
+                        )
+                        .await
                     }
                 }
             });

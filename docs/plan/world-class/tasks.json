@@ -13115,6 +13115,8 @@
   {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
+   "status": "done",
+   "implementer": "Codex",
    "lane": "SB",
    "milestone": "M0",
    "priority": "P1",
@@ -13158,8 +13160,52 @@
     "SB-27"
    ],
    "evidence": [
-    "The separate-core four-reply study fixed the native client and switched servers. The reciprocal matched-load comparison remains open. docs/gap-audit.md#endpoint-performance",
-    "51fe991277ebfd5e025aaa526aaaeca2cd751a85 rejects duplicate and missing measurement slots in the historical server report. Original captures produce identical output. Run python3 -B docs/evidence/grpc-four-reply-offered-load-20261207/test_report.py before using them. The fixed-server client campaign remains pending."
+    "51fe991277ebfd5e025aaa526aaaeca2cd751a85 rejects duplicate and missing slots in the historical server report. Its original captures still produce identical output. Older achieved rates exclude drain.",
+    "7235370413afbfe8fbd53016c01dc84afe9aff19 includes drained calls in the throughput clock. The one-call regression failed on c756df6 and passed across all four client/server pairings after the fix. Run cargo test --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench --test worker --test fairness --test load_shapes --test tonic_fairness.",
+    "Dev-loop, 2026-12-11. Both endpoints used the same 7235370 release binary and Prost codec. A fixed Tonic server served both clients in 72 timing, CPU and allocation cells. Native met the 99% admission and 5 ms p99 budget twice at 8k and 16k offers/s. Both missed at 32k and in one 2k block. No sustained speed ratio follows. Replay python3 -B docs/evidence/grpc-client-four-reply-20261211/report.py and test_report.py in the same directory. See docs/evidence/grpc-client-four-reply-20261211/README.md for commands, losses, limits and SB-22 host requirements."
+   ]
+  },
+  {
+   "id": "SB-27c",
+   "title": "Separate generator catch-up from client saturation around rejected gRPC offers",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "SB-27b"
+   ],
+   "read": [
+    "docs/evidence/grpc-client-four-reply-20261211/README.md",
+    "docs/benchmark-contract.md",
+    "rpc-bench/src/load.rs"
+   ],
+   "write": [
+    "rpc-bench/",
+    "docs/evidence/",
+    "docs/scoreboard.md"
+   ],
+   "deliverable": "Show whether missed offers follow a delayed generator wakeup, a full set of occupied permits across multiple arrivals, or neither.",
+   "accept": [
+    "Use a bounded opt-in diagnostic. Record scheduled and actual offer intervals and available permits at admission. Distinguish task start from offer time. Preserve the ordinary timing path and existing CLI output by default.",
+    "Drive a controlled delay before admission and a slow service separately. Retain every offer in the denominator, bound trace storage, expose any truncation, and reconcile admitted, rejected, failed and completed calls.",
+    "Replay one low rate and one overload rate with the SB-27b settings for both clients. Keep diagnostic timing separate from uninstrumented results. Leave independent-host qualification to SB-22."
+   ],
+   "checks": [
+    "rpc-bench-tests"
+   ],
+   "scoreboard": [
+    "C2",
+    "C3",
+    "D2"
+   ],
+   "relates": [
+    "SB-21",
+    "SB-22"
+   ],
+   "evidence": [
+    "At 2,000 offers/s in block two of SB-27b, both clients missed the completion budget with about 16 ms generator lag at p99. At 16,000/s Tonic lag p99 exceeded successful completion p99. The aggregate histograms cannot show the order of rejected offers. docs/evidence/grpc-client-four-reply-20261211/README.md"
    ]
   }
  ],

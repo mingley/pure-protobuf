@@ -240,8 +240,10 @@ pub struct RpcMetrics {
     #[serde(default)]
     pub server_cpu_seconds: Option<f64>,
     /// Elapsed wall-clock time for the measurement phase in nanoseconds.
+    /// For `load`, this includes drain and excludes connection setup and warmup.
     pub duration_nanos: u64,
     /// Throughput in RPC requests or operations per second.
+    /// For `load`, this counts successful RPCs over the full measured interval.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub throughput_qps: Option<f64>,
     /// Count of messages sent (e.g. for streaming workloads).
