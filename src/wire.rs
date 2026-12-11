@@ -334,11 +334,10 @@ pub fn validate_varints(buf: &[u8]) -> Result<(), ParseError> {
 }
 
 /// SIMD bulk validation over the 16-byte-chunk portion of `buf` starting
-/// at `i`, returning the offset where fewer than 16 bytes remain. Each
-/// chunk is sixteen 1-byte varints, eight 2-byte varints (both
-/// unconditionally valid — overflow needs 10 bytes), a leading run of
-/// 1-byte varints, or one scalar varint. Skipped bytes are provably valid,
-/// so the first error reported is identical to the scalar loop.
+/// at a varint boundary `i`. Returns the next boundary with fewer than
+/// 16 bytes left. A terminator at the end of each eight-byte half proves
+/// that no varint in the chunk reaches the tenth byte where overflow is
+/// possible. Otherwise skip leading single-byte values or check one value.
 /// Out-of-line by design: one call per field keeps the `validate_varints`
 /// shell (and its inlining) unchanged for short buffers.
 #[inline(never)]
@@ -347,16 +346,21 @@ fn validate_bulk_16(buf: &[u8], mut i: usize) -> Result<usize, ParseError> {
     while n - i >= 16 {
         let chunk = buf[i..].first_chunk::<16>().unwrap();
         let mask = cont_mask16(chunk);
-        if mask == 0 {
+        // Bits 7 and 15 are the continuation flags of bytes 8 and 16.
+        if mask & 0x8080 == 0 {
             i += 16;
             continue;
         }
-        if mask == VARINT_PAIRS_MASK16 {
-            i += 16;
+        // Nine continuations require a tenth byte of 0 or 1. This
+        // includes negative int32 and int64 values on the wire.
+        if mask & 0x01ff == 0x01ff {
+            if chunk[9] > 1 {
+                return Err(ParseError::new("varint overflow"));
+            }
+            i += 10;
             continue;
         }
-        // Mixed chunk: skip the leading 1-byte run (`trailing_zeros` < 16
-        // because the mask is nonzero), else decode one scalar varint below.
+        // The mask is nonzero, so at most 15 leading bytes are singletons.
         let singles = mask.trailing_zeros() as usize;
         if singles > 0 {
             i += singles;
@@ -970,6 +974,43 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn varint_validation_matches_scalar_for_every_continuation_mask() {
+        // 1 is a legal tenth byte. 2 overflows at that position. Appending
+        // either byte also exercises values that cross the chunk boundary.
+        let step = if cfg!(miri) { 257 } else { 1 };
+        for mask in (0..=u16::MAX).step_by(step) {
+            for terminator in [1, 2] {
+                let mut bytes = [terminator; 17];
+                for (i, byte) in bytes[..16].iter_mut().enumerate() {
+                    if mask & (1 << i) != 0 {
+                        *byte = 0xff;
+                    }
+                }
+                for input in [&bytes[..16], &bytes[..]] {
+                    assert_eq!(
+                        validate_varints(input),
+                        validate_varints_reference(input),
+                        "mask {mask:#06x}, input {input:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn varint_validation_checks_the_tenth_byte_at_unaligned_boundaries() {
+        // An overlong zero then u64::MAX. Leave exactly one full chunk
+        // starting at the second varint so both take the bulk path.
+        let mut bytes = [0; 26];
+        bytes[..9].fill(0x80);
+        bytes[10..19].fill(0xff);
+        bytes[19] = 1;
+        assert!(validate_varints(&bytes).is_ok());
+        bytes[19] = 2;
+        assert!(validate_varints(&bytes).is_err());
     }
 
     #[test]
