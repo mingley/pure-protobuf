@@ -128,6 +128,11 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   both 32,000/s blocks. The dev-loop binary at `7235370` includes drain in
   successful RPCs/s. Earlier open-loop rates require a rerun before comparison.
   [Client rates, first reply, generator lag, CPU and allocations](evidence/grpc-client-four-reply-20261211/README.md)
+- A separate dev-loop trace at `300b61a` recorded 3,169 of 6,595 rejections
+  at 32,000/s with all 32 task starts pending when sampled. In those cases,
+  arrivals scheduled at least 1 ms apart reached the permit check within
+  62.134 µs. The slow-service control had zero such cases in 2,176 rejections.
+  [All offers, clock definitions and replay](evidence/grpc-offer-trace-20261211/README.md)
 - With a fixed Tonic server, the native client reached 1.19× unary and 1.41×
   four-reply throughput. With a fixed native client, the native server reached
   1.50× unary and 0.80× four-reply throughput. Three newer shared-core
@@ -252,7 +257,7 @@ retains the detailed verdicts for the archived tables.
 
 ## Next evidence to produce
 
-1. Run SB-27c to distinguish delayed offers from a full concurrency window. Retain admission decisions and actual inter-arrival times for delayed-generator and slow-service controls. Repeat the [two-client sweep](evidence/grpc-client-four-reply-20261211/README.md) at low and overload rates.
+1. Test constant-rate pacing in SB-27d. Preserve late offers and compare scheduling lag, actual intervals, pending starts and CPU. Run the [untraced client pairs](evidence/grpc-client-four-reply-20261211/README.md) separately from the [admission diagnostic](evidence/grpc-offer-trace-20261211/README.md).
 2. Complete the remaining SB-21/SB-24 accounting and peer-setting evidence, including observed TLS parameters, equivalent compression and rate limits. SB-23 already produced usable base/head pairs. SB-20 needs 30 compatible samples before selecting blocking thresholds.
 3. QG-05 delivered its recovery evidence. QG-06 still needs terminal current-backend resource and soak results. SB-15 and SB-22 require repeated matched x86_64 and arm64 campaigns with the actual corpora, declared concurrency, losses and intervals.
 4. Generate the SB-16 scoreboard from the qualified raw artifacts and link the correctness gates for each measured revision.

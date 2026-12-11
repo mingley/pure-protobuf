@@ -423,6 +423,32 @@ See the [four-reply client comparison](../docs/evidence/grpc-client-four-reply-2
 for a worked example with rejected offers, scheduled latency and separate CPU
 and allocation runs.
 
+### Diagnose rejected offers
+
+Use `--trace-offers=N` with `load` at a constant rate and `--output` or
+`--json`. This local example schedules 32 calls and saves the first eight
+admission decisions. The client uses a five-second per-RPC timeout.
+
+```sh
+cargo run --locked --release --manifest-path rpc-bench/Cargo.toml --bin rpc-bench -- \
+  load --transport=native --codec=prost --rate=100 --max-in-flight=32 \
+  --rpc-count=32 --warmup-rpcs=2 --trace-offers=8 --output=offers.json
+```
+
+The JSON field `offer_trace.offers` contains up to N measured offers
+(1–4,096). `omitted` counts later offers. Every offer still contributes to
+the normal counters. Timestamps are nanoseconds since the measured schedule
+started. Subtract adjacent `offered_ns` values to see the actual intervals,
+then compare them with the differences between `scheduled_ns` values.
+
+`permits_before` is a snapshot. A concurrent task can release a permit
+before acquisition, so use `admitted` for the outcome. A null `task_start_ns`
+can mean rejection or cancellation before the first poll. Tracing changes
+the work performed by the generator. Leave it off for timing comparisons.
+[Worked example with overload and a slow service](../docs/evidence/grpc-offer-trace-20261211/README.md)
+
+### Warmup and first response
+
 Use `load --warmup-rpcs=W` to complete W sequential RPCs on the connected
 client before starting the measured schedule (default 0, maximum 10,000).
 Each warmup call uses the selected shape, codec, payload checks and per-call

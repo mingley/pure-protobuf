@@ -87,9 +87,11 @@ below 5 ms in both blocks. Tonic missed the admission floor twice. At
 The [fixed Tonic server comparison](docs/evidence/grpc-client-four-reply-20261211/README.md)
 uses a corrected throughput clock that includes drained calls. In that local
 study the native client met the budget twice at 8,000 and 16,000 offers/s.
-Both clients missed a low-rate block. SB-27c should record actual arrival
-intervals and available permits around rejections. SB-22 still needs
-independent hosts and sustained load.
+Both clients missed a low-rate block. In a [separate diagnostic](docs/evidence/grpc-offer-trace-20261211/README.md),
+3,169 of 6,595 rejected offers at 32,000/s had all 32 task starts pending
+when sampled. SB-27d should test whether more precise pacing reduces those
+bursts within the same CPU budget. SB-22 still needs independent hosts and
+sustained load.
 
 Sizing the response scratch space to the producer channel cut requested bytes
 by 12% on the four-reply case. Tonic still had lower short-stream p99 and higher

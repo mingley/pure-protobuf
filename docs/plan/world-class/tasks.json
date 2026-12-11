@@ -13168,6 +13168,8 @@
   {
    "id": "SB-27c",
    "title": "Separate generator catch-up from client saturation around rejected gRPC offers",
+   "status": "done",
+   "implementer": "Codex",
    "lane": "SB",
    "milestone": "M0",
    "priority": "P1",
@@ -13205,7 +13207,54 @@
     "SB-22"
    ],
    "evidence": [
-    "At 2,000 offers/s in block two of SB-27b, both clients missed the completion budget with about 16 ms generator lag at p99. At 16,000/s Tonic lag p99 exceeded successful completion p99. The aggregate histograms cannot show the order of rejected offers. docs/evidence/grpc-client-four-reply-20261211/README.md"
+    "At 2,000 offers/s in block two of SB-27b, both clients missed the completion budget with about 16 ms generator lag at p99. At 16,000/s Tonic lag p99 exceeded successful completion p99. The aggregate histograms cannot show the order of rejected offers. docs/evidence/grpc-client-four-reply-20261211/README.md",
+    "300b61acaa6b7f896a9effa9ffc6eab8be04fab4 added load --trace-offers=1..4096 for constant schedules. The CLI keeps aggregate counts after truncation. A controlled delay queued seven rejections before the first task started. Unpolled cancellation retains admission. Run cargo test --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench --test worker --test fairness --test load_shapes --test tonic_fairness.",
+    "Dev-loop, 2026-12-11. Across 36,864 offers, 28,037 completed and 8,827 were rejected. At 32,000/s, all 32 task starts were pending at the pre-check timestamp for 3,169 of 6,595 rejections. The delayed-service control had 0 of 2,176. These observations cannot attribute an individual stall to the client or server. Run python3 -B docs/evidence/grpc-offer-trace-20261211/report.py and test_report.py alongside it. See docs/evidence/grpc-offer-trace-20261211/README.md for raw captures, limits and source-pinned commands."
+   ]
+  },
+  {
+   "id": "SB-27d",
+   "title": "Test whether more precise constant-rate pacing reduces gRPC offer bursts",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "SB-27c"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/grpc-offer-trace-20261211/README.md",
+    "docs/evidence/grpc-client-four-reply-20261211/README.md",
+    "rpc-bench/src/load.rs"
+   ],
+   "write": [
+    "rpc-bench/",
+    "docs/evidence/",
+    "docs/scoreboard.md"
+   ],
+   "deliverable": "Test one pacing change with both clients and the same CPU budgets. Retain a negative result if accuracy or throughput improves only at the expense of generator headroom.",
+   "accept": [
+    "Keep the original absolute due times and every late offer. Preserve admission limits, drain accounting, cancellation and the delayed-generator and slow-service controls. Avoid unbounded spinning or blocking the RPC executor.",
+    "Compare actual offer intervals, task-start lag, pending starts at rejection, admission, errors and CPU against the baseline in two counterbalanced blocks at 2,000 and 32,000/s. Keep opt-in traces separate from timing and CPU observations.",
+    "Repeat ordinary fixed-server timing and check section 4 of the benchmark contract before using any rate. Keep overload, losses and incomplete comparisons visible. SB-22 still needs independent hosts."
+   ],
+   "checks": [
+    "rpc-bench-tests"
+   ],
+   "scoreboard": [
+    "C2",
+    "C3",
+    "D2"
+   ],
+   "relates": [
+    "SB-21",
+    "SB-22",
+    "SB-27b"
+   ],
+   "evidence": [
+    "At 32,000/s the intended interval is 31.25 microseconds. In four SB-27c traces the observed medians were under 1 microsecond and p99 exceeded 1 millisecond. The trace explains why the local client comparison cannot establish capacity. docs/evidence/grpc-offer-trace-20261211/README.md"
    ]
   }
  ],
