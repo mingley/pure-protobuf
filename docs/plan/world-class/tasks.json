@@ -12931,7 +12931,8 @@
    ],
    "evidence": [
     "At fcc4d0a the public service_config_doc changed to round_robin but all twelve subsequent RPCs still reached A. See docs/evidence/grpc-a2-dns-20261208/README.md#native-load-balancer-refresh.",
-    "At 065dea442747afacab6c224c8f9ac1977c3082e1, after the independent A24 validation fix, all 32 later native RPCs went to A. A fresh replay against grpc-go dd51b1c yielded 17 on A and 15 on B. Start with the same saved probe."
+    "At 065dea442747afacab6c224c8f9ac1977c3082e1, after the independent A24 validation fix, all 32 later native RPCs went to A. A fresh replay against grpc-go dd51b1c yielded 17 on A and 15 on B. Start with the same saved probe.",
+    "On 9ed0d622660a4e56a625bcce1017e8aa3b1a90ac the probe again observed the document change and all 32 later native RPCs reached A. CH-03b remains open."
    ]
   },
   {
@@ -13009,7 +13010,8 @@
    "relates": ["CH-03c"],
    "evidence": [
     "Reproduced on 05567916a5f77e61a579b95c3f2303cf51cd887f: unused invalid pick_first options rejected startup and kept a later method limit from taking effect. Pinned grpc-go dd51b1c accepted the same preference lists.",
-    "ad8b3b2ce1d65420ebf2991dcbc81ff83194bbc0 fixes top-level resolver validation. Two-backend startup, same-channel method updates, direct strict parsing, preserved typed alternatives and malformed-envelope controls passed. Peer captures and commands: docs/evidence/grpc-a2-dns-20261208/README.md#dns-load-balancing-policy-validation."
+    "ad8b3b2ce1d65420ebf2991dcbc81ff83194bbc0 fixes top-level resolver validation. Two-backend startup, same-channel method updates, direct strict parsing, preserved typed alternatives and malformed-envelope controls passed. Peer captures and commands: docs/evidence/grpc-a2-dns-20261208/README.md#dns-load-balancing-policy-validation.",
+    "Follow-up 9ed0d622660a4e56a625bcce1017e8aa3b1a90ac: selected pick_first rejects string, array, boolean and number payloads. On b66cb68 the eager client connected and a live refresh silently lifted a 16-byte request cap. Tests cover startup rejection, retained cap, null recovery and an unused trailing string. Two grpc-go replays matched. See docs/evidence/grpc-a2-dns-20261208/README.md#selected-pick_first-payloads."
    ],
    "status": "done"
   },

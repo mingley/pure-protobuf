@@ -7,6 +7,9 @@
   remove an active request-size limit. Both `{}` and `null` select default
   settings. [DNS resolver behavior](docs/resolver-contract.md#dns-service-config-choices)
 
+- Seven workspace dependency patch updates clear 13 RustSec advisories from
+  the root lockfile. [Affected versions and checks](docs/security.md#workspace-dependency-audit-december-11-2026)
+
 <a id="post-candidate"></a>
 
 ## Development after the 0.2.4 candidate

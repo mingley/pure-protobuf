@@ -125,6 +125,7 @@ A second comparison used the same two language-neutral TXT values in both client
 | --- | ---: | ---: |
 | Native, `fcc4d0a` | 32 / 0 | 32 / 0 |
 | Native, `065dea4` (December 10) | 32 / 0 | 32 / 0 |
+| Native, `9ed0d62` (December 11) | 32 / 0 | 32 / 0 |
 | grpc-go, `dd51b1c` | 32 / 0 | 17 / 15 in both replays |
 
 After the A24 fix, the native probe still sent all 32 later calls to A. The December 10 Go replay matched the saved Go JSON byte for byte. To replay the two-phase official case, use the Go command above with `lb-refresh-go.jsonl` as its input. The peer asserts one backend before the update and two afterward. [Wire values and expectations](lb-refresh-go.jsonl) · [Go destinations and selected JSON](lb-refresh-go-result.jsonl)
