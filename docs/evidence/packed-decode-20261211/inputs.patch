@@ -1,0 +1,19 @@
+--- a/validate.rs
++++ b/validate.rs
+@@ -11,6 +11,16 @@
+                 "mixed" => x,
+                 "varied" => i64::from((state >> 2) & ((1 << (7 * (1 + (state >> 30)))) - 1)),
+                 "wide" => -x - 1,
++                // Deterministic high-entropy payload bits across all ten bytes.
++                "negative" | "blend" => {
++                    let bits = (u64::from(state) << 32) | u64::from(state.reverse_bits());
++                    let negative = (bits | (1 << 63)) as i64;
++                    if case == "negative" || state & 3 == 0 {
++                        negative
++                    } else {
++                        x
++                    }
++                }
+                 "parse" => i as i64,
+                 _ => panic!("unknown case"),
+             }

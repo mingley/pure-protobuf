@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="446">
+<rect width="100%" height="100%" fill="#fafafa"/>
+<text x="10" y="30" font-family="sans-serif" font-size="18">Full read · 256 signed int64 values · reserve · Callgrind Ir · 1,000 operations</text>
+<g><title>packed_window · 29522022 Ir</title><rect x="10.0" y="389" width="1180.0" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="411" font-size="12" font-family="monospace">packed_window · 29522.0</text>
+</g>
+<g><title>pbrs_codec_proof::measure::&lt;i64, pbrs_codec_proof::main::{closure#2}&gt;::{closure#0} · 29522015 Ir</title><rect x="10.0" y="351" width="1179.9997202088664" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="373" font-size="12" font-family="monospace">measure · 29522.0</text>
+</g>
+<g><title>pbrs_codec_proof::main::{closure#2} · 29515000 Ir</title><rect x="10.0" y="313" width="1179.7193295228897" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="335" font-size="12" font-family="monospace">pbrs_codec_proof::main::{closure#2} · 29515.0</text>
+</g>
+<g><title>&lt;pbrs_codec_proof::p::__gen_codec_cases_proto::Ids&gt;::merge_bytes · 5896000 Ir</title><rect x="10.0" y="275" width="235.66407477103024" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="297" font-size="12" font-family="monospace">merge_bytes · 5896.0</text>
+</g>
+<g><title>&lt;pbrs::lazy::Wire&gt;::from_slice · 458000 Ir</title><rect x="10.0" y="237" width="18.30633416640635" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>malloc · 136000 Ir</title><rect x="10.0" y="199" width="5.435942023212367" height="36" fill="#87c5bf" stroke="white"/>
+</g>
+<g><title>0x0000000000162b40 · 268000 Ir</title><rect x="15.435942023212366" y="199" width="10.712003398683192" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>&lt;pbrs::lazy::Wire&gt;::window · 51000 Ir</title><rect x="28.30633416640635" y="237" width="2.0384782587046377" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>pbrs::wire::validate_varints · 5181000 Ir</title><rect x="30.34481242511099" y="237" width="207.08540898722995" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="34.34481242511099" y="259" font-size="12" font-family="monospace">5181.0</text>
+</g>
+<g><title>pbrs::wire::validate_bulk_16 · 5106000 Ir</title><rect x="30.34481242511099" y="199" width="204.08764684207605" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="34.34481242511099" y="221" font-size="12" font-family="monospace">validate_bulk_16 · 5106.0</text>
+</g>
+<g><title>malloc · 41000 Ir</title><rect x="237.43022141234093" y="237" width="1.638776639350787" height="36" fill="#87c5bf" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs_codec_proof::p::__gen_codec_cases_proto::Ids&gt; · 465000 Ir</title><rect x="245.66407477103024" y="275" width="18.58612529995405" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::packed::PackedInner&lt;pbrs::packed::VarintI64&gt;&gt; · 384000 Ir</title><rect x="245.66407477103024" y="237" width="15.34854218318786" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>&lt;alloc::sync::Arc&lt;[u8]&gt;&gt;::drop_slow · 172000 Ir</title><rect x="245.66407477103024" y="199" width="6.874867852886228" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>free · 161000 Ir</title><rect x="245.66407477103024" y="161" width="6.435196071596993" height="36" fill="#87c5bf" stroke="white"/>
+</g>
+<g><title>free · 180000 Ir</title><rect x="252.53894262391648" y="199" width="7.194629148369309" height="36" fill="#87c5bf" stroke="white"/>
+</g>
+<g><title>free · 65000 Ir</title><rect x="261.0126169542181" y="237" width="2.598060525800028" height="36" fill="#87c5bf" stroke="white"/>
+</g>
+<g><title>&lt;std::sync::once_lock::OnceLock&lt;alloc::vec::Vec&lt;i64&gt;&gt;&gt;::initialize::&lt;&lt;std::sync::once_lock::OnceLock&lt;alloc::vec::Vec&lt;i64&gt;&gt;&gt;::get_or_init&lt;&lt;pbrs::packed::Packed&lt;pbrs::packed::VarintI64&gt;&gt;::as_slice::{closure#0}&gt;::{closure#0}, !&gt; · 22645000 Ir</title><rect x="264.2502000709843" y="275" width="905.1243170267944" height="36" fill="#ed9a64" stroke="white"/>
+<text x="268.2502000709843" y="297" font-size="12" font-family="monospace">initialize · 22645.0</text>
+</g>
+<g><title>&lt;std::sys::sync::once::futex::Once&gt;::call · 22626000 Ir</title><rect x="264.2502000709843" y="237" width="904.3648839500221" height="36" fill="#ed9a64" stroke="white"/>
+<text x="268.2502000709843" y="259" font-size="12" font-family="monospace">futex · 22626.0</text>
+</g>
+<g><title>&lt;std::sync::once::Once&gt;::call_once_force::&lt;&lt;std::sync::once_lock::OnceLock&lt;alloc::vec::Vec&lt;i64&gt;&gt;&gt;::initialize&lt;&lt;std::sync::once_lock::OnceLock&lt;alloc::vec::Vec&lt;i64&gt;&gt;&gt;::get_or_init&lt;&lt;pbrs::packed::Packed&lt;pbrs::packed::VarintI64&gt;&gt;::as_slice::{closure#0}&gt;::{closure#0}, !&gt;::{closure#0}&gt;::{closure#0} · 22577000 Ir</title><rect x="264.2502000709843" y="199" width="902.4063460151882" height="36" fill="#ed9a64" stroke="white"/>
+<text x="268.2502000709843" y="221" font-size="12" font-family="monospace">initialize · 22577.0</text>
+</g>
+<g><title>&lt;pbrs::packed::VarintI64 as pbrs::packed::PackedCodec&gt;::decode · 22541000 Ir</title><rect x="264.2502000709843" y="161" width="900.9674201855144" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="268.2502000709843" y="183" font-size="12" font-family="monospace">PackedCodec&gt;::decode · 22541.0</text>
+</g>
+<g><title>pbrs::wire::bulk_decode_varints::&lt;i64, &lt;pbrs::packed::VarintI64 as pbrs::packed::PackedCodec&gt;::decode::{closure#0}&gt; · 22362000 Ir</title><rect x="264.2502000709843" y="123" width="893.8127611990805" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="268.2502000709843" y="145" font-size="12" font-family="monospace">bulk_decode_varints · 22362.0</text>
+</g>
+<g><title>&lt;alloc::raw_vec::RawVec&lt;i64&gt;&gt;::grow_one · 503000 Ir</title><rect x="264.2502000709843" y="85" width="20.10499145349868" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>&lt;alloc::raw_vec::RawVecInner&gt;::finish_grow · 479000 Ir</title><rect x="264.2502000709843" y="47" width="19.14570756704944" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>&lt;alloc::raw_vec::RawVecInner&lt;_&gt;&gt;::reserve::do_reserve_and_handle::&lt;alloc::alloc::Global&gt; · 118000 Ir</title><rect x="284.35519152448296" y="85" width="4.716479108375435" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>&lt;alloc::raw_vec::RawVecInner&gt;::finish_grow · 86000 Ir</title><rect x="284.35519152448296" y="47" width="3.437433926443114" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>pbrs::wire::decode_varint_slow · 115000 Ir</title><rect x="1158.0629612700648" y="123" width="4.596568622569281" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+</svg>

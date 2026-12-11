@@ -755,6 +755,7 @@
    "cards": [
     "PK-04",
     "PK-04a",
+    "PK-04b",
     "PK-06",
     "PK-10",
     "PK-11",
@@ -2196,6 +2197,29 @@
    "evidence": [
     "7f03222e9f7b6ea36a364c7864e32f7f81680bbb passed 262,144 scalar comparisons, the v35.1 conformance passes and 248 shared-consumer tests. Local generated parse instructions fell 64% on mixed IDs and 67% on negative IDs. No allocation increase. See docs/evidence/packed-construction-20261211/README.md.",
     "Next, profile materialization after validation on readvaried256 and readwide256. Both still lose to Prost. Preserve error prefixes, unknown fields and cached reads. No 3x full-read claim."
+   ]
+  },
+  {
+   "id": "PK-04b",
+   "title": "Reduce generated full-read cost for packed ten-byte integers",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": ["PK-04a"],
+   "read": ["src/packed.rs", "docs/evidence/packed-construction-20261211/README.md"],
+   "write": ["src/wire.rs", "docs/unsafe-invariants.md", "docs/evidence/packed-decode-20261211/"],
+   "deliverable": "Measure the cost of materializing mixed and negative IDs through generated getters. Use the existing continuation mask to reduce slow scalar calls if controls pass.",
+   "accept": [
+    "Preserve all seven codecs' decoded values and partial prefixes at every possible tenth byte in a full chunk and the scalar tail.",
+    "Compare fresh owned parse plus full read with Prost using varied payload bits and a mixture of short and negative values. Retain parse-only, one- and two-byte and varied-width controls.",
+    "Publish reproducible per-case CPU, wall, instruction and allocation data, including holdouts. Land runtime changes only when the dev-loop and conformance checks pass."
+   ],
+   "checks": ["core-lib", "conformance", "shared-out", "docs-contract"],
+   "scoreboard": ["A3", "A5", "A13", "F1"],
+   "status": "done",
+   "evidence": [
+    "4ccd57da115a84278ae822293f1e18359133c6c3 matched the scalar reference on 17,843,009 inputs, passed v35.1 conformance through Edition 2023 and passed 248 shared-consumer tests. On one Linux host, reading 256 negative IDs took 1,473 ns of CPU, down from 2,175 ns, with four allocation calls instead of nine. See docs/evidence/packed-decode-20261211/README.md for the generated consumer and three rejected variants.",
+    "No full-read case consistently reached 3x Prost. Next, profile the copy and remaining loop on readblend256 (0.75x) and measure five- through nine-byte values separately. Preserve short reads, caller capacity and error prefixes."
    ]
   },
   {

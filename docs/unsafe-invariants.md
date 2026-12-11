@@ -785,15 +785,25 @@ is involved.
   Both terminate the value, including an overlong representation.
   A larger byte signals overflow, including any tenth continuation.
 - **Decoding** recognizes `mask == 0` as sixteen single-byte values
-  and `mask == 0x5555` as eight two-byte values. Validation leaves
-  materialization and canonicalization to their existing paths.
-- In either loop the remaining masks are nonzero. `trailing_zeros` counts
-  at most 15 leading single-byte values. With no leading singles, the
-  scalar step processes one value. Every successful step advances to a
-  new value boundary.
-- Bulk-decoded values use the same arithmetic as the scalar 1- and 2-byte
-  fast paths (`b as u64`, `(b0 & 0x7f) | (b1 << 7)`), so values — including
-  overlong pairs such as `[0x80, 0x00]` — are bit-identical.
+  and `mask == 0x5555` as eight two-byte values. For other masks,
+  `trailing_zeros` counts up to 15 leading single-byte values.
+  When there are none, bit 0 is set. A first clear bit at position
+  1, 2 or 3 identifies a complete two-, three- or four-byte value.
+  Nine leading set bits followed by a tenth byte of 0 or 1 identify
+  a complete ten-byte value. Other cases use the scalar decoder.
+- `packed_value<N>` is safe code over the same 16-byte slice. The caller
+  establishes the width before the read. The final byte has no
+  continuation bit and contributes at most one payload bit at shift 63.
+  Earlier groups contribute seven bits each. Conversion to the field
+  type happens once, after reconstruction.
+- On a fresh vector with over 160 bytes left, the decoder rounds the
+  minimum count for a valid run up to a power of two, capped at 128
+  elements. This initial reservation can happen before an error on
+  direct decode. It never determines the result length. Later growth
+  uses normal vector operations and caller-provided capacity is respected.
+- Uniform single-byte and two-byte blocks use the scalar fast paths'
+  arithmetic (`b as u64`, `(b0 & 0x7f) | (b1 << 7)`). This preserves
+  overlong pairs such as `[0x80, 0x00]`.
 - **Error precedence.** The validator checks overflow on the current value
   before skipping any later values. Short tails use the scalar check for
   both truncation and overflow. The decoder still reaches the first
@@ -801,6 +811,14 @@ is involved.
 
 ### 11.3 Test anchors
 
+- `packed_decode_handles_reservation_boundaries_and_existing_values`
+  checks sizes around the reservation thresholds and verifies existing
+  storage survives an error with and without prior values.
+- `packed_decode_matches_scalar_at_every_width_and_alignment` and
+  `packed_decode_preserves_the_prefix_at_every_tenth_byte` compare all
+  seven codecs with the scalar reference, including malformed inputs
+  at both 15 and 16 bytes remaining. See the
+  [full-read results](evidence/packed-decode-20261211/README.md).
 - `varint_validation_matches_scalar_for_every_continuation_mask` checks
   all 65,536 masks with two terminator values and two input lengths.
   `varint_validation_checks_the_tenth_byte_at_unaligned_boundaries`

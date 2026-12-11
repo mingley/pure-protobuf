@@ -1,0 +1,40 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -373,9 +373,9 @@
+
+ /// SIMD bulk decode of the 16-byte-chunk portion of a packed varint
+ /// payload, appending through `conv` and returning the offset where fewer
+-/// than 16 bytes remain. Values use the same arithmetic as the scalar 1-
+-/// and 2-byte fast paths, and the first invalid varint is always handled
+-/// by `decode_varint` at the identical offset, so status, values, and the
++/// than 16 bytes remain. Only complete values are decoded from the mask.
++/// The first invalid varint always reaches the scalar decoder at the
++/// identical offset, so status, values, and the
+ /// partial prefix match the scalar loop exactly. Shared by every packed
+ /// varint/bool codec (generated inline path and table engine alike).
+ /// Out-of-line by design: one call per field keeps the `decode` shells
+@@ -414,7 +414,23 @@
+             i += singles;
+             continue;
+         }
+-        out.push(conv(decode_varint(buf, &mut i)?));
++        // The first byte continues. Bit 1 tells us whether the second ends it.
++        let value = if mask & 2 == 0 {
++            i += 2;
++            u64::from(chunk[0] & 0x7f) | (u64::from(chunk[1]) << 7)
++        } else if mask & 0x01ff == 0x01ff && chunk[9] <= 1 {
++            // Nine payload groups fill bits 0..62. Byte ten contributes
++            // only bit 63, including a valid overlong zero.
++            let mut value = u64::from(chunk[9]) << 63;
++            for (j, &byte) in chunk[..9].iter().enumerate() {
++                value |= u64::from(byte & 0x7f) << (7 * j);
++            }
++            i += 10;
++            value
++        } else {
++            decode_varint_slow(buf, &mut i)?
++        };
++        out.push(conv(value));
+     }
+     Ok(i)
+ }

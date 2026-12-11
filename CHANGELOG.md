@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs` now reads long packed integer fields with fewer vector allocations.
+  In a [local generated-code comparison](docs/evidence/packed-decode-20261211/README.md),
+  parsing and reading 256 negative `int64` values used four allocation
+  calls, down from nine. Existing getters and wire bytes are unchanged.
+
 - `pbrs` speeds up validation of packed integers with mixed widths and
   negative `int32` and `int64` values. The wire format and generated APIs
   stay the same. [Local parse and full-read results](docs/evidence/packed-construction-20261211/README.md)

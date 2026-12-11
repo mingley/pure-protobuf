@@ -1,0 +1,75 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -371,13 +371,24 @@
+     Ok(i)
+ }
+
+-/// SIMD bulk decode of the 16-byte-chunk portion of a packed varint
+-/// payload, appending through `conv` and returning the offset where fewer
+-/// than 16 bytes remain. Values use the same arithmetic as the scalar 1-
+-/// and 2-byte fast paths, and the first invalid varint is always handled
+-/// by `decode_varint` at the identical offset, so status, values, and the
+-/// partial prefix match the scalar loop exactly. Shared by every packed
+-/// varint/bool codec (generated inline path and table engine alike).
++/// Reconstruct one complete varint after its length and range are known.
++/// Each fixed length lets the compiler unroll the payload shifts.
++#[inline]
++fn packed_value<const N: usize>(chunk: &[u8; 16]) -> u64 {
++    const { assert!(N >= 1 && N <= 10) };
++    // The terminator has no continuation bit. For N = 10 the caller
++    // already checked that its only possible payload bit is bit 63.
++    let mut value = u64::from(chunk[N - 1]) << (7 * (N - 1));
++    for (j, &byte) in chunk[..N - 1].iter().enumerate() {
++        value |= u64::from(byte & 0x7f) << (7 * j);
++    }
++    value
++}
++
++/// Decode complete packed varints until fewer than 16 bytes remain.
++/// Only consume a known width if the mask proves the value ends there.
++/// Invalid values reach the scalar decoder at the same offset, preserving
++/// the partial output prefix for every packed integer and boolean codec.
+ /// Out-of-line by design: one call per field keeps the `decode` shells
+ /// (and their inlining) unchanged for short buffers.
+ #[inline(never)]
+@@ -391,6 +402,14 @@
+     F: Fn(u64) -> T,
+ {
+     let n = buf.len();
++    // Every valid varint occupies at most ten bytes. Once even the
++    // minimum count exceeds one full chunk of single-byte values, skip
++    // early Vec growth steps. Cap the initial request at 1 KiB for u64,
++    // even on malformed input. Respect storage supplied by the caller.
++    if n - i > 16 * 10 && out.capacity() == 0 {
++        let minimum = (n - i).div_ceil(10);
++        out.reserve(minimum.min(128).next_power_of_two());
++    }
+     while n - i >= 16 {
+         let chunk = buf[i..].first_chunk::<16>().unwrap();
+         let mask = cont_mask16(chunk);
+@@ -414,7 +433,24 @@
+             i += singles;
+             continue;
+         }
+-        out.push(conv(decode_varint(buf, &mut i)?));
++        // The first byte continues. Each clear bit ends the current
++        // value. A ten-byte value also needs a range check on its last byte.
++        let value = if mask & 2 == 0 {
++            i += 2;
++            packed_value::<2>(chunk)
++        } else if mask & 0x01ff == 0x01ff && chunk[9] <= 1 {
++            i += 10;
++            packed_value::<10>(chunk)
++        } else if mask & 4 == 0 {
++            i += 3;
++            packed_value::<3>(chunk)
++        } else if mask & 8 == 0 {
++            i += 4;
++            packed_value::<4>(chunk)
++        } else {
++            decode_varint_slow(buf, &mut i)?
++        };
++        out.push(conv(value));
+     }
+     Ok(i)
+ }
