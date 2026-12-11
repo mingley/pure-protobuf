@@ -1587,6 +1587,77 @@ async fn dns_startup_invalid_without_default_recovers_pending_rpc() {
 }
 
 #[tokio::test]
+async fn dns_startup_pending_unary_keeps_its_original_request_limit() {
+    use pbrs::Serialize;
+
+    // Keep the same endpoint and picker. Only the selected method limit changes.
+    let reserved = common::reserve_loopback();
+    let dns = Arc::new(FixedAddrs(vec![reserved.addr()]));
+    let (resolver, records) = a2_resolver(dns, &[A24_PICK_FIRST]);
+    let channel = Channel::connect_uri(A2_URI, resolver.with_dns_service_config_recovery(None))
+        .await
+        .unwrap()
+        .max_concurrent_rpcs(1);
+    let client = GreeterClient::new(channel.clone());
+    let large = || {
+        let mut request = Request::new(req("too long for sixteen bytes"));
+        request.set_wait_for_ready(true);
+        request.set_timeout(Duration::from_secs(10));
+        request
+    };
+    assert_eq!(large().get_ref().serialize().unwrap().len(), 28);
+    let mut waiting = client.say_hello(large());
+    tokio::select! {
+        biased;
+        result = &mut waiting => panic!("call completed before listen: {result:?}"),
+        () = tokio::task::yield_now() => {}
+    }
+    let err = client
+        .say_hello(Request::new(req("ada")))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::ResourceExhausted);
+
+    let capped = &[r#"grpc_config=[{"serviceConfig":{
+        "loadBalancingConfig":[{"pick_first":{}}],
+        "methodConfig":[{"name":[{}],"maxRequestMessageBytes":16}]
+    }}]"#];
+    records.send(capped).unwrap();
+    tokio::select! {
+        result = &mut waiting => panic!("call completed before listen: {result:?}"),
+        () = wait_for_dns_policy(&channel, "pick_first", Some(16)) => {}
+    }
+    let calls = Arc::new(AtomicUsize::new(0));
+    let service = Named {
+        tag: "A",
+        unaries: calls.clone(),
+        second_item: None,
+    };
+    let _guard = common::serve_on(reserved.listen(), service, pbrs_grpc::ServerConfig::new());
+    let reply = waiting.await.expect("previously admitted request");
+    assert_eq!(reply.into_inner().message(), "A:too long for sixteen bytes");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let err = client.say_hello(large()).await.unwrap_err();
+    assert_eq!(err.code(), Code::ResourceExhausted);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    unary_tag_is(&client, "A:ada").await;
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+    // With the method limit removed, isolate the local channel limit.
+    records.send(&[A24_PICK_FIRST]).unwrap();
+    wait_for_dns_policy(&channel, "pick_first", None).await;
+    let limited = GreeterClient::new(channel.max_encoding_message_size(16));
+    let err = limited.say_hello(large()).await.unwrap_err();
+    assert_eq!(err.code(), Code::ResourceExhausted);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    client
+        .say_hello(large())
+        .await
+        .expect("both limits removed");
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
 async fn dns_startup_empty_answer_clears_channelz_failure_without_address_churn() {
     use pbrs_grpc::channelz::{Channelz, ChannelzService, GetTopChannelsRequest, State};
 
