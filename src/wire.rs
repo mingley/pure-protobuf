@@ -325,7 +325,7 @@ pub fn validate_varints(buf: &[u8]) -> Result<(), ParseError> {
     let mut i = 0;
     let n = buf.len();
     if n >= 16 {
-        i = validate_bulk_16(buf, 0)?;
+        i = validate_bulk_16(buf)?;
     }
     while i < n {
         i = validate_one_varint(buf, i, n)?;
@@ -334,21 +334,21 @@ pub fn validate_varints(buf: &[u8]) -> Result<(), ParseError> {
 }
 
 /// SIMD bulk validation over the 16-byte-chunk portion of `buf` starting
-/// at a varint boundary `i`. Returns the next boundary with fewer than
+/// at a varint boundary. Returns the next boundary with fewer than
 /// 16 bytes left. A terminator at the end of each eight-byte half proves
 /// that no varint in the chunk reaches the tenth byte where overflow is
-/// possible. Otherwise skip leading single-byte values or check one value.
+/// possible. Otherwise handle a leading nine- or ten-byte value directly,
+/// or check the run across the middle and advance to the last terminator.
 /// Out-of-line by design: one call per field keeps the `validate_varints`
 /// shell (and its inlining) unchanged for short buffers.
 #[inline(never)]
-fn validate_bulk_16(buf: &[u8], mut i: usize) -> Result<usize, ParseError> {
-    let n = buf.len();
-    while n - i >= 16 {
-        let chunk = buf[i..].first_chunk::<16>().unwrap();
+fn validate_bulk_16(buf: &[u8]) -> Result<usize, ParseError> {
+    let mut remaining = buf;
+    while let Some((chunk, tail)) = remaining.split_first_chunk::<16>() {
         let mask = cont_mask16(chunk);
         // Bits 7 and 15 are the continuation flags of bytes 8 and 16.
         if mask & 0x8080 == 0 {
-            i += 16;
+            remaining = tail;
             continue;
         }
         // Nine continuations require a tenth byte of 0 or 1. This
@@ -357,18 +357,39 @@ fn validate_bulk_16(buf: &[u8], mut i: usize) -> Result<usize, ParseError> {
             if chunk[9] > 1 {
                 return Err(ParseError::new("varint overflow"));
             }
-            i += 10;
+            remaining = &remaining[10..];
+            // At a value boundary, ten bytes ending in 0 or 1 are
+            // always valid. Any earlier terminator makes every value
+            // shorter than ten bytes. A larger last byte is inconclusive.
+            while let Some((next, rest)) = remaining.split_first_chunk::<10>() {
+                if next[9] > 1 {
+                    break;
+                }
+                remaining = rest;
+            }
             continue;
         }
-        // The mask is nonzero, so at most 15 leading bytes are singletons.
-        let singles = mask.trailing_zeros() as usize;
-        if singles > 0 {
-            i += singles;
+        // Eight leading continuations now prove a nine-byte value.
+        if mask & 0x00ff == 0x00ff {
+            remaining = &remaining[9..];
             continue;
         }
-        i = validate_one_varint(buf, i, n)?;
+        // A run of nine continuation bits must span bits 7 and 8.
+        // Its start is just after the last terminator in the low byte.
+        // At offset 7 the tenth byte is outside the window, so leave
+        // that value for the next iteration or the scalar tail.
+        if mask & 0x0180 == 0x0180 {
+            let start = 8 - (mask as u8).leading_ones() as usize;
+            if start < 7 && (mask >> start) & 0x01ff == 0x01ff && chunk[start + 9] > 1 {
+                return Err(ParseError::new("varint overflow"));
+            }
+        }
+        // The low byte has a terminator. Invert the 16-bit mask before
+        // widening so its highest set bit is the last terminator.
+        let end = (u32::BITS - u32::from(!mask).leading_zeros()) as usize;
+        remaining = &remaining[end..];
     }
-    Ok(i)
+    Ok(buf.len() - remaining.len())
 }
 
 /// Reconstruct one complete varint after its length and range are known.
@@ -456,7 +477,7 @@ where
 }
 
 /// Validate the single varint starting at `i` (`i < n`), returning the
-/// offset past it. Scalar step shared by the SIMD loop and the tail.
+/// offset past it. Used for short inputs and the scalar tail.
 #[inline(always)]
 fn validate_one_varint(buf: &[u8], mut i: usize, n: usize) -> Result<usize, ParseError> {
     let b = buf[i];
@@ -1025,6 +1046,13 @@ mod tests {
                         *byte = 0xff;
                     }
                 }
+                // Even a rejected field may have a valid prefix. After
+                // one full window, the loop must leave any unfinished
+                // value at its starting byte for the next step.
+                if let Ok(end) = validate_bulk_16(&bytes[..16]) {
+                    assert!((1..=16).contains(&end));
+                    assert!(validate_varints_reference(&bytes[..end]).is_ok());
+                }
                 for input in [&bytes[..16], &bytes[..]] {
                     assert_eq!(
                         validate_varints(input),
@@ -1047,6 +1075,21 @@ mod tests {
         assert!(validate_varints(&bytes).is_ok());
         bytes[19] = 2;
         assert!(validate_varints(&bytes).is_err());
+    }
+
+    #[test]
+    fn varint_validation_resumes_after_ten_byte_groups() {
+        let mut bytes = [0xff; 30];
+        bytes[9] = 1;
+        bytes[19] = 0;
+        // The last group has two values. Its final 2 is a valid
+        // one-byte value, but cannot terminate a ten-byte value.
+        bytes[28] = 0x7f;
+        bytes[29] = 2;
+        assert!(validate_varints(&bytes).is_ok());
+        bytes[28] = 0xff;
+        assert!(validate_varints(&bytes).is_err());
+        assert!(validate_varints(&bytes[..29]).is_err());
     }
 
     #[test]

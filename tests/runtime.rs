@@ -161,9 +161,40 @@ fn packed_tenth_byte_is_checked_before_generated_getters_run() {
     canonical.extend_from_slice(&bytes[13..]);
     assert_eq!(Serialize::serialize(&message).unwrap(), canonical);
     assert_eq!(message.packed_int64().iter().collect::<Vec<_>>(), [0, -1]);
-    for overflow in [2, 0x80] {
-        bytes[12] = overflow;
-        assert!(TestAllTypesProto3::parse(&bytes).is_err());
+    for tenth in [12, 22] {
+        for overflow in [2, 0x80] {
+            let mut invalid = bytes.clone();
+            invalid[tenth] = overflow;
+            assert!(TestAllTypesProto3::parse(&invalid).is_err());
+        }
+    }
+}
+
+#[test]
+fn packed_mixed_widths_check_tenth_bytes_after_a_full_block() {
+    // Move the start of -1 across the next window with a 1..=9 byte ID.
+    for width in 1..=9 {
+        let mut values = vec![1; 16];
+        values.push(1_i64 << (7 * (width - 1)));
+        values.push(-1);
+        values.extend_from_slice(&[2; 6]);
+        let mut message = TestAllTypesProto3::new();
+        message.set_packed_int64(values.iter().copied());
+        let mut bytes = Serialize::serialize(&message).unwrap();
+        let tenth = 3 + 16 + width + 9;
+        assert_eq!(&bytes[..3], &[0xe2, 4, (bytes.len() - 3) as u8]);
+        assert_eq!(&bytes[tenth - 9..tenth], &[0xff; 9]);
+        assert_eq!(bytes[tenth], 1);
+        let parsed = TestAllTypesProto3::parse(&bytes).unwrap();
+        assert_eq!(parsed.packed_int64().iter().collect::<Vec<_>>(), values);
+
+        for overflow in [2, 0x7f, 0x80, 0xff] {
+            bytes[tenth] = overflow;
+            assert!(TestAllTypesProto3::parse(&bytes).is_err());
+        }
+        // The field length is valid, but the last value has no terminator.
+        bytes[2] = (tenth - 3) as u8;
+        assert!(TestAllTypesProto3::parse(&bytes[..tenth]).is_err());
     }
 }
 
