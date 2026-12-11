@@ -322,7 +322,7 @@ See the [production service configuration guide](guides/production-service.md).
 - **Timeouts and deadlines**: propagate `grpc-timeout` headers and inspect the remaining budget at runtime.
 - **Graceful shutdown**: drain active connections with `Server::serve_with_shutdown` and HTTP/2 `GOAWAY`.
 - **Connection age and idle**: recycle connections with `max_connection_age` (plus or minus 10% jitter) and `max_connection_idle`.
-- **Name resolution**: `Channel::connect` dials one direct authority (`host:port`). `Channel::connect_uri` opts into resolver targets: `dns:`, `passthrough:`, `ipv4:`, `ipv6:`, `unix:`, and `unix-abstract:`. DNS refresh requires explicit `DnsConfig` bounds.
+- **Name resolution**: `Channel::connect` dials one direct authority (`host:port`). `Channel::connect_uri` opts into resolver targets: `dns:`, `passthrough:`, `ipv4:`, `ipv6:`, `unix:`, and `unix-abstract:`. DNS refresh requires explicit `DnsConfig` bounds. See [how to keep a channel alive through an invalid first DNS config](resolver-contract.md#recovering-from-an-invalid-first-dns-config) on main.
 - **Load balancing**: resolver-managed channels default to `pick_first`. Service-config `loadBalancingConfig` can select `round_robin`, `weighted_round_robin`, `ring_hash`, `least_request`, `random_subsetting_experimental`, `priority`, or `outlier_detection`.
 - **Multi-service routing**: serve multiple services on one TCP/TLS listener with `Router`.
 - **Compression**: negotiate gzip or deflate; optional `zstd` support requires Rust 1.87.

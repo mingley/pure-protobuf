@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `pbrs-grpc` adds [DNS startup recovery](docs/resolver-contract.md#recovering-from-an-invalid-first-dns-config).
+  With `ResolverConfig::with_dns_service_config_recovery(None)`, wait-for-ready
+  calls can resume on the same channel after an invalid first configuration.
+  Pass `Some(json)` for a validated fallback. Existing callers still get
+  `InvalidArgument` at startup.
+
 - `pbrs-grpc` now routes new calls according to DNS load-balancing changes
   on an existing channel. Previously, the channel could report `round_robin`
   while still sending every call to one backend. Open streams keep their

@@ -73,7 +73,7 @@ the document, even when a later policy would work. Invalid options in later
 policies do not prevent startup or a method-config refresh.
 `pick_first` accepts an options object or `null`. Both `{"pick_first":{}}` and
 `{"pick_first":null}` use the default address order. If DNS instead selects
-`{"pick_first":"wrong"}`, the initial connection returns `InvalidArgument`.
+`{"pick_first":"wrong"}`, the default constructor returns `InvalidArgument`.
 On refresh the channel keeps the last valid method settings and can use newly
 resolved addresses.
 `Channel::service_config_doc` retains the valid alternatives in preference
@@ -87,11 +87,11 @@ attributes fail validation. A lone bare JSON object remains supported for
 existing providers. A programmatic `Channel::service_config` continues to take
 the inner object directly.
 
-On a successful lookup with no matching choice or absent attribute, the default
-is an empty config with `pick_first`. A malformed refresh, a list containing
+On a successful lookup with no matching choice or absent attribute, the channel
+uses the [caller default](#recovering-from-an-invalid-first-dns-config) or
+an empty config with `pick_first`. A malformed refresh, a list containing
 only unregistered policies or a TXT I/O failure preserves both the last working
 method settings and the active picker. The channel can still use new addresses.
-An invalid initial config causes the eager constructor to return an error.
 The system TXT reader uses one UDP nameserver and rejects truncated answers.
 
 **Changing routing on an open channel** (unreleased). Update the selected
@@ -108,6 +108,49 @@ To check a deployment, verify the destinations of actual calls as well as
 show the difference with two backends and a parked stream.
 [Upstream A2](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A2-service-configs-in-dns.md) ·
 [A21 error handling](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A21-service-config-error-handling.md)
+
+## Recovering from an invalid first DNS config
+
+By default, `Channel::connect_uri` returns `InvalidArgument` for an invalid
+first service config. Use that behavior if configuration errors should
+stop startup. To keep a long-lived DNS channel running through a bad rollout,
+use the following option on unreleased main. Supply your usual `DnsConfig`
+refresh bounds as `bounds`.
+
+```rust
+let resolver = ResolverConfig::with_dns(bounds)
+    .with_dns_service_config_recovery(None);
+let channel = Channel::connect_uri("dns:///greeter.example.com:50051", resolver).await?;
+```
+
+| First DNS result | With `None` | With `Some(json)` |
+| --- | --- | --- |
+| Invalid choice list, selected method settings or policy | Channelz reports `TRANSIENT_FAILURE`. Fail-fast RPCs return `Unavailable`. | Use the caller default. |
+| No TXT attribute or no eligible choice | Use empty settings and `pick_first`. | Use the caller default. |
+| Valid selection, including `{}` | Use the selection. | Use the selection. |
+| Address lookup fails or returns no addresses | Construction fails. | Construction fails. |
+
+For a fallback, pass a service config such as
+`Some(r#"{"loadBalancingConfig":[{"round_robin":{}}]}"#)`.
+The channel validates the JSON even if DNS supplies its own policy.
+An explicit `Some("{}")` allows calls during a malformed first response.
+`Channel::service_config` is a per-handle override. Use the resolver option
+when later DNS updates should take precedence.
+
+With no usable first config, the existing DNS timer keeps refreshing at
+`refresh_without_ttl` after successful address lookups. A request with
+`set_wait_for_ready(true)` holds its admission permit while waiting. Set a
+timeout on that request to bound the wait. Dropping the call or cancelling
+its handle also releases the permit. The first usable answer installs a
+picker before waking pending calls, even when no address changed. A pending
+pick retains the call's method settings. Start a fresh call to pick up new
+method limits or retry settings. To enforce a size cap from the first call,
+set `Channel::max_encoding_message_size` before creating the client. The
+[waiting request test](evidence/grpc-a2-dns-20261208/README.md#limits-on-a-waiting-request)
+shows the difference.
+
+See the [loopback tests and grpc-go differences](evidence/grpc-a2-dns-20261208/README.md#startup-recovery)
+for the full comparison.
 
 ## Proposed internal interface for FL-02
 

@@ -1,6 +1,6 @@
 # DNS service config selection in pbrs-grpc and official gRPC-Go
 
-[Native client results](#native-client) · [A21/A24 policy validation](#dns-load-balancing-policy-validation) · [Live routing after a DNS change](#native-load-balancer-refresh)
+[Startup recovery](#startup-recovery) · [Native client results](#native-client) · [A21/A24 policy validation](#dns-load-balancing-policy-validation) · [Live routing after a DNS change](#native-load-balancer-refresh)
 
 The repository's pinned gRPC-Go client selected an A2 service config from a real DNS TXT response and routed unary health calls to two loopback servers. This packet covers 21 initial selections and seven channel scenarios. Each full replay observed 32 resolver updates and completed 203 RPCs, including the two expected `UNAVAILABLE` responses. [Peer source at dd51b1c](https://github.com/grpc/grpc-go/tree/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef) · [DNS inputs and expectations](cases.jsonl) · [Captured results](results.jsonl)
 
@@ -179,4 +179,94 @@ cargo test --locked -p pbrs-grpc --test ch03b_observation dns_refresh_changes_ru
 The connection counts are settled observations for two healthy backends.
 Peak socket use under sustained churn, every pair of nested policies,
 cross-language streaming transitions, TLS and timing require separate
-qualification. A21 cold-start recovery remains open in CH-03c.
+qualification.
+
+## Startup recovery
+
+On December 11, 2026, native revision [`1c6e37f`](https://github.com/mingley/pure-protobuf/commit/1c6e37ffaebc7cc3e72ce20d2ea5065cef48ad50) and the pinned
+[grpc-go peer](https://github.com/grpc/grpc-go/tree/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef)
+each received a bad or missing first config followed by a valid round-robin
+policy on **the same channel and addresses**. Both ran on Linux x86_64.
+The table shows the first RPC outcome. After the update, all six Go
+channels returned `OK` with the DNS method marker and all six native
+channels reached both loopback servers.
+
+| First TXT answer | Caller default | Native with [recovery enabled](../../resolver-contract.md#recovering-from-an-invalid-first-dns-config) | grpc-go at `dd51b1c` |
+| --- | --- | --- | --- |
+| Malformed JSON | None | `Unavailable` | `Unavailable` |
+| Malformed JSON | Supplied | OK, caller default | `Unavailable` |
+| No eligible choice (0%) | None | OK, empty settings | `Unavailable` |
+| No eligible choice (0%) | Supplied | OK, caller default | `Unavailable` |
+| No attribute | None | OK, empty settings | OK, unset marker |
+| No attribute | Supplied | OK, caller default | OK, caller default |
+
+The [A21 draft's selection rules](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A21-service-config-error-handling.md#behavior-on-receiving-a-new-grpc-config)
+treat no matching choice like absence. Its [channel arguments section](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A21-service-config-error-handling.md#service-config-channel-arguments)
+specifically permits a configured default for an invalid first document.
+Native follows that exception, including for an explicit empty object.
+Without recovery, the existing constructor still rejects invalid input
+with `InvalidArgument`.
+
+Native tests injected complete TXT records and sent real Greeter calls.
+A 16-byte request limit identified the caller default. A short call
+succeeded and an oversized call failed until the DNS policy took over.
+The Go fixture used loopback DNS, a `waitForReady` marker and health RPCs.
+These are independent observations of config selection. The peer, request
+and config marker differ, so no latency or throughput comparison follows.
+
+Additional native checks covered a malformed selected `pick_first`, a
+wait-for-ready RPC resuming on A followed by a call to B, deadline expiry,
+explicit cancellation and drop with one admission permit, and refresh
+shutdown on final drop. After a malformed first response, an absent answer
+moved Channelz from `TRANSIENT_FAILURE` to `IDLE`. The first RPC moved it
+to `READY`. A selected `{}` overrode the caller limit and removing TXT
+restored it. An invalid refresh kept a working round-robin policy even
+when the caller default requested sticky routing and a new address appeared.
+
+### Reproduce startup recovery
+
+Run from the repository root. The default feature set supports Rust 1.85.0.
+The optional Tonic tests used Rust 1.100.0. Both used protoc 35.1.
+
+```sh
+cargo test --locked -p pbrs-grpc --test resolver dns_startup_
+cargo test --locked -p pbrs-grpc --test resolver --test service_config --test channelz
+cargo test --locked -p pbrs-grpc --features tonic --test resolver --test tower_client
+cargo +1.85.0 test --locked -p pbrs-grpc --test resolver
+```
+
+Replay the [six two-step inputs](startup-recovery.jsonl) with Go 1.27.4
+and the pinned module in this directory. Two runs produced identical
+[results](startup-recovery-go-result.jsonl).
+
+```sh
+cd docs/evidence/grpc-a2-dns-20261208
+out=$(mktemp)
+GRPC_ENABLE_TXT_SERVICE_CONFIG=true GODEBUG=netdns=go \
+  GRPC_GO_EXPERIMENTAL_CASE_SENSITIVE_BALANCER_REGISTRIES=true \
+  go run -mod=readonly -buildvcs=false . < startup-recovery.jsonl > "$out"
+cmp startup-recovery-go-result.jsonl "$out"
+```
+
+This checks unary recovery on loopback. It leaves startup during TLS
+handshakes, streaming setup and system TXT transport failures for further
+qualification.
+
+### Limits on a waiting request
+
+At `1c6e37f` a unary request larger than 16 bytes began while no valid
+config existed. The next DNS answer introduced a 16-byte method limit.
+The already waiting request succeeded. The next identical request failed
+with `ResourceExhausted`. Setting `Channel::max_encoding_message_size(16)`
+before starting a call rejected it while DNS was still invalid. Exactly one
+request reached the server. The [observation](startup-pending-limit.rs)
+records the outcome without requiring future implementations to keep it.
+CH-03e tracks a matched official-client comparison.
+
+Run this in a disposable checkout from the repository root.
+
+```sh
+git show 1c6e37f:pbrs-grpc/tests/resolver.rs > pbrs-grpc/tests/ch03c_observation.rs
+cat docs/evidence/grpc-a2-dns-20261208/startup-pending-limit.rs >> pbrs-grpc/tests/ch03c_observation.rs
+cargo test --locked -p pbrs-grpc --test ch03c_observation observe_waiting_request_at_first_valid_cap -- --exact --nocapture
+```

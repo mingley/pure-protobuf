@@ -12984,8 +12984,11 @@
     "CH-03a"
    ],
    "evidence": [
-    "The eager constructor returns InvalidArgument immediately for an invalid first document; the Go fixture independently records default, absent, invalid and no-match outcomes."
-   ]
+    "1c6e37ffaebc7cc3e72ce20d2ea5065cef48ad50 preserves eager InvalidArgument and adds opt-in DNS startup recovery. The same channel can wait for a valid answer or use an explicit default. A selected empty object overrides that default. Invalid refreshes retain the working picker even with a conflicting default.",
+    "cargo test --locked -p pbrs-grpc --test resolver passed all 51 tests on Rust 1.85.0 and 1.100.0 and with the tonic feature on 1.100.0. Five dns_startup_ tests passed three additional runs. Live calls cover failure, deadline, cancellation, admission, two destinations, Channelz and shutdown. Native lib, rpc, gaps, service_config, channelz and tower_client checks passed.",
+    "Two replays of the six grpc-go dd51b1c scenarios matched. The Go pin returned Unavailable for no match and malformed first data even with a default. Native follows A21 channel arguments. Inputs, results, commands and limits are in docs/evidence/grpc-a2-dns-20261208/README.md#startup-recovery. CH-03e covers a pending call's method settings."
+   ],
+   "status": "done"
   },
   {
    "id": "CH-03d",
@@ -13021,6 +13024,38 @@
     "Follow-up 9ed0d622660a4e56a625bcce1017e8aa3b1a90ac: selected pick_first rejects string, array, boolean and number payloads. On b66cb68 the eager client connected and a live refresh silently lifted a 16-byte request cap. Tests cover startup rejection, retained cap, null recovery and an unused trailing string. Two grpc-go replays matched. See docs/evidence/grpc-a2-dns-20261208/README.md#selected-pick_first-payloads."
    ],
    "status": "done"
+  },
+  {
+   "id": "CH-03e",
+   "title": "Compare method limits for a request waiting on its first valid DNS config",
+   "lane": "CH",
+   "milestone": "M6",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": ["CH-03c"],
+   "read": [
+    "docs/evidence/grpc-a2-dns-20261208/README.md",
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/src/client/config_glue.rs",
+    "pbrs-grpc/src/client/pool/resolved.rs"
+   ],
+   "write": [
+    "docs/evidence/grpc-a2-dns-20261208/",
+    "pbrs-grpc/tests/resolver.rs",
+    "docs/resolver-contract.md",
+    "docs/grfc.md"
+   ],
+   "deliverable": "Reproduce the waiting-request observation on native and a pinned official client. Identify when a unary method limit takes effect before changing admission or replay behavior.",
+   "accept": [
+    "Start an oversized wait-for-ready call during invalid DNS startup. Adopt a 16-byte method limit on the same channel with unchanged addresses. Compare its status and backend count with an identical fresh call and an explicit local channel limit.",
+    "Record the official peer revision and method-config timing. Check cancellation, original deadline and single-permit recovery. Document a difference or a matched result and scope any runtime change separately."
+   ],
+   "checks": ["native-lib", "native-rpc"],
+   "scoreboard": ["F2", "F4"],
+   "evidence": [
+    "On 1c6e37ffaebc7cc3e72ce20d2ea5065cef48ad50 the pending call succeeded, both the fresh call and a local-limit control returned ResourceExhausted, and one request reached the server. See docs/evidence/grpc-a2-dns-20261208/README.md#limits-on-a-waiting-request."
+   ]
   },
   {
    "id": "UK-09a",
