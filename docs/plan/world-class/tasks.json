@@ -758,6 +758,7 @@
     "PK-04b",
     "PK-04c",
     "PK-04d",
+    "PK-04e",
     "PK-06",
     "PK-10",
     "PK-11",
@@ -2271,6 +2272,31 @@
     "Local dev-loop only. In the longer mixed five- to nine-byte case current pbrs measured 0.46x Prost for a full read and 0.70x for a cached read. Zero of 18 fresh full reads reached 3x in every pair. No runtime change cleared the gate. The word trial won 32/32 mixed wide reads but lost 30/32 negative-ID parses.",
     "Regression tests at e98db0396484cb9f8b6b27abc60f174aba429ca6 cover every prefix and errors across seven codecs plus split runs and canonical serialization through the generated getter. The pinned v35.1 runner passed required twice and recommended once through Edition 2023. See conformance.json.",
     "Next, test two complete values per 16-byte mask. Recheck negative-ID parsing with an independent consumer. Keep short values, overlong encodings, cached reads and partial output on errors as controls."
+   ]
+  },
+  {
+   "id": "PK-04e",
+   "title": "Test decoding two complete packed integers from one mask",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": ["PK-04d"],
+   "read": ["src/packed.rs", "docs/evidence/packed-wide-reads-20261211/README.md"],
+   "write": ["src/wire.rs", "tests/runtime.rs", "docs/unsafe-invariants.md", "docs/benchmarks.md", "docs/gap-audit.md", "docs/evidence/packed-pairs-20261211/", "CHANGELOG.md"],
+   "deliverable": "Check whether two complete values per window improve generated reads enough to displace the scalar fallback for wide integers.",
+   "accept": [
+    "Compare adjacent widths, out-of-window endings, overlong values and overflow after a valid first value with the scalar reference across all seven codecs.",
+    "Retain parse/drop, short widths, negative IDs and cached reads as controls. Check the 23 generated cases against Prost and investigate any repeated negative-ID loss with an independent consumer.",
+    "Archive profiles, samples, commands and any held variants. Require the dev-loop win rule and the compatibility gates before changing the runtime."
+   ],
+   "checks": ["core-lib", "conformance", "shared-out", "docs-contract"],
+   "scoreboard": ["A3", "A5", "A13", "F1"],
+   "status": "done",
+   "evidence": [
+    "8e5f538c54b25667e09ac9256dcc87b1a6d9f2b2 decodes one or two complete values after a five- to nine-byte prefix. Widths above nine require the existing ten-byte range check. Tests cover each codec, partial prefixes and generated ZigZag reads with the second value ending at bytes 15 through 18.",
+    "docs/evidence/packed-pairs-20261211/README.md records four trials against b380fa698de7b4bf8dd2ddfcd10ba9f2673f5c63, profiles, samples and replay commands. Local dev-loop only. The cursor patch reduced simulated instructions for 256 mixed wide values from 42,664 to 30,152. It won 48/48 CPU pairs against pbrs and reached 0.57-0.58x Prost. Zero of 18 full reads met 3x in every pair.",
+    "The initial 16-negative-ID loss reversed on two longer captures and a separate size sweep. The independently linked consumer measured 0.994x for parsing 256 negative IDs and 0.995x on full reads against the base. The native pinned v35.1 conformance report at the code commit covers two required passes and one recommended pass through Edition 2023.",
+    "Next, investigate the allocation boundary for 16 versus 17 negative IDs. Compare the cases in sizes.py with the unchanged 23 primary inputs. Keep malformed data, caller capacity and small lists as controls. Measure on Arm before making portability claims."
    ]
   },
   {

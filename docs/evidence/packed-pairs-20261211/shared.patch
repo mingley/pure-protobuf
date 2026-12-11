@@ -1,0 +1,65 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -406,10 +406,44 @@
+     value
+ }
+
++/// Read the first `width` seven-bit groups of a little-endian window.
++/// Discard bits from any later values after compacting pairs and quads.
++#[inline]
++fn packed_payload(window: u128, width: u32) -> u64 {
++    debug_assert!((1..=9).contains(&width));
++    let word = window as u64;
++    let pairs = (word & 0x007f_007f_007f_007f) | ((word >> 1) & 0x3f80_3f80_3f80_3f80);
++    let quads = (pairs & 0x0000_3fff_0000_3fff) | ((pairs >> 2) & 0x0fff_c000_0fff_c000);
++    let bits = (quads & 0x0fff_ffff) | ((quads >> 32) << 28) | ((window >> 64) as u64) << 56;
++    bits & ((1u64 << (7 * width)) - 1)
++}
++
++/// A wide first value can share this window with one more complete
++/// value. Leave a second ten-byte value for the usual range check.
++#[inline(never)]
++fn decode_wide_pair(chunk: &[u8; 16], mask: u16) -> Result<(usize, u64, Option<u64>), ParseError> {
++    let ends = !mask;
++    let first = ends.trailing_zeros() + 1;
++    if first > 9 {
++        // The caller already consumed valid ten-byte values.
++        return Err(ParseError::new("varint overflow"));
++    }
++    let window = u128::from_le_bytes(*chunk);
++    let a = packed_payload(window, first);
++    // Clearing the lowest terminator leaves the second, or zero.
++    let end = (ends & (ends - 1)).trailing_zeros() + 1;
++    if end <= 16 && end - first <= 9 {
++        let b = packed_payload(window >> (8 * first), end - first);
++        Ok((end as usize, a, Some(b)))
++    } else {
++        Ok((first as usize, a, None))
++    }
++}
++
+ /// Decode complete packed varints until fewer than 16 bytes remain.
+ /// Only consume a known width if the mask proves the value ends there.
+-/// Invalid values reach the scalar decoder at the same offset, preserving
+-/// the partial output prefix for every packed integer and boolean codec.
++/// Reject overflow before pushing the value, preserving the partial
++/// output prefix for every packed integer and boolean codec.
+ /// Out-of-line by design: one call per field keeps the `decode` shells
+ /// (and their inlining) unchanged for short buffers.
+ #[inline(never)]
+@@ -469,7 +503,14 @@
+             i += 4;
+             packed_value::<4>(chunk)
+         } else {
+-            decode_varint_slow(buf, &mut i)?
++            let (read, a, b) = decode_wide_pair(chunk, mask)?;
++            i += read;
++            if let Some(b) = b {
++                out.push(conv(a));
++                b
++            } else {
++                a
++            }
+         };
+         out.push(conv(value));
+     }

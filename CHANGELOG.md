@@ -2,12 +2,14 @@
 
 ## Unreleased
 
-- `pbrs` speeds up [validation of packed integers](docs/evidence/packed-construction-20261211/README.md)
+- `pbrs` speeds up [validation](docs/evidence/packed-construction-20261211/README.md) and decoding of packed integers
   with mixed widths and negative `int32` and `int64` values. The wire format
   and generated API are unchanged. Local measurements on one Linux host
-  showed two improvements in generated consumers.
+  showed these improvements in generated consumers.
   - Parsing and reading 256 negative IDs used [four allocation calls instead of nine](docs/evidence/packed-decode-20261211/README.md).
   - Parsing and reading 256 nine-byte IDs was [1.38× faster than `3680a6b`](docs/evidence/packed-boundaries-20261211/README.md).
+  - The decoder can now read two integers from one 16-byte window. Parsing and
+    reading 256 mixed five- to nine-byte IDs used [about 20% less CPU time than `b380fa6`](docs/evidence/packed-pairs-20261211/README.md).
 
 - `pbrs-grpc` adds [DNS startup recovery](docs/resolver-contract.md#recovering-from-an-invalid-first-dns-config).
   With `ResolverConfig::with_dns_service_config_recovery(None)`, wait-for-ready

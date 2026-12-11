@@ -121,6 +121,7 @@ see [metadata lookup](benchmarks/metadata-lookup-20261110.md) and
 | Read | Scope |
 |---|---|
 | [Codegen target-file cache](benchmarks/codegen-target-cache-20261110.md) | Held match-reuse experiment: grouped and interleaved holdouts, November 10 |
+| [Reading two packed integers per window](evidence/packed-pairs-20261211/README.md) | See which widths benefit, compare 48 pairs with Prost and reproduce the separate negative-ID and size checks, December 11 |
 | [Full reads of wide packed integers](evidence/packed-wide-reads-20261211/README.md) | Compare cold and cached reads with Prost, replay six held trials and check short-input regressions, December 11 |
 | [Validating and reading packed integers](evidence/packed-boundaries-20261211/README.md) | Compare 14 parse/drop cases and 14 full reads with Prost. Includes separate five- through nine-byte measurements, December 11 |
 | [Reading packed integers against Prost](evidence/packed-decode-20261211/README.md) | Parse and sum every value. Includes 11 inputs, allocation counts, profiles and offline replay for the decoder change, December 11 |

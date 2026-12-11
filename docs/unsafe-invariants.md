@@ -805,7 +805,24 @@ is involved.
   When there are none, bit 0 is set. A first clear bit at position
   1, 2 or 3 identifies a complete two-, three- or four-byte value.
   Nine leading set bits followed by a tenth byte of 0 or 1 identify
-  a complete ten-byte value. Other cases use the scalar decoder.
+  a complete ten-byte value. Otherwise `decode_wide_pair` checks for
+  a first terminator by byte nine. A later or absent terminator means
+  the tenth byte exceeds 1 and the decoder must report overflow.
+- **Wide pairs.** Invert the mask to get the terminator bits. The first
+  width check proves that at least one terminator exists, so clearing
+  the lowest bit with `ends & (ends - 1)` cannot underflow. Add one to
+  the trailing zero count to obtain the second end offset. If no second
+  terminator exists the result is 17, outside the window. Consume the
+  second value only if it ends inside the window and needs at most nine
+  bytes. This leaves tenth-byte checks and partial values for the next
+  iteration or scalar tail.
+- `packed_payload` reads a little-endian copy of the same 16-byte
+  window. To read a second value, shift by at most 72 bits in a
+  `u128`. Pack adjacent seven-bit groups into 14, then 28, then 56
+  bits and append the ninth byte. The final mask keeps exactly the
+  first `7 * width` bits, at most 63. It discards later values and
+  continuation bits. For a pair the helper pushes the first converted
+  value and returns the second for the caller to convert and push.
 - `packed_value<N>` is safe code over the same 16-byte slice. The caller
   establishes the width before the read. The final byte has no
   continuation bit and contributes at most one payload bit at shift 63.
@@ -826,6 +843,11 @@ is involved.
 
 ### 11.3 Test anchors
 
+- `packed_decode_checks_both_terminators_in_each_window` covers
+  adjacent widths and invalid endings across all seven codecs.
+  `packed_zigzag_pairs_end_before_at_and_after_the_window` checks
+  generated signed getters at second end offsets 15 through 18.
+  See the [paired decoder comparison](evidence/packed-pairs-20261211/README.md).
 - `packed_decode_handles_adjacent_wide_values_and_cuts` checks each
   prefix of a mixed-width run against the scalar decoder for all seven
   codecs. It checks errors after valid values with 15 or 16 bytes left.
