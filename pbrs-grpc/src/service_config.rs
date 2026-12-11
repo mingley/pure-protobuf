@@ -1408,14 +1408,21 @@ fn lb_entry_parts(value: &serde_json::Value) -> Result<(&str, &serde_json::Value
 fn parse_named_lb(name: &str, config: &serde_json::Value) -> Result<LbPolicyConfig, Status> {
     match name {
         "pick_first" => {
-            let shuffle = config
-                .as_object()
-                .and_then(|o| o.get("shuffleAddressList"))
-                .map(parse_json_bool)
-                .transpose()?
-                .unwrap_or(false);
+            let shuffle_address_list = match config {
+                serde_json::Value::Null => false,
+                serde_json::Value::Object(options) => options
+                    .get("shuffleAddressList")
+                    .map(parse_json_bool)
+                    .transpose()?
+                    .unwrap_or(false),
+                _ => {
+                    return Err(Status::invalid_argument(
+                        "pick_first config must be an object or null",
+                    ));
+                }
+            };
             Ok(LbPolicyConfig::PickFirst {
-                shuffle_address_list: shuffle,
+                shuffle_address_list,
             })
         }
         "round_robin" => Ok(LbPolicyConfig::RoundRobin),
@@ -1908,11 +1915,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pick_first_payload_shape() {
+        for payload in [r#""wrong""#, "true", "7", "[]"] {
+            let json = format!(r#"{{"loadBalancingConfig":[{{"pick_first":{payload}}}]}}"#);
+            assert_eq!(
+                ServiceConfig::parse(&json).unwrap_err().code(),
+                Code::InvalidArgument,
+                "{payload}"
+            );
+        }
+        for (payload, shuffle) in [
+            ("null", false),
+            ("{}", false),
+            (r#"{"shuffleAddressList":true}"#, true),
+        ] {
+            let json = format!(r#"{{"loadBalancingConfig":[{{"pick_first":{payload}}}]}}"#);
+            let config = ServiceConfig::parse(&json).unwrap();
+            assert!(matches!(
+                config.lb_policies(),
+                [LbPolicyConfig::PickFirst { shuffle_address_list }] if *shuffle_address_list == shuffle
+            ));
+        }
+    }
+
+    #[test]
     fn resolver_keeps_typed_alternatives_after_an_invalid_unused_payload() {
         crate::lb::ensure_default_policies_registered();
         let json = r#"{"loadBalancingConfig":[
             {"unknown_one":{}}, {"ring_hash_experimental":{}},
             {"pick_first":{"shuffleAddressList":"wrong"}},
+            {"pick_first":"wrong"},
             {"pick_first":{"shuffleAddressList":true}}
         ]}"#;
         let doc = ServiceConfig::parse_for_resolver(json).unwrap();

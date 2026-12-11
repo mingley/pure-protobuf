@@ -100,6 +100,21 @@ cargo test --locked -p pbrs-grpc --test resolver -- --exact \
   a24_dns_refresh_validates_only_the_first_supported_policy
 ```
 
+### Selected `pick_first` payloads
+
+At [`b66cb68`](https://github.com/mingley/pure-protobuf/commit/b66cb6814b67952dbf502dbcca43d894b57f76d4), `Channel::connect_uri` accepted `{"pick_first":"wrong"}` at startup. On a live refresh, an oversized Greeter request reached the replacement backend despite the previous 16-byte limit. After the fix, startup returns `InvalidArgument`, a small request still reaches the replacement backend, and the oversized request returns `ResourceExhausted`. A later `{"pick_first":null}` can apply a new method limit. [Rust regression tests](../../../pbrs-grpc/tests/resolver.rs)
+
+The pinned grpc-go client processed the same payload shapes over loopback DNS. The first health call returned `Unavailable` for a selected string. On live updates, a string, array, boolean, or number produced a resolver error and the last valid `waitForReady` setting remained active. Both `{}` and `null` applied the replacement method setting. With valid `round_robin` first and the invalid string second, each backend handled 16 of the 32 calls. Two replays produced the same results. [Go inputs](pick-first-shapes.jsonl) · [Captured results](pick-first-shapes-result.jsonl) · [Official parser](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/balancer/pickfirst/pickfirst.go#L96-L102)
+
+Run the Rust cases from the repository root. For Go, use the [peer replay command](#replay) with `pick-first-shapes.jsonl` as its input.
+
+```sh
+cargo test --locked -p pbrs-grpc --lib pick_first_payload_shape
+cargo test --locked -p pbrs-grpc --test resolver -- --exact \
+  a2_dns_legacy_policy_and_modern_precedence_route_real_calls \
+  a24_dns_rejects_string_pick_first_on_refresh
+```
+
 ## Native load balancer refresh
 
 CH-03b remains open on `fcc4d0a`. A single channel changed from an empty DNS config to a valid `round_robin` config. The probe waited until `Channel::service_config_doc` exposed the new policy by name. The next twelve real RPCs all reached backend A. This distinguishes config adoption from an actual change in routing. [Probe](lb-refresh.rs) · [Channel construction and adoption](../../../pbrs-grpc/src/client/pool.rs)

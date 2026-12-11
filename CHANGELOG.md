@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A DNS channel now rejects a selected `pick_first` whose configuration is a
+  string, number, boolean, or array. Previously such a refresh could silently
+  remove an active request-size limit. Both `{}` and `null` select default
+  settings. [DNS resolver behavior](docs/resolver-contract.md#dns-service-config-choices)
+
 <a id="post-candidate"></a>
 
 ## Development after the 0.2.4 candidate

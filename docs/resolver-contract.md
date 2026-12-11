@@ -71,6 +71,11 @@ Each entry in that list must be an object naming one policy. The resolver
 selects the first registered policy. An invalid option in that policy rejects
 the document, even when a later policy would work. Invalid options in later
 policies do not prevent startup or a method-config refresh.
+`pick_first` accepts an options object or `null`. Both `{"pick_first":{}}` and
+`{"pick_first":null}` use the default address order. If DNS instead selects
+`{"pick_first":"wrong"}`, the initial connection returns `InvalidArgument`.
+On refresh the channel keeps the last valid method settings and can use newly
+resolved addresses.
 `Channel::service_config_doc` retains the valid alternatives in preference
 order. Direct `ServiceConfig::parse` still validates every supplied payload.
 [Native and grpc-go examples](evidence/grpc-a2-dns-20261208/README.md#dns-load-balancing-policy-validation)

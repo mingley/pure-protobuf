@@ -1314,6 +1314,7 @@ const A2_UNMATCHED: &str = r#"grpc_config=[{"clientLanguage":["go"],"serviceConf
 const A2_INVALID: &str = r#"grpc_config=[{"unexpected":true,"serviceConfig":{}}]"#;
 const A24_UNSUPPORTED: &str = r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"unknown_one":{}},{"unknown_two":{}}]}}]"#;
 const A24_INVALID_FIRST: &str = r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"pick_first":{"shuffleAddressList":"wrong"}},{"round_robin":{}}]}}]"#;
+const A24_PICK_FIRST_STRING: &str = r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"pick_first":"wrong"},{"round_robin":{}}]}}]"#;
 const A24_VALID_LIMIT: &str = r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"unknown_one":{}},{"pick_first":{}}],"methodConfig":[{"name":[{}],"maxRequestMessageBytes":16}]}}]"#;
 
 /// Each element is one RR after its component character-strings have been joined.
@@ -1413,6 +1414,12 @@ async fn a2_dns_legacy_policy_and_modern_precedence_route_real_calls() {
             ][..],
             true,
         ),
+        (
+            &[
+                r#"grpc_config=[{"serviceConfig":{"loadBalancingConfig":[{"round_robin":{}},{"pick_first":"wrong"}]}}]"#,
+            ][..],
+            true,
+        ),
     ] {
         let (resolver, _) = a2_resolver(dns.clone(), records);
         let channel = Channel::connect_uri(A2_URI, resolver)
@@ -1426,11 +1433,13 @@ async fn a2_dns_legacy_policy_and_modern_precedence_route_real_calls() {
         unary_tag_is(&client, &second).await;
     }
 
-    let (resolver, _) = a2_resolver(dns, &[A24_INVALID_FIRST]);
-    let err = Channel::connect_uri(A2_URI, resolver)
-        .await
-        .expect_err("invalid first supported policy");
-    assert_eq!(err.code(), Code::InvalidArgument);
+    for records in [&[A24_INVALID_FIRST], &[A24_PICK_FIRST_STRING]] {
+        let (resolver, _) = a2_resolver(dns.clone(), records);
+        let err = Channel::connect_uri(A2_URI, resolver)
+            .await
+            .expect_err("invalid first supported policy");
+        assert_eq!(err.code(), Code::InvalidArgument);
+    }
 }
 
 #[tokio::test]
@@ -1460,6 +1469,15 @@ async fn a24_dns_refresh_validates_only_the_first_supported_policy() {
         "methodConfig":[{"name":[{}],"maxRequestMessageBytes":16}]
     }}]"#];
     assert_invalid_dns_refresh_keeps_limit(&[A24_INVALID_FIRST], valid).await;
+}
+
+#[tokio::test]
+async fn a24_dns_rejects_string_pick_first_on_refresh() {
+    let null_policy = &[r#"grpc_config=[{"serviceConfig":{
+        "loadBalancingConfig":[{"pick_first":null}],
+        "methodConfig":[{"name":[{}],"maxRequestMessageBytes":16}]
+    }}]"#];
+    assert_invalid_dns_refresh_keeps_limit(&[A24_PICK_FIRST_STRING], null_policy).await;
 }
 
 async fn assert_invalid_dns_refresh_keeps_limit(
