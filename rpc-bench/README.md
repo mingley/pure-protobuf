@@ -408,9 +408,17 @@ with the same prost messages used by tonic. The five shapes are `unary`,
 Both bidi shapes send the requested upload body. Load TLS uses TLS 1.3,
 AES-128-GCM and h2 on both transports, with CA and server-name verification.
 
-`--rpc-count=N` requires exactly N successful RPCs before the duration limit.
-A partial run saves its metrics and exits with failure. Fixed counts let
-instruction and allocation measurements subtract setup using N and 2N runs.
+`--rpc-count=N` requires exactly N successful RPCs. The duration limit stops
+new offers. Admitted calls can still finish during the bounded drain. A partial
+run saves its metrics and exits with failure. Fixed counts let instruction and
+allocation measurements subtract setup using N and 2N runs.
+
+`throughput_qps` divides successful RPCs by elapsed seconds from the start
+of the measured schedule through drain and task cleanup (`duration_nanos`).
+Keep rejected offers in the success fraction. A high completion rate with
+many rejections can miss the admission budget. Older open-loop reports through
+`c756df6` stopped the clock before drain while counting successes during it.
+Rebuild both peers and rerun when comparing rates, especially for short runs.
 
 Use `load --warmup-rpcs=W` to complete W sequential RPCs on the connected
 client before starting the measured schedule (default 0, maximum 10,000).

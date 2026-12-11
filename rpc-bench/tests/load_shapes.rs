@@ -479,6 +479,8 @@ fn reply_gap_delivers_the_first_reply_before_completion_on_both_transports() {
                 "--shape=server_stream",
                 "--stream-msgs=2",
                 "--resp-bytes=64",
+                "--distribution=constant",
+                "--rate=100",
                 "--rpc-count=1",
                 "--max-in-flight=1",
                 "--duration-secs=5",
@@ -495,6 +497,13 @@ fn reply_gap_delivers_the_first_reply_before_completion_on_both_transports() {
                 .as_u64()
                 .unwrap();
             let complete = metrics["e2e_latency_nanos"]["p50_nanos"].as_u64().unwrap();
+            // The first offer is due at time zero. The only RPC finishes
+            // during drain, so the throughput window must include it.
+            assert!(
+                metrics["duration_nanos"].as_u64().unwrap() >= complete,
+                "{client} / {peer}: {metrics}"
+            );
+            assert!(metrics["throughput_qps"].as_f64().unwrap() <= 1e9 / complete as f64);
             // One RPC, two messages and one 200 ms gap. Allow half the gap for
             // client scheduling, while requiring visible progress before the last reply.
             assert!(

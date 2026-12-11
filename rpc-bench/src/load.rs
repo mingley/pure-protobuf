@@ -303,7 +303,7 @@ pub struct LoadRecord {
     pub service_latencies_nanos: Vec<u64>,
     /// End-to-end latency measurements in nanoseconds (T_complete - T_sched) including scheduling lag.
     pub e2e_latencies_nanos: Vec<u64>,
-    /// Wall-clock duration of the measurement phase.
+    /// Wall-clock time from the start of the measured schedule through bounded drain.
     pub duration: Duration,
     /// Breakdown of error status codes.
     pub status_errors: BTreeMap<String, u64>,
@@ -736,7 +736,7 @@ impl LoadGenerator {
             result.expect("closed-loop load worker failed");
         }
 
-        self.drain_and_finalize(state, start_time.elapsed(), &mut handles)
+        self.drain_and_finalize(state, start_time, &mut handles)
             .await
     }
 
@@ -822,7 +822,7 @@ impl LoadGenerator {
             scheduled_offset_nanos = scheduled_offset_nanos.saturating_add(interval_nanos);
         }
 
-        self.drain_and_finalize(state, start_time.elapsed(), &mut handles)
+        self.drain_and_finalize(state, start_time, &mut handles)
             .await
     }
 
@@ -909,19 +909,25 @@ impl LoadGenerator {
             }
         }
 
-        self.drain_and_finalize(state, start_time.elapsed(), &mut handles)
+        self.drain_and_finalize(state, start_time, &mut handles)
             .await
     }
 
     async fn drain_and_finalize(
         &self,
         state: Arc<GeneratorState>,
-        measurement_dur: Duration,
+        start_time: Instant,
         handles: &mut JoinSet<()>,
     ) -> LoadRecord {
-        let drain_deadline = Instant::now() + self.cfg.drain_timeout;
-        while state.active_in_flight.load(Ordering::SeqCst) > 0 && Instant::now() < drain_deadline {
-            tokio::time::sleep(Duration::from_millis(2)).await;
+        // Drain on completion notifications. A polling interval would add
+        // arbitrary latency to short runs, especially a single delayed RPC.
+        let deadline = tokio::time::Instant::now() + self.cfg.drain_timeout;
+        while !handles.is_empty() && tokio::time::Instant::now() < deadline {
+            let Ok(Some(result)) = tokio::time::timeout_at(deadline, handles.join_next()).await
+            else {
+                break;
+            };
+            result.expect("open-loop load task failed");
         }
 
         // Settle all tasks before freezing counters so late calls cannot change the report.
@@ -931,6 +937,10 @@ impl LoadGenerator {
                 assert!(error.is_cancelled(), "load task failed: {error}");
             }
         }
+
+        // Successes include calls that finished after the last offer. Stop
+        // their clock only once the same population is frozen.
+        let duration = start_time.elapsed();
 
         // Account for any remaining in-flight requests that did not finish within the drain window
         let unfinished = state.active_in_flight.load(Ordering::SeqCst) as u64;
@@ -964,7 +974,7 @@ impl LoadGenerator {
             scheduling_lags_nanos: state.scheduling_lags.lock().unwrap().clone(),
             service_latencies_nanos: state.service_latencies.lock().unwrap().clone(),
             e2e_latencies_nanos: state.e2e_latencies.lock().unwrap().clone(),
-            duration: measurement_dur,
+            duration,
             status_errors: state.status_errors.lock().unwrap().clone(),
         }
     }
@@ -1337,6 +1347,28 @@ mod tests {
             record.status_errors.get("UNFINISHED"),
             Some(&record.unfinished_calls)
         );
+    }
+
+    #[tokio::test]
+    async fn fixed_count_duration_includes_the_last_completed_call() {
+        let limit = Duration::from_secs(5);
+        for config in [
+            LoadConfig::open_constant(1_000.0, limit),
+            LoadConfig::open_poisson(1_000.0, 42, limit),
+            LoadConfig::closed(1, limit),
+        ] {
+            let record = LoadGenerator::new(config.with_max_calls(1))
+                .run(|| async {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                    Ok(())
+                })
+                .await;
+            record.require_success().unwrap();
+            assert_eq!(record.successful_calls, 1);
+            let metrics = record.to_rpc_metrics();
+            let latency = metrics.e2e_latency_nanos.unwrap().max_nanos;
+            assert!(metrics.duration_nanos >= latency, "{record:?}");
+        }
     }
 
     #[tokio::test]
