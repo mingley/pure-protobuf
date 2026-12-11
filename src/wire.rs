@@ -1554,6 +1554,31 @@ mod tests {
     }
 
     #[test]
+    fn packed_decode_handles_adjacent_wide_values_and_cuts() {
+        // Every following value starts with set payload bits. They must
+        // never leak into the value that ends earlier in the same window.
+        let mut bytes = Vec::new();
+        for width in [9, 5, 8, 6, 7, 2, 10] {
+            bytes.push(0xff);
+            for group in 1..width - 1 {
+                bytes.push(0x80 | (width * 7 + group));
+            }
+            bytes.push(if width == 10 { 1 } else { 0x7f });
+        }
+        for end in 0..=bytes.len() {
+            check_one_varint_input(&bytes[..end]);
+        }
+
+        let start = bytes.len();
+        bytes.extend_from_slice(&[0xff; 16]);
+        for tenth in [2, 0x80, 0xff] {
+            bytes[start + 9] = tenth;
+            check_one_varint_input(&bytes[..start + 15]);
+            check_one_varint_input(&bytes);
+        }
+    }
+
+    #[test]
     fn packed_decode_preserves_the_prefix_at_every_tenth_byte() {
         // A two-byte value and an overlong zero leave a full 16-byte
         // window at offset 12.

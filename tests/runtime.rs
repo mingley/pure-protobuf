@@ -132,6 +132,37 @@ fn packed_runs_and_unpacked_values_keep_order_through_replacement() {
 }
 
 #[test]
+fn packed_wide_int64_runs_read_and_reserialize_in_order() {
+    let values = [
+        i64::MAX,
+        (1 << 35) - 1,
+        (1 << 56) - 1,
+        (1 << 42) - 1,
+        (1 << 49) - 1,
+        -1,
+        0,
+    ];
+    let mut message = TestAllTypesProto3::new();
+    message.set_packed_int64(values);
+    let canonical = Serialize::serialize(&message).unwrap();
+    // A second 16-byte run puts a non-minimal five-byte zero in the
+    // bulk loop immediately before the set bits of a negative value.
+    let mut input = canonical.clone();
+    input.extend_from_slice(&[0xe2, 4, 16, 0x80, 0x80, 0x80, 0x80, 0]);
+    input.extend_from_slice(&[0xff; 9]);
+    input.extend_from_slice(&[1, 127]);
+    let parsed = TestAllTypesProto3::parse(&input).unwrap();
+    let mut expected = values.to_vec();
+    expected.extend_from_slice(&[0, -1, 127]);
+    assert_eq!(parsed.packed_int64().iter().collect::<Vec<_>>(), expected);
+    message.set_packed_int64(expected);
+    assert_eq!(
+        Serialize::serialize(&parsed).unwrap(),
+        Serialize::serialize(&message).unwrap()
+    );
+}
+
+#[test]
 fn packed_eight_byte_values_still_require_a_complete_tail() {
     let mut bytes = vec![0xe2, 4, 16]; // packed_int64, field 76
     for _ in 0..2 {
