@@ -1,0 +1,17 @@
+--- a/src/lazy.rs
++++ b/src/lazy.rs
+@@ -890,12 +890,11 @@
+         }
+     }
+
++    #[inline(never)]
+     pub fn from_owned(msg: T) -> Self {
+-        let parsed = crate::rt::MemoCell::new();
+-        let _ = parsed.set(msg);
+         Self {
+             inner: Some(Box::new(LazyInner {
+-                parsed,
++                parsed: crate::rt::MemoCell::from(msg),
+                 wire: None,
+                 prevalidated: false,
+             })),
