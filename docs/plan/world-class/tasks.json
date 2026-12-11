@@ -13215,6 +13215,8 @@
   {
    "id": "SB-27d",
    "title": "Test whether more precise constant-rate pacing reduces gRPC offer bursts",
+   "status": "done",
+   "implementer": "Codex",
    "lane": "SB",
    "milestone": "M0",
    "priority": "P1",
@@ -13254,7 +13256,9 @@
     "SB-27b"
    ],
    "evidence": [
-    "At 32,000/s the intended interval is 31.25 microseconds. In four SB-27c traces the observed medians were under 1 microsecond and p99 exceeded 1 millisecond. The trace explains why the local client comparison cannot establish capacity. docs/evidence/grpc-offer-trace-20261211/README.md"
+    "At 32,000/s the intended interval is 31.25 microseconds. In four SB-27c traces the observed medians were under 1 microsecond and p99 exceeded 1 millisecond. The trace explains why the local client comparison cannot establish capacity. docs/evidence/grpc-offer-trace-20261211/README.md",
+    "Dev-loop decision, 2026-12-11. Hold the interruptible timer worker patch against 4825d6ff7e22c2fc5d251a977817b31a979976a0. Two counterbalanced blocks per client, 56 cells. At 32,000/s the timer reduced timing-run rejections from 8,154 to 393 across the two clients. At 2,000/s all four paired p99s and client CPU costs increased. Even median lag exceeded the section 4.1 headroom limit with both timers. No transport speed conclusion. SB-22 still needs independent hosts and a qualified generator.",
+    "Replay python3 -B docs/evidence/grpc-constant-pacing-20261211/test_summary.py and python3 -B docs/evidence/grpc-constant-pacing-20261211/summarize.py. See docs/evidence/grpc-constant-pacing-20261211/README.md for the patch, pinned workloads and per-cell results. Both arms passed cargo test --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench --test worker --test fairness --test load_shapes --test tonic_fairness with cancellation and delayed-offer controls."
    ]
   }
  ],

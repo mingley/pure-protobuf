@@ -89,9 +89,10 @@ uses a corrected throughput clock that includes drained calls. In that local
 study the native client met the budget twice at 8,000 and 16,000 offers/s.
 Both clients missed a low-rate block. In a [separate diagnostic](docs/evidence/grpc-offer-trace-20261211/README.md),
 3,169 of 6,595 rejected offers at 32,000/s had all 32 task starts pending
-when sampled. SB-27d should test whether more precise pacing reduces those
-bursts within the same CPU budget. SB-22 still needs independent hosts and
-sustained load.
+when sampled. The [SB-27d timer trial](docs/evidence/grpc-constant-pacing-20261211/README.md)
+reduced overload rejections but worsened low-rate p99 and client CPU.
+Keep the patch out of the benchmark. SB-22 needs verified generator
+headroom, independent hosts and sustained load.
 
 Sizing the response scratch space to the producer channel cut requested bytes
 by 12% on the four-reply case. Tonic still had lower short-stream p99 and higher
