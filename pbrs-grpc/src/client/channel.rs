@@ -1039,7 +1039,10 @@ impl super::Channel {
     ///
     /// The initial lookup runs now, so an unresolvable target fails here;
     /// sockets stay lazy and each dial reads the current snapshot without
-    /// awaiting, so resolver updates never block picks. `dns:` needs
+    /// awaiting. To survive an invalid first DNS service config, opt into
+    /// [`ResolverConfig::with_dns_service_config_recovery`](crate::resolver::ResolverConfig::with_dns_service_config_recovery).
+    /// The default behavior returns [`InvalidArgument`](crate::Code::InvalidArgument).
+    /// `dns:` needs
     /// explicit bounds via
     /// [`ResolverConfig::with_dns`](crate::resolver::ResolverConfig::with_dns);
     /// the static schemes use
@@ -1347,7 +1350,7 @@ impl super::Channel {
     #[must_use]
     pub fn connected(&self) -> bool {
         if let PoolEndpoint::Resolved { picker, .. } = &self.inner.endpoint {
-            return picker.borrow().connected();
+            return picker.borrow().as_ref().is_some_and(|p| p.connected());
         }
         let mut contended = false;
         for slot in &self.inner.slots {

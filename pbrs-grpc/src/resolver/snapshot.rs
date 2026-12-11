@@ -14,15 +14,24 @@ pub enum ResolvedAddress {
     UnixAbstract(Vec<u8>),
 }
 
+/// Preserve the difference between an address-only update, a failed
+/// first choice, an absent choice and an explicitly selected `{}`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ConfigUpdate {
+    Unchanged,
+    Invalid,
+    UseDefault,
+    Document(String),
+}
+
 /// A full resolution result: ordered, deduplicated addresses plus a
-/// monotonic generation. Readers hold an `Arc<Resolution>`; publishers
-/// bump the generation only when the address list actually changes, so
-/// a repeated identical answer never disturbs healthy connections.
+/// monotonic generation. A change to the addresses or service config
+/// advances the generation. Identical answers leave connections alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Resolution {
     addresses: Vec<ResolvedAddress>,
     generation: u64,
-    service_config: Option<String>,
+    pub(crate) config: ConfigUpdate,
 }
 
 impl Resolution {
@@ -39,14 +48,18 @@ impl Resolution {
         Self {
             addresses: out,
             generation,
-            service_config: None,
+            config: ConfigUpdate::Unchanged,
         }
     }
 
     /// Attach a resolver-delivered service-config document (raw JSON).
     #[must_use]
-    pub fn with_service_config(mut self, json: Option<String>) -> Self {
-        self.service_config = json;
+    pub fn with_service_config(self, json: Option<String>) -> Self {
+        self.with_config(json.map_or(ConfigUpdate::Unchanged, ConfigUpdate::Document))
+    }
+
+    pub(super) fn with_config(mut self, config: ConfigUpdate) -> Self {
+        self.config = config;
         self
     }
 
@@ -59,7 +72,7 @@ impl Resolution {
         Self {
             addresses: Vec::new(),
             generation,
-            service_config: None,
+            config: ConfigUpdate::Unchanged,
         }
     }
 
@@ -77,10 +90,22 @@ impl Resolution {
 
     /// Resolver-delivered service-config JSON, if the resolver provides
     /// one (DNS TXT via A2). Consumers parse and adopt with A21
-    /// fallback: invalid replaces nothing.
+    /// fallback. The empty reset document represents a return to defaults.
+    /// A channel can substitute its caller-supplied default at adoption.
     #[must_use]
     pub fn service_config(&self) -> Option<&str> {
-        self.service_config.as_deref()
+        match &self.config {
+            ConfigUpdate::Document(json) => Some(json),
+            ConfigUpdate::UseDefault => Some("{}"),
+            ConfigUpdate::Unchanged | ConfigUpdate::Invalid => None,
+        }
+    }
+
+    /// Whether the DNS resolver rejected the first TXT choice before
+    /// it had a JSON document to pass to the channel.
+    #[must_use]
+    pub fn invalid_service_config_choice(&self) -> bool {
+        matches!(self.config, ConfigUpdate::Invalid)
     }
 
     /// Whether no address is eligible.

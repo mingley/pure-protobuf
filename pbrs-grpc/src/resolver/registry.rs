@@ -43,6 +43,12 @@ pub struct ResolverConfig {
     dns: Option<DnsConfig>,
     dns_provider: Option<Arc<dyn DnsLookup>>,
     txt_provider: Option<Arc<dyn TxtLookup>>,
+    pub(crate) dns_recovery: Option<DnsRecovery>,
+}
+
+#[derive(Clone)]
+pub(crate) struct DnsRecovery {
+    pub(crate) default: Option<Arc<str>>,
 }
 
 impl core::fmt::Debug for ResolverConfig {
@@ -51,6 +57,7 @@ impl core::fmt::Debug for ResolverConfig {
             .field("dns", &self.dns)
             .field("dns_provider", &self.dns_provider.is_some())
             .field("txt_provider", &self.txt_provider.is_some())
+            .field("dns_recovery", &self.dns_recovery.is_some())
             .finish()
     }
 }
@@ -69,8 +76,7 @@ impl ResolverConfig {
     pub fn with_dns(dns: DnsConfig) -> Self {
         Self {
             dns: Some(dns),
-            dns_provider: None,
-            txt_provider: None,
+            ..Self::default()
         }
     }
 
@@ -81,7 +87,7 @@ impl ResolverConfig {
         Self {
             dns: Some(dns),
             dns_provider: Some(provider),
-            txt_provider: None,
+            ..Self::default()
         }
     }
 
@@ -90,6 +96,45 @@ impl ResolverConfig {
     #[must_use]
     pub fn with_txt_provider(mut self, provider: Arc<dyn TxtLookup>) -> Self {
         self.txt_provider = Some(provider);
+        self
+    }
+
+    /// Keep a DNS channel alive when its first service config is invalid.
+    ///
+    /// With `None`, fail-fast calls return [`Unavailable`](crate::Code::Unavailable)
+    /// until DNS recovers. Wait-for-ready calls can wait through the refresh.
+    /// Give them a deadline. With `Some(json)`, the channel can use that
+    /// service config immediately, including an explicit `"{}"`.
+    ///
+    /// Missing TXT and no matching choice use the supplied default or an
+    /// empty config. A valid DNS choice supersedes the default. Later invalid
+    /// updates keep the last good settings. [`Channel::connect_uri`](crate::Channel::connect_uri)
+    /// validates the default even if a DNS choice wins. Initial address
+    /// lookup errors still fail construction. Other schemes are unaffected.
+    ///
+    /// Without this option, an invalid first DNS config fails construction.
+    ///
+    /// ```no_run
+    /// use pbrs_grpc::{Channel, GreeterClient, HelloRequest, Request, Status};
+    /// use pbrs_grpc::resolver::{DnsConfig, ResolverConfig};
+    /// use std::time::Duration;
+    ///
+    /// async fn greet(bounds: DnsConfig) -> Result<(), Status> {
+    ///     let resolver = ResolverConfig::with_dns(bounds)
+    ///         .with_dns_service_config_recovery(None);
+    ///     let channel = Channel::connect_uri("dns:///greeter.example.com:50051", resolver).await?;
+    ///     let mut request = Request::new(HelloRequest::new());
+    ///     request.set_wait_for_ready(true);
+    ///     request.set_timeout(Duration::from_secs(5));
+    ///     GreeterClient::new(channel).say_hello(request).await?;
+    ///     Ok(())
+    /// }
+    /// ```
+    #[must_use]
+    pub fn with_dns_service_config_recovery(mut self, default: Option<&str>) -> Self {
+        self.dns_recovery = Some(DnsRecovery {
+            default: default.map(Arc::from),
+        });
         self
     }
 

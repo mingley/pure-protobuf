@@ -30,10 +30,12 @@ mod txt;
 
 pub use dns::{DnsConfig, DnsLookup, DnsScheme, SystemDns, skips_txt_lookup};
 pub use fixed::{Ipv4Scheme, Ipv6Scheme, PassthroughScheme, UnixAbstractScheme, UnixScheme};
+pub(crate) use registry::DnsRecovery;
 pub use registry::{
     BuiltResolver, ResolverConfig, ResolverFactory, ResolverHandle, ResolverTask,
     register_resolver_factory, resolver_for,
 };
+pub(crate) use snapshot::ConfigUpdate;
 pub use snapshot::{Resolution, ResolvedAddress};
 pub use target::{ParsedTarget, parse_target_uri};
 pub use txt::{SystemTxt, TxtLookup, grpc_config_name};

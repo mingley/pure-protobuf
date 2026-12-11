@@ -7,7 +7,7 @@
 //! [`DnsConfig`]; nothing is defaulted.
 
 use super::registry::{BuiltResolver, ResolverConfig, ResolverFactory, ResolverTask};
-use super::snapshot::{Resolution, ResolvedAddress};
+use super::snapshot::{ConfigUpdate, Resolution, ResolvedAddress};
 use super::target::{ParsedTarget, split_host_port};
 use super::txt::{SystemTxt, TxtLookup, grpc_config_name};
 use crate::status::Status;
@@ -188,10 +188,14 @@ impl ResolverFactory for DnsScheme {
                 provider: txt,
                 name: txt_name,
             };
-            let mut initial_txt = None;
-            txt.update(&mut initial_txt).await?;
-            let initial =
-                Arc::new(Resolution::new(initial, 0).with_service_config(initial_txt.clone()));
+            let mut initial_txt = ConfigUpdate::Unchanged;
+            if let Err(error) = txt.update(&mut initial_txt).await {
+                if config.dns_recovery.is_none() {
+                    return Err(error);
+                }
+                initial_txt = ConfigUpdate::Invalid;
+            }
+            let initial = Arc::new(Resolution::new(initial, 0).with_config(initial_txt.clone()));
             let (tx, rx) = watch::channel(Arc::clone(&initial));
             let task = tokio::spawn(refresh_loop(
                 provider,
@@ -230,19 +234,19 @@ struct TxtSource {
 }
 
 impl TxtSource {
-    async fn update(&self, previous: &mut Option<String>) -> Result<(), Status> {
+    async fn update(&self, previous: &mut ConfigUpdate) -> Result<(), Status> {
         let (Some(provider), Some(name)) = (&self.provider, &self.name) else {
             return Ok(());
         };
         let Ok(records) = provider.fetch_txt(name).await else {
             return Ok(());
         };
-        let selected = super::choices::select(records)?;
-        if selected.is_some() || previous.is_some() {
-            // On a successful lookup with no choice, A21 restores the empty
-            // default. A channel that already adopted a document needs an
-            // explicit replacement. A cold channel can keep its empty slot.
-            *previous = Some(selected.unwrap_or_else(|| "{}".to_owned()));
+        if let Some(json) = super::choices::select(records)? {
+            *previous = ConfigUpdate::Document(json);
+        } else if *previous != ConfigUpdate::Unchanged {
+            // A successful empty answer can unblock a cold channel even
+            // if the address list has not changed.
+            *previous = ConfigUpdate::UseDefault;
         }
         Ok(())
     }
@@ -258,7 +262,7 @@ async fn refresh_loop(
     dns: DnsConfig,
     tx: watch::Sender<Arc<Resolution>>,
     initial: Arc<Resolution>,
-    mut service_config: Option<String>,
+    mut service_config: ConfigUpdate,
     txt: TxtSource,
 ) {
     let mut current = initial;
@@ -277,12 +281,9 @@ async fn refresh_loop(
                     tracing::debug!(%error, "ignoring an invalid DNS service config");
                 }
                 let next = Arc::new(
-                    Resolution::new(addrs, generation + 1)
-                        .with_service_config(service_config.clone()),
+                    Resolution::new(addrs, generation + 1).with_config(service_config.clone()),
                 );
-                if next.addresses() != current.addresses()
-                    || next.service_config() != current.service_config()
-                {
+                if next.addresses() != current.addresses() || next.config != current.config {
                     generation += 1;
                     current = next;
                     if tx.send(Arc::clone(&current)).is_err() {

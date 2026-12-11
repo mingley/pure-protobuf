@@ -243,13 +243,13 @@ pub(crate) enum Endpoint {
     Once,
     /// Resolver-managed target. `display` is the original target URI
     /// (never a resolved IP); `current` is the latest snapshot. Each
-    /// dial borrows the current `Arc` without awaiting, so resolver
-    /// updates never block picks.
+    /// dial borrows the current `Arc` without awaiting. During opt-in
+    /// DNS startup recovery the picker can be absent until a refresh.
     Resolved {
         display: String,
         current: watch::Receiver<Arc<Resolution>>,
         /// Published only after a new policy has its initial address list.
-        picker: watch::Receiver<Arc<ResolverPicker>>,
+        picker: resolved::PickerWatch,
     },
     /// Full-URI identities, separate from public resolver address identity.
     Balanced(Arc<balanced::Balanced>),
@@ -477,8 +477,15 @@ pub(crate) async fn connect_uri_inner(
     };
     let channelz = crate::channelz::Registry::global_shared().register_channel(uri, uri);
     let shared = SharedServiceConfig::default();
-    let (picker, handle) =
-        resolved::start(built, shared.clone(), channelz.id(), config.age_grace()).await?;
+    let recovery = resolver.dns_recovery.filter(|_| target.scheme == "dns");
+    let (picker, handle) = resolved::start(
+        built,
+        shared.clone(),
+        channelz.id(),
+        config.age_grace(),
+        recovery,
+    )
+    .await?;
     let endpoint = Endpoint::Resolved {
         display: uri.to_owned(),
         current: handle.watch.clone(),
@@ -2789,7 +2796,7 @@ mod tests {
             .sum();
         let mut busy = 0;
         let active = match &channel.inner.endpoint {
-            super::Endpoint::Resolved { picker, .. } => Some(picker.borrow().clone()),
+            super::Endpoint::Resolved { picker, .. } => picker.borrow().clone(),
             _ => None,
         };
         if let Some(picker) = &active {

@@ -7,29 +7,34 @@ use super::{
     drain_entries, empty_slot, ensure_default_policies_registered, first_registered_policy,
     instantiate, reconcile_rr,
 };
-use crate::channelz::{ChannelId, Registry, TraceSeverity};
-use crate::resolver::{BuiltResolver, ResolvedAddress};
+use crate::channelz::{ChannelId, Connectivity, Registry, TraceSeverity};
+use crate::resolver::{BuiltResolver, ConfigUpdate, DnsRecovery, Resolution, ResolvedAddress};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{Mutex, watch};
 
+/// No picker is published while waiting for a usable first DNS config.
+pub(crate) type PickerWatch = watch::Receiver<Option<Arc<ResolverPicker>>>;
+
 pub(crate) struct ResolverPicker {
+    choice: LbPolicyConfig,
     pub(super) policy: LbPolicy,
     pub(super) table: RrTable,
     sticky: Option<Arc<Mutex<ConnSlot>>>,
 }
 
 impl ResolverPicker {
-    fn new(config: &LbPolicyConfig) -> Result<Self, Status> {
-        let policy = instantiate(config).map_err(|_| {
+    fn new(config: LbPolicyConfig) -> Result<Self, Status> {
+        let policy = instantiate(&config).map_err(|_| {
             Status::invalid_argument(format!(
                 "loadBalancingConfig selected {:?}, which has no runtime in this build",
                 config.name()
             ))
         })?;
         Ok(Self {
+            choice: config,
             sticky: matches!(policy, LbPolicy::PickFirst(_)).then(|| Arc::new(empty_slot())),
             policy,
             table: RrTable::new(),
@@ -75,43 +80,87 @@ fn select(config: Option<&ServiceConfig>) -> Result<LbPolicyConfig, Status> {
         .ok_or_else(|| Status::invalid_argument("loadBalancingConfig lists no registered policy"))
 }
 
+struct Initial {
+    json: Option<String>,
+    config: Option<ServiceConfig>,
+    picker: ResolverPicker,
+}
+
+impl Initial {
+    fn prepare(json: Option<&str>) -> Result<Self, Status> {
+        let config = json.map(ServiceConfig::parse_for_resolver).transpose()?;
+        let picker = ResolverPicker::new(select(config.as_ref())?)?;
+        Ok(Self {
+            json: json.map(str::to_owned),
+            config,
+            picker,
+        })
+    }
+
+    fn resolve(
+        snapshot: &Resolution,
+        recovery: Option<&DnsRecovery>,
+    ) -> Result<Option<Self>, Status> {
+        // Validate caller input even when the first DNS answer overrides it.
+        // Never silently substitute an implicit empty config for invalid DNS.
+        let fallback = recovery
+            .and_then(|r| r.default.as_deref())
+            .map(|json| Self::prepare(Some(json)))
+            .transpose()?;
+        if snapshot.invalid_service_config_choice()
+            || (snapshot.service_config().is_none() && fallback.is_some())
+        {
+            return Ok(fallback);
+        }
+        match Self::prepare(snapshot.service_config()) {
+            Ok(initial) => Ok(Some(initial)),
+            Err(_) if recovery.is_some() => Ok(fallback),
+            Err(error) => Err(error),
+        }
+    }
+}
+
 pub(super) async fn start(
     built: BuiltResolver,
     shared: SharedServiceConfig,
     channel_id: ChannelId,
     grace: Duration,
-) -> Result<(watch::Receiver<Arc<ResolverPicker>>, ResolverHandle), Status> {
+    recovery: Option<DnsRecovery>,
+) -> Result<(PickerWatch, ResolverHandle), Status> {
     ensure_default_policies_registered();
     let mut previous = Arc::clone(&built.initial);
-    let mut adopted = previous.service_config().map(str::to_owned);
-    let config = adopted
-        .as_deref()
-        .map(ServiceConfig::parse_for_resolver)
-        .transpose()?;
-    let mut selected = select(config.as_ref())?;
-    let mut active = Arc::new(ResolverPicker::new(&selected)?);
-    active.policy.update(previous.addresses().to_vec()).await;
-    let name = if config
-        .as_ref()
-        .is_none_or(|cfg| cfg.lb_policies().is_empty())
-    {
-        "pick_first (default)"
+    let initial = Initial::resolve(&previous, recovery.as_ref())?;
+    let (mut active, mut adopted) = if let Some(initial) = initial {
+        initial
+            .picker
+            .policy
+            .update(previous.addresses().to_vec())
+            .await;
+        if let Some(config) = initial.config {
+            shared.set(config);
+        }
+        Registry::global().trace_channel(
+            channel_id,
+            TraceSeverity::Info,
+            format!(
+                "Initial resolution: {} addresses (LB policy: {})",
+                previous.addresses().len(),
+                initial.picker.choice.name()
+            ),
+        );
+        (Some(Arc::new(initial.picker)), initial.json)
     } else {
-        selected.name()
+        Registry::global().set_channel_state(channel_id, Connectivity::TransientFailure);
+        Registry::global().trace_channel(
+            channel_id,
+            TraceSeverity::Warning,
+            "Invalid initial DNS service config, waiting for refresh".to_owned(),
+        );
+        (None, None)
     };
-    Registry::global().trace_channel(
-        channel_id,
-        TraceSeverity::Info,
-        format!(
-            "Initial resolution: {} addresses (LB policy: {name})",
-            previous.addresses().len()
-        ),
-    );
-    if let Some(config) = config {
-        shared.set(config);
-    }
     let mut handle = built.into_handle();
-    let (publish, picker) = watch::channel(Arc::clone(&active));
+    let default = recovery.and_then(|r| r.default);
+    let (publish, picker) = watch::channel(active.clone());
     let mut updates = handle.watch.clone();
     if updates.has_changed().is_err() && Arc::ptr_eq(&previous, &updates.borrow()) {
         return Ok((picker, handle));
@@ -120,38 +169,47 @@ pub(super) async fn start(
         while updates.changed().await.is_ok() {
             let snapshot = updates.borrow_and_update().clone();
             let addrs = snapshot.addresses();
-            // A21: a missing or unusable document preserves both the last
-            // method config and the picker. Its address update still applies.
-            let next = snapshot
-                .service_config()
+            // Only a successful answer with no choice resets the default.
+            // An address-only update cannot unblock a failed startup.
+            let json = match &snapshot.config {
+                ConfigUpdate::UseDefault => Some(default.as_deref().unwrap_or("{}")),
+                _ => snapshot.service_config(),
+            };
+            let next = json
                 .filter(|json| Some(*json) != adopted.as_deref())
                 .and_then(|json| {
                     let config = ServiceConfig::parse_for_resolver(json).ok()?;
                     let choice = select(Some(&config)).ok()?;
-                    let replacement = (choice != selected)
-                        .then(|| ResolverPicker::new(&choice))
+                    let replacement = active
+                        .as_ref()
+                        .is_none_or(|p| p.choice != choice)
+                        .then(|| ResolverPicker::new(choice))
                         .transpose()
                         .ok()?;
-                    Some((json, config, choice, replacement))
+                    Some((json, config, replacement))
                 });
             // A caller that observes the new method config must also see
             // the new address list, even when the policy is unchanged.
-            if let Some((_, _, _, Some(fresh))) = &next {
+            if let Some((_, _, Some(fresh))) = &next {
                 fresh.policy.update(addrs.to_vec()).await;
-            } else if addrs != previous.addresses() {
+            } else if let Some(active) = active.as_ref().filter(|_| addrs != previous.addresses()) {
                 active.policy.update(addrs.to_vec()).await;
                 reconcile_rr(&active.table, addrs, grace).await;
             }
-            if let Some((json, config, choice, replacement)) = next {
+            if let Some((json, config, replacement)) = next {
                 if let Some(fresh) = replacement {
-                    let old = std::mem::replace(&mut active, Arc::new(fresh));
-                    selected = choice;
+                    let old = active.replace(Arc::new(fresh));
+                    if old.is_none() {
+                        Registry::global().set_channel_state(channel_id, Connectivity::Idle);
+                    }
                     // Wake pending picks only after publishing both changes.
                     publish.send_modify(|current| {
-                        *current = Arc::clone(&active);
+                        *current = active.clone();
                         shared.set(config);
                     });
-                    old.retire(grace).await;
+                    if let Some(old) = old {
+                        old.retire(grace).await;
+                    }
                 } else {
                     shared.set(config);
                 }
@@ -230,7 +288,7 @@ pub(super) struct Call<'a> {
 #[inline(never)]
 pub(super) fn acquire<'a>(
     inner: &'a Arc<ChannelInner>,
-    picker: &'a watch::Receiver<Arc<ResolverPicker>>,
+    picker: &'a PickerWatch,
     display: &'a str,
     wait_for_ready: bool,
     observer: Option<&'a dyn LifecycleObserver>,
@@ -246,7 +304,14 @@ pub(super) fn acquire<'a>(
         };
         let mut changes = picker.clone();
         loop {
-            let current = changes.borrow_and_update().clone();
+            let Some(current) = changes.borrow_and_update().clone() else {
+                if !wait_for_ready || changes.changed().await.is_err() {
+                    return Err(Status::unavailable(
+                        "waiting for a valid DNS service config",
+                    ));
+                }
+                continue;
+            };
             let attempt = async {
                 match (&current.policy, &current.sticky) {
                     (LbPolicy::PickFirst(policy), Some(slot)) => {

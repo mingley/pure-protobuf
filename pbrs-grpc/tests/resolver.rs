@@ -1500,6 +1500,193 @@ async fn wait_for_dns_policy(channel: &Channel, name: &str, cap: Option<usize>) 
     .expect("channel adopted DNS service config");
 }
 
+const DNS_MALFORMED: &[&str] = &["grpc_config=[{"];
+const DNS_EXCLUDED: &[&str] = &[
+    r#"grpc_config=[{"percentage":0,"serviceConfig":{"loadBalancingConfig":[{"round_robin":{}}]}}]"#,
+];
+const DNS_DEFAULT: &str = r#"{
+    "loadBalancingConfig":[{"pick_first":{}}],
+    "methodConfig":[{"name":[{}],"maxRequestMessageBytes":16}]
+}"#;
+
+#[tokio::test]
+async fn dns_startup_invalid_without_default_recovers_pending_rpc() {
+    let (a, calls_a, _guard_a) = serve_named("A").await;
+    let (b, calls_b, _guard_b) = serve_named("B").await;
+    for initial in [DNS_MALFORMED, &[A24_PICK_FIRST_STRING]] {
+        let (resolver, records) = a2_resolver(Arc::new(FixedAddrs(vec![a, b])), initial);
+        let resolver = resolver.with_dns_service_config_recovery(None);
+        let channel = Channel::connect_uri(A2_URI, resolver)
+            .await
+            .expect("recoverable startup")
+            .max_concurrent_rpcs(1);
+        let client = GreeterClient::new(channel.clone());
+        let fail_fast = || client.say_hello(Request::new(req("ada")));
+        let wait_ready = || {
+            let mut request = Request::new(req("ada"));
+            request.set_wait_for_ready(true);
+            request
+        };
+        let err = tokio::time::timeout(Duration::from_secs(5), fail_fast())
+            .await
+            .expect("fail-fast completes before DNS recovery")
+            .unwrap_err();
+        assert_eq!(err.code(), Code::Unavailable);
+        let mut timed = wait_ready();
+        timed.set_timeout(Duration::from_millis(50));
+        let err = tokio::time::timeout(Duration::from_secs(5), client.say_hello(timed))
+            .await
+            .expect("deadline bounds the wait")
+            .unwrap_err();
+        assert_eq!(err.code(), Code::DeadlineExceeded);
+
+        // Poll twice with a one-RPC budget. Cancelling the first waiter must
+        // return its permit before the second waiter can reach the picker.
+        for cancel in [true, false] {
+            let mut waiting = client.say_hello(wait_ready());
+            tokio::select! {
+                biased;
+                result = &mut waiting => panic!("call completed before recovery: {result:?}"),
+                () = tokio::task::yield_now() => {}
+            }
+            assert_eq!(
+                fail_fast().await.unwrap_err().code(),
+                Code::ResourceExhausted
+            );
+            assert!(!channel.connected());
+            if cancel {
+                if initial == DNS_MALFORMED {
+                    waiting.handle().cancel();
+                    let error = tokio::time::timeout(Duration::from_secs(5), waiting)
+                        .await
+                        .expect("cancelled before recovery")
+                        .unwrap_err();
+                    assert_eq!(error.code(), Code::Cancelled);
+                } else {
+                    drop(waiting);
+                }
+                continue;
+            }
+            // Only TXT changes. The address set is identical throughout.
+            records.send(&[A24_ROUND_ROBIN]).unwrap();
+            let reply = tokio::time::timeout(Duration::from_secs(5), waiting)
+                .await
+                .expect("pending call woke after DNS recovery")
+                .unwrap();
+            assert_eq!(reply.into_inner().message(), "A:ada");
+        }
+        unary_tag_is(&client, "B:ada").await;
+        drop(client);
+        drop(channel);
+        tokio::time::timeout(Duration::from_secs(5), records.closed())
+            .await
+            .expect("last channel owner stopped TXT refresh");
+    }
+    assert_eq!(calls_a.load(Ordering::SeqCst), 2);
+    assert_eq!(calls_b.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn dns_startup_empty_answer_clears_channelz_failure_without_address_churn() {
+    use pbrs_grpc::channelz::{Channelz, ChannelzService, GetTopChannelsRequest, State};
+
+    async fn state(uri: &str) -> Option<State> {
+        let mut query = GetTopChannelsRequest::new();
+        query.set_max_results(1000);
+        let channels = ChannelzService::shared_global()
+            .get_top_channels(Request::new(query))
+            .await
+            .unwrap();
+        channels
+            .get_ref()
+            .channel()
+            .into_iter()
+            .find(|ch| ch.data().target().to_str() == Ok(uri))
+            .map(|ch| ch.data().state().state())
+    }
+
+    let (a, calls, _guard) = serve_named("A").await;
+    let uri = format!("dns:///a2.invalid:{}", a.port());
+    let (resolver, records) = a2_resolver(Arc::new(FixedAddrs(vec![a])), DNS_MALFORMED);
+    let channel = Channel::connect_uri(&uri, resolver.with_dns_service_config_recovery(None))
+        .await
+        .unwrap();
+    assert_eq!(state(&uri).await, Some(State::TransientFailure));
+    records.send(&[]).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while state(&uri).await != Some(State::Idle) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("an absent config permits lazy connection");
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let client = GreeterClient::new(channel);
+    unary_tag_is(&client, "A:ada").await;
+    assert_eq!(state(&uri).await, Some(State::Ready));
+    drop(client);
+    assert_eq!(state(&uri).await, None);
+}
+
+#[tokio::test]
+async fn dns_startup_applies_default_until_dns_selects_a_config() {
+    let (a, _, _guard_a) = serve_named("A").await;
+    let (b, _, _guard_b) = serve_named("B").await;
+    for (initial, default) in [
+        (DNS_MALFORMED, Some(DNS_DEFAULT)),
+        (&[A24_PICK_FIRST_STRING], Some(DNS_DEFAULT)),
+        (DNS_EXCLUDED, Some(DNS_DEFAULT)),
+        (&[], Some(DNS_DEFAULT)),
+        (DNS_EXCLUDED, None),
+        (&[], None),
+    ] {
+        let (resolver, records) = a2_resolver(Arc::new(FixedAddrs(vec![a, b])), initial);
+        let resolver = resolver.with_dns_service_config_recovery(default);
+        let channel = Channel::connect_uri(A2_URI, resolver).await.unwrap();
+        let client = GreeterClient::new(channel.clone());
+        unary_tag_is(&client, "A:ada").await;
+        let large = || client.say_hello(Request::new(req("too long for sixteen bytes")));
+        if default.is_some() {
+            assert_eq!(large().await.unwrap_err().code(), Code::ResourceExhausted);
+        } else {
+            assert_eq!(
+                large().await.unwrap().into_inner().message(),
+                "A:too long for sixteen bytes"
+            );
+        }
+        records.send(&[A24_ROUND_ROBIN]).unwrap();
+        wait_for_dns_policy(&channel, "round_robin", None).await;
+        assert_eq!(
+            large().await.unwrap().into_inner().message(),
+            "A:too long for sixteen bytes"
+        );
+        unary_tag_is(&client, "B:ada").await;
+    }
+}
+
+#[tokio::test]
+async fn dns_startup_validates_default_and_distinguishes_selected_empty_config() {
+    let (a, _, _guard) = serve_named("A").await;
+    let dns = Arc::new(FixedAddrs(vec![a]));
+    let (resolver, _) = a2_resolver(dns.clone(), &[A24_ROUND_ROBIN]);
+    let invalid = r#"{"loadBalancingConfig":[{"pick_first":"wrong"}]}"#;
+    let resolver = resolver.with_dns_service_config_recovery(Some(invalid));
+    let err = Channel::connect_uri(A2_URI, resolver).await.unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument);
+
+    let (resolver, records) = a2_resolver(dns, &[r#"grpc_config=[{"serviceConfig":{}}]"#]);
+    let resolver = resolver.with_dns_service_config_recovery(Some(DNS_DEFAULT));
+    let channel = Channel::connect_uri(A2_URI, resolver).await.unwrap();
+    let client = GreeterClient::new(channel.clone());
+    let large = || client.say_hello(Request::new(req("too long for sixteen bytes")));
+    large()
+        .await
+        .expect("explicit empty config overrides default");
+    records.send(&[]).unwrap();
+    wait_for_dns_policy(&channel, "pick_first", Some(16)).await;
+    assert_eq!(large().await.unwrap_err().code(), Code::ResourceExhausted);
+}
+
 /// Count server-side TCP connections, including streams on retired pickers.
 async fn serve_counted(
     tag: &'static str,
@@ -1669,10 +1856,24 @@ async fn dns_refresh_retries_a_pending_pick_with_the_new_hash_config() {
 
 #[tokio::test]
 async fn dns_refresh_preserves_round_robin_cursor_and_last_good_picker() {
+    assert_last_good_picker(false).await;
+}
+
+#[tokio::test]
+async fn dns_startup_invalid_refresh_keeps_dns_policy_over_caller_default() {
+    assert_last_good_picker(true).await;
+}
+
+async fn assert_last_good_picker(with_default: bool) {
     let (a, _, _guard_a) = serve_named("A").await;
     let (b, _, _guard_b) = serve_named("B").await;
     let (addresses, rx) = tokio::sync::watch::channel(vec![a]);
     let (resolver, records) = a2_resolver(Arc::new(CurrentAddrs(rx)), &[A24_ROUND_ROBIN]);
+    let resolver = if with_default {
+        resolver.with_dns_service_config_recovery(Some(DNS_DEFAULT))
+    } else {
+        resolver
+    };
     let channel = Channel::connect_uri(A2_URI, resolver).await.unwrap();
     let client = GreeterClient::new(channel.clone());
     unary_tag_is(&client, "A:ada").await;
