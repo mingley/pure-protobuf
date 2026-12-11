@@ -371,13 +371,24 @@ fn validate_bulk_16(buf: &[u8], mut i: usize) -> Result<usize, ParseError> {
     Ok(i)
 }
 
-/// SIMD bulk decode of the 16-byte-chunk portion of a packed varint
-/// payload, appending through `conv` and returning the offset where fewer
-/// than 16 bytes remain. Values use the same arithmetic as the scalar 1-
-/// and 2-byte fast paths, and the first invalid varint is always handled
-/// by `decode_varint` at the identical offset, so status, values, and the
-/// partial prefix match the scalar loop exactly. Shared by every packed
-/// varint/bool codec (generated inline path and table engine alike).
+/// Reconstruct one complete varint after its length and range are known.
+/// Each fixed length lets the compiler unroll the payload shifts.
+#[inline]
+fn packed_value<const N: usize>(chunk: &[u8; 16]) -> u64 {
+    const { assert!(N >= 1 && N <= 10) };
+    // The terminator has no continuation bit. For N = 10 the caller
+    // already checked that its only possible payload bit is bit 63.
+    let mut value = u64::from(chunk[N - 1]) << (7 * (N - 1));
+    for (j, &byte) in chunk[..N - 1].iter().enumerate() {
+        value |= u64::from(byte & 0x7f) << (7 * j);
+    }
+    value
+}
+
+/// Decode complete packed varints until fewer than 16 bytes remain.
+/// Only consume a known width if the mask proves the value ends there.
+/// Invalid values reach the scalar decoder at the same offset, preserving
+/// the partial output prefix for every packed integer and boolean codec.
 /// Out-of-line by design: one call per field keeps the `decode` shells
 /// (and their inlining) unchanged for short buffers.
 #[inline(never)]
@@ -391,6 +402,14 @@ where
     F: Fn(u64) -> T,
 {
     let n = buf.len();
+    // Every valid varint occupies at most ten bytes. Once even the
+    // minimum count exceeds one full chunk of single-byte values, skip
+    // early Vec growth steps. Cap the initial request at 1 KiB for u64,
+    // even on malformed input. Respect storage supplied by the caller.
+    if n - i > 16 * 10 && out.capacity() == 0 {
+        let minimum = (n - i).div_ceil(10);
+        out.reserve(minimum.min(128).next_power_of_two());
+    }
     while n - i >= 16 {
         let chunk = buf[i..].first_chunk::<16>().unwrap();
         let mask = cont_mask16(chunk);
@@ -414,7 +433,24 @@ where
             i += singles;
             continue;
         }
-        out.push(conv(decode_varint(buf, &mut i)?));
+        // The first byte continues. Each clear bit ends the current
+        // value. A ten-byte value also needs a range check on its last byte.
+        let value = if mask & 2 == 0 {
+            i += 2;
+            packed_value::<2>(chunk)
+        } else if mask & 0x01ff == 0x01ff && chunk[9] <= 1 {
+            i += 10;
+            packed_value::<10>(chunk)
+        } else if mask & 4 == 0 {
+            i += 3;
+            packed_value::<3>(chunk)
+        } else if mask & 8 == 0 {
+            i += 4;
+            packed_value::<4>(chunk)
+        } else {
+            decode_varint_slow(buf, &mut i)?
+        };
+        out.push(conv(value));
     }
     Ok(i)
 }
@@ -1426,6 +1462,69 @@ mod tests {
         check_codec::<ZigZag32, _>(data, &values, ok, ref_zigzag32);
         check_codec::<ZigZag64, _>(data, &values, ok, ref_zigzag64);
         check_codec::<Bools, _>(data, &values, ok, |v| v != 0);
+    }
+
+    #[test]
+    fn packed_decode_handles_reservation_boundaries_and_existing_values() {
+        use crate::packed::{PackedCodec, VarintU64};
+
+        for size in [
+            159, 160, 161, 319, 320, 321, 639, 640, 641, 1279, 1280, 1281,
+        ] {
+            let mut bytes = vec![0; size];
+            for group in bytes.chunks_exact_mut(10) {
+                group[..9].fill(0xff);
+                group[9] = 1;
+            }
+            check_one_varint_input(&bytes);
+        }
+
+        // An invalid run must not displace caller storage or prior values.
+        let mut values = vec![42];
+        let before = values.capacity();
+        assert!(VarintU64::decode(&[0xff; 4096], &mut values).is_err());
+        assert_eq!(values, [42]);
+        assert_eq!(values.capacity(), before);
+        values.clear();
+        assert!(VarintU64::decode(&[0xff; 4096], &mut values).is_err());
+        assert!(values.is_empty());
+        assert_eq!(values.capacity(), before);
+    }
+
+    #[test]
+    fn packed_decode_matches_scalar_at_every_width_and_alignment() {
+        for offset in 0..16 {
+            for width in 1..=10 {
+                // Distinct groups expose transposed shifts. A zero terminator
+                // can be non-minimal. A full group overflows only at byte ten.
+                for last in [0, 1, 0x7f] {
+                    let mut bytes = [7; 31];
+                    for (group, byte) in bytes[offset..offset + width - 1].iter_mut().enumerate() {
+                        *byte = 0x81 + group as u8;
+                    }
+                    bytes[offset + width - 1] = last;
+                    check_one_varint_input(&bytes[..offset + 16]);
+                    check_one_varint_input(&bytes[..offset + 15]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn packed_decode_preserves_the_prefix_at_every_tenth_byte() {
+        // A two-byte value and an overlong zero leave a full 16-byte
+        // window at offset 12.
+        let mut bytes = [0; 28];
+        bytes[..2].copy_from_slice(&[0x81, 2]);
+        bytes[2..11].fill(0x80);
+        bytes[12..21].copy_from_slice(&[0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89]);
+        for last in 0..=u8::MAX {
+            bytes[21] = last;
+            // Check all seven codecs with the same value in the bulk
+            // loop and in the scalar tail, including partial output on error.
+            check_one_varint_input(&bytes);
+            check_one_varint_input(&bytes[..27]);
+        }
     }
 
     #[test]
