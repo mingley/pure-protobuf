@@ -1,0 +1,109 @@
+{
+  "window_ir": 11536025,
+  "measurements": {
+    "pbrs": {
+      "cpu_ns": 397.395965,
+      "wall_ns": 397.35957,
+      "allocations": 2.0,
+      "bytes": 520.0
+    },
+    "prost": {
+      "cpu_ns": 730.349805,
+      "wall_ns": 730.36768,
+      "allocations": 7.0,
+      "bytes": 4064.0
+    }
+  },
+  "frames": [
+    [
+      "packed_window",
+      0,
+      11536025,
+      0
+    ],
+    [
+      "pbrs_codec_proof::measure::<pbrs_codec_proof::p::__gen_codec_cases_proto::Ids, pbrs_codec_proof::main::{closure#0}>::{closure#0}",
+      0,
+      11536018,
+      1
+    ],
+    [
+      "core::ptr::drop_glue::<pbrs_codec_proof::p::__gen_codec_cases_proto::Ids>",
+      0,
+      366000,
+      2
+    ],
+    [
+      "core::ptr::drop_glue::<pbrs::packed::PackedInner<pbrs::packed::VarintI64>>",
+      0,
+      204000,
+      3
+    ],
+    [
+      "<alloc::sync::Arc<[u8]>>::drop_slow",
+      0,
+      152000,
+      4
+    ],
+    [
+      "free",
+      0,
+      130000,
+      5
+    ],
+    [
+      "free",
+      204000,
+      130000,
+      3
+    ],
+    [
+      "<pbrs_codec_proof::p::__gen_codec_cases_proto::Ids>::merge_bytes",
+      366000,
+      11114000,
+      2
+    ],
+    [
+      "<pbrs::lazy::Wire>::from_slice",
+      366000,
+      318000,
+      3
+    ],
+    [
+      "malloc",
+      366000,
+      82000,
+      4
+    ],
+    [
+      "0x0000000000162b40",
+      448000,
+      128000,
+      4
+    ],
+    [
+      "<pbrs::lazy::Wire>::window",
+      684000,
+      102000,
+      3
+    ],
+    [
+      "pbrs::wire::validate_varints",
+      786000,
+      10282000,
+      3
+    ],
+    [
+      "pbrs::wire::validate_bulk_16",
+      786000,
+      10072000,
+      4
+    ],
+    [
+      "malloc",
+      11068000,
+      82000,
+      3
+    ]
+  ]
+}

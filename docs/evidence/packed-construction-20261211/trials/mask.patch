@@ -1,0 +1,32 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -334,11 +334,10 @@
+ }
+
+ /// SIMD bulk validation over the 16-byte-chunk portion of `buf` starting
+-/// at `i`, returning the offset where fewer than 16 bytes remain. Each
+-/// chunk is sixteen 1-byte varints, eight 2-byte varints (both
+-/// unconditionally valid — overflow needs 10 bytes), a leading run of
+-/// 1-byte varints, or one scalar varint. Skipped bytes are provably valid,
+-/// so the first error reported is identical to the scalar loop.
++/// at a varint boundary `i`. Returns the next boundary with fewer than
++/// 16 bytes left. A terminator at the end of each eight-byte half proves
++/// that no varint in the chunk reaches the tenth byte where overflow is
++/// possible. Otherwise skip leading single-byte values or check one value.
+ /// Out-of-line by design: one call per field keeps the `validate_varints`
+ /// shell (and its inlining) unchanged for short buffers.
+ #[inline(never)]
+@@ -347,11 +346,8 @@
+     while n - i >= 16 {
+         let chunk = buf[i..].first_chunk::<16>().unwrap();
+         let mask = cont_mask16(chunk);
+-        if mask == 0 {
+-            i += 16;
+-            continue;
+-        }
+-        if mask == VARINT_PAIRS_MASK16 {
++        // Bits 7 and 15 are the continuation flags of bytes 8 and 16.
++        if mask & 0x8080 == 0 {
+             i += 16;
+             continue;
+         }

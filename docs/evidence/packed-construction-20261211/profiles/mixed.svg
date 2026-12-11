@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="294">
+<rect width="100%" height="100%" fill="#fafafa"/>
+<text x="10" y="30" font-family="sans-serif" font-size="18">Mixed parse · 256 int64 values · ten · Callgrind Ir · 2,000 operations</text>
+<g><title>packed_window · 4102025 Ir</title><rect x="10.0" y="237" width="1180.0" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="259" font-size="12" font-family="monospace">packed_window · 2051.0</text>
+</g>
+<g><title>pbrs_codec_proof::measure::&lt;pbrs_codec_proof::p::__gen_codec_cases_proto::Ids, pbrs_codec_proof::main::{closure#0}&gt;::{closure#0} · 4102018 Ir</title><rect x="10.0" y="199" width="1179.997986360395" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="221" font-size="12" font-family="monospace">measure · 2051.0</text>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs_codec_proof::p::__gen_codec_cases_proto::Ids&gt; · 366000 Ir</title><rect x="10.0" y="161" width="105.28458505250455" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="183" font-size="12" font-family="monospace">183.0</text>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::packed::PackedInner&lt;pbrs::packed::VarintI64&gt;&gt; · 204000 Ir</title><rect x="10.0" y="123" width="58.68321134074024" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="145" font-size="12" font-family="monospace">102.0</text>
+</g>
+<g><title>&lt;alloc::sync::Arc&lt;[u8]&gt;&gt;::drop_slow · 152000 Ir</title><rect x="10.0" y="85" width="43.72474570486528" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="107" font-size="12" font-family="monospace">76.0</text>
+</g>
+<g><title>free · 130000 Ir</title><rect x="10.0" y="47" width="37.39616408968741" height="36" fill="#87c5bf" stroke="white"/>
+<text x="14.0" y="69" font-size="12" font-family="monospace">65.0</text>
+</g>
+<g><title>free · 130000 Ir</title><rect x="68.68321134074024" y="123" width="37.39616408968741" height="36" fill="#87c5bf" stroke="white"/>
+<text x="72.68321134074024" y="145" font-size="12" font-family="monospace">65.0</text>
+</g>
+<g><title>&lt;pbrs_codec_proof::p::__gen_codec_cases_proto::Ids&gt;::merge_bytes · 3680000 Ir</title><rect x="115.28458505250455" y="161" width="1058.5991065388437" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="119.28458505250455" y="183" font-size="12" font-family="monospace">merge_bytes · 1840.0</text>
+</g>
+<g><title>&lt;pbrs::lazy::Wire&gt;::from_slice · 318000 Ir</title><rect x="115.28458505250455" y="123" width="91.4767706193892" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="119.28458505250455" y="145" font-size="12" font-family="monospace">159.0</text>
+</g>
+<g><title>malloc · 82000 Ir</title><rect x="115.28458505250455" y="85" width="23.58834965657206" height="36" fill="#87c5bf" stroke="white"/>
+</g>
+<g><title>0x0000000000162b40 · 128000 Ir</title><rect x="138.87293470907662" y="85" width="36.8208384883076" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="142.87293470907662" y="107" font-size="12" font-family="monospace">64.0</text>
+</g>
+<g><title>&lt;pbrs::lazy::Wire&gt;::window · 102000 Ir</title><rect x="206.76135567189377" y="123" width="29.34160567037012" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="210.76135567189377" y="145" font-size="12" font-family="monospace">51.0</text>
+</g>
+<g><title>pbrs::wire::validate_varints · 2848000 Ir</title><rect x="236.10296134226388" y="123" width="819.2636563648442" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="240.10296134226388" y="145" font-size="12" font-family="monospace">validate_varints · 1424.0</text>
+</g>
+<g><title>pbrs::wire::validate_bulk_16 · 2806000 Ir</title><rect x="236.10296134226388" y="85" width="807.1818187358682" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="240.10296134226388" y="107" font-size="12" font-family="monospace">validate_bulk_16 · 1403.0</text>
+</g>
+<g><title>malloc · 82000 Ir</title><rect x="1055.3666177071082" y="123" width="23.58834965657206" height="36" fill="#87c5bf" stroke="white"/>
+</g>
+</svg>

@@ -1,0 +1,22 @@
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -273,17 +273,16 @@
+         C::validate(buf)
+     }
+
++    #[inline]
+     pub fn from_repeated(r: Repeated<C::Elem>) -> Self {
+         let v = r.into_vec();
+         if v.is_empty() {
+             return Self::new();
+         }
+-        let d = OnceLock::new();
+-        let _ = d.set(v);
+         Self {
+             inner: Some(Box::new(PackedInner {
+                 wire: None,
+-                decoded: d,
++                decoded: OnceLock::from(v),
+                 encoded: OnceLock::new(),
+             })),
+         }

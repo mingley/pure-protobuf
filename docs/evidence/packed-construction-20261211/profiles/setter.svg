@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="332">
+<rect width="100%" height="100%" fill="#fafafa"/>
+<text x="10" y="30" font-family="sans-serif" font-size="18">Packed setter · 16 int64 values · base · Callgrind Ir · 2,000 operations</text>
+<g><title>packed_window · 1220025 Ir</title><rect x="10.0" y="275" width="1180.0" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="297" font-size="12" font-family="monospace">packed_window · 610.0</text>
+</g>
+<g><title>pbrs_codec_proof::measure::&lt;pbrs_codec_proof::p::__gen_codec_cases_proto::Ids, pbrs_codec_proof::main::{closure#0}&gt;::{closure#0} · 1220018 Ir</title><rect x="10.0" y="237" width="1179.9932296469335" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="259" font-size="12" font-family="monospace">measure · 610.0</text>
+</g>
+<g><title>pbrs_codec_proof::p_ids · 852000 Ir</title><rect x="10.0" y="199" width="824.0486875268949" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="221" font-size="12" font-family="monospace">p_ids · 426.0</text>
+</g>
+<g><title>malloc · 164000 Ir</title><rect x="10.0" y="161" width="158.61970041597507" height="36" fill="#87c5bf" stroke="white"/>
+<text x="14.0" y="183" font-size="12" font-family="monospace">malloc · 82.0</text>
+</g>
+<g><title>&lt;pbrs::packed::Packed&lt;pbrs::packed::VarintI64&gt;&gt;::from_repeated · 496000 Ir</title><rect x="168.61970041597507" y="161" width="479.7278744288027" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="172.61970041597507" y="183" font-size="12" font-family="monospace">from_repeated · 248.0</text>
+</g>
+<g><title>free · 130000 Ir</title><rect x="168.61970041597507" y="123" width="125.73512837851683" height="36" fill="#87c5bf" stroke="white"/>
+<text x="172.61970041597507" y="145" font-size="12" font-family="monospace">free · 65.0</text>
+</g>
+<g><title>malloc · 82000 Ir</title><rect x="294.35482879449194" y="123" width="79.30985020798754" height="36" fill="#87c5bf" stroke="white"/>
+<text x="298.35482879449194" y="145" font-size="12" font-family="monospace">41.0</text>
+</g>
+<g><title>&lt;std::sync::once_lock::OnceLock&lt;alloc::vec::Vec&lt;i64&gt;&gt;&gt;::initialize::&lt;&lt;std::sync::once_lock::OnceLock&lt;alloc::vec::Vec&lt;i64&gt;&gt;&gt;::get_or_init&lt;&lt;std::sync::once_lock::OnceLock&lt;alloc::vec::Vec&lt;i64&gt;&gt;&gt;::try_insert::{closure#0}&gt;::{closure#0}, !&gt; · 172000 Ir</title><rect x="373.66467900247943" y="123" width="166.35724677772996" height="36" fill="#ed9a64" stroke="white"/>
+<text x="377.66467900247943" y="145" font-size="12" font-family="monospace">initialize · 86.0</text>
+</g>
+<g><title>&lt;std::sys::sync::once::futex::Once&gt;::call · 134000 Ir</title><rect x="373.66467900247943" y="85" width="129.60390155939427" height="36" fill="#ed9a64" stroke="white"/>
+<text x="377.66467900247943" y="107" font-size="12" font-family="monospace">futex · 67.0</text>
+</g>
+<g><title>&lt;std::sync::once::Once&gt;::call_once_force::&lt;&lt;std::sync::once_lock::OnceLock&lt;alloc::vec::Vec&lt;i64&gt;&gt;&gt;::initialize&lt;&lt;std::sync::once_lock::OnceLock&lt;alloc::vec::Vec&lt;i64&gt;&gt;&gt;::get_or_init&lt;&lt;std::sync::once_lock::OnceLock&lt;alloc::vec::Vec&lt;i64&gt;&gt;&gt;::try_insert::{closure#0}&gt;::{closure#0}, !&gt;::{closure#0}&gt;::{closure#0} · 36000 Ir</title><rect x="373.66467900247943" y="47" width="34.81895862789697" height="36" fill="#ed9a64" stroke="white"/>
+<text x="377.66467900247943" y="69" font-size="12" font-family="monospace">18.0</text>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs_codec_proof::p::__gen_codec_cases_proto::Ids&gt; · 342000 Ir</title><rect x="834.0486875268949" y="199" width="330.7801069650212" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="838.0486875268949" y="221" font-size="12" font-family="monospace">drop_glue · 171.0</text>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::packed::PackedInner&lt;pbrs::packed::VarintI64&gt;&gt; · 180000 Ir</title><rect x="834.0486875268949" y="161" width="174.09479313948484" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="838.0486875268949" y="183" font-size="12" font-family="monospace">drop_glue · 90.0</text>
+</g>
+<g><title>free · 130000 Ir</title><rect x="834.0486875268949" y="123" width="125.73512837851683" height="36" fill="#87c5bf" stroke="white"/>
+<text x="838.0486875268949" y="145" font-size="12" font-family="monospace">free · 65.0</text>
+</g>
+<g><title>free · 130000 Ir</title><rect x="1008.1434806663798" y="161" width="125.73512837851683" height="36" fill="#87c5bf" stroke="white"/>
+<text x="1012.1434806663798" y="183" font-size="12" font-family="monospace">free · 65.0</text>
+</g>
+</svg>

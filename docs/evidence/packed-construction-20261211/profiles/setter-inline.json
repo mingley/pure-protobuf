@@ -1,0 +1,67 @@
+{
+  "window_ir": 750025,
+  "measurements": {
+    "pbrs": {
+      "cpu_ns": 32.55393,
+      "wall_ns": 32.53572,
+      "allocations": 3.0,
+      "bytes": 256.0
+    },
+    "prost": {
+      "cpu_ns": 10.66488,
+      "wall_ns": 10.651685,
+      "allocations": 1.0,
+      "bytes": 128.0
+    }
+  },
+  "frames": [
+    [
+      "packed_window",
+      0,
+      750025,
+      0
+    ],
+    [
+      "pbrs_codec_proof::measure::<pbrs_codec_proof::p::__gen_codec_cases_proto::Ids, pbrs_codec_proof::main::{closure#0}>::{closure#0}",
+      0,
+      750018,
+      1
+    ],
+    [
+      "pbrs_codec_proof::p_ids",
+      0,
+      382000,
+      2
+    ],
+    [
+      "malloc",
+      0,
+      164000,
+      3
+    ],
+    [
+      "core::ptr::drop_glue::<pbrs_codec_proof::p::__gen_codec_cases_proto::Ids>",
+      382000,
+      342000,
+      2
+    ],
+    [
+      "core::ptr::drop_glue::<pbrs::packed::PackedInner<pbrs::packed::VarintI64>>",
+      382000,
+      180000,
+      3
+    ],
+    [
+      "free",
+      382000,
+      130000,
+      4
+    ],
+    [
+      "free",
+      562000,
+      130000,
+      3
+    ]
+  ]
+}

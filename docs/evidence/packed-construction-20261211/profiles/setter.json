@@ -1,0 +1,103 @@
+{
+  "window_ir": 1220025,
+  "measurements": {
+    "pbrs": {
+      "cpu_ns": 59.383185,
+      "wall_ns": 59.36494,
+      "allocations": 3.0,
+      "bytes": 256.0
+    },
+    "prost": {
+      "cpu_ns": 11.038285,
+      "wall_ns": 11.02694,
+      "allocations": 1.0,
+      "bytes": 128.0
+    }
+  },
+  "frames": [
+    [
+      "packed_window",
+      0,
+      1220025,
+      0
+    ],
+    [
+      "pbrs_codec_proof::measure::<pbrs_codec_proof::p::__gen_codec_cases_proto::Ids, pbrs_codec_proof::main::{closure#0}>::{closure#0}",
+      0,
+      1220018,
+      1
+    ],
+    [
+      "pbrs_codec_proof::p_ids",
+      0,
+      852000,
+      2
+    ],
+    [
+      "malloc",
+      0,
+      164000,
+      3
+    ],
+    [
+      "<pbrs::packed::Packed<pbrs::packed::VarintI64>>::from_repeated",
+      164000,
+      496000,
+      3
+    ],
+    [
+      "free",
+      164000,
+      130000,
+      4
+    ],
+    [
+      "malloc",
+      294000,
+      82000,
+      4
+    ],
+    [
+      "<std::sync::once_lock::OnceLock<alloc::vec::Vec<i64>>>::initialize::<<std::sync::once_lock::OnceLock<alloc::vec::Vec<i64>>>::get_or_init<<std::sync::once_lock::OnceLock<alloc::vec::Vec<i64>>>::try_insert::{closure#0}>::{closure#0}, !>",
+      376000,
+      172000,
+      4
+    ],
+    [
+      "<std::sys::sync::once::futex::Once>::call",
+      376000,
+      134000,
+      5
+    ],
+    [
+      "<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<alloc::vec::Vec<i64>>>::initialize<<std::sync::once_lock::OnceLock<alloc::vec::Vec<i64>>>::get_or_init<<std::sync::once_lock::OnceLock<alloc::vec::Vec<i64>>>::try_insert::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}",
+      376000,
+      36000,
+      6
+    ],
+    [
+      "core::ptr::drop_glue::<pbrs_codec_proof::p::__gen_codec_cases_proto::Ids>",
+      852000,
+      342000,
+      2
+    ],
+    [
+      "core::ptr::drop_glue::<pbrs::packed::PackedInner<pbrs::packed::VarintI64>>",
+      852000,
+      180000,
+      3
+    ],
+    [
+      "free",
+      852000,
+      130000,
+      4
+    ],
+    [
+      "free",
+      1032000,
+      130000,
+      3
+    ]
+  ]
+}

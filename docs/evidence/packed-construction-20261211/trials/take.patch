@@ -1,0 +1,154 @@
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -250,6 +250,18 @@
+     encoded: OnceLock<Vec<u8>>,
+ }
+
++impl<C: PackedCodec> PackedInner<C> {
++    // Owned values need no synchronization until the field is shared.
++    #[inline]
++    fn from_decoded(values: Vec<C::Elem>) -> Self {
++        Self {
++            wire: None,
++            decoded: OnceLock::from(values),
++            encoded: OnceLock::new(),
++        }
++    }
++}
++
+ /// Packed repeated scalars. Empty is a null pointer (8 bytes, zero-valid).
+ pub struct Packed<C: PackedCodec> {
+     inner: Option<Box<PackedInner<C>>>,
+@@ -273,19 +285,14 @@
+         C::validate(buf)
+     }
+
++    #[inline]
+     pub fn from_repeated(r: Repeated<C::Elem>) -> Self {
+         let v = r.into_vec();
+         if v.is_empty() {
+             return Self::new();
+         }
+-        let d = OnceLock::new();
+-        let _ = d.set(v);
+         Self {
+-            inner: Some(Box::new(PackedInner {
+-                wire: None,
+-                decoded: d,
+-                encoded: OnceLock::new(),
+-            })),
++            inner: Some(Box::new(PackedInner::from_decoded(v))),
+         }
+     }
+
+@@ -357,31 +364,7 @@
+             return Ok(());
+         }
+         if C::MEMCPY_SAFE {
+-            match self.inner.as_mut() {
+-                None => {
+-                    let mut v = Vec::new();
+-                    C::decode(buf, &mut v)?;
+-                    let d = OnceLock::new();
+-                    let _ = d.set(v);
+-                    self.inner = Some(Box::new(PackedInner {
+-                        wire: None,
+-                        decoded: d,
+-                        encoded: OnceLock::new(),
+-                    }));
+-                }
+-                Some(_) => {
+-                    let mut items = self.take_vec();
+-                    C::decode(buf, &mut items)?;
+-                    let d = OnceLock::new();
+-                    let _ = d.set(items);
+-                    self.inner = Some(Box::new(PackedInner {
+-                        wire: None,
+-                        decoded: d,
+-                        encoded: OnceLock::new(),
+-                    }));
+-                }
+-            }
+-            return Ok(());
++            return self.append_decoded(buf);
+         }
+         self.append_wire(Wire::from_slice(buf))
+     }
+@@ -402,21 +385,20 @@
+             Some(i) if i.decoded.get().is_none() && i.wire.is_none() => {
+                 i.wire = Some(w);
+             }
+-            Some(_) => {
+-                let mut items = self.take_vec();
+-                C::decode(w.as_slice(), &mut items)?;
+-                let d = OnceLock::new();
+-                let _ = d.set(items);
+-                self.inner = Some(Box::new(PackedInner {
+-                    wire: None,
+-                    decoded: d,
+-                    encoded: OnceLock::new(),
+-                }));
+-            }
++            Some(_) => return self.append_decoded(w.as_slice()),
+         }
+         Ok(())
+     }
+
++    fn append_decoded(&mut self, buf: &[u8]) -> Result<(), ParseError> {
++        // Keep the old allocation, but never publish a partial append if a
++        // custom decoder fails or unwinds after adding some elements.
++        let mut field = core::mem::take(self);
++        C::decode(buf, field.force_vec())?;
++        *self = field;
++        Ok(())
++    }
++
+     pub fn push(&mut self, v: C::Elem) {
+         self.force_vec().push(v);
+     }
+@@ -457,41 +439,17 @@
+         })
+     }
+
+-    fn take_vec(&mut self) -> Vec<C::Elem> {
+-        let Some(i) = self.inner.as_mut() else {
+-            return Vec::new();
+-        };
+-        i.encoded = OnceLock::new();
+-        if let Some(v) = i.decoded.take() {
+-            i.wire = None;
+-            v
+-        } else if let Some(w) = i.wire.take() {
+-            let mut v = Vec::new();
+-            let _ = C::decode(w.as_slice(), &mut v);
+-            v
+-        } else {
+-            Vec::new()
+-        }
+-    }
+-
+     fn force_vec(&mut self) -> &mut Vec<C::Elem> {
+-        if self.inner.is_none() {
+-            let d = OnceLock::new();
+-            let _ = d.set(Vec::new());
+-            self.inner = Some(Box::new(PackedInner {
+-                wire: None,
+-                decoded: d,
+-                encoded: OnceLock::new(),
+-            }));
+-        }
+-        let i = self.inner.as_mut().expect("packed inner");
++        let i = self
++            .inner
++            .get_or_insert_with(|| Box::new(PackedInner::from_decoded(Vec::new())));
+         i.encoded = OnceLock::new();
+         if i.decoded.get().is_none() {
+             let mut v = Vec::new();
+             if let Some(w) = i.wire.take() {
+                 let _ = C::decode(w.as_slice(), &mut v);
+             }
+-            let _ = i.decoded.set(v);
++            i.decoded = OnceLock::from(v);
+         } else {
+             i.wire = None;
+         }
