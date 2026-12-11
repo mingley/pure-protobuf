@@ -142,12 +142,15 @@ With no usable first config, the existing DNS timer keeps refreshing at
 `set_wait_for_ready(true)` holds its admission permit while waiting. Set a
 timeout on that request to bound the wait. Dropping the call or cancelling
 its handle also releases the permit. The first usable answer installs a
-picker before waking pending calls, even when no address changed. A pending
-pick retains the call's method settings. Start a fresh call to pick up new
-method limits or retry settings. To enforce a size cap from the first call,
-set `Channel::max_encoding_message_size` before creating the client. The
-[waiting request test](evidence/grpc-a2-dns-20261208/README.md#limits-on-a-waiting-request)
-shows the difference.
+picker before waking pending calls, even when no address changed.
+
+**Set a local cap if the first call must obey a size limit.** For example,
+use `let channel = channel.max_encoding_message_size(16);` before creating
+your client. A DNS limit only tightens that cap. A unary request already
+waiting for a connection keeps its original limit. When DNS introduced a
+16-byte limit, both native and grpc-go sent the waiting 28-byte request
+and rejected a fresh copy. With malformed initial DNS, the pinned Go client
+ended the call before recovery. See [both test cases and the server counts](evidence/grpc-a2-dns-20261208/README.md#limits-on-a-waiting-request).
 
 See the [loopback tests and grpc-go differences](evidence/grpc-a2-dns-20261208/README.md#startup-recovery)
 for the full comparison.

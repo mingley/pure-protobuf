@@ -13054,8 +13054,12 @@
    "checks": ["native-lib", "native-rpc"],
    "scoreboard": ["F2", "F4"],
    "evidence": [
-    "On 1c6e37ffaebc7cc3e72ce20d2ea5065cef48ad50 the pending call succeeded, both the fresh call and a local-limit control returned ResourceExhausted, and one request reached the server. See docs/evidence/grpc-a2-dns-20261208/README.md#limits-on-a-waiting-request."
-   ]
+    "On 1c6e37ffaebc7cc3e72ce20d2ea5065cef48ad50 the pending call succeeded, both the fresh call and a local-limit control returned ResourceExhausted, and one request reached the server. See docs/evidence/grpc-a2-dns-20261208/README.md#limits-on-a-waiting-request.",
+    "586b98d9b8422d0f86539f35c5c318f96bc8fb6f compared grpc-go dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef with native. Malformed initial DNS ended the Go call with Unavailable before recovery, even with wait-for-ready. Native opt-in recovery held the call. Three native replays and five Go tests agreed within each implementation.",
+    "With valid pick_first and the connection delayed, both clients sent the pending 28-byte request once, rejected a fresh copy under the new 16-byte method limit and admitted a small request. Resetting the method config isolated the local limit. Each backend recorded three calls after the final unrestricted control. The result supports keeping current unary limit timing. Streaming and TLS remain separate.",
+    "cargo test --locked -p pbrs-grpc --test resolver dns_startup_ and go test -mod=readonly -buildvcs=false -run '^TestDNSRequestLimit$' -count=5 -v . with the documented DNS environment. Native deadline, cancellation, drop and single-permit controls passed. All 52 resolver tests passed on Rust 1.85.0 and 1.100.0 and under the tonic feature on 1.100.0. Native lib, rpc, gaps, service_config, channelz and clippy passed."
+   ],
+   "status": "done"
   },
   {
    "id": "UK-09a",

@@ -1,6 +1,6 @@
 # DNS service config selection in pbrs-grpc and official gRPC-Go
 
-[Startup recovery](#startup-recovery) · [Native client results](#native-client) · [A21/A24 policy validation](#dns-load-balancing-policy-validation) · [Live routing after a DNS change](#native-load-balancer-refresh)
+[Startup recovery](#startup-recovery) · [Limits on a waiting request](#limits-on-a-waiting-request) · [Native client results](#native-client) · [A21/A24 policy validation](#dns-load-balancing-policy-validation) · [Live routing after a DNS change](#native-load-balancer-refresh)
 
 The repository's pinned gRPC-Go client selected an A2 service config from a real DNS TXT response and routed unary health calls to two loopback servers. This packet covers 21 initial selections and seven channel scenarios. Each full replay observed 32 resolver updates and completed 203 RPCs, including the two expected `UNAVAILABLE` responses. [Peer source at dd51b1c](https://github.com/grpc/grpc-go/tree/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef) · [DNS inputs and expectations](cases.jsonl) · [Captured results](results.jsonl)
 
@@ -254,16 +254,67 @@ qualification.
 
 ### Limits on a waiting request
 
-At `1c6e37f` a unary request larger than 16 bytes began while no valid
-config existed. The next DNS answer introduced a 16-byte method limit.
-The already waiting request succeeded. The next identical request failed
-with `ResourceExhausted`. Setting `Channel::max_encoding_message_size(16)`
-before starting a call rejected it while DNS was still invalid. Exactly one
-request reached the server. The [observation](startup-pending-limit.rs)
-records the outcome without requiring future implementations to keep it.
-CH-03e tracks a matched official-client comparison.
+**A new DNS request limit applies to new unary calls.** If a 28-byte call
+is already waiting for a connection when a 16-byte limit arrives, both
+clients send the waiting call. Both reject a fresh copy before the server
+handler runs. Set a [local channel limit](../../resolver-contract.md#recovering-from-an-invalid-first-dns-config)
+to enforce a maximum from the first request.
 
-Run this in a disposable checkout from the repository root.
+We tested two ways a wait-for-ready call can start on Linux x86_64 at
+[`586b98d`](https://github.com/mingley/pure-protobuf/commit/586b98d9b8422d0f86539f35c5c318f96bc8fb6f).
+Each row uses the same channel and addresses before and after the DNS update.
+
+| Initial condition | Rust with recovery enabled | grpc-go `dd51b1c` | Handler calls before a fresh RPC, Rust / Go |
+| --- | --- | --- | --- |
+| Malformed initial document | Waited through recovery, then OK | `Unavailable` before DNS changed | 1 / 0 |
+| Valid `pick_first`, connection delayed | Waited, then OK | Waited, then OK | 1 / 1 |
+
+With malformed DNS, the Go client finished even with `WaitForReady(true)`.
+The [failing picker](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/clientconn.go#L872-L894)
+returns a [terminal status](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/picker_wrapper.go#L157-L176).
+With a local 16-byte limit during this failure, native returned
+`ResourceExhausted` and Go still returned `Unavailable`. Neither local-limit
+control reached a handler. This case distinguishes startup behavior.
+Only the second row compares two calls pending at the time of the update.
+
+In that second row the [native test](../../../pbrs-grpc/tests/resolver.rs)
+withheld the listener and observed the pending call holding the only RPC
+permit. The [Go test](startup_limit_test.go) withheld the dial, observed
+`stats.Begin`, and required `stats.DelayedPickComplete`. Both waited for the
+client to report the new limit before allowing a connection. Native reads
+[wire limits at call creation](https://github.com/mingley/pure-protobuf/blob/586b98d9b8422d0f86539f35c5c318f96bc8fb6f/pbrs-grpc/src/client/unary.rs#L597-L602).
+Go combines [method and caller limits](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/stream.go#L405-L418)
+before [the attempt begins](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/stream.go#L550-L567).
+
+After the pending call, a fresh 28-byte request failed with
+`ResourceExhausted` and a small one succeeded. Removing the DNS cap
+and setting only a local 16-byte limit rejected the large request.
+Removing both admitted it again. Both handlers finished with exactly
+three invocations in the delayed-connection case. Rust used Greeter
+and injected TXT answers. Go used health RPCs and loopback DNS. The
+clients exchanged the same size request with their own servers.
+These checks cover unary request limits only. Streaming, TLS and retry
+timing require separate controls.
+
+#### Replay the limit comparison
+
+The delayed-connection result repeated five times on Rust 1.100.0 and
+Go 1.27.4. The native filter also exercises the original deadline,
+explicit cancellation, drop and release of a single admission permit.
+All 52 resolver tests passed on Rust 1.85.0 and 1.100.0 with default
+features and on 1.100.0 with the Tonic bridge.
+
+```sh
+cargo test --locked -p pbrs-grpc --test resolver dns_startup_
+cd docs/evidence/grpc-a2-dns-20261208
+GRPC_ENABLE_TXT_SERVICE_CONFIG=true GODEBUG=netdns=go \
+  GRPC_GO_EXPERIMENTAL_CASE_SENSITIVE_BALANCER_REGISTRIES=true \
+  go test -mod=readonly -buildvcs=false -run '^TestDNSRequestLimit$' -count=5 -v .
+```
+
+For the native malformed-startup row, run the [original probe](startup-pending-limit.rs)
+in a disposable checkout from the repository root. Three replays printed
+`local=ResourceExhausted waiting=Ok fresh=ResourceExhausted backend_calls=1`.
 
 ```sh
 git show 1c6e37f:pbrs-grpc/tests/resolver.rs > pbrs-grpc/tests/ch03c_observation.rs
