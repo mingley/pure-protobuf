@@ -2,14 +2,12 @@
 
 ## Unreleased
 
-- `pbrs` now reads long packed integer fields with fewer vector allocations.
-  In a [local generated-code comparison](docs/evidence/packed-decode-20261211/README.md),
-  parsing and reading 256 negative `int64` values used four allocation
-  calls, down from nine. Existing getters and wire bytes are unchanged.
-
-- `pbrs` speeds up validation of packed integers with mixed widths and
-  negative `int32` and `int64` values. The wire format and generated APIs
-  stay the same. [Local parse and full-read results](docs/evidence/packed-construction-20261211/README.md)
+- `pbrs` speeds up [validation of packed integers](docs/evidence/packed-construction-20261211/README.md)
+  with mixed widths and negative `int32` and `int64` values. The wire format
+  and generated API are unchanged. Local measurements on one Linux host
+  showed two improvements in generated consumers.
+  - Parsing and reading 256 negative IDs used [four allocation calls instead of nine](docs/evidence/packed-decode-20261211/README.md).
+  - Parsing and reading 256 nine-byte IDs was [1.38× faster than `3680a6b`](docs/evidence/packed-boundaries-20261211/README.md).
 
 - `pbrs-grpc` adds [DNS startup recovery](docs/resolver-contract.md#recovering-from-an-invalid-first-dns-config).
   With `ResolverConfig::with_dns_service_config_recovery(None)`, wait-for-ready

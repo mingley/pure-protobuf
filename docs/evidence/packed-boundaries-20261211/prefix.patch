@@ -1,0 +1,45 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -337,7 +337,8 @@
+ /// at a varint boundary `i`. Returns the next boundary with fewer than
+ /// 16 bytes left. A terminator at the end of each eight-byte half proves
+ /// that no varint in the chunk reaches the tenth byte where overflow is
+-/// possible. Otherwise skip leading single-byte values or check one value.
++/// possible. Otherwise advance through the last terminator in the first
++/// nine bytes, or check the tenth byte when all nine continue.
+ /// Out-of-line by design: one call per field keeps the `validate_varints`
+ /// shell (and its inlining) unchanged for short buffers.
+ #[inline(never)]
+@@ -351,22 +352,19 @@
+             i += 16;
+             continue;
+         }
+-        // Nine continuations require a tenth byte of 0 or 1. This
+-        // includes negative int32 and int64 values on the wire.
+-        if mask & 0x01ff == 0x01ff {
+-            if chunk[9] > 1 {
+-                return Err(ParseError::new("varint overflow"));
+-            }
+-            i += 10;
++        // A complete value in the first nine bytes cannot overflow.
++        // Jump to their last terminator, leaving any unfinished value
++        // for the next iteration or the scalar tail.
++        let ends = !mask & 0x01ff;
++        if ends != 0 {
++            i += (u16::BITS - ends.leading_zeros()) as usize;
+             continue;
+         }
+-        // The mask is nonzero, so at most 15 leading bytes are singletons.
+-        let singles = mask.trailing_zeros() as usize;
+-        if singles > 0 {
+-            i += singles;
+-            continue;
++        // Nine continuations require a tenth byte of 0 or 1.
++        if chunk[9] > 1 {
++            return Err(ParseError::new("varint overflow"));
+         }
+-        i = validate_one_varint(buf, i, n)?;
++        i += 10;
+     }
+     Ok(i)
+ }

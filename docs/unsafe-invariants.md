@@ -784,6 +784,21 @@ is involved.
   When the first nine bytes all continue, byte 10 must be 0 or 1.
   Both terminate the value, including an overlong representation.
   A larger byte signals overflow, including any tenth continuation.
+- After a valid ten-byte value the loop can consume more groups of ten
+  bytes that end in 0 or 1. Each group starts on a value boundary. If
+  any of the first nine bytes terminates a value, every value in the
+  group fits in nine bytes or fewer. Otherwise the last byte satisfies
+  the ten-byte range check. A larger last byte may be a valid shorter
+  value, so restart ordinary validation at the beginning of that group.
+  Eight leading continuations followed by a clear bit consume nine.
+- In the remaining cases there is a terminator in the low eight bytes.
+  Any nine consecutive set bits within 16 must cross positions 7 and 8.
+  The last terminator in the low byte therefore locates the only possible
+  start of a ten-byte value that ends in this window. Check its tenth
+  byte if the preceding nine all continue. At offset 7 the tenth byte
+  is in the next window, so leave the whole unfinished value for later.
+  The highest set bit of the inverted 16-bit mask marks the last complete
+  value. Advancing through that byte preserves the boundary invariant.
 - **Decoding** recognizes `mask == 0` as sixteen single-byte values
   and `mask == 0x5555` as eight two-byte values. For other masks,
   `trailing_zeros` counts up to 15 leading single-byte values.
@@ -811,6 +826,13 @@ is involved.
 
 ### 11.3 Test anchors
 
+- `packed_mixed_widths_check_tenth_bytes_after_a_full_block` shifts a
+  negative ID across nine offsets in a generated message and checks
+  truncation and overflow before reading any field. The mask sweep
+  below confirms that every accepted prefix is independently valid.
+  `varint_validation_resumes_after_ten_byte_groups` distinguishes a
+  nine-byte value followed by 2 from ten bytes ending in overflow.
+  See the [mixed-width trials](evidence/packed-boundaries-20261211/README.md).
 - `packed_decode_handles_reservation_boundaries_and_existing_values`
   checks sizes around the reservation thresholds and verifies existing
   storage survives an error with and without prior values.

@@ -756,6 +756,7 @@
     "PK-04",
     "PK-04a",
     "PK-04b",
+    "PK-04c",
     "PK-06",
     "PK-10",
     "PK-11",
@@ -2220,6 +2221,30 @@
    "evidence": [
     "4ccd57da115a84278ae822293f1e18359133c6c3 matched the scalar reference on 17,843,009 inputs, passed v35.1 conformance through Edition 2023 and passed 248 shared-consumer tests. On one Linux host, reading 256 negative IDs took 1,473 ns of CPU, down from 2,175 ns, with four allocation calls instead of nine. See docs/evidence/packed-decode-20261211/README.md for the generated consumer and three rejected variants.",
     "No full-read case consistently reached 3x Prost. Next, profile the copy and remaining loop on readblend256 (0.75x) and measure five- through nine-byte values separately. Preserve short reads, caller capacity and error prefixes."
+   ]
+  },
+  {
+   "id": "PK-04c",
+   "title": "Validate a longer prefix of packed integers at each mask",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": ["PK-04b"],
+   "read": ["src/packed.rs", "docs/evidence/packed-decode-20261211/README.md"],
+   "write": ["src/wire.rs", "tests/runtime.rs", "docs/unsafe-invariants.md", "docs/evidence/packed-boundaries-20261211/"],
+   "deliverable": "Profile generated parse and sum of short and negative IDs. Test whether jumping to a proved value boundary reduces validation cost without changing decoding.",
+   "accept": [
+    "Match the scalar validator for all continuation masks, repeated blocks and valid, overflowing and incomplete ten-byte values on either side of the split.",
+    "Compare generated full reads and parse/drop with Prost, including separate five- through nine-byte cases, mixed widths, small messages, single-byte and two-byte controls.",
+    "Publish per-case CPU, elapsed, instruction and allocation results. Require a dev-loop win and passing compatibility gates before changing the runtime."
+   ],
+   "checks": ["core-lib", "conformance", "shared-out", "docs-contract"],
+   "scoreboard": ["A3", "A5", "A13", "F1"],
+   "status": "done",
+   "evidence": [
+    "cf21565589608cdfb452689b05555dbb885867bc passed 17,843,009 differential inputs, the native v35.1 conformance runs through Edition 2023 and 248 shared-consumer tests. See docs/evidence/packed-boundaries-20261211/README.md for instructions, CPU and allocation data, replay and five held alternatives.",
+    "The longer local comparison improved full reads of negative, mixed short/negative and nine-byte IDs by 1.08x, 1.08x and 1.38x respectively versus 3680a6b. Seven of 14 parse/drop inputs and no full reads met 3x Prost in all 32 pairs.",
+    "Next, profile five-, six- and seven-byte materialization in bulk_decode_varints. Keep all ten widths, overlong zero, callback conversion, partial error prefixes, small inputs and the generated consumer as controls."
    ]
   },
   {

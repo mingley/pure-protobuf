@@ -1,0 +1,38 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -337,7 +337,8 @@
+ /// at a varint boundary `i`. Returns the next boundary with fewer than
+ /// 16 bytes left. A terminator at the end of each eight-byte half proves
+ /// that no varint in the chunk reaches the tenth byte where overflow is
+-/// possible. Otherwise skip leading single-byte values or check one value.
++/// possible. Otherwise check the one run that could reach a tenth byte
++/// in this window, then advance to the final terminator.
+ /// Out-of-line by design: one call per field keeps the `validate_varints`
+ /// shell (and its inlining) unchanged for short buffers.
+ #[inline(never)]
+@@ -360,13 +361,19 @@
+             i += 10;
+             continue;
+         }
+-        // The mask is nonzero, so at most 15 leading bytes are singletons.
+-        let singles = mask.trailing_zeros() as usize;
+-        if singles > 0 {
+-            i += singles;
+-            continue;
++        // A run of nine continuation bits must span bits 7 and 8.
++        // Its start is just after the last terminator in the low byte.
++        // At offset 7 the tenth byte is outside the window, so leave
++        // that value for the next iteration or the scalar tail.
++        if mask & 0x0180 == 0x0180 {
++            let start = 8 - (mask as u8).leading_ones() as usize;
++            if start < 7 && (mask >> start) & 0x01ff == 0x01ff && chunk[start + 9] > 1 {
++                return Err(ParseError::new("varint overflow"));
++            }
+         }
+-        i = validate_one_varint(buf, i, n)?;
++        // At least one terminator exists because the low nine bits
++        // were not all set. Never skip an incomplete value.
++        i += (u32::BITS - u32::from(!mask).leading_zeros()) as usize;
+     }
+     Ok(i)
+ }

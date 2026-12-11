@@ -1,0 +1,21 @@
+--- a/validate.rs
++++ b/validate.rs
+@@ -21,6 +21,18 @@
+                         x
+                     }
+                 }
++                "five" | "six" | "seven" | "eight" | "nine" => {
++                    let width = match case {
++                        "five" => 5,
++                        "six" => 6,
++                        "seven" => 7,
++                        "eight" => 8,
++                        _ => 9,
++                    };
++                    let bits = (u64::from(state) << 32) | u64::from(state.reverse_bits());
++                    let payload = bits & ((1u64 << (7 * width)) - 1);
++                    (payload | (1u64 << (7 * (width - 1)))) as i64
++                }
+                 "parse" => i as i64,
+                 _ => panic!("unknown case"),
+             }

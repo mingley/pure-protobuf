@@ -121,6 +121,7 @@ see [metadata lookup](benchmarks/metadata-lookup-20261110.md) and
 | Read | Scope |
 |---|---|
 | [Codegen target-file cache](benchmarks/codegen-target-cache-20261110.md) | Held match-reuse experiment: grouped and interleaved holdouts, November 10 |
+| [Validating and reading packed integers](evidence/packed-boundaries-20261211/README.md) | Compare 14 parse/drop cases and 14 full reads with Prost. Includes separate five- through nine-byte measurements, December 11 |
 | [Reading packed integers against Prost](evidence/packed-decode-20261211/README.md) | Parse and sum every value. Includes 11 inputs, allocation counts, profiles and offline replay for the decoder change, December 11 |
 | [Packed integers against Prost](evidence/packed-construction-20261211/README.md) | Faster mixed and negative integer validation. Includes full-read losses, held setter changes and an offline replay, December 11 |
 | [Generated packed setter and parse controls](evidence/packed-setter-layout-20261207/README.md) | The 16-ID setter improved across builds. Parse/drop varied with the consumer binary, December 7 |
