@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `pbrs-grpc` now routes new calls according to DNS load-balancing changes
+  on an existing channel. Previously, the channel could report `round_robin`
+  while still sending every call to one backend. Open streams keep their
+  original connection during the drain period. Invalid refreshes preserve
+  the working picker, and method-only edits preserve rotation order.
+  [Updating a live channel](docs/resolver-contract.md#dns-service-config-choices)
+
 - A DNS channel now rejects a selected `pick_first` whose configuration is a
   string, number, boolean, or array. Previously such a refresh could silently
   remove an active request-size limit. Both `{}` and `null` select default

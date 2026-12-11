@@ -1,6 +1,6 @@
 # DNS service config selection in pbrs-grpc and official gRPC-Go
 
-[Native client results](#native-client) · [A21/A24 policy validation](#dns-load-balancing-policy-validation) · [Pending runtime refresh](#native-load-balancer-refresh)
+[Native client results](#native-client) · [A21/A24 policy validation](#dns-load-balancing-policy-validation) · [Live routing after a DNS change](#native-load-balancer-refresh)
 
 The repository's pinned gRPC-Go client selected an A2 service config from a real DNS TXT response and routed unary health calls to two loopback servers. This packet covers 21 initial selections and seven channel scenarios. Each full replay observed 32 resolver updates and completed 203 RPCs, including the two expected `UNAVAILABLE` responses. [Peer source at dd51b1c](https://github.com/grpc/grpc-go/tree/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef) · [DNS inputs and expectations](cases.jsonl) · [Captured results](results.jsonl)
 
@@ -117,22 +117,66 @@ cargo test --locked -p pbrs-grpc --test resolver -- --exact \
 
 ## Native load balancer refresh
 
-CH-03b remains open on `fcc4d0a`. A single channel changed from an empty DNS config to a valid `round_robin` config. The probe waited until `Channel::service_config_doc` exposed the new policy by name. The next twelve real RPCs all reached backend A. This distinguishes config adoption from an actual change in routing. [Probe](lb-refresh.rs) · [Channel construction and adoption](../../../pbrs-grpc/src/client/pool.rs)
+At [`a743e2b`](https://github.com/mingley/pure-protobuf/commit/a743e2bf058a4799d86eee127442b1d6f9655111),
+new RPCs follow the updated DNS policy on the **same channel**. Earlier
+versions exposed `round_robin` through `Channel::service_config_doc` while
+continuing to send every request to A. The regression test counts actual
+destinations. [Picker driver](../../../pbrs-grpc/src/client/pool/resolved.rs) ·
+[Native tests](../../../pbrs-grpc/tests/resolver.rs)
 
-A second comparison used the same two language-neutral TXT values in both clients and made 32 real unary RPCs in each phase. Native used the injected TXT provider and waited for the selected policy to appear in the public channel document. Go used its DNS resolver and waited for its channel update. The native endpoints served Greeter RPCs and the Go endpoints served health RPCs. The comparison checks the destination reached after a policy change.
+Each client received the same two language-neutral TXT values. The native
+test injected the DNS answers and called two Greeter servers. The pinned
+grpc-go client used loopback DNS and health RPCs. Each made 32 calls per
+phase after observing the corresponding update.
 
 | Client | Initial `pick_first`, A / B | Same channel after `round_robin`, A / B |
 | --- | ---: | ---: |
 | Native, `fcc4d0a` | 32 / 0 | 32 / 0 |
 | Native, `065dea4` (December 10) | 32 / 0 | 32 / 0 |
 | Native, `9ed0d62` (December 11) | 32 / 0 | 32 / 0 |
-| grpc-go, `dd51b1c` | 32 / 0 | 17 / 15 in both replays |
+| Native, `a743e2b` (December 11) | 32 / 0 | 16 / 16 |
+| grpc-go, `dd51b1c` (December 11 replay) | 32 / 0 | 17 / 15 |
 
-After the A24 fix, the native probe still sent all 32 later calls to A. The December 10 Go replay matched the saved Go JSON byte for byte. To replay the two-phase official case, use the Go command above with `lb-refresh-go.jsonl` as its input. The peer asserts one backend before the update and two afterward. [Wire values and expectations](lb-refresh-go.jsonl) · [Go destinations and selected JSON](lb-refresh-go-result.jsonl)
+Both clients reached one backend before the switch and two afterward.
+The exact Go split can vary while connections become ready. The replay
+matched the [recorded JSON](lb-refresh-go-result.jsonl) byte for byte.
+Use the [peer replay](#replay) with [lb-refresh-go.jsonl](lb-refresh-go.jsonl)
+in place of `cases.jsonl`. The following additional checks ran on Rust only.
 
-In a disposable checkout of the evidence commit, run from the repository root. The final assertion expects two destinations and fails on the recorded implementation.
+- Three switches to round robin and back kept a stream open on A. The
+  two-call limit rejected a third call until the B stream was cancelled.
+  The server-side TCP counts settled at A/B = 2/1 during rotation and 2/0
+  after returning to sticky routing. Finishing the original stream left
+  1/0 and dropping the channel left 0/0.
+- A malformed policy preserved the last valid picker while B joined the
+  address list. Changing only the method cap to 16 bytes preserved the
+  round-robin cursor and rejected an oversized request.
+- A wait-for-ready call initially had no hash source. Adding
+  `requestHashHeader` to `ring_hash` let that same call finish once, with
+  a single RPC permit and no duplicate server invocation.
+
+Run the integrated tests from the repository root.
 
 ```sh
-cat pbrs-grpc/tests/resolver.rs docs/evidence/grpc-a2-dns-20261208/lb-refresh.rs > pbrs-grpc/tests/ch03b_observation.rs
+cargo test --locked -p pbrs-grpc --test resolver dns_refresh_
+cargo test --locked -p pbrs-grpc --features tonic --test resolver
+cargo +1.85.0 test --locked -p pbrs-grpc --test resolver
+```
+
+On Linux x86_64 with Rust 1.100.0 and protoc 35.1 the four matching tests
+passed five consecutive runs. All 46 resolver tests passed with default
+features and with the Tonic bridge enabled. The default build and all 46
+resolver tests also passed on Rust 1.85.0. The original [two-backend probe](lb-refresh.rs)
+passed separately using the test helpers from `05e1321`. To compare old
+and current code in disposable checkouts, run this on each revision.
+
+```sh
+git show 05e1321:pbrs-grpc/tests/resolver.rs > pbrs-grpc/tests/ch03b_observation.rs
+cat docs/evidence/grpc-a2-dns-20261208/lb-refresh.rs >> pbrs-grpc/tests/ch03b_observation.rs
 cargo test --locked -p pbrs-grpc --test ch03b_observation dns_refresh_changes_runtime_balancer -- --exact
 ```
+
+The connection counts are settled observations for two healthy backends.
+Peak socket use under sustained churn, every pair of nested policies,
+cross-language streaming transitions, TLS and timing require separate
+qualification. A21 cold-start recovery remains open in CH-03c.

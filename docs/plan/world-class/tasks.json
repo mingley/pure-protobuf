@@ -12900,12 +12900,15 @@
    "read": [
     "docs/evidence/grpc-a2-dns-20261208/README.md",
     "pbrs-grpc/src/client/pool.rs",
+    "pbrs-grpc/src/client/pool/resolved.rs",
     "pbrs-grpc/src/lb/mod.rs",
     "pbrs-grpc/tests/resolver.rs"
    ],
    "write": [
     "pbrs-grpc/src/client/",
     "pbrs-grpc/src/lb/",
+    "pbrs-grpc/src/service_config.rs",
+    "pbrs-grpc/src/tower_client.rs",
     "pbrs-grpc/tests/resolver.rs",
     "docs/resolver-contract.md",
     "docs/grfc.md"
@@ -12932,8 +12935,12 @@
    "evidence": [
     "At fcc4d0a the public service_config_doc changed to round_robin but all twelve subsequent RPCs still reached A. See docs/evidence/grpc-a2-dns-20261208/README.md#native-load-balancer-refresh.",
     "At 065dea442747afacab6c224c8f9ac1977c3082e1, after the independent A24 validation fix, all 32 later native RPCs went to A. A fresh replay against grpc-go dd51b1c yielded 17 on A and 15 on B. Start with the same saved probe.",
-    "On 9ed0d622660a4e56a625bcce1017e8aa3b1a90ac the probe again observed the document change and all 32 later native RPCs reached A. CH-03b remains open."
-   ]
+    "On 9ed0d622660a4e56a625bcce1017e8aa3b1a90ac the probe again observed the document change and all 32 later native RPCs reached A. The selected policy was visible only in the document.",
+    "At a743e2bf058a4799d86eee127442b1d6f9655111 a single resolver driver installs each validated picker before waking calls. The archived two-phase probe now passes. Native A/B counts were 32/0 then 16/16. The pinned grpc-go dd51b1c replay observed 32/0 then 17/15.",
+    "cargo test --locked -p pbrs-grpc --test resolver dns_refresh_ passed five repeats. Across three switches back and forth the held stream finished, cancelled streams freed admission and server socket counts returned to zero. Invalid updates kept the last picker, method-only changes kept rotation and ring_hash reconfiguration resumed a pending RPC. All 46 resolver tests passed on Rust 1.85.0 and 1.100.0 and with the Tonic feature on 1.100.0.",
+    "See docs/evidence/grpc-a2-dns-20261208/README.md#native-load-balancer-refresh for commands and limits. CH-03c covers invalid initial documents and bootstrap defaults. Peak churn and cross-language streaming remain separate qualification work."
+   ],
+   "status": "done"
   },
   {
    "id": "CH-03c",

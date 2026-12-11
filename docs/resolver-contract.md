@@ -88,14 +88,24 @@ existing providers. A programmatic `Channel::service_config` continues to take
 the inner object directly.
 
 On a successful lookup with no matching choice or absent attribute, the default
-is an empty config. A malformed refresh, a selected `loadBalancingConfig` listing
-only unregistered policies, or a TXT I/O failure preserves the last working
-method policy. Address updates can still reach the channel. An invalid
-initial config causes the eager constructor to return an error. Method policy
-changes take effect on existing channels. Changing the load-balancer type still
-requires a new channel. The system TXT reader uses one UDP nameserver and
-rejects truncated answers. The [native and official peer evidence](evidence/grpc-a2-dns-20261208/README.md)
-records both the passing routes and the pending live-balancer test.
+is an empty config with `pick_first`. A malformed refresh, a list containing
+only unregistered policies or a TXT I/O failure preserves both the last working
+method settings and the active picker. The channel can still use new addresses.
+An invalid initial config causes the eager constructor to return an error.
+The system TXT reader uses one UDP nameserver and rejects truncated answers.
+
+**Changing routing on an open channel** (unreleased). Update the selected
+`serviceConfig` in DNS. For example, use
+`{"loadBalancingConfig":[{"round_robin":{}}]}` to distribute new calls across
+ready backends. Once the channel adopts the update, the same client can use
+both backends. Existing streams stay on their original connections until they
+finish or the drain grace expires. A method-only update keeps the current
+picker and rotation order. A pending pick can retry with a new routing policy
+within the original call's deadline and admission limits.
+
+To check a deployment, verify the destinations of actual calls as well as
+`Channel::service_config_doc()`. The [native and grpc-go results](evidence/grpc-a2-dns-20261208/README.md#native-load-balancer-refresh)
+show the difference with two backends and a parked stream.
 [Upstream A2](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A2-service-configs-in-dns.md) ·
 [A21 error handling](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A21-service-config-error-handling.md)
 
