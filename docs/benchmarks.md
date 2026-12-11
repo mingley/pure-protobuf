@@ -121,6 +121,7 @@ see [metadata lookup](benchmarks/metadata-lookup-20261110.md) and
 | Read | Scope |
 |---|---|
 | [Codegen target-file cache](benchmarks/codegen-target-cache-20261110.md) | Held match-reuse experiment: grouped and interleaved holdouts, November 10 |
+| [Packed integers against Prost](evidence/packed-construction-20261211/README.md) | Faster mixed and negative integer validation. Includes full-read losses, held setter changes and an offline replay, December 11 |
 | [Generated packed setter and parse controls](evidence/packed-setter-layout-20261207/README.md) | The 16-ID setter improved across builds. Parse/drop varied with the consumer binary, December 7 |
 | [Compact descriptor literals](benchmarks/compact-descriptor-literals-20261110.md) | Held reflective-output experiment with lean CPU concerns, November 10 |
 | [Lean codegen instruction profile](benchmarks/codegen-instruction-profile-20261110.md) | Callgrind caller edges and native controls for 5fe, November 10 |

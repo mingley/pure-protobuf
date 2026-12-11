@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `pbrs` speeds up validation of packed integers with mixed widths and
+  negative `int32` and `int64` values. The wire format and generated APIs
+  stay the same. [Local parse and full-read results](docs/evidence/packed-construction-20261211/README.md)
+
 - `pbrs-grpc` adds [DNS startup recovery](docs/resolver-contract.md#recovering-from-an-invalid-first-dns-config).
   With `ResolverConfig::with_dns_service_config_recovery(None)`, wait-for-ready
   calls can resume on the same channel after an invalid first configuration.

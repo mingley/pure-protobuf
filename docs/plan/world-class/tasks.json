@@ -754,6 +754,7 @@
    "path": "src/wire.rs",
    "cards": [
     "PK-04",
+    "PK-04a",
     "PK-06",
     "PK-10",
     "PK-11",
@@ -1133,7 +1134,8 @@
    "path": "src/packed.rs",
    "cards": [
     "PK-04",
-    "PK-14"
+    "PK-14",
+    "PK-14a"
    ]
   },
   {
@@ -2175,6 +2177,28 @@
    "notes": "2026-09-29 coordinator re-scope: portable SWAR excluded after disproof; arch-specific paths only, shared with the table engine. Runs after PK-22 (src/wire.rs hotspot) \u2014 PK-22 landed. 2026-09-29 DONE (cf579c68): 1016843009 differential inputs, no divergence (coordinator re-ran, exact count match); packed_256 owned -33.8% / parse_touch -58.1% (unpacked identical); tags_32 exactly neutral (no contiguous varint runs in tag path; neutral accepted); tiny cells all <1% (all slightly better); Miri strict-provenance 3/3, SSE2 compiles for x86_64-linux, scalar fallback byte-identical to verified test ref; 32-bit/BE execution stays with target-matrix CI (local cross-std download blocked)."
   },
   {
+   "id": "PK-04a",
+   "title": "Use packed continuation masks to validate mixed and ten-byte integers",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": ["PK-04"],
+   "read": ["src/packed.rs", "docs/unsafe-invariants.md", "tests/proof/codec_benchmark/"],
+   "write": ["src/wire.rs", "tests/runtime.rs", "docs/unsafe-invariants.md", "docs/evidence/packed-construction-20261211/"],
+   "deliverable": "Speed validation of packed integers without changing the decoder, wire format or public API.",
+   "accept": [
+    "Compare every continuation mask at a full block and a one-byte tail with the scalar reference. Exercise overlong, overflowing and truncated values through generated parsing.",
+    "Reduce instructions on mixed and ten-byte inputs. Check tiny, one-byte and two-byte controls, allocation counts and a full read against Prost. Keep all losing trials visible."
+   ],
+   "checks": ["core-lib", "conformance", "shared-out", "docs-contract"],
+   "scoreboard": ["A3", "A5", "A13", "F1"],
+   "status": "done",
+   "evidence": [
+    "7f03222e9f7b6ea36a364c7864e32f7f81680bbb passed 262,144 scalar comparisons, the v35.1 conformance passes and 248 shared-consumer tests. Local generated parse instructions fell 64% on mixed IDs and 67% on negative IDs. No allocation increase. See docs/evidence/packed-construction-20261211/README.md.",
+    "Next, profile materialization after validation on readvaried256 and readwide256. Both still lose to Prost. Preserve error prefixes, unknown fields and cached reads. No 3x full-read claim."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
@@ -2608,6 +2632,28 @@
     "OP-03"
    ],
    "notes": "Track 3 implementation plan: switch PackedInner.encoded (src/packed.rs:192) from OnceLock<Vec<u8>> to OnceLock<ProtoBytes> (<=23B inline SSO) and borrow decoded slices directly on little-endian C::MEMCPY_SAFE fixed-width types instead of materializing a duplicate byte cache on fresh encode."
+  },
+  {
+   "id": "PK-14a",
+   "title": "Measure packed construction with generated parse and mutation controls",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": ["PK-01", "MX-01"],
+   "read": ["docs/evidence/packed-setter-layout-20261207/README.md", "src/repeated.rs"],
+   "write": ["src/packed.rs", "src/packed/wire_tests.rs", "tests/runtime.rs", "docs/evidence/packed-construction-20261211/"],
+   "deliverable": "Test direct initialization of an owned packed field and reuse on append. Retain the current implementation on a control regression.",
+   "accept": [
+    "Measure generated range construction, first and cached serialization, segmented parse, mutation and full reads. Record CPU, instructions and counted allocations against Prost.",
+    "Check mixed packed and unpacked runs, replacement after serialization, clone isolation, failed decoder prefixes and fixed-width validation."
+   ],
+   "checks": ["core-lib", "docs-contract"],
+   "scoreboard": ["A1", "A2", "A3", "A5", "A13", "A15"],
+   "status": "done",
+   "evidence": [
+    "80b9eb3e509528f4189de1f33f6e33e6472f1873 adds regressions. All setter patches held on affbf1d. Two saved an allocation on merging but slowed parse256 in longer windows. See docs/evidence/packed-construction-20261211/README.md.",
+    "Recheck against PK-04a before changing storage. PK-14 stays open for canonicality and 1–5 MiB fixed-width encoding."
+   ]
   },
   {
    "id": "PK-15",

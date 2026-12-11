@@ -778,24 +778,34 @@ is involved.
 
 ### 11.2 Classification soundness (safe code, shared by all targets)
 
-- `mask == 0` skips/decodes sixteen 1-byte varints; `mask == 0x5555`
-  skips/decodes eight 2-byte varints. Both shapes are unconditionally
-  valid: varint overflow needs 10 bytes, and the 16-byte gate rules out
-  truncation inside the chunk.
-- Otherwise `trailing_zeros` (< 16: the mask is nonzero) counts a leading
-  run of provably valid 1-byte varints, which is skipped/decoded; a zero
-  count decodes exactly one scalar varint. Every iteration consumes
-  `>= 1` byte, so the loop terminates.
+- **Validation** starts each iteration at a value boundary. When
+  `mask & 0x8080 == 0`, bytes 8 and 16 terminate values. No value can
+  cross either boundary, so every value finishes within eight bytes.
+  When the first nine bytes all continue, byte 10 must be 0 or 1.
+  Both terminate the value, including an overlong representation.
+  A larger byte signals overflow, including any tenth continuation.
+- **Decoding** recognizes `mask == 0` as sixteen single-byte values
+  and `mask == 0x5555` as eight two-byte values. Validation leaves
+  materialization and canonicalization to their existing paths.
+- In either loop the remaining masks are nonzero. `trailing_zeros` counts
+  at most 15 leading single-byte values. With no leading singles, the
+  scalar step processes one value. Every successful step advances to a
+  new value boundary.
 - Bulk-decoded values use the same arithmetic as the scalar 1- and 2-byte
   fast paths (`b as u64`, `(b0 & 0x7f) | (b1 << 7)`), so values — including
   overlong pairs such as `[0x80, 0x00]` — are bit-identical.
-- **Error precedence.** Only provably valid varints are consumed by the
-  fast paths; the first invalid varint is always handled by the scalar
-  step with the identical offset, so error kind, error position, and the
-  partial value prefix match the scalar loop exactly.
+- **Error precedence.** The validator checks overflow on the current value
+  before skipping any later values. Short tails use the scalar check for
+  both truncation and overflow. The decoder still reaches the first
+  invalid varint at the same offset and emits the same prefix.
 
 ### 11.3 Test anchors
 
+- `varint_validation_matches_scalar_for_every_continuation_mask` checks
+  all 65,536 masks with two terminator values and two input lengths.
+  `varint_validation_checks_the_tenth_byte_at_unaligned_boundaries`
+  covers a second ten-byte value beginning at offset 10. See the
+  [packed-field comparison](evidence/packed-construction-20261211/README.md).
 - `simd_cont_mask_matches_scalar` (`src/wire.rs`): the intrinsic mask
   against the scalar loop over 200k deterministic chunks (500 under Miri).
 - `simd_chunk_edges_match_reference` (`src/wire.rs`): chunk-boundary
