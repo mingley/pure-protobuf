@@ -27,8 +27,8 @@ requires matched operations and workloads. A broad ranking also needs an indepen
 | Target | Measured example | Remaining qualification |
 | --- | --- | --- |
 | Pure-Rust wire kernel ≥1.5× Google upb and C++ | A dense late-field parse took 283 ns in Rust, 126 ns in C/upb and 139 ns in C++. | C++ decode allocations, generated extension handling and the per-operation CPU target. [Kernel results](#wire-kernel) |
-| Generated bindings ≥2× Prost | 13 of 140 fixture/operation pairs reached 2× in each of three processes. | Owned decode, full reads, map ownership, reflection and duplicate children still have losses. [Bindings results](#generated-bindings-and-reflection) |
-| gRPC client and server ≥2× Tonic throughput and ≤0.5× latency | The native client reached 1.19× unary throughput with a fixed Tonic server. At 16,000 four-reply calls/s, the native server met the admission and p99 budget twice. At 8,000/s, Tonic met it twice and native once. | Repeat with independent hosts and test both endpoint directions at the same load and error budget. [Transport results](#grpc-client-and-server) |
+| Generated bindings ≥3× Prost | 6 of 140 fixture/operation pairs reached 3× in all three processes. On 63 pairs Prost was faster in all three. | Owned decode, full reads, map ownership, reflection and duplicate children still have losses. [Bindings results](#generated-bindings-and-reflection) |
+| Each gRPC endpoint ≥3× Tonic's successful throughput and at most one third of its p50 and p99 latency | The native client reached 1.19× unary throughput with a fixed Tonic server. At 16,000 four-reply calls/s, the native server met the admission and p99 budget twice. At 8,000/s, Tonic met it twice and native once. | Compare sustained throughput at the same p99 and error budget and latency at equal offered load on independent hosts. [Transport results](#grpc-client-and-server) |
 
 ### Wire kernel
 
@@ -67,8 +67,26 @@ requires matched operations and workloads. A broad ranking also needs an indepen
 
 ### Generated bindings and reflection
 
-- Three of 28 owned decodes and two full reads reached 2× Prost in every
-  process. The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
+The December 7 survey at `9b3b337` timed 28 fixtures in three processes on
+one shared host. Each cell compares Prost's median time with pbrs's for the
+same operation. A fixture qualifies here only if it reached 3× in every
+process. The survey includes both generated and handwritten controls.
+[Replay at 3×](benchmarks/running.md#replay-the-prost-survey) ·
+[Original samples and build](evidence/codec-candidate-20261207/README.md)
+
+| Operation | Fixtures reaching 3× in all three processes | Prost faster in all three |
+| --- | --- | ---: |
+| First encode after parse | `nest_d8`, `packed_256` | 8 |
+| Repeated encode | `packed_16`, `packed_256` | 11 |
+| Owned decode | `packed_256` | 8 |
+| Decode and read every field | None | 12 |
+| Fresh construction | `rpc_sparse` | 24 |
+
+For example, `packed_16` reached 3.09–4.21× Prost on repeated encode and
+0.127–0.136× on fresh construction. The four-level nested full read
+reached 0.270–0.331×. These timings isolate binding workloads on that host.
+
+- The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with
   `prost-reflect`. Pooled parse/edit/encode took 418 ns against 731 ns.

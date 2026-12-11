@@ -11,8 +11,14 @@
   the root lockfile. [Affected versions and checks](docs/security.md#workspace-dependency-audit-december-11-2026)
 
 <a id="post-candidate"></a>
+<a id="release-0-2-4"></a>
 
-## Development after the 0.2.4 candidate
+## 0.2.4 / 0.1.3 (2026-12-10)
+
+Published `pbrs 0.2.4`, `pbrs-grpc 0.1.3` and `protobuf-tonic 0.1.3`
+from [`v0.2.4`](https://github.com/mingley/pure-protobuf/releases/tag/v0.2.4)
+at `065dea4`. Both adapters require `pbrs 0.2.4` for runtime and build-time
+code generation. [Registry checksums](docs/release-readiness.md#published-versions)
 
 ### Included in the local rehearsal at 065dea4
 
@@ -239,18 +245,7 @@
   format when serializing repeated scalars, including the proto2 expanded
   default and per-field overrides. [Wire compatibility checks](docs/upb.md#packed-repeated-scalars-in-googles-generated-rust-bindings)
 
-<a id="unreleased"></a>
-
-## 0.2.4 / 0.1.3 (release candidate)
-
-The next coordinated patch targets `pbrs 0.2.4`, `pbrs-grpc 0.1.3` and
-`protobuf-tonic 0.1.3`. Both adapters now require `pbrs 0.2.4` for runtime
-and build-time code generation. The adapter for Tonic retains its existing
-codec and generated stub interfaces. The earlier full hosted rehearsal
-passed at `9b3b337`. The candidate record identifies the newer release
-pin, its tested changes and the remaining hosted gate.
-[Candidate record](docs/release-readiness.md#candidate-versions) ·
-[Previous published release](#release-0-2-3)
+### Included in the December 7 rehearsal at 9b3b337
 
 - Generated messages recognize ASCII directly when parsing string fields of
   up to 23 bytes. In a single-core test that parsed and dropped a message

@@ -53,9 +53,9 @@ the corresponding MSRV CI jobs. Protocol Buffers Edition 2024 has a separate
 [qualified subset](edition-2024.md); full conformance must not be inferred
 from the Cargo manifests.
 
-The signed December 4 release published `pbrs 0.2.3`, `pbrs-grpc 0.1.2`
-and `protobuf-tonic 0.1.2` from `f1677ea`. Use the registry digests for
-the shipped packages. The prior dry run had separate adapter digests.
+The December 10 release published `pbrs 0.2.4`, `pbrs-grpc 0.1.3`
+and `protobuf-tonic 0.1.3` from `065dea4`. Use the registry digests for
+the shipped packages. The local rehearsal had separate adapter digests.
 [Published archives](release-readiness.md#published-versions) · [Unreleased changes](../CHANGELOG.md#unreleased)
 
 A `v1.0.0` tag does not promote the adapters. From the older `0.1.0-alpha.2`
@@ -65,11 +65,10 @@ need it.
 
 ## Next coordinated all-crate release
 
-For `pbrs 0.2.4`, `pbrs-grpc 0.1.3` and `protobuf-tonic 0.1.3`, use
-the branch and SHA marked **Current local release candidate** in the release
-record. Select that branch for the hosted Release rehearsal. Verify the
-source and archive digests in the resulting attestation before signing.
-[Current candidate, digests and earlier hosted rehearsals](release-readiness.md#candidate-versions)
+Choose a fresh source commit for the next release and record its SHA in
+the [release checklist](release-readiness.md#release-checklist). Select the
+corresponding branch for the hosted Release rehearsal. Verify the source
+and archive digests in the resulting attestation before signing.
 
 The next production-ready release must publish **new versions of all three**
 crates: `pbrs`, `protobuf-tonic`, and `pbrs-grpc`. Before tagging, update every

@@ -1,8 +1,10 @@
 # gRPC performance plan
 
-Improve pbrs codec, client, and server performance. Measure CPU, allocations,
-and latency on comparable workloads, and preserve protocol behavior and
-resource limits. Publish the workload, competitors, and results, including losses.
+The [product goals](../../scoreboard.md#product-goals) are 3× Prost speed per
+generated operation, 3× Tonic throughput and at most one third of Tonic's p50
+and p99 latency for each endpoint, and 1.5× both direct Google wire kernels.
+Measure CPU and allocations, preserve protocol behavior and resource limits,
+and publish the workload, peers and results, including losses.
 
 The [living performance and functional gap audit](../../gap-audit.md) ranks the
 next experiments and records their source revisions, comparators and acceptance tests.

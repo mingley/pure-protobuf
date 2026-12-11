@@ -2,8 +2,9 @@
 
 The [product goals](docs/scoreboard.md#product-goals) are a spec-compliant
 pure-Rust wire kernel at least 1.5× as fast as Google's upb C and C++ kernels,
-full-featured Rust bindings at least 2× as fast as Prost, and a native gRPC
-client and server each reaching 2× Tonic throughput and half its latency. The
+full-featured Rust bindings at least 3× as fast as Prost, and a native gRPC
+client and server each reaching at least 3× Tonic's successful throughput
+and at most one third of its p50 and p99 latency. The
 [living gap audit](docs/gap-audit.md) links each priority to its evidence and next test. The
 [performance program](docs/plan/world-class/README.md) defines the required
 comparisons and checks; [task cards](docs/plan/world-class/tasks.json) carry
@@ -25,8 +26,9 @@ where they have not been handed to newer cards.
 ## Production gRPC target
 
 Build the fastest fully featured production gRPC client and server, with
-applicable gRFC and official SDK feature parity. The target is 2× Tonic throughput at the same p99/error
-budget and half its p50 and p99 latency at the same offered load. The [release TCP results](docs/benchmarks/release-v0.2.2.md#grpc-over-tcp)
+applicable gRFC and official SDK feature parity. Compare throughput at the
+same p99 and error budget. Compare p50 and p99 at the same offered load.
+The [release TCP results](docs/benchmarks/release-v0.2.2.md#grpc-over-tcp)
 remain workload-specific. Use the [full gRFC inventory](docs/grfc.md) and
 [pinned peer cases](tests/interop/cases.json) alongside this priority matrix.
 

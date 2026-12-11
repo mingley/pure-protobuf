@@ -26,8 +26,8 @@ The product has three performance goals. Each is open.
 | Product | Target for every applicable case | Production evidence |
 | --- | --- | --- |
 | Pure-Rust protobuf kernel | ≥1.5× Google's upb C and C++ kernels at equivalent wire operations. | Applicable official conformance, unmodified Google-generated Rust consumers, and validated ownership and memory behavior. |
-| Generated Rust bindings | ≥2× Prost speed at corresponding operations, with native descriptors and reflection. | Generated consumers and independent round trips. Compare dynamic workloads with `prost-reflect`. |
-| Native gRPC client and server | Each endpoint achieves ≥2× Tonic throughput at the same p99/error budget and ≤0.5× its p50 and p99 time at the same offered load. | Tonic migration, applicable gRFCs, official cross-language interop, cancellation, recovery and sustained-load qualification. |
+| Generated Rust bindings | ≥3× Prost speed per equivalent generated operation, with native descriptors and reflection. | Generated consumers and independent round trips. Compare dynamic workloads with `prost-reflect`. |
+| Native gRPC client and server | Each endpoint sustains ≥3× Tonic's successful throughput at the same p99 and error budget. At equal offered load, both p50 and p99 must be at most one third of Tonic's. | Tonic migration, applicable gRFCs, official cross-language interop, cancellation, recovery and sustained-load qualification. |
 
 The [benchmark contract](benchmark-contract.md#product-performance-targets)
 defines the ratios, comparable work and required evidence. The [scoreboard](scoreboard.md#product-goals)

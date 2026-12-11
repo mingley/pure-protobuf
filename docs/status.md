@@ -1,12 +1,9 @@
 # Implementation status
 
-The signed `v0.2.3` release published `pbrs 0.2.3`, `pbrs-grpc 0.1.2` and
-`protobuf-tonic 0.1.2` from `f1677ea` on December 4, 2026. The next local
-release candidate contains `pbrs 0.2.4` and both adapters at `0.1.3`.
-The release record names the exact checked source, its archive digests and
-the maintainer’s remaining hosted gate.
-[Qualified source and rehearsal archives](release-readiness.md#candidate-versions) ·
-[Published archives](release-readiness.md#published-versions) · [Release notes](../CHANGELOG.md#release-0-2-3)
+The [v0.2.4 release](https://github.com/mingley/pure-protobuf/releases/tag/v0.2.4)
+published `pbrs 0.2.4`, `pbrs-grpc 0.1.3` and `protobuf-tonic 0.1.3` from
+`065dea4` on December 10, 2026.
+[Published archives](release-readiness.md#published-versions) · [Release notes](../CHANGELOG.md#release-0-2-4)
 · [Unreleased changes](../CHANGELOG.md#unreleased)
 
 `pbrs` provides Protocol Buffers messages, code generation, reflection,

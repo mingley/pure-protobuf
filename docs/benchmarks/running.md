@@ -126,6 +126,24 @@ records remain readable, but missing input metadata cannot qualify a new
 capture. See the [accounting follow-up](../evidence/readiness-followup-20261102/README.md#benchmark-inputs-and-qualification)
 for the detecting failure and repair scope.
 
+## Replay the Prost survey
+
+Use Python 3 from the repository root to check the
+[saved survey](../evidence/codec-candidate-20261207/README.md) without compiling
+Rust or collecting new timings.
+
+```sh
+python3 -B docs/evidence/codec-candidate-20261207/replay.py --prost-target 3
+```
+
+The script verifies the sample hashes. For each operation it prints the counts
+from the three processes, then the count and names of fixtures that reached
+the target in all three. For example, first encode shows `[3, 2, 3]`, with
+`nest_d8` and `packed_256` qualifying every time. Across the 140 pairs, six
+reached 3× in every process and 63 were slower than Prost in every process.
+Omit the flag to reproduce the original 2× report.
+[Results by operation](../scoreboard.md#generated-bindings-and-reflection)
+
 ## Message codecs
 
 For owned and borrowed byte buffers, the [mixed-byte ownership diagnostic](../../bench/devloop/README.md#opt-in-mixed-byte-ownership-diagnostic)
@@ -149,16 +167,16 @@ PURE_PROTOBUF_CHECKED_V4=1 cargo run --locked --release \
 python3 tonic-bench/summary.py "$bench_output/survey.txt" --losses
 ```
 
-The same samples can be checked against the 2× generated-bindings goal.
+Check those samples against the 3× generated-bindings goal.
 
 ```sh
-python3 tonic-bench/summary.py "$bench_output/survey.txt" --prost-target 2 --losses
+python3 tonic-bench/summary.py "$bench_output/survey.txt" --prost-target 3 --losses
 ```
 
 For each operation, the target report divides Prost's median time by pbrs's
 median time on each fixture. It counts every ratio at or above the target as
 meeting it, includes marked holdouts, and names the lowest-ratio fixture.
-`--losses` lists all misses, including a pbrs win below 2×. Counts use
+`--losses` lists all misses, including a pbrs win below 3×. Counts use
 unrounded ratios. This survey measures generated-message APIs. Wire-kernel
 comparisons require separate measurements, and mutation timings appear in
 their own table in the full report.

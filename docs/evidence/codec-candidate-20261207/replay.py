@@ -1,8 +1,10 @@
-"""Verify the three saved samples and reproduce their shared 2x Prost results."""
+"""Verify three saved codec surveys and find the cases meeting a Prost speed target in all three."""
 
+import argparse
 import gzip
 import hashlib
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -12,6 +14,16 @@ from summary import OPERATIONS, read_report, sample_median
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--prost-target", type=float, metavar="FACTOR",
+        help="score this Prost/pbrs time ratio and print totals (default: original 2× report)",
+    )
+    args = parser.parse_args()
+    target = 2.0 if args.prost_target is None else args.prost_target
+    if not math.isfinite(target) or target < 1:
+        parser.error("--prost-target must be finite and at least 1")
+
     record = json.loads((HERE / "build-and-runs.json").read_text())
     runs = []
     for process in record["processes"]:
@@ -27,14 +39,30 @@ def main():
     if len(runs) != 3 or any(run.keys() != runs[0].keys() for run in runs):
         raise ValueError("the three processes must contain the same fixtures")
 
+    met_target = 0
+    slower = 0
     for metric, operation in OPERATIONS.items():
-        passing = [
-            {name for name, row in run.items()
-             if sample_median(row, f"prost_{metric}") / sample_median(row, f"pbrs_{metric}") >= 2}
-            for run in runs
-        ]
-        shared = set.intersection(*passing)
-        print(operation, [len(group) for group in passing], len(shared), ", ".join(sorted(shared)))
+        counts = [0] * len(runs)
+        shared = []
+        for name in sorted(runs[0]):
+            ratios = [
+                sample_median(run[name], f"prost_{metric}") / sample_median(run[name], f"pbrs_{metric}")
+                for run in runs
+            ]
+            for index, ratio in enumerate(ratios):
+                if ratio >= target:
+                    counts[index] += 1
+            if min(ratios) >= target:
+                shared.append(name)
+            if max(ratios) < 1:
+                slower += 1
+        print(operation, counts, len(shared), ", ".join(shared))
+        met_target += len(shared)
+
+    if args.prost_target is not None:
+        total = len(runs[0]) * len(OPERATIONS)
+        print(f"At least {target:g}× Prost in all three processes: {met_target}/{total}")
+        print(f"Slower than Prost in all three processes: {slower}/{total}")
 
     for run in runs:
         row = run["rpc_sparse_path"]

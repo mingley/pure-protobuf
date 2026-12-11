@@ -8,9 +8,18 @@ promotion gates.
 
 <a id="candidate-versions"></a>
 
-## Next release candidate
+<a id="next-release-candidate"></a>
 
-**Current local release candidate, December 10, 2026 UTC.** The three crates were rehearsed from `065dea442747afacab6c224c8f9ac1977c3082e1`. To qualify this exact source for publication, select `candidate/pbrs-0.2.4-065dea4` in the **Release** workflow, set `dry_run=true` and leave `confirm` empty. This maintainer run performs the full CI policy and produces hosted artifact attestations. [Pinned source](https://github.com/mingley/pure-protobuf/tree/candidate/pbrs-0.2.4-065dea4) · [Release notes](../CHANGELOG.md#included-in-the-local-rehearsal-at-065dea4) · [Release workflow](https://github.com/mingley/pure-protobuf/actions/workflows/release.yml)
+## Release rehearsals
+
+The December 10 [published versions](#published-versions) came from
+`065dea442747afacab6c224c8f9ac1977c3082e1`. The records below describe
+pre-publication packages. Changes on main since that release are in the
+[unreleased notes](../CHANGELOG.md#unreleased).
+
+### December 10 local rehearsal
+
+[Pinned source](https://github.com/mingley/pure-protobuf/tree/065dea442747afacab6c224c8f9ac1977c3082e1) · [Release notes](../CHANGELOG.md#release-0-2-4)
 
 | Rehearsed archive | SHA-256 |
 | --- | --- |
@@ -158,7 +167,7 @@ core version at runtime and build time. All three versions were still
 unpublished at readback. To release the sparse-field correction or later
 changes, select the intended commit and qualify that exact source.
 [Qualified source](https://github.com/mingley/pure-protobuf/commit/9b3b3377510308e7a9838d18788765a36aaaaf6b) ·
-[Release notes](../CHANGELOG.md#unreleased) · [Subsequent development on main](../CHANGELOG.md#post-candidate)
+[Release notes](../CHANGELOG.md#included-in-the-december-7-rehearsal-at-9b3b337) · [Subsequent development on main](../CHANGELOG.md#post-candidate)
 
 The qualified archive contains the earlier experimental Google Rust kernel.
 For schemas with affected sparse field numbers it can emit an incorrect tag
@@ -255,6 +264,24 @@ inspection of the ZIP bytes and SBOM contents remains open.
 [Download and verify](RELEASE.md#provenance-rehearsal-and-verification)
 
 ## Published versions
+
+### December 10, 2026 · v0.2.4
+
+The [Release workflow](https://github.com/mingley/pure-protobuf/actions/runs/48477112514)
+passed on [`065dea4`](https://github.com/mingley/pure-protobuf/tree/065dea442747afacab6c224c8f9ac1977c3082e1).
+All three downloaded archives matched their crates.io checksums.
+Compared with the [local rehearsal](#december-10-local-rehearsal), only
+the two adapters' `Cargo.lock` files changed. They now reference the
+registry source and checksum for `pbrs`.
+[Release notes](../CHANGELOG.md#release-0-2-4)
+
+| Published crate | SHA-256 |
+| --- | --- |
+| [pbrs 0.2.4](https://crates.io/crates/pbrs/0.2.4) | `ceb3d58d1e61f5716ab9e71c4798f5660848b6644d767648c496aae64350c5f3` |
+| [pbrs-grpc 0.1.3](https://crates.io/crates/pbrs-grpc/0.1.3) | `0d414687f6bcefe418f7fcc0af67e58ba57b5039e0fbddd415ecae90abf9041c` |
+| [protobuf-tonic 0.1.3](https://crates.io/crates/protobuf-tonic/0.1.3) | `5aa1da123ee697e1a637f017e86c8c08977239e068e1855bf300e5290a192750` |
+
+### December 4, 2026 · v0.2.3
 
 On December 4, 2026 the signed `v0.2.3` tag published all three crates
 from `f1677ea6871bc92dea40b3c746403e15a152db57`. GitHub verifies the

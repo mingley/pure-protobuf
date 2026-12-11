@@ -10,7 +10,10 @@ gRPC client and server (`pbrs-grpc`). You can adopt either layer independently:
 keep Tonic with `pbrs` messages through `protobuf-tonic`, or keep Prost
 messages with the native transport. [Compare migration paths](docs/guides/comparison.md#choose-a-migration-path)
 
-[Run the Rust gRPC greeter](examples/greeter/README.md) · [Documentation](docs/README.md)
+With Rust and `protoc` installed, run `cargo run -p pbrs-grpc-example-greeter`
+from the repository root. It starts a local server, exercises all four RPC
+shapes, prints `hello world`, and exits.
+[Greeter source and tests](examples/greeter/README.md) · [Documentation](docs/README.md)
 · [gRFC coverage](docs/grfc.md) · [Tonic/Prost parity](docs/parity.md)
 · [Benchmark results](docs/benchmarks.md) · [Run benchmarks](docs/benchmarks/running.md)
 
@@ -20,8 +23,8 @@ See the [support policy](docs/support-policy.md)
 for supported versions and deployment guidance.
 The [benchmark results](docs/benchmarks.md) show measured improvements and remaining
 CPU, allocation and bulk losses. Each result names its tested commit.
-See the [release record](docs/release-readiness.md#candidate-versions) for
-the exact candidate and the [implementation status](docs/status.md) for
+See the [release record](docs/release-readiness.md#published-versions) for
+the published source and the [implementation status](docs/status.md) for
 compatibility and production qualification.
 
 If you use proto2 messages with required children or MessageSet, regenerate
@@ -164,16 +167,14 @@ generation, reflection, JSON, text format, and bundled WKT bindings.
 
 | Need | Use | Published version | Status |
 |---|---|---|---|
-| Protocol Buffers messages, reflection, JSON/text, or code generation | [`pbrs`](README.md) | `0.2.3` | Core runtime and generator |
-| Native gRPC client and server | [`pbrs-grpc`](pbrs-grpc/README.md) | `0.1.2` | Supported `0.1.x` line |
-| tonic 0.14+ with `pbrs` messages | [`protobuf-tonic`](protobuf-tonic/README.md) | `0.1.2` | Supported `0.1.x` line |
+| Protocol Buffers messages, reflection, JSON/text, or code generation | [`pbrs`](https://crates.io/crates/pbrs) | `0.2.4` | Core runtime and generator |
+| Native gRPC client and server | [`pbrs-grpc`](pbrs-grpc/README.md) | `0.1.3` | Supported `0.1.x` line |
+| Tonic 0.14+ with `pbrs` messages | [`protobuf-tonic`](protobuf-tonic/README.md) | `0.1.3` | Supported `0.1.x` line |
 | Runnable service with health and reflection | [`examples/greeter`](examples/greeter/README.md) | — | Workspace example (`publish = false`) |
 
-These versions shipped from signed tag `v0.2.3` on December 4, 2026.
-The unpublished `pbrs 0.2.4` and both `0.1.3` adapters passed the
-local release rehearsal. The release record identifies the exact source and remaining gate.
-Dependency examples use compatible minor requirements.
-[Release record](docs/release-readiness.md) · [Published release notes](CHANGELOG.md#release-0-2-3)
+These versions shipped together on December 10, 2026. Dependency examples use
+compatible minor requirements.
+[v0.2.4 release](https://github.com/mingley/pure-protobuf/releases/tag/v0.2.4) · [Published release notes](CHANGELOG.md#release-0-2-4)
 · [Unreleased changes](CHANGELOG.md#unreleased)
 
 ## Code generation options
@@ -305,10 +306,14 @@ of **Protocol Buffers Edition 2024**.
 
 ## Performance and stack selection
 
-The [benchmark report](docs/benchmarks.md) is the short results page: codec,
-message shapes, gRPC vs tonic, and gRPC vs grpc-go. Each section names its
-host and what was compared. The
-[roadmap scorecard](docs/ROADMAP.md#scorecard) tracks the remaining comparisons.
+Start with the workload closest to yours. The project targets 3× Prost speed
+per generated operation and, for each gRPC endpoint, 3× Tonic throughput
+and at most one third of Tonic's p50 and p99 latency. Results vary by
+operation. The December 7 survey reached 3× Prost on repeated encoding of
+16 packed values, while Prost was faster at constructing the same message.
+[Goals and results](docs/scoreboard.md#product-goals) ·
+[Replay the saved survey](docs/benchmarks/running.md#replay-the-prost-survey) ·
+[Matched gRPC endpoint tests](docs/benchmarks.md#compare-pbrs-with-tonic-and-prost)
 
 For large payloads and copy behavior, also see
 [Large payloads / zero-copy](docs/zero-copy.md).
