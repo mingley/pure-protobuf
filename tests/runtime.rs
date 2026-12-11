@@ -149,6 +149,25 @@ fn packed_eight_byte_values_still_require_a_complete_tail() {
 }
 
 #[test]
+fn packed_tenth_byte_is_checked_before_generated_getters_run() {
+    // Two ten-byte values on field 76. The first is an overlong zero.
+    let mut bytes = vec![0xe2, 4, 20];
+    bytes.extend_from_slice(&[0x80; 9]);
+    bytes.push(0);
+    bytes.extend_from_slice(&[0xff; 9]);
+    bytes.push(1);
+    let message = TestAllTypesProto3::parse(&bytes).unwrap();
+    let mut canonical = vec![0xe2, 4, 11, 0];
+    canonical.extend_from_slice(&bytes[13..]);
+    assert_eq!(Serialize::serialize(&message).unwrap(), canonical);
+    assert_eq!(message.packed_int64().iter().collect::<Vec<_>>(), [0, -1]);
+    for overflow in [2, 0x80] {
+        bytes[12] = overflow;
+        assert!(TestAllTypesProto3::parse(&bytes).is_err());
+    }
+}
+
+#[test]
 fn packed_parse_roundtrip_without_touching_getters() {
     let mut m = pbrs::gencode::TestAllTypesProto3::new();
     for i in 0..8 {
