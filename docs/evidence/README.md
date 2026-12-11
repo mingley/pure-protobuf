@@ -264,6 +264,7 @@ The [Prost cache diagnostic, source `beb4ecd9`](grpc-prost-cache-diagnostic-2026
 | [Load accounting and endpoint diagnostics (SB-27a)](grpc-load-terminal-accounting.md) | Failed load runs exit nonzero; 256 RPC cells and 64 finite-limit recovery cycles passed | Short completion/recovery diagnostics; per-side performance floors and the production soak remain open |
 | [Four replies with a fixed Tonic server (SB-27b)](grpc-client-four-reply-20261211/README.md) | Both client transports, two rate sweeps, scheduled latency, CPU windows and separate allocation counts | Shared host and late offers limit throughput and tail comparisons |
 | [gRPC offer timing and rejections (SB-27c)](grpc-offer-trace-20261211/README.md) | 36,864 offers with permit snapshots and task starts, including a delayed-service control | Opt-in tracing changes timing. Independent capacity tests remain open. |
+| [Constant-rate timer trial (SB-27d)](grpc-constant-pacing-20261211/README.md) | 56 timing, CPU and trace cells with a fixed server | Held patch. Fewer overload rejections, higher low-rate p99 and CPU, insufficient headroom. |
 
 The [plan](../plan/world-class/README.md) tracks completion. SB-21 remains in
 progress pending reference-peer arrival/accounting equivalence. SB-23's real

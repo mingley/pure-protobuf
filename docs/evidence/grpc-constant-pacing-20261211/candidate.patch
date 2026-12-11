@@ -1,0 +1,300 @@
+diff --git a/rpc-bench/src/load.rs b/rpc-bench/src/load.rs
+index 43315eb..7f21ab8 100644
+--- a/rpc-bench/src/load.rs
++++ b/rpc-bench/src/load.rs
+@@ -42,6 +42,8 @@ use crate::report::{LatencyDistribution, RpcMetrics, SchedulingLagNanos};
+
+ #[path = "load/offers.rs"]
+ mod offers;
++#[path = "load/pacer.rs"]
++mod pacer;
+ pub(crate) const MAX_TRACE_OFFERS: usize = 4096;
+
+ /// Seedable 64-bit SplitMix64 pseudo-random number generator for deterministic Poisson arrivals.
+@@ -549,6 +551,7 @@ pub struct LoadGenerator {
+     pub(crate) first_responses: Option<FirstResponseSamples>,
+     pub(crate) warmup_rpcs: u32,
+     pub(crate) trace_offers: usize,
++    pub(crate) thread_pacing: bool,
+ }
+
+ fn reap_finished_calls(handles: &mut JoinSet<()>) {
+@@ -565,6 +568,7 @@ impl LoadGenerator {
+             first_responses: None,
+             warmup_rpcs: 0,
+             trace_offers: 0,
++            thread_pacing: false,
+         }
+     }
+
+@@ -788,6 +792,11 @@ impl LoadGenerator {
+             .expect("rate_qps is required for open-loop constant load");
+         assert!(rate_qps > 0.0, "rate_qps must be strictly positive");
+
++        let mut pacer = if self.thread_pacing {
++            Some(pacer::Pacer::start().await)
++        } else {
++            None
++        };
+         let state = Arc::new(GeneratorState::new(self.cfg.collect_samples));
+         let semaphore = Arc::new(Semaphore::new(self.cfg.max_in_flight));
+         let mut handles = JoinSet::new();
+@@ -817,7 +826,11 @@ impl LoadGenerator {
+             // Sleep until scheduled arrival time
+             let now = Instant::now();
+             if t_sched > now {
+-                tokio::time::sleep(t_sched - now).await;
++                if let Some(pacer) = &mut pacer {
++                    pacer.wait_until(t_sched).await;
++                } else {
++                    tokio::time::sleep(t_sched - now).await;
++                }
+             }
+
+             let (permit, started) = admit(start_time, scheduled_offset_nanos, &semaphore);
+@@ -859,8 +872,13 @@ impl LoadGenerator {
+             scheduled_offset_nanos = scheduled_offset_nanos.saturating_add(interval_nanos);
+         }
+
+-        self.drain_and_finalize(state, start_time, &mut handles)
+-            .await
++        let record = self
++            .drain_and_finalize(state, start_time, &mut handles)
++            .await;
++        if let Some(pacer) = pacer {
++            pacer.finish().await;
++        }
++        record
+     }
+
+     async fn run_open_loop_poisson<F, Fut, R>(&self, invoke: F, on_rejection: &R) -> LoadRecord
+@@ -1389,11 +1407,18 @@ mod tests {
+
+     #[tokio::test]
+     async fn delayed_generator_catches_up_before_the_first_task_can_start() {
+-        let generator = LoadGenerator::new(
++        for thread_pacing in [false, true] {
++            delayed_generator_control(thread_pacing).await;
++        }
++    }
++
++    async fn delayed_generator_control(thread_pacing: bool) {
++        let mut generator = LoadGenerator::new(
+             LoadConfig::open_constant(1_000.0, Duration::from_secs(5))
+                 .with_max_in_flight(1)
+                 .with_max_calls(8),
+         );
++        generator.thread_pacing = thread_pacing;
+         let mut trace = offers::Recorder::new(8, 1);
+         let record = generator
+             .run_open_loop_constant(
+@@ -1427,6 +1452,27 @@ mod tests {
+         }
+     }
+
++    #[tokio::test]
++    async fn timer_worker_keeps_every_absolute_deadline_and_drains() {
++        let mut generator = LoadGenerator::new(
++            LoadConfig::open_constant(2_000.0, Duration::from_secs(5))
++                .with_max_calls(32)
++                .with_max_in_flight(32),
++        );
++        generator.thread_pacing = true;
++        generator.trace_offers = 32;
++        let record = generator.run(|| async { Ok(()) }).await;
++        record.require_success().unwrap();
++        assert_eq!(record.successful_calls, 32);
++        let trace = record.offer_trace.unwrap();
++        assert_eq!(trace.offers.len(), 32);
++        for (index, offer) in trace.offers.iter().enumerate() {
++            assert_eq!(offer.scheduled_ns, 500_000 * index as u64);
++            assert!(offer.offered_ns >= offer.scheduled_ns);
++            assert!(offer.task_start_ns.unwrap() >= offer.offered_ns);
++        }
++    }
++
+     #[tokio::test]
+     async fn trace_distinguishes_unpolled_cancellation_from_rejection() {
+         let mut generator = LoadGenerator::new(
+diff --git a/rpc-bench/src/load/pacer.rs b/rpc-bench/src/load/pacer.rs
+new file mode 100644
+index 0000000..f086728
+--- /dev/null
++++ b/rpc-bench/src/load/pacer.rs
+@@ -0,0 +1,82 @@
++//! Experimental constant-rate timer. One outstanding deadline, no RPC state.
++use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
++use std::time::Instant;
++use tokio::sync::mpsc::{Receiver, channel};
++use tokio::task::JoinHandle;
++
++pub(super) struct Pacer {
++    deadlines: SyncSender<Instant>,
++    wakes: Receiver<()>,
++    worker: JoinHandle<()>,
++}
++
++impl Pacer {
++    pub(super) async fn start() -> Self {
++        let (deadlines, pending) = sync_channel::<Instant>(1);
++        let (ready, mut wakes) = channel(1);
++        let worker = tokio::task::spawn_blocking(move || {
++            if ready.try_send(()).is_err() {
++                return;
++            }
++            while let Ok(deadline) = pending.recv() {
++                while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
++                    // Dropping the generator also disconnects this wait, even
++                    // for a deadline well beyond the end of the experiment.
++                    match pending.recv_timeout(remaining) {
++                        Err(RecvTimeoutError::Disconnected) => return,
++                        Err(RecvTimeoutError::Timeout) => continue,
++                        Ok(_) => unreachable!("only one deadline can be pending"),
++                    }
++                }
++                if ready.try_send(()).is_err() {
++                    return;
++                }
++            }
++        });
++        wakes.recv().await.expect("pacer failed to start");
++        Self {
++            deadlines,
++            wakes,
++            worker,
++        }
++    }
++
++    pub(super) async fn wait_until(&mut self, deadline: Instant) {
++        self.deadlines
++            .try_send(deadline)
++            .expect("pacer unavailable");
++        self.wakes.recv().await.expect("pacer stopped early");
++    }
++
++    pub(super) async fn finish(self) {
++        drop(self.deadlines);
++        self.worker.await.expect("pacer failed");
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::time::Duration;
++
++    #[tokio::test]
++    async fn abandoning_a_long_deadline_releases_the_worker() {
++        let mut timer = Pacer::start().await;
++        let timeout = tokio::time::timeout(
++            Duration::from_millis(10),
++            timer.wait_until(Instant::now() + Duration::from_secs(10)),
++        );
++        assert!(timeout.await.is_err());
++        let Pacer {
++            deadlines,
++            wakes,
++            worker,
++        } = timer;
++        drop(deadlines);
++        drop(wakes);
++        tokio::time::timeout(Duration::from_secs(1), worker)
++            .await
++            .expect("deadline outlived its owner")
++            .unwrap();
++    }
++}
+diff --git a/rpc-bench/src/main.rs b/rpc-bench/src/main.rs
+index fab37c6..648e40d 100644
+--- a/rpc-bench/src/main.rs
++++ b/rpc-bench/src/main.rs
+@@ -255,6 +255,7 @@ pub struct LoadCliArgs {
+     pub rpc_count: Option<u64>,
+     pub warmup_rpcs: u32,
+     pub trace_offers: usize,
++    pub thread_pacing: bool,
+     pub duration_secs: Option<f64>,
+     pub server_addr: Option<String>,
+     pub output_file: Option<String>,
+@@ -472,13 +473,18 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
+         .or_else(|| get_arg_val(args, "--report"));
+
+     let print_json = has_flag(args, "--json");
++    let constant_client = args.get(1).map(String::as_str) == Some("load")
++        && matches!(
++            (distribution, rate),
++            (Some(load::LoadDistribution::Constant), _) | (None, Some(_))
++        );
++    let thread_pacing = match get_arg_val(args, "--pacing").as_deref() {
++        Some("thread") if constant_client => true,
++        None if !has_flag(args, "--pacing") => false,
++        _ => return Err("--pacing=thread requires a constant-rate load client".into()),
++    };
+     let trace_offers = if has_flag(args, "--trace-offers") {
+-        if args.get(1).map(String::as_str) != Some("load")
+-            || !matches!(
+-                (distribution, rate),
+-                (Some(load::LoadDistribution::Constant), _) | (None, Some(_))
+-            )
+-        {
++        if !constant_client {
+             return Err("--trace-offers requires a constant-rate load client".into());
+         }
+         if !print_json && output_file.is_none() {
+@@ -718,6 +724,7 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
+         rpc_count,
+         warmup_rpcs,
+         trace_offers,
++        thread_pacing,
+         distribution,
+         rate,
+         seed,
+@@ -758,6 +765,7 @@ pub fn extended_usage() -> String {
+            --distribution <MODE>    Load distribution: closed, constant, or poisson (default: closed)\n  \
+            --rate <QPS>             Target offered rate in queries per second (for constant/poisson)\n  \
+            --trace-offers <N>       Trace first N constant-rate admissions and rejections in JSON (1..=4096)\n  \
++           --pacing=thread          Wait for constant-rate deadlines on a dedicated blocking worker\n  \
+            --seed <SEED>            Random seed for Poisson arrival schedule\n  \
+            --payload-pattern <P>   zero (default) or noise; noise requires Prost and explicit sizes on both peers\n  \
+            --payload-seed <SEED>   Deterministic noise seed, independent of arrival scheduling\n  \
+@@ -2501,6 +2509,7 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
+     let mut load_gen = load::LoadGenerator::new(cfg);
+     load_gen.warmup_rpcs = opts.warmup_rpcs;
+     load_gen.trace_offers = opts.trace_offers;
++    load_gen.thread_pacing = opts.thread_pacing;
+     if opts.first_response_latency {
+         load_gen.first_responses = Some(load::FirstResponseSamples::default());
+     }
+@@ -2687,6 +2696,9 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
+     if let Some(trace) = &record.offer_trace {
+         workload.insert("offer_trace".into(), serde_json::json!(trace));
+     }
++    if opts.thread_pacing {
++        workload.insert("pacing".into(), serde_json::json!("thread"));
++    }
+     if opts.warmup_rpcs > 0 {
+         workload.insert(
+             "warmup_successful_rpcs".into(),
+@@ -3416,6 +3428,22 @@ mod tests {
+         assert!(parse_load_cli_args(&load_args(&["--codec=prost", "--reply-gap-ms=20"])).is_err());
+     }
+
++    #[test]
++    fn thread_pacing_is_opt_in_and_only_for_constant_clients() {
++        let args = load_args(&["--rate=2000"]);
++        assert!(!parse_load_cli_args(&args).unwrap().thread_pacing);
++        let mut args = load_args(&["--rate=2000", "--pacing=thread"]);
++        assert!(parse_load_cli_args(&args).unwrap().thread_pacing);
++        args[1] = "load-server".into();
++        assert!(parse_load_cli_args(&args).is_err());
++        for extra in ["--distribution=closed", "--distribution=poisson"] {
++            assert!(parse_load_cli_args(&load_args(&[extra, "--pacing=thread"])).is_err());
++        }
++        for flag in ["--pacing", "--pacing=unknown"] {
++            assert!(parse_load_cli_args(&load_args(&[flag, "--rate=10"])).is_err());
++        }
++    }
++
+     #[test]
+     fn offer_trace_is_bounded_and_requires_constant_load_with_json_output() {
+         assert_eq!(

@@ -69,6 +69,6 @@ python3 -B "$proof/capture.py" --binary "$bin" --out "$out/offers.json.gz"
 python3 -B "$proof/report.py" --binary "$bin" --input "$out/offers.json.gz"
 ```
 
-## Next experiment
+## Follow-up
 
-SB-27d should compare a more precise constant-rate scheduler against this baseline. Preserve the absolute schedule, count all late arrivals, measure generator CPU, and run the uninstrumented client pairs separately. Speed claims still require the independent hosts, repeated measurements and matched error and tail budgets in SB-22.
+The [SB-27d pacing experiment](../grpc-constant-pacing-20261211/README.md) reduced overload rejections but increased low-rate p99 and client CPU in all four pairs. The candidate remains an archived patch. Neither timer passed the generator headroom check. SB-22 still needs independent hosts and repeated comparisons at the same error and latency budgets.
