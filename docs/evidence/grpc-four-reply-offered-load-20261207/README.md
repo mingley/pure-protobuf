@@ -1,5 +1,7 @@
 # Four-reply gRPC server throughput at the same offered load
 
+> **Historical timing.** The successful/s column counts drained calls but stops the clock after scheduling. Admission and latency use separate counts and timestamps. Rerun with [the corrected clock and client comparison](../grpc-client-four-reply-20261211/README.md#why-older-rates-need-a-rerun) before comparing rates across revisions. The archived inputs and their replay remain unchanged.
+
 At 16,000 offered RPC/s, the native server served **99.56% and 99.73%** of offers within the 5 ms completion-p99 budget. Tonic served **98.29% and 97.49%** and missed the 99% admission floor in both blocks. At 32,000/s both servers missed admission. Native also missed the budget in one of the two 8,000/s blocks, so these short runs do not establish a sustained capacity threshold or a production speedup. They measure a fixed native client and the stock server binaries identified below. The earlier 0.80× native/Tonic result used an eight-in-flight closed loop. [Historical closed-loop comparison](../grpc-matched-endpoints-20261203/README.md) · [Same-CPU dispatch control](../grpc-stream-future-copies-20261207/README.md)
 
 ## Budget and admitted throughput

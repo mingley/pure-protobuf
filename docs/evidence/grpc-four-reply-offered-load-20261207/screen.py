@@ -1,4 +1,4 @@
-"""Compare warmed native/Tonic servers at fixed open-loop arrival rates on separate cores."""
+"""Swap one warmed gRPC endpoint at fixed open-loop arrival rates on separate cores."""
 
 import argparse
 import gzip
@@ -14,6 +14,7 @@ import time
 
 BURST_RATES = (2000, 8000, 16000, 32000)
 ROLES = ("native", "tonic")
+CLIENT_CPU, SERVER_CPU, WORKERS = 1, 4, 2
 
 
 def schedule(mode):
@@ -47,36 +48,45 @@ def host_cpus():
 
 def capture(args, role, block, rate, calls, gap, mode, root):
     warm = warmup_calls(gap)
+    server_role, client_role = ("tonic", role) if args.vary == "client" else (role, "native")
     common = ["--codec=prost", "--compression=identity", "--req-bytes=1024", "--resp-bytes=1024",
               "--payload-pattern=noise", "--payload-seed=7"]
-    env = dict(os.environ, TOKIO_WORKER_THREADS="2")
+    env = dict(os.environ, TOKIO_WORKER_THREADS=str(WORKERS))
     server_env = dict(env)
     counters = root / "alloc"
-    if mode == "alloc":
+    # The original 'alloc' capture was a single-rate server sample. The
+    # endpoint-specific modes cover the full counterbalanced schedule.
+    count_server = mode in ("alloc", "alloc-server")
+    count_client = mode == "alloc-client"
+    if count_server or count_client:
         counters.write_bytes(bytes(16))
+    if count_server:
         server_env.update(LD_PRELOAD=str(args.hooks / "allocation_count.so"), RPC_WINDOW_ALLOCS=str(counters))
+    server_command = ["taskset", "-c", str(SERVER_CPU), str(args.server), "load-server", "--port=0",
+                      "--transport="+server_role, "--response-channel-depth=8", f"--reply-gap-ms={gap}", *common]
     server = subprocess.Popen(
-        ["taskset", "-c", "4", str(args.server), "load-server", "--port=0", "--transport="+role,
-         "--response-channel-depth=8", f"--reply-gap-ms={gap}", *common],
+        server_command,
         env=server_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
     try:
         ready = server.stdout.readline().strip()
         assert ready.startswith("READY "), ready
         fields = dict(z.split("=", 1) for z in ready.split()[1:])
-        for k,v in {"transport":role,"payload_validation":"full-body","payload_pattern":"noise",
+        for k,v in {"transport":server_role,"payload_validation":"full-body","payload_pattern":"noise",
                     "payload_seed":"7","payload_request_bytes":"1024","payload_response_bytes":"1024",
                     "response_channel_depth":"8","compression":"identity"}.items():
             assert fields[k] == v, (k, fields)
         assert int(fields.get("reply_gap_ms",0)) == gap
         window = root / "cpu"
-        if mode in {"cpu", "alloc"}:
+        if mode != "timing":
             env.update(LD_PRELOAD=str(args.hooks / "wire_cpu.so"), RPC_WINDOW_FILE=str(window),
                        RPC_WINDOW_SERVER_PID=str(server.pid), RPC_WINDOW_PORT=fields["addr"].split(":")[-1],
                        RPC_WINDOW_WARMUP=str(warm), RPC_WINDOW_OFFERED=str(calls))
-            if mode == "alloc":
+            if count_server or count_client:
                 env["RPC_WINDOW_ALLOCS"] = str(counters)
-        command = ["taskset", "-c", "1", str(args.client), "load", "--transport=native", *common,
+            if count_client:
+                env["LD_PRELOAD"] += ":" + str(args.hooks / "allocation_count.so")
+        command = ["taskset", "-c", str(CLIENT_CPU), str(args.client), "load", "--transport="+client_role, *common,
                    "--shape=server_stream", "--stream-msgs=4", "--connections=1", "--max-in-flight=32",
                    "--distribution=constant", f"--rate={rate}", f"--rpc-count={calls}", "--duration-secs=15",
                    "--timeout-secs=2", f"--warmup-rpcs={warm}", "--first-response-latency",
@@ -92,10 +102,12 @@ def capture(args, role, block, rate, calls, gap, mode, root):
         assert metrics["first_response_samples"] == ok
         assert metrics["payload_validation"] == "full-body" and metrics["payload_pattern"] == "noise"
         row = dict(mode=mode, block=block, role=role, rate=rate, gap_ms=gap, warm=warm, requested=calls,
+                   server_ready=fields, server_args=server_command[4:], client_args=command[4:-1],
+                   server_hooks=hook_names(server_env), client_hooks=hook_names(env),
                    begin_ns=begin, end_ns=end, client_exit=client.returncode, stderr=client.stderr.strip(),
                    cgroup={k:c1[k]-v for k,v in c0.items()},
                    cpu_ticks={k:[y-x for x,y in zip(v,h1[k])] for k,v in h0.items()}, metrics=metrics)
-        if mode in {"cpu", "alloc"}:
+        if mode != "timing":
             lines = [list(map(int,line.split())) for line in window.read_text().splitlines()]
             sockets, terminal = lines[0]
             marks = lines[1:]
@@ -109,20 +121,39 @@ def capture(args, role, block, rate, calls, gap, mode, root):
         server.wait(timeout=3)
 
 
+def hook_names(env):
+    return [Path(name).name for name in env.get("LD_PRELOAD", "").split(":") if name]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for k in ("server", "client", "out"):
         parser.add_argument("--"+k, required=True, type=Path)
     parser.add_argument("--hooks", default=Path.cwd(), type=Path)
-    parser.add_argument("--mode", choices=["smoke","timing","cpu","alloc"], required=True)
+    parser.add_argument("--vary", choices=["server", "client"], default="server",
+                        help="swap servers with a native client, or clients with a Tonic server")
+    parser.add_argument("--mode", choices=["smoke","timing","cpu","alloc","alloc-client","alloc-server"], required=True)
     args = parser.parse_args()
+    if os.environ.get("LD_PRELOAD") or os.environ.get("RPC_WINDOW_ALLOCS"):
+        parser.error("start with uninstrumented processes")
+    if not {CLIENT_CPU, SERVER_CPU} <= os.sched_getaffinity(0):
+        parser.error("this schedule requires CPUs 1 and 4")
     args.hooks = args.hooks.resolve()
-    doc = dict(server_sha256=hashlib.sha256(args.server.read_bytes()).hexdigest(),
-               client_sha256=hashlib.sha256(args.client.read_bytes()).hexdigest(),
-               machine=platform.uname()._asdict(), quota=Path("/sys/fs/cgroup/cpu.max").read_text().strip(),
+    def digest(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    hooks = [] if args.mode == "timing" else ["wire_cpu.so"]
+    if args.mode not in ("timing", "cpu"):
+        hooks.append("allocation_count.so")
+    doc = dict(server_sha256=digest(args.server), client_sha256=digest(args.client),
+               driver_sha256=digest(Path(__file__)), hooks_sha256={k:digest(args.hooks / k) for k in hooks},
+               vary=args.vary, mode=args.mode, workers=WORKERS, client_cpu=CLIENT_CPU, server_cpu=SERVER_CPU,
+               machine={k:v for k,v in platform.uname()._asdict().items() if k != "node"},
+               quota=Path("/sys/fs/cgroup/cpu.max").read_text().strip(),
                allowed=sorted(os.sched_getaffinity(0)), clock_ticks_per_second=os.sysconf("SC_CLK_TCK"),
                topology={i:{k:Path(f"/sys/devices/system/cpu/cpu{i}/topology/{k}").read_text().strip()
-                            for k in ["core_id","physical_package_id","thread_siblings_list"]} for i in [1,4]},
+                            for k in ["core_id","physical_package_id","thread_siblings_list"]}
+                         for i in [CLIENT_CPU, SERVER_CPU]},
                cells=[])
     for job in schedule(args.mode):
         with tempfile.TemporaryDirectory() as tmp:
