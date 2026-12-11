@@ -163,6 +163,26 @@ fn packed_wide_int64_runs_read_and_reserialize_in_order() {
 }
 
 #[test]
+fn packed_zigzag_pairs_end_before_at_and_after_the_window() {
+    for second in 7..=10 {
+        // Field 80. Eight bytes of set payload bits encode -2^55.
+        // The next value has only its highest seven-bit group set.
+        let mut bytes = vec![0x82, 5, (8 + second + 1) as u8];
+        bytes.extend_from_slice(&[0xff; 7]);
+        bytes.push(0x7f);
+        bytes.extend(std::iter::repeat_n(0x80, second - 1));
+        bytes.extend_from_slice(&[1, 1]);
+
+        let parsed = TestAllTypesProto3::parse(&bytes).unwrap();
+        assert_eq!(
+            parsed.packed_sint64().iter().collect::<Vec<_>>(),
+            [-(1_i64 << 55), 1_i64 << (7 * (second - 1) - 1), -1]
+        );
+        assert_eq!(Serialize::serialize(&parsed).unwrap(), bytes);
+    }
+}
+
+#[test]
 fn packed_eight_byte_values_still_require_a_complete_tail() {
     let mut bytes = vec![0xe2, 4, 16]; // packed_int64, field 76
     for _ in 0..2 {

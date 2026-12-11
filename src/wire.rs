@@ -406,10 +406,55 @@ fn packed_value<const N: usize>(chunk: &[u8; 16]) -> u64 {
     value
 }
 
+/// Read the first `width` seven-bit groups of a little-endian window.
+/// Discard bits from any later values after compacting pairs and quads.
+#[inline]
+fn packed_payload(window: u128, width: u32) -> u64 {
+    debug_assert!((1..=9).contains(&width));
+    let word = window as u64;
+    let pairs = (word & 0x007f_007f_007f_007f) | ((word >> 1) & 0x3f80_3f80_3f80_3f80);
+    let quads = (pairs & 0x0000_3fff_0000_3fff) | ((pairs >> 2) & 0x0fff_c000_0fff_c000);
+    let bits = (quads & 0x0fff_ffff) | ((quads >> 32) << 28) | ((window >> 64) as u64) << 56;
+    bits & ((1u64 << (7 * width)) - 1)
+}
+
+/// A wide first value can share this window with one more complete
+/// value. Append the first of a pair here and return the last value
+/// to the caller. Leave a ten-byte second value for the range check.
+#[inline(never)]
+fn decode_wide_pair<T, F: Fn(u64) -> T>(
+    buf: &[u8],
+    pos: &mut usize,
+    mask: u16,
+    out: &mut Vec<T>,
+    conv: &F,
+) -> Result<u64, ParseError> {
+    let ends = !mask;
+    let first = ends.trailing_zeros() + 1;
+    if first > 9 {
+        // The caller already consumed valid ten-byte values.
+        return Err(ParseError::new("varint overflow"));
+    }
+    // Keep the wide loads here so short values only need the mask.
+    let window = u128::from_le_bytes(*buf[*pos..].first_chunk::<16>().unwrap());
+    let a = packed_payload(window, first);
+    // Clearing the lowest terminator leaves the second, or zero.
+    let end = (ends & (ends - 1)).trailing_zeros() + 1;
+    if end <= 16 && end - first <= 9 {
+        let b = packed_payload(window >> (8 * first), end - first);
+        out.push(conv(a));
+        *pos += end as usize;
+        Ok(b)
+    } else {
+        *pos += first as usize;
+        Ok(a)
+    }
+}
+
 /// Decode complete packed varints until fewer than 16 bytes remain.
 /// Only consume a known width if the mask proves the value ends there.
-/// Invalid values reach the scalar decoder at the same offset, preserving
-/// the partial output prefix for every packed integer and boolean codec.
+/// Reject overflow before pushing the value, preserving the partial
+/// output prefix for every packed integer and boolean codec.
 /// Out-of-line by design: one call per field keeps the `decode` shells
 /// (and their inlining) unchanged for short buffers.
 #[inline(never)]
@@ -469,7 +514,7 @@ where
             i += 4;
             packed_value::<4>(chunk)
         } else {
-            decode_varint_slow(buf, &mut i)?
+            decode_wide_pair(buf, &mut i, mask, out, &conv)?
         };
         out.push(conv(value));
     }
@@ -1575,6 +1620,26 @@ mod tests {
             bytes[start + 9] = tenth;
             check_one_varint_input(&bytes[..start + 15]);
             check_one_varint_input(&bytes);
+        }
+    }
+
+    #[test]
+    fn packed_decode_checks_both_terminators_in_each_window() {
+        // A missing second terminator must not look like a zero byte
+        // just after the window. The next byte can also be a tenth.
+        for first in 5..=9 {
+            for second in 1..=10 {
+                for last in [0, 1, 0x7f, 0x80, 0xff] {
+                    let mut data = [0xff; 32];
+                    data[first - 1] = 0x53;
+                    data[first] = 0xb6;
+                    data[first + second - 1] = last;
+                    data[first + second] = 0x21;
+                    for end in [15, 16, 17, first + second, data.len()] {
+                        check_one_varint_input(&data[..end]);
+                    }
+                }
+            }
         }
     }
 
