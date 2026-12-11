@@ -254,6 +254,7 @@ pub struct LoadCliArgs {
     pub max_in_flight: Option<usize>,
     pub rpc_count: Option<u64>,
     pub warmup_rpcs: u32,
+    pub trace_offers: usize,
     pub duration_secs: Option<f64>,
     pub server_addr: Option<String>,
     pub output_file: Option<String>,
@@ -471,6 +472,30 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
         .or_else(|| get_arg_val(args, "--report"));
 
     let print_json = has_flag(args, "--json");
+    let trace_offers = if has_flag(args, "--trace-offers") {
+        if args.get(1).map(String::as_str) != Some("load")
+            || !matches!(
+                (distribution, rate),
+                (Some(load::LoadDistribution::Constant), _) | (None, Some(_))
+            )
+        {
+            return Err("--trace-offers requires a constant-rate load client".into());
+        }
+        if !print_json && output_file.is_none() {
+            return Err("--trace-offers requires --output or --json".into());
+        }
+        get_arg_val(args, "--trace-offers")
+            .and_then(|s| s.parse::<usize>().ok())
+            .filter(|n| (1..=load::MAX_TRACE_OFFERS).contains(n))
+            .ok_or_else(|| {
+                format!(
+                    "--trace-offers requires an integer in 1..={}",
+                    load::MAX_TRACE_OFFERS
+                )
+            })?
+    } else {
+        0
+    };
     let quick = has_flag(args, "--quick") || has_flag(args, "-q");
     let benchmark_service = has_flag(args, "--benchmark-service")
         || has_flag(args, "--benchmark_service")
@@ -692,6 +717,7 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
     Ok(LoadCliArgs {
         rpc_count,
         warmup_rpcs,
+        trace_offers,
         distribution,
         rate,
         seed,
@@ -731,6 +757,7 @@ pub fn extended_usage() -> String {
          Load generator options:\n  \
            --distribution <MODE>    Load distribution: closed, constant, or poisson (default: closed)\n  \
            --rate <QPS>             Target offered rate in queries per second (for constant/poisson)\n  \
+           --trace-offers <N>       Trace first N constant-rate admissions and rejections in JSON (1..=4096)\n  \
            --seed <SEED>            Random seed for Poisson arrival schedule\n  \
            --payload-pattern <P>   zero (default) or noise; noise requires Prost and explicit sizes on both peers\n  \
            --payload-seed <SEED>   Deterministic noise seed, independent of arrival scheduling\n  \
@@ -2473,6 +2500,7 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
 
     let mut load_gen = load::LoadGenerator::new(cfg);
     load_gen.warmup_rpcs = opts.warmup_rpcs;
+    load_gen.trace_offers = opts.trace_offers;
     if opts.first_response_latency {
         load_gen.first_responses = Some(load::FirstResponseSamples::default());
     }
@@ -2656,6 +2684,9 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
     let workload = output_metrics
         .as_object_mut()
         .expect("RpcMetrics serializes as object");
+    if let Some(trace) = &record.offer_trace {
+        workload.insert("offer_trace".into(), serde_json::json!(trace));
+    }
     if opts.warmup_rpcs > 0 {
         workload.insert(
             "warmup_successful_rpcs".into(),
@@ -3383,6 +3414,45 @@ mod tests {
         }
         assert!(server(&["--codec=pbrs", "--reply-gap-ms=20"]).is_err());
         assert!(parse_load_cli_args(&load_args(&["--codec=prost", "--reply-gap-ms=20"])).is_err());
+    }
+
+    #[test]
+    fn offer_trace_is_bounded_and_requires_constant_load_with_json_output() {
+        assert_eq!(
+            parse_load_cli_args(&load_args(&[])).unwrap().trace_offers,
+            0
+        );
+        for (schedule, output) in [
+            ("--rate=50", "--json"),
+            ("--distribution=constant", "--output=report.json"),
+        ] {
+            for limit in [1, load::MAX_TRACE_OFFERS] {
+                let option = format!("--trace-offers={limit}");
+                let args = load_args(&[schedule, output, &option]);
+                assert_eq!(parse_load_cli_args(&args).unwrap().trace_offers, limit);
+            }
+        }
+        for flag in [
+            "--trace-offers",
+            "--trace-offers=0",
+            "--trace-offers=4097",
+            "--trace-offers=1.5",
+        ] {
+            assert!(parse_load_cli_args(&load_args(&["--rate=50", "--json", flag])).is_err());
+        }
+        for extra in [
+            vec!["--json"],
+            vec!["--rate=50"],
+            vec!["--rate=50", "--json", "--distribution=poisson"],
+            vec!["--rate=50", "--json", "--distribution=closed"],
+        ] {
+            let mut args = load_args(&extra);
+            args.push("--trace-offers=1".into());
+            assert!(parse_load_cli_args(&args).is_err());
+        }
+        let mut args = load_args(&["--rate=50", "--json", "--trace-offers=1"]);
+        args[1] = "load-server".into();
+        assert!(parse_load_cli_args(&args).is_err());
     }
 
     #[test]

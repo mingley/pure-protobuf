@@ -1308,6 +1308,7 @@ mod tests {
             service_latencies_nanos: vec![10, 40],
             e2e_latencies_nanos: vec![11, 42],
             duration: Duration::from_secs(1),
+            offer_trace: None,
             status_errors: BTreeMap::from([
                 ("RESOURCE_EXHAUSTED".into(), 1),
                 ("QUEUE_OVERFLOW".into(), 1),

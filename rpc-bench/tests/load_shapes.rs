@@ -451,6 +451,78 @@ fn fixed_rpc_count_is_exact_and_cannot_pass_on_partial_work() {
     clippy::disallowed_methods,
     reason = "synchronous CLI test reads its saved report outside an async runtime"
 )]
+fn bounded_offer_trace_excludes_warmup_and_preserves_rejected_calls() {
+    let mut server = StopServer(
+        Command::new(env!("CARGO_BIN_EXE_rpc-bench"))
+            .args([
+                "load-server",
+                "--transport=tonic",
+                "--codec=prost",
+                "--reply-gap-ms=100",
+            ])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let port = read_ready_port(&mut server.0);
+    for client in ["native", "tonic"] {
+        let report =
+            std::env::temp_dir().join(format!("pbrs-offers-{}-{client}.json", std::process::id()));
+        let (exit, text) = run_load(&[
+            &format!("--server_addr=127.0.0.1:{port}"),
+            &format!("--transport={client}"),
+            "--codec=prost",
+            "--shape=server_stream",
+            "--stream-msgs=2",
+            "--resp-bytes=64",
+            "--warmup-rpcs=1",
+            "--rate=10000",
+            "--rpc-count=32",
+            "--max-in-flight=1",
+            "--duration-secs=5",
+            "--trace-offers=8",
+            &format!("--output={}", report.display()),
+        ]);
+        assert_eq!(exit, 1, "{text}");
+        let m: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&report).unwrap()).unwrap();
+        std::fs::remove_file(report).unwrap();
+        assert_eq!(m["warmup_successful_rpcs"], 1);
+        assert_eq!(m["offered_rpcs"], 32);
+        assert_eq!(m["queue_overflows"], m["unstarted_rpcs"]);
+        assert_eq!(
+            m["successful_rpcs"].as_u64().unwrap() + m["queue_overflows"].as_u64().unwrap(),
+            32
+        );
+        let trace = &m["offer_trace"];
+        assert_eq!(trace["max_in_flight"], 1);
+        assert_eq!(trace["limit"], 8);
+        assert_eq!(trace["omitted"], 24);
+        let offers = trace["offers"].as_array().unwrap();
+        assert_eq!(offers.len(), 8);
+        assert_eq!(offers[0]["admitted"], true);
+        assert_eq!(offers[0]["permits_before"], 1);
+        assert!(offers.iter().any(|o| o["admitted"] == false));
+        for (index, offer) in offers.iter().enumerate() {
+            assert_eq!(offer["scheduled_ns"], index * 100_000);
+            if offer["admitted"] == true {
+                assert!(
+                    offer["task_start_ns"].as_u64().unwrap()
+                        >= offer["offered_ns"].as_u64().unwrap()
+                );
+            } else {
+                assert_eq!(offer["permits_before"], 0);
+                assert!(offer["task_start_ns"].is_null());
+            }
+        }
+    }
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "synchronous CLI test reads its saved report outside an async runtime"
+)]
 fn reply_gap_delivers_the_first_reply_before_completion_on_both_transports() {
     for peer in ["native", "tonic"] {
         let mut server = StopServer(
@@ -493,6 +565,7 @@ fn reply_gap_delivers_the_first_reply_before_completion_on_both_transports() {
             std::fs::remove_file(report).expect("remove report");
             assert_eq!(metrics["successful_rpcs"], 1, "{metrics}");
             assert_eq!(metrics["first_response_samples"], 1, "{metrics}");
+            assert!(metrics.get("offer_trace").is_none());
             let first = metrics["first_response_latency_nanos"]["p50_nanos"]
                 .as_u64()
                 .unwrap();

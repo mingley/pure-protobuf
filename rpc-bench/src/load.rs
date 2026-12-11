@@ -35,10 +35,14 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, TryAcquireError};
 use tokio::task::JoinSet;
 
 use crate::report::{LatencyDistribution, RpcMetrics, SchedulingLagNanos};
+
+#[path = "load/offers.rs"]
+mod offers;
+pub(crate) const MAX_TRACE_OFFERS: usize = 4096;
 
 /// Seedable 64-bit SplitMix64 pseudo-random number generator for deterministic Poisson arrivals.
 #[derive(Debug, Clone)]
@@ -305,6 +309,8 @@ pub struct LoadRecord {
     pub e2e_latencies_nanos: Vec<u64>,
     /// Wall-clock time from the start of the measured schedule through bounded drain.
     pub duration: Duration,
+    /// Optional prefix of the constant-rate schedule, excluded from comparison metrics.
+    pub(crate) offer_trace: Option<Box<offers::OfferTrace>>,
     /// Breakdown of error status codes.
     pub status_errors: BTreeMap<String, u64>,
 }
@@ -542,6 +548,7 @@ pub struct LoadGenerator {
     cfg: LoadConfig,
     pub(crate) first_responses: Option<FirstResponseSamples>,
     pub(crate) warmup_rpcs: u32,
+    pub(crate) trace_offers: usize,
 }
 
 fn reap_finished_calls(handles: &mut JoinSet<()>) {
@@ -557,6 +564,7 @@ impl LoadGenerator {
             cfg,
             first_responses: None,
             warmup_rpcs: 0,
+            trace_offers: 0,
         }
     }
 
@@ -649,7 +657,24 @@ impl LoadGenerator {
     {
         match self.cfg.distribution {
             LoadDistribution::Closed => self.run_closed_loop(invoke).await,
-            LoadDistribution::Constant => self.run_open_loop_constant(invoke, &on_rejection).await,
+            LoadDistribution::Constant if self.trace_offers > 0 => {
+                let mut trace = offers::Recorder::new(self.trace_offers, self.cfg.max_in_flight);
+                let mut record = self
+                    .run_open_loop_constant(invoke, &on_rejection, |start, due, gate| {
+                        trace.admit(start, due, gate)
+                    })
+                    .await;
+                record.offer_trace = Some(Box::new(trace.finish(record.offered_calls)));
+                record
+            }
+            // Select once per run. The ordinary path has no extra clock reads,
+            // semaphore queries, allocations or task state for diagnostics.
+            LoadDistribution::Constant => {
+                self.run_open_loop_constant(invoke, &on_rejection, |_, _, gate| {
+                    (gate.clone().try_acquire_owned(), |_| {})
+                })
+                .await
+            }
             LoadDistribution::Poisson => self.run_open_loop_poisson(invoke, &on_rejection).await,
         }
     }
@@ -740,11 +765,22 @@ impl LoadGenerator {
             .await
     }
 
-    async fn run_open_loop_constant<F, Fut, R>(&self, invoke: F, on_rejection: &R) -> LoadRecord
+    async fn run_open_loop_constant<F, Fut, R, A, S>(
+        &self,
+        invoke: F,
+        on_rejection: &R,
+        mut admit: A,
+    ) -> LoadRecord
     where
         F: Fn(Instant) -> Fut + Send + Sync + 'static + Clone,
         Fut: Future<Output = Result<(), RpcCallError>> + Send + 'static,
         R: Fn(Instant),
+        A: FnMut(
+            Instant,
+            u64,
+            &Arc<Semaphore>,
+        ) -> (Result<OwnedSemaphorePermit, TryAcquireError>, S),
+        S: FnOnce(Instant) + Send + 'static,
     {
         let rate_qps = self
             .cfg
@@ -784,8 +820,8 @@ impl LoadGenerator {
                 tokio::time::sleep(t_sched - now).await;
             }
 
-            // Bounded in-flight queue: verify permit availability
-            match semaphore.clone().try_acquire_owned() {
+            let (permit, started) = admit(start_time, scheduled_offset_nanos, &semaphore);
+            match permit {
                 Ok(permit) => {
                     state.dispatched_calls.fetch_add(1, Ordering::Relaxed);
                     state.active_in_flight.fetch_add(1, Ordering::SeqCst);
@@ -797,6 +833,7 @@ impl LoadGenerator {
                     handles.spawn(async move {
                         let _permit = permit;
                         let t_actual = state.record_scheduling_lag(t_sched);
+                        started(t_actual);
                         let (res, timed_out) = if let Some(t) = timeout {
                             match tokio::time::timeout(t, fut).await {
                                 Ok(r) => (r, false),
@@ -975,6 +1012,7 @@ impl LoadGenerator {
             service_latencies_nanos: state.service_latencies.lock().unwrap().clone(),
             e2e_latencies_nanos: state.e2e_latencies.lock().unwrap().clone(),
             duration,
+            offer_trace: None,
             status_errors: state.status_errors.lock().unwrap().clone(),
         }
     }
@@ -1347,6 +1385,62 @@ mod tests {
             record.status_errors.get("UNFINISHED"),
             Some(&record.unfinished_calls)
         );
+    }
+
+    #[tokio::test]
+    async fn delayed_generator_catches_up_before_the_first_task_can_start() {
+        let generator = LoadGenerator::new(
+            LoadConfig::open_constant(1_000.0, Duration::from_secs(5))
+                .with_max_in_flight(1)
+                .with_max_calls(8),
+        );
+        let mut trace = offers::Recorder::new(8, 1);
+        let record = generator
+            .run_open_loop_constant(
+                |_| async { Ok(()) },
+                &|_| {},
+                |start, due, gate| {
+                    // Deliberately stall only the scheduler before the first
+                    // admission. All eight offers are now due on this thread.
+                    if due == 0 {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    trace.admit(start, due, gate)
+                },
+            )
+            .await;
+        let trace = trace.finish(record.offered_calls);
+        assert_eq!((record.successful_calls, record.rejected_calls), (1, 7));
+        assert_eq!(trace.omitted, 0);
+        let first = &trace.offers[0];
+        assert_eq!(first.permits_before, 1);
+        assert!(first.admitted && first.offered_ns >= 20_000_000);
+        let started = first.task_start_ns.unwrap();
+        for (i, offer) in trace.offers.iter().enumerate() {
+            assert_eq!(offer.scheduled_ns, i as u64 * 1_000_000);
+            assert!(offer.offered_ns <= started);
+            if i > 0 {
+                assert_eq!(offer.permits_before, 0);
+                assert!(!offer.admitted);
+                assert_eq!(offer.task_start_ns, None);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn trace_distinguishes_unpolled_cancellation_from_rejection() {
+        let mut generator = LoadGenerator::new(
+            LoadConfig::open_constant(100.0, Duration::from_secs(5))
+                .with_max_calls(1)
+                .with_drain_timeout(Duration::ZERO),
+        );
+        generator.trace_offers = 1;
+        let record = generator.run(|| std::future::pending()).await;
+        assert_eq!((record.unfinished_calls, record.failed_calls), (1, 1));
+        assert_eq!((record.completed_calls, record.rejected_calls), (0, 0));
+        let trace = record.offer_trace.unwrap();
+        assert!(trace.offers[0].admitted);
+        assert_eq!(trace.offers[0].task_start_ns, None);
     }
 
     #[tokio::test]
