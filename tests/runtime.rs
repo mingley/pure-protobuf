@@ -98,9 +98,54 @@ fn generated_wkt_duration_any_empty_mask() {
 
 #[test]
 fn packed_truncated_is_err() {
-    // packed int32 field 31: tag 0xFA 0x01, length 2, one-byte overlong/truncated varint 0x80
+    // repeated_int32 (field 31), packed on the wire with no final terminator.
     let buf = vec![0xFA, 0x01, 0x02, 0x80, 0x80];
     assert!(pbrs::gencode::TestAllTypesProto3::parse(&buf).is_err());
+}
+
+#[test]
+fn packed_runs_and_unpacked_values_keep_order_through_replacement() {
+    // Field 76, packed_int64. The first run uses an overlong encoding of one.
+    let input = [
+        0xe2, 4, 2, 0x81, 0, 0xe2, 4, 1, 2, 0xe0, 4, 3, 0xe2, 4, 2, 0x80, 1,
+    ];
+    let mut message = TestAllTypesProto3::parse(&input).unwrap();
+    let canonical = [0xe2, 4, 5, 1, 2, 3, 0x80, 1];
+    assert_eq!(Serialize::serialize(&message).unwrap(), canonical);
+    assert_eq!(
+        message.packed_int64().iter().collect::<Vec<_>>(),
+        [1, 2, 3, 128]
+    );
+
+    let original = message.clone();
+    message.set_packed_int64([-1, 128]);
+    let bytes = Serialize::serialize(&message).unwrap();
+    let mut parsed = TestAllTypesProto3::parse(&bytes).unwrap();
+    parsed.packed_int64_mut().push(3);
+    assert_eq!(
+        parsed.packed_int64().iter().collect::<Vec<_>>(),
+        [-1, 128, 3]
+    );
+    message.set_packed_int64([]);
+    assert!(Serialize::serialize(&message).unwrap().is_empty());
+    assert_eq!(Serialize::serialize(&original).unwrap(), canonical);
+}
+
+#[test]
+fn packed_eight_byte_values_still_require_a_complete_tail() {
+    let mut bytes = vec![0xe2, 4, 16]; // packed_int64, field 76
+    for _ in 0..2 {
+        bytes.extend_from_slice(&[0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 1]);
+    }
+    let message = TestAllTypesProto3::parse(&bytes).unwrap();
+    assert_eq!(
+        message.packed_int64().iter().collect::<Vec<_>>(),
+        [1_i64 << 49; 2]
+    );
+    assert_eq!(Serialize::serialize(&message).unwrap(), bytes);
+    bytes[2] = 17;
+    bytes.push(0x80);
+    assert!(TestAllTypesProto3::parse(&bytes).is_err());
 }
 
 #[test]

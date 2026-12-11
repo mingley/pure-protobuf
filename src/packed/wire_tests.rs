@@ -195,6 +195,19 @@ fn appending_and_mutation_preserve_combined_values() {
 }
 
 #[test]
+fn fixed_appends_replace_cached_bytes_only_after_validation() {
+    let mut packed = PackedFx32::new();
+    packed.append_bytes(&[1, 0, 0, 0]).expect("first");
+    assert_eq!(packed.packed_bytes(), Some([1, 0, 0, 0].as_slice()));
+    packed.append_bytes(&[2, 0, 0, 0]).expect("second");
+    let combined = [1, 0, 0, 0, 2, 0, 0, 0];
+    assert_eq!(packed.packed_bytes(), Some(combined.as_slice()));
+    assert!(packed.append_bytes(&[3, 0, 0]).is_err());
+    assert_eq!(packed.packed_bytes(), Some(combined.as_slice()));
+    assert_eq!(packed.as_slice(), [1, 2]);
+}
+
+#[test]
 fn fixed_width_wire_and_float_payload_bits_are_unchanged() {
     check_wire::<FixedU32>(&[0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]);
     check_wire::<FixedI64>(&[0xff; 16]);
@@ -229,11 +242,12 @@ impl PackedCodec for Custom {
         Ok(())
     }
     fn decode(buf: &[u8], out: &mut Vec<u8>) -> Result<(), ParseError> {
-        assert!(
-            !PANIC_DECODE.with(|flag| flag.replace(false)),
-            "custom decode panic"
-        );
-        if ERROR_DECODE.with(|flag| flag.replace(false)) {
+        // A decoder can add a valid prefix before it discovers a failure.
+        let panic = PANIC_DECODE.with(|flag| flag.replace(false));
+        let fail = ERROR_DECODE.with(|flag| flag.replace(false));
+        if panic || fail {
+            out.push(1);
+            assert!(!panic, "custom decode panic");
             return Err(ParseError::new("custom decode error"));
         }
         COUNTERS.with(|counts| {
