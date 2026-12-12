@@ -1076,18 +1076,16 @@ impl DescriptorPool {
 
 fn parse_pool_inner(bytes: &[u8]) -> Result<PoolInner, ParseError> {
     let mut files = parse_file_descriptor_set(bytes)?;
-    let mut raw: BTreeMap<String, RawMessage> = BTreeMap::new();
-    let mut raw_enums: BTreeMap<String, RawEnum> = BTreeMap::new();
-    let mut extensions = Vec::new();
+    let mut raw = RawIndex::default();
     for file in &files {
-        collect_raw(file, &mut raw, &mut raw_enums, &mut extensions);
+        raw.collect(file.features, &file.messages, &file.enums, &file.extensions);
     }
     let edition2024_files: BTreeSet<String> = files
         .iter()
         .filter(|file| file.edition == 1001)
         .map(|file| file.name.clone())
         .collect();
-    let mut pool = resolve_pool(raw, raw_enums, extensions, &edition2024_files)?;
+    let mut pool = resolve_pool(raw, &edition2024_files)?;
     for file in &mut files {
         pool.file_metadata.insert(
             file.name.clone(),
@@ -3572,37 +3570,33 @@ fn prefix_names(msgs: &mut [RawMessage], package: &str) {
     }
 }
 
-fn collect_raw(
-    file: &RawFile,
-    out: &mut BTreeMap<String, RawMessage>,
-    enums: &mut BTreeMap<String, RawEnum>,
-    extensions: &mut Vec<(RawFeatures, RawField)>,
-) {
-    fn walk(
-        m: &RawMessage,
-        out: &mut BTreeMap<String, RawMessage>,
-        enums: &mut BTreeMap<String, RawEnum>,
-        extensions: &mut Vec<(RawFeatures, RawField)>,
+// Resolution only reads the parsed definitions. Borrow them here so indexing
+// a parent does not copy its entire subtree, including every child's comments.
+#[derive(Default)]
+struct RawIndex<'a> {
+    messages: BTreeMap<&'a str, &'a RawMessage>,
+    enums: BTreeMap<&'a str, &'a RawEnum>,
+    extensions: Vec<(RawFeatures, &'a RawField)>,
+}
+
+impl<'a> RawIndex<'a> {
+    fn collect(
+        &mut self,
+        features: RawFeatures,
+        messages: &'a [RawMessage],
+        enums: &'a [RawEnum],
+        extensions: &'a [RawField],
     ) {
-        out.insert(m.full_name.clone(), m.clone());
-        for e in &m.enums {
-            enums.insert(e.full_name.clone(), e.clone());
+        for e in enums {
+            self.enums.insert(&e.full_name, e);
         }
-        for ext in &m.extensions {
-            extensions.push((m.features, ext.clone()));
+        for ext in extensions {
+            self.extensions.push((features, ext));
         }
-        for n in &m.nested {
-            walk(n, out, enums, extensions);
+        for m in messages {
+            self.messages.insert(&m.full_name, m);
+            self.collect(m.features, &m.nested, &m.enums, &m.extensions);
         }
-    }
-    for e in &file.enums {
-        enums.insert(e.full_name.clone(), e.clone());
-    }
-    for ext in &file.extensions {
-        extensions.push((file.features, ext.clone()));
-    }
-    for m in &file.messages {
-        walk(m, out, enums, extensions);
     }
 }
 
@@ -3740,24 +3734,22 @@ fn validate_edition2024_references(files: &[RawFile], pool: &PoolInner) -> Resul
 }
 
 fn resolve_pool(
-    raw: BTreeMap<String, RawMessage>,
-    raw_enums: BTreeMap<String, RawEnum>,
-    extensions: Vec<(RawFeatures, RawField)>,
+    raw: RawIndex<'_>,
     edition2024_files: &BTreeSet<String>,
 ) -> Result<PoolInner, ParseError> {
     // First pass: skeleton descriptors (no nested message arcs).
     let mut skeletons: BTreeMap<String, MessageDescriptor> = BTreeMap::new();
     let mut symbol_metadata = BTreeMap::new();
-    for (name, raw_msg) in &raw {
+    for (&name, &raw_msg) in &raw.messages {
         symbol_metadata.insert(
-            name.clone(),
+            name.to_owned(),
             SymbolMetadata {
                 features: raw_msg.features,
                 declared_visibility: raw_msg.declared_visibility,
                 effective_visibility: raw_msg.effective_visibility,
             },
         );
-        let mut b = MessageDescriptor::builder(name.clone()).map_entry(raw_msg.is_map_entry);
+        let mut b = MessageDescriptor::builder(name).map_entry(raw_msg.is_map_entry);
         let mut oneofs: Vec<Vec<u32>> = vec![Vec::new(); raw_msg.oneofs.len()];
         for f in &raw_msg.fields {
             let fd = raw_field_to_desc(
@@ -3781,12 +3773,12 @@ fn resolve_pool(
         built.options = raw_msg.options.clone();
         built.comments = raw_msg.comments.clone();
         built.deprecated = raw_msg.deprecated;
-        skeletons.insert(name.clone(), built);
+        skeletons.insert(name.to_owned(), built);
     }
     let mut enum_arcs: BTreeMap<String, Arc<EnumDescriptor>> = BTreeMap::new();
-    for (name, raw_e) in &raw_enums {
+    for (name, raw_e) in raw.enums {
         symbol_metadata.insert(
-            name.clone(),
+            name.to_owned(),
             SymbolMetadata {
                 features: raw_e.features,
                 declared_visibility: raw_e.declared_visibility,
@@ -3795,7 +3787,7 @@ fn resolve_pool(
         );
         let mut ed = EnumDescriptor {
             name: raw_e.name.clone(),
-            full_name: name.clone(),
+            full_name: name.to_owned(),
             file_name: raw_e.file_name.clone(),
             values: BTreeMap::new(),
             names: BTreeMap::new(),
@@ -3812,15 +3804,11 @@ fn resolve_pool(
             ed.values.entry(*num).or_insert_with(|| n.clone());
             ed.names.insert(n.clone(), *num);
         }
-        enum_arcs.insert(name.clone(), Arc::new(ed));
+        enum_arcs.insert(name.to_owned(), Arc::new(ed));
     }
     let mut ext_index: BTreeMap<String, (String, u32, String)> = BTreeMap::new();
-    for (parent_feat, ext) in &extensions {
-        let fd = raw_field_to_desc(
-            ext,
-            *parent_feat,
-            edition2024_files.contains(&ext.file_name),
-        );
+    for (parent_feat, ext) in raw.extensions {
+        let fd = raw_field_to_desc(ext, parent_feat, edition2024_files.contains(&ext.file_name));
         let extendee = fd
             .extendee
             .as_deref()
@@ -3896,7 +3884,7 @@ fn resolve_pool(
             continue;
         };
         if let Some(en) = enum_arcs.get(name).filter(|en| en.closed) {
-            if value.field_type == FieldType::Enum || !raw.contains_key(name) {
+            if value.field_type == FieldType::Enum || !raw.messages.contains_key(name) {
                 value.enum_ty = Some(en.clone());
                 value.field_type = FieldType::Enum;
             }

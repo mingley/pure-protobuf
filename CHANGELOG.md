@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- `pbrs` uses fewer allocations when loading descriptor sets that include
-  source information. The [source location example](docs/guides/codegen.md#find-the-source-of-a-field)
+- `pbrs` avoids copying nested definitions while loading a descriptor set
+  and uses fewer allocations for source locations. The
+  [source location example](docs/guides/codegen.md#find-the-source-of-a-field)
   shows how to find a field's declaration and comments without generated code.
 
 - `pbrs` speeds up repeated `DescriptorPool::from_file_descriptor_set`
