@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs-grpc` now [logs the peer trailer](docs/service-config.md#why-did-a-reset-upload-log-a-server-trailer)
+  when a server rejects a closed client-streaming or bidirectional upload
+  with `CANCELLED` or `DEADLINE_EXCEEDED` and resets the HTTP/2 stream.
+  The returned status and metadata are unchanged.
+
 - `pbrs-grpc` [client binary logs](docs/service-config.md#who-cancelled-the-server-stream)
   now record one `Cancel` when you cancel a blocked server-streaming
   upload. A trailers-only `CANCELLED` reply from the server records a

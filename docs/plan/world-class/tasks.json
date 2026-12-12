@@ -14948,6 +14948,60 @@
    ]
   },
   {
+   "id": "GF-07n",
+   "title": "Record queued peer cancellation and deadline trailers when a closed upload fails",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07m",
+    "GF-04"
+   ],
+   "read": [
+    "docs/plan/world-class/README.md",
+    "pbrs-grpc/src/client/call.rs",
+    "pbrs-grpc/src/binlog/logger.rs",
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/tests/binlog.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/tests/closed_upload_precedence.rs",
+    "docs/gap-audit.md",
+    "docs/service-config.md",
+    "CHANGELOG.md",
+    "docs/grfc.md"
+   ],
+   "deliverable": "Keep the winning trailers-only peer status and metadata in the client binary log when RST_STREAM races a closed client-streaming or bidi upload. Preserve the returned result and local cancellation precedence.",
+   "accept": [
+    "Use the existing HEADERS, reset and PING barrier. Check peer CANCELLED, DEADLINE_EXCEEDED and RESOURCE_EXHAUSTED with CANCEL and NO_ERROR resets on both call shapes. Require one matching ServerTrailer and no Cancel.",
+    "Check true local cancellation and timer controls, byte-budget release, native RPC, hostile tests and supported interoperability. Do not assume racing callbacks always arrive in order."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "relates": [
+    "FL-09",
+    "GF-04"
+   ],
+   "evidence": [
+    "On 540ef37 a queued gRPC rejection with status 1 or 4 followed by RST_STREAM(CANCEL) returned the peer status and metadata but dropped ServerTrailer in both closed uploads. Status 8 and NO_ERROR resets logged correctly.",
+    "0e372e2 compares the selected peer code with the final code after deadline arbitration. Run cargo test --locked -p pbrs-grpc --test closed_upload_precedence --test binlog. All 50 tests passed on Rust 1.85 and 1.100. The barrier covers 12 peer cases and local cancellations, including a simultaneous bidi deadline, without requiring a fixed order for racing message events. Repeated the closed-upload suite twice on stable.",
+    "Stable Rust passed 1,261 tests across the native library and 16 integration suites, including rpc, gaps, hostile, telemetry, policy_retry and binlog_stream_sender. Format and Clippy passed. No change to returned status, retries, wire behavior or public API.",
+    "Local scripts/grpc-interop.sh with debug binaries passed 18 native cases and 14 in each direction against grpc-go dd51b1c90aaf on plaintext and TLS. The harness lists four compression cases as unsupported per Go direction. The pinned peer lacks mTLS client identity flags, so the full mTLS matrix failed qualification. The --self-only --use-mtls check passed all 18 native cases. The precise reset race uses a synchronized h2 peer.",
+    "A16 remains partial. Check delayed ServerTrailer callbacks crossing a deadline on peer CANCELLED and UNAVAILABLE. Separate before-header outcomes from post-header stream errors. Uncommitted retries and losing hedges still need coverage. See docs/service-config.md#why-did-a-reset-upload-log-a-server-trailer. No performance claim."
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

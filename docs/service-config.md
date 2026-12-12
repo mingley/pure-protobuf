@@ -498,6 +498,28 @@ enabled on a single attempt, look at the event that ended the RPC.
 calling `cancel()` after reading a peer's terminal status adds no
 `Cancel` event.
 
+### Why did a reset upload log a server trailer?
+
+On a direct client-streaming or bidirectional call, you can close the
+request sender before the client finishes writing. The server may then
+reject the call with a trailers-only response and reset the HTTP/2
+stream. A reset with reason `CANCEL` does not tell you who cancelled
+the RPC.
+
+When the queued rejection determines the result, look for a single
+`ServerTrailer` with the peer's status, message and captured metadata.
+This includes `CANCELLED` and `DEADLINE_EXCEEDED`. A peer rejection
+alone produces no local `Cancel`. If you cancel while the request is
+being encoded, a message event can still race the cancellation.
+[The binary log schema](https://github.com/grpc/grpc-proto/blob/813330824839bfdd3abc52f41807095c0de2ec19/grpc/binlog/v1/binarylog.proto#L45-L59)
+allows events after `Cancel`. Use the returned status to decide how to
+handle the call.
+
+The [HTTP/2 test](../pbrs-grpc/tests/closed_upload_precedence.rs)
+holds the encoder until the client has processed the peer's headers
+and reset. Run it with
+`cargo test --locked -p pbrs-grpc --test closed_upload_precedence`.
+
 ### Did the upload time out on this client?
 
 A server can return `DEADLINE_EXCEEDED` even when you set no timeout.
