@@ -112,10 +112,19 @@ Adapters remain free to use different versions from the core crate.
 Routine pushes and pull requests run [Quick checks](../.github/workflows/quick.yml)
 on one Linux runner with a 15-minute limit. The job checks formatting, planner
 and release policy, documentation links, Rust libraries and native wire tests.
-When a push or PR changes only Markdown or archived material under
-`docs/evidence/`, the same job runs the format, planner, policy and link
-checks and skips compiling the Rust tests. A change to a benchmark harness
-outside that directory or any runtime source runs the Rust checks too.
+When all changes are Markdown, archived material under `docs/evidence/`
+or either [foundation](plan/tasks.json) or [world-class](plan/world-class/tasks.json)
+task list, Quick runs format, planner, policy and link checks and skips the
+library and wire tests. [Planner lint](../scripts/plan-lint.py) checks both
+task lists on every run. Other JSON, workflow edits and changes to runtime
+or benchmark code outside the archive retain the Rust suites. Quick checks
+the whole push and keeps both suites if it cannot recover the base commit.
+
+Across the 100 first-parent commits ending at `c0daf5a`, 33 individual
+diffs matched the previous docs rule. Including both task lists matched
+25 more. A push can include multiple commits, so this count shows how
+often the rule applies. Actual runner use depends on how changes are grouped.
+
 On December 7 an evidence-only push passed in 36 seconds. The preceding
 workflow change ran the Rust tests and passed in 2 minutes 22 seconds.
 [Evidence-only run](https://github.com/mingley/pure-protobuf/actions/runs/47843153325) ·

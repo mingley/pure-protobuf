@@ -13755,6 +13755,44 @@
     "Dev-loop on c0daf5a7a79777b1a077eba0e609ceac3ba1d350, 2026-12-12. Six timing blocks and two allocation blocks per cell. First traversal of a parsed depth-eight Node requested 6 × 88 B by default, 0 B with owned children or Prost. Including decode and drop, full read median CPU was 387.03 / 131.81 / 120.38 ns respectively. Default won root-only reads at depth eight and shared forwarding at depth four. No runtime or gate changed.",
     "Replay python3 -B docs/evidence/codec-first-read-20261212/probe.py and run cargo run --locked --manifest-path tests/proof/owned_messages/Cargo.toml. See docs/evidence/codec-first-read-20261212/README.md for the caller, controls and limits. BM-03 and PK-27 remain open. Profile initialization and wire windows on both adoption corpora before considering a storage change."
    ]
+  },
+  {
+   "id": "SB-33",
+   "title": "Skip redundant Rust builds for changes confined to the two linted planners and docs",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "scripts/plan-lint.py",
+    ".github/workflows/quick.yml"
+   ],
+   "write": [
+    ".github/workflows/quick.yml",
+    "tests/test_release_context.py",
+    "docs/RELEASE.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Keep automatic planner, format, policy and link checks on planner-only updates without compiling unrelated Rust suites.",
+   "accept": [
+    "Match the two exact planner paths alongside existing Markdown and evidence paths. Retain the Rust checks for code, unfamiliar files, workflow edits and mixed pushes.",
+    "Run the Quick change detector in a local Git repository for both first-parent and multi-commit push comparisons. An unavailable base must retain Rust coverage."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [],
+   "relates": [
+    "SB-27e"
+   ],
+   "evidence": [
+    "Compared the two Quick pathspecs against first-parent diffs from ed9cf4aa32578088a9a5662172e4e91990d2c315 (exclusive) through c0daf5a7a79777b1a077eba0e609ceac3ba1d350 (inclusive). Of 100 commits, 33 already skipped the suites, 25 qualify with the exact task lists added and 42 still need Rust tests. Counts describe individual diffs. Hosted push counts and future runner savings are unknown.",
+    "python3 -B -m unittest tests.test_release_context -q exercises the real shell step in local Git. The planner test failed on the old rule. Both exact task paths, mixed edits, multi-commit fallback, missing origin, an unrelated JSON file, benchmark and workflow changes pass with the new rule. Keep python3 -B scripts/plan-lint.py and the existing release and compatibility policies."
+   ]
   }
  ],
  "last_audit": {

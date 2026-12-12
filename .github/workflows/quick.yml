@@ -34,9 +34,11 @@ jobs:
           if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             git fetch --no-tags --depth=1 origin "$base" || exit 0
           fi
-          # Archived measurements and their replay tools live under docs/evidence.
-          # The Rust library and wire tests do not consume those files.
-          if git diff --quiet "$base" HEAD -- . ':!*.md' ':(exclude,glob)docs/evidence/**'; then
+          # Rust tests do not consume archived evidence or the two task lists.
+          # plan-lint.py still validates both lists on every run.
+          if git diff --quiet "$base" HEAD -- . ':!*.md' ':(exclude,glob)docs/evidence/**' \
+            ':(exclude,literal)docs/plan/tasks.json' \
+            ':(exclude,literal)docs/plan/world-class/tasks.json'; then
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: dtolnay/rust-toolchain@1.100.0

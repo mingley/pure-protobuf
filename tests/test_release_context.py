@@ -54,8 +54,8 @@ def request(**changes):
     return select_context(**arguments)
 
 
-def workflow_step(name):
-    source = (ROOT / ".github/workflows/release.yml").read_text()
+def workflow_step(name, filename="release.yml"):
+    source = (ROOT / ".github/workflows" / filename).read_text()
     start = source.index(f"      - name: {name}\n")
     end = source.find("\n      - ", start + 1)
     return source[start:end if end >= 0 else None]
@@ -225,6 +225,53 @@ class ReleaseContextTest(unittest.TestCase):
 
 
 class ReleaseWorkflowWiringTest(unittest.TestCase):
+    def test_quick_checks_keep_rust_for_mixed_or_uncertain_changes(self):
+        step = workflow_step("Detect documentation and benchmark evidence changes", "quick.yml")
+        script = textwrap.dedent(step.split("run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "outputs"
+
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+                    cwd=root, text=True, timeout=10,
+                ).strip()
+
+            def change(*paths):
+                for name in paths:
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    with path.open("a") as f:
+                        f.write("change\n")
+                git("add", "--", *paths)
+                git("commit", "--no-gpg-sign", "-qm", "test")
+
+            def docs_only(base=""):
+                output.write_text("")
+                subprocess.run(
+                    ["bash", "-eo", "pipefail", "-c", script], cwd=root, check=True,
+                    env=dict(os.environ, PUSH_BASE=base, GITHUB_OUTPUT=str(output)),
+                    capture_output=True, text=True, timeout=10,
+                )
+                return output.read_text() == "docs_only=true\n"
+
+            git("init", "-q")
+            change("README.md")
+            change("docs/plan/tasks.json")
+            self.assertTrue(docs_only())
+            base = git("rev-parse", "HEAD")
+            change("src/lib.rs", "docs/plan/tasks.json")
+            self.assertFalse(docs_only())
+            change("docs/plan/world-class/tasks.json", "docs/evidence/run/data.csv", "docs/a.md")
+            self.assertTrue(docs_only())
+            self.assertFalse(docs_only(base))  # Earlier code change in the same push.
+            self.assertFalse(docs_only("0" * 40))  # No origin to recover a missing base.
+            for path in ("docs/plan/other.json", "bench/src/main.rs", ".github/workflows/quick.yml"):
+                with self.subTest(path=path):
+                    change(path)
+                    self.assertFalse(docs_only())
+
     def test_upstream_ci_policy_has_no_conditional_or_tolerated_required_jobs(self):
         path = ROOT / ".github/workflows/ci.yml"
         source = path.read_text() if path.exists() else subprocess.check_output(["git", "show", "HEAD:.github/workflows/ci.yml"], cwd=ROOT, text=True)
