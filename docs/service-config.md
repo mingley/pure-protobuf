@@ -554,6 +554,29 @@ enabled on a single attempt, look at the event that ended the RPC.
 calling `cancel()` after reading a peer's terminal status adds no
 `Cancel` event.
 
+### Who cancelled a client-streaming or bidi upload?
+
+Keep track of which side ended the RPC. Suppose the server has read one
+message, the request sender is still open and the server has sent no
+response headers. With full binary logging the native client records
+`ClientHeader` and `ClientMessage`. Look at the next event.
+
+| Last event in this example | What happened |
+| --- | --- |
+| `Cancel` | The caller used `CallHandle::cancel()`. |
+| `ServerTrailer` with status 1 and message `peer` | The server returned `CANCELLED` with that message. |
+
+Both calls return `Code::Cancelled`. Enqueuing `StreamSender::fail` is
+a separate operation. A response can win before the upload loop reads
+that error. [Run the upload tests](../pbrs-grpc/tests/binlog_stream_sender.rs)
+with `cargo test --locked -p pbrs-grpc --test binlog_stream_sender`.
+
+When comparing logs across SDKs, also record when the application
+cancelled. In the [grpc-go comparison](evidence/grpc-a16-live-cancel-20261212/README.md),
+an immediate receive after local cancellation could log a trailer.
+[A16](https://github.com/grpc/proposal/blob/master/A16-binary-logging.md#L70-L84)
+allows client-side trailers for locally generated statuses.
+
 ### Why did a reset upload log a server trailer?
 
 On a direct client-streaming or bidirectional call, you can close the

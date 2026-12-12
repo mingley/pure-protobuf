@@ -15751,6 +15751,56 @@
    ]
   },
   {
+   "id": "GF-07u",
+   "title": "Check who cancelled a live upload before response headers",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07t"
+   ],
+   "read": [
+    "pbrs-grpc/src/request.rs",
+    "pbrs-grpc/src/rpc_cancel.rs",
+    "pbrs-grpc/src/binlog/logger.rs",
+    "tests/interop/go/go.mod"
+   ],
+   "write": [
+    "pbrs-grpc/tests/binlog_stream_sender.rs",
+    "docs/service-config.md",
+    "docs/evidence/grpc-a16-live-cancel-20261212/",
+    "docs/gap-audit.md",
+    "docs/grfc.md"
+   ],
+   "deliverable": "Give users a reproducible way to distinguish explicit local cancellation from a peer CANCELLED after one live message. Explain how callback timing affects comparisons with grpc-go.",
+   "accept": [
+    "Exercise both public upload shapes with the sender still open. Check the full client event sequence, final status and sequence numbers against a trailers-only control after the peer reads the message.",
+    "Replay the equivalent calls with the pinned grpc-go client and server. Compare immediate reads with reads after the terminal callback. Keep queued sender failure separate."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "At 622c31ce35cf8dc59102ea5d011aa2f165a24451, cargo test --locked -p pbrs-grpc --test binlog_stream_sender live_upload_cancel checks both upload shapes after the peer reads one frame. The still-open sender, handle flag, event sequence, trailer payload and second cancel distinguish local and peer cancellation. All four cases passed in 25 consecutive runs. No runtime change was needed.",
+    "docs/evidence/grpc-a16-live-cancel-20261212/README.md replays two sets of 100 generated Rust and 150 Go calls against grpc-go dd51b1c90aaf on plaintext loopback. The Rust process waits for the handler to observe local cancellation before closing the channel. The native client consistently logged Cancel for local cancellation and ServerTrailer for peer status 1. The Go peer controls logged trailers and the gated local controls logged cancels. An immediate Go receive produced both outcomes across the sample.",
+    "On Rust 1.100.0, cargo test --locked -p pbrs-grpc --test binlog_stream_sender --test binlog --test rpc --test gaps --test hostile --test message_size passed 123 tests. All ten sender tests passed on Rust 1.85.0. Focused Clippy, formatting, Go vet and all 27 documentation tests passed.",
+    "A16 stays partial. Replay bidi after the first response with the sender still open. Compare the next Streaming::message() with grpc-go RecvMsg for handle cancellation and a peer CANCELLED trailer. Keep queued StreamSender::fail separate. This evidence covers no retry, TLS or performance claims."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "GF-04",
+    "FL-09"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",
