@@ -479,8 +479,24 @@ Other observability surfaces include:
 
 Client binary logging can emit events from retry or hedging attempts under one
 call ID, including attempts that do not commit. This does not yet meet A16's
-committed-stream rule. Early peer rejections during an upload can also omit the
-response-trailer event, so binary logs are not a complete per-attempt trace.
+committed-stream rule. A queued sender failure may also lose a race with
+a peer response before the upload loop reads it.
+
+### Who cancelled the server stream?
+
+A `CANCELLED` status alone cannot tell you. With client binary logging
+enabled on a single attempt, look at the event that ended the RPC.
+
+| What happened | What the client logs |
+| --- | --- |
+| The server returned `CANCELLED`, even in a trailers-only response | One `ServerTrailer` with status 1 and the peer's message. No local `Cancel`. |
+| You called `CallHandle::cancel()` during a blocked upload before the server replied | One `Cancel`, even if you cancel the same call again. |
+| You dropped the response stream before it finished | One `Cancel`. |
+
+[Run the binary-log tests](../pbrs-grpc/tests/binlog.rs) with
+`cargo test --locked -p pbrs-grpc --test binlog`. They also check that
+calling `cancel()` after reading a peer's terminal status adds no
+`Cancel` event.
 
 ### Did the upload time out on this client?
 

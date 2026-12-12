@@ -14766,6 +14766,59 @@
    ]
   },
   {
+   "id": "GF-07m",
+   "title": "Log server-stream caller cancellation once and keep peer CANCELLED as a trailer",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07l",
+    "GF-04"
+   ],
+   "read": [
+    "docs/plan/world-class/README.md",
+    "pbrs-grpc/src/rpc_cancel.rs",
+    "pbrs-grpc/src/binlog/logger.rs",
+    "pbrs-grpc/src/client/pool.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/tests/binlog.rs",
+    "docs/gap-audit.md",
+    "docs/service-config.md",
+    "CHANGELOG.md",
+    "docs/grfc.md"
+   ],
+   "deliverable": "Distinguish a trailers-only peer rejection from a caller stopping a server-streaming request before response headers in the client binary log.",
+   "accept": [
+    "Check three peer status codes through generated clients with blocked uploads, preserving trailer metadata and no local Cancel event.",
+    "Check a local cancellation before headers and a drop after headers each emit once. Verify native RPC, hostile tests and supported peer interop."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "relates": [
+    "FL-09",
+    "GF-04"
+   ],
+   "evidence": [
+    "On 7155bea a local server-streaming cancellation before response headers logged Cancel twice. A trailers-only peer CANCELLED logged ServerTrailer then Cancel. The unary and post-header controls passed.",
+    "c9b5ed2 removes the per-attempt status check. The call's cancellation observer records a local abort once. Run cargo test --locked -p pbrs-grpc --test binlog on Rust 1.85 and 1.100. All 48 tests passed, including 15 combinations of upload shape and peer rejection, the pre-header controls and stream drops.",
+    "Local grpcio 1.84.0 check, three runs per case. GreeterClient::server_hello sent one hello to a unary-stream handler that aborted with CANCELLED and message peer cancelled. Before initial metadata the extra Cancel count fell from one to zero. With initial metadata it stayed zero. Each case returned status 1 with the same message and a single status-1 trailer.",
+    "Native RPC and hostile tests and Clippy passed. scripts/grpc-interop.sh passed 14 cases per direction against grpc-go dd51b1c90aaf on plaintext and TLS. The Go harness skipped four compression cases per direction. Native plaintext, TLS and mutual TLS passed 18 cases each.",
+    "A16 remains partial. Check an uncommitted retry or losing hedge for leaked events and race a queued sender failure with a peer response. See docs/service-config.md#who-cancelled-the-server-stream. No latency or throughput claim."
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

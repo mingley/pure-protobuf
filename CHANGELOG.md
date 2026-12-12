@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs-grpc` [client binary logs](docs/service-config.md#who-cancelled-the-server-stream)
+  now record one `Cancel` when you cancel a blocked server-streaming
+  upload. A trailers-only `CANCELLED` reply from the server records a
+  `ServerTrailer` without a local `Cancel`.
+
 - `pbrs-grpc` no longer reports a server's `DEADLINE_EXCEEDED` or a
   prompt sender error with that code as a client cancellation on
   direct client-streaming and bidirectional uploads. The
