@@ -1,0 +1,34 @@
+case	hex	plain	typed	dynamic	pooled	prost	cpp	upb
+packed	0a 02 01 07	0a020107	0a020107	0a020107	0a020107	0a020107	0a020107	0a020107
+unpacked	08 01 08 07	0a020107	0a020107	0a020107	0a020107	0a020107	0a020107	0a020107
+unpacked_then_packed	08 01 0a 01 07	0a020107	0a020107	0a020107	0a020107	0a020107	0a020107	0a020107
+packed_then_unpacked	0a 01 01 08 07	0a020107	0a020107	0a020107	0a020107	0a020107	0a020107	0a020107
+overlong_value	08 01 08 87 00	0a020107	0a020107	0a020107	0a020107	0a020107	0a020107	0a020107
+overlong_unpacked_tag	08 01 88 00 07	err	err	err	err	0a020107	0a020107	0a020107
+overlong_packed_tag	08 01 8a 00 01 07	err	err	err	err	0a020107	0a020107	0a020107
+truncated_tag	08 01 88	err	err	err	err	err	err	err
+truncated_value	08 01 08 87	err	err	err	err	err	err	err
+truncated_packed_value	08 01 0a 01 87	err	err	err	err	err	err	err
+known_three_byte_tag	88 80 00 07	err	err	err	err	0a0107	0a0107	0a0107
+known_four_byte_tag	88 80 80 00 07	err	err	err	err	0a0107	0a0107	0a0107
+known_five_byte_tag	88 80 80 80 00 07	err	err	err	err	0a0107	0a0107	0a0107
+known_six_byte_tag	88 80 80 80 80 00 07	err	err	err	err	0a0107	err	err
+illegal_zero_field	00 07	err	err	err	err	err	err	err
+wide	e0 04 07	e2040107	e2040107	e2040107	e2040107	e2040107	e2040107	e2040107
+wide_packed	e2 04 01 07	e2040107	e2040107	e2040107	e2040107	e2040107	e2040107	e2040107
+wide_overlong_value	e0 04 87 00	e2040107	e2040107	e2040107	e2040107	e2040107	e2040107	e2040107
+wide_overlong_tag	e0 84 00 07	err	err	err	err	e2040107	e2040107	e2040107
+wide_overlong_packed_tag	e2 84 00 01 07	err	err	err	err	e2040107	e2040107	e2040107
+wide_truncated_tag	e0 84	err	err	err	err	err	err	err
+unknown	e0 05 07	e00507	e00507	e00507	e00507	empty	e00507	e00507
+unknown_overlong_value	e0 05 87 00	e00507	e00507	e00507	e00507	empty	e00507	e0058700
+unknown_overlong_tag	e0 85 00 07	err	err	err	err	empty	e00507	e0850007
+unknown_bytes	e2 05 01 07	e2050107	e2050107	e2050107	e2050107	empty	e2050107	e2050107
+unknown_overlong_bytes_tag	e2 85 00 01 07	err	err	err	err	empty	e2050107	e285000107
+unknown_truncated_value	e0 05 87	err	err	err	err	err	err	err
+extension	a8 06 07	a80607	a80607	a80607	a80607	empty	a80607	a80607
+extension_overlong_value	a8 06 87 00	a80607	a80607	a80607	a80607	empty	a80607	a80607
+extension_overlong_tag	a8 86 00 07	err	err	err	err	empty	a80607	a80607
+extension_overlong_both	a8 86 00 87 00	err	err	err	err	empty	a80607	a80607
+extension_truncated_tag	a8 86	err	err	err	err	err	err	err
+extension_truncated_value	a8 06 87	err	err	err	err	err	err	err

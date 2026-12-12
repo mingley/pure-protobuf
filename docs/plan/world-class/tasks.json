@@ -761,6 +761,7 @@
     "PK-04e",
     "PK-04f",
     "PK-04g",
+    "PK-04j",
     "PK-06",
     "PK-10",
     "PK-11",
@@ -1155,7 +1156,8 @@
    "path": "tests/proof/codec_benchmark/tests/",
    "cards": [
     "PK-04h",
-    "PK-04i"
+    "PK-04i",
+    "PK-04j"
    ]
   }
  ],
@@ -2397,6 +2399,29 @@
    ],
    "checks": ["core-lib", "docs-contract"],
    "scoreboard": ["F1"],
+   "status": "done",
+   "evidence": [
+    "docs/evidence/nonminimal-tags-20261212/README.md reproduces 33 inputs and 231 parser results against cfe56feb75f86fc5a48dd3ae02b8171bc2ce5588 on Rust 1.100.0 and 1.85.0. The four pbrs paths agreed on every input. Generated C++ and direct upb 35.1 accepted 11 non-minimal tag cases through five bytes and rejected the six-byte control. The Prost 0.14.4 wire projection accepted the six-byte control and dropped unknown fields.",
+    "Plan the Google five-byte limit in PK-04j. All peers rejected seven truncated inputs and field zero. Keep minimal emitted tags and current unknown-field behavior. No shipping change or performance claim."
+   ]
+  },
+  {
+   "id": "PK-04j",
+   "title": "Accept complete non-minimal protobuf tags through five bytes",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": ["PK-04i"],
+   "read": ["docs/evidence/nonminimal-tags-20261212/README.md", "docs/evidence/nonminimal-tags-20261212/results.tsv", "src/wire.rs"],
+   "write": ["src/wire.rs", "tests/runtime.rs", "tests/proof/repeated_tag/", "tests/proof/codec_benchmark/tests/", "tests/fixtures/edition2024/typed_int32_consumer.rs", "docs/gap-audit.md", "docs/evidence/", "CHANGELOG.md"],
+   "deliverable": "Match generated C++ and upb acceptance on the PK-04i cases while keeping short-tag performance and existing output semantics.",
+   "accept": [
+    "Reproduce the 33-case comparison first. Require all four pbrs paths to accept the eleven complete non-minimal tag examples through five bytes. Keep the historical results available.",
+    "Preserve field-number and overflow checks, rejection of truncated tags, values and the six-byte case, group handling and cursor positions on failures. Verify minimal encoded tags and unknown-field behavior.",
+    "Update independent reference and generated consumers including typed extensions. Run stable and MSRV, conformance, shared consumers and the differential campaign. Check affected one-byte and multi-byte controls for regressions. Explain newly accepted application inputs in the changelog."
+   ],
+   "checks": ["core-lib", "conformance", "shared-out", "docs-contract"],
+   "scoreboard": ["A3", "F1"],
    "status": "pending"
   },
   {

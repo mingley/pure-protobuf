@@ -1,0 +1,18 @@
+[package]
+name = "repeated-tag-peers"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "repeated-tag-peers"
+path = "compare.rs"
+
+[dependencies]
+pbrs = { path = "../../.." }
+prost = "=0.14.4"
+
+[build-dependencies]
+pbrs = { path = "../../.." }

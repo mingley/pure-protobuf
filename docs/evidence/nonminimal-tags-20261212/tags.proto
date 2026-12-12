@@ -1,0 +1,13 @@
+edition = "2024";
+
+package tags;
+
+message Record {
+  repeated int64 ids = 1;
+  repeated int64 wide = 76;
+  extensions 100 to 199;
+}
+
+extend Record {
+  int32 extra = 101;
+}
