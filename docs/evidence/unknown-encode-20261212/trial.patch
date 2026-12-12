@@ -1,0 +1,34 @@
+diff --git a/src/wire.rs b/src/wire.rs
+index be579d6..32e6643 100644
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -192,0 +193,2 @@ impl UnknownFields {
++    // Most messages have no unknown fields. Keep both traversal loops
++    // out of generated size and write paths, including their register saves.
+@@ -194 +196,10 @@ impl UnknownFields {
+-        self.fields.iter().map(UnknownField::encoded_len).sum()
++        let fields = self.fields.as_slice();
++        if fields.is_empty() {
++            return 0;
++        }
++        Self::fields_len(fields)
++    }
++
++    #[inline(never)]
++    fn fields_len(fields: &[UnknownField]) -> u64 {
++        fields.iter().map(UnknownField::encoded_len).sum()
+@@ -197,3 +207,0 @@ impl UnknownFields {
+-    // Always inlined: the empty check folds into the caller and the
+-    // cold loop body stays out-of-line, saving a call on every encode
+-    // (PK-22).
+@@ -202 +210,9 @@ impl UnknownFields {
+-        for f in self.fields.iter() {
++        let fields = self.fields.as_slice();
++        if !fields.is_empty() {
++            Self::encode_fields(fields, out);
++        }
++    }
++
++    #[inline(never)]
++    fn encode_fields(fields: &[UnknownField], out: &mut impl WireOut) {
++        for f in fields {

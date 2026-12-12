@@ -14493,6 +14493,59 @@
    ]
   },
   {
+   "id": "PK-32j",
+   "title": "Reduce the cost of checking unknown fields when encoding an edited message",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-32i"
+   ],
+   "read": [
+    "docs/evidence/varint-size-20261212/",
+    "docs/evidence/varint-writes-20261212/",
+    "src/codegen/encode.rs",
+    "src/gen_support.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "src/wire.rs",
+    "tests/runtime.rs",
+    "docs/evidence/unknown-encode-20261212/",
+    "docs/gap-audit.md",
+    "docs/scoreboard.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Profile an edited generated three-byte ID against Prost with fresh output. Test whether moving unknown-field traversal out of the common path cuts work. Distinguish empty, retained-empty and populated unknown fields, and validate the public encode paths.",
+   "accept": [
+    "Require at least 2% fewer instructions on owned three-byte updates without any primary instruction or allocation regression above 1%. Repeat fixed and changing widths, packed edits, owned and reused writes and four standalone placements. Measure unknown-heavy controls separately and keep a losing trial out of production.",
+    "Check exact sizes, order, preservation and malformed input in a generated consumer. Verify core, stable, MSRV, alloc-only, shared Rust and Google conformance for any runtime change."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A7",
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-19",
+    "PK-32"
+   ],
+   "evidence": [
+    "PK-32j on a59117c01fdc5b55c3cd6245b04e6ce621c3fbe2. Rejected trial tree b0b8bb52a52ff2fe73e7441d2c91fba82b2f0444. Replay docs/evidence/unknown-encode-20261212/README.md using edits.py before, samples, orders, mixed, sweep and output, then unknown.py. Moving both unknown-field loops out of line reduced owned three-byte update instructions from 259 to 252 vs 188 for Prost. All 94 primary and 1,820 neighboring allocation checks passed.",
+    "Keep the runtime unchanged. Owned CPU rose from 22.91 to 23.00 ns for three bytes against 11.44 for Prost and from 23.38 to 24.60 ns across all widths. Standalone wide owned writes lost 117/144 pairs. Four- and eight-byte reused writes lost all 96 standalone pairs despite 36/36 wins in the larger driver. With 32 unknown varints owned CPU fell from 186.43 to 137.05 ns, but one-unknown sizing lost all 12 pairs. Compare only peers retaining the same fields.",
+    "Regression tests at eefcd52e05e3e60f21d0c9aad8b8f094f56be598 passed with both runtimes. The unchanged source also passed Rust 1.85, stable, alloc-only and a generated binary round trip with protoc 35.1 via forward.sh. Next measure the generated write_to call for one integer under the same owned and reused controls, checking GN-02 ownership first. Keep any unknown-heavy specialization separate."
+   ]
+  },
+  {
    "id": "PK-32h",
    "title": "Avoid variable-length copies for three- and four-byte varints",
    "status": "done",

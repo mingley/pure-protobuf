@@ -152,6 +152,11 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   scalar reached 3× Prost. Only the one- and two-byte fixed packed
   batches met that target in all 18 pairs among edited cases.
   [Size, output and placement checks](evidence/varint-size-20261212/README.md)
+- On `a59117c`, three-byte edited IDs took 22.91 ns with owned output
+  against 11.44 ns for Prost. An unshipped trial reduced instructions
+  from 259 to 252 but raised mixed-width owned CPU from 23.38 to
+  24.60 ns. It helped with 32 unknown varints and slowed sizing with one.
+  [Forwarding unknown fields and testing the tradeoff](evidence/unknown-encode-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with
