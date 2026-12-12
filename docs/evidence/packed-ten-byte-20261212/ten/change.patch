@@ -1,0 +1,15 @@
+diff --git a/src/wire.rs b/src/wire.rs
+index a1bbd98..e0d5a7c 100644
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -443,3 +443,2 @@ fn packed_value<const N: usize>(chunk: &[u8; 16]) -> u64 {
+-    const { assert!(N >= 1 && N <= 10) };
+-    // The terminator has no continuation bit. For N = 10 the caller
+-    // already checked that its only possible payload bit is bit 63.
++    const { assert!(N >= 1 && N <= 4) };
++    // The terminator has no continuation bit.
+@@ -553 +552,3 @@ where
+-            packed_value::<10>(chunk)
++            // The first nine groups supply 63 bits. The checked tenth
++            // byte supplies bit 63, even for non-minimal encodings.
++            packed_payload(u128::from_le_bytes(*chunk), 9) | (u64::from(chunk[9]) << 63)

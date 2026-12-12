@@ -2723,6 +2723,61 @@
    ]
   },
   {
+   "id": "PK-04p",
+   "title": "Check ten-byte integer decoding against negative and split-field controls",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04o"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/wire.rs",
+    "docs/evidence/packed-wide-payload-20261212/README.md",
+    "docs/evidence/packed-decode-20261211/README.md",
+    "tests/proof/codec_benchmark/src/main.rs"
+   ],
+   "write": [
+    "src/wire.rs",
+    "tests/runtime.rs",
+    "docs/unsafe-invariants.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "docs/evidence/packed-ten-byte-20261212/"
+   ],
+   "deliverable": "Profile ten-byte packed varints where split runs slowed down. Reuse group compaction after the range check, keeping any version that misses the gate out of production.",
+   "accept": [
+    "Check signed, unsigned, ZigZag and boolean conversions, including non-minimal ten-byte values, overflow and a missing final byte. Exercise real generated bindings and conformance.",
+    "Compare fresh full reads against the faster linked Prost, the 23 width and size cases, and all 24 layout cases. Keep the 1% guard. Require at least 2% fewer instructions or allocations on target cases, and distinguish a single executable diagnostic from separate builds."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "shared-out",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "At 5c5226b686c82b234f7cf69e0534a3836abe6b08, generated borrowed and shared uint64 parses and Prost 0.14.4 agreed on bit 63, canonical re-encoding and six invalid inputs. C++ protoc 35.1 and Python upb 7.35.1 drop the excess bit for a tenth byte of 02. See docs/benchmarks.md for a signed delta example.",
+    "Held all four decoder experiments against 8ce3014. Combining ten-byte decoding with wide window reuse cut simulated instructions for 256 negative IDs from 25,844 to 21,258, reaching 1.21–1.24× the faster linked Prost. Five other controls lost on both CPUs. Just 5/47 cases reached median 3× and 24 lost to Prost in both captures. No runtime change.",
+    "Run cargo test --locked -p pbrs --test runtime packed_uint64_tenth_byte, then bash docs/evidence/packed-ten-byte-20261212/peer.sh and bash docs/evidence/packed-ten-byte-20261212/replay.sh. The README links all samples, profiles, the Google peer script and conformance through Edition 2023. Stable, Rust 1.85 and shared Rust consumers passed.",
+    "Next profile a separate loop for consecutive ten-byte values after the range check. Check instructions for two-byte IDs before timings. Keep alternating short and negative IDs, cached sums and split fields across links. Per-call tails, hardware counters and Arm remain open."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

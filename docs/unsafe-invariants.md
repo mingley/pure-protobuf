@@ -873,6 +873,10 @@ is involved.
   16-byte run starting with an overlong zero through the generated
   getter and checks canonical serialization. See the
   [wide-read comparison](evidence/packed-wide-reads-20261211/README.md).
+- `packed_uint64_tenth_byte_changes_only_the_top_bit` checks two
+  distinct bit patterns across borrowed and shared generated input.
+  Only bit 63 differs. Both parsers reject overflow and missing
+  terminators. [Compare Prost, C++ and Python results](evidence/packed-ten-byte-20261212/README.md#compatibility).
 - `packed_mixed_widths_check_tenth_bytes_after_a_full_block` shifts a
   negative ID across nine offsets in a generated message and checks
   truncation and overflow before reading any field. The mask sweep

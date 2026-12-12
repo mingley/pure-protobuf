@@ -201,6 +201,38 @@ code. To check the eight-run example from a checkout, run
 cargo test --locked -p pbrs --test repeated_storage split_fixed_runs
 ```
 
+### Choose a packed integer type for signed deltas
+
+For a **new field** that often holds small negative numbers, try
+`repeated sint64`. Rust uses `i64` for both `int64` and `sint64`.
+The [wire encodings](https://protobuf.dev/programming-guides/encoding/)
+differ. Each negative `int64` takes ten bytes. ZigZag encoding keeps
+`sint64` values near zero small on either side of zero.
+
+```rust
+fn compare_signed_deltas() -> Result<(), pbrs::SerializeError> {
+    use pbrs::{Serialize, gencode::TestAllTypesProto3};
+
+    let deltas = [-2, -1, 0, 1, 2];
+    let mut plain = TestAllTypesProto3::new();
+    plain.set_packed_int64(deltas);
+    let mut zigzag = TestAllTypesProto3::new();
+    zigzag.set_packed_sint64(deltas);
+
+    // Both fields have a two-byte tag and a one-byte length.
+    assert_eq!(plain.serialize()?.len(), 26);
+    assert_eq!(zigzag.serialize()?.len(), 8);
+    Ok(())
+}
+```
+
+Check your actual values. Large positive deltas can take more bytes
+with ZigZag. On an existing field, changing `int64` to `sint64` would
+[change the values old readers see](https://protobuf.dev/programming-guides/proto3/).
+Use a new field number for a new encoding.
+
+[Run the example and compare Rust decoders](evidence/packed-ten-byte-20261212/README.md#compatibility).
+
 ### Read packed integers from a complete message
 
 A producer can send packed and unpacked values for the same field.
@@ -324,6 +356,7 @@ the next write](evidence/packed-sibling-20261212/README.md).
 
 | Read | Scope |
 |---|---|
+| [Ten-byte integers](evidence/packed-ten-byte-20261212/README.md) | Compare negative IDs, short reads and mixed runs with Prost. [See how ZigZag affects message size.](#choose-a-packed-integer-type-for-signed-deltas) |
 | [Packed integer validation and storage](evidence/packed-validate-20261212/README.md) | Reproduce parse, first read and append measurements, with 47 cases and the remaining losses against Prost, December 12 |
 | [Packed integer runs](evidence/packed-varint-merge-20261212/README.md) | Check one, two and eight runs, interleaved unpacked values and single-run controls against Prost, December 12 |
 | [Forwarding packed fixed-width fields](evidence/packed-fixed-view-20261212/README.md) | Compare split messages and repeated sends with Prost, including the 5 MB case and losses on small integers, December 12 |
