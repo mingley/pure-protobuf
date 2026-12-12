@@ -669,9 +669,10 @@ impl RequestRouting for DirectRouting<'_> {
 /// retry that redial once on the same RPC, matching gRPC transparent retry.
 /// Client-streaming and bidi retry that same redial once when HEADERS never
 /// went out. After opening, a configured method policy can also retry
-/// a complete, bounded [client upload](Self::client_streaming) or
+/// a complete [client upload](Self::client_streaming) or resume an open
 /// [bidirectional request](Self::bidi) on a retryable trailers-only
-/// failure. An open producer or ordinary response headers prevent replay.
+/// error. Both require bounded replay storage. Ordinary headers commit
+/// the call.
 /// There is no grpc-go `WithDisableRetry` DialOption: that disables
 /// service-config retries and does not impact transparent retries.
 /// Service-config `retryPolicy`/`hedgingPolicy` attach with

@@ -454,6 +454,7 @@ where
             let pump = pump_outbound_budget(
                 send.stream_mut(),
                 rx,
+                None,
                 cancel_rx.clone(),
                 wire,
                 &budget,
@@ -559,13 +560,30 @@ fn half_close_upload(
     Ok(())
 }
 
+// A live bidi retry interrupts this pump even in the middle of a burst.
+// The encoded prefix already belongs to replay storage. Return only the
+// still-unencoded tail to the same producer, ahead of its channel queue.
+struct ReadyBatch<'a, T> {
+    items: std::vec::Drain<'a, crate::stream::Item<T>>,
+    pending: Option<&'a mut Vec<crate::stream::Item<T>>>,
+}
+
+impl<T> Drop for ReadyBatch<'_, T> {
+    fn drop(&mut self) {
+        if let Some(pending) = &mut self.pending {
+            pending.extend(self.items.by_ref());
+        }
+    }
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "share the upload pump and its admission state across encoding strategies"
 )]
 async fn pump_outbound_budget<T: CodecMessage>(
     send: &mut backend::SendStream,
-    mut rx: Streaming<T>,
+    mut source: impl std::borrow::BorrowMut<Streaming<T>>,
+    mut pending: Option<&mut Vec<crate::stream::Item<T>>>,
     cancel_rx: crate::rpc_cancel::RpcCancel,
     wire: Wire,
     budget: &ByteBudgetTracker,
@@ -581,7 +599,11 @@ async fn pump_outbound_budget<T: CodecMessage>(
     // One map lookup for the whole upload. Each encoded message then
     // touches the entry's atomics.
     let channelz_entry = channelz_socket.and_then(crate::channelz::socket_entry);
-    let mut items = Vec::with_capacity(OutBatch::BURST);
+    let rx = source.borrow_mut();
+    let mut items = pending
+        .as_deref_mut()
+        .filter(|rest| !rest.is_empty())
+        .map_or_else(|| Vec::with_capacity(OutBatch::BURST), std::mem::take);
     let mut batch_permit = crate::limits::BytePermit::empty();
     let mut watch_cancel = true;
     let mut interactive = false;
@@ -590,8 +612,12 @@ async fn pump_outbound_budget<T: CodecMessage>(
             send.send_reset(Reason::CANCEL);
             return PumpEnd::Reset;
         }
-        items.clear();
-        let initial_taken = rx.try_recv_many(&mut items, OutBatch::BURST);
+        let initial_taken = if items.is_empty() {
+            rx.try_recv_many(&mut items, OutBatch::BURST)
+        } else {
+            // A previous attempt left part of a burst in the handoff.
+            items.len()
+        };
         let initial_taken = if initial_taken > 0 {
             initial_taken
         } else {
@@ -629,15 +655,13 @@ async fn pump_outbound_budget<T: CodecMessage>(
         let mut seen_in_batch = initial_taken;
         let mut yielded = false;
         loop {
-            let mut ready = items.drain(..);
-            while let Some(item) = ready.next() {
-                let ready_messages = ready.len() + 1;
-                let item = match item {
-                    Ok(item) => item,
-                    Err(error) => {
-                        return PumpEnd::Failed(upload_failure_status(*error, tap, true));
-                    }
-                };
+            let mut ready = ReadyBatch {
+                items: items.drain(..),
+                pending: pending.as_deref_mut(),
+            };
+            // Validate before waiting on the last compressed frame. A sender
+            // failure must not wait for the peer to grant more credit.
+            while let Some(Ok(item)) = ready.items.as_slice().first() {
                 let encoded_len = item.message.encoded_len();
                 let frame_len = match checked_budget_frame_len(encoded_len, wire.limits) {
                     Ok(len) => len,
@@ -671,6 +695,12 @@ async fn pump_outbound_budget<T: CodecMessage>(
                         }
                     }
                 }
+                // The front stays in the drain while waiting. From next()
+                // through recording the envelope there is no await.
+                let ready_messages = ready.items.len();
+                let Some(Ok(item)) = ready.items.next() else {
+                    break;
+                };
                 if let Err(status) = budget.acquire_into(&mut batch_permit, frame_len) {
                     return PumpEnd::Failed(status);
                 }
@@ -689,6 +719,9 @@ async fn pump_outbound_budget<T: CodecMessage>(
                     }
                     batch_permit = crate::limits::BytePermit::empty();
                 }
+            }
+            if let Some(Err(error)) = ready.items.next() {
+                return PumpEnd::Failed(upload_failure_status(*error, tap, true));
             }
             drop(ready);
             if batch.is_full() || rx.producer_finished() {
@@ -1502,6 +1535,7 @@ where
                             pump_outbound_budget(
                                 send.stream_mut(),
                                 rx,
+                                None,
                                 cancel_rx.clone(),
                                 wire,
                                 &budget,
@@ -1657,7 +1691,13 @@ where
             // owned upload to observe completion before releasing the Call so
             // encoded bytes and their budget charge cannot outlive this error.
             drop(completed_tx);
-            let _pump_result = pump_task.await;
+            // A panicked writer may have removed a message without
+            // recording it. Never replay a possibly incomplete prefix.
+            let status = if pump_task.await.is_err() {
+                status.into_application_error()
+            } else {
+                status
+            };
             if let Some(sock) = socket {
                 let global = crate::channelz::Registry::global();
                 global.note_stream_started(sock, true);
@@ -2510,12 +2550,15 @@ impl super::Channel {
     /// A hand-written [`crate::Service`] is first-class on this path;
     /// generated clients call this for you.
     ///
-    /// A method [retry policy](Self::service_config) can resend every request
-    /// message if the sender has finished, the entire request fits in replay
-    /// storage and the server sends a retryable trailers-only error. The
-    /// handler may run twice. Use this only when repeating the operation is
-    /// safe. Receiving initial headers commits the call even if the stream
-    /// later returns an error before its first message.
+    /// A method [retry policy](Self::service_config) can resend buffered
+    /// messages on a retryable trailers-only error, even while the sender
+    /// is open. Keep using the same sender. The new attempt sends the saved
+    /// messages first, then any new input. Sending can wait for queue space
+    /// during backoff. A successful send does not confirm server receipt.
+    ///
+    /// The handler may run more than once. Use retries only when repeating
+    /// the operation is safe. Ordinary response headers or exhausted replay
+    /// storage prevent another attempt.
     ///
     /// Send on the returned [`StreamSender`] and await the [`Call`] for
     /// responses. Dropping the pair without awaiting resets the stream,
