@@ -540,7 +540,8 @@ impl Table {
                     pos.index = idx;
                     self.indices[probe] = Some(pos);
                 } else if Some(pos.index) == prev_idx {
-                    pos.index = 0usize.wrapping_sub(self.inserted + 1);
+                    // Point at the replacement after insert() advances the same wrapping counter.
+                    pos.index = 0usize.wrapping_sub(self.inserted.wrapping_add(1));
                     self.indices[probe] = Some(pos);
                 } else {
                     self.indices[probe] = None;
@@ -750,6 +751,11 @@ impl Table {
 
 #[cfg(test)]
 impl Table {
+    pub(super) fn seed_insert_count(&mut self, count: usize) {
+        assert!(self.slots.is_empty());
+        self.inserted = count;
+    }
+
     /// Returns the number of headers in the table
     pub fn len(&self) -> usize {
         self.slots.len()

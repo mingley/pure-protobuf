@@ -1006,9 +1006,28 @@ mod test {
     }
 
     #[test]
-    #[ignore]
     fn test_evicted_overflow() {
-        // Not sure what the best way to do this is.
+        // One 38-byte entry fits. Reusing its name for a different value
+        // evicts the old entry just as the insertion counter wraps to zero.
+        let mut control = Encoder::new(64, 0);
+        let mut rollover = Encoder::new(64, 0);
+        rollover.table.seed_insert_count(usize::MAX - 1);
+
+        // A replacement references the old name at dynamic index 62.
+        // Repeating it must find the entire new field at that index.
+        for (value, first_byte) in [
+            ("bar", 0x40),
+            ("baz", 0x40 | 62),
+            ("baz", 0x80 | 62),
+            ("bar", 0x40 | 62),
+            ("bar", 0x80 | 62),
+        ] {
+            let expected = encode(&mut control, vec![header("foo", value)]);
+            let actual = encode(&mut rollover, vec![header("foo", value)]);
+            assert_eq!(actual, expected);
+            assert_eq!(actual[0], first_byte);
+            assert_eq!(rollover.table.len(), 1);
+        }
     }
 
     fn encode(e: &mut Encoder, hdrs: Vec<Header<Option<HeaderName>>>) -> BytesMut {

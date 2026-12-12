@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fixed a panic in overflow-checked builds of `pbrs-grpc` when the native
+  HTTP/2 encoder reused a header name during eviction just as its HPACK
+  insertion counter wrapped. The replacement now uses the same wrapping
+  arithmetic as insertion.
+
 - The [server-streaming greeter](docs/guides/rpc-shapes.md#reading-a-stream)
   now queues three ready replies without a producer task. Its `ServerHello`
   example rejects names over 128 UTF-8 bytes with `ResourceExhausted`,
