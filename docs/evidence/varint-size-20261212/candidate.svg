@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360"><text x="10" y="18">Callgrind Ir, Id setsize width 10, candidate.flame, up to 12 callers visible</text>
+<g><title>pbrs_codec_proof::main 4812498</title><rect x="0" y="336" width="1200.0" height="21" fill="rgb(255,238,80)" stroke="white"/><text font-size="11" x="2" y="350">pbrs_codec_proof::main</text></g>
+<g><title>pbrs_codec_proof::main::{closure#4} 2508</title><rect x="1.1923953007357093" y="314" width="0.6253716884661562" height="21" fill="rgb(255,218,80)" stroke="white"/><text font-size="11" x="3.1923953007357095" y="328"></text></g>
+<g><title>pbrs_codec_proof::measure::&lt;usize, pbrs_codec_proof::main::{closure#43}&gt; 4803165</title><rect x="1.8177669892018655" y="314" width="1197.6728094224663" height="21" fill="rgb(255,145,80)" stroke="white"/><text font-size="11" x="3.8177669892018655" y="328">pbrs_codec_proof::measure::&lt;usize, pbrs_codec_proof::main::{closure#43}&gt;</text></g>
+</svg>

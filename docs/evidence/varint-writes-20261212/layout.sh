@@ -3,14 +3,15 @@
 set -euo pipefail
 repo=${1:?path to checkout}
 here=$(cd "$(dirname "$0")" && pwd)
-git -C "$repo" diff --quiet 60816a5eb66db850cd66a906bd51d6052c62ca2d -- src Cargo.toml Cargo.lock build.rs
+revision=${2:-60816a5eb66db850cd66a906bd51d6052c62ca2d}
+git -C "$repo" diff --quiet "$revision" -- src Cargo.toml Cargo.lock build.rs
 manifest=$repo/Cargo.toml
 target=$(cargo metadata --manifest-path "$manifest" --format-version 1 --no-deps |
     python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
 cargo build --manifest-path "$manifest" --locked --release -p pbrs --lib --bin protoc-gen-pbrs
 echo 'syntax = "proto3"; message Id { int64 id = 1; }' > packet.proto
 protoc --plugin=protoc-gen-pbrs="$target/release/protoc-gen-pbrs" --pbrs_out=. packet.proto
-cp "$here/layout.rs" .
+cp "${3:-$here/layout.rs}" layout.rs
 # Use the same library, dependencies (including proc macros) and generated file.
 args=()
 while read -r dir; do

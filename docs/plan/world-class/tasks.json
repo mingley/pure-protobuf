@@ -14437,6 +14437,62 @@
    ]
   },
   {
+   "id": "PK-32i",
+   "title": "Stabilize generated size calculations across code placements",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-32h"
+   ],
+   "read": [
+    "docs/evidence/varint-writes-20261212/",
+    "docs/evidence/scalar-encode-20261212/",
+    "src/codegen/encode.rs",
+    "src/gen_support.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "src/wire.rs",
+    "tests/runtime.rs",
+    "docs/evidence/varint-size-20261212/",
+    "docs/evidence/varint-writes-20261212/build.sh",
+    "docs/evidence/varint-writes-20261212/layout.sh",
+    "docs/evidence/varint-writes-20261212/writes.py",
+    "docs/scoreboard.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Revisit loop-free varint sizing on the fixed-length encoder. Inspect the same generated consumer at four placements and compare complete operations, including returned vectors.",
+   "accept": [
+    "Require at least 2% fewer instructions per update-and-size at widths 3–10 and no primary instruction or allocation regression above 1%. Repeat CPU timings for size, owned and reused output, changing widths, packed edits and short cases. Check binary size and code placement. Record losses and keep a losing trial out of the runtime.",
+    "Verify exact lengths, tags, zero, cache invalidation and output across all significant-bit counts and typed fields. Run stable, MSRV, alloc-only, a generated consumer, shared Rust and native conformance before shipping runtime changes."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A7",
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-19",
+    "PK-32"
+   ],
+   "evidence": [
+    "PK-32i on f5cf118c2d3440f5d44458ad2d84d09e6b3ffd09 against 75b45eb2c2671eee97e4b3953bda3282faa69b3a. Replay docs/evidence/varint-size-20261212/README.md with sizing.py before, samples, orders, mixed and sweep, then placements.py and output.py. Counting significant bits cut generated update-and-size instructions by 22.6–63.6% at widths 3–10. All 94 primary and 1,820 neighboring checks passed. CPU binary text shrank by 540 bytes.",
+    "For a ten-byte ID the median update and size check fell from 5.32 to 1.24 ns of CPU against 1.11 for Prost. At four standalone placements wall time fell from 4.33–6.49 to 1.69–1.71 ns. No individual edited scalar reached 3× Prost. Changing all widths took 23.42 ns for owned output, up from 22.65 vs 17.18 for Prost. Four- and eight-byte reused output slowed in the larger driver and improved in the standalone build.",
+    "Stable and Rust 1.85 tests, alloc-only compilation, a generated exact-slice example, all field key widths, 10,498 scalar edits and 41,992 packed values against protoc 35.1, 248 shared Rust tests and Google conformance through Edition 2023 passed. Next profile the owned three-byte ID, 259 vs 188 instructions with equal allocations. Check empty and populated unknown fields, fixed and changing widths and both consumers."
+   ]
+  },
+  {
    "id": "PK-32h",
    "title": "Avoid variable-length copies for three- and four-byte varints",
    "status": "done",

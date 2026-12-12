@@ -11,10 +11,12 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "scalar-encode-20261212"))
 
 
-def costs(which, directory, fresh):
+def costs(which, directory, fresh, *, targets=None):
     import stages as s
 
-    s.measure.TARGETS = {(op, w) for op in ("setbuffer", "scalar", "batch") for w in (3, 4)}
+    if targets is None:
+        targets = {(op, w) for op in ("setbuffer", "scalar", "batch") for w in (3, 4)}
+    s.measure.TARGETS = targets
     peers = ("base",) if which == "before" else s.compare.PEERS
     data = s.read_or_capture(directory / (which + ".json"), fresh, s.compare.capture, peers)
     s.check_hashes(data, peers)
@@ -28,7 +30,7 @@ def costs(which, directory, fresh):
             raise SystemExit(1)
 
 
-def timings(which, directory, fresh):
+def timings(which, directory, fresh, *, extra_fixed=()):
     if which == "mixed":
         from mixed import peers
 
@@ -47,6 +49,7 @@ def timings(which, directory, fresh):
             ("widths", 256, 12_000), ("emit", 64, 60_000), ("negative", 256, 12_000),
             ("first", 64, 25_000), ("warm", 64, 350_000),
         ]
+        peers.CASES.extend(extra_fixed)
         binaries = ("base.cpu", "candidate.cpu")
 
     path = directory / (which + ".json")

@@ -146,6 +146,12 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   every pair. For one edited three-byte ID, reused output fell from
   16.65 to 9.52 ns and owned output rose from 22.25 to 22.76 ns.
   [Results, sizing losses and placement control](evidence/varint-writes-20261212/README.md)
+- On `f5cf118`, editing and sizing a ten-byte ID took 1.24 ns of CPU,
+  down from 5.32 ns against 1.11 ns for Prost. Across changing widths
+  owned output rose from 22.65 to 23.42 ns against 17.18 ns. No edited
+  scalar reached 3× Prost. Only the one- and two-byte fixed packed
+  batches met that target in all 18 pairs among edited cases.
+  [Size, output and placement checks](evidence/varint-size-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with

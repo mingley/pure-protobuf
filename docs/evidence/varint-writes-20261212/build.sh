@@ -9,6 +9,8 @@ case "$variant" in
     candidate) revision=60816a5eb66db850cd66a906bd51d6052c62ca2d ;;
     *) exit 2 ;;
 esac
+# Later comparisons can use the same generated driver at another pinned source.
+revision=${3:-$revision}
 
 mkdir "$variant"
 git -C "$repo" archive "$revision" Cargo.toml Cargo.lock README.md build.rs src proto vendor \
