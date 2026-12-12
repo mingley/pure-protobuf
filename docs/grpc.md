@@ -158,8 +158,9 @@ log one logical request and the selected response. In the
 [Python gRPC comparison](evidence/grpc-a16-retry-20261212/README.md),
 the peer saw two attempts and the client logged a single successful call.
 With [unary hedging](service-config.md#which-server-answered-a-hedged-call),
-the logged response and peer address come from the selected attempt.
-Client request entries can still repeat. A queued native sender failure
+the client also logs one request and the selected response. Even if
+two backends receive the request, only the selected server supplies
+the logged peer address. A queued native sender failure
 emits no sender-failure event unless the upload loop reaches it.
 
 A never-polled unary call or local validation rejection before call setup emits no entries. Methods excluded by the logger's

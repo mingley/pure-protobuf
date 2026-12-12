@@ -15308,6 +15308,71 @@
    ]
   },
   {
+   "id": "GF-07t",
+   "title": "Log one client request across overlapping unary hedges",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07s"
+   ],
+   "read": [
+    "docs/plan/world-class/README.md",
+    "pbrs-grpc/src/client/call.rs",
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/src/status.rs",
+    "pbrs-grpc/src/binlog/filter.rs",
+    "pbrs-grpc/src/binlog/sink.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/src/rpc_cancel.rs",
+    "pbrs-grpc/src/binlog/logger.rs",
+    "pbrs-grpc/tests/hedge_binlog_order.rs",
+    "pbrs-grpc/tests/hedge_binlog_order/response.rs",
+    "docs/gap-audit.md",
+    "docs/service-config.md",
+    "docs/grpc.md",
+    "docs/status.md",
+    "CHANGELOG.md",
+    "docs/grfc.md",
+    "docs/evidence/grpc-a16-hedge-20261212/README.md",
+    "docs/evidence/grpc-a16-hedge-20261212/selected.txt",
+    "docs/evidence/unary-binlog-cancellation-20261110.md",
+    "docs/evidence/grpc-a16-retry-20261212/README.md",
+    "docs/release-readiness.md"
+   ],
+   "deliverable": "One logical request in the native client binary log across concurrent unary attempts. A sibling can progress while a sink callback is blocked. No extra request-body copy or log lock across a user callback.",
+   "accept": [
+    "Reproduce duplicate requests with two backends. Check both wire sends, server selection, exact client entries and attempt counters on recovery, exhaustion, fatal rejection and overlap. Check a rejected incomplete upload followed by a write that succeeds.",
+    "When a sink callback blocks, keep the sibling able to send. Cancel only once, after the actual header callback returns. Preserve logical sequence IDs, filtered logs and independent attempt ends. Run native RPC, hostile, interop, minimum Rust and docs checks. Publish a replay with a grpcio peer."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "relates": [
+    "FL-09",
+    "GF-04"
+   ],
+   "evidence": [
+    "On dc0fd7e, eight focused assertions failed. A complete request to each backend produced nine records instead of six. A partial first upload followed by success still produced two client headers.",
+    "435fa84 reserves one initial-header callback with the cancellation guard. The first complete write reserves consecutive sequence numbers for the allowed message and half-close. A partial write consumes neither. No callback runs inside either reservation. The existing message cap, frame segments, masking, selected peer and attempt telemetry are preserved.",
+    "Run cargo test --locked -p pbrs-grpc --test hedge_binlog_order. Eleven tests cover overlapping sends, exhaustion, a fatal rejection, header-only and message-only filters, peer errors during an incomplete upload, the complete replacement after a partial upload, and cancellation with a blocked sink. The sibling can send while the header callback is blocked. Only the actual header can delay Cancel.",
+    "docs/evidence/grpc-a16-hedge-20261212/README.md replays three plaintext cases against two grpcio 1.84.0 servers. Across three runs of the archived client per revision, 466c7dd and 435fa84 agree on the responding peer and trailer. Both two-attempt cases went from nine entries to six. Direct success still produced six. These are event counts, not latency or throughput results.",
+    "Rust 1.100 passed 1,275 tests in the native library and 16 integration suites and two additional passes of the 11 focused tests. Rust 1.85 passed 128 policy, telemetry and hedge tests. Formatting and Clippy passed. Local scripts/grpc-interop.sh passed 18 native and 14 per grpc-go dd51b1c90aaf direction on both plaintext and TLS, plus 18 native mTLS cases. Four Go compression cases per direction and cross-language mTLS remain outside this evidence.",
+    "A16 remains partial. Distinguish StreamSender::fail accepted into the client queue from an error consumed by the live upload pump. Use binlog_stream_sender to gate the peer before and after acceptance. Go has no matching queued failure. Compare explicit client cancellation and peer CANCELLED separately. Pin grpc-go dd51b1c90aaf, set GRPC_BINARY_LOG_FILTER=* and vary whether RecvMsg races the context watcher. Log client event types and origin for both client streaming and bidi before changing event semantics."
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

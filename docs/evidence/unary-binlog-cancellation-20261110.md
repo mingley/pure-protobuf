@@ -27,9 +27,10 @@ request when a response wins that race.
   claim at most one client `Cancel` event. A cancellation ordered before
   finalization can be emitted after a trailer; a detached handle used after
   finalization cannot create a new event.
-- If no initial-header callback has completed and one is active, cancellation
-  waits for at least one callback to return. Other hedged callbacks may finish
-  later. Header guards remain alive if the hedge coordinator finishes first.
+- A [hedged unary call](grpc-a16-hedge-20261212/README.md) reserves one
+  initial-header callback. Its guard stays alive if the coordinator finishes
+  first. Cancellation waits for the callback to return. A message-only
+  filter skips that callback, so there is no header to wait for.
 - Wake attempts and sink callbacks run outside the registry lock. Wakeup is
   attempted before the cancellation sink, including when a primary waker
   panics. Ordinary sink panics are caught; a panic payload whose destructor
@@ -49,9 +50,9 @@ cancellation during decoding and blocked upload, cancellation before polling,
 filtering, call-ID laziness and late handles. `rpc_cancel` tests cover
 registration races, wake and header ordering, reentrant and panicking
 callbacks, and sender closure. `tests/hedge_binlog_order.rs` exercises
-overlapping header callbacks and coordinator finalization on supervised
-hedges. Its blocking sinks are bounded test fixtures; production sinks must
-follow the nonblocking contract.
+a blocked header, an overlapping message, message-only logging and
+coordinator finalization. Its blocking sinks are bounded test fixtures.
+Production sinks must follow the nonblocking contract.
 
 The [713 preflight](https://github.com/mingley/pure-protobuf/actions/runs/42739518997)
 checked the selected source and its real hedge-order races, assertion-specific

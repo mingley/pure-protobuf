@@ -584,7 +584,9 @@ request headers, response headers and trailers. The earlier `72962a5` candidate
 caps ordinary values individually. The `da138ab` candidate charges whole key/value pairs
 to one budget per header or trailer and records the native client's connected
 TCP peer on its first incoming event. Balanced and CONNECT tests check the
-actual socket address. Suppression of discarded attempt events remains open.
+actual socket address. On current main, [sequential retries](evidence/grpc-a16-retry-20261212/README.md)
+and [unary hedges](evidence/grpc-a16-hedge-20261212/README.md) log one
+logical request and the selected response in the tested cases.
 An earlier terminal result can bypass a queued sender failure. Unary
 cancellation logging starts after local validation and admission. Qualify
 these cases on the intended release source before

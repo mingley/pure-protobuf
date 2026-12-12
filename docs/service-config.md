@@ -515,12 +515,24 @@ trailer. If both reject the call, the chosen error supplies both the
 address and the captured metadata. A local cancellation or deadline
 during a delay discards A's rejection.
 
-The [two-server grpcio example](evidence/grpc-a16-hedge-20261212/README.md)
-shows the event lists. A hedge can still add duplicate client headers,
-messages and half-closes. Count attempts with `LifecycleObserver::on_attempt_start`.
-[Binary logging](https://github.com/grpc/proposal/blob/master/A16-binary-logging.md)
-also has a separate upload limitation. A queued sender failure can lose
-a race with a peer response before the upload loop reads it.
+With full logging, the client records one request even if both servers
+receive it. If the first attempt stops partway through the upload, the
+first complete write supplies the message and half-close. If no attempt
+finishes writing, only the client header appears on the request side.
+
+In the [two-server grpcio example](evidence/grpc-a16-hedge-20261212/README.md),
+both servers receive `hello` and B answers `ok`. The client log contains
+six entries, in this order.
+
+```text
+ClientHeader → ClientMessage → ClientHalfClose
+ServerHeader (B) → ServerMessage → ServerTrailer (OK)
+```
+
+Count attempts with `LifecycleObserver::on_attempt_start`. If you write
+a custom `Sink`, keep callbacks short and nonblocking. Concurrent callbacks
+can finish out of order. Group entries by `call_id` and use
+`sequence_id_within_call` to read them in order.
 
 ```sh
 cargo test --locked -p pbrs-grpc --test hedge_binlog_order

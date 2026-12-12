@@ -58,5 +58,6 @@ also check the peer address on the selected response, ordinary headers
 followed by an error, two consecutive rejections, metadata redaction,
 status details, trace bytes, and new writes after a live replay.
 
-This comparison covers sequential retries. Concurrent hedges can still
-log events from a losing attempt. Nothing here measures throughput or latency.
+This comparison covers sequential retries. See the separate [concurrent
+hedging replay](../grpc-a16-hedge-20261212/README.md) for overlapping
+requests and response selection. Neither measures throughput or latency.
