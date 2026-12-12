@@ -328,13 +328,15 @@ fn unknown_fields_remain_alongside_canonical_packed_wire() {
     assert_eq!(unknown.encoded_len(), 7);
 }
 
-fn check_append_decode_failure(panic: bool) {
+fn check_append_decode_failure(panic: bool, cached: bool) {
     use std::panic::{AssertUnwindSafe, catch_unwind};
     let mut packed = Packed::<Custom>::new();
     packed
         .append_wire(Wire::from_slice(&[1]))
         .expect("first wire");
-    assert_eq!(packed.packed_bytes(), Some([1].as_slice()));
+    if cached {
+        assert_eq!(packed.packed_bytes(), Some([1].as_slice()));
+    }
     if panic {
         PANIC_DECODE.with(|flag| flag.set(true));
     } else {
@@ -348,17 +350,72 @@ fn check_append_decode_failure(panic: bool) {
     } else {
         assert!(matches!(result, Ok(Err(_))));
     }
+    assert!(packed.is_empty());
+    assert_eq!(packed.packed_bytes(), None);
     packed
         .append_wire(Wire::from_slice(&[2]))
         .expect("new valid wire");
     assert_eq!(packed.packed_bytes(), Some([0].as_slice()));
     assert_eq!(packed.iter().copied().collect::<Vec<_>>(), [0]);
 }
+
 #[test]
 fn append_decode_failure_error_does_not_reuse_previous_encoded_bytes() {
-    check_append_decode_failure(false);
+    check_append_decode_failure(false, true);
 }
+
 #[test]
 fn append_decode_failure_panic_does_not_reuse_previous_encoded_bytes() {
-    check_append_decode_failure(true);
+    check_append_decode_failure(true, true);
+}
+
+#[test]
+fn append_propagates_a_decode_error_in_the_first_lazy_segment() {
+    check_append_decode_failure(false, false);
+}
+
+#[test]
+fn append_recovers_after_a_panic_in_the_first_lazy_segment() {
+    check_append_decode_failure(true, false);
+}
+
+#[test]
+fn fixed_byte_append_does_not_publish_a_failed_decode() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    enum Fixed {}
+    impl PackedCodec for Fixed {
+        type Elem = u8;
+        const MEMCPY_SAFE: bool = true;
+        fn validate(_: &[u8]) -> Result<(), ParseError> {
+            Ok(())
+        }
+        fn decode(buf: &[u8], out: &mut Vec<u8>) -> Result<(), ParseError> {
+            out.extend_from_slice(buf);
+            match buf {
+                [2] => Err(ParseError::new("decode failed")),
+                [3] => panic!("decode panicked"),
+                _ => Ok(()),
+            }
+        }
+        fn encode(values: &[u8], out: &mut Vec<u8>) {
+            out.extend_from_slice(values);
+        }
+    }
+
+    for value in [2, 3] {
+        let mut field = Packed::<Fixed>::new();
+        field.append_bytes(&[1]).expect("first run");
+        assert_eq!(field.packed_bytes(), Some([1].as_slice()));
+        let result = catch_unwind(AssertUnwindSafe(|| field.append_bytes(&[value])));
+        if value == 2 {
+            assert!(matches!(result, Ok(Err(_))));
+        } else {
+            assert!(result.is_err());
+        }
+        assert_eq!(field.packed_bytes(), None);
+        field.append_bytes(&[4]).expect("new run");
+        assert_eq!(field.as_slice(), [4]);
+        assert_eq!(field.packed_bytes(), Some([4].as_slice()));
+    }
 }

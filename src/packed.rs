@@ -351,6 +351,10 @@ impl<C: PackedCodec> Packed<C> {
         }
     }
 
+    /// Append a packed payload without its field tag or length.
+    ///
+    /// A validation error leaves the field unchanged. If a custom codec
+    /// fails during decoding after validation, the field is left empty.
     pub fn append_bytes(&mut self, buf: &[u8]) -> Result<(), ParseError> {
         C::validate(buf)?;
         if buf.is_empty() {
@@ -370,7 +374,7 @@ impl<C: PackedCodec> Packed<C> {
                     }));
                 }
                 Some(_) => {
-                    let mut items = self.take_vec();
+                    let mut items = self.take_vec()?;
                     C::decode(buf, &mut items)?;
                     let d = OnceLock::new();
                     let _ = d.set(items);
@@ -386,6 +390,11 @@ impl<C: PackedCodec> Packed<C> {
         self.append_wire(Wire::from_slice(buf))
     }
 
+    /// Append a packed payload, keeping the first run for lazy decoding.
+    ///
+    /// As with [`Self::append_bytes`], a validation error preserves the field.
+    /// Merging runs may decode the earlier payload. A decode error in
+    /// either run clears the field and returns that error.
     pub fn append_wire(&mut self, w: Wire) -> Result<(), ParseError> {
         C::validate(w.as_slice())?;
         if w.as_slice().is_empty() {
@@ -403,7 +412,7 @@ impl<C: PackedCodec> Packed<C> {
                 i.wire = Some(w);
             }
             Some(_) => {
-                let mut items = self.take_vec();
+                let mut items = self.take_vec()?;
                 C::decode(w.as_slice(), &mut items)?;
                 let d = OnceLock::new();
                 let _ = d.set(items);
@@ -457,21 +466,22 @@ impl<C: PackedCodec> Packed<C> {
         })
     }
 
-    fn take_vec(&mut self) -> Vec<C::Elem> {
+    fn take_vec(&mut self) -> Result<Vec<C::Elem>, ParseError> {
         let Some(i) = self.inner.as_mut() else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
         i.encoded = OnceLock::new();
-        if let Some(v) = i.decoded.take() {
+        let items = if let Some(v) = i.decoded.take() {
             i.wire = None;
             v
         } else if let Some(w) = i.wire.take() {
             let mut v = Vec::new();
-            let _ = C::decode(w.as_slice(), &mut v);
+            C::decode(w.as_slice(), &mut v)?;
             v
         } else {
             Vec::new()
-        }
+        };
+        Ok(items)
     }
 
     fn force_vec(&mut self) -> &mut Vec<C::Elem> {
