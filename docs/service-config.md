@@ -11,9 +11,9 @@ A DNS resolver selects the inner document from an ordered TXT choice list.
 This is the implementation contract for selection, replay, throttling, and
 pushback. Unary retry and hedging ship, as does server-streaming retry before
 commitment. All four native call shapes settle the retry budget (§8).
-A client upload closed before the call starts can retry within the
+A native client upload can retry once the complete input fits within the
 [buffer limits](#63-replay-byte-budget-rt-06). Applications handle replay
-of live request streams and bidirectional calls.
+for bidirectional calls and externally supplied Tower input streams.
 
 - **Task:** FL-06 ("Approve explicit service-config retry semantics")
 - **Pinned Standards:** gRFC A6 (client retries) at
@@ -239,16 +239,25 @@ by the peer probe.
 }
 ```
 
-For a small batch, send the messages and **close the sender before polling the call**.
-The [two-message example](evidence/grpc-a6-closed-upload-replay-20261207/native.rs) follows this order.
-For a larger batch, poll the call while sending so a full queue can drain.
-That live upload sends once.
+**Poll the call while producing messages** if you might fill the sender
+queue. The first attempt sends as messages arrive. Close every sender
+when finished. Once the client drains the input, a matching trailers-only
+error can trigger a retry from the first message using the saved bytes.
+An error while the producer is still open never replays a prefix.
+A small batch that fits in the queue can also close before the first poll.
+
+The [two-message example](evidence/grpc-a6-closed-upload-replay-20261207/native.rs)
+shows both patterns. Its live producer waits for the server to receive
+message one before sending message two. You do not need to rewind the
+producer or keep your own copy of the messages.
 
 The client retains each encoded envelope once, including its compression
 flag. It adds the transmitted payload lengths, excluding **every** five-byte
 prefix, against the finite outbound cap or 4 MiB default. A second 16 MiB
 budget shared by the channel and its clones charges the envelopes including
-prefixes and frame slots. Even empty messages consume shared space.
+prefixes and reserved frame slots. Even empty messages consume shared
+space. A live upload can span many HTTP/2 writes. Each replayed message
+releases its send permit when HTTP/2 accepts it.
 This bounds replay accounting. Allocator overhead, transport buffers and
 binary logs have separate costs.
 
@@ -275,14 +284,16 @@ Commitment here means "this call will not be re-sent by the kernel":
   attempt as the winner. The coordinator cancels in-flight siblings and
   suppresses scheduled hedges. An error in the winning attempt's final
   trailers is the call outcome. [Wire test for header commitment and cancellation](../pbrs-grpc/tests/policy_retry.rs)
-- **Client-streaming with a closed sender.** A retryable trailers-only
-  status can retry a fully buffered request, including before the server
-  grants enough credit for half-close. Ordinary response headers commit.
-  An incomplete buffer, local send failure or transport reset alone cannot
-  trigger replay. Each retry starts at message one and sends
-  `grpc-previous-rpc-attempts`.
-- **Live and bidirectional inputs.** Callers must supply fresh input to
-  retry. The client never waits for a live producer to finish before sending.
+- **Native client uploads.** A retryable trailers-only status can retry
+  a fully buffered request. For input closed before first poll, the client
+  knows the message count, so it can recognize a full buffer even before
+  the server grants enough credit for half-close. Live input requires the
+  upload pump to reach the end of the producer. Each retry starts at
+  message one and sends `grpc-previous-rpc-attempts`. Ordinary response
+  headers commit. An incomplete buffer, local input error or transport
+  reset alone cannot trigger replay.
+- **Bidirectional and Tower input streams.** Callers must supply fresh
+  input to retry these streams.
   [Closed and live inputs across three clients](evidence/grpc-a6-closed-upload-replay-20261207/README.md)
 - In the sequential retry path, committed, oversized, cancelled, or expired
   calls cannot retry. A retryable code on an already-committed stream is a
@@ -571,8 +582,8 @@ executions; attempts are client-side sends. Baseline policy unless stated:
     counter == 1; no retry (committed at headers).
 32. Two buffered client messages followed by trailers-only UNAVAILABLE
     and then OK → two ordered uploads and one reported retry. With ordinary
-    response headers, a live producer, bidirectional streaming, an incomplete
-    buffer or only a transport reset → no policy replay.
+    response headers, a still-open producer, bidirectional streaming, an
+    incomplete buffer or only a transport reset → no policy replay.
 
 ### 14.3 Budgets
 
@@ -639,9 +650,9 @@ Each policy attempt re-acquires a connection through the pool/LB in force:
    as 5; vector 12 follows that. Do we also want a loud diagnostic (log /
    channelz trace event) when clamping, so operators notice the silent
    reduction?
-2. **Replay for live client uploads and bidirectional methods.** Preserve
-   backpressure, prompt first sends and the response commitment boundary
-   when buffering live messages (§7).
+2. **Replay for bidirectional calls or an unfinished producer.** Determine
+   when the response becomes visible to the caller and how to handle
+   input that arrives during backoff (§7).
 3. **`"0s"` backoff/pushback semantics:** vector 13 accepts `"0s"`. A zero
    initial backoff plus jitter yields ~zero sleeps (hot retry loop until
    throttling or attempts bite). Should `initialBackoff: "0s"` be invalid,

@@ -1,6 +1,50 @@
 # Two-message client-streaming replay
 
-## Bounded replay on 2026-12-12
+## Live and preclosed producers on 2026-12-12
+
+At [47d6a9803](https://github.com/mingley/pure-protobuf/commit/47d6a9803b26c9817331210b0be6541a30cfa252),
+all six [native observations](native-live.jsonl) agree with
+[grpcio 1.84.0](grpcio.jsonl) and [grpc-java 1.86.0](java.jsonl).
+The Python client and server ran again on loopback. The Java rows
+come from the archived run. This comparison covers behavior only.
+
+The gated case distinguishes streaming from waiting for all input up
+front. The server releases the second message only after it reads the
+first. After both messages and half-close it returns trailers-only
+UNAVAILABLE. On `1396f6e61bde1f74345361a614416b3375bb9262` that ended
+the call. The updated client resends both messages in order, half-closes
+and gets OK. The previous-attempt header is absent on the first call
+and `1` on the replacement. The five preclosed rows are unchanged.
+
+The [wire regressions](../../../pbrs-grpc/tests/policy_retry.rs) also
+drive three messages through a one-slot queue with 24 bytes of frames
+and only 16 bytes of send capacity. They check single encoding, gzip,
+empty messages, per-attempt logging, deadline and cancellation, admission
+recovery and refusal to replay an incomplete or over-budget prefix.
+The [shared storage test](../../../pbrs-grpc/src/client/streaming/upload_retry.rs)
+gives two concurrent calls space for just one retained envelope. The
+second still sends once. The first frees the charge on ordinary headers
+while final trailers are still pending.
+
+Run these checks from the implementation checkout. The public driver
+commands in [Replay](#replay) work at this revision too. Set `baseline`
+to the implementation checkout, use the pinned Python wheel and compare
+with `native-live.jsonl`. Repeating with the [guide's method policy](../../service-config.md#retrying-a-small-client-upload)
+gave the same six outcomes.
+
+```sh
+cargo test --locked -p pbrs-grpc --test policy_retry live_upload
+cargo test --locked -p pbrs-grpc --lib live_replay
+cargo test --locked -p pbrs-grpc --test streaming_final_status forwarded_peer_failure
+cargo test --locked -p pbrs-grpc --features tower --test tower_client
+```
+
+**Still open.** The live pump must reach the end of the input before
+a retry. An unfinished producer, a bidirectional response stream and
+an externally supplied Tower stream have distinct lifetimes. GF-07c
+will measure when official clients commit a bidirectional call.
+
+## Preclosed producers on 2026-12-12
 
 At [2792b11dd](https://github.com/mingley/pure-protobuf/commit/2792b11dd403554f391047e1be8d6dd895b23075),
 the native Rust client matches grpcio 1.84.0 and the recorded grpc-java
@@ -46,11 +90,6 @@ and release of send permits. With an unread 128 KiB message the server
 can reject before half-close. A complete buffer replays, while an unsent
 second batch prevents prefix-only replay. The [storage test](../../../pbrs-grpc/src/client/streaming/upload_retry.rs)
 holds simultaneous reservations to check exhaustion and recovery.
-
-**Next control for GF-07b.** Keep the gate in `oracle.py`. The server must
-see message one before the producer releases message two. Retry only a
-complete sequence and never poll the source twice. Bidirectional replay
-also needs an independent response-publication test.
 
 ## Original observations
 

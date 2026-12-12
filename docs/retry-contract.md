@@ -108,11 +108,11 @@ can remain eligible for policy retry. Streaming tests cover both accept shapes:
 - stream-created-then-cancelled matches the explicit
   streaming-transport-cancel verdict.
 
-A client-streaming call can retry an upload closed before first poll.
+A native client-streaming call can retry a completely buffered upload.
 The channel counts these policy-enabled uploads, unary calls and server
 streams in [`RetryStats`](../pbrs-grpc/src/client/retry.rs). Read the
-counters with `Channel::retry_stats`. Live and bidirectional inputs send
-once and still participate in the channel's retry budget.
+counters with `Channel::retry_stats`. Bidirectional inputs send once and
+still participate in the channel's retry budget.
 [Streaming request accounting](#streaming-request-accounting)
 
 When the coordinator selects a panicking hedged attempt before cancellation,
@@ -136,12 +136,13 @@ or encountering a local decoding error leaves the balance alone.
 ### Streaming request accounting
 
 A method retry policy can resend a complete, bounded upload after a
-retryable trailers-only failure. Close the sender before the first poll.
-Use idempotent handlers or deduplication because the server can see
-every message twice. The client preserves the encoded bytes and order.
-Ordinary headers, incomplete storage or negative pushback stop replay.
-The same two-message test with a gated live producer still sends once
-here and retries with grpcio and grpc-java.
+retryable trailers-only failure. Use idempotent handlers or deduplication
+because the server may process every message again. The client preserves
+the encoded bytes and order. Ordinary headers, incomplete storage or
+negative pushback stop replay. For live input, the first attempt sends
+while the producer is running. A retry requires the pump to observe
+the end of the input. Both native sender modes match grpcio and the
+archived grpc-java observations on the gated and closed cases.
 [Buffer limits](service-config.md#63-replay-byte-budget-rt-06) ·
 [Upload replay, with closed and live inputs](evidence/grpc-a6-closed-upload-replay-20261207/README.md)
 

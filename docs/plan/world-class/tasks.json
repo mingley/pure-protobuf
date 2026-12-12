@@ -13487,7 +13487,12 @@
     "pbrs-grpc/src/client/",
     "pbrs-grpc/tests/policy_retry.rs",
     "docs/service-config.md",
-    "docs/grfc.md"
+    "docs/grfc.md",
+    "pbrs-grpc/src/wire/out_batch.rs",
+    "docs/retry-contract.md",
+    "docs/grpc.md",
+    "docs/status.md",
+    "docs/resource-budgets.md"
    ],
    "deliverable": "Extend bounded client-streaming replay to a live producer that has finished before a retryable trailers-only failure. Keep bidirectional replay separate.",
    "accept": [
@@ -13508,7 +13513,53 @@
     "FL-09"
    ],
    "evidence": [
-    "Reproduce the sixth row using the live gate in docs/evidence/grpc-a6-closed-upload-replay-20261207/oracle.py. See the README there for the public driver, pinned peers and commands."
+    "Reproduce the sixth row using the live gate in docs/evidence/grpc-a6-closed-upload-replay-20261207/oracle.py. See the README there for the public driver, pinned peers and commands.",
+    "Native 47d6a9803b26c9817331210b0be6541a30cfa252 changed only the gated live outcome from UNAVAILABLE on one attempt to OK on two. See docs/evidence/grpc-a6-closed-upload-replay-20261207/native-live.jsonl for all six rows."
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "notes": "2026-12-12. Reproduced on 1396f6e with the public driver and failing one-slot queue control. Reused the native request pump and observed individual encoded envelopes in OutBatch. All six rows match fresh grpcio 1.84.0 and archived grpc-java 1.86.0, including with the guide policy. Rust 1.100.0 passed 1191 tests across 17 native suites (one existing HPACK ignore), 11 Tower client tests and both client_streaming doctests. All three live_upload tests passed on Rust 1.85.0. An unfinished producer does not replay. GF-07c isolates bidirectional behavior."
+  },
+  {
+   "id": "GF-07c",
+   "title": "Measure bidirectional retry commitment against official gRPC clients",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07b"
+   ],
+   "read": [
+    "docs/evidence/grpc-a6-closed-upload-replay-20261207/README.md",
+    "docs/service-config.md",
+    "pbrs-grpc/src/client/streaming.rs"
+   ],
+   "write": [
+    "docs/evidence/grpc-a6-bidi-replay/",
+    "docs/grfc.md",
+    "docs/service-config.md"
+   ],
+   "deliverable": "Establish bidirectional commitment boundaries through the public client and a pinned official peer before proposing production changes.",
+   "accept": [
+    "Gate message two on server receipt of message one. Record payloads, request half-close, response publication, status, attempt count and the previous-attempt header with a two-attempt policy.",
+    "Compare trailers-only UNAVAILABLE against ordinary response headers followed by UNAVAILABLE and against one response message followed by UNAVAILABLE. Separate finished input from a sender that stays open.",
+    "Archive replay commands and tool versions. Report matches, mismatches and unverified cases per implementation, including any inability to observe header publication. Leave production behavior unchanged."
+   ],
+   "checks": [
+    "native-rpc"
+   ],
+   "scoreboard": [
+    "F2",
+    "F4"
+   ],
+   "relates": [
+    "GF-07",
+    "FL-09"
+   ],
+   "evidence": [
+    "Use the completed upload control in docs/evidence/grpc-a6-closed-upload-replay-20261207/ as the starting point. Those results cover a unary response only."
    ]
   },
   {
