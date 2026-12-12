@@ -321,6 +321,28 @@ fn test_presence_semantics_across_versions() {
 // ---------------------------------------------------------------------------
 
 #[test]
+fn frozen_packed_setter_replaces_cached_scores_and_clears_on_empty_input() {
+    // The frozen setter collects through Packed::from_repeated. Exercise it
+    // even when the current generator uses a different construction path.
+    fn check(msg: &v1::CompatMessage, wire: &[u8], scores: &[i32]) {
+        assert_eq!(msg.serialized_len(), wire.len());
+        assert_eq!(msg.serialize().unwrap(), wire);
+        let decoded = v2::CompatMessage::parse(wire).unwrap();
+        assert!(decoded.scores().iter().eq(scores.iter().copied()));
+    }
+
+    // Field 6 starts with a packed payload. Warm the size and byte caches.
+    let mut msg = v1::CompatMessage::parse(&[0x32, 1, 42]).unwrap();
+    check(&msg, &[0x32, 1, 42], &[42]);
+    msg.set_scores(vec![127, 128]);
+    check(&msg, &[0x32, 3, 127, 0x80, 1], &[127, 128]);
+    msg.set_scores(std::iter::empty());
+    check(&msg, &[], &[]);
+    msg.scores_mut().push(16_384);
+    check(&msg, &[0x32, 3, 0x80, 0x80, 1], &[16_384]);
+}
+
+#[test]
 fn test_mutation_and_cache_invalidation() {
     let mut msg = v1::CompatMessage::new();
     assert_eq!(msg.compute_size(), 0);
