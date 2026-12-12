@@ -4202,6 +4202,48 @@
    "note": "11 transport traits + h2 backend; 14 files rerouted; no h2 paths outside transport/h2.rs. Gates: lib 390, rpc 11, gaps 6, hostile 37, tls 20, self-interop PASS, devloop-compare exit 0 (+0.5% unary alloc_bytes), clippy -D warnings clean."
   },
   {
+   "id": "H2-02a",
+   "title": "Cover HPACK dynamic table replacement at counter rollover",
+   "lane": "H2",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "status": "done",
+   "implementer": "Codex",
+   "depends_on": [
+    "H2-02"
+   ],
+   "read": [
+    "pbrs-grpc/src/h2_backend/README.md",
+    "pbrs-grpc/src/h2_backend/hpack/header.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/hpack/encoder.rs",
+    "pbrs-grpc/src/h2_backend/hpack/table.rs",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Replace the ignored empty eviction test in the shipping native HTTP/2 backend. Keep the dynamic name index valid across insertion-counter rollover.",
+   "accept": [
+    "Compare the encoded bytes with an ordinary counter. Cover name reuse during eviction, repeated values and subsequent replacement. Preserve current wire semantics and the original import record.",
+    "Run checked debug HPACK tests, native RPC and hostile suites, and the local pinned interop peer. Record scope separately from the proposed engine and performance work."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F2",
+    "F3"
+   ],
+   "evidence": [
+    "2026-12-12. On 075e9e55bfc345d1d43ce53efd1e1b057ea53dac with the empty test replaced, cargo test --locked -p pbrs-grpc --lib test_evicted_overflow failed the checked addition at table.rs:543. On 0df1d1ed2804d1a5c5d5cf98c908d603a6fafbe4 the same test passes. A test-only counter seed and 64-byte table exercise the RFC 7541 section 4.4 name reference. The five encoded blocks match an ordinary counter including the first byte of each representation.",
+    "Rust 1.100.0, Linux x86-64. cargo test --locked -p pbrs -p pbrs-grpc --lib passed 203 core and 926 gRPC tests, including 38 HPACK tests. cargo test --locked -p pbrs-grpc --test rpc --test gaps --test regress_metadata --test interop_assertions --test message_size --test tls passed 104. cargo test --locked -p pbrs-grpc --test hostile -- --skip flood --skip bomb passed 34 with six filtered. Rust 1.85.0 checked the default gRPC library. Strict gRPC Clippy passed.",
+    "Built the native interop binaries with cargo build --locked -p pbrs-grpc --bin pbrs-grpc-interop-client --bin pbrs-grpc-interop-server --bin pbrs-grpc-http2-client. The final runs used isolated copies via GRPC_INTEROP_KERNEL_CLIENT, GRPC_INTEROP_KERNEL_SERVER and GRPC_HTTP2_CLIENT. Their respective SHA-256 values before and after were ed2cd6ef18367c89be039c980332c132efb1d3eb84036968051c32680bb1032c, da751e96d5961cbcd44dd674cc713d333df97da077a11d4db43a93ebd07014db, 5c7e179d4343ad65e56e4910d2a7a3a03e185d3a8c6d5b37493a83fc65da2df4.",
+    "scripts/grpc-interop.sh --skip-build with native debug binaries and grpc-go dd51b1c90aaf on Go 1.25.3 passed 18 native and 14 each way for plaintext and again with --use-tls. Four Go compression cases per direction were unsupported in each run. --self-only --use-mtls passed all 18. scripts/grpc-http2-interop.sh --skip-build passed eight local client cases. scripts/grpc-http2-server-interop.sh --skip-build --skip-upstream --cases=server_tls_probe passed the local server TLS case. Live peers did not reach rollover. No original HTTP/2 runner, h2spec, full HPACK corpus, other architectures or performance qualification."
+   ]
+  },
+  {
    "id": "H2-03",
    "title": "Design the gRPC-specialized sans-IO HTTP/2 engine",
    "lane": "H2",
