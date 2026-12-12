@@ -161,6 +161,18 @@ You can also pass a filtered iterator directly. It may need to grow the
 buffer as it goes. See the [append comparison](../evidence/repeated-extend-20261212/README.md)
 for the cost of fresh and parsed messages.
 
+### Choose a type for negative numbers
+
+Both `int64` and `sint64` give you `i64` in Rust. For a **new field** that
+often holds small negative values, consider `sint64`. With a single `-1`
+in a packed field numbered 1, the complete message takes three bytes
+with `sint64` and twelve with `int64`. Two of those bytes are the tag
+and length.
+
+Keep the type of an existing field. [ZigZag encoding](https://protobuf.dev/programming-guides/encoding/#signed-integers)
+maps `-1` to `1`, so an `int64` reader would see a positive value.
+Use a new field number if you need to migrate.
+
 ### Edit a repeated number in place
 
 Use `set` to replace an existing element. The index is zero-based.

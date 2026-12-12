@@ -14437,6 +14437,55 @@
    ]
   },
   {
+   "id": "PK-32f",
+   "title": "Reduce the cost of emitting eight- to ten-byte varints",
+   "status": "in_progress",
+   "implementer": "Codex",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-32e",
+    "PK-22"
+   ],
+   "read": [
+    "docs/evidence/packed-output-20261212/",
+    "docs/evidence/pk22-string-encode.md",
+    "tests/proof/codec_benchmark/",
+    "src/packed.rs"
+   ],
+   "write": [
+    "src/wire.rs",
+    "tests/runtime.rs",
+    "docs/evidence/long-varint-20261212/",
+    "docs/scoreboard.md",
+    "docs/guides/codegen.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Reduce the cost of ten-byte varints for signed IDs. Include eight and nine bytes if the same bit split avoids regressions. Preserve the small-value path, byte-sink contract, wire format and public APIs.",
+   "accept": [
+    "Compare generated scalar and packed signed IDs with Prost and the unchanged build. Check every width with one- and two-byte controls, mixed edits, no-write serialization, first edits, round trips, allocation growth, instruction counts and code size.",
+    "Require a dev-loop win before changing the runtime. Check byte equality independently across widths and sink types, single-slice emission for long values, conformance and alloc-only builds. Record losses separately from the 3\u00d7 goal."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-14",
+    "PK-32"
+   ],
+   "evidence": []
+  },
+  {
    "id": "PK-32e",
    "title": "Reduce buffer growth when serializing edited packed IDs",
    "status": "done",

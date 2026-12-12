@@ -147,6 +147,97 @@ fn packed_runs_and_unpacked_values_keep_order_through_replacement() {
 }
 
 #[test]
+fn varint_output_matches_base_128_digits_and_fits_exact_sinks() {
+    use pbrs::rt::{WireOut, encode_varint};
+
+    #[derive(Default)]
+    struct RecordingSink {
+        bytes: Vec<u8>,
+        slices: usize,
+        singles: usize,
+    }
+
+    impl WireOut for RecordingSink {
+        fn put_u8(&mut self, byte: u8) {
+            self.singles += 1;
+            self.bytes.push(byte);
+        }
+
+        fn put_slice(&mut self, bytes: &[u8]) {
+            self.slices += 1;
+            self.bytes.extend_from_slice(bytes);
+        }
+    }
+
+    fn check(value: u64) {
+        // Independent base-128 reference, including the final digit of zero.
+        let mut remaining = value;
+        let mut expected = Vec::new();
+        loop {
+            let digit = (remaining % 128) as u8;
+            remaining /= 128;
+            if remaining == 0 {
+                expected.push(digit);
+                break;
+            }
+            expected.push(digit | 0x80);
+        }
+
+        let mut sink = RecordingSink::default();
+        encode_varint(&mut sink, value);
+        assert_eq!(sink.bytes, expected, "{value:#x}");
+        assert_eq!(sink.slices, usize::from(expected.len() > 1));
+        assert_eq!(sink.singles, usize::from(expected.len() == 1));
+
+        let mut bytes = [0xa5; 12];
+        let mut window = &mut bytes[1..=expected.len()];
+        encode_varint(&mut window, value);
+        assert!(window.is_empty());
+        assert_eq!(&bytes[1..=expected.len()], expected);
+        assert_eq!(bytes[0], 0xa5);
+        assert_eq!(bytes[expected.len() + 1], 0xa5);
+    }
+
+    check(0);
+    check(u64::MAX);
+    for bit in 0..64 {
+        let boundary = 1u64 << bit;
+        check(boundary - 1);
+        check(boundary);
+        check(boundary + 1);
+        check(!boundary);
+    }
+    let mut bits = 0x61f8_32b9_40dc_e7a5u64;
+    for _ in 0..4096 {
+        bits ^= bits << 13;
+        bits ^= bits >> 7;
+        bits ^= bits << 17;
+        check(bits);
+        check(bits | 1 << 63);
+        check(bits >> (bits % 64));
+    }
+}
+
+#[test]
+fn generated_fields_preserve_full_width_varints() {
+    let mut msg = TestAllTypesProto3::new();
+    msg.set_optional_int32(-1);
+    msg.set_optional_int64(i64::MIN);
+    msg.set_optional_uint64(1 << 63);
+    msg.set_optional_sint64(i64::MIN);
+
+    // Negative int32 sign-extends. Zigzag maps i64::MIN to u64::MAX.
+    let mut expected = Vec::new();
+    for (tag, digit) in [(8, 0xff), (16, 0x80), (32, 0x80), (48, 0xff)] {
+        expected.push(tag);
+        expected.extend_from_slice(&[digit; 9]);
+        expected.push(1);
+    }
+    assert_eq!(msg.serialize().unwrap(), expected);
+    assert_eq!(TestAllTypesProto3::parse(&expected).unwrap(), msg);
+}
+
+#[test]
 fn packed_edits_replace_both_lazy_and_cached_bytes() {
     // A single run of field 76 stores one non-minimal varint followed by 2.
     let input = [0xe2, 4, 3, 0x81, 0, 2];

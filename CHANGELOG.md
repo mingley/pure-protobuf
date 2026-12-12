@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `pbrs` now encodes eight- to ten-byte varints directly. This reduces the work of
+  serializing [negative `int32` and `int64` values](docs/guides/codegen.md#choose-a-type-for-negative-numbers),
+  especially in packed fields. Existing schemas and wire bytes stay the same.
+
 - When you [edit a packed `int64` field](docs/guides/codegen.md#edit-a-repeated-number-in-place),
   `pbrs` now estimates the space needed for serialization from the first few
   values. Longer fields need fewer buffer allocations. The wire format is unchanged.

@@ -615,8 +615,40 @@ pub fn encode_varint(out: &mut impl WireOut, value: u64) {
 #[inline(never)]
 fn encode_varint_slow(out: &mut impl WireOut, mut value: u64) {
     debug_assert!(value >= 0x4000);
-    let mut buf = [0u8; 10];
-    let mut i = 0;
+    if value >= 1 << 49 {
+        // At least eight bytes. Spread the low 56 bits into two 28-bit
+        // groups, then four 14-bit groups, then eight 7-bit groups.
+        // Each split opens space for the continuation bits.
+        let halves = (value & 0x0fff_ffff) | ((value << 4) & 0x0fff_ffff_0000_0000);
+        let pairs = (halves & 0x0000_3fff_0000_3fff) | ((halves << 2) & 0x3fff_0000_3fff_0000);
+        let groups = (pairs & 0x007f_007f_007f_007f) | ((pairs << 1) & 0x7f00_7f00_7f00_7f00);
+        let head = (groups | 0x8080_8080_8080_8080).to_le_bytes();
+        if value >= 1 << 63 {
+            // The high byte already includes the ninth continuation bit.
+            // Bit 63 is also the only payload bit in the last byte.
+            let mut buf = [0u8; 10];
+            buf[..8].copy_from_slice(&head);
+            let tail = (value >> 56) as u16 | 0x0100;
+            buf[8..].copy_from_slice(&tail.to_le_bytes());
+            out.extend_from_slice(&buf);
+        } else if value >= 1 << 56 {
+            let mut buf = [0u8; 9];
+            buf[..8].copy_from_slice(&head);
+            buf[8] = (value >> 56) as u8;
+            out.extend_from_slice(&buf);
+        } else {
+            // Only the first seven groups continue.
+            out.extend_from_slice(&(groups | 0x0080_8080_8080_8080).to_le_bytes());
+        }
+        return;
+    }
+
+    // The inline paths already handled every one- and two-byte value.
+    let mut buf = [0u8; 7];
+    buf[0] = value as u8 | 0x80;
+    buf[1] = (value >> 7) as u8 | 0x80;
+    value >>= 14;
+    let mut i = 2;
     while value >= 0x80 {
         buf[i] = (value as u8) | 0x80;
         value >>= 7;
