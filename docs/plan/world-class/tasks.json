@@ -100,6 +100,7 @@
   "docs-contract": "cargo test -p pbrs --test documentation",
   "rpc-bench-tests": "cargo test --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench --test worker --test fairness",
   "rpc-wake-check": "cargo test --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench --features copy-counts native_prost::wakes:: -- --nocapture",
+  "rpc-wait-check": "bash docs/evidence/rx-10c/run.sh",
   "tonic-bench-tests": "PURE_PROTOBUF_CHECKED_V4=1 cargo test --locked --manifest-path tonic-bench/Cargo.toml --bin tonic-bench",
   "codegen-harness": "python3 -B -m unittest discover -s bench/codegen -p 'test_run.py' -q",
   "clippy": "cargo clippy --all-targets --all-features -- -D warnings",
@@ -10561,7 +10562,8 @@
    ],
    "notes": " 2026-10-03 current-source audit: historical Tokio self/context-switch figures are not current per-side wake measurements. First bounded leaf RX-10a qualifies side/site-labelled library spawn counts only; parent wake/channel/migration/context-switch and <=5% instruction-attribution acceptance remains open. Frozen original workload worker counts and failed inline-dispatch controls must remain unchanged.",
    "evidence": [
-    "RX-10a and RX-10b cover named spawn expressions and three wake sites in isolation. See docs/evidence/rx-10b/README.md for the queue-depth control on 1fa75bf. Distinguish channel readiness, producer yields and HTTP/2 waits on the same calls next. Concurrent attribution and the 5% reconciliation gate remain open."
+    "RX-10a and RX-10b cover named spawn expressions and three wake sites in isolation. See docs/evidence/rx-10b/README.md for the queue-depth control on 1fa75bf.",
+    "RX-10c on 72886fb traced the default four-reply burst to one initial wait for the response queue. There were no deliberate yields or HTTP/2 capacity waits on this path in the fixture. Next profile the initial handoff on separate cores at matched load. Keep producers, queue depths and validation equal. Other shapes, cross-thread work, CPU and instruction reconciliation within 5% remain open."
    ]
   },
   {
@@ -12743,6 +12745,58 @@
     "TC-30b2a"
    ],
    "notes": "2026-10-03: bounded leaf qualified and pushed in main0a0ae991, shipping source87f031d7 against matched semantic baseline8f009b94, final evidence96e652b9. 128 successful executions (127 distinct tests) cover private framing, native malformed/flow-control, and unchanged generated clients across all four RPC shapes in plaintext and mTLS. Four genuine successfully built baseline semantic failures, initial fixture/lint failures and their corrections remain retained. Actual native1.85 feature-off and native1.88 tonic checks/graphs, strict Clippy, strict rustdoc and scoped format pass. Root independently checked all10,710 retained ELF/generated/full-fingerprint/dependency artifacts plus rustdoc archive and exact two-file shipping delta. Own transform storage is charged before allocation and held across Bytes clones/backlog; private tonic buffers, finite opaque byte budgets, unsupported codecs/hooks and broader policies remain fail-closed. Trigger is changed compression settings AND finite max_encoding; cap-only/default paths and stricter tonic serialization limits are preserved. No client/server performance capture or full TC-30b completion claim. Portable proof is committed; large retained artifacts remain local and explicitly indexed."
+  },
+  {
+   "id": "RX-10c",
+   "title": "Separate queue, yield and HTTP/2 waits on four-reply calls",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P0",
+   "executor": "small",
+   "size": "S",
+   "status": "done",
+   "implementer": "Codex",
+   "depends_on": [
+    "RX-10b"
+   ],
+   "read": [
+    "docs/evidence/rx-10b/README.md",
+    "rpc-bench/src/native_prost/wakes.rs",
+    "pbrs-grpc/src/server/drain.rs",
+    "pbrs-grpc/src/wire/send.rs",
+    "pbrs-grpc/src/wire/frame_reader.rs"
+   ],
+   "write": [
+    "docs/evidence/rx-10c/",
+    "docs/gap-audit.md",
+    "docs/plan/dominance/README.md",
+    "rpc-bench/README.md"
+   ],
+   "deliverable": "Attribute actual Pending polls in the generated four-reply fixture on pinned source, with sequential and overlapping calls. Leave shipping code and timed benchmarks untouched.",
+   "accept": [
+    "Reproduce the serial control. Distinguish waiting for producer input, deliberate yields, HTTP/2 capacity, reclamation, client DATA and trailers. Keep unmatched or conflicting polls visible.",
+    "Keep warmup and measured calls separate. Reconcile each invocation against its outer Pending count. Confirm concurrent service overlap on one connection. Include a positive send-capacity control and verify full request/reply bodies, status and shutdown.",
+    "Provide a one-command fresh scratch run and offline replay. Report limits, including any differences from the original controls. No CPU, latency, throughput or parity claim."
+   ],
+   "checks": [
+    "rpc-wake-check",
+    "rpc-wait-check",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "RX-10",
+    "RX-10b"
+   ],
+   "evidence": [
+    "2026-12-12, source 72886fb554a25b10cbd0092bded240b86308da77. Reproduce with bash docs/evidence/rx-10c/run.sh or replay python3 -B docs/evidence/rx-10c/report.py. Only the temporary export is instrumented. Three fresh processes returned identical JSON and the documented rebuild reproduced the table.",
+    "Each run covered 28 cells, eight serial warmups and 16 measured calls per cell. The 12 original serial cells matched RX-10b. All concurrent groups reached four active services. Every invocation reconciled its path against outer pending polls. The one-slot burst refilled after both yields. The paced stream found no input after its single yield. The default burst never yielded.",
+    "The small-window control counted 128 and 135 capacity waits in groups of one and four respectively, across 16 calls each. No other configuration waited for capacity. Native body waits were on DATA. Client startup and Tonic internals remain unattributed. This establishes neither time per wait nor a throughput or CPU improvement.",
+    "The original rpc-wake-check passed before instrumentation. All 27 documentation checks passed. The live report agreed with the saved replay and rejected 15 local mutations including missing paths, lost overlap and a capacity control with no stall."
+   ]
   },
   {
    "id": "RX-10b",

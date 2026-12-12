@@ -130,9 +130,12 @@ and copies as current candidates. Earlier scheduler percentages in
 inclusive instruction shares also include transport and application work.
 [RX-10a](../../evidence/rx-10a/README.md) counts library task spawns.
 [RX-10b](../../evidence/rx-10b/README.md) counts wake requests at the
-generated native server and both clients on a four-reply stream. Keep
-producer depth fixed across peers. RX-10 still needs channel handoffs,
-other call shapes and per-side instruction attribution under load.
+generated native server and both clients on a four-reply stream.
+[RX-10c](../../evidence/rx-10c/README.md) traced the default burst's single
+server wait to the response channel. The one-slot burst picked up more input
+after each yield. Keep producer depth fixed across peers. RX-10 still needs
+per-side instruction attribution under load, other call shapes and the
+connection drivers.
 
 Measure structural changes to futures, task hops, and buffer ownership
 against the existing controls before adopting them. [RX-08](../../evidence/rx-08.md)

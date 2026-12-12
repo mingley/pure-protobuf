@@ -1,0 +1,265 @@
+--- a/pbrs-grpc/src/copy_counts.rs
++++ b/pbrs-grpc/src/copy_counts.rs
+@@ -371 +371,4 @@
+ }
++
++#[cfg(feature = "copy-counts")]
++pub mod waits;
+--- a/pbrs-grpc/src/server/drain.rs
++++ b/pbrs-grpc/src/server/drain.rs
+@@ -950,3 +950,3 @@
+         }
+-        send.poll_send_drained(cx).map(Ok)
++        crate::copy_counts::waits::at("reclaim", send.poll_send_drained(cx)).map(Ok)
+     })
+@@ -1039,3 +1039,3 @@
+                 }
+-                n = stream.recv_many(&mut items, OutBatch::BURST) => n,
++                n = crate::copy_counts::waits::track("queue", stream.recv_many(&mut items, OutBatch::BURST)) => n,
+             };
+@@ -1137,4 +1137,5 @@
+                 yielded = true;
+-                let_producer_catch_up().await;
++                crate::copy_counts::waits::track("yield", let_producer_catch_up()).await;
+                 let caught_up = stream.try_recv_many(&mut items, OutBatch::BURST);
++                crate::copy_counts::waits::refill(caught_up);
+                 if caught_up > 0 {
+--- a/pbrs-grpc/src/wire/send.rs
++++ b/pbrs-grpc/src/wire/send.rs
+@@ -34,3 +34,7 @@
+     while send.capacity() == 0 {
+-        match std::future::poll_fn(|cx| send.poll_capacity(cx)).await {
++        match std::future::poll_fn(|cx| {
++            crate::copy_counts::waits::at("capacity", send.poll_capacity(cx))
++        })
++        .await
++        {
+             Some(Ok(_)) => {}
+--- a/pbrs-grpc/src/wire/frame_reader.rs
++++ b/pbrs-grpc/src/wire/frame_reader.rs
+@@ -968,3 +968,6 @@
+             }
+-            match poll_data_batch_released(&mut self.recv, cx, &mut self.ready_chunks) {
++            match crate::copy_counts::waits::at(
++                "data",
++                poll_data_batch_released(&mut self.recv, cx, &mut self.ready_chunks),
++            ) {
+                 Poll::Pending => return Poll::Pending,
+@@ -997,3 +1000,3 @@
+     fn poll_finish_trailers(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Status>> {
+-        match self.recv.poll_trailers(cx) {
++        match crate::copy_counts::waits::at("trailers", self.recv.poll_trailers(cx)) {
+             Poll::Pending => Poll::Pending,
+--- a/rpc-bench/src/native_prost/wakes.rs
++++ b/rpc-bench/src/native_prost/wakes.rs
+@@ -37,4 +37,7 @@
+
++mod traces;
++
+ #[derive(Default)]
+ struct Site {
++    traces: traces::Traces,
+     completed: AtomicUsize,
+@@ -53,3 +56,4 @@
+         }
+-        let mut future = std::pin::pin!(future);
++        let mut future = std::pin::pin!(self.traces.record(future));
++        let mut pending = 0;
+         // Only charge callbacks up to readiness. A retained waker must still
+@@ -58,3 +62,3 @@
+         let mut saved: Option<(Waker, Waker)> = None;
+-        poll_fn(|cx| {
++        let (value, waits) = poll_fn(|cx| {
+             let poll = if let Some(counter) = &callbacks {
+@@ -79,2 +83,3 @@
+                 self.pending.fetch_add(1, Relaxed);
++                pending += 1;
+             } else {
+@@ -87,3 +92,5 @@
+         })
+-        .await
++        .await;
++        assert_eq!(waits, pending);
++        value
+     }
+@@ -98,3 +105,3 @@
+         }
+-        json!({"pending": pending, "callbacks": callbacks})
++        json!({"trace": self.traces.report(pending), "pending": pending, "callbacks": callbacks})
+     }
+@@ -117,3 +124,10 @@
+
++#[derive(Clone, Copy)]
++struct Load {
++    width: usize,
++    pressure: bool,
++}
++
+ async fn drive(
++    load: Load,
+     native: bool,
+@@ -139,8 +153,11 @@
+         .into_router()
+-        .config(crate::native_server_config(
+-            crate::NativeWindowMode::Default,
+-            crate::DEFAULT_SMALL_WINDOW_SIZE,
+-            false,
+-            None,
+-        ))
++        .config(
++            crate::native_server_config(
++                crate::NativeWindowMode::Default,
++                crate::DEFAULT_SMALL_WINDOW_SIZE,
++                false,
++                None,
++            )
++            .max_send_buffer_size(if load.pressure { 512 } else { 400 * 1024 }),
++        )
+         .serve_connection(io)
+@@ -157,20 +174,45 @@
+     // includes the read to EOF, where the final gRPC status is checked.
+-    macro_rules! check {
+-        ($call:expr) => {{
+-            let mut inbound = headers
+-                .watch($call)
+-                .await
+-                .unwrap()
+-                .verify_load_compression(false)
+-                .unwrap()
+-                .into_inner();
+-            body.watch(async {
+-                for _ in 0..REPLIES {
+-                    let msg = inbound.message().await.unwrap().expect("missing reply");
+-                    assert_eq!(crate::prost_payload_len(&msg.payload), BYTES);
+-                    crate::validate_prost_response(&msg.payload).unwrap();
++    macro_rules! run {
++        ($client:ident, $request:path, $($mutable:tt)?) => {{
++            let issue = || {
++                let $($mutable)? client = $client.clone();
++                let request = $request(template.clone());
++                let (headers, body) = (headers.clone(), body.clone());
++                async move {
++                    let mut inbound = headers
++                        .watch(client.streaming_output_call(request))
++                        .await
++                        .unwrap()
++                        .verify_load_compression(false)
++                        .unwrap()
++                        .into_inner();
++                    body.watch(async {
++                        for _ in 0..REPLIES {
++                            let msg = inbound.message().await.unwrap().expect("missing reply");
++                            assert_eq!(crate::prost_payload_len(&msg.payload), BYTES);
++                            crate::validate_prost_response(&msg.payload).unwrap();
++                        }
++                        assert!(inbound.message().await.unwrap().is_none());
++                    })
++                    .await;
+                 }
+-                assert!(inbound.message().await.unwrap().is_none());
+-            })
+-            .await;
++            };
++            // Warmups finish before any measured group starts.
++            for _ in 0..WARMUP {
++                issue().await;
++            }
++            assert_eq!(CALLS % load.width, 0);
++            for _ in 0..CALLS / load.width {
++                if load.width == 1 {
++                    issue().await;
++                } else {
++                    let mut group = tokio::task::JoinSet::new();
++                    for _ in 0..load.width {
++                        group.spawn(issue());
++                    }
++                    while let Some(result) = group.join_next().await {
++                        result.unwrap();
++                    }
++                }
++            }
+         }};
+@@ -186,4 +228,12 @@
+                 connections: 1,
+-                window_mode: crate::NativeWindowMode::Default,
+-                small_window_size: crate::DEFAULT_SMALL_WINDOW_SIZE,
++                window_mode: if load.pressure {
++                    crate::NativeWindowMode::Small
++                } else {
++                    crate::NativeWindowMode::Default
++                },
++                small_window_size: if load.pressure {
++                    1024
++                } else {
++                    crate::DEFAULT_SMALL_WINDOW_SIZE
++                },
+                 small_window_override: false,
+@@ -194,9 +244,3 @@
+         let client = native_prost_gen::TestServiceClient::new(channel);
+-        for _ in 0..WARMUP + CALLS {
+-            check!(
+-                client
+-                    .clone()
+-                    .streaming_output_call(pbrs_grpc::Request::new(template.clone()))
+-            );
+-        }
++        run!(client, pbrs_grpc::Request::new,);
+     } else {
+@@ -206,9 +250,3 @@
+         let client = crate::prost_load_client(channel, None);
+-        for _ in 0..WARMUP + CALLS {
+-            check!(
+-                client
+-                    .clone()
+-                    .streaming_output_call(tonic::Request::new(template.clone()))
+-            );
+-        }
++        run!(client, tonic::Request::new, mut);
+     }
+@@ -217,3 +255,3 @@
+
+-fn cell(native: bool, gap_ms: u64, depth: usize, relay: bool) -> Value {
++fn cell(load: Load, native: bool, gap_ms: u64, depth: usize, relay: bool) -> Value {
+     let site = || {
+@@ -236,2 +274,3 @@
+             tokio::spawn(drive(
++                load,
+                 native,
+@@ -256,3 +295,3 @@
+         "client": if native { "native" } else { "tonic" },
+-        "gap_ms": gap_ms, "depth": depth, "relay": relay,
++        "width": load.width, "pressure": load.pressure, "gap_ms": gap_ms, "depth": depth, "relay": relay,
+         "server_call": service.report(paced),
+@@ -278,3 +317,3 @@
+         assert!(
+-            output.status.success() && stdout.contains("FOUR_REPLY_WAKES "),
++            output.status.success() && stdout.contains("FOUR_REPLY_WAITS "),
+             "{stdout}\n{}",
+@@ -287,6 +326,18 @@
+     let mut rows = Vec::new();
+-    for (gap_ms, depth) in [(0, 8), (0, 1), (10, 8)] {
+-        for native in [true, false] {
+-            for relay in [false, true] {
+-                rows.push(cell(native, gap_ms, depth, relay));
++    for width in [1, 4] {
++        for (gap_ms, depth, pressure) in
++            [(0, 8, false), (0, 1, false), (10, 8, false), (0, 8, true)]
++        {
++            for native in [true, false] {
++                if pressure && !native {
++                    continue;
++                }
++                for relay in [false, true] {
++                    let row = cell(Load { width, pressure }, native, gap_ms, depth, relay);
++                    let peak = row["server_call"]["trace"]["peak"].as_u64().unwrap();
++                    if gap_ms > 0 && width > 1 {
++                        assert!(peak > 1);
++                    }
++                    rows.push(row);
++                }
+             }
+@@ -295,3 +346,3 @@
+     println!(
+-        "FOUR_REPLY_WAKES {}",
++        "FOUR_REPLY_WAITS {}",
+         json!({"warmup": WARMUP, "calls": CALLS, "bytes": BYTES, "replies": REPLIES, "seed": SEED, "rows": rows})

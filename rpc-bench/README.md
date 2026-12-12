@@ -456,6 +456,11 @@ implementation, with a burst, a one-slot queue and a paced producer.
 The probe runs only in the `copy-counts` test build. Keep that feature off for
 timing comparisons.
 
+To see what made each call wait, run the [queue and HTTP/2 check](../docs/evidence/rx-10c/README.md).
+It separates producer waits, scheduling yields and send capacity on one or
+four simultaneous calls. The script works in a temporary copy of the measured
+revision.
+
 ### Warmup and first response
 
 Use `load --warmup-rpcs=W` to complete W sequential RPCs on the connected
