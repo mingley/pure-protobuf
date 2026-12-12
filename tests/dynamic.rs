@@ -726,6 +726,86 @@ fn source_code_info_and_deprecation_preserved() {
     assert_eq!(m.span(), &[30, 2, 30, 45]);
 }
 
+#[test]
+fn raw_locations_survive_comment_merging_and_name_fallback() {
+    let mut file = Vec::new();
+    protobuf_test_encode_string(&mut file, 1, "locations.proto");
+    let mut msg = Vec::new();
+    protobuf_test_encode_string(&mut msg, 1, "Record");
+    let mut field = Vec::new();
+    protobuf_test_encode_string(&mut field, 1, "id");
+    protobuf_test_encode_varint(&mut field, 3, 1); // number
+    protobuf_test_encode_varint(&mut field, 4, 1); // optional
+    protobuf_test_encode_varint(&mut field, 5, 5); // int32
+    protobuf_test_encode_len(&mut msg, 2, &field);
+    protobuf_test_encode_len(&mut file, 4, &msg);
+
+    let mut info = Vec::new();
+    let message_path = &[4, 0];
+    encode_location_for_test(
+        &mut info,
+        message_path,
+        &[0, 0, 2, 1],
+        Some("first"),
+        None,
+        &[],
+    );
+    encode_location_for_test(
+        &mut info,
+        message_path,
+        &[0, 8, 14],
+        Some("second"),
+        Some("end"),
+        &["note"],
+    );
+    encode_location_for_test(&mut info, &[4, 0, 2, 0], &[1, 2, 18], None, None, &[]);
+    encode_location_for_test(
+        &mut info,
+        &[4, 0, 2, 0, 1],
+        &[1, 8, 10],
+        Some("identifier"),
+        None,
+        &[],
+    );
+    protobuf_test_encode_len(&mut file, 9, &info);
+    let mut fds = Vec::new();
+    protobuf_test_encode_len(&mut fds, 1, &file);
+
+    let pool = DescriptorPool::from_file_descriptor_set(&fds).unwrap();
+    drop(fds);
+    let file = pool.get_file("locations.proto").unwrap();
+    let record = pool.get_message("Record").unwrap();
+    drop(pool);
+
+    // SourceCodeInfo retains every entry in order, even for duplicate paths.
+    let raw = file.source_code_info().unwrap();
+    assert_eq!(raw.locations.len(), 4);
+    assert_eq!(raw.find_location(message_path), Some(&raw.locations[0]));
+    assert_eq!(raw.locations[0].leading_comments.as_deref(), Some("first"));
+    assert!(raw.locations[0].trailing_comments.is_none());
+    assert_eq!(raw.locations[1].leading_comments.as_deref(), Some("second"));
+    assert_eq!(raw.locations[1].span, [0, 8, 14]);
+    assert_eq!(raw.locations[1].leading_detached_comments, ["note"]);
+
+    // Attached comments combine entries and prefer the declaration's span.
+    assert_eq!(record.span(), [0, 0, 2, 1]);
+    assert_eq!(record.leading_comments(), Some("first"));
+    assert_eq!(record.trailing_comments(), Some("end"));
+    assert_eq!(
+        record.comments.leading.as_deref(),
+        record.leading_comments()
+    );
+    assert_eq!(
+        record.comments.trailing.as_deref(),
+        record.trailing_comments()
+    );
+    assert_eq!(record.comments.leading_detached_comments, ["note"]);
+    let id = record.field(1).unwrap();
+    assert_eq!(id.leading_comments(), Some("identifier"));
+    assert_eq!(id.span(), [1, 2, 18]);
+    assert!(raw.locations[2].leading_comments.is_none());
+}
+
 #[cfg(feature = "codegen")]
 #[test]
 fn source_code_info_codegen_doc_comments() {

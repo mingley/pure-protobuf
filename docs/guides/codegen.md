@@ -649,9 +649,10 @@ runtime instead of in the emitted source:
 
 - Each file's `generated_pool()` initializes on first reflection use, so
   binaries that never touch descriptors never parse them.
-- `DescriptorPool::from_file_descriptor_set` parses identical bytes once per
-  process and shares the parsed pool across all generated files that embed
-  them. Repeat loads are cache hits, not re-parses.
+- `DescriptorPool::from_file_descriptor_set` can share a parsed pool across
+  generated files with identical descriptor bytes. A cache collision
+  requires a fresh parse. [Keep the pool](#read-and-edit-a-message-with-runtime-descriptors)
+  when processing multiple messages.
 - Sharing is invisible to callers: `register_message` and `register_enum`
   copy on write, malformed bytes still fail eagerly, and the `Debug` shape is
   unchanged.
@@ -721,6 +722,46 @@ An [independent Rust consumer](../../tests/proof/prost_parity/tests/reflection.r
 loads one descriptor set into pbrs and `prost-reflect`, edits a string in
 both directions, clears an explicitly present zero and checks that an unknown
 varint retains its number and value across both serializers.
+
+### Find the source of a field
+
+For an editor, schema browser or documentation generator, ask `protoc` to
+include source locations. For binary parsing alone you can omit
+`--include_source_info` and keep the descriptor set smaller.
+
+```sh
+protoc -I proto --include_imports --include_source_info \
+  --descriptor_set_out=person-source.fds proto/person.proto
+```
+
+With the same `reflect` feature as above, this example finds the declaration
+of `example.Person.name` in the [sample schema](../../proto/person.proto).
+
+```rust
+use pbrs::DescriptorPool;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let bytes = std::fs::read("person-source.fds")?;
+    let pool = DescriptorPool::from_file_descriptor_set(&bytes)?;
+    let person = pool.get_message("example.Person").ok_or("missing Person")?;
+    let field = person.field_by_name("name").ok_or("missing name")?;
+    println!("{} at {:?}", person.file_name, field.span());
+    if let Some(comment) = field.leading_comments() {
+        println!("{comment}");
+    }
+    Ok(())
+}
+```
+
+A single-line span contains the zero-based line, start column and end
+column. A multiline span also includes the ending line before the end
+column. An empty span means the location is unavailable.
+
+For the original locations in order, use `pool.get_file("person.proto")`
+and `file.source_code_info()`. Multiple locations can share a path.
+`find_location` returns the first one. A reflected declaration combines
+the available comments for that path and can inherit comments from its
+name while keeping the declaration's span.
 
 ---
 

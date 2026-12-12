@@ -1075,7 +1075,7 @@ impl DescriptorPool {
 }
 
 fn parse_pool_inner(bytes: &[u8]) -> Result<PoolInner, ParseError> {
-    let files = parse_file_descriptor_set(bytes)?;
+    let mut files = parse_file_descriptor_set(bytes)?;
     let mut raw: BTreeMap<String, RawMessage> = BTreeMap::new();
     let mut raw_enums: BTreeMap<String, RawEnum> = BTreeMap::new();
     let mut extensions = Vec::new();
@@ -1088,7 +1088,7 @@ fn parse_pool_inner(bytes: &[u8]) -> Result<PoolInner, ParseError> {
         .map(|file| file.name.clone())
         .collect();
     let mut pool = resolve_pool(raw, raw_enums, extensions, &edition2024_files)?;
-    for file in &files {
+    for file in &mut files {
         pool.file_metadata.insert(
             file.name.clone(),
             FileMetadata {
@@ -1102,7 +1102,7 @@ fn parse_pool_inner(bytes: &[u8]) -> Result<PoolInner, ParseError> {
                 name: file.name.clone(),
                 package: file.package.clone(),
                 options: file.options.clone(),
-                source_code_info: file.source_code_info.clone(),
+                source_code_info: file.source_code_info.take(),
                 comments: file.comments.clone(),
                 deprecated: file.deprecated,
             }),
@@ -2710,43 +2710,47 @@ fn validate_edition2024_file(file: &RawFile) -> Result<(), ParseError> {
     Ok(())
 }
 
+// Several source locations can share a path. Borrow the first available
+// value of each component, keeping all raw locations in their original order.
+#[derive(Default)]
+struct CommentParts<'a> {
+    leading: Option<&'a str>,
+    trailing: Option<&'a str>,
+    detached: &'a [String],
+    span: &'a [i32],
+}
+
+impl CommentParts<'_> {
+    fn to_comments(&self) -> Comments {
+        let leading = self.leading.map(str::to_owned);
+        let trailing = self.trailing.map(str::to_owned);
+        Comments {
+            leading_comments: leading.clone(),
+            trailing_comments: trailing.clone(),
+            leading_detached_comments: self.detached.to_vec(),
+            leading,
+            trailing,
+            span: self.span.to_vec(),
+        }
+    }
+}
+
+type CommentIndex<'a> = BTreeMap<&'a [i32], CommentParts<'a>>;
+
 fn attach_source_code_info(file: &mut RawFile) {
-    let Some(sci) = file.source_code_info.clone() else {
+    let Some(sci) = file.source_code_info.as_ref() else {
         return;
     };
-    let mut path_map: BTreeMap<Vec<i32>, Comments> = BTreeMap::new();
+    let mut path_map = CommentIndex::new();
     for loc in &sci.locations {
-        let comments = Comments {
-            leading_comments: loc.leading_comments.clone(),
-            trailing_comments: loc.trailing_comments.clone(),
-            leading_detached_comments: loc.leading_detached_comments.clone(),
-            leading: loc.leading_comments.clone(),
-            trailing: loc.trailing_comments.clone(),
-            span: loc.span.clone(),
-        };
-        match path_map.entry(loc.path.clone()) {
-            std::collections::btree_map::Entry::Vacant(e) => {
-                e.insert(comments);
-            }
-            std::collections::btree_map::Entry::Occupied(mut e) => {
-                let existing = e.get_mut();
-                if existing.span.is_empty() && !comments.span.is_empty() {
-                    existing.span = comments.span;
-                }
-                if existing.leading_comments.is_none() && comments.leading_comments.is_some() {
-                    existing.leading_comments = comments.leading_comments;
-                    existing.leading = comments.leading;
-                }
-                if existing.trailing_comments.is_none() && comments.trailing_comments.is_some() {
-                    existing.trailing_comments = comments.trailing_comments;
-                    existing.trailing = comments.trailing;
-                }
-                if existing.leading_detached_comments.is_empty()
-                    && !comments.leading_detached_comments.is_empty()
-                {
-                    existing.leading_detached_comments = comments.leading_detached_comments;
-                }
-            }
+        let parts = path_map.entry(loc.path.as_slice()).or_default();
+        parts.leading = parts.leading.or(loc.leading_comments.as_deref());
+        parts.trailing = parts.trailing.or(loc.trailing_comments.as_deref());
+        if parts.detached.is_empty() {
+            parts.detached = &loc.leading_detached_comments;
+        }
+        if parts.span.is_empty() {
+            parts.span = &loc.span;
         }
     }
 
@@ -2786,11 +2790,7 @@ fn attach_source_code_info(file: &mut RawFile) {
     }
 }
 
-fn attach_message_comments(
-    msg: &mut RawMessage,
-    path: &[i32],
-    path_map: &BTreeMap<Vec<i32>, Comments>,
-) {
+fn attach_message_comments(msg: &mut RawMessage, path: &[i32], path_map: &CommentIndex<'_>) {
     msg.comments = lookup_comments(path_map, path);
 
     for (j, field) in msg.fields.iter_mut().enumerate() {
@@ -2822,7 +2822,7 @@ fn attach_message_comments(
     }
 }
 
-fn attach_enum_comments(e: &mut RawEnum, path: &[i32], path_map: &BTreeMap<Vec<i32>, Comments>) {
+fn attach_enum_comments(e: &mut RawEnum, path: &[i32], path_map: &CommentIndex<'_>) {
     e.comments = lookup_comments(path_map, path);
 
     for (j, val) in e.values.iter().enumerate() {
@@ -2835,11 +2835,7 @@ fn attach_enum_comments(e: &mut RawEnum, path: &[i32], path_map: &BTreeMap<Vec<i
     }
 }
 
-fn attach_service_comments(
-    svc: &mut RawService,
-    path: &[i32],
-    path_map: &BTreeMap<Vec<i32>, Comments>,
-) {
+fn attach_service_comments(svc: &mut RawService, path: &[i32], path_map: &CommentIndex<'_>) {
     svc.comments = lookup_comments(path_map, path);
 
     for (j, method) in svc.methods.iter_mut().enumerate() {
@@ -2850,32 +2846,33 @@ fn attach_service_comments(
     }
 }
 
-fn lookup_comments(path_map: &BTreeMap<Vec<i32>, Comments>, path: &[i32]) -> Comments {
-    if let Some(c) = path_map.get(path) {
-        if !c.is_empty() || !c.span.is_empty() {
-            let mut res = c.clone();
-            if res.is_empty() {
-                let mut name_path = path.to_vec();
-                name_path.push(1);
-                if let Some(nc) = path_map.get(&name_path) {
-                    if !nc.is_empty() {
-                        res.leading_comments = nc.leading_comments.clone();
-                        res.trailing_comments = nc.trailing_comments.clone();
-                        res.leading_detached_comments = nc.leading_detached_comments.clone();
-                        res.leading = nc.leading.clone();
-                        res.trailing = nc.trailing.clone();
-                    }
-                }
-            }
-            return res;
-        }
+fn lookup_comments(path_map: &CommentIndex<'_>, path: &[i32]) -> Comments {
+    let declaration = path_map
+        .get(path)
+        .map(CommentParts::to_comments)
+        .unwrap_or_default();
+    if !declaration.is_empty() {
+        return declaration;
     }
+
+    // A name (field 1) can supply the comments. Keep the declaration's
+    // span when available, even if the name covers only a single token.
     let mut name_path = path.to_vec();
     name_path.push(1);
-    if let Some(c) = path_map.get(&name_path) {
-        return c.clone();
+    let name = path_map
+        .get(name_path.as_slice())
+        .map(CommentParts::to_comments)
+        .unwrap_or_default();
+    if declaration.span.is_empty() {
+        name
+    } else if name.is_empty() {
+        declaration
+    } else {
+        Comments {
+            span: declaration.span,
+            ..name
+        }
     }
-    Comments::default()
 }
 
 fn parse_source_code_info(bytes: &[u8]) -> Result<SourceCodeInfo, ParseError> {
@@ -2891,6 +2888,8 @@ fn parse_source_code_info(bytes: &[u8]) -> Result<SourceCodeInfo, ParseError> {
             _ => wire::skip_field(bytes, &mut pos, w)?,
         }
     }
+    // File descriptors can retain these vectors for the process lifetime.
+    info.locations.shrink_to_fit();
     Ok(info)
 }
 
@@ -2937,6 +2936,9 @@ fn parse_source_location(bytes: &[u8]) -> Result<SourceLocation, ParseError> {
             _ => wire::skip_field(bytes, &mut pos, w)?,
         }
     }
+    loc.path.shrink_to_fit();
+    loc.span.shrink_to_fit();
+    loc.leading_detached_comments.shrink_to_fit();
     Ok(loc)
 }
 

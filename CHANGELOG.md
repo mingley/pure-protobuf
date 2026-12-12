@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `pbrs` uses fewer allocations when loading descriptor sets that include
+  source information. The [source location example](docs/guides/codegen.md#find-the-source-of-a-field)
+  shows how to find a field's declaration and comments without generated code.
+
 - `pbrs` speeds up repeated `DescriptorPool::from_file_descriptor_set`
   lookups and avoids scanning the input twice to select a cache slot.
   The [reflection guide](docs/guides/codegen.md#read-and-edit-a-message-with-runtime-descriptors)
