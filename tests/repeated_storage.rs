@@ -342,3 +342,43 @@ fn unchanged_packed_fixed32_forwards_without_allocating() -> Result<(), pbrs::Pa
     forward(&message, &wire);
     Ok(())
 }
+
+#[cfg(feature = "conformance")]
+#[test]
+fn packed_fixed32_refill_reuses_storage_after_writing() {
+    use pbrs::{Serialize, gencode::TestAllTypesProto3};
+
+    let mut message = TestAllTypesProto3::new();
+    message.set_packed_fixed32(0..256);
+    let mut out = Vec::new();
+    assert!(message.encode(&mut out).is_ok());
+
+    // Alternate sizes so both the cached length and the old payload must change.
+    for words in [16, 256] {
+        let mut expected = vec![0x8a, 5]; // Packed fixed32, field 81.
+        if words == 16 {
+            expected.push(64);
+        } else {
+            expected.extend([0x80, 8]);
+        }
+        expected.extend((1..=words).flat_map(u32::to_le_bytes));
+
+        let ((), requests) = measure(|| {
+            let mut values = black_box(&mut message).packed_fixed32_mut();
+            values.clear();
+            values.extend(1..=words);
+        });
+        assert_eq!(requests, 0);
+
+        // A write can populate the encoded cache. The next one should reuse it.
+        for repeat in [false, true] {
+            out.clear();
+            let (result, requests) = measure(|| black_box(&message).encode(&mut out));
+            assert!(result.is_ok());
+            assert_eq!(out, expected);
+            if repeat {
+                assert_eq!(requests, 0);
+            }
+        }
+    }
+}
