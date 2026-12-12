@@ -148,7 +148,7 @@ fn packed_runs_and_unpacked_values_keep_order_through_replacement() {
 
 #[test]
 fn varint_output_matches_base_128_digits_and_fits_exact_sinks() {
-    use pbrs::rt::{WireOut, encode_varint};
+    use pbrs::rt::{WireOut, encode_varint, varint_len};
 
     #[derive(Default)]
     struct RecordingSink {
@@ -183,6 +183,7 @@ fn varint_output_matches_base_128_digits_and_fits_exact_sinks() {
             expected.push(digit | 0x80);
         }
 
+        assert_eq!(varint_len(value), expected.len() as u64, "{value:#x}");
         let mut sink = RecordingSink::default();
         encode_varint(&mut sink, value);
         assert_eq!(sink.bytes, expected, "{value:#x}");
@@ -215,6 +216,50 @@ fn varint_output_matches_base_128_digits_and_fits_exact_sinks() {
         check(bits);
         check(bits | 1 << 63);
         check(bits >> (bits % 64));
+    }
+}
+
+#[test]
+fn generated_size_tracks_varints_and_length_prefixes_after_edits() {
+    let mut msg = TestAllTypesProto3::new();
+    for (value, width) in [
+        (0, 0),
+        (127, 1),
+        (128, 2),
+        (i64::MAX, 9),
+        (-1, 10),
+        (1, 1),
+        (i64::MIN, 10),
+        (0, 0),
+    ] {
+        msg.set_optional_int64(value);
+        let size = width + usize::from(value != 0);
+        assert_eq!(msg.serialized_len(), size);
+        assert_eq!(msg.serialize().unwrap().len(), size);
+    }
+
+    // Field 15 has a one-byte tag. Empty proto3 bytes are omitted.
+    for (len, prefix) in [(127, 1), (128, 2), (16_383, 2), (16_384, 3), (1, 1), (0, 0)] {
+        msg.set_optional_bytes(vec![0x81; len]);
+        let size = len + prefix + usize::from(len != 0);
+        assert_eq!(msg.serialized_len(), size);
+        let mut bytes = vec![0; size];
+        let mut window = bytes.as_mut_slice();
+        msg.encode(&mut window).unwrap();
+        assert!(window.is_empty());
+        assert_eq!(msg.serialize().unwrap(), bytes);
+    }
+}
+
+#[test]
+fn unknown_varint_size_includes_the_full_tag() {
+    for (number, tag_len) in [(15_u64, 1), (16, 2), (2047, 2), (2048, 3), (536_870_911, 5)] {
+        let mut wire = Vec::new();
+        pbrs::rt::encode_varint(&mut wire, number << 3);
+        pbrs::rt::encode_varint(&mut wire, u64::MAX);
+        let parsed = Empty::parse(&wire).unwrap();
+        assert_eq!(parsed.serialized_len(), tag_len + 10);
+        assert_eq!(parsed.serialize().unwrap(), wire);
     }
 }
 

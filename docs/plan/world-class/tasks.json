@@ -14437,6 +14437,57 @@
    ]
   },
   {
+   "id": "PK-32g",
+   "title": "Separate generated scalar encoding costs and reduce varint sizing work",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-32f"
+   ],
+   "read": [
+    "docs/evidence/long-varint-20261212/",
+    "tests/proof/codec_benchmark/",
+    "src/gen_support.rs",
+    "src/codegen/encode.rs"
+   ],
+   "write": [
+    "src/wire.rs",
+    "tests/runtime.rs",
+    "docs/evidence/scalar-encode-20261212/",
+    "docs/scoreboard.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure generated Id field assignment, size calculation, encoding into a reused vector and owned serialization at every width against Prost. Check whether avoiding the varint length loop helps wide values on the public paths.",
+   "accept": [
+    "Keep wire bytes, size calculations and public APIs exact, including zero and power-of-two boundaries. Check the supported Rust versions, alloc-only builds and native conformance for runtime changes.",
+    "Compare the four operations by width using the same generated schema and output ownership. Keep short and packed controls, instruction counts, allocation totals and binary size. Ship a runtime change only on a dev-loop win. Record regressions and unresolved gaps to 3\u00d7."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-19",
+    "PK-32"
+   ],
+   "evidence": [
+    "PK-32g diagnosis on 4d66e74c9b4f92845a20132dfbe887e82cc1bd8a. Raw dev-loop data, fixed and changing widths and commands at docs/evidence/scalar-encode-20261212/README.md. Replay stages.py before, stages.py samples, orders.py and mixed.py. Only the archived candidate includes trial.rs. No performance change shipped.",
+    "Against Prost 0.14.4, updating and serializing a ten-byte ID took 22.27 vs 16.22 ns. The sizing trial passed all 94 Ir and allocation checks and reduced update-and-size from 3.25 to 1.28 ns. It won 51/54 reused-buffer pairs for widths 8\u201310 but lost 48/54 owned-output pairs. Shuffled wide inputs favored it in 17/18 owned pairs and the full mix split 9/18. The scalar 3\u00d7 target remains open.",
+    "Tests cover 12,546 predicted lengths, edited sizes, prefix boundaries, unknown tags and exact-sized output. Rust 1.85 and 1.100, alloc-only and a standalone generated consumer passed. Next try fixed-length slice writes for 3\u20134 bytes. The three-byte reused-buffer profile had one memcpy call per write, taking 17 of 61 instructions in the out-of-line encoder. Retain all widths, both ownership modes, mixed inputs, small callers and packed controls. Keep PK-14 and the SB-26 gate for PK-32 separate."
+   ]
+  },
+  {
    "id": "PK-32f",
    "title": "Reduce the cost of emitting eight- to ten-byte varints",
    "status": "done",

@@ -133,6 +133,12 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   18/18 pairs each. Single wide integers cost 0.53–0.75 ns more.
   Prost led all ten scalar widths by median CPU time.
   [Results by width and remaining gaps](evidence/long-varint-20261212/README.md)
+- On `4d66e74`, changing one ten-byte ID then encoding into a reused
+  vector took 10.73 ns against 8.59 ns for Prost. A sizing trial cut
+  this to 9.69 ns, but owned output rose from 22.27 to 23.03 ns.
+  The runtime stayed unchanged. At three bytes, the reused-vector
+  gap grew to 16.72 ns against 5.54 ns for Prost.
+  [Scalar stages and ownership](evidence/scalar-encode-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with
