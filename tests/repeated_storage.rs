@@ -397,6 +397,48 @@ fn unchanged_packed_fixed32_forwards_without_allocating() -> Result<(), pbrs::Pa
 
 #[cfg(feature = "conformance")]
 #[test]
+fn packed_size_before_edit_refreshes_the_payload() -> Result<(), pbrs::SerializeError> {
+    use pbrs::{Serialize, gencode::TestAllTypesProto3};
+
+    let mut message = TestAllTypesProto3::new();
+    message.set_packed_fixed32(0..4095);
+    // Size the original message but do not write it. Pushing one more word
+    // grows the length varint from two bytes to three at 16 KiB.
+    assert_eq!(message.serialized_len(), 2 + 2 + 4095 * 4);
+    message.packed_fixed32_mut().push(4095);
+
+    let mut expected = vec![0x55, 0x8a, 5, 0x80, 0x80, 1]; // Prefix, field 81, length.
+    expected.extend((0..4096).flat_map(u32::to_le_bytes));
+    let mut out = Vec::with_capacity(expected.len());
+    out.push(0x55);
+    for edit in [false, true] {
+        if edit {
+            // A same-length edit must also invalidate the cached payload.
+            message.packed_fixed32_mut().set(0, u32::MAX);
+            expected[6..10].copy_from_slice(&u32::MAX.to_le_bytes());
+        }
+        for repeat in [false, true] {
+            out.truncate(1);
+            let ((len, result), calls) = measure(|| {
+                let msg = black_box(&message);
+                (msg.serialized_len(), msg.encode(&mut out))
+            });
+            result?;
+            assert_eq!(len + 1, expected.len());
+            assert_eq!(out, expected);
+            if repeat {
+                assert_eq!(calls, 0);
+            } else if cfg!(target_endian = "little") {
+                // A future writer may borrow the words directly.
+                assert!(calls <= 1, "sizing and first write allocated {calls} times");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "conformance")]
+#[test]
 fn packed_fixed32_refill_reuses_storage_after_writing() {
     use pbrs::{Serialize, gencode::TestAllTypesProto3};
 
