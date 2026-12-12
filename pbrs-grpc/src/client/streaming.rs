@@ -1657,8 +1657,13 @@ where
     }
 }
 
-// A direct upload can fail with DEADLINE_EXCEEDED from the peer, the
-// request sender or the client timer. Only the timer cancels the RPC.
+// Uploads can fail with DEADLINE_EXCEEDED from the peer, the request
+// sender or the client timer. Only the timer cancels the RPC.
+fn upload_timed_out(status: &Status, deadline: Option<tokio::time::Instant>) -> bool {
+    local_deadline_exceeded(status)
+        && deadline.is_some_and(|end| tokio::time::Instant::now() >= end)
+}
+
 fn finish_upload_error(
     status: &Status,
     cancel: &crate::rpc_cancel::RpcCancel,
@@ -1668,9 +1673,7 @@ fn finish_upload_error(
 ) {
     let reason = if cancel.is_cancelled() {
         Some(CancellationReason::CallerCancelled)
-    } else if local_deadline_exceeded(status)
-        && deadline.is_some_and(|end| tokio::time::Instant::now() >= end)
-    {
+    } else if upload_timed_out(status, deadline) {
         Some(CancellationReason::DeadlineExceeded)
     } else {
         None

@@ -7,7 +7,7 @@ use super::{
     PolicyRetryDispatch, RejectionReason, ResetSend, Response, SegFrame, Status, Wire, backend,
     cancel_attempt, charge_attempt_failure, checked_budget_frame_len, finish_attempt, finish_unary,
     first_of, note_client_stream_end, policy_retry_delay, prefer_deadline, reject_attempt,
-    remaining_timeout, response_commits, retry_exhausted, upload_failure_status,
+    remaining_timeout, response_commits, retry_exhausted, upload_failure_status, upload_timed_out,
 };
 use crate::client::{
     Channel,
@@ -762,10 +762,12 @@ where
             }
             Err(status) => status,
         };
+        // Expiry during logging can rule out another attempt without
+        // cancelling the response already selected.
         let cancelled = cancel.is_cancelled() || remaining_timeout(deadline).is_err();
         if cancel.is_cancelled() {
             cancel_attempt(&mut guard, CancellationReason::CallerCancelled);
-        } else if remaining_timeout(deadline).is_err() {
+        } else if upload_timed_out(&status, deadline) {
             cancel_attempt(&mut guard, CancellationReason::DeadlineExceeded);
         }
         finish_attempt(&mut guard, &status);
@@ -830,7 +832,10 @@ where
     };
     if cancel.is_cancelled() {
         call.cancel(CancellationReason::CallerCancelled);
-    } else if result.is_err() && remaining_timeout(deadline).is_err() {
+    } else if result
+        .as_ref()
+        .is_err_and(|status| upload_timed_out(status, deadline))
+    {
         call.cancel(CancellationReason::DeadlineExceeded);
     }
     stats.record_committed(result.is_ok());

@@ -1073,7 +1073,12 @@ async fn test_server_streaming_telemetry() {
     server_handle.abort();
 }
 
-fn assert_deadline_lifecycle(events: &[RecordedEvent], code: Code, local_timeout: bool) {
+fn assert_deadline_lifecycle(
+    events: &[RecordedEvent],
+    code: Code,
+    local_timeout: bool,
+    attempts: usize,
+) {
     let mut ends = Vec::new();
     let mut cancellations = Vec::new();
     for event in events {
@@ -1084,7 +1089,9 @@ fn assert_deadline_lifecycle(events: &[RecordedEvent], code: Code, local_timeout
             _ => {}
         }
     }
-    assert_eq!(ends, [("attempt", code), ("call", code)]);
+    let mut expected_ends = vec![("attempt", code); attempts];
+    expected_ends.push(("call", code));
+    assert_eq!(ends, expected_ends);
     // Both the attempt and the call guard report a locally fired deadline.
     let expected = if local_timeout { 2 } else { 0 };
     assert_eq!(
@@ -1094,150 +1101,8 @@ fn assert_deadline_lifecycle(events: &[RecordedEvent], code: Code, local_timeout
     );
 }
 
-#[tokio::test(start_paused = true)]
-async fn logging_a_peer_trailer_across_expiry_preserves_the_result() {
-    use pbrs_grpc::binlog::{
-        BinaryLogFilter, BinaryLogger, EventType, LogRecord, Payload, Sink, VecSink,
-    };
-
-    #[derive(Debug, Clone, Copy)]
-    enum Rpc {
-        Unary,
-        ServerStream,
-        ClientStream,
-        Bidi,
-    }
-
-    #[derive(Debug, Clone, Copy)]
-    enum Reply {
-        Grpc(Code),
-        Http503,
-        Silent,
-    }
-
-    #[derive(Debug)]
-    struct TrailerSink {
-        captured: VecSink,
-        delayed: bool,
-    }
-
-    impl Sink for TrailerSink {
-        fn emit(&self, record: &LogRecord) {
-            self.captured.emit(record);
-            if self.delayed && record.entry.event == EventType::ServerTrailer {
-                // The synchronous callback runs after the client has the peer status.
-                // Advance the paused clock before returning, without a wall-clock race.
-                let mut advance = std::pin::pin!(tokio::time::advance(Duration::from_secs(6)));
-                let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-                let _advanced = advance.as_mut().poll(&mut cx);
-            }
-        }
-    }
-
-    async fn check(rpc: Rpc, reply: Reply, delayed: bool) {
-        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
-        let server = tokio::spawn(async move {
-            let mut conn = h2::server::handshake(server_io).await.unwrap();
-            let (_request, mut respond) = conn.accept().await.unwrap().unwrap();
-            let head = http::Response::builder()
-                .header("content-type", "application/grpc")
-                .header("x-terminal", "peer");
-            let response = match reply {
-                Reply::Grpc(code) => Some(
-                    head.header("grpc-status", code as u32)
-                        .header("grpc-message", "peer"),
-                ),
-                Reply::Http503 => Some(head.status(503)),
-                Reply::Silent => None,
-            };
-            if let Some(head) = response {
-                respond.send_response(head.body(()).unwrap(), true).unwrap();
-            }
-            while conn.accept().await.is_some() {}
-        });
-
-        let observer = RecordingObserver::new();
-        let sink = Arc::new(TrailerSink {
-            captured: VecSink::new(),
-            delayed,
-        });
-        let channel = Channel::from_io(client_io, "localhost")
-            .await
-            .unwrap()
-            .observer(observer.clone())
-            .binary_logger(BinaryLogger::new(
-                BinaryLogFilter::parse("*").unwrap(),
-                sink.clone(),
-            ));
-        let client = GreeterClient::new(channel);
-        let timeout = Duration::from_secs(5);
-        let mut single = Request::new(req("hello"));
-        single.set_timeout(timeout);
-        let mut upload = Request::new(());
-        upload.set_timeout(timeout);
-        let start = tokio::time::Instant::now();
-        let status = match rpc {
-            Rpc::Unary => client.say_hello(single).await.unwrap_err(),
-            Rpc::ServerStream => client.server_hello(single).await.unwrap_err(),
-            Rpc::ClientStream => {
-                let (tx, call) = client.client_hello(upload);
-                tx.send(req("hello")).await.unwrap();
-                tx.close();
-                call.await.unwrap_err()
-            }
-            Rpc::Bidi => {
-                let (tx, call) = client.stream_hello(upload);
-                tx.send(req("hello")).await.unwrap();
-                tx.close();
-                call.await.unwrap_err()
-            }
-        };
-        server.abort();
-        let (code, message) = match reply {
-            Reply::Grpc(code) => (code, "peer"),
-            Reply::Http503 => (Code::Unavailable, "http 503 Service Unavailable"),
-            Reply::Silent => (Code::DeadlineExceeded, "deadline exceeded"),
-        };
-        let timer = matches!(reply, Reply::Silent);
-        assert_eq!(start.elapsed() >= timeout, timer || delayed);
-        assert_eq!(status.code(), code, "{rpc:?} {reply:?} delayed={delayed}");
-        assert_eq!(status.message(), message);
-        assert_eq!(
-            status.metadata().get("x-terminal"),
-            (!timer).then_some("peer")
-        );
-
-        assert_deadline_lifecycle(&observer.events(), code, timer);
-        let records = sink.captured.records();
-        let trailers: Vec<_> = records
-            .iter()
-            .filter_map(|r| match &r.entry.payload {
-                Some(Payload::Trailer(t)) => Some(t.status_code),
-                _ => None,
-            })
-            .collect();
-        if timer {
-            assert!(trailers.is_empty());
-        } else {
-            assert_eq!(trailers, [code as u32]);
-            assert!(!records.iter().any(|r| r.entry.event == EventType::Cancel));
-        }
-    }
-
-    for rpc in [Rpc::Unary, Rpc::ServerStream, Rpc::ClientStream, Rpc::Bidi] {
-        for reply in [
-            Reply::Grpc(Code::Cancelled),
-            Reply::Grpc(Code::Unavailable),
-            Reply::Grpc(Code::PermissionDenied),
-            Reply::Grpc(Code::DeadlineExceeded),
-            Reply::Http503,
-        ] {
-            check(rpc, reply, false).await;
-            check(rpc, reply, true).await;
-        }
-        check(rpc, Reply::Silent, false).await;
-    }
-}
+#[path = "telemetry/peer_expiry.rs"]
+mod peer_expiry;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum UploadDeadline {
@@ -1334,7 +1199,7 @@ async fn check_upload_deadline(bidi: bool, source: UploadDeadline) {
     } else {
         Code::DeadlineExceeded
     };
-    assert_deadline_lifecycle(&observer.events(), code, source == UploadDeadline::Timer);
+    assert_deadline_lifecycle(&observer.events(), code, source == UploadDeadline::Timer, 1);
     if matches!(source, UploadDeadline::Peer | UploadDeadline::AfterHeaders) {
         let records = sink.records();
         assert!(!records.iter().any(|r| r.entry.event == EventType::Cancel));
