@@ -15002,6 +15002,62 @@
    ]
   },
   {
+   "id": "GF-07o",
+   "title": "Preserve a selected peer status when a binary log callback crosses the deadline",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07n",
+    "GF-07l"
+   ],
+   "read": [
+    "docs/plan/world-class/README.md",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/src/binlog/logger.rs",
+    "pbrs-grpc/tests/binlog_stream_sender.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/call.rs",
+    "pbrs-grpc/src/status.rs",
+    "pbrs-grpc/tests/telemetry.rs",
+    "docs/gap-audit.md",
+    "docs/service-config.md",
+    "CHANGELOG.md",
+    "docs/grfc.md"
+   ],
+   "deliverable": "Keep a peer CANCELLED or UNAVAILABLE selected before expiry, even if time crosses the deadline while the trailer is being logged. Retain local deadline precedence for ambiguous transport loss.",
+   "accept": [
+    "Reproduce with paused time through all four generated single-attempt RPC shapes. Compare immediate and delayed trailer sinks for peer codes 1, 4, 7 and 14. Check status, message, metadata, callbacks, logged trailers and a timer-first control.",
+    "Retain deadline precedence for local cancellation and transport failure. Verify native RPC and hostile suites, Rust 1.85 and stable, and supported pinned peer interop. Keep retry-policy accounting separate."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "relates": [
+    "FL-09",
+    "GF-04"
+   ],
+   "evidence": [
+    "On 97d9f7e, advancing Tokio's paused clock in ServerTrailer turned peer CANCELLED and UNAVAILABLE into DEADLINE_EXCEEDED on all four generated RPC shapes. The return lost peer metadata and lifecycle observers emitted two false cancellation events even though the binary log recorded the peer code. HTTP 503 behaved like UNAVAILABLE.",
+    "c2e8546 checks the existing peer origin before rewriting an expired ambiguous failure. Run cargo test --locked -p pbrs-grpc --test telemetry logging_a_peer_trailer. Each of four shapes exercises gRPC codes 1, 4, 7 and 14 plus an HTTP 503 with immediate and delayed callbacks. A silent-peer control exercises real timer selection. The manual runtime still maps local cancellation and transport loss to expiry.",
+    "Supplementary local grpcio 1.84.0 run over cleartext loopback. Each helloworld.Greeter method received one hello, sent x-terminal=peer and aborted with CANCELLED or UNAVAILABLE and message peer. The client used a five-second timeout with an immediate sink or a nine-second virtual clock advance during ServerTrailer. Three repetitions of each combination preserved code, message, metadata and one trailer with zero cancellation callbacks (48 calls).",
+    "Stable Rust passed 1,262 tests in the native library and 16 integration suites. Rust 1.85 passed telemetry and closed_upload_precedence. Clippy and formatting passed. Local scripts/grpc-interop.sh passed 18 native and 14 cases per grpc-go dd51b1c90aaf direction over plaintext and TLS. Go compression cases remain unsupported. Native mTLS passed 18 cases. No cross-language mTLS or speed claim.",
+    "Direct single-attempt coverage only. Inspect client/streaming/upload_retry.rs separately for post-result elapsed-time checks on policy calls. Test configured retries and hedges before closing A16 or FL-09. See docs/service-config.md#can-logging-change-a-peer-error-into-a-timeout."
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

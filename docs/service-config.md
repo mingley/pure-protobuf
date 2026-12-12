@@ -520,6 +520,26 @@ holds the encoder until the client has processed the peer's headers
 and reset. Run it with
 `cargo test --locked -p pbrs-grpc --test closed_upload_precedence`.
 
+### Can logging change a peer error into a timeout?
+
+On a direct call, the client keeps the error it has already received
+from the peer. Suppose the server returns `UNAVAILABLE` before the
+deadline and the deadline passes while your binary log sink is handling
+`ServerTrailer`. The call still returns `UNAVAILABLE` with the server's
+message and metadata. If the timer wins before a reply, the client
+returns `DEADLINE_EXCEEDED`. A transport reset alone can also resolve to
+a local timeout when the deadline has expired.
+
+Keep sinks quick. They run inline and can delay delivery of a result.
+The [generated client test](../pbrs-grpc/tests/telemetry.rs) advances
+Tokio's paused clock during the callback. It covers all four RPC shapes
+with trailers-only replies, HTTP 503 and a silent peer. It checks one
+attempt per call. Retry and hedge observers need separate checks.
+
+```sh
+cargo test --locked -p pbrs-grpc --test telemetry logging_a_peer_trailer
+```
+
 ### Did the upload time out on this client?
 
 A server can return `DEADLINE_EXCEEDED` even when you set no timeout.
