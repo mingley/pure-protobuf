@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- When you [edit a packed `int64` field](docs/guides/codegen.md#edit-a-repeated-number-in-place),
+  `pbrs` now estimates the space needed for serialization from the first few
+  values. Longer fields need fewer buffer allocations. The wire format is unchanged.
+
 - Reduced the work needed for [repeated edits to packed numbers](docs/guides/codegen.md#edit-a-repeated-number-in-place).
   The runtime keeps the decoded vector ready between edits and still
   invalidates the encoded bytes on each write.

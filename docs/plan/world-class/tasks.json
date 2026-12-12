@@ -14437,6 +14437,55 @@
    ]
   },
   {
+   "id": "PK-32e",
+   "title": "Reduce buffer growth when serializing edited packed IDs",
+   "status": "in_progress",
+   "implementer": "Codex",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-32d"
+   ],
+   "read": [
+    "docs/evidence/packed-mutation-20261212/",
+    "tests/proof/codec_benchmark/",
+    "src/wire.rs",
+    "src/repeated.rs"
+   ],
+   "write": [
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "tests/runtime.rs",
+    "docs/evidence/packed-output-20261212/",
+    "docs/guides/codegen.md",
+    "docs/gap-audit.md",
+    "docs/scoreboard.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Test whether sizing the packed int64 buffer before output can reduce growth without increasing work or requested bytes. Keep cache invalidation, field layout, wire policy and public APIs unchanged.",
+   "accept": [
+    "Measure the generated consumer before and after editing, replacing and serializing 64 and 256 mixed signed IDs. Include Prost, one-byte and negative values, short fields, cached output without a write, first edits after parse, round trips and allocation attribution.",
+    "Require a dev-loop win, matching wire bytes, conformance and alloc-only checks for runtime changes. Document losses and leave PK-32 storage work gated on SB-26."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-32",
+    "PK-14"
+   ],
+   "evidence": []
+  },
+  {
    "id": "PK-32d",
    "title": "Measure and reduce repeated packed mutation overhead",
    "status": "done",

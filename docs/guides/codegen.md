@@ -178,10 +178,14 @@ if message.ids().len() >= 2 {
 assert_eq!(message.ids().iter().collect::<Vec<_>>(), [17, 19, 13]);
 ```
 
-If you only need the final bytes, finish the edits before calling
-`serialize()`. Reading or editing a packed field for the first time can
-decode its values. An edit after serialization invalidates the saved
-encoding, so the next serialization has to encode the field again.
+Finish your edits before calling `serialize()`. The first read or
+edit of a parsed packed field can decode its values. Taking a mutable
+view discards the saved encoding, even if you never call `set`.
+Use `message.ids()` when you only need to read.
+
+Serializing an unchanged message can reuse the packed field’s bytes.
+Each call still creates an output buffer for the whole message. If
+you need the same bytes twice, keep the result of the first call.
 
 ### Copy a repeated field
 

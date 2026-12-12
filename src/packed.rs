@@ -43,8 +43,41 @@ fn packed_byte_len(elems_len: usize, width: usize) -> usize {
         .expect("packed encode length overflow")
 }
 
+fn reserve_packed_i64(elems: &[i64], out: &mut Vec<u8>) {
+    const INITIAL: usize = 8;
+    // For short one-byte runs the estimate can cost more than the one
+    // growth it avoids. Leave existing buffers to their caller too.
+    if elems.len() <= 2 * INITIAL || out.capacity() != 0 {
+        return;
+    }
+    // Inspect at most nine values. Starting at a power of two alone can
+    // over-reserve when the first varint takes nine or ten bytes.
+    let mut used = 0;
+    let mut capacity = 0;
+    for (index, &value) in elems.iter().enumerate() {
+        // Zero needs one byte. Negative int64 values use all 64 bits.
+        let bits = 64 - (value as u64 | 1).leading_zeros();
+        used += bits.div_ceil(7) as usize;
+        if used > capacity {
+            // Model Vec<u8>'s initial eight bytes and geometric growth.
+            // The estimate affects only the reservation, never the output.
+            capacity = used.max(INITIAL).max(capacity * 2);
+            if capacity >= 10 {
+                // Each remaining ID adds at least one byte. An i64 slice
+                // has at most isize::MAX / 8 elements, so doubling is safe.
+                let minimum = used + (elems.len() - index - 1);
+                while capacity < minimum {
+                    capacity *= 2;
+                }
+                out.reserve(capacity);
+                break;
+            }
+        }
+    }
+}
+
 macro_rules! varint_codec {
-    ($name:ident, $elem:ty, $from:expr_2021, $to:expr_2021, $reuse:literal) => {
+    ($name:ident, $elem:ty, $from:expr_2021, $to:expr_2021, $reuse:literal $(, $reserve:ident)?) => {
         #[derive(Clone, Copy, Debug)]
         pub enum $name {}
         impl PackedCodec for $name {
@@ -66,6 +99,7 @@ macro_rules! varint_codec {
                 Ok(())
             }
             fn encode(elems: &[$elem], out: &mut Vec<u8>) {
+                $($reserve(elems, out);)?
                 for e in elems {
                     encode_varint(out, $to(*e));
                 }
@@ -76,7 +110,14 @@ macro_rules! varint_codec {
 
 varint_codec!(VarintI32, i32, |v| v as i32, |e: i32| e as u64, false);
 varint_codec!(VarintU32, u32, |v| v as u32, |e: u32| e as u64, false);
-varint_codec!(VarintI64, i64, |v| v as i64, |e: i64| e as u64, true);
+varint_codec!(
+    VarintI64,
+    i64,
+    |v| v as i64,
+    |e: i64| e as u64,
+    true,
+    reserve_packed_i64
+);
 varint_codec!(VarintU64, u64, |v| v, |e: u64| e, false);
 varint_codec!(ZigZag32, i32, decode_zigzag32, encode_zigzag32, false);
 varint_codec!(ZigZag64, i64, decode_zigzag64, encode_zigzag64, false);

@@ -263,3 +263,24 @@ fn extending_packed_values_preserves_input_and_invalidates_cached_bytes() {
         );
     }
 }
+
+#[test]
+fn encoding_edited_packed_ids_skips_intermediate_buffer_growth() {
+    let mut ids = pbrs::rt::PackedI64::new();
+    for value in [0, 128, -1, i64::MAX, i64::MIN] {
+        ids.as_mut().extend([value; 64]);
+        let (reference, baseline) = measure(|| {
+            let mut bytes = Vec::new();
+            for &id in ids.iter() {
+                pbrs::rt::encode_varint(&mut bytes, u64::from_ne_bytes(id.to_ne_bytes()));
+            }
+            bytes
+        });
+        let (bytes, requests) = measure(|| black_box(&ids).packed_bytes());
+        assert_eq!(bytes, Some(reference.as_slice()));
+        assert!(requests < baseline, "{requests} requests vs {baseline}");
+        let (again, requests) = measure(|| black_box(&ids).packed_bytes());
+        assert_eq!(requests, 0);
+        assert_eq!(bytes, again);
+    }
+}

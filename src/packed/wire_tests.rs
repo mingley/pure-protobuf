@@ -431,3 +431,26 @@ fn fixed_byte_append_does_not_publish_a_failed_decode() {
         assert_eq!(field.packed_bytes(), Some([4].as_slice()));
     }
 }
+
+#[test]
+fn wide_varint_batches_match_scalar_output_across_growth_boundaries() {
+    for len in [0, 1, 8, 9, 15, 16, 17, 18, 63, 64, 65, 129, 256, 1025] {
+        for first in [0, 127, 128, 1 << 56, i64::MAX, -1, i64::MIN] {
+            // Moving the first wide value changes the initial buffer growth.
+            for offset in 0..=9 {
+                let mut values = vec![first; len];
+                for (i, value) in values.iter_mut().enumerate().skip(offset) {
+                    *value = [i64::MIN, 127, 128, -1, i64::MAX][i % 5];
+                }
+                for mut out in [Vec::new(), vec![9, 8, 7], Vec::with_capacity(64)] {
+                    let mut expected = out.clone();
+                    for &value in &values {
+                        encode_varint(&mut expected, value as u64);
+                    }
+                    VarintI64::encode(&values, &mut out);
+                    assert_eq!(out, expected, "len {len}, first {first}, offset {offset}");
+                }
+            }
+        }
+    }
+}
