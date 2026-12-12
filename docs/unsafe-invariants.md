@@ -371,24 +371,31 @@ Fixed-width scalar types implement `PackedCodec` with `MEMCPY_SAFE = true`:
 
 #### Encode-Side Slice (`from_raw_parts`)
 
-The little-endian encoder reinterprets the element slice as bytes:
+On little-endian targets the private `le_bytes(elems: &[$elem]) -> &[u8]`
+in [`fixed_codec!`](../src/packed.rs) provides the same view for the
+ordinary encoder and generated sizing and writing. The latter can also
+borrow validated wire bytes directly. Empty fields have no output.
 
-```rust
-let byte_len = packed_byte_len(elems.len(), $width); // checked_mul, fail-closed
-// SAFETY: the cast to *const u8 needs only 1-byte alignment ...
-let bytes = unsafe {
-    std::slice::from_raw_parts(elems.as_ptr() as *const u8, byte_len)
-};
-out.extend_from_slice(bytes);
-```
-
-- The cast to `*const u8` needs only 1-byte alignment, so any element alignment is fine.
-- `elems` is a live shared slice, so `elems.len() * width` bytes at that address are valid and initialized.
-- **32-bit length guard (PB07-F2, fixed).** `packed_byte_len` computes `elems.len() * width` with `checked_mul` and panics fail-closed on overflow; multi-GiB vectors stay outside the qualified envelope, loudly.
-- The encode-side `from_raw_parts` carries a `// SAFETY:` rationale (PB07-F1, fixed).
+- Only `u32`, `i32`, `f32`, `u64`, `i64` and `f64` use this macro.
+  Their initialized elements have no padding. The native bytes already
+  match the wire, including NaN payloads and signed zero. A custom
+  `PackedCodec` cannot opt into this cast by setting `MEMCPY_SAFE`.
+- A compile-time assertion equates the codec width and `size_of::<$elem>()`.
+  `packed_byte_len` uses checked multiplication, including on 32-bit
+  targets (PB07-F2). The byte count comes from the slice itself.
+- The pointer stays within the same live allocation. A `u8` needs only
+  byte alignment. The shared view borrows the original slice, so safe
+  code cannot mutate, reallocate or drop the vector while using that
+  view. See the local `SAFETY` comment (PB07-F1).
+- Big-endian targets use `packed_bytes()` and the existing per-element
+  `to_le_bytes()` conversion for decoded fields.
 
 #### Test Anchors
 
+- [`fixed_run_bytes_borrow_wire_or_initialized_values`](../src/packed/wire_tests.rs)
+  checks the borrowed addresses, edits and empty fields. The
+  [Miri replay](evidence/packed-fixed-view-20261212/README.md#compatibility)
+  exercises both byte orders and the custom-codec control.
 - `alignment_and_endianness_safety` (`tests/runtime.rs`): LE round-trips, unaligned `read_fixed32/64`, float bitcasts incl. NaN, packed unaligned append, ZigZag extremals.
 - `packed_fixed_matches_big_endian_fallback_algorithm` (`tests/runtime.rs`): runs the big-endian `chunks_exact` + `from_le_bytes` fallback explicitly on the LE host and requires bit-equality with the memcpy path, since no big-endian runner exists (see §9).
 

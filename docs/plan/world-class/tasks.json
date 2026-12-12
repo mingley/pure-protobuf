@@ -3654,6 +3654,71 @@
    ]
   },
   {
+   "id": "PK-14n",
+   "title": "Size and forward decoded fixed-width fields without a duplicate payload",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-14m"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/codegen/encode.rs",
+    "docs/unsafe-invariants.md",
+    "docs/evidence/packed-wire-merge-20261212/README.md",
+    "docs/evidence/packed-size-20261212/README.md",
+    "docs/evidence/packed-edits-20261212/README.md",
+    "docs/codegen-compatibility.md"
+   ],
+   "write": [
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "src/codegen/encode.rs",
+    "src/generated/",
+    "tests/repeated_storage.rs",
+    "docs/unsafe-invariants.md",
+    "CHANGELOG.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "docs/evidence/packed-fixed-view-20261212/"
+   ],
+   "deliverable": "Test a borrowed byte view limited to the six built-in fixed-width codecs for generated sizing and writing. Keep custom codecs, frozen bindings and unread forwarding working. Retain evidence for any rejected approach.",
+   "accept": [
+    "Reproduce the 5 MB two-run cost and compare parse, size, write and edit with Prost. Track peak live bytes, allocator sensitivity and small single-run controls. Check reusable and owned outputs over 1/2/8 sends.",
+    "Validate exact bytes for all six types, edits and malformed input, the little-endian lifetime and width checks, the big-endian fallback and the absence of the duplicate payload. Keep public PackedCodec and generic callers unchanged.",
+    "Run Miri on the fixed-width borrow, regeneration checks, Google conformance, shared consumers, MSRV, alloc-only, frozen and regenerated consumers. Record regressions and scope before shipping."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract",
+    "shared-out"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7",
+    "A13",
+    "A14",
+    "A15"
+   ],
+   "status": "done",
+   "evidence": [
+    "Generated bindings at 640fdd94cdad97dfeabcffeeacc18161decd08f3 versus 8cbf0f6. Run bash docs/evidence/packed-fixed-view-20261212/replay.sh for local CPU, elapsed, faults, instructions, request counts and peak bytes. See README.md there for the fresh consumer and comparison commands.",
+    "On little-endian targets the two allocation regressions in tests/repeated_storage.rs failed before and passed after. A two-run 5 MB fixed32 parse, size and write into a reusable vector now requests 7,500,120 bytes instead of 12,500,120. Eight runs of 256 total words went from 6 requests to 5 and used 15.3% fewer instructions. No increase in peak bytes or requests across 132 cases. No primary instruction increase above 1%.",
+    "Verified fresh and frozen generated consumers for all six types with empty, uneven and invalid runs. Passed Miri on x86_64 and emulated s390x, Rust 1.100 and 1.85 suites, storage without defaults, alloc-only thumbv7em-none-eabi, Clippy, 13 regenerated files, 248 shared tests plus six shim tests, Google v35.1 required twice and recommended once through Edition 2023, the forwarding example and the docs contract.",
+    "Both longer two-run 5 MB writes beat Prost 0.14.4 locally. Default settings reached median 3× on both clocks in 35/60 merge cases and 5/18 large repeat-send cases. Eight repeat-send medians trailed the previous build by over 2% on either clock. No qualified speed claim. Next investigate 16 int64 values in eight runs (13 requests vs three, 0.47× Prost). Keep matched first reads, frozen bindings, allocation and isolated tail controls."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "GN-02",
+    "PK-14f",
+    "PK-14k"
+   ]
+  },
+  {
    "id": "PK-15",
    "title": "Tune medium-string ownership thresholds",
    "lane": "PK",

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Regenerated `pbrs` bindings on little-endian targets now size and write
+  packed fixed-width fields without caching a second copy of the values.
+  This also works after edits. See [how to reuse an output buffer](docs/benchmarks.md#forward-a-packed-field).
+
 - Generated `pbrs` parsers allocate less when a sender splits a packed
   fixed-width field across several runs. Regenerate bindings with the
   matching runtime to pick up the change. The [packed field guide](docs/benchmarks.md#parse-a-field-sent-in-several-runs)

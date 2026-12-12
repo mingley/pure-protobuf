@@ -132,8 +132,8 @@ fn refill(msg: &mut pbrs::gencode::TestAllTypesProto3, batch: &[u32]) {
 ```
 
 [Refilling 16 or 256 slots](../tests/repeated_storage.rs) after a
-256-value batch made no allocation during the refill. Encoding a changed
-field can still allocate. An unchanged repeat can reuse its cached bytes.
+256-value batch made no allocation during the refill. To reuse the output
+buffer too, see [Forward a packed field](#forward-a-packed-field).
 
 **When should I use the setter?**
 
@@ -143,8 +143,8 @@ field can still allocate. An unchanged repeat can reuse its cached bytes.
 - If you plan to append, a nonempty owned vector can bring spare capacity
   with it. In the [generated setter test](../tests/repeated_storage.rs),
   moving 31 values with room for 32 lets `msg.packed_fixed32_mut().push(31)`
-  append after serialization without allocating. The setter and the next
-  encode can still allocate.
+  append after serialization without allocating. Allow space for the
+  field itself and the output buffer.
 - After a large spike, use the setter with a smaller batch or
   `msg.set_packed_fixed32([])` to discard the old storage. Clearing through
   the mutable view keeps capacity. In a [shrink test](evidence/packed-replace-20261212/README.md#after-a-large-batch),
@@ -155,9 +155,9 @@ field can still allocate. An unchanged repeat can reuse its cached bytes.
 
 Compare [copy, move and refill costs](evidence/packed-collect-20261212/README.md)
 with Prost for the same input ownership. Moving skips a value copy.
-The first write can still allocate to cache the encoding. If you often
-send the same message, measure [first writes, repeats and edits](evidence/packed-cache-20261212/README.md)
-separately.
+If you often send the same message, compare [one, two and eight
+writes](evidence/packed-fixed-view-20261212/README.md#repeated-writes)
+with the kind of output buffer your application uses.
 
 ### Append a packed payload
 
@@ -201,10 +201,33 @@ code. To check the eight-run example from a checkout, run
 cargo test --locked -p pbrs --test repeated_storage split_fixed_runs
 ```
 
-[Compare parsing, sizing and forwarding](evidence/packed-wire-merge-20261212/README.md)
-for one, two and eight runs. If you forward large messages, include the
-first write in your measurements. Sizing a merged field can allocate
-another payload-sized buffer.
+### Forward a packed field
+
+To send the next message, clear the output buffer first. `encode`
+appends to it. Keep the buffer between calls to reuse its capacity.
+
+```rust
+fn forward(
+    msg: &pbrs::gencode::TestAllTypesProto3,
+    out: &mut Vec<u8>,
+) -> Result<(), pbrs::SerializeError> {
+    use pbrs::Serialize;
+    out.clear();
+    out.reserve(msg.serialized_len());
+    msg.encode(out)
+}
+```
+
+On little-endian targets, regenerated bindings can size and write the
+six packed fixed-width types above directly from the parsed bytes or
+the current values, including after an edit. The output still needs room
+for the message. Other fields can have their own allocation costs.
+
+In the [5 MB example](evidence/packed-fixed-view-20261212/README.md),
+this saved a second 5 MB buffer when forwarding two runs as one. If
+you keep older generated files or run on a big-endian target, sizing
+decoded values can still build that buffer. Packed varints use a separate
+encoding path.
 
 ### Check a packed batch against a byte limit
 
@@ -215,12 +238,9 @@ Division avoids overflow. Passing that check only means the payload fits.
 Check `msg.serialized_len()` on the complete message for the tag, length
 prefix and other fields.
 
-On a new or edited field, the size query can build the encoded payload.
-[In a 5 MB example](evidence/packed-size-20261212/README.md), sizing
-allocated 5 MB and the next write into a reusable buffer allocated
-nothing. Skipping the query moved the cost to the write. For forwarding,
-leave the parsed field untouched when possible. For throughput estimates,
-include preparation and the number of writes you actually make per batch.
+When the limit applies to the complete message, check the size before
+reserving space. For throughput estimates, include preparation and the
+number of writes you actually make per batch.
 
 ### Update or discard packed values
 
@@ -237,11 +257,11 @@ fn update_first(msg: &mut pbrs::gencode::TestAllTypesProto3, next: u32) {
 }
 ```
 
-For 4,096 previously read values, skipping a redundant update saved one
-16 KiB allocation when encoding into a reused vector. Reading an
-untouched field still decodes it. If you only need to forward a
-message, encode it directly. [Run the example and compare allocation
-counts with Prost](evidence/packed-edits-20261212/README.md#application-example).
+If you only need to forward a message, encode it directly. Reading an
+untouched field can decode it. The [earlier edit comparison](evidence/packed-edits-20261212/README.md#application-example)
+measured an extra 16 KiB allocation for 4,096 previously read values.
+[Regenerated bindings](#forward-a-packed-field) avoid that copy on
+little-endian targets even when you do change a value.
 
 **Dropping an unread packed field?** On a parsed message with 4,096
 `int32` values, `message.set_packed_int32([])` discarded them without
@@ -254,6 +274,7 @@ the next write](evidence/packed-sibling-20261212/README.md).
 
 | Read | Scope |
 |---|---|
+| [Forwarding packed fixed-width fields](evidence/packed-fixed-view-20261212/README.md) | Compare split messages and repeated sends with Prost, including the 5 MB case and losses on small integers, December 12 |
 | [Packed fixed32 edits](evidence/packed-edits-20261212/README.md) | Compare sizing, allocation and write costs for edits, unchanged repeats and large fields, December 12 |
 | [Generated field order and edits](evidence/writer-prefix-20261212/README.md) | Reproduce a `oneof` byte difference with Prost, then compare 28 writes with and without a shared prefix, December 12 |
 | [Packed fields and generated size](evidence/packed-fallback-20261212/README.md) | Compare 20 public writes, two smaller generators and a fresh consumer on five runtime versions, December 12 |
