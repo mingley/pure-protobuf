@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs` now [reports custom codec errors](docs/evidence/packed-segments-20261212/README.md#a-merge-could-hide-a-decode-error)
+  when appending a second packed run requires decoding the first. Previously,
+  the merge could succeed with partial values. Validation errors preserve the
+  field. A decode error during the merge leaves it empty.
+
 - `pbrs` speeds up [validation](docs/evidence/packed-construction-20261211/README.md) and decoding of packed integers
   with mixed widths and negative `int32` and `int64` values. The wire format
   and generated API are unchanged. Local measurements on one Linux host

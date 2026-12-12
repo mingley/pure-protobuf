@@ -760,6 +760,7 @@
     "PK-04d",
     "PK-04e",
     "PK-04f",
+    "PK-04g",
     "PK-06",
     "PK-10",
     "PK-11",
@@ -2322,6 +2323,30 @@
     "Test commit 11b9a142b19133c5e6460c3d323e259af68e98a8 covers 79–81 bytes, caller storage on malformed input and generated mixed-width reads, pushes and round trips. No runtime change.",
     "docs/evidence/packed-reserve-20261211/README.md compares four local trials with 6e35505f08495239992eeb667d3cb92ecef12630 and Prost 0.14.4. All were held. The capacity trial cut 16 negative IDs from 5 allocation calls / 512 bytes to 3 / 424, but lost all 32 pairs at 256 nine-byte IDs.",
     "Replay the 24 captures with the linked scripts. Google v35.1 conformance through Edition 2023, upstream generated consumer, Rust 1.85 and stable checks are recorded in that report. Measure multiple packed segments next."
+   ]
+  },
+  {
+   "id": "PK-04g",
+   "title": "Avoid replacing packed field storage on a split wire merge",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": ["PK-04f"],
+   "read": ["src/packed.rs", "docs/evidence/packed-reserve-20261211/README.md"],
+   "write": ["src/packed.rs", "src/packed/wire_tests.rs", "tests/runtime.rs", "docs/benchmarks.md", "docs/gap-audit.md", "docs/evidence/packed-segments-20261212/", "CHANGELOG.md"],
+   "deliverable": "Profile generated parsing and reads of the same values across multiple wire segments. Test reusing the packed field allocation without changing the single-segment lazy path.",
+   "accept": [
+    "Check the same owned generated messages against Prost across one, two and eight segments and interleaved unpacked values. Compare fresh parse/drop, full read and mutation.",
+    "Preserve order, canonical reserialization, validation and recovery after a codec error or panic. Exercise generated access and cached state.",
+    "Record allocation calls, requested bytes, instructions, CPU and elapsed time. Retain single-segment controls and the non-regression rule before landing a runtime change."
+   ],
+   "checks": ["core-lib", "conformance", "shared-out", "docs-contract"],
+   "scoreboard": ["A3", "A5", "A13", "F1"],
+   "status": "done",
+   "evidence": [
+    "Commit 075c1927fcbedf5e0b5365cd1dbf5f94a8781218 reports a custom codec error when a later append decodes an earlier lazy run. The new regression failed on 992aefab43b26d543a35ac3d94a094ccf5cfa78e. Cached and lazy runs and the fixed-width byte path cover decode errors, panic and recovery.",
+    "docs/evidence/packed-segments-20261212/README.md records 24 generated operations against Prost 0.14.4 and 23 controls. Both allocation trials were held. One reduced eight-run reads from 12 calls to 5 at 16 IDs, but parsing 256 ascending IDs slowed in the independent controls.",
+    "Use replay.sh verify for the fixed revision. The performance captures cover the two proposals only. Profile mixed packed and unpacked input next."
    ]
   },
   {

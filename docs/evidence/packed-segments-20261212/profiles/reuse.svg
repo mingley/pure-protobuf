@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="484">
+<rect width="100%" height="100%" fill="#fafafa"/>
+<text x="10" y="30" font-family="sans-serif" font-size="18">Full read · 16 IDs in eight segments · reuse · Callgrind Ir · 1,000 operations</text>
+<g><title>packed_window · 4480022 Ir</title><rect x="10.0" y="427" width="1180.0" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="449" font-size="12" font-family="monospace">packed_window · 4480.0</text>
+</g>
+<g><title>segments::measure::&lt;i64, segments::main::{closure#3}&gt;::{closure#0} · 4480015 Ir</title><rect x="10.0" y="389" width="1179.998156259054" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="411" font-size="12" font-family="monospace">measure · 4480.0</text>
+</g>
+<g><title>segments::main::{closure#3} · 4473000 Ir</title><rect x="10.0" y="351" width="1178.1504644396834" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="373" font-size="12" font-family="monospace">segments::main::{closure#3} · 4473.0</text>
+</g>
+<g><title>&lt;segments::p::__gen_codec_cases_proto::Ids&gt;::merge_bytes · 4095000 Ir</title><rect x="10.0" y="313" width="1078.5884533602737" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="335" font-size="12" font-family="monospace">merge_bytes · 4095.0</text>
+</g>
+<g><title>&lt;pbrs::lazy::Wire&gt;::from_slice · 116000 Ir</title><rect x="10.0" y="275" width="30.553421389448534" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>malloc · 41000 Ir</title><rect x="10.0" y="237" width="10.799054111787845" height="36" fill="#87c5bf" stroke="white"/>
+</g>
+<g><title>0x0000000000162b40 · 21000 Ir</title><rect x="20.799054111787846" y="237" width="5.531222837744993" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>&lt;pbrs::lazy::Wire&gt;::window · 408000 Ir</title><rect x="40.55342138944853" y="275" width="107.46375799047415" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="44.55342138944853" y="297" font-size="12" font-family="monospace">408.0</text>
+</g>
+<g><title>pbrs::wire::validate_varints · 438000 Ir</title><rect x="148.01717937992268" y="275" width="115.36550490153843" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="152.01717937992268" y="297" font-size="12" font-family="monospace">438.0</text>
+</g>
+<g><title>malloc · 41000 Ir</title><rect x="263.38268428146114" y="275" width="10.799054111787845" height="36" fill="#87c5bf" stroke="white"/>
+</g>
+<g><title>&lt;pbrs::packed::VarintI64 as pbrs::packed::PackedCodec&gt;::decode · 1812000 Ir</title><rect x="274.18173839324896" y="275" width="477.26551342828225" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="278.18173839324896" y="297" font-size="12" font-family="monospace">PackedCodec&gt;::decode · 1812.0</text>
+</g>
+<g><title>pbrs::wire::decode_varint_slow · 460000 Ir</title><rect x="274.18173839324896" y="237" width="121.16011930298556" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="278.18173839324896" y="259" font-size="12" font-family="monospace">460.0</text>
+</g>
+<g><title>&lt;alloc::raw_vec::RawVec&lt;i64&gt;&gt;::grow_one · 728000 Ir</title><rect x="395.3418576962345" y="237" width="191.74905837515976" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="399.3418576962345" y="259" font-size="12" font-family="monospace">grow_one · 728.0</text>
+</g>
+<g><title>&lt;alloc::raw_vec::RawVecInner&gt;::finish_grow · 656000 Ir</title><rect x="395.3418576962345" y="199" width="172.78486578860552" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="399.3418576962345" y="221" font-size="12" font-family="monospace">656.0</text>
+</g>
+<g><title>realloc · 482000 Ir</title><rect x="395.3418576962345" y="161" width="126.9547337044327" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="399.3418576962345" y="183" font-size="12" font-family="monospace">realloc · 482.0</text>
+</g>
+<g><title>0x00000000000a2380 · 326000 Ir</title><rect x="395.3418576962345" y="123" width="85.86564976689847" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="399.3418576962345" y="145" font-size="12" font-family="monospace">326.0</text>
+</g>
+<g><title>0x00000000000a12a0 · 147000 Ir</title><rect x="395.3418576962345" y="85" width="38.71855986421495" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="399.3418576962345" y="107" font-size="12" font-family="monospace">147.0</text>
+</g>
+<g><title>0x000000000009e650 · 4000 Ir</title><rect x="395.3418576962345" y="47" width="1.0535662548085702" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>0x0000000000162b40 · 11000 Ir</title><rect x="434.0604175604495" y="85" width="2.897307200723568" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>malloc · 41000 Ir</title><rect x="522.2965914006672" y="161" width="10.799054111787845" height="36" fill="#87c5bf" stroke="white"/>
+</g>
+<g><title>&lt;alloc::sync::Arc&lt;[u8]&gt;&gt;::drop_slow · 76000 Ir</title><rect x="751.4472518215313" y="275" width="20.017758841362834" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>free · 65000 Ir</title><rect x="751.4472518215313" y="237" width="17.120451640639264" height="36" fill="#87c5bf" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;segments::p::__gen_codec_cases_proto::Ids&gt; · 293000 Ir</title><rect x="1088.5884533602737" y="313" width="77.17372816472776" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="1092.5884533602737" y="335" font-size="12" font-family="monospace">293.0</text>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::packed::PackedInner&lt;pbrs::packed::VarintI64&gt;&gt; · 212000 Ir</title><rect x="1088.5884533602737" y="275" width="55.83901150485422" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="1092.5884533602737" y="297" font-size="12" font-family="monospace">212.0</text>
+</g>
+<g><title>free · 187000 Ir</title><rect x="1088.5884533602737" y="237" width="49.254222412300656" height="36" fill="#87c5bf" stroke="white"/>
+<text x="1092.5884533602737" y="259" font-size="12" font-family="monospace">187.0</text>
+</g>
+<g><title>free · 65000 Ir</title><rect x="1144.4274648651278" y="275" width="17.120451640639264" height="36" fill="#87c5bf" stroke="white"/>
+</g>
+</svg>
