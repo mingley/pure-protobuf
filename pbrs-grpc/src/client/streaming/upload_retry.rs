@@ -654,6 +654,9 @@ where
         .binlog
         .as_ref()
         .and_then(|binlog| binlog.start_call(path, crate::binlog::Logger::Client));
+    if let Some(log) = &tap {
+        log.defer_retry_trailers();
+    }
     let cancel_log = tap
         .as_ref()
         .map(|logger| cancel.observe_unary_cancel(logger));
@@ -800,6 +803,9 @@ where
                 delay,
                 via_pushback,
             } => {
+                if let Some(log) = &tap {
+                    log.resolve_retry_trailer(None);
+                }
                 let sleep = async {
                     tokio::time::sleep(delay).await;
                     Ok(())
@@ -832,6 +838,9 @@ where
         }
         break Err(status);
     };
+    if let (Some(log), Err(status)) = (&tap, &result) {
+        log.resolve_retry_trailer(Some(status));
+    }
     if cancel.is_cancelled() {
         call.cancel(CancellationReason::CallerCancelled);
     } else if result

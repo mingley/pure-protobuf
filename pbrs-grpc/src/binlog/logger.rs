@@ -22,7 +22,7 @@
 //! [`Metadata`]: crate::metadata::Metadata
 #![allow(
     clippy::disallowed_types,
-    reason = "one short std Mutex guards a set-once peer address; never held across await"
+    reason = "one short std Mutex guards the pending peer, never held over callbacks or await"
 )]
 
 use super::entry::{
@@ -32,7 +32,7 @@ use super::entry::{
 use super::filter::{BinaryLogFilter, Cap, FilterError, Rule};
 use super::sink::{LogRecord, Sink};
 use crate::metadata::Metadata;
-use crate::status::Status;
+use crate::status::{Code, Status};
 use std::borrow::Cow;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -106,7 +106,7 @@ impl BinaryLogger {
                 logger,
                 call_id,
                 sequence: AtomicU64::new(1),
-                peer: std::sync::Mutex::new(None),
+                peer: std::sync::Mutex::new(PendingPeer::Explicit(None)),
                 peer_logged: AtomicBool::new(false),
                 request_header_logged: AtomicBool::new(false),
                 request_half_closed: AtomicBool::new(false),
@@ -131,13 +131,22 @@ struct CallState {
     logger: Logger,
     call_id: u64,
     sequence: AtomicU64,
-    peer: std::sync::Mutex<Option<Address>>,
+    peer: std::sync::Mutex<PendingPeer>,
     peer_logged: AtomicBool,
     request_header_logged: AtomicBool,
     request_half_closed: AtomicBool,
     streaming_cancel_logged: AtomicBool,
     streaming_sender_failed: AtomicBool,
     mask_sensitive: bool,
+}
+
+// A sequential policy can discard a trailers-only rejection. The Status
+// already owns the received metadata and details. Keep only the source of
+// the candidate trailer until the policy selects or discards this attempt.
+#[derive(Debug)]
+enum PendingPeer {
+    Explicit(Option<Address>),
+    Sequential(Option<(Code, Option<SocketAddr>)>),
 }
 
 fn log_address(peer: SocketAddr) -> Address {
@@ -162,7 +171,32 @@ impl CallLogger {
     /// to the server header, or to the trailer when the response is
     /// trailers-only. Later events never repeat it.
     pub fn set_peer(&self, peer: SocketAddr) {
-        *self.inner.peer.lock().unwrap_or_else(|e| e.into_inner()) = Some(log_address(peer));
+        *self.inner.peer.lock().unwrap_or_else(|e| e.into_inner()) =
+            PendingPeer::Explicit(Some(log_address(peer)));
+    }
+
+    pub(crate) fn defer_retry_trailers(&self) {
+        *self.inner.peer.lock().unwrap_or_else(|e| e.into_inner()) = PendingPeer::Sequential(None);
+    }
+
+    // None discards the attempt before backoff, including when cancellation
+    // or a deadline prevents the replacement from ever reaching the wire.
+    pub(crate) fn resolve_retry_trailer(&self, selected: Option<&Status>) {
+        if self.inner.rule.headers.is_none() || self.inner.peer_logged.load(Ordering::Relaxed) {
+            return;
+        }
+        let pending = {
+            let mut slot = self.inner.peer.lock().unwrap_or_else(|e| e.into_inner());
+            match &mut *slot {
+                PendingPeer::Sequential(pending) => pending.take(),
+                PendingPeer::Explicit(_) => return,
+            }
+        };
+        if let (Some(status), Some((code, peer))) = (selected, pending) {
+            if status.is_peer_error() && status.code() == code {
+                self.emit_trailer(status.metadata(), status, || peer);
+            }
+        }
     }
 
     // Sequential retries share a logical request. Keep the cancellation guard
@@ -318,6 +352,31 @@ impl CallLogger {
     }
 
     pub(crate) fn log_trailer_from(
+        &self,
+        md: &Metadata,
+        status: &Status,
+        peer: impl FnOnce() -> Option<SocketAddr>,
+    ) {
+        if self.inner.rule.headers.is_some()
+            && self.inner.request_header_logged.load(Ordering::Relaxed)
+            && !self.inner.peer_logged.load(Ordering::Relaxed)
+            && status.is_peer_error()
+        {
+            let address = peer();
+            {
+                let mut slot = self.inner.peer.lock().unwrap_or_else(|e| e.into_inner());
+                if let PendingPeer::Sequential(pending) = &mut *slot {
+                    *pending = Some((status.code(), address));
+                    return;
+                }
+            }
+            self.emit_trailer(md, status, || address);
+        } else {
+            self.emit_trailer(md, status, peer);
+        }
+    }
+
+    fn emit_trailer(
         &self,
         md: &Metadata,
         status: &Status,
@@ -504,11 +563,10 @@ impl CallLogger {
         if let Some(peer) = peer() {
             return Some(log_address(peer));
         }
-        self.inner
-            .peer
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
+        match &mut *self.inner.peer.lock().unwrap_or_else(|e| e.into_inner()) {
+            PendingPeer::Explicit(peer) => peer.take(),
+            PendingPeer::Sequential(_) => None,
+        }
     }
 
     fn emit(

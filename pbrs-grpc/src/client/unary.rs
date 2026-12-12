@@ -727,6 +727,10 @@ impl super::Channel {
                         )
                         .await;
                 }
+                let retry_log = tap.as_ref().filter(|_| retry_policy.is_some());
+                if let Some(log) = retry_log {
+                    log.defer_retry_trailers();
+                }
                 let mut replay = RequestReplay::new(frame, retry_policy.is_some(), wire.limits);
                 let mut attempt_idx = 1u32;
                 let mut policy_attempts = 1u32;
@@ -931,6 +935,11 @@ impl super::Channel {
                                     )
                                     .await
                                 };
+                                if let Some(log) = retry_log {
+                                    let retrying =
+                                        matches!(decision, PolicyDecision::Proceed { .. });
+                                    log.resolve_retry_trailer((!retrying).then_some(status));
+                                }
                                 match decision {
                                     PolicyDecision::Proceed {
                                         delay,

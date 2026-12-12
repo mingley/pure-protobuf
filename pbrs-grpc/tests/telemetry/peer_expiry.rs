@@ -47,11 +47,9 @@ impl Policy {
     }
 }
 
-// This test checks the final result independently of whether the binary
-// logger includes the uncommitted first attempt.
-fn final_trailer(record: &LogRecord) -> Option<u32> {
+fn trailer_code(record: &LogRecord) -> Option<u32> {
     match &record.entry.payload {
-        Some(Payload::Trailer(t)) if t.status_message != "retry" => Some(t.status_code),
+        Some(Payload::Trailer(t)) => Some(t.status_code),
         _ => None,
     }
 }
@@ -65,7 +63,7 @@ struct TrailerSink {
 impl Sink for TrailerSink {
     fn emit(&self, record: &LogRecord) {
         self.captured.emit(record);
-        if self.delayed && final_trailer(record).is_some() {
+        if self.delayed && trailer_code(record).is_some() {
             // The synchronous callback runs after the client has the peer status.
             // Advance the paused clock before returning, without a wall-clock race.
             let mut advance = std::pin::pin!(tokio::time::advance(Duration::from_secs(6)));
@@ -93,6 +91,11 @@ async fn check(rpc: Rpc, reply: Reply, delayed: bool, policy: Policy, attempts: 
         let head = http::Response::builder()
             .header("content-type", "application/grpc")
             .header("x-terminal", "peer");
+        let head = if matches!(policy, Policy::RetryUnavailable) && attempts == 1 {
+            head.header("grpc-retry-pushback-ms", "-1")
+        } else {
+            head
+        };
         let response = match reply {
             Reply::Grpc(code) => Some(
                 head.header("grpc-status", code as u32)
@@ -160,7 +163,7 @@ async fn check(rpc: Rpc, reply: Reply, delayed: bool, policy: Policy, attempts: 
 
     assert_deadline_lifecycle(&observer.events(), code, timer, attempts);
     let records = sink.captured.records();
-    let trailers: Vec<_> = records.iter().filter_map(final_trailer).collect();
+    let trailers: Vec<_> = records.iter().filter_map(trailer_code).collect();
     if timer {
         assert!(trailers.is_empty());
     } else {
@@ -204,7 +207,8 @@ async fn logging_a_peer_trailer_at_the_upload_retry_limit() {
         for delayed in [false, true] {
             check(rpc, reply, delayed, Policy::RetryUnavailable, 2).await;
         }
-        // The first response consumes the remaining time. No new attempt can start.
+        // Negative pushback selects the first rejection. Its callback can cross
+        // expiry, just like the last allowed attempt above.
         check(rpc, reply, true, Policy::RetryUnavailable, 1).await;
     }
 }

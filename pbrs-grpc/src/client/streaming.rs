@@ -1827,6 +1827,10 @@ impl super::Channel {
                 let method = Self::method_entry(state.as_deref(), path);
                 let retry_policy = method.and_then(|m| m.retry_policy.as_ref());
                 let throttler = state.as_ref().and_then(|s| s.throttler.as_ref());
+                let retry_log = tap.as_ref().filter(|_| retry_policy.is_some());
+                if let Some(log) = retry_log {
+                    log.defer_retry_trailers();
+                }
                 let mut replay = RequestReplay::new(frame, retry_policy.is_some(), wire.limits);
                 let mut attempt_idx = 1u32;
                 let mut policy_attempts = 1u32;
@@ -2034,6 +2038,10 @@ impl super::Channel {
                             } else {
                                 PolicyDecision::Declined
                             };
+                            if let Some(log) = retry_log {
+                                let retrying = matches!(decision, PolicyDecision::Proceed { .. });
+                                log.resolve_retry_trailer((!retrying).then_some(&status));
+                            }
                             match decision {
                                 PolicyDecision::Proceed {
                                     delay,

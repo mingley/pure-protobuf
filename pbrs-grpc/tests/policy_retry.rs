@@ -740,7 +740,8 @@ async fn bidi_retries_when_the_peer_replies_during_half_close_logging() {
     struct HoldFirstClose {
         closes: AtomicUsize,
         trailers: AtomicUsize,
-        received: tokio::sync::Notify,
+        entered: tokio::sync::Notify,
+        release: tokio::sync::Notify,
     }
     impl Sink for HoldFirstClose {
         fn emit(&self, record: &LogRecord) {
@@ -748,18 +749,18 @@ async fn bidi_retries_when_the_peer_replies_during_half_close_logging() {
                 EventType::ClientHalfClose if self.closes.fetch_add(1, Ordering::SeqCst) == 0 => {
                     // Force the first rejection to arrive before the writer
                     // returns from its half-close callback.
+                    self.entered.notify_one();
                     tokio::task::block_in_place(|| {
                         tokio::runtime::Handle::current()
                             .block_on(tokio::time::timeout(
                                 Duration::from_secs(5),
-                                self.received.notified(),
+                                self.release.notified(),
                             ))
                             .expect("rejection while the half-close callback is live");
                     });
                 }
                 EventType::ServerTrailer => {
                     self.trailers.fetch_add(1, Ordering::SeqCst);
-                    self.received.notify_one();
                 }
                 _ => {}
             }
@@ -767,7 +768,38 @@ async fn bidi_retries_when_the_peer_replies_during_half_close_logging() {
     }
 
     let sink = Arc::new(HoldFirstClose::default());
-    let (channel, mut requests, _guard) = upload_peer().await;
+    // A discarded trailer has no sink callback. Use the connection instead
+    // to prove the first rejection arrived while the writer was still parked.
+    let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+    let (ack, acknowledged) = tokio::sync::oneshot::channel();
+    let (tx, mut requests) = tokio::sync::mpsc::unbounded_channel::<UploadAttempt>();
+    let held = sink.clone();
+    let _guard = common::ServerGuard(tokio::spawn(async move {
+        let mut conn = h2::server::handshake(server_io).await.unwrap();
+        let mut ping = conn.ping_pong().unwrap();
+        let (request, respond) = conn.accept().await.unwrap().unwrap();
+        let first = tokio::select! {
+            body = upload_body(request) => body,
+            other = conn.accept() => panic!("early retry: {other:?}"),
+        };
+        held.entered.notified().await;
+        reject_upload(respond, "0");
+        // Flush the small response into the empty duplex buffer before PING.
+        std::future::poll_fn(|cx| {
+            assert!(conn.poll_accept(cx).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+        tokio::select! {
+            result = ping.ping(h2::Ping::opaque()) => result.unwrap(),
+            other = conn.accept() => panic!("retry before rejection acknowledgement: {other:?}"),
+        };
+        ack.send(first).unwrap();
+        while let Some(Ok(attempt)) = conn.accept().await {
+            tx.send(attempt).unwrap();
+        }
+    }));
+    let channel = Channel::from_io(client_io, "localhost").await.unwrap();
     let channel = channel
         .binary_logger(BinaryLogger::new(
             BinaryLogFilter::parse("*").unwrap(),
@@ -781,11 +813,21 @@ async fn bidi_retries_when_the_peer_replies_during_half_close_logging() {
             channel.bidi::<HelloRequest, HelloReply>(STREAM_HELLO, Request::new(()));
         sender.send(req("hello")).await.unwrap();
         sender.close();
-        let pending = tokio::spawn(call);
-        let (request, respond) = requests.recv().await.unwrap();
-        let first = upload_body(request).await;
+        let mut call = call;
+        let first = tokio::select! {
+            payload = acknowledged => payload.unwrap(),
+            result = &mut call => panic!("finished while writer blocked: {result:?}"),
+        };
         assert_eq!(first[0], 1, "expected a compressed envelope");
-        reject_upload(respond, "0");
+        // Drive the call through the ready head and into the writer join.
+        std::future::poll_fn(|cx| {
+            assert!(std::pin::Pin::new(&mut call).poll(cx).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+        assert_eq!(sink.trailers.load(Ordering::SeqCst), 0);
+        sink.release.notify_one();
+        let pending = tokio::spawn(call);
         let (request, respond) = requests.recv().await.unwrap();
         assert_previous_attempts(request.headers(), Some(1));
         assert_eq!(upload_body(request).await, first);
@@ -797,7 +839,7 @@ async fn bidi_retries_when_the_peer_replies_during_half_close_logging() {
     .await
     .expect("lost a completed upload during logging");
     assert_eq!(sink.closes.load(Ordering::SeqCst), 1);
-    assert_eq!(sink.trailers.load(Ordering::SeqCst), 2);
+    assert_eq!(sink.trailers.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
@@ -1300,7 +1342,7 @@ async fn upload_replays_exact_compressed_and_empty_frames_without_reencoding(liv
             .iter()
             .filter(|r| r.entry.event == EventType::ServerTrailer)
             .count(),
-        2
+        1
     );
     assert!(channel.is_byte_budget_quiescent());
 }
@@ -1318,6 +1360,7 @@ async fn live_upload_observes_cancellation_and_deadline_during_pushback() {
 async fn upload_observes_cancellation_and_deadline_during_pushback(live: bool) {
     for cancel in [true, false] {
         let (channel, mut requests, _guard) = upload_peer().await;
+        let (channel, sink) = binlog::with_log(channel);
         let (channel, ended) = observe_attempts(
             channel
                 .max_concurrent_rpcs(1)
@@ -1361,6 +1404,12 @@ async fn upload_observes_cancellation_and_deadline_during_pushback(live: bool) {
         })
         .await
         .expect("pushback outlived cancellation or deadline");
+        assert!(
+            !sink
+                .records()
+                .iter()
+                .any(|r| r.entry.event == pbrs_grpc::binlog::EventType::ServerTrailer)
+        );
         assert_eq!(
             status.code(),
             if cancel {
