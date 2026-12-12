@@ -3386,6 +3386,91 @@
    ]
   },
   {
+   "id": "PK-14j",
+   "title": "Collect packed scalars directly from generated setters",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-14i",
+    "GN-02a"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/codegen/encode.rs",
+    "bench/src/main.rs",
+    "tests/proof/codec_benchmark/src/main.rs",
+    "docs/evidence/packed-construction-20261211/README.md",
+    "docs/evidence/packed-fixed-20261212/README.md",
+    "docs/unsafe-invariants.md",
+    "docs/evidence/packed-direct-20261212/README.md",
+    "docs/evidence/packed-empty-20261212/README.md",
+    "docs/evidence/writer-prefix-20261212/README.md",
+    "docs/evidence/packed-edits-20261212/README.md",
+    "docs/evidence/packed-cache-20261212/README.md",
+    "src/repeated.rs",
+    "docs/evidence/packed-replace-20261212/README.md",
+    "src/codegen/messages.rs",
+    "docs/codegen-compatibility.md",
+    "docs/evidence/packed-conversion-20261212/README.md"
+   ],
+   "write": [
+    "docs/evidence/packed-collect-20261212/",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/runtime.rs",
+    "tests/repeated_storage.rs",
+    "docs/gap-audit.md",
+    "docs/benchmarks.md",
+    "CHANGELOG.md",
+    "docs/evidence/packed-conversion-20261212/README.md",
+    "src/codegen/messages.rs",
+    "docs/codegen-compatibility.md",
+    "tests/plugin.rs",
+    "tests/codegen_compat.rs",
+    "src/generated/test_messages_proto3.rs",
+    "src/generated/test_messages_proto2.rs",
+    "src/generated/test_messages_proto3_editions.rs",
+    "src/generated/test_messages_proto2_editions.rs",
+    "src/generated/test_messages_edition2023.rs",
+    "src/generated/test_messages_edition_unstable.rs"
+   ],
+   "deliverable": "Compare direct collection into packed storage with the boxed intermediate in generated scalar setters. Evaluate a matched generator and runtime, older generated consumers and inverse compatibility as separate cases.",
+   "accept": [
+    "Capture an instruction baseline and profile on the pinned source. Use the PK-14i matched generated copy, move and refill callers, two Rust compilers and Prost 0.14.4. Require one fewer allocator call on copy and move, no refill increase and the same 1% instruction and 2% timing limits across small and large controls.",
+    "Use pinned regeneration and conformance. Check empty and interrupted replacement, moved capacity, lengths, both outputs, renamed dependencies and alloc-only support. Exercise older runtime and generated-code fixtures. Report any unsupported combinations. Keep rejected runtime or generator code in the experiment only."
+   ],
+   "checks": [
+    "codegen",
+    "regen-check",
+    "codegen-harness",
+    "conformance",
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A13",
+    "A14",
+    "A15"
+   ],
+   "status": "done",
+   "evidence": [
+    "On c9e6fb6, bash docs/evidence/packed-collect-20261212/replay.sh checks the saved data. See its README for fresh paired builds, published consumers and renamed dependencies. Direct collection saved one allocation per copy and move at 16 and 256 words in both Rust 1.100.0 and 1.85.0. Calls went from 4/3/1 to 3/2/1 for copy/move/refill vs Prost 0.14.4 at 1/0/0.",
+    "Current paired Prost/pbrs CPU ratios were 1.289–2.695 across the six cases. Only the trial's 256-word refill crossed 3× in the median and it bypassed the setter. Identical binaries gave 0.926–1.115 CPU ratios. No timing claim. Instructions stayed within 1%, but five of 28 long writes, 17/40 default and 8/20 heap large cases exceeded 2% extra CPU. Rejected the trial.",
+    "At 1848166, cargo test --locked -p pbrs --test codegen_compat --test runtime --test repeated_storage packed_setter checks frozen cached setters, moved capacity and interrupted replacement. Passed on stable and MSRV, plus trial on stable. Both plugins passed the renamed consumer and Thumb alloc-only check with the trial runtime. Trial output required FromIterator absent on all five older runtimes. Current output passed on 0.2.1–0.2.4 and needed two missing depth helpers on 0.2.0.",
+    "Regeneration checked 13 files in both builds. Both passed Google v35.1 required twice and recommended once through Edition 2023. Stable core, codegen, harness, clippy and docs passed. The two optional Edition 2024 plugin tests require protoc 36.1 and were skipped.",
+    "Compare serialized_len with Prost encoded_len separately and together with the first write on a fresh 5 MB field. Trial storage still requested 5 MB more than Prost. Include parsed forwarding, edits, both outputs and 1/2/8 sends per update. Require isolated-host control runs and per-case latency evidence."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "GN-02",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-15",
    "title": "Tune medium-string ownership thresholds",
    "lane": "PK",

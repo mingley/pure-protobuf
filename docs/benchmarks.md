@@ -153,9 +153,11 @@ field can still allocate. An unchanged repeat can reuse its cached bytes.
   clearing the field. The [generated setter](../tests/runtime.rs) collects
   before replacing. Clearing then extending changes the original immediately.
 
-Compare [copy, move and refill costs](evidence/packed-conversion-20261212/README.md)
-or [first writes, repeats and edits](evidence/packed-cache-20261212/README.md)
-with Prost.
+Compare [copy, move and refill costs](evidence/packed-collect-20261212/README.md)
+with Prost for the same input ownership. Moving skips a value copy.
+The first write can still allocate to cache the encoding. If you often
+send the same message, measure [first writes, repeats and edits](evidence/packed-cache-20261212/README.md)
+separately.
 
 ### Update or discard packed values
 

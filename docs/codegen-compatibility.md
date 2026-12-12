@@ -244,6 +244,23 @@ The tests in `tests/codegen_compat.rs` validate schema evolution across frozen v
 - **Oneof invariant.** Setting any alternative in a `oneof` immediately clears all sibling alternatives and dirty flags.
 - **Cache invalidation.** Generated messages maintain an internal `CachedSize`. Every field mutation (`set_*`, `_mut()`, `clear_*`, `clear()`) invalidates the cached length, so later `compute_size()` and `serialize()` calls reflect the updated payload exactly.
 
+#### Test a runtime upgrade with frozen bindings
+
+If you ship checked-in bindings, test a runtime upgrade with the old
+generated files still in place. From the repository root, run the
+[frozen consumer test](../tests/codegen_compat.rs) for a packed field.
+
+```sh
+cargo test --locked -p pbrs --test codegen_compat frozen_packed_setter
+```
+
+The [v1 setter](../tests/fixtures/codegen-compat/v1_generated.rs) replaces
+a previously serialized list with `[127, 128]`, clears it with an empty
+iterator and appends `16_384`. After each change the test checks the length,
+the exact bytes and the values read by [v2](../tests/fixtures/codegen-compat/v2_generated.rs).
+In your application, repeat this check with a message you actually store
+or send, then regenerate with the matching plugin and run it again.
+
 ### 8.4 gRPC Service Stub Evolution (All 4 Call Shapes)
 
 Both native `pbrs-grpc` (kernel) and `protobuf-tonic` (tonic) stub flavours generate consistent, strongly typed client and server stubs for all four canonical gRPC communication patterns:

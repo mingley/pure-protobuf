@@ -1,0 +1,45 @@
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -304,4 +304,10 @@
+ }
+
++impl<C: PackedCodec> FromIterator<C::Elem> for Packed<C> {
++    fn from_iter<I: IntoIterator<Item = C::Elem>>(iter: I) -> Self {
++        Self::from_vec(iter.into_iter().collect())
++    }
++}
++
+ impl<C: PackedCodec> Packed<C> {
+     #[inline]
+@@ -316,5 +322,8 @@
+
+     pub fn from_repeated(r: Repeated<C::Elem>) -> Self {
+-        let v = r.into_vec();
++        Self::from_vec(r.into_vec())
++    }
++
++    fn from_vec(v: Vec<C::Elem>) -> Self {
+         if v.is_empty() {
+             return Self::new();
+--- a/src/codegen/messages.rs
++++ b/src/codegen/messages.rs
+@@ -821,15 +821,8 @@
+         );
+         emit_set_doc(src, desc, f);
+-        if is_packed_scalar(f) {
+-            let _ = writeln!(
+-                src,
+-                "    pub fn set_{m}(&mut self, v: impl ::core::iter::IntoIterator<Item = {t}>) {{ self.cached_size.dirty(); {st} = {runtime}::rt::Packed::from_repeated(v.into_iter().collect()); }}"
+-            );
+-        } else {
+-            let _ = writeln!(
+-                src,
+-                "    pub fn set_{m}(&mut self, v: impl ::core::iter::IntoIterator<Item = {t}>) {{ self.cached_size.dirty(); {st} = v.into_iter().collect(); }}"
+-            );
+-        }
++        let _ = writeln!(
++            src,
++            "    pub fn set_{m}(&mut self, v: impl ::core::iter::IntoIterator<Item = {t}>) {{ self.cached_size.dirty(); {st} = v.into_iter().collect(); }}"
++        );
+         if f.field_type == FieldType::Bytes && is_selected_bytes(f) {
+             emit_bytes_shared_accessor(src, f, cold);

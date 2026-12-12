@@ -70,13 +70,10 @@ using just `base.replace.cpu` and `trial.replace.cpu`.
 
 ## Next experiment
 
-Try collecting straight into `Packed<C>` through `FromIterator<C::Elem>`
-in an isolated generator and runtime pair. Keep the existing constructor for
-older generated code. Check the [runtime matrix](../packed-fallback-20261212/README.md#runtime-versions)
-before changing emission. Older runtimes lack the trait implementation.
-Preserve empty input, interrupted collection, spare capacity, renamed
-dependencies and alloc-only builds. Require one fewer call for copy and
-move in the timing executable and repeat the instruction and timing checks.
+[Direct collection into packed storage](../packed-collect-20261212/README.md)
+saved the temporary box on both compilers. That trial missed the timing
+limits and required a trait absent from older runtimes. The existing
+setter remains in place.
 
 ## Replay
 
