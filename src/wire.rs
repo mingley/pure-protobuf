@@ -1557,7 +1557,7 @@ mod tests {
         use crate::packed::{PackedCodec, VarintU64};
 
         for size in [
-            159, 160, 161, 319, 320, 321, 639, 640, 641, 1279, 1280, 1281,
+            79, 80, 81, 159, 160, 161, 319, 320, 321, 639, 640, 641, 1279, 1280, 1281,
         ] {
             let mut bytes = vec![0; size];
             for group in bytes.chunks_exact_mut(10) {
@@ -1576,6 +1576,16 @@ mod tests {
         values.clear();
         assert!(VarintU64::decode(&[0xff; 4096], &mut values).is_err());
         assert!(values.is_empty());
+        assert_eq!(values.capacity(), before);
+
+        // Later terminators in a malformed medium list do not justify
+        // growing caller storage or accepting an overflowing first value.
+        let mut invalid = [0; 160];
+        invalid[..10].fill(0xff);
+        check_one_varint_input(&invalid);
+        values.push(42);
+        assert!(VarintU64::decode(&invalid, &mut values).is_err());
+        assert_eq!(values, [42]);
         assert_eq!(values.capacity(), before);
     }
 

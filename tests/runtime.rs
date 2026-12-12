@@ -163,6 +163,28 @@ fn packed_wide_int64_runs_read_and_reserialize_in_order() {
 }
 
 #[test]
+fn packed_mixed_lists_keep_order_across_the_reservation_boundary() {
+    for short in [0, 1, 8, 9, 15] {
+        let mut values = vec![7; short];
+        values.extend_from_slice(&[-1; 8]);
+        for _ in 0..2 {
+            let mut message = TestAllTypesProto3::new();
+            message.set_packed_int64(values.iter().copied());
+            let bytes = Serialize::serialize(&message).unwrap();
+            assert_eq!(bytes.len(), 3 + short + 80);
+            let mut parsed = TestAllTypesProto3::parse(&bytes).unwrap();
+            assert_eq!(parsed.packed_int64().iter().collect::<Vec<_>>(), values);
+            parsed.packed_int64_mut().push(99);
+            let edited = Serialize::serialize(&parsed).unwrap();
+            let reparsed = TestAllTypesProto3::parse(&edited).unwrap();
+            let expected = values.iter().copied().chain([99]);
+            assert!(reparsed.packed_int64().iter().eq(expected));
+            values.reverse();
+        }
+    }
+}
+
+#[test]
 fn packed_zigzag_pairs_end_before_at_and_after_the_window() {
     for second in 7..=10 {
         // Field 80. Eight bytes of set payload bits encode -2^55.
