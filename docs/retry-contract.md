@@ -77,9 +77,10 @@ uppercase name even when the selected gRFC permits either form.
   cancellation and the overall deadline before admitting a pending hedge.
   While a send waits for throttling, it also listens for completed outcomes.
   An outcome ready when polled takes priority over admission.
-- Sequential unary and replayable pre-commit server-streaming calls debit
-  `retryThrottling` on each qualifying failure, even the final allowed
-  attempt. Ordinary fatal application statuses leave the bucket alone.
+- Sequential unary and server-streaming calls debit `retryThrottling`
+  for a qualifying trailers-only failure even on the last attempt or when
+  [the request exceeds replay storage](service-config.md#63-replay-byte-budget-rt-06).
+  Ordinary fatal application statuses leave the bucket alone.
   An explicit refusal to retry costs one token. A retry requires more
   than half the capacity after this debit. Unary success refunds the
   configured ratio.

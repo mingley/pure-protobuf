@@ -9,7 +9,11 @@ use super::{
     first_of, note_client_stream_end, policy_retry_delay, prefer_deadline, reject_attempt,
     remaining_timeout, response_commits, retry_exhausted, upload_failure_status,
 };
-use crate::client::{Channel, call::Opened, retry::POLICY_REPLAY_BYTES};
+use crate::client::{
+    Channel,
+    call::Opened,
+    retry::{POLICY_REPLAY_BYTES, PolicyAttempt},
+};
 use crate::codec::HEADER_LEN;
 use crate::rpc_cancel::RpcCancel;
 use crate::service_config::{CallRetryThrottle, RetryPolicy, RetryThrottler};
@@ -781,7 +785,7 @@ where
             throttler,
             Some(policy),
             &status,
-            attempts,
+            PolicyAttempt::Retained(attempts),
             &mut backoff,
             false,
             cancelled,

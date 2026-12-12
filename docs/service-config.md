@@ -213,6 +213,8 @@ use the following rules.
   no policy or transparent replacement follows its failure. Upload and binary
   logging release their frame owners before waiting for the response. Gzip
   expansion can exhaust replay storage without rejecting a valid first send.
+  If the server rejects that send before ordinary response headers, a
+  qualifying failure still counts toward [throttling](#8-throttling).
 - Bounded policy backoff holds the frame and RPC admission but no connection
   slot, stream, or byte permit. This is logical payload accounting, not an
   allocator/RSS cap: shared slices can retain larger backing allocations,
@@ -380,6 +382,14 @@ successes. Java and C-core truncate that ratio to `0.500`.
   A qualifying last attempt still costs a token. A retry can proceed only
   when the balance **after that debit** exceeds half of `maxTokens`.
   Every call can send its first attempt.
+- When a unary or server-streaming request exceeds replay storage, the
+  original send can still reach the server. A trailers-only response with
+  a listed code, a refusal to retry, or both costs **one** token. The client
+  returns the peer status without scheduling another attempt. A request
+  rejected locally before dispatch costs zero. In the
+  [same-channel comparison](evidence/grpc-replay-throttle-20261212/README.md),
+  the next call made two attempts with the native client and three with
+  grpcio 1.84.0 after a qualifying response.
 - A successful sequential unary call credits `tokenRatio` up to the
   capacity, including on a method without a retry policy. A server refusal
   also applies on an unconfigured method. Other fatal statuses, local

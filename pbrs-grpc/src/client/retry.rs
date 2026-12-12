@@ -229,6 +229,14 @@ impl RequestReplay {
         self.allowed
     }
 
+    pub(super) fn policy_attempt(&self, attempts_made: u32) -> PolicyAttempt {
+        if self.allowed {
+            PolicyAttempt::Retained(attempts_made)
+        } else {
+            PolicyAttempt::ReplayOverflow
+        }
+    }
+
     pub(crate) fn total_len(&self) -> usize {
         self.frame.total_len()
     }
@@ -250,7 +258,7 @@ impl RequestReplay {
 ///
 /// Distinct from a bare delay: the variants tell the caller which
 /// [`RetryStats`] counter to record. `Declined` covers no policy, exhausted
-/// attempts, cancellation, and non-retryable codes.
+/// attempts, replay overflow, cancellation, and non-retryable codes.
 pub(crate) enum PolicyDecision {
     /// Retry after this delay. `via_pushback` records whether the server
     /// supplied it.
@@ -259,7 +267,7 @@ pub(crate) enum PolicyDecision {
     Throttled,
     /// The server sent `DoNotRetry` pushback.
     PushbackRefused,
-    /// No policy, attempts exhausted, cancelled, or a non-retryable code (a
+    /// No policy, no replay, attempts exhausted, cancelled, or a non-retryable code (a
     /// per-attempt timeout counts as retryable on its own).
     Declined,
 }
@@ -284,12 +292,18 @@ pub(super) fn attempt_timed_out(
         })
 }
 
+/// A request can reach the peer even if it could not be retained for retry.
+pub(super) enum PolicyAttempt {
+    Retained(u32),
+    ReplayOverflow,
+}
+
 /// Decide whether `status` earns another attempt under `policy`.
-pub(crate) async fn policy_retry_delay(
+pub(super) async fn policy_retry_delay(
     throttler: Option<&crate::service_config::RetryThrottler>,
     policy: Option<&RetryPolicy>,
     status: &Status,
-    attempts_made: u32,
+    attempt: PolicyAttempt,
     backoff_index: &mut u32,
     per_attempt_timeout: bool,
     cancelled: bool,
@@ -303,12 +317,20 @@ pub(crate) async fn policy_retry_delay(
     if cancelled || !(refused || retryable) {
         return PolicyDecision::Declined;
     }
-    // A6 charges a qualifying attempt even when it exhausts maxAttempts.
+    // A trailers-only rejection still counts against the shared throttle if
+    // the request exceeded replay storage. Keep local and transport failures
+    // on the single-send path out of this accounting.
+    if matches!(attempt, PolicyAttempt::ReplayOverflow)
+        && (!status.is_peer_or_transport_error() || status.is_transport())
+    {
+        return PolicyDecision::Declined;
+    }
+    // Debit once, before checking replay space or the remaining attempts.
     let allowed = match throttler {
         Some(bucket) => bucket.debit_allows_retry().await,
         None => true,
     };
-    let Some(policy) = policy else {
+    let (Some(policy), PolicyAttempt::Retained(attempts_made)) = (policy, attempt) else {
         return PolicyDecision::Declined;
     };
     if attempts_made >= policy.max_attempts {
@@ -1109,6 +1131,45 @@ impl super::Channel {
                 return Err(status);
             }
         }
+    }
+}
+
+#[tokio::test]
+async fn replay_overflow_ignores_local_transport_and_cancelled_failures() {
+    use crate::service_config::{RetryThrottler, RetryThrottling};
+    let bucket = RetryThrottler::new(&RetryThrottling {
+        max_tokens: 6.0,
+        token_ratio: 1.0,
+    });
+    let policy = RetryPolicy {
+        max_attempts: 3,
+        initial_backoff: Duration::ZERO,
+        max_backoff: Duration::ZERO,
+        backoff_multiplier: 1.0,
+        per_attempt_recv_timeout: None,
+        retryable_status_codes: [crate::Code::Unavailable].into(),
+    };
+    let mut peer = Status::unavailable("scripted");
+    peer.set_peer_metadata(crate::metadata::Metadata::default());
+    for (status, cancelled) in [
+        (Status::unavailable("local"), false),
+        (Status::stream_closed(), false),
+        (peer, true),
+    ] {
+        let mut backoff = 0;
+        let decision = policy_retry_delay(
+            Some(&bucket),
+            Some(&policy),
+            &status,
+            PolicyAttempt::ReplayOverflow,
+            &mut backoff,
+            false,
+            cancelled,
+        )
+        .await;
+        assert!(matches!(decision, PolicyDecision::Declined));
+        assert_eq!(bucket.tokens().await, 6.0);
+        assert_eq!(backoff, 0);
     }
 }
 

@@ -1,0 +1,10 @@
+{"method": "Prime", "case": "listed", "first": [null], "probe": [null, "1", "2"]}
+{"method": "Prime", "case": "refusal", "first": [null], "probe": [null, "1", "2"]}
+{"method": "Prime", "case": "fatal", "first": [null], "probe": [null, "1", "2"]}
+{"method": "Prime", "case": "both", "first": [null], "probe": [null, "1", "2"]}
+{"method": "Prime", "case": "fits", "first": [null], "probe": [null, "1"]}
+{"method": "Stream", "case": "listed", "first": [null], "probe": [null, "1", "2"]}
+{"method": "Stream", "case": "refusal", "first": [null], "probe": [null, "1", "2"]}
+{"method": "Stream", "case": "fatal", "first": [null], "probe": [null, "1", "2"]}
+{"method": "Stream", "case": "both", "first": [null], "probe": [null, "1", "2"]}
+{"method": "Stream", "case": "fits", "first": [null], "probe": [null, "1"]}

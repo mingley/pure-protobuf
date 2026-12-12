@@ -14210,6 +14210,60 @@
    ]
   },
   {
+   "id": "GF-07k",
+   "title": "Charge qualifying failures after a request exceeds its replay budget",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07j"
+   ],
+   "read": [
+    "docs/plan/world-class/README.md",
+    "docs/service-config.md",
+    "pbrs-grpc/src/client/streaming/upload_retry.rs",
+    "pbrs-grpc/src/service_config.rs",
+    "pbrs-grpc/src/status.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/retry.rs",
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/client/streaming/upload_retry.rs",
+    "pbrs-grpc/tests/policy_retry.rs",
+    "docs/service-config.md",
+    "docs/retry-contract.md",
+    "docs/gap-audit.md",
+    "docs/evidence/grpc-replay-throttle-20261212/",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Preserve a single send when a unary or server-streaming request exceeds replay storage. Verify that a qualifying peer failure affects the next call on the same channel without charging an unsent request.",
+   "accept": [
+    "Reproduce a missed debit through the public channel. Show one dispatch, with exactly one charge on a qualifying failure. Cover both shapes, fatal status, refusal, and local rejection before dispatch.",
+    "Preserve cancellation, deadline, response commitment, retries, byte permits and counters. Check an official implementation, distinguish its buffer settings and record remaining FL-09 work."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "relates": [
+    "FL-09"
+   ],
+   "evidence": [
+    "At 6430407d65ad3441700ff0342276bb044d2f62a5, cargo test --locked -p pbrs-grpc --test policy_retry replay_overflow failed both public cases. A listed rejection of a single send above replay storage allowed three probe attempts instead of two.",
+    "cargo test --locked -p pbrs-grpc --lib --test policy_retry replay_overflow checks both native shapes, gzip expansion, listed status, explicit refusal, both together, fatal status, byte permits and counters. The unit control excludes local errors, transport loss and cancellation. The oversized_policy_request test confirms zero sends and no debit on local rejection. Both new public tests passed on Rust 1.85.0 too.",
+    "docs/evidence/grpc-replay-throttle-20261212/README.md pins sources and commands. Three repetitions per client against a grpcio 1.84.0 server gave two probe sends for each qualifying overflow with GF-07k and three for both the base and grpcio client. With more replay space all three clients sent two after a refusal. The native contract charges the qualifying peer failure once. FL-09 remains open for concurrent load, recovery and post-commit events."
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

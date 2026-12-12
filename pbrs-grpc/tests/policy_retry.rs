@@ -2781,6 +2781,88 @@ async fn transparent_replacement_does_not_count_the_policy_dispatch_twice() {
     }
 }
 
+async fn replay_overflow_debit(server_stream: bool) {
+    let json = r#"{"methodConfig":[{"name":[{}],"retryPolicy":{
+        "maxAttempts":3,"initialBackoff":"0s","maxBackoff":"0s",
+        "backoffMultiplier":1,"retryableStatusCodes":["UNAVAILABLE"]}}],
+        "retryThrottling":{"maxTokens":6,"tokenRatio":1}}"#;
+    for (code, refusal, expected_attempts) in [
+        (Code::Unavailable, false, 2),
+        (Code::Unavailable, true, 2),
+        (Code::InvalidArgument, true, 2),
+        (Code::InvalidArgument, false, 3),
+    ] {
+        let first = if refusal {
+            Step::FailPushback(code, Pushback::DoNotRetry)
+        } else {
+            Step::Fail(code)
+        };
+        let stream = if refusal {
+            StreamStep::FailPushback(code, Pushback::DoNotRetry)
+        } else {
+            StreamStep::Fail(code)
+        };
+        // The probe always uses unary, including after a streaming rejection.
+        let mut steps = vec![Step::Fail(Code::Unavailable)];
+        if !server_stream {
+            steps.insert(0, first);
+        }
+        let service = Scripted::new(steps).with_streams(vec![stream]);
+        let (service, channel, _guard) = channel_with(service, json).await;
+        let channel = channel.max_encoding_message_size(8);
+        // Five protobuf bytes fit. Gzip expands them beyond the replay limit.
+        let mut request = Request::new(req("ada"));
+        request.set_compress(true);
+        request.set_timeout(CALL_BUDGET);
+        let status = if server_stream {
+            channel
+                .server_streaming::<_, HelloReply>(SERVER_HELLO, request)
+                .await
+                .unwrap_err()
+        } else {
+            channel
+                .unary::<_, HelloReply>(SAY_HELLO, request)
+                .await
+                .unwrap_err()
+        };
+        assert_eq!(status.code(), code);
+        assert_eq!(status.message(), "scripted");
+        assert_eq!(service.calls() + service.stream_calls(), 1);
+        assert_eq!(channel.byte_budget_allocated(), 0);
+        let stats = channel.retry_stats();
+        assert_eq!(stats.policy_retries, 0);
+        assert_eq!(stats.pushback_refusals, 0);
+        assert_eq!(stats.throttled, 0);
+        assert_eq!(stats.exhausted, 0);
+
+        // With one debit the probe goes 5 -> 4 -> 3 and stops at half.
+        // Zero debits permit three sends. Two debits permit only one.
+        let before = service.calls();
+        assert_eq!(
+            say_hello(&channel).await.unwrap_err().code(),
+            Code::Unavailable
+        );
+        assert_eq!(
+            service.calls() - before,
+            expected_attempts,
+            "{code:?} refusal={refusal}"
+        );
+        let stats = channel.retry_stats();
+        assert_eq!(stats.throttled, u64::from(expected_attempts == 2));
+        assert_eq!(stats.exhausted, u64::from(expected_attempts == 3));
+    }
+}
+
+#[tokio::test]
+async fn unary_replay_overflow_charges_qualifying_failure_once() {
+    replay_overflow_debit(false).await;
+}
+
+#[tokio::test]
+async fn streaming_replay_overflow_charges_qualifying_failure_once() {
+    replay_overflow_debit(true).await;
+}
+
 #[tokio::test]
 async fn oversized_policy_request_never_dispatches_or_debits_throttling() {
     let service = Scripted::new(vec![Step::Fail(Code::Unavailable), Step::Ok("recovered")]);

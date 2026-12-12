@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs-grpc` now counts a qualifying server rejection against the shared
+  [retry budget](docs/service-config.md#8-throttling) even when a unary or
+  server-streaming request is too large to replay. The client sends the
+  request once. Later calls on that channel can stop retrying sooner.
+
 - `pbrs-grpc` now preserves a server's `DEADLINE_EXCEEDED` on unary and
   server-streaming calls with [timeout-only retries](docs/service-config.md#62-deadline-budget-rt-03).
   Listing that code still allows a retry. The client no longer counts these

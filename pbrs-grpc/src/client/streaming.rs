@@ -2040,12 +2040,12 @@ impl super::Channel {
                                 cancel_rx.is_cancelled() || remaining_timeout(deadline).is_err();
                             let per_attempt_timeout = !cancelled
                                 && attempt_timed_out(&status, attempt_deadline, deadline);
-                            let decision = if !response_committed && replay.allowed() {
+                            let decision = if !response_committed {
                                 policy_retry_delay(
                                     throttler.map(Arc::as_ref),
                                     retry_policy,
                                     &status,
-                                    policy_attempts,
+                                    replay.policy_attempt(policy_attempts),
                                     &mut backoff_index,
                                     per_attempt_timeout,
                                     cancelled,
