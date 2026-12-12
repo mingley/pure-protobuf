@@ -127,6 +127,7 @@ the next write](evidence/packed-sibling-20261212/README.md).
 
 | Read | Scope |
 |---|---|
+| [Generated field order and edits](evidence/writer-prefix-20261212/README.md) | Reproduce a `oneof` byte difference with Prost, then compare 28 writes with and without a shared prefix, December 12 |
 | [Packed fields and generated size](evidence/packed-fallback-20261212/README.md) | Compare 20 public writes, two smaller generators and a fresh consumer on five runtime versions, December 12 |
 | [Codegen target-file cache](benchmarks/codegen-target-cache-20261110.md) | Held match-reuse experiment: grouped and interleaved holdouts, November 10 |
 | [Reading non-minimal protobuf field tags](evidence/bounded-tags-20261212/README.md) | Compare seven parser paths, check the five-byte limit and separate faster key reads from mixed whole-message results, December 12 |

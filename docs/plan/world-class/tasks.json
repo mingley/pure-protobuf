@@ -3489,6 +3489,77 @@
    ]
   },
   {
+   "id": "GN-02b",
+   "title": "Share a leading run of inline fields in generated writers",
+   "lane": "GN",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GN-02a"
+   ],
+   "read": [
+    "src/codegen/parse.rs",
+    "src/codegen/naming.rs",
+    "docs/evidence/packed-fallback-20261212/README.md",
+    "docs/design.md"
+   ],
+   "write": [
+    "src/codegen/parse.rs",
+    "tests/pbrs_build.rs",
+    "docs/gap-audit.md",
+    "docs/scoreboard.md",
+    "docs/benchmarks.md",
+    "docs/guides/migration.md",
+    "docs/design.md",
+    "CHANGELOG.md",
+    "docs/evidence/writer-prefix-20261212/",
+    "src/generated/test_messages_proto3.rs",
+    "src/generated/test_messages_proto2.rs",
+    "src/generated/test_messages_proto3_editions.rs",
+    "src/generated/test_messages_proto2_editions.rs",
+    "src/generated/test_messages_edition2023.rs",
+    "src/generated/test_messages_edition_unstable.rs",
+    "src/generated/struct.rs"
+   ],
+   "deliverable": "Check whether emitting the common prefix once reduces code size without slowing generated writes or changing the wire. Cover inline fields before, between and after fields in optional storage.",
+   "accept": [
+    "Check generated field order with storage absent, populated and cleared and with unknowns. Compare exact output with an independent peer and exercise both sink types. No new API, dependency or unsafe code.",
+    "Regenerate with pinned protoc. Compare source size, executable text, CPU, wall time, allocations and instruction controls against the parent and Prost. Test populated leading fields, packed edits and both output ownership modes. Hold if the 1% instruction or 2% regression checks fail."
+   ],
+   "checks": [
+    "codegen",
+    "regen-check",
+    "codegen-harness",
+    "conformance",
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "B3",
+    "B4",
+    "A1",
+    "A2",
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "GN-02",
+    "PK-28",
+    "PK-14",
+    "BM-03"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop on 25ddd4a. See docs/evidence/writer-prefix-20261212/README.md for commands, measurements and the isolated patch. Seven of 28 public writes reached 3\u00d7 Prost on median paired CPU and three on CPU and elapsed time in all 12 pairs. A 92-byte mixed edit reached 0.70\u00d7 on reused output.",
+    "Sharing the prefix cut 38,759 bytes across seven generated modules and 8,656 bytes of executable text. Instruction controls passed. Six cases exceeded the 2% CPU guard including prefix-edit on both sinks. The trial stayed out.",
+    "04fe09d checks field order before and after clearing lists, unknown capture order and oneof selection. The locked consumer confirmed differing oneof order with Prost 0.14.4 and successful cross-decoding. Rust 1.85, stable, pinned regeneration, codegen harness, Clippy and v35.1 release conformance passed.",
+    "GN-02, PK-28 and PK-14 remain open. Isolate fixed32 sizing after edits. Check a bounded safe writer against prefix-edit, unchanged large repeats, segmented output and all controls before considering changes to generated bindings."
+   ]
+  },
+  {
    "id": "GN-03",
    "title": "Make descriptor embedding optional and shared",
    "lane": "GN",
@@ -9921,7 +9992,7 @@
     "docs/guides/migration.md",
     "tests/"
    ],
-   "deliverable": "Generated write_to emits hot-stored fields before cold-stored fields, so the bytes differ from prost, C++ and Go (field-number order) for the same message. Pick a policy and document it.",
+   "deliverable": "Preserve generated field-number order across storage layouts, document peer differences and measure the cost of retaining that order.",
    "accept": [
     "Either serialize in field-number order at no measured encode cost, or document the order and offer an opt-in deterministic field-number-order mode.",
     "docs/guides/migration.md warns that byte-keyed caches, fingerprints and golden files change when switching from prost.",
@@ -9935,7 +10006,10 @@
     "A1"
    ],
    "relates": [],
-   "notes": "Example: a response message with repeated records at field 1 and an optional sint64 total at field 3 serializes the total first. Same length and semantically equal (prost decodes it to an equal message), but not byte-identical."
+   "notes": "The original inline-before-cold behavior is historical. Numeric order for known fields is already implemented. Check interleaved oneof selection as well as separate storage when comparing byte-keyed output.",
+   "evidence": [
+    "04fe09d and docs/evidence/writer-prefix-20261212/README.md cover interleaved storage and both oneof choices. pbrs and protoc 35.1 wrote fields 4 then 7 where Prost 0.14.4 wrote 7 then 4. Both Rust decoders accepted both. The migration guide covers caches and fingerprints. The prefix trial regressed edited writes. Retaining order without measurable encode cost remains unqualified."
+   ]
   },
   {
    "id": "TC-25",

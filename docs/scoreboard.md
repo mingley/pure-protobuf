@@ -211,6 +211,12 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   from 208.34 to 194.42 ns CPU on reused output. Owned writes of 16
   fixed32 values slowed in 16/16 longer pairs. Both trials stayed out.
   [Compare packed writes, compatibility and generated size](evidence/packed-fallback-20261212/README.md)
+- The `25ddd4a` dev-loop comparison added eight populated cases.
+  Seven of 28 reached 3× Prost on median paired CPU, three on CPU and
+  elapsed time in every round. Sharing the leading fields saved 38,759
+  source bytes. Reused writes of 92 bytes improved in 16/16 longer
+  pairs but slowed in 13/16 when editing one element. The generator
+  stayed unchanged. [Reproduce field order and edits](evidence/writer-prefix-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with

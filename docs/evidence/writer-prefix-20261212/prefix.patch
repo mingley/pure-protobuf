@@ -1,0 +1,26 @@
+--- a/small.rs
++++ b/small.rs
+@@ -3,0 +4,9 @@
++    if case.starts_with("prefix") {
++        // int32 150, sint32 -1, bool true, string "Ada", bytes [0, 255].
++        wire.extend([8, 150, 1, 40, 1, 104, 1, 114, 3, 65, 100, 97, 122, 2, 0, 255]);
++        if matches!(case, "prefix" | "prefix-kept") {
++            return wire;
++        }
++        // Cold repeated int32 (31), then inline repeated string (44).
++        wire.extend([250, 1, 2, 1, 2, 226, 2, 1, 120]);
++    }
+@@ -79,0 +89,4 @@
++            | "prefix"
++            | "prefix-kept"
++            | "prefix-mixed"
++            | "prefix-edit"
+@@ -81 +94 @@
+-    let edit = matches!(case, "edit" | "edit-mixed" | "edit-kept");
++    let edit = matches!(case, "edit" | "edit-mixed" | "edit-kept" | "prefix-edit");
+@@ -90 +103 @@
+-            if matches!(case, "cleared" | "kept" | "edit-kept") {
++            if matches!(case, "cleared" | "kept" | "edit-kept" | "prefix-kept") {
+@@ -118 +131 @@
+-            if matches!(case, "cleared" | "kept" | "edit-kept") {
++            if matches!(case, "cleared" | "kept" | "edit-kept" | "prefix-kept") {

@@ -73,14 +73,17 @@ Ordinary encoding writes to `WireOut`. Native, uncompressed gRPC can carry
 shared `bytes` fields of at least 32 KiB in separate segments. The
 [zero-copy guide](zero-copy.md) gives the conditions and copy accounting.
 
-Generated messages serialize known fields in ascending protobuf field-number
-order, regardless of whether a field is stored inline or in the cold sidecar.
-This is the same ordering used by the supported reference generators and is
-stable for byte-keyed caches and golden files. Unknown fields follow the known
-fields and retain the order in which the runtime captured them. Protobuf
-decoders must accept fields in any order, so applications must still compare
-messages semantically unless their producer and unknown-field policy are also
-pinned.
+Generated messages write known fields in ascending field-number order.
+The [writer generator](../src/codegen/parse.rs) checks once for the
+optional storage holding less common fields. Both branches preserve
+numeric order, including the selected member of each `oneof`. Unknown
+fields follow in capture order. [The downstream test](../tests/pbrs_build.rs)
+checks both branches and a transition back to empty lists.
+
+This is a property of the generated writer. Protobuf [does not prescribe
+a canonical encoding](https://protobuf.dev/programming-guides/serialization-not-canonical/).
+See [migrating byte-keyed data](guides/migration.md#serialized-byte-order)
+for a case where Prost writes the same values in a different order.
 
 ## API and compatibility boundaries
 

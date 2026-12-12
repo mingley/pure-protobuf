@@ -46,17 +46,28 @@ let out = msg.serialize()?;
 
 ### Serialized byte order
 
-Generated `pbrs` messages emit known fields in ascending field-number order,
-including messages whose implementation moves some fields into cold storage.
-Current generated output therefore matches Prost's known-field ordering for
-the same schema and values. Older `pbrs` generator output emitted inline fields
-before cold fields; after regenerating, byte-keyed caches, fingerprints, and
-golden files can change even though both byte strings decode to the same
-message. Invalidate or version those artifacts when migrating or regenerating.
+**Compare decoded values when migrating.** Generated `pbrs` messages
+write known fields by ascending field number, even when some fields live
+in separate storage. A `oneof` uses the number of its selected member.
+Unknown fields follow in capture order.
 
-Unknown fields are emitted after known fields in capture order. Do not treat
-cross-runtime serialization as a canonical fingerprint when unknown fields or
-map iteration order can differ.
+Consider a `oneof` with fields 1 and 7 and an ordinary field 4. When
+field 7 is selected and field 4 is set, the two Rust generators can
+produce different bytes for the same values.
+
+| Encoder | Field order | Hex for `middle = 2` and `last = 3` |
+| --- | --- | --- |
+| `pbrs` and `protoc` 35.1 in this example | 4, 7 | `20 02 38 03` |
+| Prost 0.14.4 | 7, 4 | `38 03 20 02` |
+
+Prost places this `oneof` at the position of its lowest tag. Both Rust
+decoders accept both sequences. [Run the generated example](../evidence/writer-prefix-20261212/README.md#oneof-order)
+to check both selections.
+
+Version or invalidate byte-keyed caches, fingerprints and golden files
+when switching generators or regenerating bindings. Older `pbrs`
+generators also emitted inline fields first. Map iteration and unknown
+fields can change bytes too. [Protobuf leaves serialization order open](https://protobuf.dev/programming-guides/encoding/#field-order).
 
 ---
 

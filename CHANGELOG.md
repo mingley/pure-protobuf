@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The [Prost migration guide](docs/guides/migration.md#serialized-byte-order)
+  corrects the field-order guidance for `oneof`. Prost and `pbrs` can
+  serialize the same values in different orders. The wire format is unchanged.
+
 - `pbrs-grpc` now counts a qualifying server rejection against the shared
   [retry budget](docs/service-config.md#8-throttling) even when a unary or
   server-streaming request is too large to replay. The client sends the

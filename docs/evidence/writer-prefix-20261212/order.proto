@@ -1,0 +1,10 @@
+syntax = "proto3";
+package order;
+
+message Envelope {
+  oneof choice {
+    uint32 first = 1;
+    uint32 last = 7;
+  }
+  uint32 middle = 4;
+}
