@@ -159,6 +159,29 @@ The first write can still allocate to cache the encoding. If you often
 send the same message, measure [first writes, repeats and edits](evidence/packed-cache-20261212/README.md)
 separately.
 
+### Append a packed payload
+
+Use `Packed::append_bytes` when you already have the bytes **inside**
+a packed field. Leave out the tag and length. Each call needs a complete
+run of values. A network chunk can end halfway through a varint.
+
+```rust
+fn collect_ids() -> Result<(), pbrs::ParseError> {
+    let mut ids = pbrs::rt::PackedU32::new();
+    ids.append_bytes(&[1, 2])?;
+    ids.append_bytes(&[0xac, 0x02])?; // 300
+    assert!(ids.iter().copied().eq([1, 2, 300]));
+    Ok(())
+}
+```
+
+The first varint run is copied for lazy decoding. Later calls decode
+straight from the slice and reuse the field’s storage. If you already
+own a `Wire` window, `append_wire` can keep it for the first run.
+Generated parsers use that path. For a complete message, use `Parse`.
+
+[Compare the two paths and the cost of sending a batch](evidence/packed-loop-20261212/README.md).
+
 ### Check a packed batch against a byte limit
 
 If you already have a batch of `fixed32` values, each word needs four

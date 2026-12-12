@@ -140,6 +140,11 @@ on Rust 1.100.0 and 1.85.0 for current pbrs and 1.100.0 for the trial.
 
 ## Next experiment
 
+[PK-14l](../packed-loop-20261212/README.md#how-much-memory-did-a-send-use)
+now measures complete updates, peak requested bytes and whole-process
+minor faults. It records a large allocator effect on a fresh 5 MB message.
+Isolated hosts and per-update fault attribution remain open.
+
 Separate allocator effects from encoding. Use the same 5 MB build and
 parse-and-edit inputs, capture minor faults and peak live bytes per
 update, and time complete loops without intervening checks. Keep an

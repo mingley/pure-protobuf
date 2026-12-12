@@ -3527,6 +3527,68 @@
    ]
   },
   {
+   "id": "PK-14l",
+   "title": "Avoid transient storage when appending borrowed packed runs",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-14k",
+    "PK-04g"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/alloc_cell.rs",
+    "src/codegen/parse.rs",
+    "src/packed/wire_tests.rs",
+    "docs/evidence/packed-segments-20261212/README.md",
+    "docs/evidence/packed-size-20261212/README.md",
+    "docs/unsafe-invariants.md"
+   ],
+   "write": [
+    "docs/evidence/packed-loop-20261212/",
+    "docs/evidence/packed-size-20261212/README.md",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "CHANGELOG.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Reduce validation, copying and container allocations when merging directly supplied packed slices. Separate the direct API from the generated parser. Measure generated fixed32 update loops and allocator behavior without warm byte checks between writes.",
+   "accept": [
+    "Measure append_bytes on fixed and varint fields before editing. Keep validation failure atomic, first-run laziness, empty inputs, merged values, cached lengths and decode failure recovery. Require fewer requests on repeated runs and preserve generated append_wire behavior. Check stable and MSRV, alloc-only and Google conformance.",
+    "For generated controls measure uninterrupted build, parse or edit followed by 1/2/8 writes, peak live bytes, CPU, elapsed and faults on the same inputs against Prost. Retain allocator and same-binary controls. Avoid broad claims."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract",
+    "shared-out"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7",
+    "A13",
+    "A14",
+    "A15"
+   ],
+   "status": "done",
+   "evidence": [
+    "Baseline a822865 and runtime 86ec778. Run bash docs/evidence/packed-loop-20261212/replay.sh to inspect 24 direct cases, separate timing and allocation binaries, and 36 generated updates per allocator. See README.md in that directory for the pinned rebuild and flame graphs.",
+    "At 86ec778, cargo test --locked -p pbrs --lib --test repeated_storage slice_append passes two regressions that failed before. On eight runs of 32 values, append_bytes cut fixed32 requests from 12 to 5 and varint requests from 21 to 7. No slice case used more instructions. Wire controls kept requests and stayed inside the 1% instruction guard. Retain the slower mixed timing control. The isolated wire and generated callers had identical executable sections across revisions.",
+    "On Rust 1.100.0 and MSRV 1.85.0 the pbrs library and storage suites passed. Also checked the no-default storage suite, alloc-only thumbv7em-none-eabi, ./scripts/conformance.sh (Google v35.1 through Edition 2023, required twice and recommended once), ./scripts/test-rust-out-shared.sh --offline (248 tests, 20 suites) and the documentation contract.",
+    "Against Prost 0.14.4, 18/18 generated 4,096-word cases and 3/18 at 5 MB reached median 3× on both clocks by default. Tuning glibc changed the large count to 16/18. Same-binary spread exceeds 2% in several cases. No qualified speed claim. Next separate checked fixed-width sizing from direct writes while preserving parsed forwarding and frozen compatibility. Isolated tails remain open."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "GN-02",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-15",
    "title": "Tune medium-string ownership thresholds",
    "lane": "PK",
