@@ -428,6 +428,41 @@ fn editing_fixed32_after_clearing_a_sibling_matches_an_absent_field() {
 }
 
 #[test]
+fn packed_fixed32_edits_cross_length_and_sink_boundaries() {
+    use bytes::BufMut;
+
+    // Field 81, with the last one-byte and two-byte payload lengths and
+    // the first length of each next width. Split inside the edited word.
+    for (words, prefix) in [
+        (31, &[124][..]),
+        (32, &[0x80, 1]),
+        (4095, &[0xfc, 0x7f]),
+        (4096, &[0x80, 0x80, 1]),
+    ] {
+        let mut expected = vec![0x8a, 5];
+        expected.extend_from_slice(prefix);
+        expected.extend((0..words).flat_map(u32::to_le_bytes));
+        let mut msg = TestAllTypesProto3::parse(&expected).unwrap();
+        assert_eq!(msg.serialize().unwrap(), expected);
+
+        let start = expected.len() - 4;
+        for value in [0x0123_4567_u32, 0xfedc_ba98] {
+            msg.packed_fixed32_mut().set(words as usize - 1, value);
+            expected[start..].copy_from_slice(&value.to_le_bytes());
+            let mut out = vec![0x55; expected.len()];
+            let (head, tail) = out.split_at_mut(start + 1);
+            let mut sink = head.chain_mut(tail);
+            // A raw write must also work without a preceding size query.
+            msg.write_to(&mut sink);
+            assert_eq!(sink.remaining_mut(), 0);
+            assert_eq!(out, expected);
+            assert_eq!(msg.serialized_len(), expected.len());
+            assert_eq!(msg.serialize().unwrap(), expected);
+        }
+    }
+}
+
+#[test]
 fn packed_fixed_generated_writes_preserve_bits_through_edits() {
     let mut message = TestAllTypesProto3::new();
     message.set_packed_fixed32([0x1234_5678]);

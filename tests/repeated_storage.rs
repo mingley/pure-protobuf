@@ -309,3 +309,36 @@ fn replacing_an_unread_packed_field_with_empty_needs_no_allocation() -> Result<(
     assert_eq!(out, [0xda, 4, 1, 9, 0x8a, 5, 4, 42, 0, 0, 0]);
     Ok(())
 }
+
+#[cfg(feature = "conformance")]
+#[test]
+fn unchanged_packed_fixed32_forwards_without_allocating() -> Result<(), pbrs::ParseError> {
+    use pbrs::{Parse, Serialize, gencode::TestAllTypesProto3};
+
+    let mut wire = vec![0x8a, 5, 64]; // Field 81, sixteen fixed32 values.
+    wire.extend((0..16).flat_map(u32::to_le_bytes));
+    let mut message = TestAllTypesProto3::parse(&wire)?;
+    let mut out = Vec::with_capacity(wire.len());
+    let mut forward = |msg: &TestAllTypesProto3, expected: &[u8]| {
+        out.clear();
+        let ((len, result), requests) = measure(|| {
+            let msg = black_box(msg);
+            (msg.serialized_len(), msg.encode(&mut out))
+        });
+        assert!(result.is_ok());
+        assert_eq!(requests, 0);
+        assert_eq!(len, expected.len());
+        assert_eq!(out, expected);
+    };
+
+    // The first forward must leave an unread wire payload lazy.
+    forward(&message, &wire);
+    message.packed_fixed32_mut().set(15, u32::MAX);
+    wire.truncate(wire.len() - 4);
+    wire.extend(u32::MAX.to_le_bytes());
+    assert_eq!(message.serialized_len(), wire.len());
+    // Allow a first write to populate a cache before measuring a repeat.
+    assert!(message.serialize().is_ok_and(|bytes| bytes == wire));
+    forward(&message, &wire);
+    Ok(())
+}
