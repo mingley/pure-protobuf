@@ -376,41 +376,65 @@ impl RpcCancel {
     }
 
     /// Reserve a header callback. A cancellation concurrent with the first
-    /// header waits until one callback completes. Hedge callbacks may overlap.
+    /// header waits until one callback completes.
     pub(crate) fn begin_unary_header(&self) -> Option<UnaryHeaderLog> {
+        self.begin_header(|_| Some(())).map(|(guard, ())| guard)
+    }
+
+    /// The first hedge reserves the header's sequence number before a sibling
+    /// can proceed. Skipped headers must never mark a blocked callback done.
+    pub(crate) fn begin_hedge_header(&self) -> Option<(UnaryHeaderLog, u64)> {
+        self.begin_header(|log| {
+            if log.header_seen || log.active_headers != 0 {
+                return None;
+            }
+            log.logger.as_ref()?.reserve_client_header()
+        })
+    }
+
+    // Only internal bookkeeping runs under the lock. Sink callbacks run
+    // after the lock is released, including when cancellation wins.
+    fn begin_header<T>(
+        &self,
+        reserve: impl FnOnce(&CancelLog) -> Option<T>,
+    ) -> Option<(UnaryHeaderLog, T)> {
         let inner = self.inner();
-        let (allowed, emit, release) = {
+        let (reserved, emit, release) = {
             let mut additional = inner.additional.lock().unwrap_or_else(|p| p.into_inner());
             let cancelled = inner.cancelled.load(Ordering::Acquire);
-            let allowed = match additional
+            let reserved = match additional
                 .logging
                 .as_mut()
                 .and_then(|state| state.cancel_log.as_mut())
             {
                 Some(log) if !log.finished && !log.suppress_headers && !cancelled => {
-                    if let Some(next) = log.active_headers.checked_add(1) {
+                    log.active_headers.checked_add(1).and_then(|next| {
+                        let token = reserve(log)?;
                         log.active_headers = next;
-                        true
-                    } else {
-                        false
-                    }
+                        Some(token)
+                    })
                 }
                 Some(log) if !log.finished && cancelled && !log.emitted => {
                     log.pending = true;
                     if !log.header_seen && log.active_headers == 0 {
                         log.suppress_headers = true;
                     }
-                    false
+                    None
                 }
-                _ => false,
+                _ => None,
             };
             let (emit, release) = claim_cancel(inner, &mut additional);
-            (allowed, emit, release)
+            (reserved, emit, release)
         };
         emit_cancel(emit);
         drop(release);
-        allowed.then(|| UnaryHeaderLog {
-            cancel: self.clone(),
+        reserved.map(|token| {
+            (
+                UnaryHeaderLog {
+                    cancel: self.clone(),
+                },
+                token,
+            )
         })
     }
 
@@ -810,7 +834,7 @@ mod tests {
     }
 
     #[test]
-    fn unary_overlapping_hedge_headers_keep_cancel_ordered() {
+    fn unary_overlapping_header_guards_keep_cancel_ordered() {
         use crate::binlog::{EventType, LogRecord, Sink, VecSink};
 
         #[derive(Debug)]

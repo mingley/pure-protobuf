@@ -17,7 +17,6 @@ mod response;
 use pbrs_grpc::binlog::{BinaryLogFilter, BinaryLogger, EventType, LogRecord, Sink, VecSink};
 use pbrs_grpc::hello::{Greeter, HelloReply, HelloRequest};
 use pbrs_grpc::{AttemptLabels, Channel, Code, LifecycleObserver, Request, Response, Status};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 use tokio::sync::{Notify, mpsc};
@@ -54,10 +53,7 @@ impl Gate {
             .ready
             .wait_timeout_while(open, BUDGET, |open| !*open)
             .expect("gate wait");
-        assert!(
-            *open && !elapsed.timed_out(),
-            "header gate was not released"
-        );
+        assert!(*open && !elapsed.timed_out(), "sink gate was not released");
     }
 }
 
@@ -73,29 +69,29 @@ impl Drop for ReleaseOnDrop {
 }
 
 #[derive(Debug)]
-struct BlockingHeaders {
+struct BlockingRequest {
     records: VecSink,
     gates: [Arc<Gate>; 2],
-    block_both: bool,
-    next: AtomicUsize,
-    entered: mpsc::UnboundedSender<usize>,
-    client_message: Notify,
+    block_message: bool,
+    entered: mpsc::UnboundedSender<EventType>,
     cancelled: Notify,
 }
 
-impl Sink for BlockingHeaders {
+impl Sink for BlockingRequest {
     fn emit(&self, record: &LogRecord) {
         self.records.emit(record);
         match record.entry.event {
             EventType::ClientHeader => {
-                let index = self.next.fetch_add(1, Ordering::SeqCst);
-                assert!(index < 2, "unexpected extra header callback");
-                self.entered.send(index).expect("test receiver");
-                if index == 0 || self.block_both {
-                    self.gates[index].wait();
-                }
+                self.entered.send(record.entry.event).expect("header");
+                self.gates[0].wait();
             }
-            EventType::ClientMessage => self.client_message.notify_one(),
+            EventType::ClientMessage if self.block_message => {
+                self.entered.send(record.entry.event).expect("message");
+                self.gates[1].wait();
+            }
+            EventType::ClientHalfClose if !self.block_message => {
+                self.entered.send(record.entry.event).expect("half-close");
+            }
             EventType::Cancel => self.cancelled.notify_one(),
             _ => {}
         }
@@ -110,7 +106,18 @@ impl LifecycleObserver for AttemptEnds {
     }
 }
 
-async fn exercise_hedge_headers(block_both: bool) {
+#[derive(Clone, Copy, PartialEq)]
+enum Blocked {
+    Header,
+    HeaderAndMessage,
+    MessageOnly,
+}
+
+async fn exercise_hedge_callbacks(blocked: Blocked) {
+    use EventType::{Cancel, ClientHalfClose, ClientHeader, ClientMessage};
+    let block_message = blocked != Blocked::Header;
+    let messages_only = blocked == Blocked::MessageOnly;
+    let filter = if messages_only { "*{m}" } else { "*" };
     let (addr, _server) = common::serve(Blocker, Default::default())
         .await
         .expect("spawn blocker");
@@ -118,47 +125,54 @@ async fn exercise_hedge_headers(block_both: bool) {
     let _release = ReleaseOnDrop(gates.clone());
     let (entered_tx, mut entered_rx) = mpsc::unbounded_channel();
     let (ended_tx, mut ended_rx) = mpsc::unbounded_channel();
-    let sink = Arc::new(BlockingHeaders {
+    let sink = Arc::new(BlockingRequest {
         records: VecSink::new(),
         gates: gates.clone(),
-        block_both,
-        next: AtomicUsize::new(0),
+        block_message,
         entered: entered_tx,
-        client_message: Notify::new(),
         cancelled: Notify::new(),
     });
-    let logger = BinaryLogger::new(BinaryLogFilter::parse("*").expect("filter"), sink.clone());
+    let logger = BinaryLogger::new(
+        BinaryLogFilter::parse(filter).expect("filter"),
+        sink.clone(),
+    );
+    let policy =
+        r#"{"methodConfig":[{"name":[{}],"hedgingPolicy":{"maxAttempts":2,"hedgingDelay":"0s"}}]}"#;
+    // With no header callback, cancellation can run as soon as the first
+    // message enters the sink. Keep the second attempt behind its timer.
+    let policy = if messages_only {
+        policy.replace("0s", "60s")
+    } else {
+        policy.to_owned()
+    };
     let channel = Channel::connect(addr)
         .await
         .expect("connect")
         .observer(AttemptEnds(ended_tx))
         .binary_logger(logger)
-        .service_config(
-            r#"{"methodConfig":[{"name":[{}],"hedgingPolicy":{"maxAttempts":2,"hedgingDelay":"0s"}}]}"#,
-        )
+        .service_config(&policy)
         .expect("hedging policy");
     let call = channel.unary::<_, HelloReply>(PATH, Request::new(common::req("hedge")));
     let handle = call.handle();
     let task = tokio::spawn(call);
-    let first = tokio::time::timeout(BUDGET, entered_rx.recv())
-        .await
-        .expect("first header entered")
-        .expect("first header signal");
-    let second = tokio::time::timeout(BUDGET, entered_rx.recv())
-        .await
-        .expect("second header entered")
-        .expect("second header signal");
-    let mut headers = [first, second];
-    headers.sort_unstable();
-    assert_eq!(headers, [0, 1]);
-
-    if !block_both {
-        // A message can be logged only after the second header callback and
-        // its header guard returned. The first callback is still blocked.
-        tokio::time::timeout(BUDGET, sink.client_message.notified())
-            .await
-            .expect("unblocked hedge sent its message");
+    // A second attempt must send even while the first header is blocked.
+    let attempts = if messages_only { 1 } else { 2 };
+    let body_event = if block_message {
+        ClientMessage
+    } else {
+        ClientHalfClose
+    };
+    let mut entered = Vec::new();
+    for _ in 0..attempts {
+        entered.push(
+            tokio::time::timeout(BUDGET, entered_rx.recv())
+                .await
+                .expect("callback progress")
+                .expect("sink event"),
+        );
     }
+    assert_eq!(entered.contains(&ClientHeader), !messages_only);
+    assert!(entered.contains(&body_event), "{entered:?}");
 
     handle.cancel();
     let status = tokio::time::timeout(BUDGET, task)
@@ -175,8 +189,8 @@ async fn exercise_hedge_headers(block_both: bool) {
         .count();
     assert_eq!(
         before_release,
-        usize::from(!block_both),
-        "cancel waits for the first completed header callback"
+        usize::from(messages_only),
+        "only an actual header callback delays Cancel"
     );
 
     // A detached handle after the coordinator finishes cannot duplicate Cancel.
@@ -184,57 +198,42 @@ async fn exercise_hedge_headers(block_both: bool) {
     gates[0].release();
     tokio::time::timeout(BUDGET, sink.cancelled.notified())
         .await
-        .expect("cancel emitted after a header callback");
+        .expect("cancel emitted when no header callback remains");
     gates[1].release();
 
-    for _ in 0..2 {
+    for _ in 0..attempts {
         tokio::time::timeout(BUDGET, ended_rx.recv())
             .await
             .expect("hedged task finished")
             .expect("attempt end");
     }
     handle.cancel();
-    let events: Vec<_> = sink
-        .records
-        .records()
-        .into_iter()
-        .map(|record| record.entry.event)
-        .collect();
-    assert_eq!(
-        events
-            .iter()
-            .filter(|event| **event == EventType::ClientHeader)
-            .count(),
-        2,
-        "two overlapping headers: {events:?}"
-    );
-    assert_eq!(
-        events
-            .iter()
-            .filter(|event| **event == EventType::Cancel)
-            .count(),
-        1,
-        "exactly one cancellation: {events:?}"
-    );
-    let cancel = events
+    // A blocked message callback may deliver its half-close after Cancel.
+    // Sequence numbers preserve the logical order of the completed send.
+    let mut records = sink.records.records();
+    records.sort_by_key(|r| r.entry.sequence_id_within_call);
+    let events: Vec<_> = records
         .iter()
-        .position(|event| *event == EventType::Cancel)
-        .expect("cancel");
-    assert!(
-        events
-            .iter()
-            .take(cancel)
-            .any(|event| *event == EventType::ClientHeader),
-        "a completed header callback precedes cancel: {events:?}"
-    );
+        .map(|r| (r.entry.sequence_id_within_call, r.entry.event))
+        .collect();
+    let mut expected = vec![ClientMessage, ClientHalfClose, Cancel];
+    if !messages_only {
+        expected.insert(0, ClientHeader);
+    }
+    assert_eq!(events, (1..).zip(expected).collect::<Vec<_>>());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn hedged_cancel_survives_coordinator_drop_while_both_headers_blocked() {
-    exercise_hedge_headers(true).await;
+async fn hedged_cancel_survives_coordinator_drop_with_header_and_message_blocked() {
+    exercise_hedge_callbacks(Blocked::HeaderAndMessage).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn hedged_cancel_after_one_header_finishes_allows_other_to_finish_later() {
-    exercise_hedge_headers(false).await;
+async fn hedged_cancel_waits_for_header_even_after_the_sibling_sent() {
+    exercise_hedge_callbacks(Blocked::Header).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hedged_cancel_does_not_wait_for_a_filtered_header() {
+    exercise_hedge_callbacks(Blocked::MessageOnly).await;
 }

@@ -200,12 +200,12 @@ where
     }
     let mut commitment = AttemptCommitment::Uncommitted;
     if let Some(tap) = tap {
-        if let Some(_header) = cancel_rx.begin_unary_header() {
-            if hedge_attempt.is_some() {
-                tap.log_client_header(md, path, routing.authority().as_str(), timeout);
-            } else {
-                tap.log_sequential_header(md, path, routing.authority().as_str(), timeout);
+        if hedge_attempt.is_some() {
+            if let Some((_header, id)) = cancel_rx.begin_hedge_header() {
+                tap.log_client_header_at(id, md, path, routing.authority().as_str(), timeout);
             }
+        } else if let Some(_header) = cancel_rx.begin_unary_header() {
+            tap.log_sequential_header(md, path, routing.authority().as_str(), timeout);
         }
     }
     let opened = tokio::select! {
@@ -268,10 +268,10 @@ where
     if sent.is_ok() {
         if let (Some(tap), Some(log_frame)) = (tap, &log_frame) {
             // Unary sends with end-of-stream set: message and half-close together.
-            tap.log_written_frame(log_frame);
             if hedge_attempt.is_some() {
-                tap.log_half_close();
+                tap.log_hedged_send(log_frame);
             } else {
+                tap.log_written_frame(log_frame);
                 tap.log_sequential_half_close();
             }
         }

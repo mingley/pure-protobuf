@@ -35,8 +35,8 @@ use crate::metadata::Metadata;
 use crate::status::{Code, Status};
 use std::borrow::Cow;
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Once};
 use std::time::{Duration, SystemTime};
 
 /// Marker replacing a masked metadata value.
@@ -109,7 +109,7 @@ impl BinaryLogger {
                 peer: std::sync::Mutex::new(PendingPeer::Explicit(None)),
                 peer_logged: AtomicBool::new(false),
                 request_header_logged: AtomicBool::new(false),
-                request_half_closed: AtomicBool::new(false),
+                request_half_closed: Once::new(),
                 streaming_cancel_logged: AtomicBool::new(false),
                 streaming_sender_failed: AtomicBool::new(false),
                 mask_sensitive: self.mask_sensitive,
@@ -134,7 +134,7 @@ struct CallState {
     peer: std::sync::Mutex<PendingPeer>,
     peer_logged: AtomicBool,
     request_header_logged: AtomicBool,
-    request_half_closed: AtomicBool,
+    request_half_closed: Once,
     streaming_cancel_logged: AtomicBool,
     streaming_sender_failed: AtomicBool,
     mask_sensitive: bool,
@@ -200,8 +200,8 @@ impl CallLogger {
     }
 
     // Sequential retries share a logical request. Keep the cancellation guard
-    // on each open, but report only the first header. Concurrent hedge attempts
-    // have their own callback ordering and use the ordinary taps.
+    // on each open, but report only the first header. Concurrent hedges
+    // instead claim the one guard in RpcCancel::begin_hedge_header.
     pub(crate) fn log_sequential_header(
         &self,
         md: &Metadata,
@@ -221,13 +221,51 @@ impl CallLogger {
     // A refused stream can fail before sending the request. Only a successful
     // end-of-stream write closes the request for logging purposes.
     pub(crate) fn request_half_closed(&self) -> bool {
-        self.inner.request_half_closed.load(Ordering::Relaxed)
+        self.inner.request_half_closed.is_completed()
+    }
+
+    // Reserve consecutive IDs before any sibling can observe a finished
+    // write. Run no sink or payload processing inside call_once.
+    fn reserve_close(&self, count: u64) -> Option<u64> {
+        let mut first = None;
+        self.inner.request_half_closed.call_once(|| {
+            first = Some(self.inner.sequence.fetch_add(count, Ordering::Relaxed));
+        });
+        first
     }
 
     pub(crate) fn log_sequential_half_close(&self) {
-        if !self.inner.request_half_closed.swap(true, Ordering::Relaxed) {
-            self.log_half_close();
+        if let Some(id) = self.reserve_close(1) {
+            self.emit_at(id, EventType::ClientHalfClose, None, false, None);
         }
+    }
+
+    pub(crate) fn log_hedged_send(&self, frame: &crate::wire::SegFrame) {
+        let messages = u64::from(self.inner.rule.messages.is_some());
+        let Some(first) = self.reserve_close(messages + 1) else {
+            return;
+        };
+        if messages != 0 {
+            self.written_segments_at(
+                frame.total_len(),
+                frame.segments().map(AsRef::as_ref),
+                Some(first),
+            );
+        }
+        self.emit_at(
+            first + messages,
+            EventType::ClientHalfClose,
+            None,
+            false,
+            None,
+        );
+    }
+
+    pub(crate) fn reserve_client_header(&self) -> Option<u64> {
+        self.inner
+            .rule
+            .headers
+            .map(|_| self.inner.sequence.fetch_add(1, Ordering::Relaxed))
     }
 
     /// Log a header sent from client to server.
@@ -241,12 +279,26 @@ impl CallLogger {
         authority: &str,
         timeout: Option<Duration>,
     ) {
+        if let Some(id) = self.reserve_client_header() {
+            self.log_client_header_at(id, md, method, authority, timeout);
+        }
+    }
+
+    pub(crate) fn log_client_header_at(
+        &self,
+        id: u64,
+        md: &Metadata,
+        method: &str,
+        authority: &str,
+        timeout: Option<Duration>,
+    ) {
         let Some(cap) = self.inner.rule.headers else {
             return;
         };
         let (metadata, truncated) = self.metadata_entries(md, cap, Logger::Server);
         let peer = self.take_peer(matches!(self.inner.logger, Logger::Server), || None);
-        self.emit(
+        self.emit_at(
+            id,
             EventType::ClientHeader,
             Some(Payload::ClientHeader(ClientHeader {
                 metadata,
@@ -296,7 +348,7 @@ impl CallLogger {
             Logger::Server => EventType::ClientMessage,
             _ => EventType::ServerMessage,
         };
-        self.log_message(event, payload.len(), std::iter::once(payload));
+        self.log_message(event, payload.len(), std::iter::once(payload), None);
     }
 
     /// Log one outbound frame's bytes: a server message on a server
@@ -319,6 +371,15 @@ impl CallLogger {
         frame_len: usize,
         segments: impl Iterator<Item = &'a [u8]>,
     ) {
+        self.written_segments_at(frame_len, segments, None);
+    }
+
+    fn written_segments_at<'a>(
+        &self,
+        frame_len: usize,
+        segments: impl Iterator<Item = &'a [u8]>,
+        id: Option<u64>,
+    ) {
         let event = match self.inner.logger {
             Logger::Server => EventType::ServerMessage,
             _ => EventType::ClientMessage,
@@ -335,7 +396,7 @@ impl CallLogger {
             skip -= count;
             segment.split_at(count).1
         });
-        self.log_message(event, frame_len - prefix, payload);
+        self.log_message(event, frame_len - prefix, payload, id);
     }
 
     /// Log the client half-close signal.
@@ -464,6 +525,7 @@ impl CallLogger {
         event: EventType,
         length: usize,
         segments: impl Iterator<Item = &'a [u8]>,
+        id: Option<u64>,
     ) {
         let Some(cap) = self.inner.rule.messages else {
             return;
@@ -482,7 +544,8 @@ impl CallLogger {
             }
         }
         let truncated = cut < length;
-        self.emit(
+        self.emit_at(
+            id.unwrap_or_else(|| self.inner.sequence.fetch_add(1, Ordering::Relaxed)),
             event,
             Some(Payload::Message(LoggedMessage {
                 length: u32::try_from(length).unwrap_or(u32::MAX),
@@ -576,10 +639,22 @@ impl CallLogger {
         payload_truncated: bool,
         peer: Option<Address>,
     ) {
+        let id = self.inner.sequence.fetch_add(1, Ordering::Relaxed);
+        self.emit_at(id, event, payload, payload_truncated, peer);
+    }
+
+    fn emit_at(
+        &self,
+        sequence_id_within_call: u64,
+        event: EventType,
+        payload: Option<Payload>,
+        payload_truncated: bool,
+        peer: Option<Address>,
+    ) {
         let entry = GrpcLogEntry {
             timestamp: SystemTime::now(),
             call_id: self.inner.call_id,
-            sequence_id_within_call: self.inner.sequence.fetch_add(1, Ordering::Relaxed),
+            sequence_id_within_call,
             event,
             logger: self.inner.logger,
             payload,

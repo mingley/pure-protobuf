@@ -1,7 +1,8 @@
-//! Select a single A16 response without hiding the two A6 attempt outcomes.
+//! Log one A16 request and response without hiding the two A6 attempt outcomes.
 
 use super::{BUDGET, PATH, common};
 use pbrs_grpc::binlog::{BinaryLogFilter, BinaryLogger, EventType, Payload, VecSink};
+use pbrs_grpc::codec::CodecMessage;
 use pbrs_grpc::hello::GreeterClient;
 use pbrs_grpc::{AttemptLabels, ChannelConfig, Code, Endpoint, LifecycleObserver, Request, Status};
 use std::net::SocketAddr;
@@ -54,12 +55,20 @@ async fn backend() -> (
     (addr, received, guard)
 }
 
-async fn complete((attempt, mut body, respond): (u32, h2::RecvStream, Respond)) -> (u32, Respond) {
+async fn complete(
+    (attempt, mut body, respond): (u32, h2::RecvStream, Respond),
+    expected: &[u8],
+) -> (u32, Respond) {
     let mut data = Vec::new();
     while let Some(chunk) = body.data().await {
-        data.extend_from_slice(&chunk.expect("request DATA"));
+        let chunk = chunk.expect("request DATA");
+        data.extend_from_slice(&chunk);
+        body.flow_control()
+            .release_capacity(chunk.len())
+            .expect("credit");
     }
-    assert_eq!(data, b"\0\0\0\0\x03\x0a\x01a");
+    assert_eq!(data.len(), expected.len());
+    assert!(data == expected, "wrong request bytes");
     (attempt, respond)
 }
 
@@ -81,12 +90,18 @@ fn reject(respond: &mut Respond, http_status: u16, code: Code, marker: &'static 
     respond.send_response(response, true).expect("rejection");
 }
 
-fn check_log(sink: &VecSink, selected: SocketAddr, code: Code) {
+fn check_log(
+    sink: &VecSink,
+    selected: SocketAddr,
+    code: Code,
+    filter: &str,
+    request: Option<&[u8]>,
+) {
     use EventType::{
         ClientHalfClose, ClientHeader, ClientMessage, ServerHeader, ServerMessage, ServerTrailer,
     };
     let records = sink.records();
-    let mut incoming = Vec::new();
+    let mut events = Vec::new();
     let mut peers = Vec::new();
     for (index, record) in records.iter().enumerate() {
         let entry = &record.entry;
@@ -95,24 +110,47 @@ fn check_log(sink: &VecSink, selected: SocketAddr, code: Code) {
         if let Some(peer) = &entry.peer {
             peers.push((entry.event, peer.address.as_str(), peer.ip_port));
         }
-        if !matches!(entry.event, ClientHeader | ClientMessage | ClientHalfClose) {
-            incoming.push(entry.event);
-        }
+        events.push(entry.event);
     }
-    let expected: &[_] = if code == Code::Ok {
-        &[ServerHeader, ServerMessage, ServerTrailer]
+    let mut expected = vec![ClientHeader];
+    if request.is_some() {
+        expected.extend([ClientMessage, ClientHalfClose]);
+    }
+    if code == Code::Ok {
+        expected.extend([ServerHeader, ServerMessage]);
+    }
+    expected.push(ServerTrailer);
+    match filter {
+        "*{h}" => expected.retain(|e| !matches!(*e, ClientMessage | ServerMessage)),
+        "*{m}" => {
+            expected.retain(|e| matches!(*e, ClientMessage | ClientHalfClose | ServerMessage))
+        }
+        _ => {}
+    }
+    assert_eq!(events, expected, "filter {filter}");
+    if filter == "*{m}" {
+        assert!(peers.is_empty());
     } else {
-        &[ServerTrailer]
-    };
-    assert_eq!(incoming, expected);
-    assert_eq!(
-        peers,
-        [(expected[0], "127.0.0.1", u32::from(selected.port()))]
-    );
+        let first = if code == Code::Ok {
+            ServerHeader
+        } else {
+            ServerTrailer
+        };
+        assert_eq!(peers, [(first, "127.0.0.1", u32::from(selected.port()))]);
+    }
     for record in &records {
         let entry = &record.entry;
         match (entry.event, &entry.payload) {
-            (ClientHeader | ClientMessage | ClientHalfClose, _) => {}
+            (ClientHeader, Some(Payload::ClientHeader(h))) => assert_eq!(h.method_name, PATH),
+            (ClientMessage, Some(Payload::Message(m))) => {
+                let payload = request.expect("complete send");
+                assert_eq!(m.length as usize, payload.len());
+                assert!(
+                    m.data == payload,
+                    "logged request differs from wire payload"
+                );
+            }
+            (ClientHalfClose, None) => {}
             (ServerHeader, Some(Payload::ServerHeader(h))) => {
                 assert!(
                     h.metadata
@@ -139,36 +177,69 @@ fn check_log(sink: &VecSink, selected: SocketAddr, code: Code) {
                     );
                 }
             }
-            _ => panic!("unexpected incoming record: {entry:?}"),
+            _ => panic!("unexpected log record: {entry:?}"),
         }
     }
 }
 
-async fn check(code: Code, overlap: bool) {
+#[derive(Clone, Copy, PartialEq)]
+enum First {
+    Rejected,
+    InFlight,
+    Partial,
+}
+
+async fn check(code: Code, first_send: First, filter: &str) {
     let (a, first, _first) = backend().await;
     let (b, second, _second) = backend().await;
     let (tx, mut ended) = mpsc::unbounded_channel();
     let sink = Arc::new(VecSink::new());
+    let (config, policy, message) = if first_send == First::Partial {
+        // The rejection advances the second attempt before the hedge timer.
+        (
+            ChannelConfig::new().max_send_buffer_size(1024),
+            POLICY.replace(r#""0s""#, r#""60s""#),
+            common::req(&"a".repeat(128 * 1024)),
+        )
+    } else {
+        (ChannelConfig::new(), POLICY.to_owned(), common::req("a"))
+    };
     let channel = Endpoint::balance_list(
         [a, b].map(|addr| Endpoint::from_shared(format!("http://{addr}")).expect("endpoint")),
-        ChannelConfig::new(),
+        config,
     )
     .await
     .expect("balance")
-    .service_config(POLICY)
+    .service_config(&policy)
     .expect("hedging")
     .observer(Outcomes(tx))
     .binary_logger(BinaryLogger::new(
-        BinaryLogFilter::parse("*").expect("filter"),
+        BinaryLogFilter::parse(filter).expect("filter"),
         sink.clone(),
     ));
     let client = GreeterClient::new(channel.clone());
-    let call = tokio::spawn(async move { client.say_hello(Request::new(common::req("a"))).await });
-    // Both sends are on the wire. Do not assume a spawn order for zero-delay hedges.
-    let (loser, mut first) = complete(first.await).await;
-    let (winner, mut second) = complete(second.await).await;
+    let payload = message.encode_to_vec().expect("payload");
+    let frame = pbrs_grpc::codec::encode(&payload, false).expect("frame");
+    let call = tokio::spawn(async move { client.say_hello(Request::new(message)).await });
+    let (loser, mut first) = if first_send == First::Partial {
+        let (attempt, mut body, mut respond) = first.await;
+        assert_eq!(attempt, 1);
+        let part = body.data().await.expect("partial request").expect("DATA");
+        assert!(!part.is_empty() && frame.starts_with(&part) && !body.is_end_stream());
+        // No more receive credit. The replacement must log the first complete write.
+        reject(&mut respond, 200, Code::Unavailable, "discarded");
+        assert_eq!(ended.recv().await, Some((attempt, Code::Unavailable)));
+        let records = sink.records();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].entry.event, EventType::ClientHeader);
+        (attempt, respond)
+    } else {
+        complete(first.await, &frame).await
+    };
+    let (winner, mut second) = complete(second.await, &frame).await;
+    // Do not assume a spawn order for zero-delay hedges.
     assert_ne!(loser, winner);
-    if !overlap {
+    if first_send == First::Rejected {
         reject(&mut first, 200, Code::Unavailable, "discarded");
         assert_eq!(ended.recv().await, Some((loser, Code::Unavailable)));
     }
@@ -179,7 +250,7 @@ async fn check(code: Code, overlap: bool) {
             .body(())
             .expect("headers");
         let mut send = second.send_response(head, false).expect("initial metadata");
-        if overlap {
+        if first_send == First::InFlight {
             // Headers alone must cancel the sibling before we release the reply.
             let reset = std::future::poll_fn(|cx| first.poll_reset(cx))
                 .await
@@ -212,33 +283,49 @@ async fn check(code: Code, overlap: bool) {
     assert_eq!(ended.recv().await, Some((winner, code)));
     assert!(ended.try_recv().is_err());
     assert_eq!(channel.retry_stats().hedged_sends, 1);
-    check_log(&sink, b, code);
+    check_log(&sink, b, code, filter, Some(&payload));
 }
 
 #[tokio::test]
 async fn recovery() {
-    tokio::time::timeout(BUDGET, check(Code::Ok, false))
+    tokio::time::timeout(BUDGET, check(Code::Ok, First::Rejected, "*"))
         .await
         .expect("recovery");
 }
 
 #[tokio::test]
+async fn first_complete_write_after_partial_rejection() {
+    tokio::time::timeout(BUDGET, check(Code::Ok, First::Partial, "*"))
+        .await
+        .expect("replacement after partial upload");
+}
+
+#[tokio::test]
+async fn filtered_hedge_logs() {
+    for filter in ["*{m}", "*{h}"] {
+        tokio::time::timeout(BUDGET, check(Code::Ok, First::Rejected, filter))
+            .await
+            .expect("filtered recovery");
+    }
+}
+
+#[tokio::test]
 async fn exhausted_nonfatal() {
-    tokio::time::timeout(BUDGET, check(Code::Unavailable, false))
+    tokio::time::timeout(BUDGET, check(Code::Unavailable, First::Rejected, "*"))
         .await
         .expect("exhaustion");
 }
 
 #[tokio::test]
 async fn fatal_rejection() {
-    tokio::time::timeout(BUDGET, check(Code::PermissionDenied, false))
+    tokio::time::timeout(BUDGET, check(Code::PermissionDenied, First::Rejected, "*"))
         .await
         .expect("fatal rejection");
 }
 
 #[tokio::test]
 async fn overlapping_loser() {
-    tokio::time::timeout(BUDGET, check(Code::Ok, true))
+    tokio::time::timeout(BUDGET, check(Code::Ok, First::InFlight, "*"))
         .await
         .expect("overlap");
 }
@@ -269,7 +356,7 @@ async fn blocked_upload(http_status: u16, code: Code) {
     assert_eq!(status.code(), code);
     assert_eq!(status.message(), "selected");
     assert_eq!(channel.retry_stats().hedged_sends, 0);
-    check_log(&sink, addr, code);
+    check_log(&sink, addr, code, "*", None);
 }
 
 #[tokio::test]
