@@ -595,10 +595,8 @@ fn decode_varint_slow(buf: &[u8], pos: &mut usize) -> Result<u64, ParseError> {
 pub fn encode_varint(out: &mut impl WireOut, value: u64) {
     // One- and two-byte fast paths stay inline: tags, small values, and
     // small lengths dominate encode traffic. The two-byte form emits via
-    // a single `put_slice` (fixed size, nothing to unroll). The general
-    // loop would unroll into hundreds of bytes at each call site and
-    // bloat small `write_to` bodies, so lengths 3+ live out-of-line
-    // (PK-22).
+    // a single `put_slice`. Keep the remaining widths out of line to
+    // avoid duplicating their code in small `write_to` bodies (PK-22).
     if value < 0x80 {
         out.push(value as u8);
     } else if value < 0x4000 {
@@ -608,20 +606,23 @@ pub fn encode_varint(out: &mut impl WireOut, value: u64) {
     }
 }
 
-/// Varint encode for lengths 3+. Cold and never inlined: keeps the hot
-/// one- and two-byte paths (and their callers) small. Byte-identical to
-/// the inlined loop, including the single `put_slice` emission.
+// Spread the low 56 bits into two 28-bit groups, then four 14-bit
+// groups, then eight 7-bit groups. Each split opens space for the
+// continuation bits.
+#[inline(always)]
+fn varint_groups(value: u64) -> u64 {
+    let halves = (value & 0x0fff_ffff) | ((value << 4) & 0x0fff_ffff_0000_0000);
+    let pairs = (halves & 0x0000_3fff_0000_3fff) | ((halves << 2) & 0x3fff_0000_3fff_0000);
+    (pairs & 0x007f_007f_007f_007f) | ((pairs << 1) & 0x7f00_7f00_7f00_7f00)
+}
+
+/// Encode lengths 3–10 with a single `put_slice` per value.
 #[cold]
 #[inline(never)]
-fn encode_varint_slow(out: &mut impl WireOut, mut value: u64) {
+fn encode_varint_slow(out: &mut impl WireOut, value: u64) {
     debug_assert!(value >= 0x4000);
     if value >= 1 << 49 {
-        // At least eight bytes. Spread the low 56 bits into two 28-bit
-        // groups, then four 14-bit groups, then eight 7-bit groups.
-        // Each split opens space for the continuation bits.
-        let halves = (value & 0x0fff_ffff) | ((value << 4) & 0x0fff_ffff_0000_0000);
-        let pairs = (halves & 0x0000_3fff_0000_3fff) | ((halves << 2) & 0x3fff_0000_3fff_0000);
-        let groups = (pairs & 0x007f_007f_007f_007f) | ((pairs << 1) & 0x7f00_7f00_7f00_7f00);
+        let groups = varint_groups(value);
         let head = (groups | 0x8080_8080_8080_8080).to_le_bytes();
         if value >= 1 << 63 {
             // The high byte already includes the ninth continuation bit.
@@ -643,19 +644,27 @@ fn encode_varint_slow(out: &mut impl WireOut, mut value: u64) {
         return;
     }
 
-    // The inline paths already handled every one- and two-byte value.
-    let mut buf = [0u8; 7];
-    buf[0] = value as u8 | 0x80;
-    buf[1] = (value >> 7) as u8 | 0x80;
-    value >>= 14;
-    let mut i = 2;
-    while value >= 0x80 {
-        buf[i] = (value as u8) | 0x80;
-        value >>= 7;
-        i += 1;
+    encode_varint_medium(out, value);
+}
+
+// Keep these branches separate. Inlining them increased register saves
+// and restores for the eight- to ten-byte path (PK-32h).
+#[inline(never)]
+fn encode_varint_medium(out: &mut impl WireOut, value: u64) {
+    // All but the last group continue. Constant slice lengths allow
+    // the sink to copy the whole varint inline.
+    let groups = varint_groups(value);
+    if value < 1 << 21 {
+        out.extend_from_slice(&(groups | 0x8080).to_le_bytes()[..3]);
+    } else if value < 1 << 28 {
+        out.extend_from_slice(&(groups | 0x80_8080).to_le_bytes()[..4]);
+    } else if value < 1 << 35 {
+        out.extend_from_slice(&(groups | 0x8080_8080).to_le_bytes()[..5]);
+    } else if value < 1 << 42 {
+        out.extend_from_slice(&(groups | 0x80_8080_8080).to_le_bytes()[..6]);
+    } else {
+        out.extend_from_slice(&(groups | 0x8080_8080_8080).to_le_bytes()[..7]);
     }
-    buf[i] = value as u8;
-    out.extend_from_slice(&buf[..=i]);
 }
 
 #[inline(always)]

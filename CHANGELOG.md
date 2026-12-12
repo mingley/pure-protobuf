@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `pbrs` now uses fixed-size writes for three- to seven-byte varints.
+  This reduces the cost of [editing and serializing packed integers](docs/guides/codegen.md#edit-a-repeated-number-in-place)
+  and encoding into a reused vector. Existing schemas and wire bytes stay the same.
+
 - `pbrs` now encodes eight- to ten-byte varints directly. This reduces the work of
   serializing [negative `int32` and `int64` values](docs/guides/codegen.md#choose-a-type-for-negative-numbers),
   especially in packed fields. Existing schemas and wire bytes stay the same.

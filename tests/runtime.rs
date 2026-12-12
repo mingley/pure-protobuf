@@ -303,6 +303,35 @@ fn packed_edits_replace_both_lazy_and_cached_bytes() {
 }
 
 #[test]
+fn packed_varint_edits_change_both_value_and_length_width() {
+    // Field 76 has 16,381 one-byte values after the edited first element.
+    // Growing that element from two bytes to three grows the prefix too.
+    let mut message = TestAllTypesProto3::new();
+    message.set_packed_int64(std::iter::repeat_n(1i64, 16_382));
+    for width in [2usize, 3, 4, 5, 6, 7, 8, 2] {
+        let value = 1i64 << (7 * (width - 1));
+        message.packed_int64_mut().set(0, value);
+        let mut expected = vec![0xe2, 4];
+        if width == 2 {
+            expected.extend_from_slice(&[0xff, 0x7f]); // 16,383
+        } else {
+            expected.extend_from_slice(&[0x80 + (width as u8 - 3), 0x80, 1]);
+        }
+        expected.extend(std::iter::repeat_n(0x80, width - 1));
+        expected.push(1);
+        expected.resize(expected.len() + 16_381, 1);
+
+        let mut bytes = vec![0; expected.len()];
+        let mut window = bytes.as_mut_slice();
+        message.encode(&mut window).unwrap();
+        assert!(window.is_empty());
+        assert_eq!(bytes, expected, "width {width}");
+        assert_eq!(message.serialized_len(), expected.len());
+        assert_eq!(message.serialize().unwrap(), bytes);
+    }
+}
+
+#[test]
 fn packed_wide_int64_runs_read_and_reserialize_in_order() {
     let values = [
         i64::MAX,
