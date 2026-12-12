@@ -1299,6 +1299,17 @@ async fn unary_peer_cancelled_response_does_not_log_cancel() {
 
 #[tokio::test]
 async fn unary_cancel_during_blocked_upload_logs_once() {
+    check_blocked_upload_cancel(|client, request| client.say_hello(request)).await;
+}
+
+#[tokio::test]
+async fn server_streaming_cancel_during_blocked_upload_logs_once() {
+    check_blocked_upload_cancel(|client, request| client.server_hello(request)).await;
+}
+
+async fn check_blocked_upload_cancel<T: std::fmt::Debug + Send + 'static>(
+    start: impl FnOnce(&GreeterClient, Request<HelloRequest>) -> pbrs_grpc::Call<T>,
+) {
     use std::time::Duration;
 
     let sink = Arc::new(VecSink::new());
@@ -1329,7 +1340,7 @@ async fn unary_cancel_during_blocked_upload_logs_once() {
     let client = GreeterClient::new(channel);
     let mut request = Request::new(hello_request(&"x".repeat(128 * 1024)));
     request.set_timeout(Duration::from_secs(3));
-    let call = client.say_hello(request);
+    let call = start(&client, request);
     let handle = call.handle();
     let task = tokio::spawn(call);
     tokio::time::timeout(Duration::from_secs(2), accepted_rx)
@@ -1343,7 +1354,9 @@ async fn unary_cancel_during_blocked_upload_logs_once() {
         .expect("join")
         .expect_err("cancelled call");
     assert_eq!(status.code(), Code::Cancelled);
+    handle.cancel();
     let events = events_of(&sink.records());
+    assert!(!events.contains(&EventType::ServerTrailer), "{events:?}");
     assert_eq!(
         events
             .iter()
@@ -1787,7 +1800,7 @@ enum UploadShape {
     BidiLive,
 }
 
-async fn assert_early_upload_rejection_logs_trailer(shape: UploadShape) {
+async fn assert_early_upload_rejection_logs_trailer(shape: UploadShape, code: Code) {
     use std::time::Duration;
 
     let sink = Arc::new(VecSink::new());
@@ -1795,7 +1808,7 @@ async fn assert_early_upload_rejection_logs_trailer(shape: UploadShape) {
     let (client_io, server_io) = tokio::io::duplex(64 * 1024);
 
     // Shrink the server H2 stream window to 64 bytes so a 4 KiB request upload
-    // stalls mid-upload while the server rejects early with trailers-only + reset.
+    // stalls while the server returns a trailers-only rejection.
     let server = tokio::spawn(async move {
         let mut builder = h2::server::Builder::new();
         builder.initial_window_size(64);
@@ -1811,8 +1824,8 @@ async fn assert_early_upload_rejection_logs_trailer(shape: UploadShape) {
         let response = http::Response::builder()
             .status(http::StatusCode::OK)
             .header(http::header::CONTENT_TYPE, "application/grpc")
-            .header("grpc-status", "7")
-            .header("grpc-message", "early-denied")
+            .header("grpc-status", code.to_i32().to_string())
+            .header("grpc-message", "early-rejection")
             .header("x-reject", "early")
             .body(())
             .expect("response");
@@ -1877,8 +1890,8 @@ async fn assert_early_upload_rejection_logs_trailer(shape: UploadShape) {
     .await
     .expect("RPC completed");
 
-    assert_eq!(status.code(), Code::PermissionDenied);
-    assert_eq!(status.message(), "early-denied");
+    assert_eq!(status.code(), code);
+    assert_eq!(status.message(), "early-rejection");
 
     let records = sink.records();
     let events = events_of(&records);
@@ -1897,8 +1910,8 @@ async fn assert_early_upload_rejection_logs_trailer(shape: UploadShape) {
     );
     match trailers[0].entry.payload.as_ref().expect("trailer payload") {
         Payload::Trailer(t) => {
-            assert_eq!(t.status_code, 7);
-            assert_eq!(t.status_message, "early-denied");
+            assert_eq!(t.status_code, code as u32);
+            assert_eq!(t.status_message, "early-rejection");
             let x_reject = t
                 .metadata
                 .iter()
@@ -1920,7 +1933,13 @@ async fn early_upload_rejection_logs_server_trailer_across_unary_and_streaming()
         UploadShape::ClientStreamingLive,
         UploadShape::BidiLive,
     ] {
-        assert_early_upload_rejection_logs_trailer(shape).await;
+        for code in [
+            Code::PermissionDenied,
+            Code::DeadlineExceeded,
+            Code::Cancelled,
+        ] {
+            assert_early_upload_rejection_logs_trailer(shape, code).await;
+        }
     }
 }
 

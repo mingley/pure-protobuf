@@ -39,7 +39,7 @@ use std::time::Duration;
 
 #[allow(
     clippy::too_many_arguments,
-    reason = "thin cancel-logging wrapper over run_server_stream_inner"
+    reason = "single attempt for health and ORCA watches"
 )]
 pub(crate) async fn run_server_stream<Resp>(
     send_req: backend::SendRequest,
@@ -67,66 +67,13 @@ where
     .await
 }
 
-/// [`run_server_stream`] with cancellation logging around one attempt.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "thin cancel-logging wrapper over run_server_stream_inner"
-)]
-async fn run_server_stream_frame<Resp>(
-    send_req: backend::SendRequest,
-    routing: &impl super::channel::RequestRouting,
-    path: &'static str,
-    md: &crate::metadata::Metadata,
-    timeout: Option<Duration>,
-    deadline: Option<tokio::time::Instant>,
-    compress: bool,
-    frame: SegFrame,
-    cancel_rx: crate::rpc_cancel::RpcCancel,
-    wire: Wire,
-    user_agent: HeaderValue,
-    permit: BytePermit,
-    tap: Option<&CallLogger>,
-    socket: Option<crate::channelz::SocketId>,
-    previous_attempts: u32,
-    policy_dispatch: Option<&mut PolicyRetryDispatch<'_>>,
-    response_committed: &mut bool,
-) -> Result<Response<Streaming<Resp>>, Status>
-where
-    Resp: CodecMessage + Send + 'static,
-{
-    let outcome = run_server_stream_inner(
-        send_req,
-        routing,
-        path,
-        md,
-        timeout,
-        deadline,
-        compress,
-        frame,
-        cancel_rx,
-        wire,
-        user_agent,
-        permit,
-        tap,
-        socket,
-        previous_attempts,
-        policy_dispatch,
-        response_committed,
-    )
-    .await;
-    if let (Some(tap), Err(status)) = (tap, &outcome) {
-        if status.code() == Code::Cancelled {
-            tap.log_cancel();
-        }
-    }
-    outcome
-}
-
+/// Run one server-streaming attempt. The call's cancellation observer logs
+/// local cancellation once across attempts. A peer can also send CANCELLED.
 #[allow(
     clippy::too_many_arguments,
     reason = "one transport handle plus request, cancel, limits, buffer, and tap"
 )]
-async fn run_server_stream_inner<Resp>(
+async fn run_server_stream_frame<Resp>(
     send_req: backend::SendRequest,
     routing: &impl super::channel::RequestRouting,
     path: &'static str,
