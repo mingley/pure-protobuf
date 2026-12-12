@@ -1,0 +1,18 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -114,6 +114,15 @@
+             state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+             let x = i64::from(state >> 24);
+             match case {
++                "front" | "rear" | "middle" => {
++                    let short = match case {
++                        "front" => i < n - 8,
++                        "rear" => i >= 8,
++                        _ => i > 0 && i <= n - 8,
++                    };
++                    if short { x & 127 } else { -x - 1 }
++                }
++                "alternating" => if i % 2 == 0 { x & 127 } else { -x - 1 },
+                 "ones" => x & 127,
+                 "pairs" => x + 128,
+                 "mixed" => x,

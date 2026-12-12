@@ -1,0 +1,59 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -451,6 +451,29 @@
+     }
+ }
+
++const MAX_INITIAL_PACKED_SLOTS: usize = 128; // 1 KiB for u64
++
++/// Size a fresh vector for a medium packed field. A malformed input
++/// may mislead this hint, but cannot bypass per-value validation.
++#[inline(never)]
++fn medium_packed_capacity(buf: &[u8]) -> usize {
++    debug_assert!((81..=160).contains(&buf.len()));
++    // Each valid varint has exactly one terminator, even if overlong.
++    let mut rest = buf;
++    let mut count = 0;
++    while let Some(chunk) = rest.first_chunk::<16>() {
++        count += cont_mask16(chunk).count_zeros() as usize;
++        rest = &rest[16..];
++    }
++    if !rest.is_empty() {
++        // Read the last full window, ignoring its already counted prefix.
++        let ends = !cont_mask16(buf.last_chunk::<16>().unwrap());
++        count += (ends >> (16 - rest.len())).count_ones() as usize;
++    }
++    // Leave space for one append when the cap permits.
++    (count + 1).min(MAX_INITIAL_PACKED_SLOTS)
++}
++
+ /// Decode complete packed varints until fewer than 16 bytes remain.
+ /// Only consume a known width if the mask proves the value ends there.
+ /// Reject overflow before pushing the value, preserving the partial
+@@ -468,13 +491,19 @@
+     F: Fn(u64) -> T,
+ {
+     let n = buf.len();
+-    // Every valid varint occupies at most ten bytes. Once even the
+-    // minimum count exceeds one full chunk of single-byte values, skip
+-    // early Vec growth steps. Cap the initial request at 1 KiB for u64,
+-    // even on malformed input. Respect storage supplied by the caller.
+-    if n - i > 16 * 10 && out.capacity() == 0 {
+-        let minimum = (n - i).div_ceil(10);
+-        out.reserve(minimum.min(128).next_power_of_two());
++    // Every valid varint occupies at most ten bytes. A fresh vector
++    // always needs more than eight slots past 80 bytes. Keep large
++    // fields on the constant-time estimate.
++    if out.capacity() == 0 && n - i > 8 * 10 {
++        let slots = if n - i > 16 * 10 {
++            (n - i)
++                .div_ceil(10)
++                .min(MAX_INITIAL_PACKED_SLOTS)
++                .next_power_of_two()
++        } else {
++            medium_packed_capacity(&buf[i..])
++        };
++        out.reserve_exact(slots);
+     }
+     while n - i >= 16 {
+         let chunk = buf[i..].first_chunk::<16>().unwrap();

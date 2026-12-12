@@ -1,0 +1,54 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -451,6 +451,33 @@
+     }
+ }
+
++/// Bound the first reservation for a packed field. This is only a
++/// size hint, even when the input is malformed.
++#[inline(never)]
++fn packed_varint_capacity(buf: &[u8]) -> usize {
++    const LIMIT: usize = 128; // 1 KiB for u64
++    debug_assert!(buf.len() > 8 * 10);
++    if buf.len() > 16 * 10 {
++        // Keep the constant-time lower bound for large fields.
++        return buf.len().div_ceil(10).min(LIMIT).next_power_of_two();
++    }
++
++    // Each valid varint has exactly one terminator, even if overlong.
++    let mut rest = buf;
++    let mut count = 0;
++    while let Some(chunk) = rest.first_chunk::<16>() {
++        count += cont_mask16(chunk).count_zeros() as usize;
++        rest = &rest[16..];
++    }
++    if !rest.is_empty() {
++        // Read the last full window, ignoring its already counted prefix.
++        let ends = !cont_mask16(buf.last_chunk::<16>().unwrap());
++        count += (ends >> (16 - rest.len())).count_ones() as usize;
++    }
++    // Leave space for one append when the cap permits.
++    (count + 1).min(LIMIT)
++}
++
+ /// Decode complete packed varints until fewer than 16 bytes remain.
+ /// Only consume a known width if the mask proves the value ends there.
+ /// Reject overflow before pushing the value, preserving the partial
+@@ -468,13 +495,10 @@
+     F: Fn(u64) -> T,
+ {
+     let n = buf.len();
+-    // Every valid varint occupies at most ten bytes. Once even the
+-    // minimum count exceeds one full chunk of single-byte values, skip
+-    // early Vec growth steps. Cap the initial request at 1 KiB for u64,
+-    // even on malformed input. Respect storage supplied by the caller.
+-    if n - i > 16 * 10 && out.capacity() == 0 {
+-        let minimum = (n - i).div_ceil(10);
+-        out.reserve(minimum.min(128).next_power_of_two());
++    // Every valid varint fits in ten bytes. Skip the first growth
++    // steps when even the minimum element count exceeds eight.
++    if n - i > 8 * 10 && out.capacity() == 0 {
++        out.reserve(packed_varint_capacity(&buf[i..]));
+     }
+     while n - i >= 16 {
+         let chunk = buf[i..].first_chunk::<16>().unwrap();

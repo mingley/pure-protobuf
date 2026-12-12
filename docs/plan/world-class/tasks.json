@@ -759,6 +759,7 @@
     "PK-04c",
     "PK-04d",
     "PK-04e",
+    "PK-04f",
     "PK-06",
     "PK-10",
     "PK-11",
@@ -2297,6 +2298,30 @@
     "docs/evidence/packed-pairs-20261211/README.md records four trials against b380fa698de7b4bf8dd2ddfcd10ba9f2673f5c63, profiles, samples and replay commands. Local dev-loop only. The cursor patch reduced simulated instructions for 256 mixed wide values from 42,664 to 30,152. It won 48/48 CPU pairs against pbrs and reached 0.57-0.58x Prost. Zero of 18 full reads met 3x in every pair.",
     "The initial 16-negative-ID loss reversed on two longer captures and a separate size sweep. The independently linked consumer measured 0.994x for parsing 256 negative IDs and 0.995x on full reads against the base. The native pinned v35.1 conformance report at the code commit covers two required passes and one recommended pass through Edition 2023.",
     "Next, investigate the allocation boundary for 16 versus 17 negative IDs. Compare the cases in sizes.py with the unchanged 23 primary inputs. Keep malformed data, caller capacity and small lists as controls. Measure on Arm before making portability claims."
+   ]
+  },
+  {
+   "id": "PK-04f",
+   "title": "Reduce growth of fresh vectors for medium packed lists",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": ["PK-04e"],
+   "read": ["src/packed.rs", "docs/evidence/packed-pairs-20261211/README.md"],
+   "write": ["src/wire.rs", "tests/runtime.rs", "docs/unsafe-invariants.md", "docs/benchmarks.md", "docs/gap-audit.md", "docs/evidence/packed-reserve-20261211/", "CHANGELOG.md"],
+   "deliverable": "Measure the allocation boundary for medium-length packed varints. Skip avoidable vector growth when the valid length proves a minimum element count.",
+   "accept": [
+    "Compare generated full reads of 8 to 17 negative IDs and mixed wide IDs with Prost. Keep 80/81 byte and two-byte controls plus the existing 23 generated cases.",
+    "Respect caller capacity, malformed input prefixes and the initial reservation cap. Measure allocation counts, requested bytes, instructions, CPU and elapsed time.",
+    "Publish the results, include regressions and require the dev-loop win rule and compatibility gates before landing a runtime change."
+   ],
+   "checks": ["core-lib", "conformance", "shared-out", "docs-contract"],
+   "scoreboard": ["A3", "A5", "A13", "F1"],
+   "status": "done",
+   "evidence": [
+    "Test commit 11b9a142b19133c5e6460c3d323e259af68e98a8 covers 79–81 bytes, caller storage on malformed input and generated mixed-width reads, pushes and round trips. No runtime change.",
+    "docs/evidence/packed-reserve-20261211/README.md compares four local trials with 6e35505f08495239992eeb667d3cb92ecef12630 and Prost 0.14.4. All were held. The capacity trial cut 16 negative IDs from 5 allocation calls / 512 bytes to 3 / 424, but lost all 32 pairs at 256 nine-byte IDs.",
+    "Replay the 24 captures with the linked scripts. Google v35.1 conformance through Edition 2023, upstream generated consumer, Rust 1.85 and stable checks are recorded in that report. Measure multiple packed segments next."
    ]
   },
   {
