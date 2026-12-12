@@ -3813,6 +3813,58 @@
    ]
   },
   {
+   "id": "PK-18b",
+   "title": "Avoid copying source locations while loading descriptor sets",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18a"
+   ],
+   "read": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/descriptor-cache-20261212/README.md"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/guides/codegen.md",
+    "docs/evidence/descriptor-source-20261212/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Build reflection descriptors without duplicating the full source information. Preserve source locations on the public file descriptor and the merged comments on each reflected item.",
+   "accept": [
+    "Measure dev-loop CPU, elapsed time, instruction and allocation changes on matched inputs with and without source information. Compare uncached loads against prost-reflect separately from cache hits.",
+    "Check the public descriptor loader with imports, duplicate source paths, name fallback, spans and detached comments. Compare source locations with prost-reflect on protoc output. Keep broad parity open."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A12",
+    "A13"
+   ],
+   "status": "done",
+   "evidence": [
+    "5daa899d4fa5737b7e343217d1f9fc0042b7de9c borrows location components and preserves raw entries while resolving comments. A first-load slowdown on the small Person control prompted 134154baa56b8bad2a1195a98e545ceead26200c, which also borrows message, enum and extension definitions during resolution. Both temporary indexes expire before publishing the owned pool.",
+    "Dev-loop against 2f7802aa23351c6e5c154afb351c597d9759f96d. bash docs/evidence/descriptor-source-20261212/replay.sh prints paired CPU and elapsed times, process p50/p99, allocation and retention counts. taskset -c 2 bash docs/evidence/descriptor-source-20261212/replay.sh <new-dir> built both revisions, checked six digests and matched all 2,013 source locations across three schemas with prost-reflect 0.16.5 and protoc 35.1.",
+    "Fresh pool construction and drop used 34–38% fewer instructions with source information, 16–20% fewer without. Every case requested less memory and retained the same bytes on first load. The two source-rich Google schemas still trailed prost-reflect on CPU, p50 and p99. pbrs requested more bytes on all six. Recheck a 1.7% slower Person cache hit with source information on a quiet host. No case reached 3× the peer. PK-18 remains open for allocation work on packed paths and spans, imported OTLP/Envoy workloads and dynamic operations.",
+    "cargo test --offline --locked -p pbrs --lib --test dynamic --test dynamic_required_merge --test depth --test conformance_json_output passed 281 tests including duplicate paths, aliases, name fallback, editions, extensions and public imports. Rust 1.85.0 and 1.100.0 each passed 155 library and 37 dynamic tests with --no-default-features --features reflect, the DescriptorPool doctest, strict rustdoc and the extracted guide. Scoped Clippy, alloc-only thumbv7em-none-eabi, cargo fmt and cargo deny --locked --offline --workspace check passed.",
+    "./scripts/conformance.sh using the pinned v35.1 runner passed both required rounds and one recommended round through Edition 2023. Each had 5,631 binary/JSON cases and 909 text cases, with no skips or failures."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-18"
+   ]
+  },
+  {
    "id": "PK-19",
    "title": "Speed merge, clone and size, and publish PGO guidance",
    "lane": "PK",

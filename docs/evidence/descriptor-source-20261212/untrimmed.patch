@@ -1,0 +1,51 @@
+--- a/src/dynamic.rs
++++ b/src/dynamic.rs
+@@ -1078 +1078 @@
+-    let files = parse_file_descriptor_set(bytes)?;
++    let mut files = parse_file_descriptor_set(bytes)?;
+@@ -1091 +1091 @@
+-    for file in &files {
++    for file in &mut files {
+@@ -1105 +1105 @@
+-                source_code_info: file.source_code_info.clone(),
++                source_code_info: file.source_code_info.take(),
+@@ -2712,0 +2713,4 @@
++// Paths refer to the original locations only while comments are attached.
++// The complete, ordered source info then moves into the file descriptor.
++type CommentIndex<'a> = BTreeMap<&'a [i32], Comments>;
++
+@@ -2714 +2718 @@
+-    let Some(sci) = file.source_code_info.clone() else {
++    let Some(sci) = file.source_code_info.as_ref() else {
+@@ -2717 +2721 @@
+-    let mut path_map: BTreeMap<Vec<i32>, Comments> = BTreeMap::new();
++    let mut path_map = CommentIndex::new();
+@@ -2727 +2731 @@
+-        match path_map.entry(loc.path.clone()) {
++        match path_map.entry(loc.path.as_slice()) {
+@@ -2789,5 +2793 @@
+-fn attach_message_comments(
+-    msg: &mut RawMessage,
+-    path: &[i32],
+-    path_map: &BTreeMap<Vec<i32>, Comments>,
+-) {
++fn attach_message_comments(msg: &mut RawMessage, path: &[i32], path_map: &CommentIndex<'_>) {
+@@ -2825 +2825 @@
+-fn attach_enum_comments(e: &mut RawEnum, path: &[i32], path_map: &BTreeMap<Vec<i32>, Comments>) {
++fn attach_enum_comments(e: &mut RawEnum, path: &[i32], path_map: &CommentIndex<'_>) {
+@@ -2838,5 +2838 @@
+-fn attach_service_comments(
+-    svc: &mut RawService,
+-    path: &[i32],
+-    path_map: &BTreeMap<Vec<i32>, Comments>,
+-) {
++fn attach_service_comments(svc: &mut RawService, path: &[i32], path_map: &CommentIndex<'_>) {
+@@ -2853 +2849 @@
+-fn lookup_comments(path_map: &BTreeMap<Vec<i32>, Comments>, path: &[i32]) -> Comments {
++fn lookup_comments(path_map: &CommentIndex<'_>, path: &[i32]) -> Comments {
+@@ -2860 +2856 @@
+-                if let Some(nc) = path_map.get(&name_path) {
++                if let Some(nc) = path_map.get(name_path.as_slice()) {
+@@ -2875 +2871 @@
+-    if let Some(c) = path_map.get(&name_path) {
++    if let Some(c) = path_map.get(name_path.as_slice()) {
