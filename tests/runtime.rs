@@ -399,6 +399,32 @@ fn packed_clear_omits_empty_runs_and_reuses_only_new_values() {
     check_empty(&message);
 }
 
+#[cfg(panic = "unwind")]
+#[test]
+fn packed_setter_preserves_the_previous_batch_if_collection_panics() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    let mut message = TestAllTypesProto3::new();
+    message.set_packed_int64([9]);
+    message.set_packed_fixed32(vec![42, 43]);
+    let original = [0xe2, 4, 1, 9, 0x8a, 5, 8, 42, 0, 0, 0, 43, 0, 0, 0];
+    assert_eq!(message.serialize().unwrap(), original);
+
+    // A setter must finish collecting before it discards the cached field.
+    let interrupted = std::iter::once(7).chain(std::iter::once_with(|| panic!("interrupted")));
+    let result = catch_unwind(AssertUnwindSafe(|| message.set_packed_fixed32(interrupted)));
+    assert!(result.is_err());
+    assert!(message.packed_fixed32().iter().eq([42, 43]));
+    assert_eq!(message.serialized_len(), original.len());
+    assert_eq!(message.serialize().unwrap(), original);
+
+    message.set_packed_fixed32([7]);
+    assert_eq!(
+        message.serialize().unwrap(),
+        [0xe2, 4, 1, 9, 0x8a, 5, 4, 7, 0, 0, 0]
+    );
+}
+
 #[test]
 fn editing_fixed32_after_clearing_a_sibling_matches_an_absent_field() {
     // Sizing the second message caches the canonical form of an overlong

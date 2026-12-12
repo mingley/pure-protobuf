@@ -244,6 +244,30 @@ fn extend_reuses_spare_capacity_and_accepts_unknown_lengths() {
 }
 
 #[test]
+fn packed_from_repeated_reuses_spare_capacity_after_encoding() {
+    use pbrs::rt::PackedFx32;
+
+    let mut input = Vec::with_capacity(4);
+    input.extend([1, 2]);
+    let mut field = PackedFx32::from_repeated(Repeated::from_vec(input));
+    assert_eq!(
+        field.packed_bytes(),
+        Some([1, 0, 0, 0, 2, 0, 0, 0].as_slice())
+    );
+
+    let ((), requests) = measure(|| black_box(&mut field).push(3));
+    assert_eq!(requests, 0);
+    assert_eq!(
+        field.packed_bytes(),
+        Some([1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0].as_slice())
+    );
+
+    let (empty, requests) = measure(|| PackedFx32::from_repeated(black_box(Repeated::new())));
+    assert_eq!(requests, 0);
+    assert_eq!(empty.packed_bytes(), None);
+}
+
+#[test]
 fn extending_packed_values_preserves_input_and_invalidates_cached_bytes() {
     let mut fresh = pbrs::rt::PackedI64::new();
     fresh.as_mut().extend([1, 127]);
