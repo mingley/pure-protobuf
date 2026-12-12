@@ -232,6 +232,13 @@ that uses the IDs, include that first read. In a
 parsing and dropping 256 mixed IDs ran about 6.3× as fast. Including a sum
 over the IDs brought the ratio to 1.1×. Small split fields still lost.
 
+Benchmark a fresh message for each first read. Iterating over the same
+message twice measures a cached list on the second pass. For example,
+on [256 wide IDs](evidence/packed-wide-payload-20261212/README.md)
+the cached sum used 484 simulated instructions. Parsing and summing
+the same bytes used 26,819. Include both cases if your application
+reads a message more than once.
+
 Regenerate bindings with the matching runtime to reuse storage across
 runs. Verify the allocation bound for 16 IDs in eight runs with
 `cargo test --locked -p pbrs --test repeated_storage split_varint_runs`.

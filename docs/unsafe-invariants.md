@@ -861,6 +861,11 @@ is involved.
   `packed_zigzag_pairs_end_before_at_and_after_the_window` checks
   generated signed getters at second end offsets 15 through 18.
   See the [paired decoder comparison](evidence/packed-pairs-20261211/README.md).
+- `packed_decode_preserves_values_when_leaving_a_wide_run` checks a
+  seven-byte and a nine-byte value in one window and the prefix left
+  by a later overflow. `packed_wide_int64_handoff_matches_for_borrowed_and_shared_input`
+  checks both generated parsers before and after editing the list.
+  [Compare the fixtures with C++ and Python](evidence/packed-wide-payload-20261212/README.md#compatibility).
 - `packed_decode_handles_adjacent_wide_values_and_cuts` checks each
   prefix of a mixed-width run against the scalar decoder for all seven
   codecs. It checks errors after valid values with 15 or 16 bytes left.

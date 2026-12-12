@@ -2668,6 +2668,61 @@
    ]
   },
   {
+   "id": "PK-04o",
+   "title": "Profile wide packed integer reads and check decoder alternatives",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04n"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/wire.rs",
+    "docs/evidence/packed-pairs-20261211/README.md",
+    "docs/evidence/packed-validate-20261212/README.md",
+    "tests/proof/codec_benchmark/src/main.rs"
+   ],
+   "write": [
+    "src/wire.rs",
+    "tests/runtime.rs",
+    "docs/unsafe-invariants.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "docs/evidence/packed-wide-payload-20261212/"
+   ],
+   "deliverable": "Isolate the wide decoder from validation, copying and cached reads. Measure a safe implementation against generated Prost and the current decoder.",
+   "accept": [
+    "Retain the fixed-width, mixed, negative, segmented and small controls and the 1% regression guard. Require instruction or allocation savings on the target before landing runtime code.",
+    "Check all widths against scalar decoding, including ten-byte overflow, non-minimal encodings, partial outputs and unaligned windows. Run generated consumers and conformance for a runtime change. Record losses and hold failing candidates."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "shared-out",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "At afff8e1afc271a449981866dbea78d4452f86b5b, added seven-codec differential checks at the 15/16-byte handoff. Borrowed and shared generated parses, append and serialization matched C++ protoc 35.1 and Python upb 7.35.1 on the four before/after fixtures. The production decoder is unchanged.",
+    "Held all three trials against a823f80. Reusing the checked window reduced readlarge256 from 26,819 to 16,944 simulated instructions, about 1.40× current pbrs and 1.13× the faster linked Prost. Only 6/47 cases reached 3× Prost and 23 lost in both captures. Three split-field workloads slowed by more than 1% on both CPUs.",
+    "Replay with bash docs/evidence/packed-wide-payload-20261212/replay.sh. The README links profiles, paired raw samples, the single-executable diagnostic and conformance. Run cargo test --locked -p pbrs --lib packed_decode and cargo test --locked -p pbrs --test runtime packed_wide_int64. Stable and Rust 1.85 passed, as did shared consumers and Google conformance through Edition 2023.",
+    "Next isolate segments/appendsplit16, segments/parseeight256 and segments/readeight256 across independent links. The losses shrank in a shared executable. Keep the original gate and compare full reads separately from cached sums. Hardware counters, per-call tails and Arm are still open."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

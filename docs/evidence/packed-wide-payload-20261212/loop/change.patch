@@ -1,0 +1,71 @@
+diff --git a/src/wire.rs b/src/wire.rs
+index 1dd57a7..306c9a2 100644
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -465,3 +465,3 @@ fn packed_payload(window: u128, width: u32) -> u64 {
+-/// A wide first value can share this window with one more complete
+-/// value. Append the first of a pair here and return the last value
+-/// to the caller. Leave a ten-byte second value for the range check.
++/// Decode consecutive windows that start with a five- to nine-byte
++/// value. Each can contain one more complete value. Return the last
++/// value for the caller to append, just like its short-value paths.
+@@ -469 +469 @@ fn packed_payload(window: u128, width: u32) -> u64 {
+-fn decode_wide_pair<T, F: Fn(u64) -> T>(
++fn decode_wide_run<T, F: Fn(u64) -> T>(
+@@ -472 +472 @@ fn decode_wide_pair<T, F: Fn(u64) -> T>(
+-    mask: u16,
++    mut mask: u16,
+@@ -476,19 +476,31 @@ fn decode_wide_pair<T, F: Fn(u64) -> T>(
+-    let ends = !mask;
+-    let first = ends.trailing_zeros() + 1;
+-    if first > 9 {
+-        // The caller already consumed valid ten-byte values.
+-        return Err(ParseError::new("varint overflow"));
+-    }
+-    // Keep the wide loads here so short values only need the mask.
+-    let window = u128::from_le_bytes(*buf[*pos..].first_chunk::<16>().unwrap());
+-    let a = packed_payload(window, first);
+-    // Clearing the lowest terminator leaves the second, or zero.
+-    let end = (ends & (ends - 1)).trailing_zeros() + 1;
+-    if end <= 16 && end - first <= 9 {
+-        let b = packed_payload(window >> (8 * first), end - first);
+-        out.push(conv(a));
+-        *pos += end as usize;
+-        Ok(b)
+-    } else {
+-        *pos += first as usize;
+-        Ok(a)
++    loop {
++        let ends = !mask;
++        let first = ends.trailing_zeros() + 1;
++        if first > 9 {
++            // The caller handles valid ten-byte values.
++            return Err(ParseError::new("varint overflow"));
++        }
++        // Keep the wide loads here so short values only need the mask.
++        let window = u128::from_le_bytes(*buf[*pos..].first_chunk::<16>().unwrap());
++        let a = packed_payload(window, first);
++        // Clearing the lowest terminator leaves the second, or zero.
++        let end = (ends & (ends - 1)).trailing_zeros() + 1;
++        let last = if end <= 16 && end - first <= 9 {
++            let b = packed_payload(window >> (8 * first), end - first);
++            out.push(conv(a));
++            *pos += end as usize;
++            b
++        } else {
++            *pos += first as usize;
++            a
++        };
++        let Some(next) = buf[*pos..].first_chunk::<16>() else {
++            return Ok(last);
++        };
++        mask = cont_mask16(next);
++        // Reuse this loop only for a known wide value. The outer
++        // loop handles short runs and checks the tenth byte for overflow.
++        if mask & 0x0f != 0x0f || mask & 0x01ff == 0x01ff {
++            return Ok(last);
++        }
++        out.push(conv(last));
+@@ -561 +573 @@ where
+-            decode_wide_pair(buf, &mut i, mask, out, &conv)?
++            decode_wide_run(buf, &mut i, mask, out, &conv)?
