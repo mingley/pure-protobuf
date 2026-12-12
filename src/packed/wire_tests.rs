@@ -360,6 +360,18 @@ fn check_append_decode_failure(panic: bool, cached: bool) {
 }
 
 #[test]
+fn push_after_failed_append_starts_with_an_empty_vector() {
+    let mut packed = Packed::<Custom>::new();
+    packed.push(7);
+    assert_eq!(packed.packed_bytes(), Some([7].as_slice()));
+    ERROR_DECODE.with(|flag| flag.set(true));
+    assert!(packed.append_wire(Wire::from_slice(&[3])).is_err());
+    // Write immediately, before a read or another append can initialize the vector.
+    packed.push(9);
+    assert_eq!(packed.packed_bytes(), Some([9].as_slice()));
+}
+
+#[test]
 fn append_decode_failure_error_does_not_reuse_previous_encoded_bytes() {
     check_append_decode_failure(false, true);
 }

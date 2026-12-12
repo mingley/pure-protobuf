@@ -14437,6 +14437,56 @@
    ]
   },
   {
+   "id": "PK-32d",
+   "title": "Measure and reduce repeated packed mutation overhead",
+   "status": "in_progress",
+   "implementer": "Codex",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-32c"
+   ],
+   "read": [
+    "docs/evidence/repeated-scalar-copy-20261212/",
+    "tests/proof/codec_benchmark/",
+    "src/alloc_cell.rs",
+    "src/repeated.rs"
+   ],
+   "write": [
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "tests/runtime.rs",
+    "docs/evidence/packed-mutation-20261212/",
+    "docs/guides/codegen.md",
+    "docs/gap-audit.md",
+    "docs/scoreboard.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Isolate the repeated cost of preparing an already decoded packed field. Measure changes to the generated accessor with and without cached output. Keep the layout, public API and wire policy unchanged.",
+   "accept": [
+    "Compare warm replacement of 64 and 256 signed IDs and a single indexed edit against Prost. Keep fresh empty and tiny copies, append, parse, full read, copy after serialization and round-trip controls. Measure allocations, instructions and paired CPU times before accepting a change.",
+    "Preserve the first write after lazy decoding, invalidation of cached output, clone and append behavior, and alloc-only builds. Run the generated consumer and conformance for runtime changes. Record controls and losses even if no change qualifies."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-32",
+    "PK-32c",
+    "PK-14"
+   ],
+   "evidence": []
+  },
+  {
    "id": "PK-32c",
    "title": "Isolate primitive repeated-field copy costs on warm vectors",
    "status": "done",

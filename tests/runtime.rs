@@ -147,6 +147,26 @@ fn packed_runs_and_unpacked_values_keep_order_through_replacement() {
 }
 
 #[test]
+fn packed_edits_replace_both_lazy_and_cached_bytes() {
+    // A single run of field 76 stores one non-minimal varint followed by 2.
+    let input = [0xe2, 4, 3, 0x81, 0, 2];
+    for read_first in [false, true] {
+        let mut message = TestAllTypesProto3::parse(&input).unwrap();
+        if read_first {
+            assert_eq!(message.packed_int64().get(0), Some(1));
+        }
+        assert_eq!(message.serialize().unwrap(), [0xe2, 4, 2, 1, 2]);
+        let original = message.clone();
+        message.packed_int64_mut().set(0, 128i64);
+        assert_eq!(message.serialize().unwrap(), [0xe2, 4, 3, 0x80, 1, 2]);
+        message.packed_int64_mut().set(1, 3i64);
+        message.packed_int64_mut().set(0, 4i64);
+        assert_eq!(message.serialize().unwrap(), [0xe2, 4, 2, 4, 3]);
+        assert_eq!(original.serialize().unwrap(), [0xe2, 4, 2, 1, 2]);
+    }
+}
+
+#[test]
 fn packed_wide_int64_runs_read_and_reserialize_in_order() {
     let values = [
         i64::MAX,

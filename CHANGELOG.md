@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reduced the work needed for [repeated edits to packed numbers](docs/guides/codegen.md#edit-a-repeated-number-in-place).
+  The runtime keeps the decoded vector ready between edits and still
+  invalidates the encoded bytes on each write.
+
 - Building the `pbrs` conformance test program with a partial Google
   protobuf checkout now uses the complete bundled descriptors. Missing
   Editions files previously caused JSON conversion failures even when

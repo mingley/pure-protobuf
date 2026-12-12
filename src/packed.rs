@@ -484,18 +484,16 @@ impl<C: PackedCodec> Packed<C> {
         Ok(items)
     }
 
+    #[inline]
     fn force_vec(&mut self) -> &mut Vec<C::Elem> {
         let i = match &mut self.inner {
             Some(i) => {
                 i.encoded = OnceLock::new();
-                if i.decoded.get().is_none() {
-                    let mut v = Vec::new();
-                    if let Some(w) = i.wire.take() {
-                        let _ = C::decode(w.as_slice(), &mut v);
-                    }
-                    let _ = i.decoded.set(v);
-                } else {
-                    i.wire = None;
+                // Repeated writes can keep using the decoded vector, even
+                // after serializing it. Only a lazy or missing vector needs
+                // preparation before the first edit.
+                if i.wire.is_some() || i.decoded.get_mut().is_none() {
+                    i.materialize_for_write();
                 }
                 i
             }
@@ -507,6 +505,23 @@ impl<C: PackedCodec> Packed<C> {
             })),
         };
         i.decoded.get_mut().expect("packed decoded")
+    }
+}
+
+impl<C: PackedCodec> PackedInner<C> {
+    // Keep lazy decoding out of the common edit path.
+    #[inline(never)]
+    fn materialize_for_write(&mut self) {
+        if self.decoded.get().is_none() {
+            // A failed append can leave neither a wire value nor a vector.
+            let mut v = Vec::new();
+            if let Some(w) = self.wire.take() {
+                let _ = C::decode(w.as_slice(), &mut v);
+            }
+            let _ = self.decoded.set(v);
+        } else {
+            self.wire = None;
+        }
     }
 }
 

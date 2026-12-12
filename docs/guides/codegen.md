@@ -161,6 +161,28 @@ You can also pass a filtered iterator directly. It may need to grow the
 buffer as it goes. See the [append comparison](../evidence/repeated-extend-20261212/README.md)
 for the cost of fresh and parsed messages.
 
+### Edit a repeated number in place
+
+Use `set` to replace an existing element. The index is zero-based.
+Check the length first if the message came from another process.
+An out-of-range index panics.
+
+```rust
+let mut message = Ids::new();
+message.ids_mut().extend([7, 11, 13]);
+if message.ids().len() >= 2 {
+    let mut ids = message.ids_mut();
+    ids.set(0, 17);
+    ids.set(1, 19);
+}
+assert_eq!(message.ids().iter().collect::<Vec<_>>(), [17, 19, 13]);
+```
+
+If you only need the final bytes, finish the edits before calling
+`serialize()`. Reading or editing a packed field for the first time can
+decode its values. An edit after serialization invalidates the saved
+encoding, so the next serialization has to encode the field again.
+
 ### Copy a repeated field
 
 Use `copy_from` when another message already has the values you want.
