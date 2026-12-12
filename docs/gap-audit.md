@@ -89,12 +89,12 @@ The [scoreboard](scoreboard.md#current-standing) indexes all 52 categories: A1â€
 
 ## Reproduce and maintain this audit
 
-From a checkout of the audit commit, run these inexpensive inventory and replay commands. The linked evidence identifies the source of each measurement.
+Run these commands at the repository root to check the plan and replay the saved measurements. The [Prost survey](benchmarks/running.md#replay-the-prost-survey) needs `--prost-target 3` for this audit. Without the flag it reports the historical 2Ã— results. The scripts read archived samples and do not time your checkout.
 
 ```sh
 python3 scripts/plan-lint.py
 python3 scripts/plan-status.py --ready
-python3 -B docs/evidence/codec-candidate-20261207/replay.py
+python3 -B docs/evidence/codec-candidate-20261207/replay.py --prost-target 3
 python3 -B docs/evidence/reflection-person-20261207/pool-reuse/analyze.py docs/evidence/reflection-person-20261207/pool-reuse/raw
 python3 -B docs/evidence/grpc-four-reply-offered-load-20261207/report.py
 python3 -B docs/evidence/grpc-client-four-reply-20261211/report.py
@@ -103,6 +103,8 @@ python3 -B docs/evidence/grpc-constant-pacing-20261211/summarize.py
 python3 -B docs/evidence/kernel-upb-lifecycle-20261207/dense-prefix/summary.py
 python3 -B docs/evidence/kernel-clone-20261207/summary.py | cmp - docs/evidence/kernel-clone-20261207/results.md
 ```
+
+For a live check of bounded upload retries, run `cargo test --locked -p pbrs-grpc --test policy_retry preclosed_upload`. The [peer probe](evidence/grpc-a6-closed-upload-replay-20261207/README.md) also exercises the gated producer required for GF-07b.
 
 Run `cargo test --locked -p pbrs-grpc --test resolver a2_dns_` for real native calls and refresh behavior. The [gRPC-Go fixture and pending native LB switch](evidence/grpc-a2-dns-20261208/README.md) provide the independent comparison and the next failing test. `cargo test --locked --manifest-path rust_out_person/Cargo.toml --test roundtrip` covers generated fields, the UK-09a cursor and UK-09b map membership. [Compare both collection APIs with Google](upb.md#comparing-collection-apis-with-google).
 
