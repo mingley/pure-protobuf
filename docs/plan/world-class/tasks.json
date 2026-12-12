@@ -14876,6 +14876,66 @@
    ]
   },
   {
+   "id": "PK-32o",
+   "title": "Isolate recursive group sizes in the generated encoding path",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-32n"
+   ],
+   "read": [
+    "docs/evidence/owned-instructions-20261212/",
+    "docs/evidence/unknown-encode-20261212/",
+    "src/wire.rs",
+    "tests/proof/codec_benchmark/",
+    "docs/plan/world-class/README.md",
+    "docs/evidence/unknown-size-20261212/README.md",
+    "tests/unknown_group_depth.rs"
+   ],
+   "write": [
+    "docs/evidence/unknown-size-20261212/",
+    "docs/gap-audit.md",
+    "docs/scoreboard.md",
+    "src/wire.rs",
+    "CHANGELOG.md",
+    "tests/runtime.rs"
+   ],
+   "deliverable": "Test whether isolating recursive group sizing removes ordinary per-field calls. Keep the existing generated writer and compare the two public consumers with and without populated unknowns.",
+   "accept": [
+    "Record baseline profiles, CPU, wall time, instruction and allocation evidence. Count calls with zero, one and 32 unknown fields and nested groups. Preserve mixed-width, short, reused and owned controls. Reject regressions.",
+    "Verify exact output and size after edits, including nested groups with multi-byte tags. Check the public generated consumer with protoc, retain reproducible commands and record the next gap."
+   ],
+   "checks": [
+    "docs-contract",
+    "codegen-harness"
+   ],
+   "scoreboard": [
+    "A1",
+    "A7",
+    "A13",
+    "A15",
+    "B3",
+    "B8"
+   ],
+   "relates": [
+    "BM-03",
+    "GN-02",
+    "PK-19",
+    "PK-26",
+    "PK-28"
+   ],
+   "evidence": [
+    "Dev-loop b39842e1aa4a9e2929501a305adf7c6fa522f845. bash docs/evidence/unknown-size-20261212/reproduce.sh --groups built both versions. python3 -B docs/evidence/unknown-size-20261212/compare.py --groups replays the 42 cases. Both consumers kept their original edited ID instruction counts, 266 and 259. The writer and allocation counts stayed fixed.",
+    "The group-only helper left 0, 1 and 32 calls on zero, one and 32 unknown varints. It raised sizing calls from 16 to 24 on eight sibling groups and 12 to 20 on four nested pairs. Both lost 12/12 sizing pairs on CPU and wall time. No runtime change. Move the next comparison to PK-14 first and repeated writes of large packed fixed32 values.",
+    "bash docs/evidence/unknown-size-20261212/check-guide.sh passed with both builds. After the ID edit, a nested group with two- and three-byte tags matched protoc 35.1 byte for byte. Owned, reused and exact-slice outputs matched. cargo test --locked -p pbrs --test runtime --test unknown_group_depth passed 49 and 20 cases on the unchanged runtime. No production or 3x claim."
+   ]
+  },
+  {
    "id": "PK-32h",
    "title": "Avoid variable-length copies for three- and four-byte varints",
    "status": "done",

@@ -14,6 +14,7 @@ HERE = Path(__file__).resolve().parent
 # modulo 1024 once before taking the width modulo ten.
 EDIT = {"one": 2048, "three": 4096, "ten": 11264, "mix": sum(2 + i % 10 for i in range(1024))}
 TAIL = {"none": 4, "one": 7, "many": 100, "groups": 36}
+CALL_SHAPES = ("none", "one", "many")
 CASES = {
     **{f"choices {op} {shape}": size if op != "reuse" else 0
        for shape, size in EDIT.items() for op in ("direct", "sized", "reuse")},
@@ -26,7 +27,7 @@ CASES = {
 
 def iterations(case):
     driver, op, shape = case.split()
-    if driver == "unknown" and shape in ("many", "groups"):
+    if driver == "unknown" and shape in ("many", "groups", "nested"):
         return 64 * 1024
     return (2048 if op in ("size", "setsize") else 512) * 1024
 
@@ -124,7 +125,7 @@ def field_calls(binary):
     result = {}
     with TemporaryDirectory() as temp:
         trace = Path(temp) / "calls"
-        for shape in ("none", "one", "many"):
+        for shape in CALL_SHAPES:
             result[shape] = []
             for count in (1024, 2048):
                 check_output(["valgrind", "--quiet", "--tool=callgrind", "--compress-strings=no",
@@ -166,12 +167,12 @@ def verify(result):
             if result["unknown"]["binaries"][key + "/" + mode] != result["hashes"][prefix + "unknown." + mode]:
                 raise ValueError("unknown-field binary mismatch")
         calls = result["calls"][label]
-        if calls.keys() != {"none", "one", "many"} or any(
+        if calls.keys() != set(CALL_SHAPES) or any(
                 len(pair) != 2 or not 0 <= pair[0] <= pair[1] or (pair[1] - pair[0]) % 1024
                 for pair in calls.values()):
             raise ValueError("invalid length traversal counts")
-        counts = [(calls[s][1] - calls[s][0]) / 1024 for s in ("none", "one", "many")]
-        print(label, "length traversal calls for 0, 1 and 32 varints", *counts)
+        counts = [(calls[s][1] - calls[s][0]) / 1024 for s in CALL_SHAPES]
+        print(label, "length traversal calls", dict(zip(CALL_SHAPES, counts, strict=True)))
     check = runpy.run_path(str(HERE.parent / "unknown-encode-20261212" / "unknown.py"))
     check["report"](result["unknown"])
 
@@ -179,7 +180,13 @@ def verify(result):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--run", action="store_true", help="collect a fresh comparison in the build directory")
+    cli.add_argument("--groups", action="store_true", help="include the nested-group experiment")
     args = cli.parse_args()
+    if args.groups:
+        CALL_SHAPES += ("groups", "nested")
+        # Both group inputs have 32 unknown bytes plus a four-byte ID.
+        for operation in ("size", "owned", "reused"):
+            CASES[f"unknown {operation} nested"] = CASES[f"unknown {operation} groups"]
     if args.run:
         result = measure()
         result["calls"] = {"stock": field_calls("unknown.cpu"), "trial": field_calls("trial-unknown.cpu")}
@@ -191,6 +198,6 @@ if __name__ == "__main__":
             out.write("\n")
         verify(result)
     else:
-        for trial in ("size", "loop"):
+        for trial in (("group",) if args.groups else ("size", "loop")):
             print(trial)
             verify(json.loads((HERE / f"{trial}.json").read_text()))

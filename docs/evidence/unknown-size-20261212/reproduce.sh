@@ -4,12 +4,19 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 proof=$(cd "$here/.." && pwd)
 repo=$(cd "$proof/../.." && pwd)
+tags=(size loop)
+revision=26b6e68358333acaacd10c7cf4ed68d740b02ff0
+case "$*" in
+    "") ;;
+    --groups) tags=(group); revision=b39842e1aa4a9e2929501a305adf7c6fa522f845 ;;
+    *) echo "Usage: $0 [--groups]" >&2; exit 2 ;;
+esac
 work=$(mktemp -d)
 echo "Results in $work"
 cd "$work"
 export CARGO_TARGET_DIR="$work/target" CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3
 export CARGO_PROFILE_RELEASE_DEBUG=1
-bash "$proof/varint-writes-20261212/build.sh" "$repo" base 26b6e68358333acaacd10c7cf4ed68d740b02ff0 > base.log
+bash "$proof/varint-writes-20261212/build.sh" "$repo" base "$revision" > base.log
 bash "$proof/owned-writer-20261212/choices.sh"
 
 # Reuse the same generated types, counters and clock for the unknown-field cases.
@@ -30,6 +37,11 @@ crate=base/tests/proof/codec_benchmark
 RS
     sed '1,/^fn main() {$/d' "$proof/unknown-encode-20261212/unknown.rs"
 } > "$crate/src/bin/unknown.rs"
+if [[ ${1:-} == --groups ]]; then
+    # Eight groups in four pairs. Group 3 contains group 16 with field 4 = 7.
+    sed -i '/"groups" => group.repeat(8),/a\
+        "nested" => [0x1b, 0x83, 1, 0x20, 7, 0x84, 1, 0x1c].repeat(4),' "$crate/src/bin/unknown.rs"
+fi
 for mode in cpu alloc; do
     flags=()
     if [[ $mode == alloc ]]; then flags+=(--features allocations); fi
@@ -45,7 +57,7 @@ runpy.run_path(sys.argv[1])["capture"](*map(Path, sys.argv[2:]))
 PY
 }
 capture_profile choices.cpu base.cpu stock
-for tag in size loop; do
+for tag in "${tags[@]}"; do
     mkdir "$tag"
     ln -s ../stock "$tag/stock"
     for binary in *.cpu *.alloc; do ln -s "../$binary" "$tag/$binary"; done
@@ -68,6 +80,6 @@ for tag in size loop; do
             ln -s "../../trial-unknown.$mode" "follow/candidate/$mode"
         done
         (cd follow && python3 -B "$proof/unknown-encode-20261212/unknown.py" --run)
-        python3 -B "$here/compare.py" --run
+        python3 -B "$here/compare.py" --run "$@"
     )
 done

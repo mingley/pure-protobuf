@@ -175,7 +175,9 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
 - On `26b6e68`, moving the unknown-field size loop out of line reduced
   the three-byte edit to 260 instructions. Mixed-width fresh output
   slowed from 22.39 to 22.91 ns of CPU, against 17.09 ns for Prost.
-  Neither sizing change shipped.
+  Neither sizing change shipped. On `b39842e`, separating group recursion
+  also left 32 calls for 32 ordinary fields and slowed sizing four nested
+  pairs from 36.42 to 43.88 ns.
   [Forward with a reusable buffer and replay the comparisons](evidence/unknown-size-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the

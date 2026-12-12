@@ -1,0 +1,20 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -215,10 +215,14 @@
+                 tag_len(*number, WIRE_LEN) + varint_len(value.len() as u64) + value.len() as u64
+             }
+-            Self::Group { number, fields } => {
+-                tag_len(*number, WIRE_SGROUP) + fields.encoded_len() + tag_len(*number, WIRE_EGROUP)
+-            }
++            Self::Group { number, fields } => Self::group_encoded_len(*number, fields),
+         }
+     }
+
++    // Keep recursive group sizing separate from the ordinary field loop.
++    #[inline(never)]
++    fn group_encoded_len(number: u32, fields: &UnknownFields) -> u64 {
++        tag_len(number, WIRE_SGROUP) + fields.encoded_len() + tag_len(number, WIRE_EGROUP)
++    }
++
+     fn encode(&self, out: &mut impl WireOut) {
+         match self {

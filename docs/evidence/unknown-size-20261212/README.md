@@ -31,8 +31,17 @@ order or normalize varints.
 
 Try `bash docs/evidence/unknown-size-20261212/check-guide.sh` from the
 repository root with Cargo and `protoc` on your path. It compiles this
-example, sends two messages through the same vector and decodes the
-results with the newer schema. The [six-field example](../unknown-encode-20261212/README.md#keep-new-fields-when-forwarding-an-older-message)
+example and sends three messages through one vector. The middle message
+also carries a legacy proto2 group at field 16 containing another group
+at field 2048. Both start and end tags take two bytes for field 16 and
+three for field 2048. After the ID changes from 3 to −1, the check compares
+the bytes with `protoc --encode` and decodes them with the newer schema.
+The last message has no extra fields.
+
+When writing to a fixed slice, call `serialized_len()` **after** editing.
+In that middle message the payload grows from 17 to 26 bytes. The guide
+checks that the slice fills exactly and matches both vector outputs.
+The [six-field example](../unknown-encode-20261212/README.md#keep-new-fields-when-forwarding-an-older-message)
 also covers groups, fixed-width numbers and bytes.
 
 ## Should we move the unknown-field size loop?
@@ -96,15 +105,43 @@ For one unknown varint, the helper increased sizing from 68 to 83 instructions.
 For 32 it reduced sizing from 1,091 to 951. Saving instructions on one
 path didn’t predict the time to produce a complete message.
 
-## Next experiment
+## Does separating recursive group sizing help?
 
-Move only recursive group sizing out of the per-field calculation. Check
-whether the compiler can then inline ordinary field sizing without a call
-per field or a new call on empty messages. Keep the writer fixed. Measure
-one unknown field, 32 fields and nested groups as well as the empty case.
-Check that reusing a cleared list, changing integer widths, writing an exact
-slice and forwarding to a newer reader still work. Compare both consumers
-before deciding whether a runtime change is worthwhile.
+**No.** PK-32o measured [one further change](group.patch) at
+`b39842e1aa4a9e2929501a305adf7c6fa522f845`. The trial moved just the
+group case into a separate function. We wanted the compiler to inline
+ordinary field sizing while keeping recursion out of the loop.
+
+Callgrind still recorded 32 calls to `map_fold` for 32 unknown varints.
+On grouped inputs it also recorded one call to `group_encoded_len` per
+group. Both generated consumers kept the same instruction counts on the
+three-byte ID without unknowns, 266 and 259 against 193 and 188 for Prost.
+The runtime stays unchanged.
+
+| Unknown fields after an ID edit | Sizing calls before → trial | Median sizing CPU ns | Median CPU ns returning a new vector |
+| --- | ---: | ---: | ---: |
+| None | 0 → 0 | 1.40 → 1.42 | 22.01 → 21.16 |
+| One varint | 1 → 1 | 3.11 → 3.09 | 22.75 → 22.48 |
+| 32 varints | 32 → 32 | 83.11 → 74.33 | 190.06 → 181.16 |
+| Eight sibling groups | 16 → 24 | 43.83 → 53.11 | 105.70 → 123.09 |
+| Four nested pairs | 12 → 20 | 36.42 → 43.88 | 88.54 → 98.38 |
+
+Compare **within each row**. Both group inputs have eight groups and
+32 bytes after the ID. The sibling case has eight varints. The nested
+case has four varints and uses two-byte tags on the inner groups.
+The trial lost all 12 paired sizing measurements on both grouped inputs
+for CPU and wall time. Allocations were unchanged. The improvement for
+32 varints came without a drop in calls or instructions. This run
+cannot attribute that timing difference to less work.
+
+[Replay the 42 cases](group.json) with
+`python3 -B docs/evidence/unknown-size-20261212/compare.py --groups`.
+For fresh builds, run
+`bash docs/evidence/unknown-size-20261212/reproduce.sh --groups`
+using the setup below. The extra three cases time sizing, owned output
+and reused output on nested groups. Only the original four forwarding
+inputs have a second run at 200,000 edits. The forwarding example above
+also passed against the trial. No trial patch underwent release qualification.
 
 ## Replay
 
