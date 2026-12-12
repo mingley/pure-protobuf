@@ -1,4 +1,4 @@
-use pbrs::Serialize;
+use pbrs::{Parse, Serialize};
 #[allow(dead_code, nonstandard_style, unused_imports)]
 mod candidate {
     include!(concat!(env!("OUT_DIR"), "/proof.rs"));
@@ -22,7 +22,40 @@ fn compare(bytes: &[u8], group: Option<u32>) {
     assert_eq!(old_pos, new_pos, "cursor: {bytes:?}");
     assert_eq!(old.serialize(), new.serialize(), "partial state: {bytes:?}");
 }
+
+fn mixed_scalar_runs() {
+    // Both unpacked tags start with e0. A run ends on a field number or
+    // wire type change, even if the next tag shares its first byte.
+    let bytes = [
+        0xe0, 4, 1, 0xe0, 4, 2, // field 76, unpacked
+        0xe0, 5, 3, // field 92, unpacked
+        0xe2, 4, 2, 4, 5, // field 76, packed
+        0xe0, 4, 6, // field 76, unpacked
+        0xe0, 4, 0x87, 0, // field 76, non-minimal value
+        0xe2, 5, 1, 8, // field 92, packed
+    ];
+    let message = candidate::Runs::parse(&bytes).unwrap();
+    assert_eq!(message.ids().iter().collect::<Vec<_>>(), [1, 2, 4, 5, 6, 7]);
+    assert_eq!(message.other_ids().iter().collect::<Vec<_>>(), [3, 8]);
+    assert_eq!(
+        message.serialize().unwrap(),
+        [0xe2, 4, 6, 1, 2, 4, 5, 6, 7, 0xe0, 5, 3, 0xe0, 5, 8]
+    );
+    // The runtime rejects overlong tags even though it accepts overlong values.
+    for tail in [
+        &[0xe0][..],
+        &[0xe0, 0x84, 0, 7],
+        &[0xe0, 4, 0x80],
+        &[0xe2, 4, 1, 0x80],
+    ] {
+        let invalid = [&bytes[..3], tail].concat();
+        assert!(candidate::Runs::parse(&invalid).is_err());
+        compare(&invalid, None);
+    }
+}
+
 fn main() {
+    mixed_scalar_runs();
     let prefixes: &[&[u8]] = &[
         &[10, 1, b'a'],
         &[16, 1],
@@ -34,6 +67,9 @@ fn main() {
         &[],
         &[10, 1, b'b'],
         &[16, 2],
+        &[16, 2, 16, 3, 18, 2, 4, 5],
+        &[18, 2, 2, 3, 16, 4],
+        &[0xe0, 4, 1, 0xe0, 5, 2],
         &[26, 2, 8, 2],
         &[122, 1, b'y'],
         &[130, 1, 1, b'q'],

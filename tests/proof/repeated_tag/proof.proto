@@ -8,5 +8,7 @@ message Runs {
   optional int32 other = 4;
   repeated bytes last_single_byte_tag = 15;
   repeated bytes multi_byte_tag = 16;
+  repeated int64 ids = 76 [packed = true];
+  repeated int64 other_ids = 92 [packed = false];
   optional group Group = 5 { repeated string strings = 1; }
 }
