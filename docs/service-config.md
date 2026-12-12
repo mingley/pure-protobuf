@@ -530,11 +530,19 @@ message and metadata. If the timer wins before a reply, the client
 returns `DEADLINE_EXCEEDED`. A transport reset alone can also resolve to
 a local timeout when the deadline has expired.
 
+With a retry policy on a client-streaming or bidirectional upload,
+the same deadline also limits when the client can try again. If logging
+the first `UNAVAILABLE` trailer uses up the remaining time, the client
+returns that error and skips the retry. The lifecycle observer reports
+the peer error without a local cancellation. The same applies if the
+last allowed attempt returns `UNAVAILABLE` just before expiry.
+
 Keep sinks quick. They run inline and can delay delivery of a result.
-The [generated client test](../pbrs-grpc/tests/telemetry.rs) advances
-Tokio's paused clock during the callback. It covers all four RPC shapes
-with trailers-only replies, HTTP 503 and a silent peer. It checks one
-attempt per call. Retry and hedge observers need separate checks.
+The [generated client tests](../pbrs-grpc/tests/telemetry/peer_expiry.rs)
+advance Tokio's paused clock during the callback. They cover all four
+direct RPC shapes and retry policies on uploads whose sender has closed.
+They check trailers-only replies, HTTP 503 and a silent peer. Binary logs
+can still include events from earlier retries or losing hedges.
 
 ```sh
 cargo test --locked -p pbrs-grpc --test telemetry logging_a_peer_trailer

@@ -15058,6 +15058,63 @@
    ]
   },
   {
+   "id": "GF-07p",
+   "title": "Distinguish upload retry expiry from cancellation of a selected peer result",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07o",
+    "GF-07l"
+   ],
+   "read": [
+    "docs/plan/world-class/README.md",
+    "pbrs-grpc/src/client/call.rs",
+    "pbrs-grpc/src/client/retry.rs",
+    "pbrs-grpc/src/status.rs",
+    "pbrs-grpc/tests/policy_retry.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/streaming/upload_retry.rs",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/tests/telemetry.rs",
+    "pbrs-grpc/tests/telemetry/peer_expiry.rs",
+    "docs/gap-audit.md",
+    "docs/service-config.md",
+    "CHANGELOG.md",
+    "docs/grfc.md"
+   ],
+   "deliverable": "In upload retry policies, keep deadline checks that stop future attempts separate from callbacks about the outcome already selected.",
+   "accept": [
+    "Repeat the deterministic direct controls with a configured retry policy on client-streaming and bidi. Check non-retryable statuses, an exhausted retry, an actual timer and logging that crosses expiry. Check metadata, attempt and call outcomes, and cancellation callbacks.",
+    "Preserve caller precedence and existing replay limits and retry decisions. Run native RPC, hostile, policy, stable and minimum Rust tests and supported peer interop. Keep losing-attempt log filtering separate."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "relates": [
+    "FL-09",
+    "GF-04"
+   ],
+   "evidence": [
+    "On d0acae1 an upload with a retry policy preserved the peer result but reported DeadlineExceeded twice if logging outlasted the deadline. The first-attempt CANCELLED and second-attempt UNAVAILABLE controls both failed. Direct controls passed.",
+    "b1ec1fa uses the same local timer check for direct uploads and retry observers. The separate elapsed-time check still stops new attempts. Caller cancellation takes precedence as before. No change to retry eligibility, replay storage or public APIs.",
+    "Run cargo test --locked -p pbrs-grpc --test telemetry logging_a_peer_trailer. Three runs passed 44 direct and 28 preclosed upload policy cases each. These cover non-retryable replies, a second UNAVAILABLE at the attempt limit, logging the first UNAVAILABLE across expiry with no second attempt, and a silent peer. Check status, message, metadata, selected trailer, attempt and call ends and cancellation reasons.",
+    "Supplementary cleartext loopback with grpcio 1.84.0 repeated the GF-07o peer test with maxAttempts 2, zero backoff and only INTERNAL retryable. All 48 calls across the four Greeter methods returned the peer code, message and metadata with one trailer and zero cancellation callbacks. The Python run exercises non-retryable errors. A local h2 peer exercises the second dispatch.",
+    "Stable Rust passed 1,264 tests across the native library and 16 integration suites. Rust 1.85 passed all 34 telemetry and closed_upload_precedence tests. Clippy and formatting passed. scripts/grpc-interop.sh passed 18 native and 14 cases in each grpc-go dd51b1c90aaf direction on plaintext and TLS. Native mTLS passed 18. Four Go compression cases per direction and cross-language mTLS remain outside this evidence.",
+    "See docs/service-config.md#can-logging-change-a-peer-error-into-a-timeout. A16 remains partial. Compare client binary logs after a retry and a losing hedge with the committed attempt, then cover open senders and cancellation during the callback. No performance measurement."
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

@@ -5,6 +5,9 @@
 - `pbrs-grpc` preserves a received `CANCELLED` or `UNAVAILABLE` status
   and its metadata if the deadline passes [during binary logging](docs/service-config.md#can-logging-change-a-peer-error-into-a-timeout).
   This fixes false local timeouts on direct unary and streaming calls.
+  On client-streaming and bidirectional calls with retries enabled,
+  observers now report the peer error without a false cancellation.
+  An expired deadline still prevents another attempt.
 
 - `pbrs-grpc` now [logs the peer trailer](docs/service-config.md#why-did-a-reset-upload-log-a-server-trailer)
   when a server rejects a closed client-streaming or bidirectional upload
