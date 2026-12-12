@@ -525,21 +525,27 @@ fn fixed_byte_append_does_not_publish_a_failed_decode() {
         }
     }
 
-    for value in [2, 3] {
-        let mut field = Packed::<Fixed>::new();
-        field.append_bytes(&[1]).expect("first run");
-        assert_eq!(field.packed_bytes(), Some([1].as_slice()));
-        let result = catch_unwind(AssertUnwindSafe(|| field.append_bytes(&[value])));
-        if value == 2 {
-            assert!(matches!(result, Ok(Err(_))));
-        } else {
-            assert!(result.is_err());
+    fn check(append: impl Fn(&mut Packed<Fixed>, &[u8]) -> Result<(), ParseError>) {
+        for value in [2, 3] {
+            let mut field = Packed::<Fixed>::new();
+            append(&mut field, &[1]).expect("first run");
+            assert_eq!(field.packed_bytes(), Some([1].as_slice()));
+            let result = catch_unwind(AssertUnwindSafe(|| append(&mut field, &[value])));
+            if value == 2 {
+                assert!(matches!(result, Ok(Err(_))));
+            } else {
+                assert!(result.is_err());
+            }
+            assert_eq!(field.packed_bytes(), None);
+            append(&mut field, &[4]).expect("new run");
+            assert_eq!(field.as_slice(), [4]);
+            assert_eq!(field.packed_bytes(), Some([4].as_slice()));
         }
-        assert_eq!(field.packed_bytes(), None);
-        field.append_bytes(&[4]).expect("new run");
-        assert_eq!(field.as_slice(), [4]);
-        assert_eq!(field.packed_bytes(), Some([4].as_slice()));
     }
+
+    check(Packed::append_bytes);
+    // The first wire run stays lazy. Its decode succeeds before the next fails.
+    check(|field, buf| field.append_wire(Wire::from_slice(buf)));
 }
 
 #[test]

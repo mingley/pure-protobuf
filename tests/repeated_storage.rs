@@ -304,6 +304,34 @@ fn slice_append_reuses_decoded_storage_after_encoding() -> Result<(), pbrs::Pars
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
+fn packed_varint_parse_reuses_an_existing_shared_input() -> Result<(), Box<dyn std::error::Error>> {
+    use pbrs::gencode::TestAllTypesProto3;
+    use pbrs::rt::Bytes;
+    use pbrs::{Parse, Serialize};
+
+    // Field 76 contains one packed run. Both callers already have the bytes.
+    let mut encoded = vec![0xe2, 4, 16];
+    encoded.extend(0..16_u8);
+    let input = Bytes::from(encoded);
+    let shared = input.clone();
+    let (plain, slice_calls) = measure(|| TestAllTypesProto3::parse(black_box(&input)));
+    let (parsed, shared_calls) = measure(|| TestAllTypesProto3::parse_bytes(black_box(shared)));
+    let (plain, parsed) = (plain?, parsed?);
+    eprintln!("allocation requests for parse={slice_calls}, parse_bytes={shared_calls}");
+    assert!(shared_calls <= slice_calls);
+    // Cold fields and packed storage fit in two allocations. A copy of the
+    // entire input would need another. Reading the values is a separate cost.
+    assert!(shared_calls <= 2);
+    let expected = plain.serialize()?;
+    assert_eq!(expected, input);
+    drop(input);
+    assert!(parsed.packed_int64().iter().eq(0..16));
+    assert_eq!(parsed.serialize()?, expected);
+    Ok(())
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
 fn split_fixed_runs_merge_without_copying_every_payload() -> Result<(), pbrs::ParseError> {
     use pbrs::gencode::TestAllTypesProto3;
     use pbrs::{Parse, Serialize};

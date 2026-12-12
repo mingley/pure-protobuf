@@ -602,6 +602,48 @@ fn packed_varint_edits_change_both_value_and_length_width() {
 }
 
 #[test]
+fn packed_varint_runs_respect_the_child_message_boundary() {
+    // A child field (27) contains two packed runs. The next tag belongs to the parent.
+    let mut input = [0xda, 1, 8, 0xe2, 4, 1, 1, 0xe2, 4, 1, 2, 8, 7];
+    for mut message in [
+        TestAllTypesProto3::parse(&input).unwrap(),
+        TestAllTypesProto3::parse_bytes(pbrs::rt::Bytes::copy_from_slice(&input)).unwrap(),
+    ] {
+        assert_eq!(message.optional_int32(), 7);
+        assert!(message.recursive_message().packed_int64().iter().eq([1, 2]));
+        // An untouched lazy child can forward its original split payload.
+        // A mutable lookup forces the parent to re-encode the child instead.
+        assert_eq!(message.recursive_message_mut().packed_int64().len(), 2);
+        assert_eq!(
+            Serialize::serialize(&message).unwrap(),
+            [8, 7, 0xda, 1, 5, 0xe2, 4, 2, 1, 2]
+        );
+    }
+
+    // The parser must not consume the parent tag as a varint terminator.
+    input[10] = 0x80;
+    assert!(TestAllTypesProto3::parse(&input).is_err());
+    assert!(TestAllTypesProto3::parse_bytes(pbrs::rt::Bytes::copy_from_slice(&input)).is_err());
+}
+
+#[test]
+fn packed_varints_share_input_with_interleaved_bytes() {
+    // Packed int64, bytes, another packed run and an overlong final value.
+    let input = [
+        0xe2, 4, 1, 1, 0x7a, 3, b'a', b'b', b'c', 0xe2, 4, 1, 2, 0xe2, 4, 2, 0x83, 0,
+    ];
+    let expected = [0x7a, 3, b'a', b'b', b'c', 0xe2, 4, 3, 1, 2, 3];
+    for message in [
+        TestAllTypesProto3::parse(&input).unwrap(),
+        TestAllTypesProto3::parse_bytes(pbrs::rt::Bytes::copy_from_slice(&input)).unwrap(),
+    ] {
+        assert_eq!(message.optional_bytes(), b"abc");
+        assert!(message.packed_int64().iter().eq([1, 2, 3]));
+        assert_eq!(Serialize::serialize(&message).unwrap(), expected);
+    }
+}
+
+#[test]
 fn packed_wide_int64_runs_read_and_reserialize_in_order() {
     let values = [
         i64::MAX,
