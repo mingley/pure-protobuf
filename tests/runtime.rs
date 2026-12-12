@@ -331,6 +331,70 @@ fn generated_fields_preserve_full_width_varints() {
 }
 
 #[test]
+fn packed_fixed_generated_writes_preserve_bits_through_edits() {
+    let mut message = TestAllTypesProto3::new();
+    message.set_packed_fixed32([0x1234_5678]);
+    message.set_packed_fixed64([0x0102_0304_0506_0708]);
+    message.set_packed_sfixed32([i32::MIN]);
+    message.set_packed_sfixed64([-2]);
+    message.set_packed_float([f32::from_bits(0x7fc0_0001), -0.0]);
+    message.set_packed_double([f64::from_bits(0xfff8_0000_0000_0002), -0.0]);
+
+    // Fields 81 through 86. Compare bytes because NaN != NaN and -0.0 == 0.0.
+    let mut wire = vec![0x8a, 5, 4, 0x78, 0x56, 0x34, 0x12];
+    wire.extend([0x92, 5, 8, 8, 7, 6, 5, 4, 3, 2, 1]);
+    wire.extend([0x9a, 5, 4, 0, 0, 0, 0x80]);
+    wire.extend([0xa2, 5, 8, 0xfe, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+    wire.extend([0xaa, 5, 8, 1, 0, 0xc0, 0x7f, 0, 0, 0, 0x80]);
+    wire.extend([
+        0xb2, 5, 16, 2, 0, 0, 0, 0, 0, 0xf8, 0xff, 0, 0, 0, 0, 0, 0, 0, 0x80,
+    ]);
+
+    for mut current in [message, TestAllTypesProto3::parse(&wire).unwrap()] {
+        assert_eq!(current.serialize().unwrap(), wire);
+        let original = current.clone();
+        current.packed_double_mut().set(1, 0.0f64);
+        let mut edited = wire.clone();
+        *edited.last_mut().unwrap() = 0;
+        let mut out = vec![0x55];
+        current.encode(&mut out).unwrap();
+        assert_eq!(out[0], 0x55);
+        assert_eq!(&out[1..], edited);
+        assert_eq!(current.serialized_len(), edited.len());
+        assert_eq!(original.serialize().unwrap(), wire);
+    }
+}
+
+#[test]
+fn packed_fixed_custom_codec_controls_its_element_layout() {
+    use pbrs::rt::{Packed, PackedCodec, ParseError};
+
+    // A unique fixed-width encoding may differ from the Rust representation.
+    enum Inverted {}
+    impl PackedCodec for Inverted {
+        type Elem = u8;
+        const MEMCPY_SAFE: bool = true;
+        fn validate(_: &[u8]) -> Result<(), ParseError> {
+            Ok(())
+        }
+        fn decode(buf: &[u8], out: &mut Vec<u8>) -> Result<(), ParseError> {
+            out.extend(buf.iter().map(|b| !b));
+            Ok(())
+        }
+        fn encode(values: &[u8], out: &mut Vec<u8>) {
+            out.extend(values.iter().map(|b| !b));
+        }
+    }
+
+    let mut field = Packed::<Inverted>::new();
+    field.push(0x12);
+    assert_eq!(field.packed_bytes(), Some([0xed].as_slice()));
+    field.append_bytes(&[0x34]).unwrap();
+    assert!(field.iter().copied().eq([0x12, 0xcb]));
+    assert_eq!(field.packed_bytes(), Some([0xed, 0x34].as_slice()));
+}
+
+#[test]
 fn packed_edits_replace_both_lazy_and_cached_bytes() {
     // A single run of field 76 stores one non-minimal varint followed by 2.
     let input = [0xe2, 4, 3, 0x81, 0, 2];

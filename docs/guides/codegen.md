@@ -13,6 +13,7 @@ Tonic stubs and messages-only output are explicit options.
 | Pick native, tonic or messages-only output | [Stub modes](#stub-generation-summary) |
 | Read or mutate nested messages efficiently | [Lazy and owned storage](#owned-nested-message-fields), [selected fields](#box-selected-nested-fields) |
 | Append a batch to a repeated field | [Append repeated values](#append-repeated-values) |
+| Check signed zero and NaN payloads | [Compare packed floats by their bits](#compare-packed-floats-by-their-bits) |
 | Replace a list with another message’s values | [Copy a repeated field](#copy-a-repeated-field) |
 | Retain selected byte payloads beyond a message | [Selected byte storage](bytes.md) |
 | Store unique map entries in key order | [Ordered maps](maps.md) |
@@ -198,6 +199,39 @@ Use `message.ids()` when you only need to read.
 Serializing an unchanged message can reuse the packed field’s bytes.
 Each call still creates an output buffer for the whole message. If
 you need the same bytes twice, keep the result of the first call.
+
+For a batch of `fixed32` values, the first write after replacing the field can
+allocate a packed copy even if the output vector has enough capacity.
+Calling `serialized_len()` can prepare that copy. When measuring a
+producer, time the setter and the first write together. See the
+[buffer reuse example](../evidence/packed-fixed-20261212/README.md#reuse-a-buffer-when-sending-several-messages).
+
+### Compare packed floats by their bits
+
+For a binary round trip, use `to_bits()` when a NaN payload or the sign
+of zero matters. Numeric equality treats `0.0` and `-0.0` as equal,
+and a NaN compares unequal even to itself.
+
+This example uses the bundled `TestAllTypesProto3` message with the
+default features. With your own `repeated float samples` field, use
+`set_samples` and `samples` instead.
+
+```rust
+use pbrs::{Parse, Serialize, gencode::TestAllTypesProto3};
+
+fn main() {
+    let bits = [0x7fc0_0001, 0x8000_0000];
+    let mut message = TestAllTypesProto3::new();
+    message.set_packed_float(bits.map(f32::from_bits));
+
+    let wire = message.serialize().unwrap();
+    let parsed = TestAllTypesProto3::parse(&wire).unwrap();
+    assert!(parsed.packed_float().iter().map(f32::to_bits).eq(bits));
+}
+```
+
+Use `f64::to_bits` for `double` fields. This check covers binary
+protobuf. JSON spells all NaNs as `"NaN"` and loses the payload bits.
 
 ### Copy a repeated field
 
