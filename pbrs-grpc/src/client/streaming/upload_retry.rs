@@ -1,5 +1,5 @@
 //! Sequential A6 retries for native uploads. Replacements send retained
-//! envelopes first. Only bidirectional calls can then resume a live sender.
+//! envelopes first, then resume the same live sender for either response shape.
 
 use super::{
     AttemptGuard, AttemptLabels, ByteBudgetTracker, BytePermit, Bytes, CallGuard, CallLogger,
@@ -32,8 +32,8 @@ struct Stored {
 
 struct Replay {
     frames: Vec<Stored>,
-    // Only preclosed inputs have a known size. Live uploads with a unary
-    // response still require EOF. Live bidi calls can resume the receiver.
+    // Preclosed input must be fully recorded. Live input can resume its
+    // original receiver after replaying every consumed message.
     count: Option<usize>,
     remaining: usize,
     permit: BytePermit,
@@ -105,8 +105,9 @@ impl Replay {
 // while a write waits for HTTP/2 window credit. No guard spans an await.
 type Buffer = tokio::sync::Mutex<Option<Arc<Replay>>>;
 
-// A failed writer is joined before another attempt can take this lock.
-// The response path never needs it, including at initial headers.
+// Before a retry, the client-streaming writer is dropped in place and
+// the bidi writer is joined. Only one writer ever consumes this queue.
+// The response path never needs the producer lock.
 struct Producer<Req> {
     rx: Streaming<Req>,
     pending: Vec<Item<Req>>,
@@ -129,7 +130,6 @@ type SharedProducer<Req> = Arc<tokio::sync::Mutex<Producer<Req>>>;
 
 enum Input<Req> {
     Original(Vec<Item<Req>>),
-    Live(Streaming<Req>),
     Retry(Arc<Replay>),
     Resumable(SharedProducer<Req>, Option<Arc<Replay>>),
 }
@@ -155,15 +155,16 @@ impl Attempt<'_> {
     async fn send_live<Req: CodecMessage>(
         &self,
         send: &mut backend::SendStream,
-        rx: &mut Streaming<Req>,
-        pending: Option<&mut Vec<Item<Req>>>,
+        producer: SharedProducer<Req>,
         replay: &Buffer,
     ) -> Result<UploadEnd, Status> {
+        let mut producer = producer.lock().await;
+        let Producer { rx, pending } = &mut *producer;
         let mut recording = true;
         let end = super::pump_outbound_budget(
             send,
             rx,
-            pending,
+            Some(pending),
             self.cancel.clone(),
             self.wire,
             self.send_budget,
@@ -215,7 +216,9 @@ impl Attempt<'_> {
         replay: &Buffer,
     ) -> Result<UploadEnd, Status> {
         let (original, saved, producer) = match input {
-            Input::Live(mut rx) => return self.send_live(send, &mut rx, None, replay).await,
+            Input::Resumable(producer, None) => {
+                return self.send_live(send, producer, replay).await;
+            }
             Input::Original(items) => (items, None, None),
             Input::Retry(saved) => (Vec::new(), Some(saved), None),
             Input::Resumable(producer, saved) => (Vec::new(), saved, Some(producer)),
@@ -292,9 +295,7 @@ impl Attempt<'_> {
             // Release the writer's replay reference before recording new
             // frames. Even an empty channel is not EOF while a sender lives.
             drop(saved);
-            let mut producer = producer.lock().await;
-            let Producer { rx, pending } = &mut *producer;
-            return self.send_live(send, rx, Some(pending), replay).await;
+            return self.send_live(send, producer, replay).await;
         }
         if let Err(status) = super::half_close_upload(send, self.tap, self.closing) {
             return Ok(UploadEnd::WriteFailed(status));
@@ -309,7 +310,7 @@ impl Attempt<'_> {
         input: Input<Req>,
         replay: &Buffer,
     ) -> (Result<Response<Resp>, Status>, bool) {
-        let live = matches!(input, Input::Live(_));
+        let live = matches!(input, Input::Resumable(..));
         let mut send = ResetSend::new(send);
         let mut eligible = false;
         let mut sent = false;
@@ -362,7 +363,10 @@ impl Attempt<'_> {
             }
         }
         note_client_stream_end(self.socket, &result);
-        (result, eligible && (!live || sent))
+        // A trailers-only rejection can interrupt the writer. Dropping the
+        // exchange returns the unencoded tail to the retained producer.
+        // Only reset cleanup depends on the request half-close.
+        (result, eligible)
     }
 }
 
@@ -657,7 +661,7 @@ where
             let count = items.len();
             (Input::Original(items), Some(count))
         }
-        None if M::STREAMING => {
+        None => {
             let producer = Arc::new(tokio::sync::Mutex::new(Producer {
                 rx,
                 pending: Vec::new(),
@@ -665,7 +669,6 @@ where
             live = Some(Arc::clone(&producer));
             (Input::Resumable(producer, None), None)
         }
-        None => (Input::Live(rx), None),
     };
     let mut replay =
         Buffer::new(Replay::new(count, wire.limits.max_encoding(), shared).map(Arc::new));
@@ -762,9 +765,9 @@ where
             cancel_attempt(&mut guard, CancellationReason::DeadlineExceeded);
         }
         finish_attempt(&mut guard, &status);
-        // The buffer must cover every consumed message. Only a live
-        // bidi producer can supply the remainder on the next attempt.
-        let Some(complete) = replay.get_mut().as_ref().filter(|r| {
+        // A live producer supplies the remainder after the retained prefix.
+        // A preclosed request must already be fully represented.
+        let Some(retained) = replay.get_mut().as_ref().filter(|r| {
             trailers_only
                 && status.is_peer_or_transport_error()
                 && r.count.is_none_or(|n| r.frames.len() == n)
@@ -803,9 +806,9 @@ where
                         if let Some(status) = producer.lock().await.queued_failure(tap.as_ref()) {
                             break Err(status);
                         }
-                        Input::Resumable(Arc::clone(producer), Some(Arc::clone(complete)))
+                        Input::Resumable(Arc::clone(producer), Some(Arc::clone(retained)))
                     }
-                    None => Input::Retry(Arc::clone(complete)),
+                    None => Input::Retry(Arc::clone(retained)),
                 };
                 dispatch.arm(via_pushback, false);
                 attempts += 1;

@@ -560,7 +560,7 @@ fn half_close_upload(
     Ok(())
 }
 
-// A live bidi retry interrupts this pump even in the middle of a burst.
+// A live upload retry can interrupt this pump in the middle of a burst.
 // The encoded prefix already belongs to replay storage. Return only the
 // still-unencoded tail to the same producer, ahead of its channel queue.
 struct ReadyBatch<'a, T> {
@@ -2172,15 +2172,15 @@ impl super::Channel {
     /// [`crate::StreamSender::fail`] resolves the [`Call`] with that status
     /// (no request-side `grpc-status`; the stream is reset with CANCEL).
     ///
-    /// **Retries.** A method `retryPolicy` can replay a complete, buffered
-    /// upload after a matching trailers-only failure. Use it only when
-    /// the server can safely process the same messages again. Ordinary
-    /// response headers or replay overflow commit the call.
+    /// **Retries.** A method `retryPolicy` can resend buffered messages
+    /// after a matching trailers-only failure, even with the sender open.
+    /// Keep using the same sender. The new attempt sends saved messages
+    /// before new input. Enable this only if processing them again is safe.
+    /// Ordinary response headers or replay overflow commit the call.
     ///
-    /// If the upload may fill the sender queue, poll the call concurrently.
-    /// The first attempt sends as you produce messages. A live upload can
-    /// retry only once all senders have closed and the client has consumed
-    /// the entire input. It never asks the producer to start over.
+    /// Poll the call concurrently when the queue might fill. Writes may
+    /// wait during backoff. Check the final response for success. The server
+    /// can finish early, and local acceptance does not confirm delivery.
     ///
     /// ```no_run
     /// # use pbrs_grpc::{Channel, HelloReply, HelloRequest, Request};

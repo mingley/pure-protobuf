@@ -668,11 +668,10 @@ impl RequestRouting for DirectRouting<'_> {
 /// observe the death after the slot still looked live (a raced `GOAWAY`)
 /// retry that redial once on the same RPC, matching gRPC transparent retry.
 /// Client-streaming and bidi retry that same redial once when HEADERS never
-/// went out. After opening, a configured method policy can also retry
-/// a complete [client upload](Self::client_streaming) or resume an open
-/// [bidirectional request](Self::bidi) on a retryable trailers-only
-/// error. Both require bounded replay storage. Ordinary headers commit
-/// the call.
+/// went out. After opening, a configured method policy can also resume a
+/// [client upload](Self::client_streaming) or [bidirectional request](Self::bidi)
+/// on a retryable trailers-only error. Both can replay bounded input with
+/// the sender still open. Ordinary response headers commit the call.
 /// There is no grpc-go `WithDisableRetry` DialOption: that disables
 /// service-config retries and does not impact transparent retries.
 /// Service-config `retryPolicy`/`hedgingPolicy` attach with
