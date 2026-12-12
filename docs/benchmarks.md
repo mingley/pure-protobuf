@@ -140,6 +140,11 @@ field can still allocate. An unchanged repeat can reuse its cached bytes.
 - If you own a replacement `Vec<u32>`, pass it to `msg.set_packed_fixed32(batch)`.
   For a borrowed slice, use `msg.set_packed_fixed32(batch.iter().copied())`.
   Both replace an unread field without decoding the old values.
+- If you plan to append, a nonempty owned vector can bring spare capacity
+  with it. In the [generated setter test](../tests/repeated_storage.rs),
+  moving 31 values with room for 32 lets `msg.packed_fixed32_mut().push(31)`
+  append after serialization without allocating. The setter and the next
+  encode can still allocate.
 - After a large spike, use the setter with a smaller batch or
   `msg.set_packed_fixed32([])` to discard the old storage. Clearing through
   the mutable view keeps capacity. In a [shrink test](evidence/packed-replace-20261212/README.md#after-a-large-batch),
@@ -148,7 +153,7 @@ field can still allocate. An unchanged repeat can reuse its cached bytes.
   clearing the field. The [generated setter](../tests/runtime.rs) collects
   before replacing. Clearing then extending changes the original immediately.
 
-Compare [replacement and encode costs](evidence/packed-replace-20261212/README.md)
+Compare [copy, move and refill costs](evidence/packed-conversion-20261212/README.md)
 or [first writes, repeats and edits](evidence/packed-cache-20261212/README.md)
 with Prost.
 

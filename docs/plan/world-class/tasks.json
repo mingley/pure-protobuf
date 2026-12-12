@@ -3308,7 +3308,75 @@
     "Replacement and encode at 16 and 256 words reached 1.15–2.42× Prost CPU. No pair reached 3× on both clocks. In the timing binary, copy/move/refill made 4/3/1 allocation calls versus 1/0/0 in Prost. Refilling 16 after 1,250,000 values kept 5 MB of value storage in both libraries. Replacing released that capacity.",
     "Direct initialization saved 3.48–4.64% fresh instructions on Rust 1.100 but added 0.24–0.33% on 1.85. No small control breached 1%. The trial cut one allocation on replacement but missed the 2% CPU limit in 7/28 long writes, 4/40 default and 2/20 heap large cases. Keep the existing runtime.",
     "61c4c12 tests spare capacity after encoding and interrupted generated replacements. Run cargo test --locked -p pbrs --test repeated_storage --test runtime. Both builds passed these tests on Rust 1.85 and 1.100 and Google v35.1 required twice and recommended once through Edition 2023. Stable core, docs, clippy, thumb alloc-only and the refill example passed on the retained code.",
-    "Debug line tables located the extra 24-byte box in Repeated::from_vec on copy and move. The range binary inlined the conversion and elided the box. Test inlining the conversion alone. Check allocation calls in the timing binaries and repeat empty, one-word, prefix and large controls. Request tails, other targets and claim-grade runs remain open."
+    "Debug line tables located the extra 24-byte box in Repeated::from_vec on copy and move. The range binary inlined the conversion and elided the box. PK-14i tested inlining the conversion alone with the same controls. Request tails, other targets and claim-grade runs remain open."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "GN-02",
+    "BM-03"
+   ]
+  },
+  {
+   "id": "PK-14i",
+   "title": "Test eliminating the temporary vector box from generated packed setters",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-14h"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/codegen/encode.rs",
+    "bench/src/main.rs",
+    "tests/proof/codec_benchmark/src/main.rs",
+    "docs/evidence/packed-construction-20261211/README.md",
+    "docs/evidence/packed-fixed-20261212/README.md",
+    "docs/unsafe-invariants.md",
+    "docs/evidence/packed-direct-20261212/README.md",
+    "docs/evidence/packed-empty-20261212/README.md",
+    "docs/evidence/writer-prefix-20261212/README.md",
+    "docs/evidence/packed-edits-20261212/README.md",
+    "docs/evidence/packed-cache-20261212/README.md",
+    "src/repeated.rs",
+    "docs/evidence/packed-replace-20261212/README.md"
+   ],
+   "write": [
+    "docs/evidence/packed-conversion-20261212/",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/runtime.rs",
+    "tests/repeated_storage.rs",
+    "docs/gap-audit.md",
+    "docs/benchmarks.md",
+    "CHANGELOG.md",
+    "docs/evidence/packed-replace-20261212/README.md"
+   ],
+   "deliverable": "Check whether inlining only the Repeated to Vec conversion removes one allocation when copying or moving fixed32 values, without changing cell initialization. Use the generated callers and preserve behavior for empty, interrupted and repeated writes.",
+   "accept": [
+    "Reproduce the extra allocation in release builds and capture a dev-loop baseline profile. Measure copy, move and refill with matched input ownership against Prost 0.14.4. Test the actual timing binary, including small and large controls. Check output bytes.",
+    "Target at least one fewer allocator call per copy and move with no additional calls on refill. Compare the same empty, one-word, edit, prefix, range, large and output-mode guards as PK-14h. Preserve the 1% instruction and 2% timing limits. Check the minimum compiler and retain a runtime change only with repeatable improvement and passing conformance. Record counterexamples if the hypothesis fails."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A13",
+    "A14",
+    "A15"
+   ],
+   "status": "done",
+   "evidence": [
+    "On fb300fb, bash docs/evidence/packed-conversion-20261212/replay.sh checks saved measurements. Pass a new directory for a fresh run and a second new directory with --msrv for Rust 1.85.0. See the README for pins and procedures.",
+    "Against Prost 0.14.4 using generated setters and a reused output, paired Prost/pbrs CPU ratios were 1.155–2.497 across six copy, move and refill cases. None met 3×. Rust 1.100 made 4/3/1 allocation calls per timed update versus 1/0/0 for Prost. Inlining the conversion alone left both 24-byte allocation sites intact.",
+    "On Rust 1.85 the trial saved one call on copy and move at both sizes. Each compiler stayed within 1% on range and parse instructions. Rust 1.100 timings follow. The 16-word refill lost all 12 CPU pairs. Over 2% extra CPU appeared in 1/28 long writes, 5/40 default and 3/20 heap large cases. Rejected the trial. Both builds passed Google v35.1 required twice and recommended once through Edition 2023.",
+    "At 62a6147, cargo test --locked -p pbrs --test repeated_storage --test runtime packed_setter checks spare capacity across the 124 to 128 byte length transition and interrupted replacement. Rust 1.85 and 1.100 passed. The shrink-to-fit control caught one extra allocation. Stable library, docs, clippy, no-default storage and thumb alloc-only checks passed.",
+    "Try collecting directly into Packed in an isolated generator and runtime pair. Check older runtime support before changing emission. Keep empty and interrupted iterators, moved capacity, field order, renamed dependencies, alloc-only builds, both output modes and the same timing and allocation controls. Request tails and dedicated-host qualification remain open."
    ],
    "implementer": "Codex",
    "relates": [

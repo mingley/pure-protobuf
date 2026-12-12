@@ -102,11 +102,11 @@ for bin in base.replace.cpu trial.replace.cpu base.cycle.cpu; do
 done
 ```
 
-**Next experiment.** Check whether inlining the conversion alone removes
-one allocation without changing the decoded cell. Preserve the [original
-field on interrupted collection](../../../tests/runtime.rs) and
-[spare capacity on append](../../../tests/repeated_storage.rs). Repeat
-the empty, one-word and prefix controls before considering a runtime change.
+**Follow-up.** [Inlining only the conversion](../packed-conversion-20261212/README.md)
+left both 24-byte allocation sites in the Rust 1.100 replacement executable.
+On Rust 1.85 it eliminated both sites.
+The [generated setter test](../../../tests/repeated_storage.rs) now covers
+appending to a moved vector after serialization.
 
 ## Replay
 
