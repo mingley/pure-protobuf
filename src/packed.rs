@@ -249,6 +249,45 @@ macro_rules! fixed_codec {
                 }
             }
         }
+
+        impl Packed<$name> {
+            /// Generated parsers can retain one run and size the first merge exactly.
+            #[doc(hidden)]
+            pub fn append_fixed_run(&mut self, buf: &[u8]) -> Result<(), ParseError> {
+                $name::validate(buf)?;
+                if buf.is_empty() {
+                    return Ok(());
+                }
+                let Some(inner) = self.inner.as_mut() else {
+                    let wire = Wire::from_slice(buf);
+                    self.inner = Some(Box::new(PackedInner {
+                        wire: Some(wire),
+                        decoded: OnceLock::new(),
+                        encoded: OnceLock::new(),
+                    }));
+                    return Ok(());
+                };
+                // Retain the offset limit even when we skip building a Wire.
+                u32::try_from(buf.len()).expect("Wire offset exceeds u32");
+                if let Some(items) = inner.decoded.get_mut() {
+                    inner.wire = None;
+                    inner.encoded = OnceLock::new();
+                    return $name::decode(buf, items);
+                }
+                let Some(first) = inner.wire.take() else {
+                    inner.wire = Some(Wire::from_slice(buf));
+                    return Ok(());
+                };
+                // Both inputs are valid fixed-width payloads. Divide before
+                // adding so the sum fits even on 32-bit targets.
+                let first = first.as_slice();
+                let mut items = Vec::with_capacity(first.len() / $width + buf.len() / $width);
+                $name::decode(first, &mut items)?;
+                $name::decode(buf, &mut items)?;
+                inner.decoded = OnceLock::from(items);
+                Ok(())
+            }
+        }
     };
 }
 

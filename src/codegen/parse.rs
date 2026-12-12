@@ -896,11 +896,10 @@ pub(crate) fn emit_merge_arm(
             let packed_wire = wire_const(f.field_type);
             if f.packed {
                 if is_memcpy_packed(f) {
-                    // Payload-only Arc. Do not Arc the parent message and do
-                    // not eager-decode the Vec on parse.
+                    // Retain the first run lazily and merge later runs from the input.
                     let _ = writeln!(
                         src,
-                        "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; {st}.append_wire({runtime}::rt::Wire::from_slice(&data[s..e]))?; }}"
+                        "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; {st}.append_fixed_run(&data[s..e])?; }}"
                     );
                 } else {
                     let _ = writeln!(

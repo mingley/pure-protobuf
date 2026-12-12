@@ -302,6 +302,39 @@ fn slice_append_reuses_decoded_storage_after_encoding() -> Result<(), pbrs::Pars
     Ok(())
 }
 
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
+fn split_fixed_runs_merge_without_copying_every_payload() -> Result<(), pbrs::ParseError> {
+    use pbrs::gencode::TestAllTypesProto3;
+    use pbrs::{Parse, Serialize};
+
+    // Field 81, eight runs of 32 fixed32 values. Only the first run needs
+    // an owned payload. Later runs can decode directly from the input.
+    let mut wire = Vec::new();
+    for start in (0..256_u32).step_by(32) {
+        wire.extend_from_slice(&[0x8a, 5, 128, 1]);
+        wire.extend((start..start + 32).flat_map(u32::to_le_bytes));
+    }
+    let (parsed, requests) = measure(|| TestAllTypesProto3::parse(black_box(&wire)));
+    let message = parsed?;
+    assert!(
+        requests <= 5,
+        "field, first payload and three vector sizes: {requests}"
+    );
+    assert!(message.packed_fixed32().iter().eq(0..256));
+
+    let mut expected = vec![0x8a, 5, 128, 8];
+    expected.extend((0..256_u32).flat_map(u32::to_le_bytes));
+    assert_eq!(message.serialized_len(), expected.len());
+    let mut out = Vec::with_capacity(expected.len());
+    assert!(message.encode(&mut out).is_ok());
+    assert_eq!(out, expected);
+
+    wire.extend_from_slice(&[0x8a, 5, 1, 0]);
+    assert!(TestAllTypesProto3::parse(&wire).is_err());
+    Ok(())
+}
+
 #[cfg(feature = "conformance")]
 #[test]
 fn packed_setter_reuses_capacity_across_length_change() -> Result<(), pbrs::SerializeError> {

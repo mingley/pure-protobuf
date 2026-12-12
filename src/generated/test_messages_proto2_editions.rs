@@ -13753,8 +13753,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     81 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.packed_fixed32
-                                .append_wire(::pbrs::rt::Wire::from_slice(&data[s..e]))?;
+                            self.packed_fixed32.append_fixed_run(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             self.packed_fixed32
@@ -13792,8 +13791,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     82 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.packed_fixed64
-                                .append_wire(::pbrs::rt::Wire::from_slice(&data[s..e]))?;
+                            self.packed_fixed64.append_fixed_run(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             self.packed_fixed64
@@ -13833,7 +13831,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             self.cold_mut()
                                 .packed_sfixed32
-                                .append_wire(::pbrs::rt::Wire::from_slice(&data[s..e]))?;
+                                .append_fixed_run(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             self.cold_mut()
@@ -13875,7 +13873,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             self.cold_mut()
                                 .packed_sfixed64
-                                .append_wire(::pbrs::rt::Wire::from_slice(&data[s..e]))?;
+                                .append_fixed_run(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             self.cold_mut()
@@ -13915,8 +13913,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     85 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.packed_float
-                                .append_wire(::pbrs::rt::Wire::from_slice(&data[s..e]))?;
+                            self.packed_float.append_fixed_run(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             self.packed_float
@@ -13957,7 +13954,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             self.cold_mut()
                                 .packed_double
-                                .append_wire(::pbrs::rt::Wire::from_slice(&data[s..e]))?;
+                                .append_fixed_run(&data[s..e])?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             self.cold_mut()

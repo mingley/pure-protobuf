@@ -241,6 +241,38 @@ fn fixed_appends_replace_cached_bytes_only_after_validation() {
 }
 
 #[test]
+fn fixed_runs_preserve_lazy_bytes_and_invalidate_caches_on_merge() {
+    let mut field = Packed::<Ieee64>::new();
+    let first = 0x7ff8_0000_0000_0001u64.to_le_bytes();
+    let second = (-0.0f64).to_le_bytes();
+    let pair = [first, second].concat();
+    field.append_fixed_run(&[]).unwrap();
+    assert!(field.inner.is_none());
+    field.append_fixed_run(&first).unwrap();
+    assert!(field.append_fixed_run(&second[..7]).is_err());
+    assert_eq!(field.packed_bytes(), Some(first.as_slice()));
+    assert!(field.inner.as_ref().unwrap().decoded.get().is_none());
+
+    // Merge into the first wire run both before and after a getter.
+    for read in [false, true] {
+        let mut values = field.clone();
+        if read {
+            assert_eq!(
+                values.iter().next().unwrap().to_bits(),
+                u64::from_le_bytes(first)
+            );
+        }
+        values.append_fixed_run(&second).unwrap();
+        assert_eq!(values.packed_bytes(), Some(pair.as_slice()));
+        assert!(values.append_fixed_run(&[1]).is_err());
+        assert_eq!(values.packed_bytes(), Some(pair.as_slice()));
+        values.append_fixed_run(&pair).unwrap();
+        assert_eq!(values.packed_bytes().unwrap(), pair.repeat(2));
+        assert_eq!(values.iter().len(), 4);
+    }
+}
+
+#[test]
 fn fixed_width_wire_and_float_payload_bits_are_unchanged() {
     check_wire::<FixedU32>(&[0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]);
     check_wire::<FixedI64>(&[0xff; 16]);

@@ -1726,7 +1726,7 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                         let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                         self.cold_mut()
                             .repeated_int32
-                            .append_wire(::pbrs::rt::Wire::from_slice(&data[s..e]))?;
+                            .append_fixed_run(&data[s..e])?;
                     }
                     ::pbrs::rt::WIRE_I32 => {
                         self.cold_mut()
