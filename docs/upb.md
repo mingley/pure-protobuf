@@ -226,6 +226,56 @@ cargo test --locked --manifest-path rust_out_person/Cargo.toml --test roundtrip
 PROTOC=/path/to/protoc-36.2 bash docs/evidence/kernel-string-view-20261210/replay.sh
 ```
 
+### Editing repeated messages
+
+Use `iter_mut()` to edit the children of a repeated message field in place.
+Each step lends you one child. Finish using it before taking the next step.
+This example uses the [Google-generated TestAllTypesProto3](../bench/src/peer_gen/gpb36_tat/generated.rs)
+from the [consumer test](../rust_out_person/tests/roundtrip/repeated_mut.rs).
+
+```rust
+let mut msg = TestAllTypesProto3::new();
+msg.repeated_nested_message_mut().push_default().set_a(7);
+let mut children = msg.repeated_nested_message_mut().iter_mut();
+while let Some(mut child) = children.next() {
+    let value = child.a();
+    child.set_a(value + 10);
+}
+assert_eq!(msg.repeated_nested_message().get(0).unwrap().a(), 17);
+```
+
+Call `next_back()` to work from the other end. Both directions reduce the
+same remaining `len()`. Use a `while let` loop because a standard Rust
+`for` loop would require items that can outlive the next step. If you
+already know the index, `get_mut(index)` still edits a single child.
+
+At [`d8bc778`](https://github.com/mingley/pure-protobuf/commit/d8bc7780fe0faa1856d9de9aa23a46e48864fbd5),
+pbrs and `google-protobuf 0.36.2-release` both passed [three original
+Google tests](https://github.com/protocolbuffers/protobuf/blob/v36.2/rust/test/shared/accessors_repeated_test.rs#L250-L308)
+and five consumer tests. They cover both directions, empty and exhausted
+fields, editing after parsing, early exit and a zero-valued child that
+must survive serialization. The [cursor](../src/repeated.rs) stores the
+existing field proxy and a range of indices. It reuses checked indexed
+mutation for both generated and owned fields.
+
+Run the checked-in cases and the borrow checker examples from the repo root.
+
+```sh
+cargo test --locked --manifest-path rust_out_person/Cargo.toml --test roundtrip repeated_mut
+cargo test --locked -p pbrs --doc iter_mut
+```
+
+For the [optional peer comparison](../rust_out_person/tests/compare_repeated_mut.sh),
+point `PROTOC36` at [protoc 36.2](https://github.com/protocolbuffers/protobuf/releases/tag/v36.2).
+The script downloads and verifies three upstream files, generates the
+Edition 2023 test messages once and runs eight tests per runtime.
+It uses Bash, curl, sha256sum, Cargo and a C compiler for Google's upb.
+This checks one API on v36.2. The shared suite stays pinned to v35.1.
+
+```sh
+PROTOC36=/path/to/protoc-36.2 bash rust_out_person/tests/compare_repeated_mut.sh
+```
+
 ### Packed repeated scalars in Google's generated Rust bindings
 
 After the `0.2.4` candidate at `9b3b337`, the experimental kernel honors the

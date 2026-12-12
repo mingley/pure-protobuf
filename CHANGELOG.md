@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `pbrs` can now [edit repeated messages in place](docs/upb.md#editing-repeated-messages)
+  with Google's generated Rust API. Use `iter_mut()` on the field proxy
+  and step from either end with `next()` or `next_back()`.
+
 - `pbrs` now accepts [complete field tags up to five bytes](docs/evidence/bounded-tags-20261212/README.md)
   even when the tag uses redundant bytes. Previously these inputs failed
   before the message reached the application. This also affects typed

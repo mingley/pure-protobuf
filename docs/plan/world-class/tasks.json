@@ -13379,7 +13379,34 @@
     "UK-19"
    ],
    "evidence": [
-    "Source comparison at 13f0a89 and Google's v36.2 public tests: https://github.com/protocolbuffers/protobuf/blob/v36.2/rust/test/shared/accessors_repeated_test.rs#L257-L307. docs/gap-audit.md#google-generated-protobuf-kernel"
+    "Source comparison at 13f0a89 and Google's v36.2 public tests: https://github.com/protocolbuffers/protobuf/blob/v36.2/rust/test/shared/accessors_repeated_test.rs#L257-L307. docs/gap-audit.md#google-generated-protobuf-kernel",
+    "d8bc7780fe0faa1856d9de9aa23a46e48864fbd5 adds RepeatedMut::iter_mut for messages. docs/upb.md#editing-repeated-messages includes the guide and replay. On 088bf74 the consumer failed with E0599 at all six calls. Indexed mutation worked.",
+    "PROTOC36=/path/to/protoc-36.2 bash rust_out_person/tests/compare_repeated_mut.sh passed three original Google tests and five generated consumer cases on both google-protobuf 0.36.2-release and runtime-only pbrs. Each runtime rejected overlapping child borrows in both orders and parent mutation with a live child (E0499). No new unsafe code.",
+    "cargo test --locked -p pbrs --test upb_kernel (48), cargo test --locked --manifest-path rust_out_person/Cargo.toml --test roundtrip (9) and cargo test --locked -p pbrs --doc iter_mut (2) passed on Rust 1.85.0 and 1.100.0. ./scripts/test-rust-out-shared.sh --offline passed 248 tests in 20 suites at v35.1 on 1.100.0, with seven documented exclusions. No whole-version ABI or speed claim."
+   ],
+   "status": "done"
+  },
+  {
+   "id": "UK-09b",
+   "title": "Check map membership through Google-generated views and mutable fields",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": ["UK-01"],
+   "read": ["src/map.rs", "src/runtime/map.rs", "docs/upb.md", "bench/src/peer_gen/gpb36_person/generated.rs"],
+   "write": ["src/map.rs", "rust_out_person/tests/", "docs/upb.md"],
+   "deliverable": "Make contains_key available on MapView and MapMut for supported key types with the same membership semantics as the existing get operation.",
+   "accept": [
+    "Compare both accessors on the same generated Person with google-protobuf 0.36.2-release. Check a missing string key, a stored zero, replacement and removal before and after serialization.",
+    "Exercise a numeric key and an owned map too. Keep the existing query types, indexed lookups and v35.1 shared consumers working."
+   ],
+   "checks": ["upb-kernel", "shared-out"],
+   "scoreboard": ["F1"],
+   "relates": ["UK-09", "UK-11", "UK-19"],
+   "evidence": [
+    "On d8bc7780fe0faa1856d9de9aa23a46e48864fbd5 the checked-in protoc 36.2 Person passed scores().contains_key and scores_mut().contains_key with Google. Both calls failed with E0599 on pbrs. Use the absent and zero-value controls in docs/gap-audit.md#google-generated-protobuf-kernel."
    ]
   },
   {
