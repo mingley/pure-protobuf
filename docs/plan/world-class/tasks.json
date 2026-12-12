@@ -13788,7 +13788,8 @@
   {
    "id": "GF-07h",
    "title": "Resume a bounded live client upload after a retryable rejection before EOF",
-   "status": "pending",
+   "status": "done",
+   "implementer": "Codex",
    "lane": "GF",
    "milestone": "M7",
    "priority": "P1",
@@ -13841,7 +13842,10 @@
     "FL-09"
    ],
    "evidence": [
-    "At 2acbea6 the live upload path in Attempt::run requires the writer to finish. The StillOpen case of live_upload_replays_only_complete_uncommitted_messages codifies the old behavior. See docs/evidence/grpc-a6-bidi-replay/upload.jsonl."
+    "887f3bba1a40059f69c7022c470c742f87f1d635, 2026-12-12. The GF-07g rejection before upload EOF still failed on 9597823. Two new public wire tests failed there. Native client streaming now retains the same live producer and replays the saved prefix before taking new input. A complete early response still releases a blocked writer and returns its metadata, message and trailers.",
+    "Use docs/evidence/grpc-a6-closed-upload-replay-20261207/README.md to repeat. Across five 45-call runs Rust, grpcio 1.84.0 and grpc-go dd51b1c90aaf each recovered 25/25 eligible uploads. No control retried. With a 250 ms pause, Rust and Python delivered the prefix before the third write was released. Go delivered it afterward. All three finished successfully. The earlier six upload controls and eight bidirectional cases still match.",
+    "cargo test --locked -p pbrs-grpc --test policy_retry live_upload_ passed all five on Rust 1.85.0 and 1.100.0. The wider run passed 1,203 tests across 17 gRPC suites with one existing ignore, plus 203 core tests and 11 Tower client tests. scripts/grpc-interop.sh --skip-build with Rust 1.85.0 debug binaries and Go 1.25.3 passed 14 supported cases per direction in plaintext and TLS. All 18 native cases passed in both modes and with mutual TLS. The Go runner lacks the compression and mutual TLS cases.",
+    "The live policy path now uses the same shared producer as bidirectional calls. No latency, CPU or allocation improvement was measured. FL-09 tracks bounds on retries across concurrent calls. Upload receive timeouts, streaming hedges and per-attempt log attribution remain separate."
    ]
   },
   {

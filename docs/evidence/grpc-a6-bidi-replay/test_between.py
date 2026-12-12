@@ -58,6 +58,14 @@ class UploadTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             upload.check(committed)
 
+    def test_idle_window_has_ordered_markers_and_an_actual_pause(self):
+        row = json.loads(upload.IDLE.read_text().splitlines()[0])
+        upload.check(row)
+        ns = row["idle_ns"]
+        for invalid in [dict(ns, release_c=1), dict(ns, prefix_read=ns["replacement"] - 1)]:
+            with self.assertRaises(AssertionError):
+                upload.check(dict(row, idle_ns=invalid))
+
     def test_write_acceptance_cannot_substitute_for_a_response(self):
         row = next(r for r in self.rows if r["peer"] == "native" and r["write"] == "accepted")
         upload.check(row, archived=True)

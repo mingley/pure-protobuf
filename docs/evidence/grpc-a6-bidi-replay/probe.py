@@ -144,7 +144,18 @@ async def client(driver, address, gate_port, producer, config):
     return stdout.decode().splitlines()
 
 
-async def forward(reader, writer, request, streams, timing, gate):
+async def release_c(gate, timing, rejected=None):
+    if rejected is not None:
+        await rejected.wait()
+        # Pause the application writer alone. Both frame relays keep running.
+        await asyncio.sleep(0.250)
+    _, control = await gate
+    timing["release_c"] = monotonic_ns()
+    control.write(b"C")
+    await control.drain()
+
+
+async def forward(reader, writer, request, streams, timing, gate, rejected=None):
     """Forward the original bytes, recording request DATA and frame boundaries."""
     try:
         if request:
@@ -178,10 +189,11 @@ async def forward(reader, writer, request, streams, timing, gate):
                     and "release_c" not in timing):
                 # Only release the write after forwarding the entire rejection.
                 assert flags & 4  # END_HEADERS
-                _, control = await gate
-                timing["release_c"] = monotonic_ns()
-                control.write(b"C")
-                await control.drain()
+                if rejected is None:
+                    await release_c(gate, timing)
+                else:
+                    timing["rejected"] = monotonic_ns()
+                    rejected.set()
     except (asyncio.IncompleteReadError, ConnectionError) as exc:
         # A client may close its TCP connection immediately after the final
         # status. Reject truncated frames and disconnects on any active RPC.
@@ -193,9 +205,11 @@ async def forward(reader, writer, request, streams, timing, gate):
         writer.close()
 
 
-async def run(driver, producer, failure, policy):
+async def run(driver, producer, failure, policy, *, idle=False):
     attempts, streams = [], {}
     upload = producer == "upload"
+    if idle:
+        assert upload and failure == "trailers" and policy
     timing = {} if producer in ("late", "upload") else None
     gate = asyncio.get_running_loop().create_future()
 
@@ -218,6 +232,8 @@ async def run(driver, producer, failure, policy):
             if len(attempts) == 1:
                 timing["received_b"] = monotonic_ns()
             else:
+                if idle:
+                    timing["prefix_read"] = monotonic_ns()
                 # Never send the winning response until the new input arrives.
                 assert await anext(requests) == C
                 row["messages"].append("c")
@@ -259,8 +275,11 @@ async def run(driver, producer, failure, policy):
         connections.append(writer)
         incoming, outgoing = await asyncio.open_connection(HOST, port)
         async with asyncio.TaskGroup() as pair:
+            rejected = asyncio.Event() if idle else None
+            if idle:
+                pair.create_task(release_c(gate, timing, rejected))
             pair.create_task(forward(reader, outgoing, True, streams, timing, gate))
-            pair.create_task(forward(incoming, writer, False, streams, timing, gate))
+            pair.create_task(forward(incoming, writer, False, streams, timing, gate, rejected))
 
     try:
         async with asyncio.TaskGroup() as tasks:
@@ -295,9 +314,14 @@ async def run(driver, producer, failure, policy):
         write, *read, status = events
         assert len(read) == int(driver == "grpcio") and "release_c" in timing
         # Each upload driver verifies the sole response payload before reporting OK.
-        return dict(failure=failure, policy=policy, attempts=attempts, write=write,
-                    reply="ok" if status == "OK" else None, status=status,
-                    **({"read_status": read[0]} if read else {}))
+        row = dict(failure=failure, policy=policy, attempts=attempts, write=write,
+                   reply="ok" if status == "OK" else None, status=status)
+        if read:
+            row["read_status"] = read[0]
+        if idle:
+            row["idle_ns"] = {key: timing[key] - timing["rejected"]
+                              for key in ("replacement", "prefix_read", "release_c") if key in timing}
+        return row
     if timing is not None:
         tag, outcome, start, end, *read = events.pop().split()
         assert tag == "write" and len(read) == int(driver == "grpcio")

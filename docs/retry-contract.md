@@ -108,8 +108,8 @@ can remain eligible for policy retry. Streaming tests cover both accept shapes:
 - stream-created-then-cancelled matches the explicit
   streaming-transport-cancel verdict.
 
-Native client-streaming calls can retry complete uploads. Bidirectional
-calls can also replay a bounded prefix and resume a live sender.
+Native client-streaming and bidirectional calls can replay a bounded
+prefix and resume a live sender.
 The channel counts these calls with a status-based retry
 policy, plus all unary and server-streaming calls, in
 [`RetryStats`](../pbrs-grpc/src/client/retry.rs). Read the counters with
@@ -136,24 +136,24 @@ or encountering a local decoding error leaves the balance alone.
 
 ### Streaming request accounting
 
-A method retry policy can resend a complete, bounded upload after a
+A method retry policy can resend buffered request messages after a
 retryable trailers-only failure. Use idempotent handlers or deduplication
 because the server may process every message again. The client preserves
 the encoded bytes and order. Ordinary headers, incomplete storage or
-negative pushback stop replay. For live input, the first attempt sends
-while the producer is running. A client-streaming retry requires the pump
-to observe end of input. Both client-streaming sender modes match grpcio
-and the archived grpc-java observations on the gated and closed cases.
+negative pushback stop replay. Client-streaming and bidirectional calls
+can retry before the sender closes. A completed client-streaming response
+can also end a call while a write is waiting for HTTP/2 credit. Always
+check the call result, including when a pending write returns `Cancelled`.
 [Buffer limits](service-config.md#63-replay-byte-budget-rt-06) ·
 [Upload replay, with closed and live inputs](evidence/grpc-a6-closed-upload-replay-20261207/README.md)
 
-A bidirectional call can retry without waiting for the sender to close.
-The failed writer exits before the replacement takes the same receiver.
+For a live request, the failed writer exits before the replacement takes
+the same receiver.
 The replacement sends the saved envelopes, then any messages taken out
 of the queue but still awaiting encoding, then new input. Each new
 envelope counts toward the original replay limits. No send permit or
-stream is held during backoff. Once ordinary headers arrive, the response
-stream can deliver replies while the client continues sending.
+stream is held during backoff. On a bidirectional call, ordinary headers
+allow the response stream to deliver replies while the client keeps sending.
 
 A request closed before the first poll uses the preclosed path and
 still needs a successful request half-close for bidirectional replay.

@@ -11,10 +11,10 @@ A DNS resolver selects the inner document from an ordered TXT choice list.
 This is the implementation contract for selection, replay, throttling, and
 pushback. Unary retry and hedging ship, as does server-streaming retry before
 commitment. All four native call shapes settle the retry budget (§8).
-Native client uploads can retry once all input fits within the
-[buffer limits](#63-replay-byte-budget-rt-06). [Bidirectional calls](#when-a-bidirectional-call-fails)
-can also retry with an open sender. Applications handle replay of
-externally supplied Tower input streams.
+Native [client uploads](#retrying-a-small-client-upload) and
+[bidirectional calls](#when-a-bidirectional-call-fails) can retry
+with an open sender within the [buffer limits](#63-replay-byte-budget-rt-06).
+Applications handle replay of externally supplied Tower input streams.
 
 - **Task:** FL-06 ("Approve explicit service-config retry semantics")
 - **Pinned Standards:** gRFC A6 (client retries) at
@@ -242,21 +242,21 @@ by the peer probe.
 
 **Poll the call while producing messages** if you might fill the sender
 queue. The first attempt sends as messages arrive. Close every sender
-when finished. Once the client drains the input, a matching trailers-only
-error can trigger a retry from the first message using the saved bytes.
-A small batch that fits in the queue can also close before the first poll.
+when finished. A small batch that fits in the queue can also close
+before the first poll.
 
-**If the server rejects a client upload before the sender closes, the
-native client returns the error.** A local send may still succeed. In the
-[open upload comparison](evidence/grpc-a6-closed-upload-replay-20261207/README.md#when-the-server-rejects-an-open-upload),
-the handler serving the Rust client never saw the third message. Python and Go clients
-retried and delivered all three. Check the call result before recording
-success. Retry the whole operation only if it is safe to repeat.
+**Keep using the same sender.** Suppose the server reads `a` and `b`,
+then returns a retryable error in trailers only. You can still send
+`c`. The replacement attempt sends the buffered `a` and `b` before `c`,
+even if the sender is still open. A full queue can make you wait
+during backoff. The [public example](evidence/grpc-a6-closed-upload-replay-20261207/native.rs)
+and [three-client comparison](evidence/grpc-a6-closed-upload-replay-20261207/README.md#when-the-server-rejects-an-open-upload)
+show how the caller and server observe the retry.
 
-The [two-message example](evidence/grpc-a6-closed-upload-replay-20261207/native.rs)
-shows both patterns. Its live producer waits for the server to receive
-message one before sending message two. You do not need to rewind the
-producer or keep your own copy of the messages.
+**Check the final response.** A successful send means the local queue
+accepted the message. The server can finish early, and a pending write
+can then return `Cancelled` even though the call succeeded. Only enable
+retries if your handler can safely process the same input again.
 
 The client retains each encoded envelope once, including its compression
 flag. It adds the transmitted payload lengths, excluding **every** five-byte
@@ -291,14 +291,13 @@ Commitment here means "this call will not be re-sent by the kernel":
   attempt as the winner. The coordinator cancels in-flight siblings and
   suppresses scheduled hedges. An error in the winning attempt's final
   trailers is the call outcome. [Wire test for header commitment and cancellation](../pbrs-grpc/tests/policy_retry.rs)
-- **Native client uploads.** A retryable trailers-only status can retry
-  a fully buffered request. For input closed before first poll, the client
-  knows the message count, so it can recognize a full buffer even before
-  the server grants enough credit for half-close. Live input requires the
-  upload pump to reach the end of the producer. Each retry starts at
-  message one and sends `grpc-previous-rpc-attempts`. Ordinary response
-  headers commit. An incomplete buffer, local input error or transport
-  reset alone cannot trigger replay.
+- **Native client uploads.** After a retryable trailers-only status the
+  client can resend the saved bytes and resume a live producer. Input
+  closed before the first poll has a known message count and must fit
+  entirely in the buffer. Each retry starts at message one and sends
+  `grpc-previous-rpc-attempts`. Ordinary response headers commit. Missing
+  replay data, a local input error or a transport reset alone cannot
+  trigger replay.
   [Closed and live uploads across three clients](evidence/grpc-a6-closed-upload-replay-20261207/README.md)
 - **Native bidirectional calls.** A retryable trailers-only error can
   trigger replay while a sender is open. Every consumed message must fit
@@ -622,8 +621,8 @@ executions; attempts are client-side sends. Baseline policy unless stated:
 32. Two buffered messages and a request half-close, followed by trailers-only
     UNAVAILABLE and then OK → two ordered uploads and one reported retry
     for both native client-streaming and bidirectional calls. With an open
-    sender, only bidirectional calls replay the prefix and continue with
-    new input. Ordinary headers, incomplete replay storage or only a
+    sender, both shapes replay the prefix and continue with new input.
+    Ordinary headers, incomplete replay storage or only a
     transport reset → no policy replay.
 
 ### 14.3 Budgets

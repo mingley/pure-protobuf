@@ -2,28 +2,48 @@
 
 ## When the server rejects an open upload
 
-**GF-07g · December 12, 2026.** On [`2acbea6`](https://github.com/mingley/pure-protobuf/tree/2acbea684040772d867d60162641fcc404b51e3f),
-a native client-streaming call with one response can retry a completed
-upload. It returned `UNAVAILABLE` if the server rejected the upload
-before the sender closed. This differs from a [bidirectional call](../grpc-a6-bidi-replay/README.md#retrying-with-an-open-sender).
+**GF-07h · December 12, 2026.** With a [method retry policy](../../service-config.md#retrying-a-small-client-upload),
+the [Rust client at `887f3bb`](https://github.com/mingley/pure-protobuf/tree/887f3bba1a40059f69c7022c470c742f87f1d635)
+can resend a bounded prefix and continue reading the same sender. This
+works for a client upload with one response and for a [bidirectional call](../grpc-a6-bidi-replay/README.md#retrying-with-an-open-sender).
+**Use retries only when repeating the work is safe.** Both attempts can
+run the handler.
 
 The server read `a` and `b`, then rejected the first attempt with
 `UNAVAILABLE`. A relay released `c` only after forwarding the terminal
-headers. The [45 calls](../grpc-a6-bidi-replay/upload.jsonl) cover five
-runs of each combination. Each cell counts calls with a second attempt.
+headers. Each capture contains 45 calls. Each cell counts the calls
+that made a second attempt.
 
-| First response | Retry policy | Rust | grpcio | grpc-go |
-| --- | --- | --- | --- | --- |
-| Trailers only | Enabled | 0/5 | 5/5 | 5/5 |
-| Ordinary headers, then trailers | Enabled | 0/5 | 0/5 | 0/5 |
-| Trailers only | Disabled | 0/5 | 0/5 | 0/5 |
+| First response | Retry policy | [Rust before](../grpc-a6-bidi-replay/upload.jsonl) | [Rust now](../grpc-a6-bidi-replay/upload-open.jsonl) | grpcio | grpc-go |
+| --- | --- | --- | --- | --- | --- |
+| Trailers only | Enabled | 0/5 | 5/5 | 5/5 | 5/5 |
+| Ordinary headers, then trailers | Enabled | 0/5 | 0/5 | 0/5 | 0/5 |
+| Trailers only | Disabled | 0/5 | 0/5 | 0/5 | 0/5 |
 
 Every second handler received `grpc-previous-rpc-attempts: 1`, read
-`a`, `b`, `c` and EOF in order, and returned one `ok` reply. All first
-handlers read only `a` and `b`. In the first row Rust accepted two third
-writes locally and cancelled three. In two Go calls the relay even saw
-`c` on the first stream after the rejection. **Check the final response
-before assuming delivery.** The first handler can run again on retry.
+`a`, `b`, `c` and EOF in order, and returned one `ok` reply. The
+[earlier Rust client](https://github.com/mingley/pure-protobuf/tree/2acbea684040772d867d60162641fcc404b51e3f)
+accepted two of the five eligible third writes locally. The handler
+never saw either write. The current client delivered all five to the
+replacement. **Check the final response before assuming delivery.**
+
+### What happens while the sender is idle?
+
+The [idle capture](../grpc-a6-bidi-replay/upload-idle.jsonl) holds back
+permission to send `c` for 250 ms after forwarding the rejection. Both
+directions of the relay keep running. In all five Rust and five Python
+calls the relay saw replacement headers and the handler read `a` and `b`
+before that permission arrived. In all five Go calls both events came
+afterward. The Go driver calls `CloseAndRecv` after its third send.
+All 15 handlers on the replacement attempts read the same input and
+returned `ok`. This ordering is specific to these drivers.
+
+The relay and handler use the same monotonic clock. The `idle_ns`
+fields measure the interval from forwarding the rejection to observing
+the replacement request headers (`replacement`), reading `b` on that
+attempt (`prefix_read`) and releasing the writer (`release_c`).
+These are ordering checks with an intentional pause. They do not
+measure client speed.
 
 The [checker](../grpc-a6-bidi-replay/upload.py) separates the write
 result, complete request envelopes at the relay (`wire`), handler reads
@@ -47,8 +67,11 @@ maximum backoff. The control passes an empty service config.
 From the project root, inspect the saved results using Python alone.
 
 ```sh
-python3 -B docs/evidence/grpc-a6-bidi-replay/upload.py
-python3 -B docs/evidence/grpc-a6-bidi-replay/test_between.py
+ev=docs/evidence/grpc-a6-bidi-replay
+python3 -B "$ev/upload.py"
+python3 -B "$ev/upload.py" --results "$ev/upload-open.jsonl"
+python3 -B "$ev/upload.py" --results "$ev/upload-idle.jsonl"
+python3 -B "$ev/test_between.py"
 ```
 
 To run all three clients, use Linux x86-64, CPython 3.12.14, Rust 1.100.0,
@@ -73,16 +96,21 @@ export PYTHONPATH="$work/wheel"
 (cd tests/interop/go && go build -mod=readonly -o "$work/grpc-go" "$ev/peer.go")
 python3.12 -B "$ev/upload.py" --capture "$work/native" "$work/grpc-go" > "$work/upload.jsonl"
 python3 -B "$ev/upload.py" --results "$work/upload.jsonl"
+python3.12 -B "$ev/upload.py" --capture-idle "$work/native" "$work/grpc-go" > "$work/idle.jsonl"
+python3 -B "$ev/upload.py" --results "$work/idle.jsonl"
 python3.12 -B "$upload/oracle.py" "$work/native" > "$work/native-live.jsonl"
 diff -u "$upload/native-live.jsonl" "$work/native-live.jsonl"
 python3.12 -B "$upload/oracle.py" grpcio > "$work/grpcio.jsonl"
 diff -u "$upload/grpcio.jsonl" "$work/grpcio.jsonl"
 ```
 
-**Next step for GF-07h.** Preserve a bounded prefix and the live
-producer for this single-response case. Keep the winning response
-authoritative if it arrives while the sender is blocked. Test both
-early rejection and early success under send backpressure.
+To check the [native wire tests](../../../pbrs-grpc/tests/policy_retry.rs),
+run `cargo test --locked -p pbrs-grpc --test policy_retry live_upload_`.
+All five passed on Rust 1.85.0 and 1.100.0. They also cover an early
+successful response with a write blocked by flow control, local sender
+failure during backoff, replay overflow, cancellation and deadlines.
+The original completed-input cases below still match the archived
+Rust and Python outcomes.
 
 ## Live and preclosed producers on 2026-12-12
 

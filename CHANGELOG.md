@@ -2,23 +2,18 @@
 
 ## Unreleased
 
-- `pbrs-grpc` can now [retry bidirectional requests](docs/service-config.md#when-a-bidirectional-call-fails)
-  under a configured method policy, including while the sender is open.
-  After a retryable trailers-only error the client resends buffered
-  messages before new input. Keep using the same sender. **Enable retries
-  only for operations safe to repeat.** Ordinary response headers or a
-  full replay buffer that cannot store the next message prevent replay.
+- `pbrs-grpc` can now retry [client uploads](docs/service-config.md#retrying-a-small-client-upload)
+  and [bidirectional requests](docs/service-config.md#when-a-bidirectional-call-fails)
+  under a configured method policy while the sender is still open.
+  After a retryable trailers-only error, keep using the original sender.
+  The client sends saved messages before new input. Ordinary response
+  headers or replay overflow prevent another attempt. **Enable retries
+  only for operations safe to repeat.**
 
 - `pbrs` now [appends batches of repeated values](docs/guides/codegen.md#append-repeated-values)
   using the backing vector’s bulk operations and reduces setup work for
   the first write to a packed field. Existing generated code can use the
   change without regeneration.
-
-- `pbrs-grpc` can [retry a buffered client upload](docs/service-config.md#retrying-a-small-client-upload)
-  after a retryable trailers-only failure, including when the first attempt
-  started with a live producer. The client sends as messages arrive and
-  replays only complete input. Enable retries only for operations safe
-  to repeat.
 
 - `pbrs` now supports [`contains_key`](docs/upb.md#checking-whether-a-map-has-a-key)
   on `MapView` and `MapMut`. A key with a default value counts as present.
