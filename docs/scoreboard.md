@@ -191,6 +191,14 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   one eighth the CPU time after the setter. Each trial exceeded the
   1% instruction limit in 10 of 20 small controls. Neither shipped.
   [First writes, small regressions and conformance](evidence/packed-direct-20261212/README.md)
+- On `ab13d39`, 6/16 small packed cases reached 3× Prost on CPU
+  and elapsed time in all ten local pairs. Editing a mixed message
+  before writing gave 0.78× on reused output and 0.75× on owned
+  output by median paired CPU. Guard plus Direct saved one allocation
+  per edit and cleared the 20 instruction controls. It lost all 18
+  longer CPU pairs on two `int64` values in reused output. No runtime
+  change shipped.
+  [Clear and reuse fields, compare edits and replay the controls](evidence/packed-empty-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with

@@ -1,0 +1,21 @@
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -332,0 +333 @@
++    #[inline]
+@@ -333,0 +335,3 @@
++        // The generated sizer and writer visit absent fields too. Check the
++        // pointer here before entering the codec-specific cache logic.
++        let inner = self.inner.as_deref()?;
+@@ -335 +339 @@
+-            return self.packed_wide_varint_bytes();
++            return Self::packed_wide_varint_bytes(inner);
+@@ -340 +344,4 @@
+-        let i = self.inner.as_ref()?;
++        Self::packed_values_bytes(inner)
++    }
++
++    fn packed_values_bytes(i: &PackedInner<C>) -> Option<&[u8]> {
+@@ -361,2 +368 @@
+-    fn packed_wide_varint_bytes(&self) -> Option<&[u8]> {
+-        let inner = self.inner.as_ref()?;
++    fn packed_wide_varint_bytes(inner: &PackedInner<C>) -> Option<&[u8]> {

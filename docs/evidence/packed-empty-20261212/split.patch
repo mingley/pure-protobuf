@@ -1,0 +1,12 @@
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -332,0 +333,3 @@
++    // Keep this empty check small enough to inline in generated sizers and
++    // writers. The wide varint path has its own wire and value checks.
++    #[inline]
+@@ -340 +343,4 @@
+-        let i = self.inner.as_ref()?;
++        Self::packed_values_bytes(self.inner.as_deref()?)
++    }
++
++    fn packed_values_bytes(i: &PackedInner<C>) -> Option<&[u8]> {

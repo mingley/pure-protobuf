@@ -2996,6 +2996,64 @@
    ]
   },
   {
+   "id": "PK-14d",
+   "title": "Check absent packed fields before entering the fixed-width writer",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-14c"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/codegen/encode.rs",
+    "bench/src/main.rs",
+    "tests/proof/codec_benchmark/src/main.rs",
+    "docs/evidence/packed-construction-20261211/README.md",
+    "docs/evidence/packed-fixed-20261212/README.md",
+    "docs/unsafe-invariants.md",
+    "docs/evidence/packed-direct-20261212/README.md"
+   ],
+   "write": [
+    "docs/evidence/packed-empty-20261212/",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/runtime.rs",
+    "docs/gap-audit.md",
+    "docs/scoreboard.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Check whether a small inlined absence guard avoids fixed-width helper calls. Separate the private-only change from the PK-14c archived experiment. No new public API or unsafe in the runtime.",
+   "accept": [
+    "Measure empty, single, mixed and edited generated writes on the same schema against the base and Prost. Count instructions, code size, CPU, elapsed time and allocations. Recheck PK-14c controls before repeating expensive runs.",
+    "Verify output after edits, repeated writes, clearing and invalid input. Keep controls within the dev-loop guard and require conformance for any shipping runtime change."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A13",
+    "A14",
+    "A15"
+   ],
+   "status": "done",
+   "evidence": [
+    "Dev-loop on ab13d39. See docs/evidence/packed-empty-20261212/README.md for the five builds, profiles, raw counts and replay. Shipping pbrs reached 3× Prost CPU and elapsed speed in all ten pairs on 6/16 cases and lost both mixed edits.",
+    "Direct added 27 instructions on parsed repeat reuse at 16 values. Guard plus Direct restored 627 and kept all 20 controls within 1%. It removed the 64-byte copy per edit. Both this and a private split lost 18/18 CPU pairs on two int64 values in reused output. The broader private guard also lost on unchanged inputs. No runtime change or large timing rerun.",
+    "The public clear, omit and reuse regression landed at 0c021a6. Stable, 1.85, alloc-only thumb, Clippy and Google v35.1 conformance through Edition 2023 passed on shipping code. Each required and recommended pass had 5,631 binary/JSON and 909 text successes.",
+    "Keep PK-14 open. Compare identical fixed32 edits with and without a cleared sibling in cold storage. Profile generated sizing and writing separately and preserve the small controls before revisiting large payloads. Public API and byte-view safety decisions remain open."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-15",
    "title": "Tune medium-string ownership thresholds",
    "lane": "PK",
