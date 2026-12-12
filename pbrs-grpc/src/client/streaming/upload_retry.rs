@@ -838,6 +838,35 @@ where
 mod tests {
     use super::*;
 
+    mod contention;
+
+    type UploadAttempt = (
+        http::Request<h2::RecvStream>,
+        h2::server::SendResponse<Bytes>,
+    );
+
+    #[allow(clippy::expect_used, reason = "in-memory HTTP/2 peer")]
+    async fn upload_peer() -> (
+        Channel,
+        tokio::sync::mpsc::UnboundedReceiver<UploadAttempt>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let (client, peer) = tokio::io::duplex(64 * 1024);
+        let (tx, requests) = tokio::sync::mpsc::unbounded_channel();
+        let server = tokio::spawn(async move {
+            let mut conn = h2::server::handshake(peer).await.expect("handshake");
+            while let Some(open) = conn.accept().await {
+                if tx.send(open.expect("request headers")).is_err() {
+                    break;
+                }
+            }
+        });
+        let channel = Channel::from_io(client, "localhost")
+            .await
+            .expect("channel");
+        (channel, requests, server)
+    }
+
     #[tokio::test]
     #[allow(
         clippy::expect_used,
@@ -846,19 +875,8 @@ mod tests {
     async fn live_replays_share_storage_until_ordinary_headers() {
         use crate::{HelloReply, HelloRequest, Request};
         tokio::time::timeout(Duration::from_secs(15), async {
-            let (client, peer) = tokio::io::duplex(64 * 1024);
-            let (tx, mut requests) = tokio::sync::mpsc::unbounded_channel();
-            let server = tokio::spawn(async move {
-                let mut conn = h2::server::handshake(peer).await.expect("handshake");
-                while let Some(open) = conn.accept().await {
-                    if tx.send(open.expect("request headers")).is_err() {
-                        break;
-                    }
-                }
-            });
-            let channel = Channel::from_io(client, "localhost")
-                .await
-                .expect("channel")
+            let (channel, mut requests, server) = upload_peer().await;
+            let channel = channel
                 .service_config(
                     r#"{"methodConfig":[{"name":[{}],"retryPolicy":{
                     "maxAttempts":2,"initialBackoff":"0s","maxBackoff":"0s",
