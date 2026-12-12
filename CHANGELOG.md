@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs` now [appends batches of repeated values](docs/guides/codegen.md#append-repeated-values)
+  using the backing vector’s bulk operations and reduces setup work for
+  the first write to a packed field. Existing generated code can use the
+  change without regeneration.
+
 - `pbrs-grpc` can [retry a buffered client upload](docs/service-config.md#retrying-a-small-client-upload)
   after a retryable trailers-only failure, including when the first attempt
   started with a live producer. The client sends as messages arrive and

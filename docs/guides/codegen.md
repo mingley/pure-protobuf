@@ -12,6 +12,7 @@ Tonic stubs and messages-only output are explicit options.
 |---|---|
 | Pick native, tonic or messages-only output | [Stub modes](#stub-generation-summary) |
 | Read or mutate nested messages efficiently | [Lazy and owned storage](#owned-nested-message-fields), [selected fields](#box-selected-nested-fields) |
+| Append a batch of values to an existing field | [Repeated fields](#append-repeated-values) |
 | Retain selected byte payloads beyond a message | [Selected byte storage](bytes.md) |
 | Store unique map entries in key order | [Ordered maps](maps.md) |
 | Forbid unsafe code in generated bindings | [Safe generated defaults](#safe-generated-defaults) |
@@ -135,6 +136,29 @@ paths, root packages, or emitted root items fail generation. The separate `share
 uses the bundled conformance pool and cannot be combined with active shared
 descriptor-set generation. This option changes descriptor storage only; wire
 formats, message APIs, JSON, and text behavior remain the same.
+
+### Append repeated values
+
+For a message like [`Ids`](../../proto/codec_cases.proto) with
+`repeated int64 ids = 1;`, call `push` for one ID or `extend` for a batch.
+Both keep the values already in the message.
+
+```rust
+let mut message = Ids::new();
+message.ids_mut().push(7);
+let batch = [11, 13, 17];
+message.ids_mut().extend(batch.iter().copied());
+assert_eq!(message.ids().iter().collect::<Vec<_>>(), [7, 11, 13, 17]);
+
+message.set_ids([2, 3]);
+assert_eq!(message.ids().iter().collect::<Vec<_>>(), [2, 3]);
+```
+
+Use `set_ids` to replace the field. If you already have a slice, passing
+`iter().copied()` lets the backing vector reserve enough space for the batch.
+You can also pass a filtered iterator directly. It may need to grow the
+buffer as it goes. See the [append comparison](../evidence/repeated-extend-20261212/README.md)
+for the cost of fresh and parsed messages.
 
 ### Owned nested message fields
 

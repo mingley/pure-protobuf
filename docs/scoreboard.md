@@ -99,6 +99,11 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   on 100 entities with `Any` payloads. The default beat owned on decoding
   those entities without access in all 12 paired blocks.
   [CPU, allocation callers and instructions](evidence/adoption-child-cost-20261212/README.md)
+- On `a26e278`, appending 64 integers to a fresh generated message took
+  36.54 ns of CPU and two allocations, down from 156.38 ns and six.
+  Prost took 21.84 ns and one. Parsing an existing message, appending 64
+  and encoding it reached 1.028–1.084× Prost across six paired blocks.
+  [Repeated-field append controls and replay](evidence/repeated-extend-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with

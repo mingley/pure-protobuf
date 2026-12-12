@@ -13840,6 +13840,58 @@
     "Dev-loop on 47412e72ffb9184fee0a6bdbf272a94b969e7e1f. Two captures of 30 cases each. At depth eight read-all, owned pbrs beat default pbrs in 12/12 blocks and reached 0.823–0.996× Prost. On 100 entities it lost to default on decode alone in 12/12 and beat default on full reads in 12/12. No 3× result or change to shipping defaults.",
     "Replay python3 -B docs/evidence/adoption-child-cost-20261212/probe.py and the repeat.csv command in docs/evidence/adoption-child-cost-20261212/README.md. Both profiles had 18 allocation calls directly from Repeated methods on query.d8.v6 read-all. Check the boxed vector header with sparse, empty and populated controls. Named self costs exclude callees. PK-27 and BM-03 remain open."
    ]
+  },
+  {
+   "id": "PK-32a",
+   "title": "Avoid repeated vector growth when appending an exact-size batch through RepeatedMut",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "SB-27f"
+   ],
+   "read": [
+    "src/repeated.rs",
+    "src/packed.rs",
+    "src/proxied.rs",
+    "tests/repeated_storage.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "src/repeated.rs",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/repeated-extend-20261212/",
+    "docs/gap-audit.md",
+    "docs/scoreboard.md",
+    "docs/guides/codegen.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Improve vector-backed batch append and fresh packed mutation setup without changing the repeated-field layout, generator, wire codec or arena mutation policy. This independent slice leaves PK-32 storage work gated on SB-26.",
+   "accept": [
+    "Reproduce excess growth through the public proxy. Keep existing elements, order, empty and reserved inputs, iterators without a useful size hint and the arena fallback correct.",
+    "Measure a real generated append and a parse-append-serialize operation with a matched Prost control. Keep empty and short controls. Confirm the benefit before shipping."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-32",
+    "PK-27"
+   ],
+   "evidence": [
+    "On a26e278584a7648c7475a3539d3267ef969fb0bd, a fresh generated batch of 64 used 6 → 2 requests and 156.38 → 36.54 ns median process CPU against 21.84 ns for Prost 0.14.4. Parse, append and encode reached 1.028–1.084× Prost. Both operations improved over the base in 8/8 longer pairs. The 3× goal and PK-32 storage work remain open.",
+    "Dev-loop replay and local checks in docs/evidence/repeated-extend-20261212/README.md. The public detector caught seven requests before the fix. Core, storage, google_shared, upb_kernel, documentation, Rust 1.85 library and storage, thumbv7em-none-eabi alloc-only check and strict focused Clippy passed. Guide example compiled and ran against fresh generated code. No change to arena writes, layout, generator or codec."
+   ]
   }
  ],
  "last_audit": {
