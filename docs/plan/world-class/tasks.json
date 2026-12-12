@@ -99,6 +99,7 @@
  "checks": {
   "docs-contract": "cargo test -p pbrs --test documentation",
   "rpc-bench-tests": "cargo test --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench --test worker --test fairness",
+  "rpc-wake-check": "cargo test --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench --features copy-counts native_prost::wakes:: -- --nocapture",
   "tonic-bench-tests": "PURE_PROTOBUF_CHECKED_V4=1 cargo test --locked --manifest-path tonic-bench/Cargo.toml --bin tonic-bench",
   "codegen-harness": "python3 -B -m unittest discover -s bench/codegen -p 'test_run.py' -q",
   "clippy": "cargo clippy --all-targets --all-features -- -D warnings",
@@ -10538,7 +10539,7 @@
     "docs/decisions/",
     "docs/evidence/"
    ],
-   "deliverable": "Tokio scheduling is 54-59% of self instructions in RPC cells, and the server-streaming wakeup proxy is 14.8 involuntary context switches per RPC. Count task spawns, wakeups, channel sends, cross-thread handoffs and context switches per RPC on the client and server for each call shape. Set a budget for each, and choose designs on the current h2 backend to reach it, such as a single-owner connection driver, fewer channel hops, or batched wakes.",
+   "deliverable": "Historical profiles attributed 54–59% of self instructions to Tokio scheduling and recorded 14.8 involuntary context switches per server-streaming RPC. Establish current measurements. Count task spawns, wakeups, channel sends, cross-thread handoffs and context switches per RPC on the client and server for each call shape. Set a budget for each, and choose designs on the current h2 backend to reach it, such as a single-owner connection driver, fewer channel hops, or batched wakes.",
    "accept": [
     "Counters sit behind the existing bench-only feature and add no cost when disabled.",
     "An attribution table per side and call shape sums to the measured instruction totals within 5%.",
@@ -10558,7 +10559,10 @@
     "H2-16",
     "AD-04"
    ],
-   "notes": " 2026-10-03 current-source audit: historical Tokio self/context-switch figures are not current per-side wake measurements. First bounded leaf RX-10a qualifies side/site-labelled library spawn counts only; parent wake/channel/migration/context-switch and <=5% instruction-attribution acceptance remains open. Frozen original workload worker counts and failed inline-dispatch controls must remain unchanged."
+   "notes": " 2026-10-03 current-source audit: historical Tokio self/context-switch figures are not current per-side wake measurements. First bounded leaf RX-10a qualifies side/site-labelled library spawn counts only; parent wake/channel/migration/context-switch and <=5% instruction-attribution acceptance remains open. Frozen original workload worker counts and failed inline-dispatch controls must remain unchanged.",
+   "evidence": [
+    "RX-10a and RX-10b cover named spawn expressions and three wake sites in isolation. See docs/evidence/rx-10b/README.md for the queue-depth control on 1fa75bf. Distinguish channel readiness, producer yields and HTTP/2 waits on the same calls next. Concurrent attribution and the 5% reconciliation gate remain open."
+   ]
   },
   {
    "id": "SV-08",
@@ -12739,6 +12743,64 @@
     "TC-30b2a"
    ],
    "notes": "2026-10-03: bounded leaf qualified and pushed in main0a0ae991, shipping source87f031d7 against matched semantic baseline8f009b94, final evidence96e652b9. 128 successful executions (127 distinct tests) cover private framing, native malformed/flow-control, and unchanged generated clients across all four RPC shapes in plaintext and mTLS. Four genuine successfully built baseline semantic failures, initial fixture/lint failures and their corrections remain retained. Actual native1.85 feature-off and native1.88 tonic checks/graphs, strict Clippy, strict rustdoc and scoped format pass. Root independently checked all10,710 retained ELF/generated/full-fingerprint/dependency artifacts plus rustdoc archive and exact two-file shipping delta. Own transform storage is charged before allocation and held across Bytes clones/backlog; private tonic buffers, finite opaque byte budgets, unsupported codecs/hooks and broader policies remain fail-closed. Trigger is changed compression settings AND finite max_encoding; cap-only/default paths and stricter tonic serialization limits are preserved. No client/server performance capture or full TC-30b completion claim. Portable proof is committed; large retained artifacts remain local and explicitly indexed."
+  },
+  {
+   "id": "RX-10b",
+   "title": "Count wake requests at the four-reply server and both generated clients",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P0",
+   "executor": "small",
+   "size": "S",
+   "status": "done",
+   "implementer": "Codex",
+   "depends_on": [
+    "RX-10a"
+   ],
+   "read": [
+    "docs/evidence/rx-10a/README.md",
+    "docs/evidence/grpc-client-four-reply-20261211/README.md",
+    "docs/evidence/rx-08.md",
+    "pbrs-grpc/src/server/dispatch.rs",
+    "rpc-bench/src/"
+   ],
+   "write": [
+    "rpc-bench/Cargo.toml",
+    "rpc-bench/src/native_prost.rs",
+    "rpc-bench/src/native_prost/",
+    "rpc-bench/src/load.rs",
+    "rpc-bench/README.md",
+    "docs/evidence/rx-10b/",
+    "docs/gap-audit.md",
+    "docs/plan/dominance/README.md"
+   ],
+   "deliverable": "A test-only diagnostic for wake callbacks and pending polls at the generated native server, client headers and client response body. Keep the native server fixed and switch between native and Tonic clients with the same Prost payloads.",
+   "accept": [
+    "Use the existing bench-only counter feature. Leave shipped crates, benchmark timings, profiles, generation and the default workload unchanged.",
+    "Exclude the generator, connection setup and warmups. Check every request, four replies, final status and shutdown over loopback TCP. Compare burst and paced replies with the original waker as control. Exercise both wake methods and changing parent wakers.",
+    "Save reproducible results and limitations. Do not infer task schedules, context switches, CPU attribution, throughput or speed from callback counts. Keep the other RPC shapes and disjoint instruction attribution open on RX-10."
+   ],
+   "checks": [
+    "native-rpc",
+    "rpc-bench-tests",
+    "rpc-wake-check",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "RX-10",
+    "RX-10a",
+    "SB-27b"
+   ],
+   "evidence": [
+    "2026-12-12, 1fa75bf409c592d531f94997da554a3f43b46869. Run the rpc-wake-check command or replay python3 -B docs/evidence/rx-10b/report.py. Three fresh processes each completed 12 cells with eight warmups and 16 measured calls per cell. All three reports matched. The documented command reproduced the table.",
+    "The native service saw 1, 4 and 5 wake requests per call for an eight-slot burst, one-slot burst and eight-slot paced producer. Through headers the native client saw one and Tonic two. Both body reads averaged 0, 2 and 4 respectively. Pending polls matched the original-waker controls in all cells. No performance threshold is inferred.",
+    "The default rpc-bench binary, worker and fairness suites passed 104 + 95 + 1 tests. The copy-counts binary passed 106, including relay forwarding, parent changes and late wake exclusion. The 18 native RPC tests, 27 docs tests, formatting and strict rpc-bench test Clippy passed with Rust 1.100.0. The load.rs change only removes a redundant closure in the unpolled cancellation test flagged by Clippy.",
+    "Single-thread, one call at a time and one native server. RX-10 retains driver, producer, channel, thread and instruction attribution plus additional call shapes. Keep this diagnostic out of timed builds."
+   ]
   },
   {
    "id": "RX-10a",

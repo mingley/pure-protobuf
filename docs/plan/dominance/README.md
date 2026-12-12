@@ -128,8 +128,11 @@ The [SV-09 profile](../../evidence/sv-09.md) identifies large future constructio
 and copies as current candidates. Earlier scheduler percentages in
 [h2 costs](../../evidence/h2-costs.md) are not current per-side attribution;
 inclusive instruction shares also include transport and application work.
-RX-10a counts library task spawns. Wakeups, channel handoffs, and per-side
-instruction attribution remain open under RX-10.
+[RX-10a](../../evidence/rx-10a/README.md) counts library task spawns.
+[RX-10b](../../evidence/rx-10b/README.md) counts wake requests at the
+generated native server and both clients on a four-reply stream. Keep
+producer depth fixed across peers. RX-10 still needs channel handoffs,
+other call shapes and per-side instruction attribution under load.
 
 Measure structural changes to futures, task hops, and buffer ownership
 against the existing controls before adopting them. [RX-08](../../evidence/rx-08.md)

@@ -447,6 +447,15 @@ can mean rejection or cancellation before the first poll. Tracing changes
 the work performed by the generator. Leave it off for timing comparisons.
 [Worked example with overload and a slow service](../docs/evidence/grpc-offer-trace-20261211/README.md)
 
+### Where does a streaming call wait?
+
+Use the [four-reply wake check](../docs/evidence/rx-10b/README.md) to see
+whether the native server, client request or response body needed another
+poll. It compares generated native and Tonic clients against one native server
+implementation, with a burst, a one-slot queue and a paced producer.
+The probe runs only in the `copy-counts` test build. Keep that feature off for
+timing comparisons.
+
 ### Warmup and first response
 
 Use `load --warmup-rpcs=W` to complete W sequential RPCs on the connected
