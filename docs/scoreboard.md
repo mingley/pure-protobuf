@@ -172,6 +172,11 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   writer and 16 to a separate call frame. Both implementations allocated
   four bytes once. Building the result first saved no instructions.
   [Two consumers, annotated assembly and replay](evidence/owned-instructions-20261212/README.md)
+- On `26b6e68`, moving the unknown-field size loop out of line reduced
+  the three-byte edit to 260 instructions. Mixed-width fresh output
+  slowed from 22.39 to 22.91 ns of CPU, against 17.09 ns for Prost.
+  Neither sizing change shipped.
+  [Forward with a reusable buffer and replay the comparisons](evidence/unknown-size-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with

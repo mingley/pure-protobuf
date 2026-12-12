@@ -1,0 +1,16 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -193,3 +193,12 @@
+     pub fn encoded_len(&self) -> u64 {
+-        self.fields.iter().map(UnknownField::encoded_len).sum()
++        let fields = self.fields.as_slice();
++        if fields.is_empty() {
++            return 0;
++        }
++        Self::fields_len(fields)
++    }
++
++    #[inline(never)]
++    fn fields_len(fields: &[UnknownField]) -> u64 {
++        fields.iter().map(UnknownField::encoded_len).sum()
+     }
