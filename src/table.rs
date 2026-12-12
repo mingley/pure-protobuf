@@ -53,8 +53,12 @@ const _: () = assert!(RECURSION_LIMIT == crate::dynamic::RECURSION_LIMIT);
 
 /// Protobuf scalar/message kind of one table entry.
 ///
-/// Variants parallel descriptor field types so [`build_table`] can map them
-/// 1:1; `Group` covers group-encoded fields (`delimited`).
+/// Each variant matches a descriptor field type. `Group` covers fields
+/// encoded with start and end tags (`delimited`).
+#[cfg_attr(
+    feature = "reflect",
+    doc = "\nSee [`build_table`] for descriptor conversion."
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldKind {
     Double,

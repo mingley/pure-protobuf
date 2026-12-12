@@ -740,13 +740,9 @@ impl ParseTableCache {
 /// Process-wide cache of parsed descriptor pools keyed by the exact
 /// `FileDescriptorSet` bytes they were built from.
 ///
-/// Every generated file embeds the same descriptor bytes so that standalone
-/// `include!` consumers keep working; without this cache each file's
-/// `generated_pool()` would re-parse those identical bytes. The cache is a
-/// fixed set of lock-free [`OnceLock`] slots sharded by a hash of the bytes:
-/// a slot holds the first pool stored there for the life of the process, and
-/// a shard collision (or a lost insert race) simply falls back to the
-/// freshly parsed pool, so sharing is best-effort and never incorrect.
+/// Generated files can embed identical bytes. Each slot retains the first
+/// successful registration for the process lifetime. A collision falls back
+/// to parsing the supplied bytes without replacing that registration.
 struct PoolCacheSlot {
     bytes: Vec<u8>,
     inner: Arc<PoolInner>,
@@ -758,33 +754,71 @@ static POOL_CACHE: [OnceLock<PoolCacheSlot>; POOL_CACHE_SLOTS] =
     [const { OnceLock::new() }; POOL_CACHE_SLOTS];
 
 fn fds_slot(bytes: &[u8]) -> usize {
-    let mut hash = 0_usize;
-    for &b in bytes {
-        hash = hash.wrapping_mul(31).wrapping_add(usize::from(b));
+    // The original rolling hash uses h = 31*h + byte. Since 31² ≡ 1
+    // modulo 64, each pair adds 31*a + b independently. Byte arithmetic
+    // preserves the low six bits and lets the compiler sum pairs in parallel.
+    const { assert!(POOL_CACHE_SLOTS == 64) };
+    let mut pairs = bytes.chunks_exact(2);
+    let (mut even, mut odd) = (0u8, 0u8);
+    for pair in &mut pairs {
+        even = even.wrapping_add(pair[0]);
+        odd = odd.wrapping_add(pair[1]);
     }
-    hash % POOL_CACHE_SLOTS
+    let mut hash = even.wrapping_mul(31).wrapping_add(odd);
+    if let [last] = pairs.remainder() {
+        hash = hash.wrapping_mul(31).wrapping_add(*last);
+    }
+    usize::from(hash) % POOL_CACHE_SLOTS
 }
 
-fn cached_pool_inner(bytes: &[u8]) -> Option<Arc<PoolInner>> {
-    let entry = POOL_CACHE.get(fds_slot(bytes))?.get()?;
-    (entry.bytes.as_slice() == bytes).then(|| entry.inner.clone())
-}
+fn load_pool(slot: &OnceLock<PoolCacheSlot>, bytes: &[u8]) -> Result<Arc<PoolInner>, ParseError> {
+    if let Some(entry) = slot.get() {
+        if entry.bytes == bytes {
+            return Ok(entry.inner.clone());
+        }
+        // An occupied slot can't accept a different schema.
+        return parse_pool_inner(bytes).map(Arc::new);
+    }
 
-fn cache_pool_inner(bytes: &[u8], inner: Arc<PoolInner>) -> Arc<PoolInner> {
-    let Some(slot) = POOL_CACHE.get(fds_slot(bytes)) else {
-        return inner;
-    };
+    let inner = Arc::new(parse_pool_inner(bytes)?);
     let entry = slot.get_or_init(|| PoolCacheSlot {
         bytes: bytes.to_vec(),
         inner: inner.clone(),
     });
-    if entry.bytes.as_slice() == bytes {
+    // Another thread may have filled the slot while we parsed.
+    Ok(if entry.bytes == bytes {
         entry.inner.clone()
     } else {
         inner
-    }
+    })
 }
 
+/// A registry of message, enum and service descriptors for runtime reflection.
+///
+/// Load a binary `FileDescriptorSet` with its imports once. For repeated
+/// messages, keep the pool and descriptor together so
+/// [`DynamicMessage::parse_with_pool`] can reuse the compiled field table.
+///
+/// # Read and edit a message without generated bindings
+///
+/// Here `descriptors` is a byte slice containing the descriptor set for
+/// `google.protobuf.Duration`. The input message has `seconds = 7`.
+///
+/// ```
+/// use pbrs::{DescriptorPool, DynamicMessage, Serialize, Value};
+/// use std::sync::Arc;
+///
+/// # let descriptors = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/vendor/google/conformance_fds.bin"));
+/// let pool = Arc::new(DescriptorPool::from_file_descriptor_set(descriptors)?);
+/// let duration = pool.get_message("google.protobuf.Duration").ok_or("missing Duration")?;
+/// let field = duration.field_by_name("seconds").ok_or("missing seconds")?.number;
+///
+/// let mut message = DynamicMessage::parse_with_pool(duration, Some(pool), &[8, 7])?;
+/// assert_eq!(message.get_singular(field), Some(&Value::Int64(7)));
+/// message.set(field, Value::Int64(42));
+/// assert_eq!(message.serialize()?, [8, 42]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Default)]
 pub struct DescriptorPool {
     inner: Arc<PoolInner>,
@@ -1021,21 +1055,21 @@ impl DescriptorPool {
 
     /// Parse a serialized `google.protobuf.FileDescriptorSet`.
     ///
-    /// The first call for a given byte string parses eagerly and reports
-    /// malformed input here, exactly as before. Repeat calls with identical
-    /// bytes — the normal case for generated files, which all embed the same
-    /// descriptor set — reuse the already-parsed pool instead of parsing
-    /// again, so descriptors are effectively loaded once per process per
-    /// unique descriptor set, on first reflection use. Pools that share
-    /// parsed data still behave as independent values: [`register_message`](Self::register_message)
-    /// and [`register_enum`](Self::register_enum) copy on write.
+    /// Include imports when generating the descriptor set, for example with
+    /// `protoc --include_imports --descriptor_set_out=schema.fds service.proto`.
+    ///
+    /// Sharing is best effort. A process-wide cache keeps the original bytes
+    /// and parsed data for up to 64 descriptor sets. Identical bytes can reuse
+    /// an entry. A different set mapping to an occupied slot is parsed on
+    /// every call. Keep the returned pool to avoid repeated lookups or parsing.
+    /// Malformed input returns an error without claiming a slot.
+    ///
+    /// [`register_message`](Self::register_message) and
+    /// [`register_enum`](Self::register_enum) copy shared data on write.
     pub fn from_file_descriptor_set(bytes: &[u8]) -> Result<Self, ParseError> {
-        if let Some(inner) = cached_pool_inner(bytes) {
-            return Ok(Self { inner });
-        }
-        let inner = Arc::new(parse_pool_inner(bytes)?);
+        let slot = &POOL_CACHE[fds_slot(bytes)];
         Ok(Self {
-            inner: cache_pool_inner(bytes, inner),
+            inner: load_pool(slot, bytes)?,
         })
     }
 }
@@ -1178,6 +1212,9 @@ pub enum MapKeyValue {
     String(ProtoString),
 }
 
+/// A protobuf message whose fields are described at runtime.
+///
+/// See [`DescriptorPool`] for a complete binary read, edit and write example.
 #[derive(Clone)]
 pub struct DynamicMessage {
     desc: Arc<MessageDescriptor>,
@@ -4064,6 +4101,77 @@ mod tests {
         let mut fds = Vec::new();
         msg_field(&mut fds, 1, &file);
         fds
+    }
+
+    #[test]
+    fn descriptor_slots_match_the_rolling_hash() {
+        let input: Vec<_> = (0..=255u8).chain((0..=255u8).rev()).collect();
+        for offset in 0..4 {
+            let data = &input[offset..];
+            let mut hash = 0usize;
+            assert_eq!(fds_slot(&[]), 0);
+            for (n, byte) in data.iter().enumerate() {
+                hash = hash.wrapping_mul(31).wrapping_add(usize::from(*byte));
+                assert_eq!(fds_slot(&data[..=n]), hash % POOL_CACHE_SLOTS);
+            }
+        }
+    }
+
+    fn colliding_schemas() -> [Vec<u8>; 2] {
+        let first = sharing_fds("Shared");
+        let mut other = first.clone();
+        let name = other
+            .windows(11)
+            .position(|w| w == b"share.proto")
+            .expect("file name");
+        other[name..name + 2].copy_from_slice(b"SH");
+        assert_eq!(fds_slot(&first), fds_slot(&other));
+        [first, other]
+    }
+
+    #[test]
+    fn descriptor_slot_collisions_preserve_the_first_registration() {
+        // A private slot keeps this test independent of global cache occupancy.
+        let slot = OnceLock::new();
+        let [first, other] = colliding_schemas();
+        assert!(load_pool(&slot, &[0xff]).is_err());
+        assert!(slot.get().is_none());
+        let owner = load_pool(&slot, &first).expect("first registration");
+        assert!(load_pool(&slot, &[0xff]).is_err());
+        for _ in 0..2 {
+            let fallback = load_pool(&slot, &other).expect("colliding schema");
+            assert!(fallback.files.contains_key("SHare.proto"));
+            assert!(!fallback.files.contains_key("share.proto"));
+            assert!(Arc::ptr_eq(
+                &owner,
+                &load_pool(&slot, &first).expect("first schema")
+            ));
+        }
+    }
+
+    #[test]
+    fn concurrent_descriptor_loads_only_share_matching_schemas() {
+        let slot = OnceLock::new();
+        let [first, other] = colliding_schemas();
+        let start = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            for bytes in [&first, &other, &first, &other] {
+                let (start, slot) = (&start, &slot);
+                let file = if bytes == &first {
+                    "share.proto"
+                } else {
+                    "SHare.proto"
+                };
+                scope.spawn(move || {
+                    start.wait();
+                    let loaded = load_pool(slot, bytes).expect("valid schema");
+                    let cached = slot.get().expect("initialized");
+                    let same_schema = cached.bytes == *bytes;
+                    assert_eq!(Arc::ptr_eq(&loaded, &cached.inner), same_schema);
+                    assert!(loaded.files.contains_key(file));
+                });
+            }
+        });
     }
 
     #[test]

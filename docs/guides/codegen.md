@@ -663,11 +663,21 @@ descriptor bytes entirely; see
 
 ### Read and edit a message with runtime descriptors
 
-The core crate's default `reflect` feature lets an application read binary
-protobuf using a `FileDescriptorSet`. For repeated messages, load the pool and
-look up the descriptor and field number once. Pass the pool that supplied the
-descriptor to `DynamicMessage::parse_with_pool` so subsequent parses reuse the
-compiled field table. This example edits `example.Person.name` in each input
+Enable `reflect` to work with binary protobuf from a `FileDescriptorSet`.
+It is on by default. If your application only needs binary messages and
+runtime descriptors, this is enough.
+
+```toml
+[dependencies]
+pbrs = { version = "0.2", default-features = false, features = ["reflect"] }
+```
+
+**Processing a stream of messages?** Load the descriptor set once and
+resolve the message and field names before the loop. Pass the descriptor
+and its original pool to `DynamicMessage::parse_with_pool`. This reuses
+the compiled field table.
+
+This example edits `example.Person.name` in each input
 message. Use the generated `FILE_DESCRIPTOR_SET` or the output of
 `protoc -I proto --include_imports --descriptor_set_out=person.fds proto/person.proto`.
 [Person schema](../../proto/person.proto)
@@ -693,6 +703,13 @@ fn rename_people<'a>(
     Ok(output)
 }
 ```
+
+**What does the pool keep?** The process can retain up to 64 descriptor
+sets, including the original bytes, for its lifetime. An exact match can
+reuse a parsed pool. A different schema that maps to an occupied slot
+must be parsed again each time. Keep a pool handle for each active schema
+so performance does not depend on a cache hit. The total memory used
+depends on the size and content of those schemas.
 
 `DynamicMessage::parse_with` also accepts a standalone descriptor and prepares
 its field table on each call. For a hand-built schema, `register_message`

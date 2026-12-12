@@ -1,12 +1,20 @@
 //! Protocol Buffers runtime and code generator with the Google protobuf v4 API.
 //!
-//! Generate messages with `protoc-gen-pbrs` or `pbrs::codegen`.
-//! Google's `protoc --rust_out` output uses the separate compatibility runtime.
+//! Use [`Parse`] and [`Serialize`] for binary messages. Generate bindings with
+//! `protoc-gen-pbrs` or `pbrs::codegen`. Google's `protoc --rust_out` output
+//! uses the separate compatibility runtime.
 //!
-//! ```ignore
+//! ```toml
+//! [dependencies]
 //! pbrs = "0.2"
 //! ```
-
+//!
+//! To read schemas at runtime without the generator, set `default-features = false`
+//! and enable `features = ["reflect"]`.
+#![cfg_attr(
+    feature = "reflect",
+    doc = "\nSee [`DescriptorPool`] for a runnable example using [`DynamicMessage`]."
+)]
 #![deny(unsafe_op_in_unsafe_fn)]
 #![cfg_attr(not(pbrs_std), no_std)]
 #![expect(

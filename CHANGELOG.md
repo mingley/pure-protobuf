@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `pbrs` speeds up repeated `DescriptorPool::from_file_descriptor_set`
+  lookups and avoids scanning the input twice to select a cache slot.
+  The [reflection guide](docs/guides/codegen.md#read-and-edit-a-message-with-runtime-descriptors)
+  shows how to keep one pool across messages. The table API docs now
+  link to `build_table` only when `reflect` is enabled.
+
 - `pbrs` now calls `PackedCodec::validate` once per `Packed::append_bytes`
   call. Merging more runs [reuses the field’s storage](tests/repeated_storage.rs)
   and reads the incoming slice directly. A validation error leaves the
