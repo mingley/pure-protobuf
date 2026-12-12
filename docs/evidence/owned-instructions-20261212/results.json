@@ -1,0 +1,38 @@
+{
+  "original": {
+    "iterations": 102400,
+    "binaries": {"choices.cpu": "9417b8864449fb80fa30950d519c5b555e632b0fc164ff1b557d364272f602a3", "base.cpu": "7627cd71bd823b04d3d06be610c7b3a61f96253e06cce63c43fb25314498b32e"},
+    "rows": {
+      "pbrs-direct": {"totals": [28820250, 56058650], "counts": {"malloc": 3891200, "free": 6656000, "writer": 7987200, "outside": 8704000}, "residual": 0, "outside_sha256": "fea0be3289a6e2e357aedc7c19f5f055661235bf2686ad78a6e8b9c55bd208ca"},
+      "prost-direct": {"totals": [21340427, 41103649], "counts": {"outside": 4096000, "writer": 5120000, "malloc": 3891200, "free": 6656000}, "residual": 22, "outside_sha256": "167e4c3d5a1a85a1720538e380cf76420958e8c251b6b59ebe9ff728a56e82f1"},
+      "pbrs-sized": {"totals": [29332573, 57082973], "counts": {"malloc": 3891200, "free": 6656000, "writer": 7987200, "outside": 9216000}, "residual": 0, "outside_sha256": "daa3871450f3a6d9cea05721c2a1ee075bc0a6c35d1b7d851f501205e5fb9547"},
+      "prost-sized": {"totals": [23594577, 45610599], "counts": {"malloc": 3891200, "free": 6656000, "writer": 5120000, "outside": 6348800}, "residual": 22, "outside_sha256": "83fb8cdf785e3e6c4d0ac0d5fe24ea38ed82d07383e18b92231e128030fe9c60"},
+      "pbrs-scalar": {"totals": [26871588, 53393188], "counts": {"malloc": 3891200, "free": 6656000, "writer": 7987200, "outside": 7987200}, "residual": 0, "outside_sha256": "88f94bb05ec3765f0b2605adae1c5c5edc33d0765d1c01dbda9337ecc0d364df"},
+      "prost-scalar": {"totals": [19597022, 38848244], "counts": {"malloc": 3891200, "free": 6656000, "outside": 4198400, "writer": 4505600}, "residual": 22, "outside_sha256": "a204bc0db1ebaa9cc74c58ceb91fec01547c806a4dbb2ddb11a6f6ca48f48e95"}
+    }
+  },
+  "stock": {
+    "iterations": 102400,
+    "binaries": {"stock-choices.cpu": "001acb54f5c23dc02848337e44b7eecea97f21b4b3c6e1186cc3e6bf4b93a029", "stock-pbrs-codec-proof.cpu": "669fa245d8efdcf86308c23a953ec447180918f34e50e0aba230cfa0a5d6681a"},
+    "rows": {
+      "pbrs-direct": {"totals": [28820244, 56058644], "counts": {"malloc": 3891200, "free": 6656000, "writer": 7987200, "outside": 8704000}, "residual": 0, "outside_sha256": "fea0be3289a6e2e357aedc7c19f5f055661235bf2686ad78a6e8b9c55bd208ca"},
+      "prost-direct": {"totals": [21340457, 41103657], "counts": {"outside": 4096000, "writer": 5120000, "free": 6656000, "malloc": 3891200}, "residual": 0, "outside_sha256": "167e4c3d5a1a85a1720538e380cf76420958e8c251b6b59ebe9ff728a56e82f1"},
+      "pbrs-sized": {"totals": [29332581, 57082981], "counts": {"writer": 7987200, "outside": 9216000, "malloc": 3891200, "free": 6656000}, "residual": 0, "outside_sha256": "daa3871450f3a6d9cea05721c2a1ee075bc0a6c35d1b7d851f501205e5fb9547"},
+      "prost-sized": {"totals": [23594593, 45610593], "counts": {"outside": 6348800, "writer": 5120000, "free": 6656000, "malloc": 3891200}, "residual": 0, "outside_sha256": "83fb8cdf785e3e6c4d0ac0d5fe24ea38ed82d07383e18b92231e128030fe9c60"},
+      "pbrs-scalar": {"totals": [26871852, 53393452], "counts": {"malloc": 3891200, "free": 6656000, "outside": 7987200, "writer": 7987200}, "residual": 0, "outside_sha256": "88f94bb05ec3765f0b2605adae1c5c5edc33d0765d1c01dbda9337ecc0d364df"},
+      "prost-scalar": {"totals": [19597264, 38848486], "counts": {"malloc": 3891200, "free": 6656000, "writer": 4505600, "outside": 4198400}, "residual": 22, "outside_sha256": "a204bc0db1ebaa9cc74c58ceb91fec01547c806a4dbb2ddb11a6f6ca48f48e95"}
+    }
+  },
+  "slot": {
+    "iterations": 102400,
+    "binaries": {"slot-choices.cpu": "11bf34e01cb2a7f484d0601622355214b5136f0700d27eff44128dcb4e79904c", "slot-pbrs-codec-proof.cpu": "6369d21191d599ffb9f8a96188a80402941068d571a8232b806dbdf8cd33d760"},
+    "rows": {
+      "pbrs-direct": {"totals": [28820212, 56058612], "counts": {"outside": 8704000, "writer": 7987200, "malloc": 3891200, "free": 6656000}, "residual": 0, "outside_sha256": "fea0be3289a6e2e357aedc7c19f5f055661235bf2686ad78a6e8b9c55bd208ca"},
+      "prost-direct": {"totals": [21340411, 41103633], "counts": {"malloc": 3891200, "free": 6656000, "writer": 5120000, "outside": 4096000}, "residual": 22, "outside_sha256": "167e4c3d5a1a85a1720538e380cf76420958e8c251b6b59ebe9ff728a56e82f1"},
+      "pbrs-sized": {"totals": [29332535, 57082935], "counts": {"writer": 7987200, "outside": 9216000, "free": 6656000, "malloc": 3891200}, "residual": 0, "outside_sha256": "daa3871450f3a6d9cea05721c2a1ee075bc0a6c35d1b7d851f501205e5fb9547"},
+      "prost-sized": {"totals": [23594539, 45610561], "counts": {"outside": 6348800, "writer": 5120000, "malloc": 3891200, "free": 6656000}, "residual": 22, "outside_sha256": "83fb8cdf785e3e6c4d0ac0d5fe24ea38ed82d07383e18b92231e128030fe9c60"},
+      "pbrs-scalar": {"totals": [26871827, 53393427], "counts": {"malloc": 3891200, "free": 6656000, "outside": 7987200, "writer": 7987200}, "residual": 0, "outside_sha256": "88f94bb05ec3765f0b2605adae1c5c5edc33d0765d1c01dbda9337ecc0d364df"},
+      "prost-scalar": {"totals": [19597289, 38848511], "counts": {"writer": 4505600, "outside": 4198400, "malloc": 3891200, "free": 6656000}, "residual": 22, "outside_sha256": "a204bc0db1ebaa9cc74c58ceb91fec01547c806a4dbb2ddb11a6f6ca48f48e95"}
+    }
+  }
+}

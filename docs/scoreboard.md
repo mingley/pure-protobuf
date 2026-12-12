@@ -167,6 +167,11 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   10.45 vs 11.82 ns, winning 18/18 pairs. No case met 3×. Two private
   changes to fresh-vector serialization failed the instruction checks.
   [Ownership choices, generated API example and profiles](evidence/owned-writer-20261212/README.md)
+- On `f041d1b`, returning an edited three-byte integer used 266 instructions
+  against 193 for Prost. Of the 73 extra instructions, 28 went to the
+  writer and 16 to a separate call frame. Both implementations allocated
+  four bytes once. Building the result first saved no instructions.
+  [Two consumers, annotated assembly and replay](evidence/owned-instructions-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with

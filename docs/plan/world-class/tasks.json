@@ -14709,6 +14709,62 @@
    ]
   },
   {
+   "id": "PK-32m",
+   "title": "Account for the owned output cost outside the generated writers",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-32l"
+   ],
+   "read": [
+    "docs/evidence/owned-writer-20261212/",
+    "docs/evidence/inline-writer-20261212/",
+    "src/gen_support.rs",
+    "src/message.rs",
+    "tests/proof/codec_benchmark/",
+    "docs/plan/world-class/README.md"
+   ],
+   "write": [
+    "docs/evidence/owned-instructions-20261212/",
+    "docs/gap-audit.md",
+    "docs/scoreboard.md"
+   ],
+   "deliverable": "Trace the cost of editing and serializing a three-byte int64 in both generated implementations. Give the next optimization a tested target outside the writer and separate compiler layout from required behavior.",
+   "accept": [
+    "Reconcile the earlier direct comparison against instructions from field update, length calculation, result handling and checks. Preserve matched ownership and wire validation. Compare direct and caller-sized outputs with the same inputs, and use a second consumer as a control.",
+    "Keep the archived binaries and sources identifiable. Make the attribution reproducible without adding a dependency or archiving large traces. Show measurement limits, mismatches and the next experiment. Keep runtime or generator changes separate from PK-26 and GN-02."
+   ],
+   "checks": [
+    "docs-contract",
+    "codegen-harness"
+   ],
+   "scoreboard": [
+    "A1",
+    "A7",
+    "A13",
+    "A15",
+    "B3",
+    "B8"
+   ],
+   "relates": [
+    "BM-03",
+    "GN-02",
+    "PK-19",
+    "PK-26",
+    "PK-28"
+   ],
+   "evidence": [
+    "Dev-loop, f041d1b13a88698f42d6ec3045a4bcafd90a6bef, 2026-12-12. Run python3 -B docs/evidence/owned-instructions-20261212/profile.py for the archived results. README.md there reproduces the two generated consumers and includes the reviewed instruction listings. The standalone direct cost was 266 vs 193 instructions for Prost, caller-sized 271 vs 215 and the second consumer 259 vs 188.",
+    "Of 45 extra standalone instructions outside the direct writer, 16 were the function frame and call, 11 sizing, seven allocation setup and writer dispatch, four checks, four extra moves, two edit stores and one loop jump. The second consumer reproduced the 16-instruction difference. Constructing the result first retained both transfers. Each operation requested four bytes once in both builds. The private trial missed the 2% screen. No runtime change or timing claim.",
+    "Try isolating unknown-field length traversal alone with the writer held fixed. Require paired CPU and wall controls for changing widths, short unchanged cases and populated unknowns before promotion. GN-02 and PK-26 remain separate."
+   ]
+  },
+  {
    "id": "PK-32h",
    "title": "Avoid variable-length copies for three- and four-byte varints",
    "status": "done",

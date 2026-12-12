@@ -1,0 +1,155 @@
+[pbrs-direct]
+@ choices::main
+ 1 loop   dec    r12 | je target | mov    rdi,QWORD PTR [rsp+0xb0] | mov    rsi,QWORD PTR [rsp+0x108]
+ 5 loop   cmp    rdi,rsi | jae target | mov    rax,QWORD PTR [rsp+0x100]
+ 8 loop   mov    rax,QWORD PTR [rax+rdi*8] | inc    edi | and    edi,0x3ff
+11 loop   mov    QWORD PTR [rsp+0xb0],rdi | mov    QWORD PTR [rsp],rax | mov    rax,QWORD PTR [rsp]
+14 edit   mov    QWORD PTR [rsp+0xa0],0xffffffffffffffff | mov    QWORD PTR [rsp+0x90],rax
+16 frame  mov    rdi,r14 | mov    rsi,rbx | call target
+19 check  cmp    QWORD PTR [rsp],0xffffffffffffffff | je target
+21 copy   mov    rax,QWORD PTR [rsp+0x10] | mov    QWORD PTR [rsp+0x60],rax
+23 copy   movups xmm0,XMMWORD PTR [rsp] | movaps XMMWORD PTR [rsp+0x50],xmm0
+25 drop   cmp    QWORD PTR [rsp+0x50],0x0 | je target | mov    rdi,QWORD PTR [rsp+0x58]
+28 drop   call   QWORD PTR [rip]
+29 loop   jmp target
+@ <choices::p::__gen_codec_cases_proto::Id as pbrs::message::Serialize>::serialize
+30 frame  push   r15 | push   r14 | push   r12 | push   rbx | sub    rsp,0x18 | mov    r14,rsi
+36 frame  mov    rbx,rdi
+37 size   mov    rax,QWORD PTR [rsi+0x10] | cmp    rax,0xffffffffffffffff | je target
+40 size   mov    rax,QWORD PTR [r14+0x8] | test   rax,rax | je target | xor    eax,eax
+44 size   mov    rdx,QWORD PTR [r14] | test   rdx,rdx | je target | mov    ecx,0x2 | cmp    rdx,0x80
+49 size   jb target | bsr    rcx,rdx | lea    ecx,[rcx+rcx*8] | add    ecx,0x9 | shr    ecx,0x6
+54 size   add    rcx,0x2 | add    rax,rcx | mov    QWORD PTR [r14+0x10],rax
+57 setup  test   rax,rax | js target | je target | mov    r15,rax | mov    rdi,rax
+62 setup  call   QWORD PTR [rip] | test   rax,rax | je target | mov    rcx,rax | mov    rax,r15
+67 setup  jmp target | mov    QWORD PTR [rsp],rax | mov    QWORD PTR [rsp+0x8],rcx
+70 setup  mov    QWORD PTR [rsp+0x10],0x0 | mov    rsi,rsp | mov    rdi,r14 | call target
+74 check  cmp    QWORD PTR [rsp+0x10],0x7fffffff | jbe target
+76 copy   mov    rax,QWORD PTR [rsp+0x10] | mov    QWORD PTR [rbx+0x10],rax
+78 copy   movups xmm0,XMMWORD PTR [rsp] | movups XMMWORD PTR [rbx],xmm0
+80 frame  add    rsp,0x18 | pop    rbx | pop    r12 | pop    r14 | pop    r15 | ret
+
+[prost-direct]
+@ choices::main
+ 1 loop   mov    rax,QWORD PTR [rsp+0x100] | mov    rax,QWORD PTR [rax+rdi*8] | inc    edi
+ 4 loop   and    edi,0x3ff | mov    QWORD PTR [rsp+0xb0],rdi | mov    QWORD PTR [rsp],rax
+ 7 loop   mov    r13,QWORD PTR [rsp]
+ 8 size   test   r13,r13 | je target | mov    rax,r13 | or     rax,0x1 | bsr    rax,rax
+13 size   lea    ebx,[rax+rax*8] | add    ebx,0x49 | shr    ebx,0x6 | inc    rbx
+17 setup  mov    rdi,rbx | call   QWORD PTR [rip] | test   rax,rax | jne target
+21 setup  mov    QWORD PTR [rsp],rbx | mov    QWORD PTR [rsp+0x8],rax
+23 setup  mov    QWORD PTR [rsp+0x10],0x0 | mov    rdi,r13 | mov    rsi,r14 | call target
+27 copy   mov    rax,QWORD PTR [rsp+0x10] | mov    QWORD PTR [rsp+0x60],rax
+29 copy   movups xmm0,XMMWORD PTR [rsp] | movaps XMMWORD PTR [rsp+0x50],xmm0
+31 drop   cmp    QWORD PTR [rsp+0x50],0x0 | je target | mov    rdi,QWORD PTR [rsp+0x58]
+34 drop   call   QWORD PTR [rip]
+35 loop   dec    r12 | je target | mov    rdi,QWORD PTR [rsp+0xb0] | mov    rsi,QWORD PTR [rsp+0x108]
+39 loop   cmp    rdi,rsi | jb target
+
+[pbrs-sized]
+@ choices::main::{closure#4}
+ 1 frame  push   r15 | push   r14 | push   r13 | push   r12 | push   rbx | sub    rsp,0x30
+ 7 frame  mov    r14,rsi | mov    rbx,rdi
+ 9 loop   mov    rdi,QWORD PTR [rcx] | mov    rsi,QWORD PTR [rdx+0x10] | cmp    rdi,rsi | jae target
+13 loop   mov    rax,QWORD PTR [rdx+0x8] | mov    rax,QWORD PTR [rax+rdi*8] | inc    edi
+16 loop   and    edi,0x3ff | mov    QWORD PTR [rcx],rdi | mov    QWORD PTR [rsp+0x8],rax
+19 loop   lea    rax,[rsp+0x8] | mov    r12,QWORD PTR [rsp+0x8]
+21 edit   mov    QWORD PTR [r14+0x10],0xffffffffffffffff | mov    QWORD PTR [r14],r12
+23 size   mov    rax,QWORD PTR [r14+0x10] | cmp    rax,0xffffffffffffffff | je target
+26 size   mov    rax,QWORD PTR [r14+0x8] | test   rax,rax | je target | xor    eax,eax
+30 size   test   r12,r12 | je target | mov    ecx,0x2 | cmp    r12,0x80 | jb target | bsr    rcx,r12
+36 size   lea    ecx,[rcx+rcx*8] | add    ecx,0x9 | shr    ecx,0x6 | add    rcx,0x2 | add    rax,rcx
+41 size   mov    QWORD PTR [r14+0x10],rax
+42 setup  test   rax,rax | js target | je target | mov    r15,rax | mov    rdi,rax
+47 setup  call   QWORD PTR [rip] | test   rax,rax | je target | mov    rcx,rax | mov    rax,r15
+52 setup  jmp target | mov    QWORD PTR [rsp+0x8],rax | mov    QWORD PTR [rsp+0x10],rcx
+55 setup  mov    QWORD PTR [rsp+0x18],0x0
+56 size   mov    rax,QWORD PTR [r14+0x10] | cmp    rax,0xffffffffffffffff | jne target
+59 check  cmp    rax,0x7fffffff | ja target
+61 setup  lea    rsi,[rsp+0x8] | mov    rdi,r14 | call target
+64 copy   mov    rax,QWORD PTR [rsp+0x18] | mov    QWORD PTR [rbx+0x10],rax
+66 copy   movups xmm0,XMMWORD PTR [rsp+0x8] | movups XMMWORD PTR [rbx],xmm0
+68 frame  add    rsp,0x30 | pop    rbx | pop    r12 | pop    r13 | pop    r14 | pop    r15 | ret
+@ choices::main
+75 loop   dec    r12 | je target
+77 frame  mov    rdx,QWORD PTR [rsp+0x40] | mov    rcx,QWORD PTR [rsp+0x48] | mov    rdi,r14
+80 frame  mov    rsi,r13 | call target
+82 copy   mov    rax,QWORD PTR [rsp+0x10] | mov    QWORD PTR [rsp+0x60],rax
+84 copy   movups xmm0,XMMWORD PTR [rsp] | movaps XMMWORD PTR [rsp+0x50],xmm0
+86 drop   cmp    QWORD PTR [rsp+0x50],0x0 | je target | mov    rdi,QWORD PTR [rsp+0x58]
+89 drop   call   QWORD PTR [rip]
+90 loop   jmp target
+
+[prost-sized]
+@ choices::main::{closure#5}
+ 1 frame  push   r15 | push   r14 | push   rbx | sub    rsp,0x20 | mov    rbx,rdi
+ 6 loop   mov    rdi,QWORD PTR [rcx] | mov    rax,QWORD PTR [rdx+0x10] | cmp    rdi,rax | jae target
+10 loop   mov    rax,QWORD PTR [rdx+0x8] | mov    rax,QWORD PTR [rax+rdi*8] | inc    edi
+13 loop   and    edi,0x3ff | mov    QWORD PTR [rcx],rdi | mov    QWORD PTR [rsp+0x8],rax
+16 loop   lea    rax,[rsp+0x8] | mov    r14,QWORD PTR [rsp+0x8]
+18 edit   mov    QWORD PTR [rsi],r14
+19 size   test   r14,r14 | je target | mov    rax,r14 | or     rax,0x1 | bsr    rax,rax
+24 size   lea    r15d,[rax+rax*8] | add    r15d,0x49 | shr    r15d,0x6 | inc    r15
+28 setup  mov    rdi,r15 | call   QWORD PTR [rip] | test   rax,rax | jne target
+32 setup  mov    QWORD PTR [rsp+0x8],r15 | mov    QWORD PTR [rsp+0x10],rax
+34 setup  mov    QWORD PTR [rsp+0x18],0x0 | lea    rsi,[rsp+0x8] | mov    rdi,r14 | call target
+38 copy   mov    rax,QWORD PTR [rsp+0x18] | mov    QWORD PTR [rbx+0x10],rax
+40 copy   movups xmm0,XMMWORD PTR [rsp+0x8] | movups XMMWORD PTR [rbx],xmm0
+42 frame  add    rsp,0x20 | pop    rbx | pop    r14 | pop    r15 | ret
+@ choices::main
+47 loop   dec    r12 | je target
+49 frame  mov    rdx,QWORD PTR [rsp+0x40] | mov    rcx,QWORD PTR [rsp+0x48] | mov    rdi,r14
+52 frame  mov    rsi,r13 | call target
+54 copy   mov    rax,QWORD PTR [rsp+0x10] | mov    QWORD PTR [rsp+0x60],rax
+56 copy   movups xmm0,XMMWORD PTR [rsp] | movaps XMMWORD PTR [rsp+0x50],xmm0
+58 drop   cmp    QWORD PTR [rsp+0x50],0x0 | je target | mov    rdi,QWORD PTR [rsp+0x58]
+61 drop   call   QWORD PTR [rip]
+62 loop   jmp target
+
+[pbrs-scalar]
+@ pbrs_codec_proof::measure::<alloc::vec::Vec<u8>, pbrs_codec_proof::main::{closure#37}>
+ 1 loop   dec    r15 | je target | xor    rbp,0x1 | mov    QWORD PTR [r14],rbp
+ 5 loop   mov    QWORD PTR [rsp],rbp | mov    rax,QWORD PTR [rsp]
+ 7 edit   mov    QWORD PTR [rbx+0x10],0xffffffffffffffff | mov    QWORD PTR [rbx],rax
+ 9 frame  mov    rdi,r13 | mov    rsi,rbx | call target
+12 check  cmp    QWORD PTR [rsp],0xffffffffffffffff | je target
+14 copy   mov    rax,QWORD PTR [rsp+0x10] | mov    QWORD PTR [rsp+0x30],rax
+16 copy   movups xmm0,XMMWORD PTR [rsp] | movaps XMMWORD PTR [rsp+0x20],xmm0
+18 drop   cmp    QWORD PTR [rsp+0x20],0x0 | je target | mov    rdi,QWORD PTR [rsp+0x28]
+21 drop   call   QWORD PTR [rip]
+22 loop   jmp target
+@ <pbrs_codec_proof::p::__gen_codec_cases_proto::Id as pbrs::message::Serialize>::serialize
+23 frame  push   r15 | push   r14 | push   r12 | push   rbx | sub    rsp,0x18 | mov    r14,rsi
+29 frame  mov    rbx,rdi
+30 size   mov    rax,QWORD PTR [rsi+0x10] | cmp    rax,0xffffffffffffffff | je target
+33 size   mov    rax,QWORD PTR [r14+0x8] | test   rax,rax | je target | xor    eax,eax
+37 size   mov    rdx,QWORD PTR [r14] | test   rdx,rdx | je target | mov    ecx,0x2 | cmp    rdx,0x80
+42 size   jb target | bsr    rcx,rdx | lea    ecx,[rcx+rcx*8] | add    ecx,0x9 | shr    ecx,0x6
+47 size   add    rcx,0x2 | add    rax,rcx | mov    QWORD PTR [r14+0x10],rax
+50 setup  test   rax,rax | js target | je target | mov    r15,rax | mov    rdi,rax
+55 setup  call   QWORD PTR [rip] | test   rax,rax | je target | mov    rcx,rax | mov    rax,r15
+60 setup  jmp target | mov    QWORD PTR [rsp],rax | mov    QWORD PTR [rsp+0x8],rcx
+63 setup  mov    QWORD PTR [rsp+0x10],0x0 | mov    rsi,rsp | mov    rdi,r14 | call target
+67 check  cmp    QWORD PTR [rsp+0x10],0x7fffffff | jbe target
+69 copy   mov    rax,QWORD PTR [rsp+0x10] | mov    QWORD PTR [rbx+0x10],rax
+71 copy   movups xmm0,XMMWORD PTR [rsp] | movups XMMWORD PTR [rbx],xmm0
+73 frame  add    rsp,0x18 | pop    rbx | pop    r12 | pop    r14 | pop    r15 | ret
+
+[prost-scalar]
+@ pbrs_codec_proof::measure::<alloc::vec::Vec<u8>, pbrs_codec_proof::main::{closure#38}>
+ 1 loop   dec    r15 | je target | xor    rbx,0x1 | mov    QWORD PTR [r14],rbx
+ 5 loop   mov    QWORD PTR [rsp],rbx | mov    r12,QWORD PTR [rsp]
+ 7 edit   mov    rax,QWORD PTR [rsp+0x48] | mov    QWORD PTR [rax],r12
+ 9 size   test   r12,r12 | je target | mov    rax,r12 | or     rax,0x1 | bsr    rax,rax
+14 size   lea    ebp,[rax+rax*8] | add    ebp,0x49 | shr    ebp,0x6 | inc    rbp
+18 setup  mov    rdi,rbp | call   QWORD PTR [rip] | test   rax,rax | je target
+22 setup  mov    QWORD PTR [rsp],rbp | mov    QWORD PTR [rsp+0x8],rax
+24 writer mov    BYTE PTR [rax],0x8
+25 setup  mov    QWORD PTR [rsp+0x10],0x1 | mov    rdi,r12 | mov    rsi,r13 | call target | jmp target
+30 copy   mov    rax,QWORD PTR [rsp+0x10] | mov    QWORD PTR [rsp+0x30],rax
+32 copy   mov    rax,QWORD PTR [rsp] | mov    QWORD PTR [rsp+0x20],rax
+34 copy   mov    rax,QWORD PTR [rsp+0x8] | mov    QWORD PTR [rsp+0x28],rax
+36 loop   lea    rax,[rsp+0x20]
+37 drop   cmp    QWORD PTR [rsp+0x20],0x0 | je target | mov    rdi,QWORD PTR [rsp+0x28]
+40 drop   call   QWORD PTR [rip]
+41 loop   jmp target
