@@ -265,15 +265,43 @@ cargo test --locked --manifest-path rust_out_person/Cargo.toml --test roundtrip 
 cargo test --locked -p pbrs --doc iter_mut
 ```
 
-For the [optional peer comparison](../rust_out_person/tests/compare_repeated_mut.sh),
-point `PROTOC36` at [protoc 36.2](https://github.com/protocolbuffers/protobuf/releases/tag/v36.2).
-The script downloads and verifies three upstream files, generates the
-Edition 2023 test messages once and runs eight tests per runtime.
-It uses Bash, curl, sha256sum, Cargo and a C compiler for Google's upb.
-This checks one API on v36.2. The shared suite stays pinned to v35.1.
+### Checking whether a map has a key
+
+Use `contains_key` when you only need to know whether an entry exists.
+If you also need the value, use `get` once. A stored zero is still present.
+Try this with the [generated Person](../rust_out_person/src/lib.rs).
+
+```rust
+let mut person = Person::new();
+assert!(!person.scores().contains_key("math"));
+person.scores_mut().insert("math", 0);
+assert!(person.scores_mut().contains_key("math"));
+assert_eq!(person.scores().get("math"), Some(0));
+```
+
+Both map proxies use the existing lookup path. The
+[consumer tests](../rust_out_person/tests/roundtrip/map_membership.rs)
+check a borrowed string key, replacement, removal, serialization and an
+owned map with 32 integer keys. Run them with the checked-in bindings.
 
 ```sh
-PROTOC36=/path/to/protoc-36.2 bash rust_out_person/tests/compare_repeated_mut.sh
+cargo test --locked --manifest-path rust_out_person/Cargo.toml --test roundtrip map_membership
+```
+
+### Comparing collection APIs with Google
+
+For the [optional peer comparison](../rust_out_person/tests/compare_collections.sh),
+point `PROTOC36` at [protoc 36.2](https://github.com/protocolbuffers/protobuf/releases/tag/v36.2).
+The script downloads and verifies five upstream files, generates the
+test messages once and runs 11 tests per runtime. Four come directly
+from Google, including [integer map membership](https://github.com/protocolbuffers/protobuf/blob/v36.2/rust/test/shared/accessors_map_test.rs#L431-L439).
+The other seven exercise the same checked-in protoc 36.2 bindings on
+both runtimes.
+It uses Bash, curl, sha256sum, Cargo and a C compiler for Google's upb.
+The broader shared suite stays pinned to v35.1.
+
+```sh
+PROTOC36=/path/to/protoc-36.2 bash rust_out_person/tests/compare_collections.sh
 ```
 
 ### Packed repeated scalars in Google's generated Rust bindings

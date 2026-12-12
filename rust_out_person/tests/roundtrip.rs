@@ -1,5 +1,7 @@
 extern crate pbrs as protobuf;
 
+#[path = "roundtrip/map_membership.rs"]
+mod map_membership;
 #[path = "roundtrip/repeated_mut.rs"]
 mod repeated_mut;
 

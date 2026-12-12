@@ -812,6 +812,14 @@ impl<'msg, K: MapKey, V: MapValue> MapView<'msg, K, V> {
             .map(|(_, v)| crate::proxied::AsView::as_view(v))
     }
 
+    /// Returns true if the key is present, even when its value is the protobuf default.
+    pub fn contains_key(self, key: impl MapQuery<K>) -> bool
+    where
+        V: crate::proxied::Proxied,
+    {
+        self.get(key).is_some()
+    }
+
     pub fn len(self) -> usize {
         #[cfg(pbrs_std)]
         if let Some(raw) = self.raw {
@@ -1020,6 +1028,14 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
         V: crate::proxied::Proxied + 'static,
     {
         self.as_view().get(key)
+    }
+
+    /// Checks for a key without inserting a default value.
+    pub fn contains_key(&self, key: impl MapQuery<K>) -> bool
+    where
+        V: crate::proxied::Proxied,
+    {
+        self.as_view().contains_key(key)
     }
 
     pub fn get_mut(&mut self, key: impl MapQuery<K>) -> Option<crate::proxied::Mut<'_, V>>
