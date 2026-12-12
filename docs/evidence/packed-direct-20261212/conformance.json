@@ -1,0 +1,176 @@
+{
+  "runner_sha256": "a6a7e83b92d0bd8b32112268ef84e9a7431191acaf28576fc5aa2e7922fa2157",
+  "base": {
+    "runner_pin": "v35.1",
+    "runner_sha": "35cd01f9fe9afbeea38cc7b979a3b6bfcde82c03",
+    "git_commit": "bf2ce149f60fcc9266a364580544131f5ccdccea",
+    "dirty_source": false,
+    "timestamp": "2026-12-12T12:44:45Z",
+    "maximum_edition": "2023",
+    "test_counts": {
+      "required_run_1": 5631,
+      "required_run_2": 5631,
+      "recommended": 5631,
+      "required_text_run_1": 909,
+      "required_text_run_2": 909,
+      "recommended_text": 909,
+      "total_failures": 0
+    },
+    "runs": {
+      "required_run_1": {
+        "status": "passed",
+        "successes": 5631,
+        "text_successes": 909,
+        "skipped": 0,
+        "text_skipped": 0,
+        "expected_failures": 0,
+        "text_expected_failures": 0,
+        "unexpected_failures": 0,
+        "text_unexpected_failures": 0
+      },
+      "required_run_2": {
+        "status": "passed",
+        "successes": 5631,
+        "text_successes": 909,
+        "skipped": 0,
+        "text_skipped": 0,
+        "expected_failures": 0,
+        "text_expected_failures": 0,
+        "unexpected_failures": 0,
+        "text_unexpected_failures": 0
+      },
+      "recommended": {
+        "status": "passed",
+        "successes": 5631,
+        "text_successes": 909,
+        "skipped": 0,
+        "text_skipped": 0,
+        "expected_failures": 0,
+        "text_expected_failures": 0,
+        "unexpected_failures": 0,
+        "text_unexpected_failures": 0
+      }
+    },
+    "validation_errors": [],
+    "overall_status": "passed",
+    "overall_passed": true,
+    "binary_sha256": "56e8c8d4150225a83b2d7c177b6e43cba537ec0a1bbf58942c92dbc580da6ea1",
+    "profile": "debug"
+  },
+  "borrow": {
+    "runner_pin": "v35.1",
+    "runner_sha": "35cd01f9fe9afbeea38cc7b979a3b6bfcde82c03",
+    "git_commit": "ccee1f64b65e79520d9638e7992e0480b8a0a5b3",
+    "dirty_source": true,
+    "timestamp": "2026-12-12T12:37:43Z",
+    "maximum_edition": "2023",
+    "test_counts": {
+      "required_run_1": 5631,
+      "required_run_2": 5631,
+      "recommended": 5631,
+      "required_text_run_1": 909,
+      "required_text_run_2": 909,
+      "recommended_text": 909,
+      "total_failures": 0
+    },
+    "runs": {
+      "required_run_1": {
+        "status": "passed",
+        "successes": 5631,
+        "text_successes": 909,
+        "skipped": 0,
+        "text_skipped": 0,
+        "expected_failures": 0,
+        "text_expected_failures": 0,
+        "unexpected_failures": 0,
+        "text_unexpected_failures": 0
+      },
+      "required_run_2": {
+        "status": "passed",
+        "successes": 5631,
+        "text_successes": 909,
+        "skipped": 0,
+        "text_skipped": 0,
+        "expected_failures": 0,
+        "text_expected_failures": 0,
+        "unexpected_failures": 0,
+        "text_unexpected_failures": 0
+      },
+      "recommended": {
+        "status": "passed",
+        "successes": 5631,
+        "text_successes": 909,
+        "skipped": 0,
+        "text_skipped": 0,
+        "expected_failures": 0,
+        "text_expected_failures": 0,
+        "unexpected_failures": 0,
+        "text_unexpected_failures": 0
+      }
+    },
+    "validation_errors": [],
+    "overall_status": "passed",
+    "overall_passed": true,
+    "binary_sha256": "90748eddeb8226442d24919ceb03fc8cb0ad521ec3e71aea1fb1dc5266446d09",
+    "profile": "release",
+    "patch_sha256": "cad5e440440a729deba5178e57021a47c2795b0bb25b7c579b5b3eaf6a133b8d"
+  },
+  "direct": {
+    "runner_pin": "v35.1",
+    "runner_sha": "35cd01f9fe9afbeea38cc7b979a3b6bfcde82c03",
+    "git_commit": "ccee1f64b65e79520d9638e7992e0480b8a0a5b3",
+    "dirty_source": true,
+    "timestamp": "2026-12-12T12:43:12Z",
+    "maximum_edition": "2023",
+    "test_counts": {
+      "required_run_1": 5631,
+      "required_run_2": 5631,
+      "recommended": 5631,
+      "required_text_run_1": 909,
+      "required_text_run_2": 909,
+      "recommended_text": 909,
+      "total_failures": 0
+    },
+    "runs": {
+      "required_run_1": {
+        "status": "passed",
+        "successes": 5631,
+        "text_successes": 909,
+        "skipped": 0,
+        "text_skipped": 0,
+        "expected_failures": 0,
+        "text_expected_failures": 0,
+        "unexpected_failures": 0,
+        "text_unexpected_failures": 0
+      },
+      "required_run_2": {
+        "status": "passed",
+        "successes": 5631,
+        "text_successes": 909,
+        "skipped": 0,
+        "text_skipped": 0,
+        "expected_failures": 0,
+        "text_expected_failures": 0,
+        "unexpected_failures": 0,
+        "text_unexpected_failures": 0
+      },
+      "recommended": {
+        "status": "passed",
+        "successes": 5631,
+        "text_successes": 909,
+        "skipped": 0,
+        "text_skipped": 0,
+        "expected_failures": 0,
+        "text_expected_failures": 0,
+        "unexpected_failures": 0,
+        "text_unexpected_failures": 0
+      }
+    },
+    "validation_errors": [],
+    "overall_status": "passed",
+    "overall_passed": true,
+    "binary_sha256": "2b8887e41d63613e1df1a74b3818c00dcd59f70e3307dd003f5d4392ee757b80",
+    "profile": "release",
+    "patch_sha256": "48c39277df9137fe78f451665fed64f64a50eaf2f4b1f7ab6e7d6d0014c38d8f"
+  }
+}

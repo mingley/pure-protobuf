@@ -1,0 +1,58 @@
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -29,6 +29,12 @@
+     /// produce nonempty output for all nonempty input accepted by validation.
+     #[doc(hidden)]
+     const REUSE_CANONICAL_VARINTS: bool = false;
++    /// Return the canonical wire bytes when they already back the values.
++    /// A custom codec's MEMCPY_SAFE flag alone says nothing about its layout.
++    #[doc(hidden)]
++    fn borrowed_encoding(_elems: &[Self::Elem]) -> Option<&[u8]> {
++        None
++    }
+     fn validate(buf: &[u8]) -> Result<(), ParseError>;
+     fn decode(buf: &[u8], out: &mut Vec<Self::Elem>) -> Result<(), ParseError>;
+     fn encode(elems: &[Self::Elem], out: &mut Vec<u8>);
+@@ -227,20 +233,19 @@
+                 }
+                 Ok(())
+             }
+-            fn encode(elems: &[$elem], out: &mut Vec<u8>) {
++            #[cfg(target_endian = "little")]
++            fn borrowed_encoding(elems: &[$elem]) -> Option<&[u8]> {
+                 let byte_len = packed_byte_len(elems.len(), $width);
+-                crate::copy_counts::note_emit(byte_len);
++                // SAFETY: only the six padding-free primitive number types in
++                // this macro are viewed as bytes. Their initialized, little-
++                // endian storage needs no additional alignment. The returned
++                // slice shares the input lifetime and cannot outlive an edit.
++                Some(unsafe { core::slice::from_raw_parts(elems.as_ptr() as *const u8, byte_len) })
++            }
++            fn encode(elems: &[$elem], out: &mut Vec<u8>) {
++                crate::copy_counts::note_emit(packed_byte_len(elems.len(), $width));
+                 #[cfg(target_endian = "little")]
+-                {
+-                    // SAFETY: the cast to *const u8 needs only 1-byte
+-                    // alignment, so any element alignment is fine; `elems`
+-                    // is a live shared slice, so `byte_len` bytes at that
+-                    // address are valid and initialized (see §4.2).
+-                    let bytes = unsafe {
+-                        core::slice::from_raw_parts(elems.as_ptr() as *const u8, byte_len)
+-                    };
+-                    out.extend_from_slice(bytes);
+-                }
++                out.extend_from_slice(Self::borrowed_encoding(elems).unwrap());
+                 #[cfg(target_endian = "big")]
+                 {
+                     for e in elems {
+@@ -342,6 +347,10 @@
+             if let Some(w) = i.wire.as_ref() {
+                 return Some(w.as_slice());
+             }
++            // Nonempty without a wire backing means decoded values exist.
++            if let Some(bytes) = C::borrowed_encoding(i.decoded.get()?) {
++                return Some(bytes);
++            }
+         }
+         let elems = i.decoded.get_or_init(|| {
+             let mut out = Vec::new();

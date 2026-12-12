@@ -2938,6 +2938,64 @@
    ]
   },
   {
+   "id": "PK-14c",
+   "title": "Avoid the extra packed copy on the first fixed-width write",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-14b"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/codegen/encode.rs",
+    "bench/src/main.rs",
+    "tests/proof/codec_benchmark/src/main.rs",
+    "docs/evidence/packed-construction-20261211/README.md",
+    "docs/evidence/packed-fixed-20261212/README.md",
+    "docs/unsafe-invariants.md"
+   ],
+   "write": [
+    "docs/evidence/packed-direct-20261212/",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/runtime.rs",
+    "docs/unsafe-invariants.md",
+    "docs/gap-audit.md",
+    "docs/scoreboard.md",
+    "CHANGELOG.md",
+    "docs/guides/codegen.md"
+   ],
+   "deliverable": "Trial a borrowed view of built-in little-endian scalar values, preserving validated wire reuse, big-endian conversion and user-defined codecs. Hold any unsafe, public-API or performance regression.",
+   "accept": [
+    "Record a baseline profile and compare both allocator conditions, construction, first writes, repeats, edits, small controls and parsed forwarding against the previous runtime and generated Prost.",
+    "Test bit patterns for all six built-in fixed-width codecs, custom codec behavior, mutation and exact wire bytes. Require the relevant safety, compatibility, documentation and official conformance checks before shipping."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A13",
+    "A14",
+    "A15"
+   ],
+   "status": "done",
+   "evidence": [
+    "Trials on ccee1f64b65e79520d9638e7992e0480b8a0a5b3 saved one payload allocation for built fixed-width fields and sped the long 5 MB first write into reused output by 8.242× and 8.203× against base. Both added 27 whole-iteration instructions to the small parsed repeat and exceeded 1% in 10/20 small controls. Neither runtime change shipped.",
+    "Public regression tests and the float-bits guide at bf2ce149f60fcc9266a364580544131f5ccdccea passed. Both trial consumers passed 51 runtime tests. All three binaries passed pinned v35.1 required twice and recommended through Edition 2023. Edits checked for correctness only. See docs/evidence/packed-direct-20261212/README.md for replay, results and scope.",
+    "Next check the empty-field branch and separate fixed-width calls before large tests. PK-14 stays open. Public trait extension, Miri, safety review, big-endian execution, edited timings and official direct kernel comparisons remain unresolved."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-15",
    "title": "Tune medium-string ownership thresholds",
    "lane": "PK",

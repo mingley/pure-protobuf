@@ -186,6 +186,11 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   message. The next write allocated nothing. Changing glibc settings
   reversed the first-write result with the same allocation counts.
   [Reuse a buffer and compare first and repeated writes](evidence/packed-fixed-20261212/README.md)
+- Two trials on `ccee1f6` saved one payload allocation on the first
+  write of built fixed-width values. Reused 5 MB output took about
+  one eighth the CPU time after the setter. Each trial exceeded the
+  1% instruction limit in 10 of 20 small controls. Neither shipped.
+  [First writes, small regressions and conformance](evidence/packed-direct-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with
