@@ -3726,6 +3726,70 @@ async fn receive_timeout_only_retries_slow_attempts_but_keeps_prompt_errors() {
     assert_eq!(channel.retry_stats().per_attempt_timeouts, 1);
 }
 
+async fn prompt_peer_deadline(listed: bool) {
+    struct Cancellations(Arc<AtomicUsize>);
+
+    impl pbrs_grpc::LifecycleObserver for Cancellations {
+        fn on_cancellation(&self, _: &pbrs_grpc::CancellationEvent<'_>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    let codes = if listed {
+        vec!["DEADLINE_EXCEEDED"]
+    } else {
+        vec![]
+    };
+    let config = serde_json::json!({"methodConfig":[{"name":[{}],"retryPolicy":{
+        "maxAttempts":2,"initialBackoff":"0s","maxBackoff":"0s",
+        "backoffMultiplier":1,"perAttemptRecvTimeout":"30s",
+        "retryableStatusCodes":codes}}]})
+    .to_string();
+    let service = Scripted::new(vec![
+        Step::Fail(Code::DeadlineExceeded),
+        Step::Ok("retried"),
+    ])
+    .with_streams(vec![
+        StreamStep::Fail(Code::DeadlineExceeded),
+        StreamStep::Messages(&["retried"]),
+    ]);
+    let (service, channel, _guard) = channel_with(service, &config).await;
+    let cancellations = Arc::new(AtomicUsize::new(0));
+    let channel = channel.observer(Cancellations(cancellations.clone()));
+
+    let unary = say_hello(&channel).await;
+    let stream = collect_stream(&channel).await;
+    let attempts = if listed { 2 } else { 1 };
+    assert_eq!(
+        (service.calls(), service.stream_calls()),
+        (attempts, attempts)
+    );
+    if listed {
+        assert_eq!(name_of(unary.unwrap().get_ref()), "retried");
+        assert_eq!(stream.unwrap(), ["retried"]);
+    } else {
+        for status in [unary.unwrap_err(), stream.unwrap_err()] {
+            assert_eq!(status.code(), Code::DeadlineExceeded);
+            assert_eq!(status.message(), "scripted");
+        }
+    }
+    let stats = channel.retry_stats();
+    assert_eq!(stats.policy_retries, if listed { 2 } else { 0 });
+    assert_eq!(stats.per_attempt_timeouts, 0);
+    assert_eq!(stats.exhausted, 0);
+    assert_eq!(cancellations.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn timeout_only_policy_preserves_prompt_peer_deadline() {
+    prompt_peer_deadline(false).await;
+}
+
+#[tokio::test]
+async fn explicitly_retryable_peer_deadline_is_a_status_retry() {
+    prompt_peer_deadline(true).await;
+}
+
 #[tokio::test]
 async fn streaming_retry_recovers_before_headers() {
     let json = r#"{"methodConfig": [{"name": [{}], "retryPolicy": {
@@ -3828,6 +3892,7 @@ async fn streaming_per_attempt_timeout_retries_slow_headers() {
     let messages = collect_stream(&channel).await.unwrap();
     assert_eq!(messages, vec!["second".to_string()]);
     assert_eq!(service.stream_calls(), 2);
+    assert_eq!(channel.retry_stats().per_attempt_timeouts, 1);
 }
 
 #[tokio::test]

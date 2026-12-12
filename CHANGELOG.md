@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `pbrs-grpc` now preserves a server's `DEADLINE_EXCEEDED` on unary and
+  server-streaming calls with [timeout-only retries](docs/service-config.md#62-deadline-budget-rt-03).
+  Listing that code still allows a retry. The client no longer counts these
+  peer responses as local attempt timeouts or reports a spurious cancellation
+  to the lifecycle observer before commitment.
+
 - `pbrs` now calculates a varint's encoded length from its significant bits.
   This speeds up `serialized_len()` after edits to wide integer fields,
   including negative `int64` values. Wire bytes and public APIs are unchanged.

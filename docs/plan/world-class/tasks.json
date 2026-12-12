@@ -14158,6 +14158,58 @@
    ]
   },
   {
+   "id": "GF-07j",
+   "title": "Distinguish peer DEADLINE_EXCEEDED from a receive timer firing",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07i"
+   ],
+   "read": [
+    "docs/plan/world-class/README.md",
+    "pbrs-grpc/src/status.rs",
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/src/client/call.rs",
+    "docs/evidence/grpc-a6-timeout-only-20261207/"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/retry.rs",
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/tests/policy_retry.rs",
+    "docs/service-config.md",
+    "docs/retry-contract.md",
+    "docs/gap-audit.md",
+    "docs/evidence/grpc-peer-deadline-20261212/",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Keep the documented timeout-only retry extension from replaying promptly rejected requests unless the peer status is explicitly retryable. Confirm the public result and retry statistics on unary and server-streaming calls.",
+   "accept": [
+    "Reproduce with a real peer returning DEADLINE_EXCEEDED before the attempt timer. Verify one send for an empty status list. Explicitly listing the code permits a retry without reporting a per-attempt timeout.",
+    "Retain actual local timeout retries, cancellation, overall deadline, commitment and attempt limits. Exercise an official SDK peer and document the behavior, release impact and remaining FL-09 work."
+   ],
+   "checks": [
+    "native-rpc",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "relates": [
+    "FL-09"
+   ],
+   "evidence": [
+    "At 74cf5e17b96faac19f5c5f72a4a9a9bd2f7f2959 on 2026-12-12, cargo test --locked -p pbrs-grpc --test policy_retry peer_deadline reproduced two sends per shape under a timeout-only policy. Explicit status retries inflated per_attempt_timeouts by two across the two shapes.",
+    "cargo test --locked -p pbrs-grpc --lib --test policy_retry peer_deadline covers unary and pre-commit server-streaming rejection, an explicitly retryable peer code and delayed processing. The original peer status survives one send. Listing DEADLINE_EXCEEDED allows a second send. Both cases record zero timer retries and zero lifecycle cancellations. The slow-response controls still record a timer retry.",
+    "docs/evidence/grpc-peer-deadline-20261212/README.md records the source hashes and replay. The standalone native client matched grpcio 1.84.0 with its timeout extension enabled in three repetitions of each unary case. FL-09 remains open for shared throttle behavior above the replay budget and larger concurrent loads. Post-commit observers and binary logs need separate coverage."
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

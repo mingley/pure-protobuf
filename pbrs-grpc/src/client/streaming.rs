@@ -10,8 +10,8 @@ use super::call::{
 };
 use super::pool;
 use super::retry::{
-    PolicyDecision, PolicyRetryDispatch, RequestReplay, charge_attempt_failure, policy_retry_delay,
-    retry_exhausted,
+    PolicyDecision, PolicyRetryDispatch, RequestReplay, attempt_timed_out, charge_attempt_failure,
+    local_deadline_exceeded, policy_retry_delay, retry_exhausted,
 };
 use crate::binlog::CallLogger;
 use crate::codec::CodecMessage;
@@ -2038,12 +2038,8 @@ impl super::Channel {
                             drop(driver);
                             let cancelled =
                                 cancel_rx.is_cancelled() || remaining_timeout(deadline).is_err();
-                            let per_attempt_timeout = status.code() == Code::DeadlineExceeded
-                                && retry_policy.is_some_and(|policy| {
-                                    policy.per_attempt_recv_timeout.is_some()
-                                })
-                                && remaining_timeout(deadline).is_ok()
-                                && !cancelled;
+                            let per_attempt_timeout = !cancelled
+                                && attempt_timed_out(&status, attempt_deadline, deadline);
                             let decision = if !response_committed && replay.allowed() {
                                 policy_retry_delay(
                                     throttler.map(Arc::as_ref),
@@ -2129,7 +2125,7 @@ impl super::Channel {
                                     CancellationReason::CallerCancelled,
                                 );
                                 call_guard.cancel(CancellationReason::CallerCancelled);
-                            } else if status.code() == Code::DeadlineExceeded {
+                            } else if local_deadline_exceeded(&status) {
                                 cancel_attempt(
                                     &mut attempt_guard,
                                     CancellationReason::DeadlineExceeded,

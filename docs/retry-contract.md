@@ -61,7 +61,8 @@ uppercase name even when the selected gRFC permits either form.
   `[1-9][0-9]*`).
 - `perAttemptRecvTimeout` bounds each attempt. When it expires, the attempt
   can retry regardless of the status list. Use an explicit empty list to retry
-  only on timer expiry. A prompt peer error then returns after one attempt.
+  only on timer expiry. A prompt peer error then returns after one attempt,
+  even if the server reports [`DEADLINE_EXCEEDED`](evidence/grpc-peer-deadline-20261212/README.md).
   [Native, grpcio and grpc-java behavior](evidence/grpc-a6-timeout-only-20261207/README.md)
 - `hedgingPolicy` sends duplicate unary attempts. Ordinary initial response
   headers commit the hedge race to that attempt and cancel in-flight sibling

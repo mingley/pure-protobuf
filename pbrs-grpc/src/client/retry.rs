@@ -264,6 +264,26 @@ pub(crate) enum PolicyDecision {
     Declined,
 }
 
+/// A peer status or transport failure is not a client timer cancellation,
+/// even when it carries exactly the same code and message.
+pub(super) fn local_deadline_exceeded(status: &Status) -> bool {
+    status.code() == crate::status::Code::DeadlineExceeded && !status.is_peer_or_transport_error()
+}
+
+/// Only a local receive timer that shortened the call deadline can trigger
+/// a timeout retry. A peer may return DEADLINE_EXCEEDED even before the timer
+/// fires, and its status still follows the configured retryable code list.
+pub(super) fn attempt_timed_out(
+    status: &Status,
+    attempt_deadline: Option<tokio::time::Instant>,
+    call_deadline: Option<tokio::time::Instant>,
+) -> bool {
+    local_deadline_exceeded(status)
+        && attempt_deadline.is_some_and(|at| {
+            call_deadline.is_none_or(|end| at < end) && tokio::time::Instant::now() >= at
+        })
+}
+
 /// Decide whether `status` earns another attempt under `policy`.
 pub(crate) async fn policy_retry_delay(
     throttler: Option<&crate::service_config::RetryThrottler>,
@@ -1090,6 +1110,17 @@ impl super::Channel {
             }
         }
     }
+}
+
+#[test]
+fn peer_deadline_processed_after_the_attempt_timer_remains_a_peer_status() {
+    let now = tokio::time::Instant::now();
+    let mut status = Status::deadline_exceeded();
+    assert!(attempt_timed_out(&status, Some(now), None));
+    assert!(!attempt_timed_out(&status, Some(now), Some(now)));
+    // Processing can be delayed past the timer, even for a prompt rejection.
+    status.set_peer_metadata(crate::metadata::Metadata::default());
+    assert!(!attempt_timed_out(&status, Some(now), None));
 }
 
 #[cfg(test)]

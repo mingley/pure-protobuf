@@ -7,8 +7,8 @@ use super::call::{
     response_commits, send_request_frame,
 };
 use super::retry::{
-    HedgeUnary, PolicyDecision, PolicyRetryDispatch, RequestReplay, policy_retry_delay,
-    retry_exhausted,
+    HedgeUnary, PolicyDecision, PolicyRetryDispatch, RequestReplay, attempt_timed_out,
+    local_deadline_exceeded, policy_retry_delay, retry_exhausted,
 };
 use crate::binlog::CallLogger;
 use crate::codec::CodecMessage;
@@ -905,12 +905,8 @@ impl super::Channel {
                             if let Err(status) = &result {
                                 let cancelled = cancel_rx.is_cancelled()
                                     || remaining_timeout(deadline).is_err();
-                                let per_attempt_timeout = status.code() == Code::DeadlineExceeded
-                                    && retry_policy.is_some_and(|policy| {
-                                        policy.per_attempt_recv_timeout.is_some()
-                                    })
-                                    && remaining_timeout(deadline).is_ok()
-                                    && !cancelled;
+                                let per_attempt_timeout = !cancelled
+                                    && attempt_timed_out(status, attempt_deadline, deadline);
                                 let decision = if response_committed || !replay.allowed() {
                                     PolicyDecision::Declined
                                 } else {
@@ -1015,7 +1011,7 @@ impl super::Channel {
                                             CancellationReason::CallerCancelled,
                                         );
                                         call_guard.cancel(CancellationReason::CallerCancelled);
-                                    } else if status.code() == Code::DeadlineExceeded {
+                                    } else if local_deadline_exceeded(status) {
                                         cancel_attempt(
                                             &mut attempt_guard,
                                             CancellationReason::DeadlineExceeded,

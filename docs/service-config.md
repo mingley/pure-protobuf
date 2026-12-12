@@ -174,12 +174,15 @@ replay. Every attempt sends the *remaining* timeout derived from the original
 deadline, never a reset full duration.
 
 - For unary and server-streaming requests, `perAttemptRecvTimeout` caps
-  each attempt. The attempt deadline
-  is `min(overall deadline, attempt start + perAttemptRecvTimeout)`. Its
-  expiry retries on its own — it does not consult `retryableStatusCodes`
-  (so `DEADLINE_EXCEEDED` need not be listed) — but it still consumes an
-  attempt, still honors throttling and `DoNotRetry`, and still ends the call
-  when the overall deadline is gone.
+  each attempt at `min(overall deadline, attempt start + perAttemptRecvTimeout)`.
+  If the local timer fires while the overall call still has time, the client
+  can retry even with `"retryableStatusCodes": []`. Attempt limits, throttling,
+  commitment and `DoNotRetry` still apply.
+- If the **server returns `DEADLINE_EXCEEDED`** before commitment, an empty
+  list gives you the original error after one attempt. List that code only
+  if it is safe to send the request again. A retry triggered by the peer
+  status counts toward `policy_retries` and leaves `per_attempt_timeouts`
+  unchanged. [Compare the two policies against grpcio](evidence/grpc-peer-deadline-20261212/README.md).
 - Overall-deadline expiry surfaces `DEADLINE_EXCEEDED` (or the transport's
   terminal mapping); it is never converted into a success and never retried
   past the deadline. Overflow/rounding in remaining-time computation must
