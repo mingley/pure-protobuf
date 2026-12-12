@@ -365,6 +365,24 @@ message InterleavedStorage {
   bytes payload = 4;
   repeated int64 samples = 5;
 }
+
+// Scalar fields 1, 4 and 7 stay inline. Declare the rest out of order.
+message Summary {
+  uint32 stamp = 7;
+  repeated int32 records = 3;
+  int32 id = 1;
+  bytes detail = 5;
+  sint64 total = 4;
+  repeated int64 samples = 6;
+}
+
+message Envelope {
+  oneof choice {
+    uint32 first = 1;
+    uint32 last = 7;
+  }
+  uint32 middle = 4;
+}
 "#,
     )
     .unwrap();
@@ -395,10 +413,44 @@ message InterleavedStorage {
 
 fn main() {
     // Field 1 is cold-stored and field 3 is inline. Feed them in the old
-    // inline-before-cold order and pin the canonical generated output.
+    // inline-before-cold order and pin the generated field order.
     let value = <InterleavedStorage as pbrs::Parse>::parse(&[0x18, 0x0e, 0x0a, 0x01, 0x01]).unwrap();
     let encoded = pbrs::Serialize::serialize(&value).unwrap();
     assert_eq!(encoded, [0x0a, 0x01, 0x01, 0x18, 0x0e]);
+
+    // Unknown fields 10 and 2 follow the known fields in capture order.
+    // Field 2 must not be sorted into the gap between 1 and 3.
+    let unknown = [0x52, 1, b'x', 0x10, 9];
+    let mut summary = <Summary as pbrs::Parse>::parse(&[
+        0x52, 1, b'x', 0x38, 5, 0x20, 3, 0x10, 9, 0x08, 1,
+    ]).unwrap();
+    let check = |value: &Summary, known: &[u8]| {
+        use pbrs::Serialize;
+        let wire = [known, &unknown].concat();
+        assert_eq!(value.serialized_len(), wire.len());
+        assert_eq!(value.serialize().unwrap(), wire);
+        let mut output = vec![0x55];
+        value.encode(&mut output).unwrap();
+        assert_eq!(output[0], 0x55);
+        assert_eq!(&output[1..], wire);
+    };
+    let inline = [0x08, 1, 0x20, 3, 0x38, 5];
+    check(&summary, &inline);
+    summary.set_samples([3, 4]);
+    summary.set_records([7]);
+    check(&summary, &[0x08, 1, 0x1a, 1, 7, 0x20, 3, 0x32, 2, 3, 4, 0x38, 5]);
+    summary.records_mut().clear();
+    summary.samples_mut().clear();
+    check(&summary, &inline);
+
+    // Prost 0.14.4 places the oneof at its lowest tag, even if 7 is
+    // selected. Accept both orders and write by the active field number.
+    let mut envelope = <Envelope as pbrs::Parse>::parse(&[0x38, 3, 0x20, 2]).unwrap();
+    let ordered = [0x20, 2, 0x38, 3];
+    assert_eq!(pbrs::Serialize::serialize(&envelope).unwrap(), ordered);
+    assert_eq!(<Envelope as pbrs::Parse>::parse(&ordered).unwrap(), envelope);
+    envelope.set_first(1);
+    assert_eq!(pbrs::Serialize::serialize(&envelope).unwrap(), [0x08, 1, 0x20, 2]);
 }
 "#,
     )
