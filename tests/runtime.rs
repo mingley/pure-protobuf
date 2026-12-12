@@ -361,6 +361,34 @@ fn packed_clear_omits_empty_runs_and_reuses_only_new_values() {
 }
 
 #[test]
+fn editing_fixed32_after_clearing_a_sibling_matches_an_absent_field() {
+    // Sizing the second message caches the canonical form of an overlong
+    // int64. Clearing that field must leave only the edited fixed32 value.
+    let wire = [0x8a, 5, 4, 1, 0, 0, 0];
+    let mut absent = TestAllTypesProto3::parse(&wire).unwrap();
+    let mut retained = absent.clone();
+    retained.set_packed_int32([1]);
+    retained.packed_int32_mut().clear();
+    let mut cleared =
+        TestAllTypesProto3::parse(&[0xe2, 4, 2, 0x81, 0, 0x8a, 5, 4, 1, 0, 0, 0]).unwrap();
+    assert_eq!(cleared.serialized_len(), wire.len() + 4);
+    cleared.packed_int64_mut().clear();
+
+    for value in [u32::MAX, 0, 128] {
+        let mut expected = vec![0x8a, 5, 4];
+        expected.extend(value.to_le_bytes());
+        for message in [&mut absent, &mut retained, &mut cleared] {
+            message.packed_fixed32_mut().set(0, value);
+            let mut output = Vec::new();
+            message.write_to(&mut output);
+            assert_eq!(output, expected);
+            assert_eq!(message.serialized_len(), expected.len());
+            assert_eq!(message.serialize().unwrap(), expected);
+        }
+    }
+}
+
+#[test]
 fn packed_fixed_generated_writes_preserve_bits_through_edits() {
     let mut message = TestAllTypesProto3::new();
     message.set_packed_fixed32([0x1234_5678]);
