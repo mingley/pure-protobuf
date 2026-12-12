@@ -331,6 +331,36 @@ fn generated_fields_preserve_full_width_varints() {
 }
 
 #[test]
+fn packed_clear_omits_empty_runs_and_reuses_only_new_values() {
+    fn check_empty(message: &TestAllTypesProto3) {
+        assert_eq!(message.serialized_len(), 0);
+        let mut out = vec![0x55];
+        message.encode(&mut out).unwrap();
+        assert_eq!(out, [0x55]);
+        assert!(message.serialize().unwrap().is_empty());
+    }
+
+    // Fields 76 (int64) and 81 (fixed32) may be absent or explicitly empty.
+    check_empty(&TestAllTypesProto3::new());
+    check_empty(&TestAllTypesProto3::parse(&[0xe2, 4, 0, 0x8a, 5, 0]).unwrap());
+
+    let wire = [0xe2, 4, 1, 9, 0x8a, 5, 4, 42, 0, 0, 0];
+    let mut message = TestAllTypesProto3::parse(&wire).unwrap();
+    assert_eq!(message.serialize().unwrap(), wire);
+    message.packed_int64_mut().clear();
+    message.packed_fixed32_mut().clear();
+    check_empty(&message);
+
+    message.packed_fixed32_mut().push(7);
+    assert_eq!(message.serialize().unwrap(), [0x8a, 5, 4, 7, 0, 0, 0]);
+    message.set_packed_fixed32([]);
+    message.packed_int64_mut().push(128);
+    assert_eq!(message.serialize().unwrap(), [0xe2, 4, 2, 0x80, 1]);
+    message.packed_int64_mut().clear();
+    check_empty(&message);
+}
+
+#[test]
 fn packed_fixed_generated_writes_preserve_bits_through_edits() {
     let mut message = TestAllTypesProto3::new();
     message.set_packed_fixed32([0x1234_5678]);
