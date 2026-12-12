@@ -13710,6 +13710,51 @@
     "Dev-loop decision, 2026-12-11. Hold the interruptible timer worker patch against 4825d6ff7e22c2fc5d251a977817b31a979976a0. Two counterbalanced blocks per client, 56 cells. At 32,000/s the timer reduced timing-run rejections from 8,154 to 393 across the two clients. At 2,000/s all four paired p99s and client CPU costs increased. Even median lag exceeded the section 4.1 headroom limit with both timers. No transport speed conclusion. SB-22 still needs independent hosts and a qualified generator.",
     "Replay python3 -B docs/evidence/grpc-constant-pacing-20261211/test_summary.py and python3 -B docs/evidence/grpc-constant-pacing-20261211/summarize.py. See docs/evidence/grpc-constant-pacing-20261211/README.md for the patch, pinned workloads and per-cell results. Both arms passed cargo test --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench --test worker --test fairness --test load_shapes --test tonic_fairness with cancellation and delayed-offer controls."
    ]
+  },
+  {
+   "id": "SB-27e",
+   "title": "Separate nested generated decode, first traversal and repeated traversal",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "SB-26a"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/codec-nested-20261211/README.md",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/codec-first-read-20261212/",
+    "docs/scoreboard.md",
+    "docs/gap-audit.md",
+    "docs/guides/codegen.md"
+   ],
+   "deliverable": "Attribute read-all costs in generated Node messages without changing a runtime or performance gate.",
+   "accept": [
+    "Use the same checked input and output in both pbrs storage profiles and Prost. Retain leaf, deeper, duplicate-child and shared-forwarding controls.",
+    "Measure process CPU separately from allocation counts and requested bytes. Separate untouched and warmed traversals from inclusive operations and publish replayable evidence with remaining losses."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5"
+   ],
+   "relates": [
+    "BM-03",
+    "PK-27"
+   ],
+   "evidence": [
+    "Dev-loop on c0daf5a7a79777b1a077eba0e609ceac3ba1d350, 2026-12-12. Six timing blocks and two allocation blocks per cell. First traversal of a parsed depth-eight Node requested 6 × 88 B by default, 0 B with owned children or Prost. Including decode and drop, full read median CPU was 387.03 / 131.81 / 120.38 ns respectively. Default won root-only reads at depth eight and shared forwarding at depth four. No runtime or gate changed.",
+    "Replay python3 -B docs/evidence/codec-first-read-20261212/probe.py and run cargo run --locked --manifest-path tests/proof/owned_messages/Cargo.toml. See docs/evidence/codec-first-read-20261212/README.md for the caller, controls and limits. BM-03 and PK-27 remain open. Profile initialization and wire windows on both adoption corpora before considering a storage change."
+   ]
   }
  ],
  "last_audit": {

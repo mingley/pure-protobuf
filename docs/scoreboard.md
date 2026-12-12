@@ -86,6 +86,13 @@ For example, `packed_16` reached 3.09–4.21× Prost on repeated encode and
 0.127–0.136× on fresh construction. The four-level nested full read
 reached 0.270–0.331×. These timings isolate binding workloads on that host.
 
+- On `c0daf5a`, decoding a four-level message, reading every value and
+  dropping it took 194.11 ns of CPU with default pbrs, 63.35 ns with owned
+  children and 58.73 ns with Prost. The first walk alone requested 176 bytes
+  by default. A repeated walk requested none. Default pbrs won the shared
+  forward in all six blocks at 1.046–1.097× Prost. No inclusive operation
+  in this probe reached 3×.
+  [First reads, repeated reads and allocations](evidence/codec-first-read-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with

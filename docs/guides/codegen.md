@@ -178,11 +178,15 @@ child's bytes intact, including a [non-minimal field tag](../evidence/bounded-ta
 Editing that field writes a new tag. Other fields, including map entries,
 can be re-encoded even when their values stay the same.
 
-A matched depth-eight probe found that owned children reduced decode plus full
-traversal from 481.7 ns to 163.9 ns. Reading only the root favored lazy
-storage at 107.3 ns versus 161.0 ns for owned storage. The same-schema Prost
-controls, depth-one and depth-four results, raw samples and reproducer are in
-the [nested-read comparison](../evidence/nested-read-20261203/README.md).
+When comparing profiles, decode a fresh message for each first read. Walking
+the same message twice measures the cache on the second pass. In an
+eight-level example, the first walk with default storage requested 528 bytes
+across six allocations. The second requested none. Including decode and
+drop, a complete read took 387 ns of CPU by default, 132 ns with owned
+children and 120 ns with Prost. Reading only the root favored the default
+at 92 ns against 129 ns and 128 ns. These are single-host examples.
+[Compare first and repeated reads](../evidence/codec-first-read-20261212/README.md)
+or [check both profiles against Prost](../../tests/proof/owned_messages/README.md).
 
 The option changes generated storage layout. Imported or extern-mapped child
 types keep their own layout; generate those schemas with the same profile to
