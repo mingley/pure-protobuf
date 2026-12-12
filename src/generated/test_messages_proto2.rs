@@ -17426,32 +17426,14 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                     n += ::pbrs::rt::key_len_value_len(74, inner);
                 }
             }
-            if let ::core::option::Option::Some(p) = self.packed_fixed32.packed_bytes() {
+            if let ::core::option::Option::Some(p) = self.packed_fixed32.fixed_run_bytes() {
                 n += ::pbrs::rt::key_len_value_len(81, p.len() as u64);
-            } else if !self.packed_fixed32.is_empty() {
-                let mut payload = 0u64;
-                for t in self.packed_fixed32.iter() {
-                    payload += 4;
-                }
-                n += ::pbrs::rt::key_len_value_len(81, payload);
             }
-            if let ::core::option::Option::Some(p) = self.packed_fixed64.packed_bytes() {
+            if let ::core::option::Option::Some(p) = self.packed_fixed64.fixed_run_bytes() {
                 n += ::pbrs::rt::key_len_value_len(82, p.len() as u64);
-            } else if !self.packed_fixed64.is_empty() {
-                let mut payload = 0u64;
-                for t in self.packed_fixed64.iter() {
-                    payload += 8;
-                }
-                n += ::pbrs::rt::key_len_value_len(82, payload);
             }
-            if let ::core::option::Option::Some(p) = self.packed_float.packed_bytes() {
+            if let ::core::option::Option::Some(p) = self.packed_float.fixed_run_bytes() {
                 n += ::pbrs::rt::key_len_value_len(85, p.len() as u64);
-            } else if !self.packed_float.is_empty() {
-                let mut payload = 0u64;
-                for t in self.packed_float.iter() {
-                    payload += 4;
-                }
-                n += ::pbrs::rt::key_len_value_len(85, payload);
             }
             if !self.map_int32_nested_message.is_empty() {
                 for (k, v) in self.map_int32_nested_message.pairs() {
@@ -17769,32 +17751,14 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                     }
                     n += ::pbrs::rt::key_len_value_len(80, payload);
                 }
-                if let ::core::option::Option::Some(p) = c.packed_sfixed32.packed_bytes() {
+                if let ::core::option::Option::Some(p) = c.packed_sfixed32.fixed_run_bytes() {
                     n += ::pbrs::rt::key_len_value_len(83, p.len() as u64);
-                } else if !c.packed_sfixed32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_sfixed32.iter() {
-                        payload += 4;
-                    }
-                    n += ::pbrs::rt::key_len_value_len(83, payload);
                 }
-                if let ::core::option::Option::Some(p) = c.packed_sfixed64.packed_bytes() {
+                if let ::core::option::Option::Some(p) = c.packed_sfixed64.fixed_run_bytes() {
                     n += ::pbrs::rt::key_len_value_len(84, p.len() as u64);
-                } else if !c.packed_sfixed64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_sfixed64.iter() {
-                        payload += 8;
-                    }
-                    n += ::pbrs::rt::key_len_value_len(84, payload);
                 }
-                if let ::core::option::Option::Some(p) = c.packed_double.packed_bytes() {
+                if let ::core::option::Option::Some(p) = c.packed_double.fixed_run_bytes() {
                     n += ::pbrs::rt::key_len_value_len(86, p.len() as u64);
-                } else if !c.packed_double.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_double.iter() {
-                        payload += 8;
-                    }
-                    n += ::pbrs::rt::key_len_value_len(86, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_bool.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(87, p.len() as u64);
@@ -18469,83 +18433,23 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                         ::pbrs::rt::encode_varint(out, ::pbrs::rt::encode_zigzag64(*t));
                     }
                 }
-                if let ::core::option::Option::Some(p) = self.packed_fixed32.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 81, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !self.packed_fixed32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in self.packed_fixed32.iter() {
-                        payload += 4;
-                    }
-                    ::pbrs::rt::encode_len_header(out, 81, payload);
-                    for t in self.packed_fixed32.iter() {
-                        (out).extend_from_slice(&(*t).to_le_bytes());
-                    }
+                if let ::core::option::Option::Some(p) = self.packed_fixed32.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 81, p);
                 }
-                if let ::core::option::Option::Some(p) = self.packed_fixed64.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 82, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !self.packed_fixed64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in self.packed_fixed64.iter() {
-                        payload += 8;
-                    }
-                    ::pbrs::rt::encode_len_header(out, 82, payload);
-                    for t in self.packed_fixed64.iter() {
-                        (out).extend_from_slice(&(*t).to_le_bytes());
-                    }
+                if let ::core::option::Option::Some(p) = self.packed_fixed64.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 82, p);
                 }
-                if let ::core::option::Option::Some(p) = c.packed_sfixed32.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 83, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_sfixed32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_sfixed32.iter() {
-                        payload += 4;
-                    }
-                    ::pbrs::rt::encode_len_header(out, 83, payload);
-                    for t in c.packed_sfixed32.iter() {
-                        (out).extend_from_slice(&((*t) as u32).to_le_bytes());
-                    }
+                if let ::core::option::Option::Some(p) = c.packed_sfixed32.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 83, p);
                 }
-                if let ::core::option::Option::Some(p) = c.packed_sfixed64.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 84, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_sfixed64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_sfixed64.iter() {
-                        payload += 8;
-                    }
-                    ::pbrs::rt::encode_len_header(out, 84, payload);
-                    for t in c.packed_sfixed64.iter() {
-                        (out).extend_from_slice(&((*t) as u64).to_le_bytes());
-                    }
+                if let ::core::option::Option::Some(p) = c.packed_sfixed64.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 84, p);
                 }
-                if let ::core::option::Option::Some(p) = self.packed_float.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 85, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !self.packed_float.is_empty() {
-                    let mut payload = 0u64;
-                    for t in self.packed_float.iter() {
-                        payload += 4;
-                    }
-                    ::pbrs::rt::encode_len_header(out, 85, payload);
-                    for t in self.packed_float.iter() {
-                        (out).extend_from_slice(&(*t).to_bits().to_le_bytes());
-                    }
+                if let ::core::option::Option::Some(p) = self.packed_float.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 85, p);
                 }
-                if let ::core::option::Option::Some(p) = c.packed_double.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 86, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_double.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_double.iter() {
-                        payload += 8;
-                    }
-                    ::pbrs::rt::encode_len_header(out, 86, payload);
-                    for t in c.packed_double.iter() {
-                        (out).extend_from_slice(&(*t).to_bits().to_le_bytes());
-                    }
+                if let ::core::option::Option::Some(p) = c.packed_double.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 86, p);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_bool.packed_bytes() {
                     ::pbrs::rt::encode_len_header(out, 87, p.len() as u64);
@@ -19245,44 +19149,14 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                         ::pbrs::rt::encode_varint(out, *v as u64);
                     }
                 }
-                if let ::core::option::Option::Some(p) = self.packed_fixed32.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 81, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !self.packed_fixed32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in self.packed_fixed32.iter() {
-                        payload += 4;
-                    }
-                    ::pbrs::rt::encode_len_header(out, 81, payload);
-                    for t in self.packed_fixed32.iter() {
-                        (out).extend_from_slice(&(*t).to_le_bytes());
-                    }
+                if let ::core::option::Option::Some(p) = self.packed_fixed32.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 81, p);
                 }
-                if let ::core::option::Option::Some(p) = self.packed_fixed64.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 82, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !self.packed_fixed64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in self.packed_fixed64.iter() {
-                        payload += 8;
-                    }
-                    ::pbrs::rt::encode_len_header(out, 82, payload);
-                    for t in self.packed_fixed64.iter() {
-                        (out).extend_from_slice(&(*t).to_le_bytes());
-                    }
+                if let ::core::option::Option::Some(p) = self.packed_fixed64.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 82, p);
                 }
-                if let ::core::option::Option::Some(p) = self.packed_float.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 85, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !self.packed_float.is_empty() {
-                    let mut payload = 0u64;
-                    for t in self.packed_float.iter() {
-                        payload += 4;
-                    }
-                    ::pbrs::rt::encode_len_header(out, 85, payload);
-                    for t in self.packed_float.iter() {
-                        (out).extend_from_slice(&(*t).to_bits().to_le_bytes());
-                    }
+                if let ::core::option::Option::Some(p) = self.packed_float.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 85, p);
                 }
                 if !self.map_int32_nested_message.is_empty() {
                     for (k, v) in self.map_int32_nested_message.pairs() {

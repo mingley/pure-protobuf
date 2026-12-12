@@ -117,6 +117,11 @@ pub(crate) fn emit_size(src: &mut String, f: &FieldDescriptor, p: &str) {
                 src,
                 "        for t in {fld}.iter() {{ n += {runtime}::rt::key_len_value_len({num}, t.compute_size()); }}"
             );
+        } else if is_memcpy_packed(f) {
+            let _ = writeln!(
+                src,
+                "        if let ::core::option::Option::Some(p) = {fld}.fixed_run_bytes() {{ n += {runtime}::rt::key_len_value_len({num}, p.len() as u64); }}"
+            );
         } else if f.packed && f.field_type.is_packable() {
             let plen = packed_len_expr("*t", f.field_type);
             let _ = writeln!(
@@ -327,6 +332,11 @@ pub(crate) fn emit_write(src: &mut String, f: &FieldDescriptor, p: &str) {
             let _ = writeln!(
                 src,
                 "        for t in {fld}.iter() {{ {runtime}::rt::encode_len_header(out, {num}, t.compute_size()); t.write_to(out); }}"
+            );
+        } else if is_memcpy_packed(f) {
+            let _ = writeln!(
+                src,
+                "        if let ::core::option::Option::Some(p) = {fld}.fixed_run_bytes() {{ {runtime}::rt::encode_len_field(out, {num}, p); }}"
             );
         } else if f.packed && f.field_type.is_packable() {
             let plen = packed_len_expr("*t", f.field_type);

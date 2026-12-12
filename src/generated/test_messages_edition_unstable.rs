@@ -2341,14 +2341,8 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                 } else if let ::core::option::Option::Some(m) = c.recursive_message.as_deref() {
                     n += ::pbrs::rt::key_len_value_len(4, m.compute_size());
                 }
-                if let ::core::option::Option::Some(p) = c.repeated_int32.packed_bytes() {
+                if let ::core::option::Option::Some(p) = c.repeated_int32.fixed_run_bytes() {
                     n += ::pbrs::rt::key_len_value_len(5, p.len() as u64);
-                } else if !c.repeated_int32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_int32.iter() {
-                        payload += 4;
-                    }
-                    n += ::pbrs::rt::key_len_value_len(5, payload);
                 }
                 for t in c.repeated_foreign_message.iter() {
                     n += ::pbrs::rt::key_len_value_len(6, t.compute_size());
@@ -2489,18 +2483,8 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                     ::pbrs::rt::encode_len_header(out, 4, m.compute_size());
                     m.write_to(out);
                 }
-                if let ::core::option::Option::Some(p) = c.repeated_int32.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 5, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.repeated_int32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_int32.iter() {
-                        payload += 4;
-                    }
-                    ::pbrs::rt::encode_len_header(out, 5, payload);
-                    for t in c.repeated_int32.iter() {
-                        (out).extend_from_slice(&((*t) as u32).to_le_bytes());
-                    }
+                if let ::core::option::Option::Some(p) = c.repeated_int32.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 5, p);
                 }
                 for t in c.repeated_foreign_message.iter() {
                     ::pbrs::rt::encode_len_header(out, 6, t.compute_size());

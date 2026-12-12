@@ -273,6 +273,33 @@ fn fixed_runs_preserve_lazy_bytes_and_invalidate_caches_on_merge() {
 }
 
 #[test]
+fn fixed_run_bytes_borrow_wire_or_initialized_values() {
+    let mut field = Packed::<Ieee64>::new();
+    let nan = 0x7ff8_0000_0000_0042u64.to_le_bytes();
+    let minus_zero = (-0.0f64).to_le_bytes();
+    assert_eq!(field.fixed_run_bytes(), None);
+    field.append_fixed_run(&nan).unwrap();
+    assert_eq!(field.fixed_run_bytes(), Some(nan.as_slice()));
+    assert!(field.inner.as_ref().unwrap().decoded.get().is_none());
+
+    field.append_fixed_run(&minus_zero).unwrap();
+    let bytes = field.fixed_run_bytes().unwrap();
+    assert_eq!(bytes, [nan, minus_zero].concat());
+    #[cfg(target_endian = "little")]
+    {
+        assert_eq!(bytes.as_ptr(), field.as_slice().as_ptr().cast::<u8>());
+        assert!(field.inner.as_ref().unwrap().encoded.get().is_none());
+    }
+    field.as_mut().set(1, 1.0);
+    assert_eq!(
+        field.fixed_run_bytes().unwrap(),
+        [nan, 1f64.to_le_bytes()].concat()
+    );
+    field.as_mut().clear();
+    assert_eq!(field.fixed_run_bytes(), None);
+}
+
+#[test]
 fn fixed_width_wire_and_float_payload_bits_are_unchanged() {
     check_wire::<FixedU32>(&[0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]);
     check_wire::<FixedI64>(&[0xff; 16]);

@@ -208,10 +208,10 @@ macro_rules! fixed_codec {
                     return Err(ParseError::new("truncated packed fixed"));
                 }
                 let n = buf.len() / $width;
-                let start = out.len();
                 out.reserve(n);
                 #[cfg(target_endian = "little")]
                 {
+                    let start = out.len();
                     // SAFETY: $elem is a fixed-width POD; protobuf wire is LE.
                     unsafe {
                         let dest = out.as_mut_ptr().add(start) as *mut u8;
@@ -228,21 +228,15 @@ macro_rules! fixed_codec {
                 Ok(())
             }
             fn encode(elems: &[$elem], out: &mut Vec<u8>) {
-                let byte_len = packed_byte_len(elems.len(), $width);
-                crate::copy_counts::note_emit(byte_len);
                 #[cfg(target_endian = "little")]
                 {
-                    // SAFETY: the cast to *const u8 needs only 1-byte
-                    // alignment, so any element alignment is fine; `elems`
-                    // is a live shared slice, so `byte_len` bytes at that
-                    // address are valid and initialized (see §4.2).
-                    let bytes = unsafe {
-                        core::slice::from_raw_parts(elems.as_ptr() as *const u8, byte_len)
-                    };
+                    let bytes = Self::le_bytes(elems);
+                    crate::copy_counts::note_emit(bytes.len());
                     out.extend_from_slice(bytes);
                 }
                 #[cfg(target_endian = "big")]
                 {
+                    crate::copy_counts::note_emit(packed_byte_len(elems.len(), $width));
                     for e in elems {
                         out.extend_from_slice(&e.to_le_bytes());
                     }
@@ -250,7 +244,38 @@ macro_rules! fixed_codec {
             }
         }
 
+        #[cfg(target_endian = "little")]
+        impl $name {
+            #[inline]
+            fn le_bytes(elems: &[$elem]) -> &[u8] {
+                const { assert!(core::mem::size_of::<$elem>() == $width) };
+                let byte_len = packed_byte_len(elems.len(), $width);
+                // SAFETY: only the six padding-free integer and float types
+                // below use this macro. The initialized slice covers byte_len
+                // bytes, u8 requires no extra alignment, and the shared byte
+                // view cannot outlive the shared borrow of elems (section 4.2).
+                unsafe { core::slice::from_raw_parts(elems.as_ptr().cast(), byte_len) }
+            }
+        }
+
         impl Packed<$name> {
+            /// Borrow a nonempty packed payload for generated sizing and writing.
+            #[doc(hidden)]
+            #[inline]
+            pub fn fixed_run_bytes(&self) -> Option<&[u8]> {
+                #[cfg(target_endian = "little")]
+                {
+                    let inner = self.inner.as_deref()?;
+                    let bytes = match &inner.wire {
+                        Some(wire) => wire.as_slice(),
+                        None => $name::le_bytes(inner.decoded.get()?),
+                    };
+                    (!bytes.is_empty()).then_some(bytes)
+                }
+                #[cfg(target_endian = "big")]
+                self.packed_bytes()
+            }
+
             /// Generated parsers can retain one run and size the first merge exactly.
             #[doc(hidden)]
             pub fn append_fixed_run(&mut self, buf: &[u8]) -> Result<(), ParseError> {

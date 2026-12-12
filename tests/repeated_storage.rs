@@ -325,10 +325,15 @@ fn split_fixed_runs_merge_without_copying_every_payload() -> Result<(), pbrs::Pa
 
     let mut expected = vec![0x8a, 5, 128, 8];
     expected.extend((0..256_u32).flat_map(u32::to_le_bytes));
-    assert_eq!(message.serialized_len(), expected.len());
     let mut out = Vec::with_capacity(expected.len());
-    assert!(message.encode(&mut out).is_ok());
+    let (len, size_allocations) = measure(|| black_box(&message).serialized_len());
+    assert_eq!(len, expected.len());
+    let (result, write_allocations) = measure(|| black_box(&message).encode(&mut out));
+    assert!(result.is_ok());
     assert_eq!(out, expected);
+    if cfg!(target_endian = "little") {
+        assert_eq!((size_allocations, write_allocations), (0, 0));
+    }
 
     wire.extend_from_slice(&[0x8a, 5, 1, 0]);
     assert!(TestAllTypesProto3::parse(&wire).is_err());
@@ -494,11 +499,10 @@ fn packed_size_before_edit_refreshes_the_payload() -> Result<(), pbrs::Serialize
             result?;
             assert_eq!(len + 1, expected.len());
             assert_eq!(out, expected);
-            if repeat {
+            // Little-endian values already have their wire representation.
+            // The portable encoder can cache a conversion on the first write.
+            if repeat || cfg!(target_endian = "little") {
                 assert_eq!(calls, 0);
-            } else if cfg!(target_endian = "little") {
-                // A future writer may borrow the words directly.
-                assert!(calls <= 1, "sizing and first write allocated {calls} times");
             }
         }
     }
