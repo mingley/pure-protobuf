@@ -72,19 +72,10 @@ fn check_codec<C: pbrs::rt::PackedCodec>(
     assert_eq!(out, expect, "packed decode values");
 }
 
-fn ref_varint_len(mut value: u64) -> usize {
-    let mut n = 1;
-    while value >= 0x80 {
-        value >>= 7;
-        n += 1;
-    }
-    n
-}
-
 fn ref_decode_tag(buf: &[u8], pos: &mut usize) -> Result<(u32, u32), &'static str> {
     let start = *pos;
     let tag = ref_decode_varint(buf, pos)?;
-    if *pos - start != ref_varint_len(tag) {
+    if *pos - start > (u32::BITS as usize).div_ceil(7) {
         return Err("overlong tag");
     }
     if tag > u64::from(u32::MAX) {
@@ -149,6 +140,9 @@ mod tests {
             &b""[..],
             &[0],
             &[8],
+            &[0x88, 0],
+            &[0x88, 0x80, 0x80, 0x80, 0],
+            &[0x88, 0x80, 0x80, 0x80, 0x80, 0],
             &[0x80],
             &[0x80, 0x01],
             &[0xff, 0x01],

@@ -14,8 +14,8 @@ mod peer {
 
 #[test]
 fn repeated_wire_forms() {
-    // The overlong tag rows describe a known policy difference. Keep them
-    // distinct from malformed tails and from non-minimal scalar values.
+    // A complete, non-minimal tag must preserve the next value. A truncated
+    // tag or value must fail even when it follows a valid unpacked field.
     let mut covered = 0;
     for row in include_str!("repeated_wire.tsv").lines().skip(1) {
         let columns = row.split('\t').collect::<Vec<_>>();

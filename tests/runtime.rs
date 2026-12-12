@@ -97,6 +97,21 @@ fn generated_wkt_duration_any_empty_mask() {
 }
 
 #[test]
+fn unknown_group_accepts_non_minimal_keys_and_checks_the_end_number() {
+    // Group 2000 wraps field 1 with value 7. Field 1 outside the group
+    // confirms that the end tag consumed exactly its own bytes.
+    let mut wire = [0x83, 0xfd, 0, 0x88, 0, 0x87, 0, 0x84, 0xfd, 0, 8, 9];
+    let message = TestAllTypesProto3::parse(&wire).unwrap();
+    assert_eq!(message.optional_int32(), 9);
+    assert_eq!(
+        Serialize::serialize(&message).unwrap(),
+        [8, 9, 0x83, 0x7d, 8, 7, 0x84, 0x7d]
+    );
+    wire[7] = 0x8c; // end group 2001
+    assert!(TestAllTypesProto3::parse(&wire).is_err());
+}
+
+#[test]
 fn packed_truncated_is_err() {
     // repeated_int32 (field 31), packed on the wire with no final terminator.
     let buf = vec![0xFA, 0x01, 0x02, 0x80, 0x80];

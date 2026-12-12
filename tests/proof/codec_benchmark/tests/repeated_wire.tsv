@@ -4,8 +4,8 @@ unpacked	ok	ok	08 01 08 07
 unpacked_then_packed	ok	ok	08 01 0a 01 07
 packed_then_unpacked	ok	ok	0a 01 01 08 07
 overlong_value	ok	ok	08 01 08 87 00
-overlong_unpacked_tag	err	ok	08 01 88 00 07
-overlong_packed_tag	err	ok	08 01 8a 00 01 07
+overlong_unpacked_tag	ok	ok	08 01 88 00 07
+overlong_packed_tag	ok	ok	08 01 8a 00 01 07
 truncated_tag	err	err	08 01 88
 truncated_value	err	err	08 01 08 87
 truncated_packed_value	err	err	08 01 0a 01 87

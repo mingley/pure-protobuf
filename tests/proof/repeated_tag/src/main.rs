@@ -31,7 +31,7 @@ fn mixed_scalar_runs() {
         0xe0, 5, 3, // field 92, unpacked
         0xe2, 4, 2, 4, 5, // field 76, packed
         0xe0, 4, 6, // field 76, unpacked
-        0xe0, 4, 0x87, 0, // field 76, non-minimal value
+        0xe0, 0x84, 0, 0x87, 0, // field 76, non-minimal tag and value
         0xe2, 5, 1, 8, // field 92, packed
     ];
     let message = candidate::Runs::parse(&bytes).unwrap();
@@ -41,10 +41,10 @@ fn mixed_scalar_runs() {
         message.serialize().unwrap(),
         [0xe2, 4, 6, 1, 2, 4, 5, 6, 7, 0xe0, 5, 3, 0xe0, 5, 8]
     );
-    // The runtime rejects overlong tags even though it accepts overlong values.
+    // Truncation and tags longer than five bytes still fail.
     for tail in [
         &[0xe0][..],
-        &[0xe0, 0x84, 0, 7],
+        &[0xe0, 0x84, 0x80, 0x80, 0x80, 0, 7],
         &[0xe0, 4, 0x80],
         &[0xe2, 4, 1, 0x80],
     ] {

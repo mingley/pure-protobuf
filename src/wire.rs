@@ -635,6 +635,8 @@ pub fn tag_len(number: u32, wire: u32) -> u64 {
     varint_len(u64::from((number << 3) | wire))
 }
 
+/// Read a field key. Like generated C++ and upb, accept non-minimal
+/// encodings within the five-byte limit for a 32-bit tag.
 #[inline(always)]
 pub fn decode_tag(buf: &[u8], pos: &mut usize) -> Result<(u32, u32), ParseError> {
     if let Some(&b) = buf.get(*pos) {
@@ -650,7 +652,7 @@ pub fn decode_tag(buf: &[u8], pos: &mut usize) -> Result<(u32, u32), ParseError>
     }
     let start = *pos;
     let tag = decode_varint(buf, pos)?;
-    if *pos - start != varint_len(tag) as usize {
+    if *pos - start > 5 {
         return Err(ParseError::new("overlong tag varint"));
     }
     if tag > u64::from(u32::MAX) {
@@ -1028,6 +1030,38 @@ mod tests {
         encode_varint(&mut over, u64::from(MAX_FIELD_NUMBER + 1) << 3);
         let mut pos = 0;
         assert!(decode_tag(&over, &mut pos).is_err());
+    }
+
+    #[test]
+    fn non_minimal_tags_stop_at_the_terminator_and_keep_the_following_value() {
+        for width in 2..=5 {
+            let mut data = vec![0, 0x88];
+            data.resize(width, 0x80);
+            data.extend_from_slice(&[0, 7]);
+            for end in 1..=width {
+                let mut pos = 1;
+                assert!(decode_tag(&data[..end], &mut pos).is_err());
+                assert_eq!(pos, end);
+            }
+            let mut pos = 1;
+            assert_eq!(decode_tag(&data, &mut pos), Ok((1, WIRE_VARINT)));
+            assert_eq!(pos, 1 + width);
+            assert_eq!(decode_varint(&data, &mut pos), Ok(7));
+            assert_eq!(pos, data.len());
+        }
+    }
+
+    #[test]
+    fn tag_width_and_numeric_range_are_independent() {
+        for tag in [
+            &[0x80, 0][..],                     // field zero
+            &[0x88, 0x80, 0x80, 0x80, 0x10],    // five bytes, exceeds u32
+            &[0x88, 0x80, 0x80, 0x80, 0x80, 0], // six bytes for field one
+        ] {
+            let mut pos = 0;
+            assert!(decode_tag(tag, &mut pos).is_err());
+            assert_eq!(pos, tag.len());
+        }
     }
 
     #[test]
@@ -1422,19 +1456,10 @@ mod tests {
         assert_eq!(pos, 2);
     }
 
-    fn ref_varint_len(mut value: u64) -> usize {
-        let mut n = 1;
-        while value >= 0x80 {
-            value >>= 7;
-            n += 1;
-        }
-        n
-    }
-
     fn ref_decode_tag(buf: &[u8], pos: &mut usize) -> Result<(u32, u32), &'static str> {
         let start = *pos;
         let tag = ref_decode_varint(buf, pos)?;
-        if *pos - start != ref_varint_len(tag) {
+        if *pos - start > (u32::BITS as usize).div_ceil(7) {
             return Err("overlong tag");
         }
         if tag > u64::from(u32::MAX) {
