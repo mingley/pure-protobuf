@@ -3054,6 +3054,68 @@
    ]
   },
   {
+   "id": "PK-14e",
+   "title": "Separate packed sibling visits from the cost of editing a value",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-14d"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/codegen/encode.rs",
+    "bench/src/main.rs",
+    "tests/proof/codec_benchmark/src/main.rs",
+    "docs/evidence/packed-construction-20261211/README.md",
+    "docs/evidence/packed-fixed-20261212/README.md",
+    "docs/unsafe-invariants.md",
+    "docs/evidence/packed-direct-20261212/README.md",
+    "docs/evidence/packed-empty-20261212/README.md"
+   ],
+   "write": [
+    "docs/evidence/packed-sibling-20261212/",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/runtime.rs",
+    "docs/gap-audit.md",
+    "docs/scoreboard.md",
+    "docs/benchmarks.md",
+    "CHANGELOG.md",
+    "tests/repeated_storage.rs"
+   ],
+   "deliverable": "Hold output bytes constant across absent and cleared sibling fields. Identify the extra cost in generated sizing and writing. Test a private hot-path change only if the profile supports it.",
+   "accept": [
+    "Compare one-field and mixed edits, separate sizing and writing, and measure instructions, allocation counts, CPU and elapsed time. Include a Prost control and the earlier small-write checks for any runtime candidate.",
+    "Retain exact output including clear and reuse. Hold any regression on cold storage or the 20 small controls. Require conformance for runtime changes and leave generator, public API and unsafe untouched.",
+    "Check discarding a parsed sibling through generated setters and mutable views, measure the refill tradeoff, and protect the zero-allocation replacement case."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A13",
+    "A14",
+    "A15"
+   ],
+   "status": "done",
+   "evidence": [
+    "Dev-loop on b002d16. See docs/evidence/packed-sibling-20261212/README.md. Editing fixed32 then writing into reused output took 83.60 ns CPU with an absent int32 sibling and 205.41 ns after clearing it. Output matched. The paired Prost ratios were 1.526× and 0.646×. Both pbrs cases allocated 64 bytes during sizing.",
+    "Guarding only the wide varint helper removed four calls on edit-kept and all 20 small controls stayed inside the instruction limit. The trial lost 14/16 longer owned edit-kept pairs and 16/16 owned mixed edits. No runtime change shipped.",
+    "Replacing 4,096 unread packed integers with an empty list used zero requests compared to six for the mutable view. Refilling with one element reversed the allocation advantage. Tests e738605 and ed63b1a cover matched output and allocation-free replacement. Stable, 1.85, alloc-only thumb, Clippy and Google v35.1 conformance passed on shipping code.",
+    "The generated size and write methods accounted for 686 of about 879 extra instructions. Coordinate with GN-02 on the nonempty fallback after packed_bytes returns None. Retest controls and consumer compatibility before any generated change. Keep PK-14 open."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-15",
    "title": "Tune medium-string ownership thresholds",
    "lane": "PK",

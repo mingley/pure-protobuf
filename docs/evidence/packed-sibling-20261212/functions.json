@@ -1,0 +1,32 @@
+{
+  "edit": [
+    {
+      "compute_size": 165312,
+      "write_to": 179136
+    },
+    {
+      "compute_size": 312256,
+      "write_to": 338368
+    }
+  ],
+  "edit-kept": [
+    {
+      "compute_size": 374400,
+      "write_to": 365184
+    },
+    {
+      "compute_size": 707200,
+      "write_to": 689792
+    }
+  ],
+  "edit-mixed": [
+    {
+      "compute_size": 374400,
+      "write_to": 407808
+    },
+    {
+      "compute_size": 707200,
+      "write_to": 770304
+    }
+  ]
+}

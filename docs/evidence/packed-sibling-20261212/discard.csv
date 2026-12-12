@@ -1,0 +1,11 @@
+length,action,discard_calls,discard_bytes,refill_calls,refill_bytes
+0,clear,2,696,1,16
+0,replace,1,592,2,120
+0,check,0,0,3,712
+0,skip,0,0,3,712
+16,clear,1,64,0,0
+16,replace,0,0,2,120
+16,check,1,64,0,0
+4096,clear,6,32256,0,0
+4096,replace,0,0,2,120
+4096,check,6,32256,0,0

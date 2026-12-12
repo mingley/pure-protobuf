@@ -199,6 +199,12 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   longer CPU pairs on two `int64` values in reused output. No runtime
   change shipped.
   [Clear and reuse fields, compare edits and replay the controls](evidence/packed-empty-20261212/README.md)
+- On `b002d16`, editing one of 16 `fixed32` values and writing the same 67
+  bytes into reused output took 83.60 ns CPU with an absent sibling
+  and 205.41 ns after clearing it. Prost took 131.02 and 130.16 ns.
+  A narrower guard helped unchanged fields but lost all 16 longer
+  owned mixed edits. The runtime stayed unchanged.
+  [Compare sibling storage, sizing, writing and refill costs](evidence/packed-sibling-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with

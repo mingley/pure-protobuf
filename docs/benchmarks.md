@@ -118,6 +118,13 @@ see [metadata lookup](benchmarks/metadata-lookup-20261110.md) and
 
 ## Protobuf and code generation
 
+**Dropping an unread packed field?** On a parsed message with 4,096
+`int32` values, `message.set_packed_int32([])` discarded them without
+allocating. `message.packed_int32_mut().clear()` decoded the list first
+and kept its capacity, which saved allocations on refill. If you already
+know the field is absent, skip both calls. [Compare discard, refill and
+the next write](evidence/packed-sibling-20261212/README.md).
+
 | Read | Scope |
 |---|---|
 | [Codegen target-file cache](benchmarks/codegen-target-cache-20261110.md) | Held match-reuse experiment: grouped and interleaved holdouts, November 10 |

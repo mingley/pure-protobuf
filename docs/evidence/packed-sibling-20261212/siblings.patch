@@ -1,0 +1,48 @@
+--- a/small.rs
++++ b/small.rs
+@@ -70 +70,10 @@
+-        "empty" | "cleared" | "cold" | "one" | "wide" | "mixed" | "edit" | "edit-mixed"
++        "empty"
++            | "cleared"
++            | "cold"
++            | "one"
++            | "wide"
++            | "mixed"
++            | "edit"
++            | "edit-mixed"
++            | "kept"
++            | "edit-kept"
+@@ -72 +81 @@
+-    let edit = matches!(case, "edit" | "edit-mixed");
++    let edit = matches!(case, "edit" | "edit-mixed" | "edit-kept");
+@@ -74 +83 @@
+-    assert!(reuse || sink == "owned");
++    assert!(reuse || sink == "owned" || (edit && sink == "phases"));
+@@ -81 +90 @@
+-            if case == "cleared" {
++            if matches!(case, "cleared" | "kept" | "edit-kept") {
+@@ -84,0 +94,10 @@
++            if sink == "phases" {
++                return phases(
++                    || msg.clone(),
++                    &outputs,
++                    rounds,
++                    |m, first| m.packed_fixed32_mut().set(0, first),
++                    |m| m.serialized_len(),
++                    |m, buf| m.write_to(buf),
++                );
++            }
+@@ -99 +118 @@
+-            if case == "cleared" {
++            if matches!(case, "cleared" | "kept" | "edit-kept") {
+@@ -101,0 +121,10 @@
++            }
++            if sink == "phases" {
++                return phases(
++                    || msg.clone(),
++                    &outputs,
++                    rounds,
++                    |m, first| m.packed_fixed32[0] = first,
++                    |m| m.encoded_len(),
++                    |m, buf| m.encode_raw(buf),
++                );
