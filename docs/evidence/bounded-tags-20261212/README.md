@@ -15,6 +15,41 @@ The change is in [`decode_tag`](../../../src/wire.rs). Existing generated
 Rust parsers call that runtime function. No new code generation option
 or dependency is required.
 
+## Forwarding a lazy child
+
+Re-encoding a message does not guarantee a unique byte sequence. In a
+downstream consumer of `TestAllTypesProto3` at [`ba52f30`](https://github.com/mingley/pure-protobuf/commit/ba52f305101f9833244a0da51f73d06a879e0446),
+field 18 contained a child whose field 1 held 7. A read-only getter
+left the child's two-byte tag intact. After editing that field the
+writer used a single byte. The length prefix changed with it.
+
+| Operation | Bytes |
+| --- | --- |
+| Parse, read `optional_nested_message().a()`, serialize | `92 01 03 88 00 07` |
+| Set `a` to 9 on the mutable child, serialize | `92 01 02 08 09` |
+
+Try this with a checkout that includes the decoder change.
+
+```rust
+use pbrs::gencode::TestAllTypesProto3;
+use pbrs::{Parse, Serialize};
+
+fn main() {
+    let input = [0x92, 1, 3, 0x88, 0, 7];
+    let mut message = TestAllTypesProto3::parse(&input).unwrap();
+    assert_eq!(message.optional_nested_message().a(), 7);
+    assert_eq!(message.serialize().unwrap(), input);
+    message.optional_nested_message_mut().set_a(9);
+    assert_eq!(message.serialize().unwrap(), [0x92, 1, 2, 8, 9]);
+}
+```
+
+In the same probe, the integer map in field 56 re-encoded its entry
+with minimal key and value tags. Both shapes round-tripped their
+values with tag widths one through five and rejected the six-byte and
+truncated controls on Rust 1.85 and 1.100. Keep the input buffer for
+exact forwarding. See [how to choose a storage profile](../../guides/codegen.md).
+
 ## Verify the behavior
 
 Run these commands from the repository root with `protoc` on `PATH`.

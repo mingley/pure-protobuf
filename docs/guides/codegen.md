@@ -172,6 +172,12 @@ and encode timings separate. The lazy validation flag can increase each
 child allocation by eight bytes; it does not construct the entire subtree on
 the first getter.
 
+**Do you need the original bytes?** Keep the input buffer if you need
+byte-for-byte forwarding. A read-only getter can leave an unchanged lazy
+child's bytes intact, including a [non-minimal field tag](../evidence/bounded-tags-20261212/README.md#forwarding-a-lazy-child).
+Editing that field writes a new tag. Other fields, including map entries,
+can be re-encoded even when their values stay the same.
+
 A matched depth-eight probe found that owned children reduced decode plus full
 traversal from 481.7 ns to 163.9 ns. Reading only the root favored lazy
 storage at 107.3 ns versus 161.0 ns for owned storage. The same-schema Prost
