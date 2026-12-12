@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `pbrs` now supports [`contains_key`](docs/upb.md#checking-whether-a-map-has-a-key)
+  on `MapView` and `MapMut`. A key with a default value counts as present.
+
 - `pbrs` can now [edit repeated messages in place](docs/upb.md#editing-repeated-messages)
   with Google's generated Rust API. Use `iter_mut()` on the field proxy
   and step from either end with `next()` or `next_back()`.
