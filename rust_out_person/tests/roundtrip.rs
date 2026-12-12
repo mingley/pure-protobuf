@@ -1,3 +1,8 @@
+extern crate pbrs as protobuf;
+
+#[path = "roundtrip/repeated_mut.rs"]
+mod repeated_mut;
+
 use pbrs::{CopyFrom, Parse, Serialize, View};
 use rust_out_person::{Address, Person};
 use std::borrow::Cow;

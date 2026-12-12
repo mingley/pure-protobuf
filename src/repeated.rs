@@ -494,6 +494,68 @@ impl<'msg, T> RepeatedMut<'msg, T> {
     }
 }
 
+impl<'msg, T: crate::Message> RepeatedMut<'msg, T> {
+    /// Edit repeated messages in place, one child at a time.
+    ///
+    /// The cursor takes ownership of the field proxy. Its `next()` and
+    /// `next_back()` methods borrow the cursor until the returned child is
+    /// last used. Use a `while let` loop so each edit finishes before the
+    /// next step. Both directions share the same remaining `len()`.
+    ///
+    /// ```
+    /// use pbrs::{Clear, Message, RepeatedMut};
+    ///
+    /// fn clear_children<T: Message>(children: RepeatedMut<'_, T>) {
+    ///     let mut cursor = children.iter_mut();
+    ///     while let Some(mut child) = cursor.next() {
+    ///         child.clear();
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// Two children cannot be borrowed at the same time.
+    ///
+    /// ```compile_fail,E0499
+    /// use pbrs::{Message, RepeatedMut};
+    ///
+    /// fn overlap<T: Message>(children: RepeatedMut<'_, T>) {
+    ///     let mut cursor = children.iter_mut();
+    ///     let first = cursor.next();
+    ///     let last = cursor.next_back();
+    ///     drop((first, last));
+    /// }
+    /// ```
+    pub fn iter_mut(self) -> RepeatedMutIter<'msg, T> {
+        RepeatedMutIter {
+            remaining: 0..self.len(),
+            field: self,
+        }
+    }
+}
+
+/// A lending cursor over repeated messages. Each step reborrows the field.
+pub struct RepeatedMutIter<'msg, T> {
+    field: RepeatedMut<'msg, T>,
+    remaining: core::ops::Range<usize>,
+}
+
+impl<T: crate::Message> RepeatedMutIter<'_, T> {
+    /// Number of children still available from either end.
+    pub fn len(&self) -> usize {
+        self.remaining.len()
+    }
+
+    /// Borrow the next child from the front.
+    pub fn next(&mut self) -> Option<crate::Mut<'_, T>> {
+        self.field.get_mut(self.remaining.next()?)
+    }
+
+    /// Borrow the next child from the back.
+    pub fn next_back(&mut self) -> Option<crate::Mut<'_, T>> {
+        self.field.get_mut(self.remaining.next_back()?)
+    }
+}
+
 impl<T: fmt::Debug> fmt::Debug for RepeatedMut<'_, T> {
     #[cfg(pbrs_std)]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
