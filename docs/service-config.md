@@ -482,6 +482,25 @@ call ID, including attempts that do not commit. This does not yet meet A16's
 committed-stream rule. Early peer rejections during an upload can also omit the
 response-trailer event, so binary logs are not a complete per-attempt trace.
 
+### Did the upload time out on this client?
+
+A server can return `DEADLINE_EXCEEDED` even when you set no timeout.
+On a direct upload without a retry policy, use
+`LifecycleObserver::on_cancellation` to identify a local deadline.
+An actual expiry can trigger two callbacks, one from the attempt and one
+from the call. Count completed RPCs with `on_call_end`.
+
+- For a client-streaming RPC, await the call to get the final status.
+- For a bidirectional RPC, await the call for the response stream.
+  A rejection before initial metadata can fail that await. After
+  headers, keep reading `stream.message().await` until it returns
+  `Ok(None)` or an error. A successful call event at headers doesn't
+  guarantee that the stream will end successfully.
+
+[Compare both cases against grpcio](evidence/grpc-upload-deadline-20261212/README.md).
+A server reply and a request sender failing before expiry both preserve
+the error without reporting a local timeout.
+
 ## 11. No exactly-once promise
 
 Transport replay cannot deliver exactly-once execution across network

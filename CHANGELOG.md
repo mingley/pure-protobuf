@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `pbrs-grpc` no longer reports a server's `DEADLINE_EXCEEDED` or a
+  prompt sender error with that code as a client cancellation on
+  direct client-streaming and bidirectional uploads. The
+  [lifecycle observer](docs/service-config.md#did-the-upload-time-out-on-this-client)
+  still reports local expiry. Returned statuses and retry rules are unchanged.
+
 - The [Prost migration guide](docs/guides/migration.md#serialized-byte-order)
   corrects the field-order guidance for `oneof`. Prost and `pbrs` can
   serialize the same values in different orders. The wire format is unchanged.

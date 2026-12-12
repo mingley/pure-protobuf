@@ -14713,6 +14713,59 @@
    ]
   },
   {
+   "id": "GF-07l",
+   "title": "Distinguish peer deadline replies from local upload cancellations",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07k"
+   ],
+   "read": [
+    "docs/plan/world-class/README.md",
+    "docs/service-config.md",
+    "pbrs-grpc/src/client/retry.rs",
+    "pbrs-grpc/src/status.rs",
+    "pbrs-grpc/src/telemetry.rs",
+    "docs/evidence/grpc-peer-deadline-20261212/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/tests/telemetry.rs",
+    "pbrs-grpc/tests/binlog.rs",
+    "docs/service-config.md",
+    "docs/gap-audit.md",
+    "docs/evidence/grpc-upload-deadline-20261212/",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Trace the lifecycle observer and binary logs when the server replies DEADLINE_EXCEEDED to an upload. Keep the returned peer status distinct from a real client timer.",
+   "accept": [
+    "Exercise client-streaming and bidirectional uploads through public clients. Compare peer rejection with a real client deadline and verify the terminal status and cancellation events.",
+    "Verify trailer logging and official peer interoperability. Preserve retry and commitment behavior, and record remaining limits."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "relates": [
+    "FL-09"
+   ],
+   "evidence": [
+    "On 099ca40 the client emitted two DeadlineExceeded cancellations for a server rejection on direct client-streaming and bidi uploads. The client-streaming case also failed after headers. The same assertions failed for a prompt request sender error. Real expiry and an already returned bidi response stream were controls.",
+    "2603a8f checks peer provenance and the local deadline, retaining caller cancellation precedence. cargo test --locked -p pbrs-grpc --test telemetry upload_deadline_ covers eight scenarios with identical code and message. With Rust 1.85 and 1.100 the four tests passed. No retry, binary logger or wire changes.",
+    "docs/evidence/grpc-upload-deadline-20261212/README.md records the commands, source hashes and before/after rows. Three repetitions of each case against grpcio 1.84.0 returned status 4 with one request, one server trailer, no binary Cancel and zero lifecycle cancellations on the fix. Native RPC and hostile tests, Clippy and pinned grpc-go interop passed for the supported cases.",
+    "FL-09 remains open. Check queued peer rejections racing send failures, delayed sender-failure callbacks crossing expiry, and committed-attempt logging. No performance claim."
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",
