@@ -331,6 +331,45 @@ fn generated_fields_preserve_full_width_varints() {
 }
 
 #[test]
+fn generated_packed_fields_canonicalize_split_runs_for_every_scalar() {
+    let mut input = Vec::new();
+    let mut expected = Vec::new();
+    // Proto2 TestAllTypes fields 75 through 88 include all packable types,
+    // including bool and a closed enum. Each receives an empty run, a packed
+    // value with low bit set and a separate unpacked zero.
+    for field in 75u8..=88 {
+        let (wire_type, width) = match field {
+            81 | 83 | 85 => (5, 4),
+            82 | 84 | 86 => (1, 8),
+            _ => (0, 1),
+        };
+        let tag = |kind| [0x80 | ((field & 15) << 3) | kind, field >> 4];
+        input.extend(tag(2));
+        input.push(0);
+        input.extend(tag(2));
+        if width == 1 {
+            input.extend([2, 0x81, 0]); // Non-minimal encoding of one.
+        } else {
+            input.push(width);
+            input.push(1);
+            input.extend(std::iter::repeat_n(0, usize::from(width - 1)));
+        }
+        input.extend(tag(wire_type));
+        input.extend(std::iter::repeat_n(0, usize::from(width)));
+
+        expected.extend(tag(2));
+        expected.extend([width * 2, 1]);
+        expected.extend(std::iter::repeat_n(0, usize::from(width * 2 - 1)));
+    }
+    let message = TestAllTypesProto2::parse(&input).unwrap();
+    assert_eq!(message.serialized_len(), expected.len());
+    let mut output = Vec::with_capacity(expected.len());
+    message.encode(&mut output).unwrap();
+    assert_eq!(output, expected);
+    assert_eq!(message.serialize().unwrap(), expected);
+}
+
+#[test]
 fn packed_clear_omits_empty_runs_and_reuses_only_new_values() {
     fn check_empty(message: &TestAllTypesProto3) {
         assert_eq!(message.serialized_len(), 0);

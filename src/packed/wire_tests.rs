@@ -36,6 +36,39 @@ where
 }
 
 #[test]
+fn generated_codecs_supply_bytes_exactly_when_nonempty() {
+    fn check<C: PackedCodec>(wire: &[u8]) {
+        let mut values = Packed::<C>::new();
+        assert_eq!(values.packed_bytes(), None);
+        values.append_wire(Wire::from_slice(wire)).unwrap();
+        assert!(!values.packed_bytes().unwrap().is_empty());
+        values.append_bytes(wire).unwrap();
+        assert!(!values.packed_bytes().unwrap().is_empty());
+
+        // An empty mutable view keeps the allocation. A single default
+        // element, on the other hand, must still have a wire representation.
+        values.as_mut().clear();
+        assert_eq!(values.packed_bytes(), None);
+        values.push(C::Elem::default());
+        assert!(!values.packed_bytes().unwrap().is_empty());
+    }
+    let overlong_one = [0x81, 0];
+    check::<VarintI32>(&overlong_one);
+    check::<VarintI64>(&overlong_one);
+    check::<VarintU32>(&overlong_one);
+    check::<VarintU64>(&overlong_one);
+    check::<ZigZag32>(&overlong_one);
+    check::<ZigZag64>(&overlong_one);
+    check::<Bools>(&overlong_one);
+    check::<FixedU32>(&[0; 4]);
+    check::<FixedI32>(&[0; 4]);
+    check::<Ieee32>(&[0; 4]);
+    check::<FixedU64>(&[0; 8]);
+    check::<FixedI64>(&[0; 8]);
+    check::<Ieee64>(&[0; 8]);
+}
+
+#[test]
 fn normalization_matches_legacy_for_all_varint_codecs() {
     let mut corpus = vec![
         vec![],
