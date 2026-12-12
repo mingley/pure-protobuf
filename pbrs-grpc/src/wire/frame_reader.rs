@@ -911,7 +911,10 @@ impl<T> WireStream<T> {
                 if matches!(status.code(), Code::Unavailable | Code::Cancelled)
                     && self
                         .deadline
-                        .is_some_and(|at| tokio::time::Instant::now() >= at) =>
+                        .is_some_and(|at| tokio::time::Instant::now() >= at)
+                    // A trailer callback can cross expiry after the peer status
+                    // was selected. Keep deadline precedence for transport resets.
+                    && !(self.trailers_done && status.is_peer_error()) =>
             {
                 self.peer_terminal_status = false;
                 Poll::Ready(Err(Status::deadline_exceeded()))

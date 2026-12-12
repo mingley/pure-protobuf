@@ -1329,36 +1329,36 @@ async fn forwarded_peer_failure_does_not_debit_the_upload_target() {
     }
 }
 
+tokio::task_local! { static DECODE_ERROR: Box<dyn Fn() -> Status + Send + Sync>; }
+
+#[derive(Debug)]
+struct RejectReply;
+
+impl pbrs_grpc::CodecMessage for RejectReply {
+    fn encoded_len(&self) -> usize {
+        0
+    }
+    fn encode_payload<W: pbrs::WireOut>(&self, _: &mut W) -> Result<(), Status> {
+        Ok(())
+    }
+    fn empty() -> Self {
+        Self
+    }
+    fn prefers_slice_decode(len: usize) -> bool {
+        len == 7
+    }
+    fn decode_payload_slice(payload: &[u8]) -> Result<Self, Status> {
+        assert_eq!(payload, b"\n\x05reply");
+        Err(DECODE_ERROR.with(|reject| reject()))
+    }
+    fn decode_payload(payload: Bytes) -> Result<Self, Status> {
+        assert_eq!(payload.as_ref(), b"\n\x06second");
+        Err(DECODE_ERROR.with(|reject| reject()))
+    }
+}
+
 #[tokio::test]
 async fn upload_response_codec_cannot_charge_the_target_for_a_forwarded_error() {
-    tokio::task_local! { static FORWARDED: Status; }
-
-    #[derive(Debug)]
-    struct RejectReply;
-
-    impl pbrs_grpc::CodecMessage for RejectReply {
-        fn encoded_len(&self) -> usize {
-            0
-        }
-        fn encode_payload<W: pbrs::WireOut>(&self, _: &mut W) -> Result<(), Status> {
-            Ok(())
-        }
-        fn empty() -> Self {
-            Self
-        }
-        fn prefers_slice_decode(len: usize) -> bool {
-            len == 7
-        }
-        fn decode_payload_slice(payload: &[u8]) -> Result<Self, Status> {
-            assert_eq!(payload, b"\n\x05reply");
-            Err(FORWARDED.with(Clone::clone))
-        }
-        fn decode_payload(payload: Bytes) -> Result<Self, Status> {
-            assert_eq!(payload.as_ref(), b"\n\x06second");
-            Err(FORWARDED.with(Clone::clone))
-        }
-    }
-
     let (source, original) = Peer::start(vec![Reply {
         terminal: Terminal::NegativePushback,
         ..Reply::ok(UNARY)
@@ -1368,8 +1368,8 @@ async fn upload_response_codec_cannot_charge_the_target_for_a_forwarded_error() 
         .await
         .expect_err("foreign peer status");
     original.finish(1).await;
-    FORWARDED
-        .scope(status, async {
+    DECODE_ERROR
+        .scope(Box::new(move || status.clone()), async {
             for bytes in [REPLY, SECOND] {
                 let target = Reply {
                     chunks: vec![Bytes::from_static(bytes)],
@@ -1389,6 +1389,52 @@ async fn upload_response_codec_cannot_charge_the_target_for_a_forwarded_error() 
                 );
                 assert_upload_probe(&channel, &peer, false, true).await;
                 peer.finish(3).await;
+            }
+        })
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn streaming_decode_preserves_deadline_for_a_forwarded_peer_status() {
+    let (source, original) = Peer::start(vec![Reply {
+        terminal: Terminal::HeadersOnlyUnavailable,
+        ..Reply::ok(UNARY)
+    }])
+    .await;
+    let foreign = bounded(unary_call(&source, UNARY))
+        .await
+        .expect_err("other RPC");
+    assert_eq!(foreign.code(), Code::Unavailable);
+    original.finish(1).await;
+
+    let reject = move || {
+        // The decoder crosses the deadline and returns a real status from
+        // another call. This stream has not read its own trailers yet.
+        let mut advance = std::pin::pin!(tokio::time::advance(Duration::from_secs(6)));
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        let _advanced = advance.as_mut().poll(&mut cx);
+        foreign.clone()
+    };
+    DECODE_ERROR
+        .scope(Box::new(reject), async {
+            for bytes in [REPLY, SECOND] {
+                let (channel, peer) = Peer::start(vec![Reply {
+                    chunks: vec![Bytes::from_static(bytes)],
+                    ..Reply::ok(SERVER_STREAM)
+                }])
+                .await;
+                let mut req = Request::new(request());
+                req.set_timeout(Duration::from_secs(5));
+                let mut replies = channel
+                    .server_streaming::<HelloRequest, RejectReply>(SERVER_STREAM, req)
+                    .await
+                    .expect("response headers")
+                    .into_inner();
+                let start = tokio::time::Instant::now();
+                let error = replies.message().await.expect_err("decode crossed expiry");
+                assert_eq!(start.elapsed(), Duration::from_secs(6));
+                assert_eq!(error.code(), Code::DeadlineExceeded);
+                peer.finish(1).await;
             }
         })
         .await;

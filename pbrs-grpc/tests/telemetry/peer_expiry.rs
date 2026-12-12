@@ -73,6 +73,26 @@ impl Sink for TrailerSink {
     }
 }
 
+async fn observed_channel(
+    client_io: tokio::io::DuplexStream,
+    delayed: bool,
+) -> (Channel, RecordingObserver, Arc<TrailerSink>) {
+    let observer = RecordingObserver::new();
+    let sink = Arc::new(TrailerSink {
+        captured: VecSink::new(),
+        delayed,
+    });
+    let channel = Channel::from_io(client_io, "localhost")
+        .await
+        .unwrap()
+        .observer(observer.clone())
+        .binary_logger(BinaryLogger::new(
+            BinaryLogFilter::parse("*").unwrap(),
+            sink.clone(),
+        ));
+    (channel, observer, sink)
+}
+
 async fn check(rpc: Rpc, reply: Reply, delayed: bool, policy: Policy, attempts: usize) {
     let (client_io, server_io) = tokio::io::duplex(64 * 1024);
     let server = tokio::spawn(async move {
@@ -110,19 +130,7 @@ async fn check(rpc: Rpc, reply: Reply, delayed: bool, policy: Policy, attempts: 
         while conn.accept().await.is_some() {}
     });
 
-    let observer = RecordingObserver::new();
-    let sink = Arc::new(TrailerSink {
-        captured: VecSink::new(),
-        delayed,
-    });
-    let channel = Channel::from_io(client_io, "localhost")
-        .await
-        .unwrap()
-        .observer(observer.clone())
-        .binary_logger(BinaryLogger::new(
-            BinaryLogFilter::parse("*").unwrap(),
-            sink.clone(),
-        ));
+    let (channel, observer, sink) = observed_channel(client_io, delayed).await;
     let client = GreeterClient::new(policy.apply(channel));
     let timeout = Duration::from_secs(5);
     let mut single = Request::new(req("hello"));
@@ -210,5 +218,101 @@ async fn logging_a_peer_trailer_at_the_upload_retry_limit() {
         // Negative pushback selects the first rejection. Its callback can cross
         // expiry, just like the last allowed attempt above.
         check(rpc, reply, true, Policy::RetryUnavailable, 1).await;
+    }
+}
+
+/// Keep the upload open until the reader has consumed a reply. Only then
+/// send a terminal status or leave the response half silent until expiry.
+async fn check_stream_end(bidi: bool, trailers: bool, peer: Option<Code>, delayed: bool) {
+    let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+    let (read, first_read) = tokio::sync::oneshot::channel();
+    let server = tokio::spawn(async move {
+        let mut conn = h2::server::handshake(server_io).await.unwrap();
+        let (_request, mut respond) = conn.accept().await.unwrap().unwrap();
+        let headers = http::Response::builder()
+            .header("content-type", "application/grpc")
+            .body(())
+            .unwrap();
+        let mut send = respond.send_response(headers, false).unwrap();
+        send.send_data(bytes::Bytes::from_static(b"\0\0\0\0\0"), false)
+            .unwrap();
+        tokio::select! {
+            result = first_read => result.unwrap(),
+            _ = conn.accept() => panic!("unexpected second request or early disconnect"),
+        }
+        if let Some(code) = peer {
+            let mut end = http::HeaderMap::new();
+            end.insert("grpc-status", (code as u32).into());
+            end.insert("grpc-message", "peer".parse().unwrap());
+            end.insert("x-terminal", "peer".parse().unwrap());
+            end.insert("grpc-status-details-bin", "AQID".parse().unwrap());
+            send.send_trailers(end).unwrap();
+        }
+        while conn.accept().await.is_some() {}
+    });
+
+    let (channel, observer, sink) = observed_channel(client_io, delayed).await;
+    let client = GreeterClient::new(channel);
+    let timeout = Duration::from_secs(5);
+    let start = tokio::time::Instant::now();
+    let (sender, mut replies) = if bidi {
+        let mut request = Request::new(());
+        request.set_timeout(timeout);
+        let (tx, call) = client.stream_hello(request);
+        tx.send(req("hello")).await.unwrap();
+        (Some(tx), call.await.unwrap().into_inner())
+    } else {
+        let mut request = Request::new(req("hello"));
+        request.set_timeout(timeout);
+        (
+            None,
+            client.server_hello(request).await.unwrap().into_inner(),
+        )
+    };
+    replies.message().await.unwrap().expect("first reply");
+    assert!(start.elapsed() < timeout);
+    assert!(sender.as_ref().is_none_or(|tx| !tx.is_closed()));
+    read.send(()).unwrap();
+    let status = if trailers {
+        replies.trailers().await.unwrap_err()
+    } else {
+        replies.message().await.unwrap_err()
+    };
+    assert_eq!(start.elapsed() >= timeout, delayed || peer.is_none());
+    assert_eq!(
+        status.code(),
+        peer.unwrap_or(Code::DeadlineExceeded),
+        "bidi={bidi} trailers={trailers} peer={peer:?} delayed={delayed}"
+    );
+    let records = sink.captured.records();
+    let logged: Vec<_> = records.iter().filter_map(trailer_code).collect();
+    if let Some(code) = peer {
+        assert_eq!(status.message(), "peer");
+        assert_eq!(status.metadata().get("x-terminal"), Some("peer"));
+        assert_eq!(status.details(), [1, 2, 3]);
+        assert_eq!(logged, [code as u32]);
+        assert!(!records.iter().any(|r| r.entry.event == EventType::Cancel));
+    } else {
+        assert!(logged.is_empty());
+    }
+    // The call and attempt completed when headers produced the stream.
+    assert_deadline_lifecycle(&observer.events(), Code::Ok, false, 1);
+    if let Some(tx) = sender {
+        tokio::time::timeout(timeout, tx.closed()).await.unwrap();
+    }
+    server.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn logging_a_peer_trailer_after_one_reply_preserves_the_result() {
+    for bidi in [false, true] {
+        for trailers in [true, false] {
+            check_stream_end(bidi, trailers, None, false).await;
+            for code in [Code::Unavailable, Code::Cancelled] {
+                for delayed in [false, true] {
+                    check_stream_end(bidi, trailers, Some(code), delayed).await;
+                }
+            }
+        }
     }
 }
