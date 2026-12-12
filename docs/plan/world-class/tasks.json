@@ -3189,6 +3189,70 @@
    ]
   },
   {
+   "id": "PK-14g",
+   "title": "Check the packed byte cache before revisiting decoded values",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-14f"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/codegen/encode.rs",
+    "bench/src/main.rs",
+    "tests/proof/codec_benchmark/src/main.rs",
+    "docs/evidence/packed-construction-20261211/README.md",
+    "docs/evidence/packed-fixed-20261212/README.md",
+    "docs/unsafe-invariants.md",
+    "docs/evidence/packed-direct-20261212/README.md",
+    "docs/evidence/packed-empty-20261212/README.md",
+    "docs/evidence/writer-prefix-20261212/README.md",
+    "docs/evidence/packed-edits-20261212/README.md"
+   ],
+   "write": [
+    "docs/evidence/packed-cache-20261212/",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/runtime.rs",
+    "tests/repeated_storage.rs",
+    "docs/gap-audit.md",
+    "docs/benchmarks.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure the cost of consulting the encoded cache early on repeat writes of constructed packed fields. Keep the shipped generated code, wire forwarding and codec interface unchanged.",
+   "accept": [
+    "Check first and repeat writes, edits, clearing and parsed forwarding with the public API. Require pinned conformance for a shipping change.",
+    "Measure generated writes against the parent and Prost on 28 cases, 20 instruction controls and large fixed-width inputs. Keep the 1% instruction and 2% timing guards. Explain any losses."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A13",
+    "A14",
+    "A15"
+   ],
+   "status": "done",
+   "evidence": [
+    "Dev-loop at fef4e3a. Run bash docs/evidence/packed-cache-20261212/replay.sh to inspect the saved rows. The same command with a new directory runs the original and isolated trial against Prost 0.14.4.",
+    "Across 12 paired runs, 256 values in reused output reached 6.06× Prost CPU and 6.41× elapsed for unchanged repeats. Set plus first write reached 1.74× and 1.77×. Edit plus next write reached 2.28× and 2.34×. The setter alone was slower in every case. These are stage averages on a shared host.",
+    "The cache experiment added 15 instructions on each built-repeat control. All 28 generated writes and 12/20 small controls breached 1%. CPU regressed over 2% on 26/28 longer rows, 8/40 default and 4/20 heap large cases. Allocation counts matched. No runtime change.",
+    "a3c20d1 guards decoded storage reuse, length changes and exact output. cargo test --locked -p pbrs --test repeated_storage packed_fixed32_refill passed on Rust 1.85 and 1.100, as did the docs/benchmarks.md example. Stable core, allocation, runtime, Google shared, parse, Clippy and thumb alloc-only checks passed. The v35.1 runner passed required twice and recommended once on the shipping runtime through Edition 2023.",
+    "PK-14 remains open. The counting build reports three setter allocations versus two in the timing binary. Callgrind confirmed four per complete cycle with reused output, two through packed_bytes. Measure replacement and refill including the next write and retained bytes. See docs/evidence/packed-cache-20261212/README.md#next-experiment."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "GN-02",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-15",
    "title": "Tune medium-string ownership thresholds",
    "lane": "PK",

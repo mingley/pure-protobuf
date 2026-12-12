@@ -1,0 +1,156 @@
+{
+  "sha256": {
+    "base.cycle.cpu": "ccab6045a6d0165097e75d5e9908ff499a6eb8a27bd645126d68c02fb64675d5",
+    "trial.cycle.cpu": "eaa6ec9c01f15dd3dc7196c92bdee9aba959331739df515d711b6f56a9276085"
+  },
+  "rows": [
+    {
+      "words": 16,
+      "output": "reuse",
+      "version": "base",
+      "counter_per_message": 5.0,
+      "delta_for_512_messages": {
+        "calloc.main": 8,
+        "free.main": 8,
+        "free.other": 2048,
+        "malloc.main": 1024,
+        "malloc.packed": 1024
+      }
+    },
+    {
+      "words": 16,
+      "output": "reuse",
+      "version": "trial",
+      "counter_per_message": 5.0,
+      "delta_for_512_messages": {
+        "calloc.main": 8,
+        "free.main": 8,
+        "free.other": 2048,
+        "malloc.main": 1024,
+        "malloc.packed": 1024
+      }
+    },
+    {
+      "words": 16,
+      "output": "reuse",
+      "version": "prost",
+      "counter_per_message": 1.0,
+      "delta_for_512_messages": {
+        "free.main": 8,
+        "free.other": 512,
+        "malloc.main": 520
+      }
+    },
+    {
+      "words": 16,
+      "output": "owned",
+      "version": "base",
+      "counter_per_message": 8.0,
+      "delta_for_512_messages": {
+        "calloc.main": 8,
+        "free.main": 1544,
+        "free.other": 2048,
+        "malloc.main": 2560,
+        "malloc.packed": 1024
+      }
+    },
+    {
+      "words": 16,
+      "output": "owned",
+      "version": "trial",
+      "counter_per_message": 8.0,
+      "delta_for_512_messages": {
+        "calloc.main": 8,
+        "free.main": 1544,
+        "free.other": 2048,
+        "malloc.main": 2560,
+        "malloc.packed": 1024
+      }
+    },
+    {
+      "words": 16,
+      "output": "owned",
+      "version": "prost",
+      "counter_per_message": 4.0,
+      "delta_for_512_messages": {
+        "free.main": 1544,
+        "free.other": 512,
+        "malloc.main": 2056
+      }
+    },
+    {
+      "words": 256,
+      "output": "reuse",
+      "version": "base",
+      "counter_per_message": 5.0,
+      "delta_for_512_messages": {
+        "calloc.main": 8,
+        "free.main": 8,
+        "free.other": 2048,
+        "malloc.main": 1024,
+        "malloc.packed": 1024
+      }
+    },
+    {
+      "words": 256,
+      "output": "reuse",
+      "version": "trial",
+      "counter_per_message": 5.0,
+      "delta_for_512_messages": {
+        "calloc.main": 8,
+        "free.main": 8,
+        "free.other": 2048,
+        "malloc.main": 1024,
+        "malloc.packed": 1024
+      }
+    },
+    {
+      "words": 256,
+      "output": "reuse",
+      "version": "prost",
+      "counter_per_message": 1.0,
+      "delta_for_512_messages": {
+        "free.main": 8,
+        "free.other": 512,
+        "malloc.main": 520
+      }
+    },
+    {
+      "words": 256,
+      "output": "owned",
+      "version": "base",
+      "counter_per_message": 8.0,
+      "delta_for_512_messages": {
+        "calloc.main": 8,
+        "free.main": 1544,
+        "free.other": 2048,
+        "malloc.main": 2560,
+        "malloc.packed": 1024
+      }
+    },
+    {
+      "words": 256,
+      "output": "owned",
+      "version": "trial",
+      "counter_per_message": 8.0,
+      "delta_for_512_messages": {
+        "calloc.main": 8,
+        "free.main": 1544,
+        "free.other": 2048,
+        "malloc.main": 2560,
+        "malloc.packed": 1024
+      }
+    },
+    {
+      "words": 256,
+      "output": "owned",
+      "version": "prost",
+      "counter_per_message": 4.0,
+      "delta_for_512_messages": {
+        "free.main": 1544,
+        "free.other": 512,
+        "malloc.main": 2056
+      }
+    }
+  ]
+}

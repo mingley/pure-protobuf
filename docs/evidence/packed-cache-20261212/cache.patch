@@ -1,0 +1,21 @@
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -334,10 +334,17 @@
+         if C::REUSE_CANONICAL_VARINTS {
+             return self.packed_wide_varint_bytes();
+         }
++        let i = self.inner.as_ref()?;
++        // After the first write, a built fixed-width field can reuse the
++        // encoding until the next edit. Both mutation paths clear it.
++        if C::MEMCPY_SAFE && i.wire.is_none() {
++            if let Some(bytes) = i.encoded.get() {
++                return Some(bytes);
++            }
++        }
+         if self.is_empty() {
+             return None;
+         }
+-        let i = self.inner.as_ref()?;
+         if C::MEMCPY_SAFE {
+             if let Some(w) = i.wire.as_ref() {
+                 return Some(w.as_slice());

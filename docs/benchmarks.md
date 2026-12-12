@@ -118,6 +118,25 @@ see [metadata lookup](benchmarks/metadata-lookup-20261110.md) and
 
 ## Protobuf and code generation
 
+**Replacing a decoded batch?** If you already use the values and the
+next batch fits, reuse the vector inside the message. For example,
+this replaces all the packed `fixed32` values in `TestAllTypesProto3`.
+
+```rust
+fn refill(msg: &mut pbrs::gencode::TestAllTypesProto3, batch: &[u32]) {
+    let mut values = msg.packed_fixed32_mut();
+    values.clear();
+    values.extend(batch.iter().copied());
+}
+```
+
+The [allocation test](../tests/repeated_storage.rs) fills 256 slots,
+encodes the message, then refills 16 and 256 slots without allocating
+during either refill. Encoding a changed field can still allocate a new
+byte buffer. An unchanged repeat can reuse it. For a field you haven't
+read, `set_packed_fixed32` replaces the old values without decoding them.
+[Compare first writes, repeats and edits with Prost](evidence/packed-cache-20261212/README.md).
+
 **Updating an existing packed value?** If you already inspect a field,
 skip the mutable view when the value matches. For example, to replace
 the first word only when it exists and has changed, use the generated
