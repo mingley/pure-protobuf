@@ -1435,7 +1435,7 @@ mod tests {
                 .with_drain_timeout(Duration::ZERO),
         );
         generator.trace_offers = 1;
-        let record = generator.run(|| std::future::pending()).await;
+        let record = generator.run(std::future::pending).await;
         assert_eq!((record.unfinished_calls, record.failed_calls), (1, 1));
         assert_eq!((record.completed_calls, record.rejected_calls), (0, 0));
         let trace = record.offer_trace.unwrap();

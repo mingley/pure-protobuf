@@ -12,6 +12,7 @@ description = "Loopback empty_unary/large_unary/stream/ping_pong/upload: pbrs-gr
 [features]
 default = []
 allocation-counts = []
+copy-counts = ["pbrs-grpc/copy-counts"]
 
 [dependencies]
 http = "1"

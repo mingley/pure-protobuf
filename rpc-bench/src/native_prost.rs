@@ -16,6 +16,9 @@ use crate::{
 use pbrs_grpc::codec::prost::Streaming;
 use pbrs_grpc::{Channel, Request, Response, Status};
 
+#[cfg(all(test, feature = "copy-counts"))]
+mod wakes;
+
 pub fn router(reply_gap: std::time::Duration, response_channel_depth: usize) -> pbrs_grpc::Router {
     pbrs_grpc::Server::new(native_prost_gen::TestServiceServer::new(Interop {
         reply_gap,
