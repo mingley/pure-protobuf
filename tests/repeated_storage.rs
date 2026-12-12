@@ -284,3 +284,28 @@ fn encoding_edited_packed_ids_skips_intermediate_buffer_growth() {
         assert_eq!(bytes, again);
     }
 }
+
+#[cfg(feature = "conformance")]
+#[test]
+fn replacing_an_unread_packed_field_with_empty_needs_no_allocation() -> Result<(), pbrs::ParseError>
+{
+    use pbrs::{Parse, Serialize, gencode::TestAllTypesProto3};
+
+    // Field 75 contains 4,096 one-byte values. Field 81 must survive the discard.
+    let mut wire = vec![0xda, 4, 0x80, 0x20];
+    wire.extend([1; 4096]);
+    let keep = [0x8a, 5, 4, 42, 0, 0, 0];
+    wire.extend(keep);
+    let mut message = TestAllTypesProto3::parse(&wire)?;
+    let ((), requests) = measure(|| black_box(&mut message).set_packed_int32([]));
+    assert_eq!(requests, 0);
+    let mut out = Vec::new();
+    assert!(message.encode(&mut out).is_ok());
+    assert_eq!(out, keep);
+
+    message.packed_int32_mut().push(9);
+    out.clear();
+    assert!(message.encode(&mut out).is_ok());
+    assert_eq!(out, [0xda, 4, 1, 9, 0x8a, 5, 4, 42, 0, 0, 0]);
+    Ok(())
+}
