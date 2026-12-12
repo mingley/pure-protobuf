@@ -17,6 +17,7 @@ use crate::stream::{Item, Streaming};
 use crate::telemetry::OwnedCallLabels;
 use crate::transport::SendStream;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -100,7 +101,7 @@ impl Replay {
     }
 }
 
-// The two futures are polled by the same task. The response can commit
+// A bidi writer can run on a different task. The response can commit
 // while a write waits for HTTP/2 window credit. No guard spans an await.
 type Buffer = tokio::sync::Mutex<Option<Arc<Replay>>>;
 
@@ -123,6 +124,7 @@ struct Attempt<'a> {
     tap: Option<&'a CallLogger>,
     send_budget: &'a ByteBudgetTracker,
     shared: &'a ByteBudgetTracker,
+    closing: Option<&'a AtomicBool>,
     socket: Option<crate::channelz::SocketId>,
 }
 
@@ -142,6 +144,7 @@ impl Attempt<'_> {
             self.send_budget,
             self.tap,
             self.socket,
+            self.closing,
             |batch, item, len, ready| {
                 if !recording {
                     return batch.encode_ready_with_len(item, len, ready);
@@ -256,11 +259,8 @@ impl Attempt<'_> {
                 queued_bytes = 0;
             }
         }
-        if let Err(error) = send.send_data(Bytes::new(), true) {
-            return Ok(UploadEnd::WriteFailed(Status::from_h2_send(error)));
-        }
-        if let Some(tap) = self.tap {
-            tap.log_half_close();
+        if let Err(status) = super::half_close_upload(send, self.tap, self.closing) {
+            return Ok(UploadEnd::WriteFailed(status));
         }
         Ok(UploadEnd::Sent)
     }
@@ -343,15 +343,236 @@ pub(super) struct Prepared<'a> {
     pub cancel: &'a RpcCancel,
     pub policy: &'a RetryPolicy,
     pub throttler: Option<&'a RetryThrottler>,
-    pub throttle: Option<&'a CallRetryThrottle>,
+    pub throttle: Option<CallRetryThrottle>,
 }
 
-pub(super) async fn execute<Req: CodecMessage + Send, Resp: CodecMessage + Send>(
+// The retry loop owns attempt lifetimes, dispatch and accounting. Only the
+// exchange and ownership of the successful response differ by RPC shape.
+trait ResponseMode {
+    type Body<T>;
+    const STREAMING: bool;
+
+    async fn exchange<Req: CodecMessage + Send + 'static, Resp: CodecMessage + Send + 'static>(
+        &mut self,
+        attempt: &Attempt<'_>,
+        opened: Opened,
+        input: Input<Req>,
+        replay: &mut Buffer,
+    ) -> (Result<Response<Self::Body<Resp>>, Status>, bool);
+
+    fn commit<Resp>(
+        response: Response<Self::Body<Resp>>,
+        throttle: Option<CallRetryThrottle>,
+        cancel_log: Option<crate::rpc_cancel::UnaryCancelLog>,
+    ) -> Response<Self::Body<Resp>>;
+}
+
+struct Unary;
+
+impl ResponseMode for Unary {
+    type Body<T> = T;
+    const STREAMING: bool = false;
+
+    async fn exchange<Req: CodecMessage + Send + 'static, Resp: CodecMessage + Send + 'static>(
+        &mut self,
+        attempt: &Attempt<'_>,
+        opened: Opened,
+        input: Input<Req>,
+        replay: &mut Buffer,
+    ) -> (Result<Response<Resp>, Status>, bool) {
+        attempt
+            .run(opened.send, opened.resp_fut, input, replay)
+            .await
+    }
+
+    fn commit<Resp>(
+        response: Response<Resp>,
+        throttle: Option<CallRetryThrottle>,
+        _cancel_log: Option<crate::rpc_cancel::UnaryCancelLog>,
+    ) -> Response<Resp> {
+        if let Some(bucket) = throttle {
+            bucket.success();
+        }
+        response
+    }
+}
+
+struct Bidi {
+    permit: Option<tokio::sync::OwnedSemaphorePermit>,
+}
+
+// Never block a response on producer EOF. Snapshot the first flag on
+// receipt of the head, then check the second after the failed writer exits.
+// This also covers a peer replying while a binary log sink handles EOF.
+struct BidiRecording {
+    buffer: Buffer,
+    closing: AtomicBool,
+    sent: AtomicBool,
+}
+
+/// Owned by the independent send task. A replacement already owns its
+/// immutable frames, so a concurrent header cannot truncate that write.
+pub(super) struct BidiInput<Req> {
+    input: Input<Req>,
+    recording: Arc<BidiRecording>,
+    budget: ByteBudgetTracker,
+    shared: ByteBudgetTracker,
+}
+
+impl<Req: CodecMessage + Send> BidiInput<Req> {
+    pub(super) async fn pump(
+        self,
+        send: &mut backend::SendStream,
+        cancel: &RpcCancel,
+        wire: Wire,
+        tap: Option<&CallLogger>,
+        deadline: Option<Instant>,
+        socket: Option<crate::channelz::SocketId>,
+    ) -> super::PumpEnd {
+        let attempt = Attempt {
+            wire,
+            deadline,
+            cancel,
+            tap,
+            send_budget: &self.budget,
+            shared: &self.shared,
+            closing: Some(&self.recording.closing),
+            socket,
+        };
+        // After headers the call future no longer polls cancellation. A
+        // send blocked on HTTP/2 flow control must still free its permits.
+        let outcome = tokio::select! {
+            biased;
+            _ = cancel.wait() => {
+                send.send_reset(crate::transport::Reason::CANCEL);
+                return super::PumpEnd::Reset;
+            }
+            end = attempt.send(send, self.input, &self.recording.buffer) => end,
+        };
+        match outcome {
+            Ok(UploadEnd::Sent) => {
+                self.recording.sent.store(true, Ordering::Release);
+                super::PumpEnd::HalfClosed
+            }
+            Ok(UploadEnd::Reset) => super::PumpEnd::Reset,
+            Ok(UploadEnd::WriteFailed(_)) => {
+                send.send_reset(crate::transport::Reason::INTERNAL_ERROR);
+                super::PumpEnd::Reset
+            }
+            Err(status) => super::PumpEnd::Failed(status),
+        }
+    }
+}
+
+impl ResponseMode for Bidi {
+    type Body<T> = Streaming<T>;
+    const STREAMING: bool = true;
+
+    async fn exchange<Req: CodecMessage + Send + 'static, Resp: CodecMessage + Send + 'static>(
+        &mut self,
+        attempt: &Attempt<'_>,
+        opened: Opened,
+        input: Input<Req>,
+        replay: &mut Buffer,
+    ) -> (Result<Response<Streaming<Resp>>, Status>, bool) {
+        let recording = Arc::new(BidiRecording {
+            buffer: std::mem::take(replay),
+            closing: AtomicBool::new(false),
+            sent: AtomicBool::new(false),
+        });
+        let upload = BidiInput {
+            input,
+            recording: Arc::clone(&recording),
+            budget: attempt.send_budget.clone(),
+            shared: attempt.shared.clone(),
+        };
+        let mut eligible = false;
+        let result = super::run_bidi_live(
+            opened.resp_fut,
+            opened.send,
+            super::BidiUpload::Policy(Box::new(upload)),
+            |head| {
+                // Never wait for input after a rejection. A writer stopped
+                // by response completion cannot retroactively qualify.
+                eligible = recording.closing.load(Ordering::Acquire) && !response_commits(head);
+            },
+            attempt.cancel.clone(),
+            attempt.wire,
+            attempt.tap.cloned(),
+            attempt.deadline,
+            attempt.socket,
+        )
+        .await;
+        // Release saved bytes even when a successful response is returned
+        // while the original producer remains open.
+        let retained = recording.buffer.lock().await.take();
+        eligible &= recording.sent.load(Ordering::Acquire);
+        if eligible {
+            *replay.get_mut() = retained;
+        }
+        let response = result.map(|response| {
+            super::pool::attach_conn(
+                response,
+                opened.lease,
+                opened.driver,
+                Some(attempt.cancel.clone()),
+                self.permit.take(),
+                attempt.socket,
+            )
+        });
+        (response, eligible)
+    }
+
+    fn commit<Resp>(
+        mut response: Response<Streaming<Resp>>,
+        throttle: Option<CallRetryThrottle>,
+        cancel_log: Option<crate::rpc_cancel::UnaryCancelLog>,
+    ) -> Response<Streaming<Resp>> {
+        // The final stream result, not receipt of headers, settles the bucket.
+        if let Some(bucket) = throttle {
+            response.get_mut().bind_retry_throttle(bucket);
+        }
+        response.map(|stream| stream.bind_cancel_log(cancel_log))
+    }
+}
+
+pub(super) async fn execute<
+    Req: CodecMessage + Send + 'static,
+    Resp: CodecMessage + Send + 'static,
+>(
+    prepared: Prepared<'_>,
+    labels: Option<Box<OwnedCallLabels>>,
+    call: &mut CallGuard,
+    rx: Streaming<Req>,
+) -> Result<Response<Resp>, Status> {
+    execute_with::<Req, Resp, Unary>(prepared, labels, call, rx, Unary).await
+}
+
+pub(super) async fn execute_bidi<
+    Req: CodecMessage + Send + 'static,
+    Resp: CodecMessage + Send + 'static,
+>(
+    prepared: Prepared<'_>,
+    labels: Option<Box<OwnedCallLabels>>,
+    call: &mut CallGuard,
+    rx: Streaming<Req>,
+    permit: Option<tokio::sync::OwnedSemaphorePermit>,
+) -> Result<Response<Streaming<Resp>>, Status> {
+    execute_with::<Req, Resp, Bidi>(prepared, labels, call, rx, Bidi { permit }).await
+}
+
+async fn execute_with<Req, Resp, M>(
     prepared: Prepared<'_>,
     labels: Option<Box<OwnedCallLabels>>,
     call: &mut CallGuard,
     mut rx: Streaming<Req>,
-) -> Result<Response<Resp>, Status> {
+    mut mode: M,
+) -> Result<Response<M::Body<Resp>>, Status>
+where
+    Req: CodecMessage + Send + 'static,
+    Resp: CodecMessage + Send + 'static,
+    M: ResponseMode,
+{
     let Prepared {
         channel,
         path,
@@ -375,7 +596,7 @@ pub(super) async fn execute<Req: CodecMessage + Send, Resp: CodecMessage + Send>
         .binlog
         .as_ref()
         .and_then(|binlog| binlog.start_call(path, crate::binlog::Logger::Client));
-    let _cancel_log = tap
+    let cancel_log = tap
         .as_ref()
         .map(|logger| cancel.observe_unary_cancel(logger));
     let shared = channel
@@ -447,14 +668,6 @@ pub(super) async fn execute<Req: CodecMessage + Send, Resp: CodecMessage + Send>
         if let (Some(obs), Some(labels), Some(queued)) = (observer, labels.as_deref(), queued) {
             obs.on_queue_wait(&labels.as_borrowed(), queued.elapsed());
         }
-        let Opened {
-            load,
-            lease,
-            driver,
-            resp_fut,
-            send,
-            channelz_socket,
-        } = opened;
         let attempt = Attempt {
             wire,
             deadline,
@@ -462,21 +675,24 @@ pub(super) async fn execute<Req: CodecMessage + Send, Resp: CodecMessage + Send>
             tap: tap.as_ref(),
             send_budget: &channel.local.byte_budget,
             shared,
-            socket: channelz_socket,
+            closing: None,
+            socket: opened.channelz_socket,
         };
-        let (response, trailers_only) = attempt.run(send, resp_fut, input, &replay).await;
-        drop((load, lease, driver));
+        let (response, trailers_only) = mode
+            .exchange::<Req, Resp>(&attempt, opened, input, &mut replay)
+            .await;
         let status = match response {
             Ok(response) => {
-                let result = channel.apply_response_hooks(path, response);
-                if result.is_ok() {
-                    if let Some(bucket) = throttle {
-                        bucket.success();
-                    }
-                    if let (Some(obs), Some(labels)) = (observer, labels.as_deref()) {
-                        obs.on_bytes_received(&labels.as_borrowed(), 0);
-                    }
-                }
+                let result = channel
+                    .apply_response_hooks(path, response)
+                    .map(|response| {
+                        if !M::STREAMING {
+                            if let (Some(obs), Some(labels)) = (observer, labels.as_deref()) {
+                                obs.on_bytes_received(&labels.as_borrowed(), 0);
+                            }
+                        }
+                        M::commit(response, throttle, cancel_log)
+                    });
                 finish_attempt(&mut guard, result.as_ref().err().unwrap_or(&Status::ok()));
                 break result;
             }
@@ -496,7 +712,7 @@ pub(super) async fn execute<Req: CodecMessage + Send, Resp: CodecMessage + Send>
                 && status.is_peer_or_transport_error()
                 && r.count.is_none_or(|n| r.frames.len() == n)
         }) else {
-            charge_attempt_failure(throttle, &status, cancel, deadline);
+            charge_attempt_failure(throttle.as_ref(), &status, cancel, deadline);
             break Err(status);
         };
         // policy_retry_delay already accounts for qualifying failures, even
@@ -642,6 +858,46 @@ mod tests {
                     .code(),
                 Code::Unavailable
             );
+            // Bidi publishes headers before the sender closes. Release
+            // storage then and keep sending without retaining a new prefix.
+            let (sender, call) =
+                channel.bidi::<HelloRequest, HelloReply>("/test/Bidi", Request::new(()));
+            let pending = tokio::spawn(call);
+            let (request, mut peer) = requests.recv().await.expect("open bidi");
+            let mut body = request.into_body();
+            sender
+                .send(HelloRequest::new())
+                .await
+                .expect("before headers");
+            assert_eq!(
+                body.data().await.expect("first").expect("DATA").len(),
+                HEADER_LEN
+            );
+            assert_eq!(storage.available(), Some(0));
+            let mut reply = peer
+                .send_response(head().body(()).expect("headers"), false)
+                .expect("commit bidi");
+            let mut stream = pending
+                .await
+                .expect("bidi task")
+                .expect("response")
+                .into_inner();
+            assert!(storage.is_quiescent());
+            sender
+                .send(HelloRequest::new())
+                .await
+                .expect("after headers");
+            sender.close();
+            let mut remaining = 0;
+            while let Some(chunk) = body.data().await {
+                remaining += chunk.expect("remaining DATA").len();
+            }
+            assert_eq!(remaining, HEADER_LEN);
+            assert!(storage.is_quiescent());
+            let mut trailers = http::HeaderMap::new();
+            trailers.insert("grpc-status", HeaderValue::from_static("0"));
+            reply.send_trailers(trailers).expect("finish bidi");
+            assert!(stream.message().await.expect("clean end").is_none());
             assert_eq!(channel.retry_stats().policy_retries, 0);
             assert!(channel.is_byte_budget_quiescent());
             server.abort();

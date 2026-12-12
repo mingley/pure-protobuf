@@ -459,6 +459,7 @@ where
                 &budget,
                 tap,
                 socket,
+                None,
                 OutBatch::encode_ready_with_len,
             );
             tokio::pin!(pump);
@@ -540,6 +541,24 @@ fn upload_failure_status(
     .into_application_error()
 }
 
+fn half_close_upload(
+    send: &mut backend::SendStream,
+    tap: Option<&CallLogger>,
+    closing: Option<&std::sync::atomic::AtomicBool>,
+) -> Result<(), Status> {
+    // Publish producer EOF before handing END_STREAM to another thread.
+    // Eligibility also requires the writer to report a successful send.
+    if let Some(closing) = closing {
+        closing.store(true, std::sync::atomic::Ordering::Release);
+    }
+    send.send_data(Bytes::new(), true)
+        .map_err(Status::from_h2_send)?;
+    if let Some(tap) = tap {
+        tap.log_half_close();
+    }
+    Ok(())
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "share the upload pump and its admission state across encoding strategies"
@@ -552,6 +571,7 @@ async fn pump_outbound_budget<T: CodecMessage>(
     budget: &ByteBudgetTracker,
     tap: Option<&CallLogger>,
     channelz_socket: Option<crate::channelz::SocketId>,
+    closing: Option<&std::sync::atomic::AtomicBool>,
     mut encode: impl FnMut(&mut OutBatch, crate::stream::Framed<T>, usize, usize) -> Result<(), Status>,
 ) -> PumpEnd {
     let mut batch = OutBatch::new(wire);
@@ -596,11 +616,10 @@ async fn pump_outbound_budget<T: CodecMessage>(
                 }
                 batch_permit = crate::limits::BytePermit::empty();
                 drop(batch_permit);
-                send.send_data(Bytes::new(), true).ok();
-                if let Some(tap) = tap {
-                    tap.log_half_close();
-                }
-                return PumpEnd::HalfClosed;
+                return match half_close_upload(send, tap, closing) {
+                    Ok(()) => PumpEnd::HalfClosed,
+                    Err(_) => PumpEnd::Reset,
+                };
             }
             taken
         };
@@ -1172,6 +1191,7 @@ where
         resp_fut,
         send_stream,
         BidiUpload::<Req>::Encoded(rest),
+        |_| {},
         cancel_rx,
         wire,
         tap,
@@ -1205,6 +1225,7 @@ where
         resp_fut,
         send_stream,
         BidiUpload::Messages { rx, budget },
+        |_| {},
         cancel_rx,
         wire,
         tap,
@@ -1386,6 +1407,7 @@ enum BidiUpload<Req> {
         budget: ByteBudgetTracker,
     },
     Encoded(EncodedUpload),
+    Policy(Box<upload_retry::BidiInput<Req>>),
 }
 
 async fn pump_encoded_rest(
@@ -1435,6 +1457,7 @@ async fn run_bidi_live<Req, Resp>(
     resp_fut: backend::ResponseFuture,
     send_stream: backend::SendStream,
     upload: BidiUpload<Req>,
+    on_head: impl FnOnce(&http::Response<backend::RecvStream>),
     cancel_rx: crate::rpc_cancel::RpcCancel,
     wire: Wire,
     tap: Option<CallLogger>,
@@ -1484,8 +1507,22 @@ where
                                 &budget,
                                 tap.as_ref(),
                                 socket,
+                                None,
                                 OutBatch::encode_ready_with_len,
                             )
+                            .await
+                        }
+                        BidiUpload::Policy(input) => {
+                            // Keep the recording and replay state machines off the
+                            // ordinary bidi task's stack.
+                            Box::pin(input.pump(
+                                send.stream_mut(),
+                                &cancel_rx,
+                                wire,
+                                tap.as_ref(),
+                                deadline,
+                                socket,
+                            ))
                             .await
                         }
                         BidiUpload::Encoded(rest) => {
@@ -1549,6 +1586,8 @@ where
     let (result, deadline_checked) = {
         let fut = async {
             let response = resp_fut.await.map_err(Status::from_h2_post_dispatch)?;
+            // Classify the peer's original head before ending the writer.
+            on_head(&response);
             finish_stream::<Resp>(
                 response,
                 wire.limits,
@@ -2259,7 +2298,7 @@ impl super::Channel {
                         cancel: &cancel_rx,
                         policy,
                         throttler: state.as_ref().and_then(|s| s.throttler.as_deref()),
-                        throttle: throttle.as_ref(),
+                        throttle,
                     };
                     return Box::pin(upload_retry::execute(
                         prepared,
@@ -2471,6 +2510,13 @@ impl super::Channel {
     /// A hand-written [`crate::Service`] is first-class on this path;
     /// generated clients call this for you.
     ///
+    /// A method [retry policy](Self::service_config) can resend every request
+    /// message if the sender has finished, the entire request fits in replay
+    /// storage and the server sends a retryable trailers-only error. The
+    /// handler may run twice. Use this only when repeating the operation is
+    /// safe. Receiving initial headers commits the call even if the stream
+    /// later returns an error before its first message.
+    ///
     /// Send on the returned [`StreamSender`] and await the [`Call`] for
     /// responses. Dropping the pair without awaiting resets the stream,
     /// the same as dropping a unary [`Call`]. A [`crate::CallHandle`] taken
@@ -2518,7 +2564,7 @@ impl super::Channel {
         Req: CodecMessage + Send + 'static,
         Resp: CodecMessage + Send + 'static,
     {
-        self.bidi_with_input(path, req, |wire, compress| {
+        self.bidi_with_input(path, req, true, |wire, compress| {
             let (tx, rx) = Streaming::channel(self.local.config.stream_buffer_size());
             (tx.with_limits(wire.limits).with_compress(compress), rx)
         })
@@ -2539,6 +2585,7 @@ impl super::Channel {
         self.bidi_with_input(
             path,
             Request::<()>::from_message_and_parts((), parts),
+            false,
             |wire, compress| {
                 (
                     (),
@@ -2558,6 +2605,7 @@ impl super::Channel {
         &self,
         path: &'static str,
         mut req: Request<()>,
+        native_sender: bool,
         input: impl FnOnce(Wire, bool) -> (Input, Streaming<Req>),
     ) -> (Input, Call<Response<Streaming<Resp>>>)
     where
@@ -2626,6 +2674,37 @@ impl super::Channel {
                         return Err(status);
                     }
                 };
+                // Only the native sender participates. Tower owns its input
+                // stream and its own replay semantics.
+                if let Some(policy) = Self::method_entry(state.as_deref(), path)
+                    .and_then(|method| method.retry_policy.as_ref())
+                    .filter(|policy| native_sender && !policy.retryable_status_codes.is_empty())
+                {
+                    let prepared = upload_retry::Prepared {
+                        channel: &channel,
+                        path,
+                        md: &md,
+                        user_agent: &user_agent,
+                        wait,
+                        compress,
+                        wire,
+                        timeout: req_timeout,
+                        deadline,
+                        cancel: &cancel_rx,
+                        policy,
+                        throttler: state.as_ref().and_then(|s| s.throttler.as_deref()),
+                        throttle,
+                    };
+                    return Box::pin(upload_retry::execute_bidi(
+                        prepared,
+                        owned_labels,
+                        &mut call_guard,
+                        rx,
+                        permit,
+                    ))
+                    .await;
+                }
+                drop(state);
                 if let Some(obs) = &observer {
                     obs.on_attempt_start(&AttemptLabels::new(labels(), 1));
                 }

@@ -30,6 +30,7 @@ use tokio::sync::Mutex;
 const SAY_HELLO: &str = "/helloworld.Greeter/SayHello";
 const SERVER_HELLO: &str = "/helloworld.Greeter/ServerHello";
 const CLIENT_HELLO: &str = "/helloworld.Greeter/ClientHello";
+const STREAM_HELLO: &str = "/helloworld.Greeter/StreamHello";
 const UPLOAD_POLICY: &str = r#"{"methodConfig":[{
     "name":[{"service":"helloworld.Greeter","method":"ClientHello"}],
     "retryPolicy":{"maxAttempts":2,"initialBackoff":"0s","maxBackoff":"0s",
@@ -344,6 +345,368 @@ fn reject_upload(mut respond: h2::server::SendResponse<bytes::Bytes>, pushback: 
     respond.send_response(head, true).unwrap();
 }
 
+// Release the live producer only after its first entire gRPC envelope reached the peer.
+async fn read_first_upload(request: &mut http::Request<h2::RecvStream>) -> Vec<u8> {
+    let mut first = Vec::new();
+    while first.len() < 8 {
+        let body = request.body_mut();
+        let chunk = body.data().await.unwrap().unwrap();
+        first.extend_from_slice(&chunk);
+        body.flow_control().release_capacity(chunk.len()).unwrap();
+    }
+    assert_eq!(first, b"\0\0\0\0\x03\x0a\x01a");
+    assert!(!request.body().is_end_stream());
+    first
+}
+
+fn bidi_headers(
+    mut respond: h2::server::SendResponse<bytes::Bytes>,
+) -> h2::SendStream<bytes::Bytes> {
+    let head = http::Response::builder()
+        .header("content-type", "application/grpc")
+        .header("x-stage", "open")
+        .body(())
+        .unwrap();
+    respond.send_response(head, false).unwrap()
+}
+
+fn bidi_reply(send: &mut h2::SendStream<bytes::Bytes>, text: &str) {
+    let payload = common::reply(text).encode_to_vec().unwrap();
+    send.send_data(pbrs_grpc::codec::encode(&payload, false).unwrap(), false)
+        .unwrap();
+}
+
+fn bidi_policy() -> String {
+    UPLOAD_POLICY.replace("ClientHello", "StreamHello")
+}
+
+fn finish_bidi(send: &mut h2::SendStream<bytes::Bytes>, status: &'static str) {
+    let mut trailers = http::HeaderMap::new();
+    trailers.insert("grpc-status", http::HeaderValue::from_static(status));
+    trailers.insert("x-end", http::HeaderValue::from_static("done"));
+    send.send_trailers(trailers).unwrap();
+}
+
+#[tokio::test]
+async fn bidi_replays_preclosed_and_gated_input_before_returning_the_winning_stream() {
+    for live in [false, true] {
+        let (channel, mut requests, _guard) = upload_peer().await;
+        let channel = channel
+            .stream_buffer(if live { 1 } else { 3 })
+            .max_concurrent_rpcs(1)
+            .max_encoding_message_size(9)
+            .byte_budget(if live { 16 } else { 24 })
+            .service_config(&bidi_policy())
+            .unwrap();
+        let encodings = Arc::new(AtomicUsize::new(0));
+        let msg = |letter| SharedRequest {
+            bytes: bytes::Bytes::copy_from_slice(&[0x0a, 1, letter]),
+            encodings: encodings.clone(),
+        };
+        tokio::time::timeout(CALL_BUDGET, async {
+            let (sender, call) =
+                channel.bidi::<SharedRequest, HelloReply>(STREAM_HELLO, Request::new(()));
+            sender.send(msg(b'a')).await.unwrap();
+            let held = if live {
+                Some(sender)
+            } else {
+                sender.send(msg(b'b')).await.unwrap();
+                sender.send(msg(b'c')).await.unwrap();
+                sender.close();
+                None
+            };
+            let mut call = tokio::spawn(call);
+            let (mut request, respond) = requests.recv().await.unwrap();
+            assert_previous_attempts(request.headers(), None);
+            let mut first = Vec::new();
+            if let Some(sender) = held {
+                first = read_first_upload(&mut request).await;
+                sender.send(msg(b'b')).await.unwrap();
+                sender.send(msg(b'c')).await.unwrap();
+                sender.close();
+            }
+            first.extend(upload_body(request).await);
+            assert_eq!(
+                first,
+                b"\0\0\0\0\x03\x0a\x01a\0\0\0\0\x03\x0a\x01b\0\0\0\0\x03\x0a\x01c"
+            );
+            reject_upload(respond, "0");
+            let (request, respond) = tokio::select! {
+                result = &mut call => panic!("no bidi retry, live={live}: {result:?}"),
+                request = requests.recv() => request.unwrap(),
+            };
+            assert_previous_attempts(request.headers(), Some(1));
+            assert_eq!(upload_body(request).await, first);
+            let mut send = bidi_headers(respond);
+            let response = call.await.unwrap().unwrap();
+            assert_eq!(response.metadata().get("x-stage"), Some("open"));
+            let mut stream = response.into_inner();
+            for text in ["first", "second"] {
+                bidi_reply(&mut send, text);
+                assert_eq!(name_of(&stream.message().await.unwrap().unwrap()), text);
+            }
+            finish_bidi(&mut send, "0");
+            assert!(stream.message().await.unwrap().is_none());
+            assert_eq!(stream.trailers().await.unwrap().get("x-end"), Some("done"));
+        })
+        .await
+        .expect("bidi replay stalled");
+        assert_eq!(encodings.load(Ordering::SeqCst), 3);
+        assert_eq!(channel.retry_stats().policy_retries, 1);
+        assert_eq!(channel.retry_stats().transparent_retries, 0);
+        assert!(requests.try_recv().is_err());
+        assert!(channel.is_byte_budget_quiescent());
+    }
+}
+
+#[tokio::test]
+async fn bidi_publishes_headers_and_replies_before_a_terminal_error() {
+    for early_reply in [false, true] {
+        let (channel, mut requests, _guard) = upload_peer().await;
+        let channel = channel.service_config(&bidi_policy()).unwrap();
+        tokio::time::timeout(CALL_BUDGET, async {
+            let (sender, call) =
+                channel.bidi::<HelloRequest, HelloReply>(STREAM_HELLO, Request::new(()));
+            sender.send(req("a")).await.unwrap();
+            sender.close();
+            let call = tokio::spawn(call);
+            let (request, respond) = requests.recv().await.unwrap();
+            assert_eq!(upload_body(request).await.len(), 8);
+            let mut send = bidi_headers(respond);
+            // Wait for application visibility before sending the terminal failure.
+            let response = call.await.unwrap().unwrap();
+            assert_eq!(response.metadata().get("x-stage"), Some("open"));
+            let mut stream = response.into_inner();
+            if early_reply {
+                bidi_reply(&mut send, "early");
+                assert_eq!(name_of(&stream.message().await.unwrap().unwrap()), "early");
+            }
+            finish_bidi(&mut send, "14");
+            let status = stream.message().await.unwrap_err();
+            assert_eq!(status.code(), Code::Unavailable);
+            assert_eq!(status.metadata().get("x-end"), Some("done"));
+        })
+        .await
+        .expect("bidi withheld a committed response");
+        assert!(requests.try_recv().is_err());
+        assert_eq!(channel.retry_stats().policy_retries, 0);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bidi_retries_when_the_peer_replies_during_half_close_logging() {
+    use pbrs_grpc::binlog::{BinaryLogFilter, BinaryLogger, EventType, LogRecord, Sink};
+
+    #[derive(Debug, Default)]
+    struct HoldFirstClose {
+        closes: AtomicUsize,
+        trailers: AtomicUsize,
+        received: tokio::sync::Notify,
+    }
+    impl Sink for HoldFirstClose {
+        fn emit(&self, record: &LogRecord) {
+            match record.entry.event {
+                EventType::ClientHalfClose if self.closes.fetch_add(1, Ordering::SeqCst) == 0 => {
+                    // Force the first rejection to arrive before the writer
+                    // returns from its half-close callback.
+                    tokio::task::block_in_place(|| {
+                        tokio::runtime::Handle::current()
+                            .block_on(tokio::time::timeout(
+                                Duration::from_secs(5),
+                                self.received.notified(),
+                            ))
+                            .expect("rejection while the half-close callback is live");
+                    });
+                }
+                EventType::ServerTrailer => {
+                    self.trailers.fetch_add(1, Ordering::SeqCst);
+                    self.received.notify_one();
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let sink = Arc::new(HoldFirstClose::default());
+    let (channel, mut requests, _guard) = upload_peer().await;
+    let channel = channel
+        .binary_logger(BinaryLogger::new(
+            BinaryLogFilter::parse("*").unwrap(),
+            sink.clone(),
+        ))
+        .service_config(&bidi_policy())
+        .unwrap()
+        .send_compressed();
+    tokio::time::timeout(CALL_BUDGET, async {
+        let (sender, call) =
+            channel.bidi::<HelloRequest, HelloReply>(STREAM_HELLO, Request::new(()));
+        sender.send(req("hello")).await.unwrap();
+        sender.close();
+        let pending = tokio::spawn(call);
+        let (request, respond) = requests.recv().await.unwrap();
+        let first = upload_body(request).await;
+        assert_eq!(first[0], 1, "expected a compressed envelope");
+        reject_upload(respond, "0");
+        let (request, respond) = requests.recv().await.unwrap();
+        assert_previous_attempts(request.headers(), Some(1));
+        assert_eq!(upload_body(request).await, first);
+        respond_upload_ok(respond);
+        let mut stream = pending.await.unwrap().unwrap().into_inner();
+        assert_eq!(name_of(&stream.message().await.unwrap().unwrap()), "ok");
+        assert!(stream.message().await.unwrap().is_none());
+    })
+    .await
+    .expect("lost a completed upload during logging");
+    assert_eq!(sink.closes.load(Ordering::SeqCst), 2);
+    assert_eq!(sink.trailers.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn bidi_cancel_after_headers_resets_a_flow_control_blocked_upload() {
+    let (channel, mut requests, _guard) = upload_peer().await;
+    let channel = channel
+        .max_send_buffer_size(1024)
+        .byte_budget(256 * 1024)
+        .service_config(&bidi_policy())
+        .unwrap();
+    tokio::time::timeout(CALL_BUDGET, async {
+        let (sender, call) =
+            channel.bidi::<HelloRequest, HelloReply>(STREAM_HELLO, Request::new(()));
+        sender.send(req(&"a".repeat(128 * 1024))).await.unwrap();
+        sender.close();
+        let handle = call.handle();
+        let call = tokio::spawn(call);
+        // Withhold receive credit so the upload cannot finish within the initial window.
+        let (unread, respond) = requests.recv().await.unwrap();
+        assert_previous_attempts(unread.headers(), None);
+        let mut send = bidi_headers(respond);
+        let response = call.await.unwrap().unwrap();
+        assert_eq!(response.metadata().get("x-stage"), Some("open"));
+        assert!(channel.byte_budget_allocated() > 0);
+
+        handle.cancel();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            let reset = std::future::poll_fn(|cx| send.poll_reset(cx))
+                .await
+                .unwrap();
+            assert_eq!(reset, h2::Reason::CANCEL);
+            while !channel.is_byte_budget_quiescent() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("cancel must reset the upload and release its budget without polling the response");
+        assert!(requests.try_recv().is_err());
+        assert_eq!(channel.retry_stats().policy_retries, 0);
+        drop((response, unread));
+    })
+    .await
+    .expect("bidi headers stalled behind the blocked request");
+}
+
+#[tokio::test]
+async fn bidi_rejects_incomplete_overflowed_or_disallowed_replays() {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Case {
+        Open,
+        Failed,
+        Overflow,
+        NoPolicy,
+        Reset,
+        Refused,
+        Throttled,
+        Cancel,
+        Deadline,
+    }
+    for case in [
+        Case::Open,
+        Case::Failed,
+        Case::Overflow,
+        Case::NoPolicy,
+        Case::Reset,
+        Case::Refused,
+        Case::Throttled,
+        Case::Cancel,
+        Case::Deadline,
+    ] {
+        let policy = match case {
+            Case::NoPolicy => "{}".to_owned(),
+            Case::Reset => bidi_policy().replace("UNAVAILABLE", "INTERNAL"),
+            Case::Throttled => bidi_policy().replacen(
+                '{',
+                r#"{"retryThrottling":{"maxTokens":2,"tokenRatio":1},"#,
+                1,
+            ),
+            _ => bidi_policy(),
+        };
+        let (channel, mut requests, _guard) = upload_peer().await;
+        let (channel, ended) = observe_attempts(
+            channel
+                .max_encoding_message_size(if case == Case::Overflow { 5 } else { 6 })
+                .byte_budget(16)
+                .service_config(&policy)
+                .unwrap(),
+        );
+        let status = tokio::time::timeout(CALL_BUDGET, async {
+            let mut request = Request::new(());
+            if case == Case::Deadline {
+                request.set_timeout(Duration::from_secs(2));
+            }
+            let (sender, call) = channel.bidi::<HelloRequest, HelloReply>(STREAM_HELLO, request);
+            let handle = call.handle();
+            let call = tokio::spawn(call);
+            sender.send(req("a")).await.unwrap();
+            let (mut request, mut respond) = requests.recv().await.unwrap();
+            assert_previous_attempts(request.headers(), None);
+            read_first_upload(&mut request).await;
+            match case {
+                Case::Open => reject_upload(respond, "0"),
+                Case::Failed => sender.fail(Status::unavailable("input failed")).await,
+                _ => {
+                    sender.send(req("b")).await.unwrap();
+                    sender.close();
+                    assert_eq!(upload_body(request).await.len(), 8);
+                    match case {
+                        Case::Cancel | Case::Deadline => {
+                            reject_upload(respond, "60000");
+                            first_attempt_end(&ended).await;
+                            assert!(channel.is_byte_budget_quiescent());
+                            if case == Case::Cancel {
+                                handle.cancel();
+                            }
+                        }
+                        Case::Reset => respond.send_reset(h2::Reason::INTERNAL_ERROR),
+                        Case::Refused => reject_upload(respond, "-1"),
+                        _ => reject_upload(respond, "0"),
+                    }
+                }
+            }
+            tokio::select! {
+                result = call => result.unwrap().unwrap_err(),
+                _ = requests.recv() => panic!("unexpected bidi replay: {case:?}"),
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("bidi did not terminate: {case:?}"));
+        let expected = match case {
+            Case::Cancel => Code::Cancelled,
+            Case::Reset => Code::Internal,
+            Case::Deadline => Code::DeadlineExceeded,
+            _ => Code::Unavailable,
+        };
+        assert_eq!(status.code(), expected, "{case:?}");
+        if case == Case::Failed {
+            assert_eq!(status.message(), "input failed");
+        }
+        let stats = channel.retry_stats();
+        assert_eq!(stats.policy_retries, 0);
+        assert_eq!(stats.pushback_delays, 0);
+        assert_eq!(stats.pushback_refusals, u64::from(case == Case::Refused));
+        assert_eq!(stats.throttled, u64::from(case == Case::Throttled));
+        assert!(channel.is_byte_budget_quiescent());
+    }
+}
+
 #[tokio::test]
 async fn live_upload_replays_only_complete_uncommitted_messages() {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -382,17 +745,7 @@ async fn live_upload_replays_only_complete_uncommitted_messages() {
             let mut call = tokio::spawn(call);
             let (mut request, mut respond) = requests.recv().await.unwrap();
             assert_previous_attempts(request.headers(), None);
-            // Gate the producer on the peer reading a complete first envelope.
-            // An implementation that waits for sender.close() would deadlock here.
-            let mut first = Vec::new();
-            while first.len() < 8 {
-                let body = request.body_mut();
-                let chunk = body.data().await.unwrap().unwrap();
-                first.extend_from_slice(&chunk);
-                body.flow_control().release_capacity(chunk.len()).unwrap();
-            }
-            assert_eq!(first, b"\0\0\0\0\x03\x0a\x01a");
-            assert!(!request.body().is_end_stream());
+            let mut first = read_first_upload(&mut request).await;
             let open = if case == Case::StillOpen {
                 Some((sender, request))
             } else {
