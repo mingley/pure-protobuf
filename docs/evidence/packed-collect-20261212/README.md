@@ -127,6 +127,11 @@ did not reduce total bytes. Include read-only forwarding, both outputs,
 the [small regressions](../packed-empty-20261212/README.md#why-the-changes-stayed-out)
 and identical-binary controls on isolated cores before another writer change.
 
+[PK-14k measured this sequence](../packed-size-20261212/README.md).
+On a newly built 5 MB field, the explicit size check made the entire
+payload allocation. The subsequent write reused it. The comparison
+includes 1, 2 and 8 writes, both outputs and allocator controls.
+
 ## Replay
 
 From the repository root, recheck the saved data offline with Python

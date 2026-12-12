@@ -159,6 +159,22 @@ The first write can still allocate to cache the encoding. If you often
 send the same message, measure [first writes, repeats and edits](evidence/packed-cache-20261212/README.md)
 separately.
 
+### Check a packed batch against a byte limit
+
+If you already have a batch of `fixed32` values, each word needs four
+payload bytes. For an uncompressed protobuf message limit in bytes, you
+can reject a batch when `words.len() > limit / 4` before setting the field.
+Division avoids overflow. Passing that check only means the payload fits.
+Check `msg.serialized_len()` on the complete message for the tag, length
+prefix and other fields.
+
+On a new or edited field, the size query can build the encoded payload.
+[In a 5 MB example](evidence/packed-size-20261212/README.md), sizing
+allocated 5 MB and the next write into a reusable buffer allocated
+nothing. Skipping the query moved the cost to the write. For forwarding,
+leave the parsed field untouched when possible. For throughput estimates,
+include preparation and the number of writes you actually make per batch.
+
 ### Update or discard packed values
 
 If you already inspect a field,

@@ -3471,6 +3471,62 @@
    ]
   },
   {
+   "id": "PK-14k",
+   "title": "Track packed sizing and the first write through repeated sends",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-14j"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/codegen/encode.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/packed-collect-20261212/README.md",
+    "docs/evidence/packed-fixed-20261212/README.md",
+    "docs/evidence/packed-direct-20261212/README.md",
+    "docs/evidence/packed-empty-20261212/README.md",
+    "tests/proof/codec_benchmark/src/main.rs"
+   ],
+   "write": [
+    "docs/evidence/packed-size-20261212/",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/evidence/packed-collect-20261212/README.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Compare preflight size and size plus encode with Prost at the same ownership and update count. Separate one-time cache cost from repeated sends. Keep any alternative representation in an isolated consumer.",
+   "accept": [
+    "Check generated serialized_len against Prost encoded_len on built, parsed and edited fixed32 fields. Measure bytes and calls per phase, CPU and elapsed time for 1, 2 and 8 writes. Cover both sinks, matching bytes and a shared-host identical-binary control. Include the fresh 5 MB case and document omissions.",
+    "Check edits after sizing through the generated API on stable and MSRV, including size changes at a length prefix boundary, append output, and repeated encoding. Link a reproducible report and concrete next gate."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A7",
+    "A13",
+    "A14",
+    "A15"
+   ],
+   "status": "done",
+   "evidence": [
+    "On 6092560, bash docs/evidence/packed-size-20261212/replay.sh checks the archived baseline and paired clocks, calls and requested bytes against Prost 0.14.4. See the README for a fresh capture. The generated sizer allocated a 5 MB payload on built and edited fields. Without a size query, the first write incurred that cost. Parsed forwarding avoided both.",
+    "Current pbrs reached median 3× on both clocks in 16/18 small and 4/18 large totals with the default allocator. The isolated PK-14d combined trial eliminated the payload allocation but crossed the 2% CPU loss threshold on 3 small and 2 large totals. Fresh 5 MB build, size and one reused write reached 0.517× current and 2.581× trial versus Prost. The heap control gave 2.086× and 3.714×. Results are dev-loop stage sums on a shared host.",
+    "At 7682e73, cargo test --locked -p pbrs --test repeated_storage packed_size_before_edit covers the 16 KiB length transition, same-size edits, a prefixed output and repeat writes. All 14 storage tests passed on stable and Rust 1.85, plus the trial on stable. Both passed the Google v35.1 required suite twice and recommended once through Edition 2023. The runtime and generator remain unchanged.",
+    "Measure full update loops and minor faults without byte checks between writes on isolated cores. Include peak live bytes, fresh and reused buffers, both allocator controls and realistic send counts. Retain the small, parsed and frozen controls. Request tails remain open."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "GN-02",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-15",
    "title": "Tune medium-string ownership thresholds",
    "lane": "PK",
