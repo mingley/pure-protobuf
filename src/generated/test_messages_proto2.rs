@@ -13512,7 +13512,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             self.cold_mut()
                                 .packed_int32
-                                .append_wire(::pbrs::rt::Wire::ensure(wire, data).window(s, e))?;
+                                .append_varint_run(wire, data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -13554,7 +13554,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             self.cold_mut()
                                 .packed_int64
-                                .append_wire(::pbrs::rt::Wire::ensure(wire, data).window(s, e))?;
+                                .append_varint_run(wire, data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -13596,7 +13596,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             self.cold_mut()
                                 .packed_uint32
-                                .append_wire(::pbrs::rt::Wire::ensure(wire, data).window(s, e))?;
+                                .append_varint_run(wire, data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -13638,7 +13638,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             self.cold_mut()
                                 .packed_uint64
-                                .append_wire(::pbrs::rt::Wire::ensure(wire, data).window(s, e))?;
+                                .append_varint_run(wire, data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -13680,7 +13680,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             self.cold_mut()
                                 .packed_sint32
-                                .append_wire(::pbrs::rt::Wire::ensure(wire, data).window(s, e))?;
+                                .append_varint_run(wire, data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -13726,7 +13726,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             self.cold_mut()
                                 .packed_sint64
-                                .append_wire(::pbrs::rt::Wire::ensure(wire, data).window(s, e))?;
+                                .append_varint_run(wire, data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -14013,7 +14013,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             self.cold_mut()
                                 .packed_bool
-                                .append_wire(::pbrs::rt::Wire::ensure(wire, data).window(s, e))?;
+                                .append_varint_run(wire, data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -14055,7 +14055,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             self.cold_mut()
                                 .packed_nested_enum
-                                .append_wire(::pbrs::rt::Wire::ensure(wire, data).window(s, e))?;
+                                .append_varint_run(wire, data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()

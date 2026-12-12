@@ -904,7 +904,7 @@ pub(crate) fn emit_merge_arm(
                 } else {
                     let _ = writeln!(
                         src,
-                        "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; {st}.append_wire({runtime}::rt::Wire::ensure(wire, data).window(s, e))?; }}"
+                        "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; {st}.append_varint_run(wire, data, s, e)?; }}"
                     );
                 }
             } else {

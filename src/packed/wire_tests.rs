@@ -241,6 +241,37 @@ fn fixed_appends_replace_cached_bytes_only_after_validation() {
 }
 
 #[test]
+fn varint_runs_keep_the_first_payload_lazy_and_reuse_shared_input() {
+    let data = [0x0a, 2, 0x81, 0];
+    let mut root = None;
+    let mut ids = PackedI64::new();
+    ids.append_varint_run(&mut root, &data, 2, data.len())
+        .unwrap();
+    assert!(root.is_none());
+    assert!(ids.inner.as_ref().unwrap().decoded.get().is_none());
+    assert_eq!(ids.packed_bytes(), Some([1].as_slice()));
+
+    let shared = crate::rt::Bytes::copy_from_slice(&data);
+    let mut root = Some(Wire::from_bytes(shared.clone()));
+    let mut ids = PackedI64::new();
+    ids.append_varint_run(&mut root, &shared, 2, shared.len())
+        .unwrap();
+    let inner = ids.inner.as_ref().unwrap();
+    assert!(inner.decoded.get().is_none());
+    let window = inner.wire.as_ref().unwrap();
+    assert_eq!(window.as_slice().as_ptr(), shared[2..].as_ptr());
+    assert_eq!(ids.packed_bytes(), Some([1].as_slice()));
+
+    // A later run has its own input and needs no parent backing.
+    let mut next = None;
+    assert!(ids.append_varint_run(&mut next, &[0x80, 0], 0, 1).is_err());
+    assert_eq!(ids.packed_bytes(), Some([1].as_slice()));
+    ids.append_varint_run(&mut next, &[2, 3], 0, 1).unwrap();
+    assert!(next.is_none());
+    assert_eq!(ids.packed_bytes(), Some([1, 2].as_slice()));
+}
+
+#[test]
 fn fixed_runs_preserve_lazy_bytes_and_invalidate_caches_on_merge() {
     let mut field = Packed::<Ieee64>::new();
     let first = 0x7ff8_0000_0000_0001u64.to_le_bytes();

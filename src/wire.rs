@@ -336,12 +336,49 @@ pub fn validate_varints(buf: &[u8]) -> Result<(), ParseError> {
     Ok(())
 }
 
+/// Check mixed-width runs in overlapping windows. The first window starts
+/// at a value boundary. Each subsequent window includes the previous nine
+/// bytes, so we can check every possible tenth byte without carrying state.
+#[inline(never)]
+fn validate_mixed_runs(mut buf: &[u8]) -> Result<&[u8], ParseError> {
+    const WINDOW: usize = 64;
+    const STEP: usize = WINDOW - 9;
+    while let Some(chunk) = buf.first_chunk::<WINDOW>() {
+        let mut mask = 0_u64;
+        for (i, part) in chunk.chunks_exact(16).enumerate() {
+            mask |= u64::from(cont_mask16(part.try_into().unwrap())) << (16 * i);
+        }
+
+        // Bit i of each mask marks a run ending at byte i. A tenth byte
+        // after nine continuations must terminate with payload 0 or 1.
+        let pairs = mask & (mask << 1);
+        let fours = pairs & (pairs << 2);
+        let eights = fours & (fours << 4);
+        let mut tenths = (eights << 1) & (mask << 9);
+        while tenths != 0 {
+            if chunk[tenths.trailing_zeros() as usize] > 1 {
+                return Err(ParseError::new("varint overflow"));
+            }
+            tenths &= tenths - 1;
+        }
+
+        if buf.len() < WINDOW + STEP {
+            // Only the last window needs to find a value boundary.
+            // Recheck the unfinished suffix with the ordinary tail.
+            return Ok(&buf[WINDOW - mask.leading_ones() as usize..]);
+        }
+        buf = &buf[STEP..];
+    }
+    Ok(buf)
+}
+
 /// SIMD bulk validation over the 16-byte-chunk portion of `buf` starting
 /// at a varint boundary. Returns the next boundary with fewer than
 /// 16 bytes left. A terminator at the end of each eight-byte half proves
 /// that no varint in the chunk reaches the tenth byte where overflow is
 /// possible. Otherwise handle a leading nine- or ten-byte value directly,
-/// or check the run across the middle and advance to the last terminator.
+/// switch to overlapping windows for longer mixed runs, or check the
+/// run across the middle and advance to the last terminator.
 /// Out-of-line by design: one call per field keeps the `validate_varints`
 /// shell (and its inlining) unchanged for short buffers.
 #[inline(never)]
@@ -370,6 +407,10 @@ fn validate_bulk_16(buf: &[u8]) -> Result<usize, ParseError> {
                 }
                 remaining = rest;
             }
+            continue;
+        }
+        if remaining.len() >= 64 {
+            remaining = validate_mixed_runs(remaining)?;
             continue;
         }
         // Eight leading continuations now prove a nine-byte value.
@@ -1181,6 +1222,44 @@ mod tests {
                         validate_varints(input),
                         validate_varints_reference(input),
                         "mask {mask:#06x}, input {input:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn varint_validation_checks_tenths_across_overlapping_windows() {
+        // A two-byte value across byte 7 forces the mixed-width path.
+        // Vary both the alignment of the long value and the available tail.
+        let step = if cfg!(miri) { 23 } else { 1 };
+        for start in (9..=184).step_by(step) {
+            for tenth in [0, 1, 2, 127, 128, 255] {
+                let mut bytes = [2; 211];
+                bytes[7..9].copy_from_slice(&[0x80, 1]);
+                bytes[start..start + 9].fill(0xff);
+                bytes[start + 9] = tenth;
+                for len in [
+                    63,
+                    64,
+                    65,
+                    118,
+                    119,
+                    120,
+                    174,
+                    start + 9,
+                    start + 10,
+                    bytes.len(),
+                ] {
+                    let input = &bytes[..len];
+                    if let Ok(end) = validate_bulk_16(input) {
+                        assert!(input.len() - end < 16);
+                        assert!(validate_varints_reference(&input[..end]).is_ok());
+                    }
+                    assert_eq!(
+                        validate_varints(input),
+                        validate_varints_reference(input),
+                        "start {start}, tenth {tenth}, length {len}"
                     );
                 }
             }

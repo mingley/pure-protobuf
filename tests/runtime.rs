@@ -644,6 +644,43 @@ fn packed_varints_share_input_with_interleaved_bytes() {
 }
 
 #[test]
+fn packed_varints_check_each_tenth_byte_before_the_first_read() {
+    // One 120-byte run of field 76. The last bytes of four negative
+    // values fall inside a window, at the first overlap and at the end.
+    let mut input = vec![0xe2, 4, 120];
+    input.resize(123, 0);
+    let payload = &mut input[3..];
+    payload[7..9].copy_from_slice(&[0x80, 1]);
+    for start in [14, 24, 55, 110] {
+        payload[start..start + 9].fill(0xff);
+        payload[start + 9] = 1;
+    }
+    let parsed = TestAllTypesProto3::parse(&input).unwrap();
+    assert_eq!(
+        parsed
+            .packed_int64()
+            .iter()
+            .filter(|&n| n != 0)
+            .collect::<Vec<_>>(),
+        [128, -1, -1, -1, -1]
+    );
+    assert_eq!(Serialize::serialize(&parsed).unwrap(), input);
+
+    for offset in [23, 33, 64, 119] {
+        input[3 + offset] = 2;
+        assert!(TestAllTypesProto3::parse(&input).is_err());
+        assert!(TestAllTypesProto3::parse_bytes(input.clone().into()).is_err());
+        input[3 + offset] = 1;
+    }
+    // The tag 8 would be a legal ninth byte if the decoder read past the field.
+    input.truncate(input.len() - 2);
+    input[2] -= 2;
+    input.extend_from_slice(&[8, 7]);
+    assert!(TestAllTypesProto3::parse(&input).is_err());
+    assert!(TestAllTypesProto3::parse_bytes(input.into()).is_err());
+}
+
+#[test]
 fn packed_wide_int64_runs_read_and_reserialize_in_order() {
     let values = [
         i64::MAX,

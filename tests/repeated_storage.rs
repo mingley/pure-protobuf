@@ -304,6 +304,37 @@ fn slice_append_reuses_decoded_storage_after_encoding() -> Result<(), pbrs::Pars
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
+fn split_varint_runs_reuse_the_field_after_the_first_payload() -> Result<(), pbrs::ParseError> {
+    use pbrs::gencode::TestAllTypesProto3;
+    use pbrs::{Parse, Serialize};
+
+    // Field 76, eight packed pairs. Empty runs should have no effect.
+    let mut input = Vec::new();
+    for n in (0..16_u8).step_by(2) {
+        input.extend([0xe2, 4, 2, n, n + 1]);
+    }
+    let (parsed, requests) = measure(|| TestAllTypesProto3::parse(black_box(&input)));
+    let message = parsed?;
+    assert!(
+        requests <= 6,
+        "cold storage, wire, field and values: {requests}"
+    );
+    assert!(message.packed_int64().iter().eq(0..16));
+    let mut expected = vec![0xe2, 4, 16];
+    expected.extend(0..16_u8);
+    assert_eq!(message.serialize().unwrap(), expected);
+
+    input.extend([0xe2, 4, 0]);
+    let shared = TestAllTypesProto3::parse_bytes(pbrs::rt::Bytes::copy_from_slice(&input))?;
+    assert_eq!(shared.serialize().unwrap(), expected);
+    input.extend([0xe2, 4, 1, 0x80]);
+    assert!(TestAllTypesProto3::parse(&input).is_err());
+    assert!(TestAllTypesProto3::parse_bytes(input.into()).is_err());
+    Ok(())
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
 fn packed_varint_parse_reuses_an_existing_shared_input() -> Result<(), Box<dyn std::error::Error>> {
     use pbrs::gencode::TestAllTypesProto3;
     use pbrs::rt::Bytes;

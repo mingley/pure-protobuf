@@ -1804,7 +1804,7 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                         let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                         self.cold_mut()
                             .repeated_foreign_enum
-                            .append_wire(::pbrs::rt::Wire::ensure(wire, data).window(s, e))?;
+                            .append_varint_run(wire, data, s, e)?;
                     }
                     ::pbrs::rt::WIRE_VARINT => {
                         self.cold_mut()

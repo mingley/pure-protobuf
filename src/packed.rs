@@ -456,6 +456,27 @@ impl<C: PackedCodec> Packed<C> {
         }
     }
 
+    /// Generated parsers can merge a packed varint run from the input slice.
+    #[doc(hidden)]
+    pub fn append_varint_run(
+        &mut self,
+        wire: &mut Option<Wire>,
+        data: &[u8],
+        start: usize,
+        end: usize,
+    ) -> Result<(), ParseError> {
+        // Later runs decode immediately. A final borrowed payload can stay
+        // lazy without copying or retaining the rest of the input. Keep the
+        // existing Wire offset check for inputs larger than u32::MAX.
+        if data.len() <= u32::MAX as usize
+            && (self.inner.is_some() || (end == data.len() && wire.is_none()))
+        {
+            self.append_bytes(&data[start..end])
+        } else {
+            self.append_wire(Wire::ensure(wire, data).window(start, end))
+        }
+    }
+
     /// Append a packed payload without its field tag or length.
     ///
     /// Fixed-width codecs decode directly. Other codecs copy the first
