@@ -13176,7 +13176,7 @@
   {
    "id": "QG-21",
    "title": "Keep conformance descriptors complete with a partial protobuf checkout",
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex",
    "lane": "QG",
    "milestone": "M2",
@@ -13212,6 +13212,10 @@
    ],
    "relates": [
     "PK-32c"
+   ],
+   "evidence": [
+    "1afaef27e34cc9cf8cdb81c2dd39241d295a413c requires a complete fixture list before running protoc. The old sparse SDK produced 31,431 bytes and 1,049 unexpected failures. The fixed script produced the same 74,748 bytes on sparse and complete Google v35.1 inputs. The isolated build-script fixture failed before and passed after.",
+    "Replay cargo test --locked -p pbrs --test build_script_fallback and the commands in docs/evidence/repeated-scalar-copy-20261212/README.md. conformance.json records 5,631 binary/JSON and 909 text successes on each required and recommended pass through Edition 2023. This is the native testee. Original Google Rust test-program limits remain independent."
    ]
   },
   {
@@ -14383,7 +14387,7 @@
   {
    "id": "PK-32c",
    "title": "Isolate primitive repeated-field copy costs on warm vectors",
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex",
    "lane": "PK",
    "milestone": "M1",
@@ -14427,6 +14431,11 @@
    "relates": [
     "PK-32",
     "PK-32a"
+   ],
+   "evidence": [
+    "cbad8724ab673db662cd3ec8c468ef2823bcd409 copies primitive slices and skips cache invalidation on first use. Warm 256-ID replacement reached 23.23 ns median process CPU versus 40.64 before and 22.35 for Prost. The four 64/256-ID targets improved in every longer pair. All 37 cases passed the instruction and allocation limits.",
+    "Replay python3 -B docs/evidence/repeated-scalar-copy-20261212/measure.py samples and the repeat and empty controls in its README.md. A fresh empty ID copy still lost 21 of 24 CPU pairs. Isolate the 38 Ir to prepare packed mutation. Keep append and parse-replace-serialize controls. The 3× target and PK-32 remain open.",
+    "All seven scalar categories, generated guide consumer, arena, shared kernel, Rust 1.85 and embedded alloc-only checks passed. Full native conformance required QG-21 for a partial SDK. No generator, wire policy or layout change."
    ]
   },
   {

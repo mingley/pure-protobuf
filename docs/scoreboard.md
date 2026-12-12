@@ -110,6 +110,11 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   requests and Prost still led (7.53 vs 13.71 ns). Copying 64 short
   strings reached 2.385–2.756× Prost but requested more bytes.
   [Copy, reuse and round-trip results](evidence/repeated-copy-20261212/README.md)
+- On `cbad872`, copying 256 IDs into a reused vector took 23.23 ns of
+  CPU, down from 40.64 ns. Prost took 22.35 ns. The longer pbrs-only
+  repeat improved on all populated sizes, while a fresh empty copy lost
+  21 of 24 pairs on three CPUs. The 64-ID round trip was flat.
+  [Scalar copy results and losses](evidence/repeated-scalar-copy-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with
