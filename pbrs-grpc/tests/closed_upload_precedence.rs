@@ -11,6 +11,7 @@
 )]
 
 use bytes::Bytes;
+use pbrs_grpc::binlog::{BinaryLogFilter, BinaryLogger, EventType, Payload, VecSink};
 use pbrs_grpc::codec::CodecMessage;
 use pbrs_grpc::hello::HelloReply;
 use pbrs_grpc::{Channel, ChannelConfig, Code, Request, Status, StreamSender};
@@ -191,11 +192,10 @@ impl AsyncWrite for PeerWriteWitness {
 #[derive(Clone, Copy, Debug)]
 enum Case {
     HttpError,
-    GrpcError,
+    GrpcError(Code, h2::Reason),
     HttpInitialOk,
     GrpcInitialOk,
     Refused,
-    NoError,
     LocalProducer,
     LocalBudget,
     LocalEncode,
@@ -209,7 +209,7 @@ impl Case {
     }
 
     fn grpc_response(self) -> bool {
-        matches!(self, Self::GrpcError | Self::GrpcInitialOk | Self::NoError)
+        matches!(self, Self::GrpcError(..) | Self::GrpcInitialOk)
     }
 
     fn initial_ok(self) -> bool {
@@ -219,7 +219,7 @@ impl Case {
     fn reset_reason(self) -> h2::Reason {
         match self {
             Self::Refused => h2::Reason::REFUSED_STREAM,
-            Self::NoError => h2::Reason::NO_ERROR,
+            Self::GrpcError(_, reason) => reason,
             _ => h2::Reason::CANCEL,
         }
     }
@@ -227,7 +227,7 @@ impl Case {
 
 type TestCall = Pin<Box<dyn Future<Output = Result<(), Status>> + Send>>;
 
-async fn exercise_closed_upload(bidi: bool, case: Case) {
+async fn exercise_closed_upload(bidi: bool, case: Case, sink: Option<Arc<VecSink>>) {
     let (client_io, peer_io) = tokio::io::duplex(64 * 1024);
     let (headers_tx, headers_rx) = oneshot::channel();
     let (reset_tx, reset_rx) = oneshot::channel();
@@ -265,9 +265,12 @@ async fn exercise_closed_upload(bidi: bool, case: Case) {
                     .status(if case.grpc_response() { 200 } else { 503 })
                     .header("content-type", "application/grpc")
                     .header("x-terminal", "peer");
-                if case.grpc_response() || case.initial_ok() {
-                    response =
-                        response.header("grpc-status", if case.initial_ok() { "0" } else { "8" });
+                if let Case::GrpcError(code, _) = case {
+                    response = response
+                        .header("grpc-status", code as u32)
+                        .header("grpc-message", "queued%20rejection");
+                } else if case.initial_ok() {
+                    response = response.header("grpc-status", "0");
                 }
                 let mut send = respond
                     .send_response(response.body(()).unwrap(), case.grpc_response())
@@ -319,6 +322,13 @@ async fn exercise_closed_upload(bidi: bool, case: Case) {
     )
     .await
     .expect("channel");
+    let channel = match sink {
+        Some(sink) => channel.binary_logger(BinaryLogger::new(
+            BinaryLogFilter::parse("*").unwrap(),
+            sink,
+        )),
+        None => channel,
+    };
     let channel = if matches!(case, Case::LocalBudget) {
         channel.byte_budget(1)
     } else {
@@ -389,7 +399,8 @@ async fn exercise_closed_upload(bidi: bool, case: Case) {
         .expect_err("the request must fail");
     let expected = match case {
         Case::HttpError | Case::Refused => Code::Unavailable,
-        Case::GrpcError | Case::NoError | Case::LocalBudget => Code::ResourceExhausted,
+        Case::GrpcError(code, _) => code,
+        Case::LocalBudget => Code::ResourceExhausted,
         Case::LocalProducer | Case::LocalEncode => Code::InvalidArgument,
         Case::HttpInitialOk | Case::GrpcInitialOk | Case::CallerCancel => Code::Cancelled,
         Case::DeadlineAndCancel => Code::DeadlineExceeded,
@@ -401,13 +412,16 @@ async fn exercise_closed_upload(bidi: bool, case: Case) {
         "budget must be released after failure; bidi={bidi}, case={case:?}"
     );
     match case {
-        Case::HttpError | Case::GrpcError | Case::NoError => {
+        Case::HttpError | Case::GrpcError(..) => {
             assert_eq!(status.metadata().get("x-terminal"), Some("peer"));
         }
         Case::LocalProducer => assert_eq!(status.message(), "local producer"),
         Case::LocalEncode => assert_eq!(status.message(), "local encoder"),
         Case::CallerCancel => assert_eq!(status.message(), "cancelled"),
         _ => {}
+    }
+    if matches!(case, Case::GrpcError(..)) {
+        assert_eq!(status.message(), "queued rejection");
     }
     peer.abort();
 }
@@ -417,20 +431,72 @@ async fn closed_upload_prefers_queued_rejection_without_masking_local_failures()
     for bidi in [false, true] {
         for case in [
             Case::HttpError,
-            Case::GrpcError,
+            Case::GrpcError(Code::ResourceExhausted, h2::Reason::CANCEL),
             Case::HttpInitialOk,
             Case::GrpcInitialOk,
             Case::Refused,
-            Case::NoError,
+            Case::GrpcError(Code::ResourceExhausted, h2::Reason::NO_ERROR),
             Case::LocalProducer,
             Case::LocalBudget,
             Case::LocalEncode,
             Case::CallerCancel,
         ] {
-            exercise_closed_upload(bidi, case).await;
+            exercise_closed_upload(bidi, case, None).await;
         }
     }
     // The bidi fast path also accepts a deadline; both signals must resolve
     // to the deadline when it has already expired.
-    exercise_closed_upload(true, Case::DeadlineAndCancel).await;
+    exercise_closed_upload(true, Case::DeadlineAndCancel, None).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closed_upload_logs_the_winning_peer_trailer_even_for_cancellation_codes() {
+    for bidi in [false, true] {
+        for reason in [h2::Reason::NO_ERROR, h2::Reason::CANCEL] {
+            for code in [
+                Code::ResourceExhausted,
+                Code::Cancelled,
+                Code::DeadlineExceeded,
+            ] {
+                let sink = Arc::new(VecSink::new());
+                let case = Case::GrpcError(code, reason);
+                exercise_closed_upload(bidi, case, Some(sink.clone())).await;
+
+                let records = sink.records();
+                assert!(!records.iter().any(|r| r.entry.event == EventType::Cancel));
+                let trailers: Vec<_> = records
+                    .iter()
+                    .filter(|r| r.entry.event == EventType::ServerTrailer)
+                    .collect();
+                assert_eq!(trailers.len(), 1, "bidi={bidi}, case={case:?}");
+                let Some(Payload::Trailer(trailer)) = &trailers[0].entry.payload else {
+                    panic!("missing trailer payload");
+                };
+                assert_eq!(trailer.status_code, code as u32);
+                assert_eq!(trailer.status_message, "queued rejection");
+                assert!(
+                    trailer
+                        .metadata
+                        .iter()
+                        .any(|(k, v)| k == "x-terminal" && v == b"peer")
+                );
+            }
+        }
+
+        check_logged_cancel(bidi, Case::CallerCancel).await;
+    }
+    check_logged_cancel(true, Case::DeadlineAndCancel).await;
+}
+
+async fn check_logged_cancel(bidi: bool, case: Case) {
+    let sink = Arc::new(VecSink::new());
+    exercise_closed_upload(bidi, case, Some(sink.clone())).await;
+    // A message callback can race cancellation. Check only terminal signals.
+    let terminal: Vec<_> = sink
+        .records()
+        .iter()
+        .map(|record| record.entry.event)
+        .filter(|event| matches!(event, EventType::Cancel | EventType::ServerTrailer))
+        .collect();
+    assert_eq!(terminal, [EventType::Cancel], "bidi={bidi}, case={case:?}");
 }

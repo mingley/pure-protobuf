@@ -904,9 +904,11 @@ fn closed_upload_transport_failure(
         }
     }
     let final_status = prefer_closed_deadline(status, deadline);
-    if !is_direct_cancellation(&final_status) {
-        if let (Some(tap), Some((trailers, trailer_status))) = (tap, &rejection_trailer) {
-            tap.log_trailer_from(trailers, trailer_status, || send.tcp_peer());
+    if let (Some(tap), Some((trailers, peer_code))) = (tap, rejection_trailer) {
+        // The peer can itself return CANCELLED or DEADLINE_EXCEEDED. Only
+        // suppress its trailer if a local deadline replaced the rejection.
+        if final_status.code() == peer_code {
+            tap.log_trailer_from(&trailers, &final_status, || send.tcp_peer());
         }
     }
     final_status
@@ -923,7 +925,7 @@ fn prefer_closed_upload_head(
     status: &mut Status,
     head: Result<http::Response<backend::RecvStream>, TransportError>,
     reset: bool,
-    rejection_trailer: &mut Option<(crate::metadata::Metadata, Status)>,
+    rejection_trailer: &mut Option<(crate::metadata::Metadata, Code)>,
 ) {
     match head {
         // Reset can erase EOS: after it, only HTTP status and headers are
@@ -932,7 +934,7 @@ fn prefer_closed_upload_head(
             if let Some((rejection, trailers)) =
                 peer_rejection_with_metadata_from_head(&head, reset.then_some(true))
             {
-                *rejection_trailer = Some((trailers, rejection.clone()));
+                *rejection_trailer = Some((trailers, rejection.code()));
                 *status = rejection;
             }
         }
