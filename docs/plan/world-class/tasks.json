@@ -3758,6 +3758,61 @@
    ]
   },
   {
+   "id": "PK-18a",
+   "title": "Speed up descriptor pool lookup and document cache limits",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-06",
+    "SB-07"
+   ],
+   "read": [
+    "src/dynamic.rs",
+    "src/table.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-person-20261207/pool-reuse/README.md"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "src/table.rs",
+    "src/lib.rs",
+    "docs/guides/codegen.md",
+    "docs/evidence/descriptor-cache-20261212/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Reduce work during FileDescriptorSet lookup and loading without changing cache placement, ownership or schema validation. Make cache hits, collisions and profile-specific reflection entry points clear in rustdoc.",
+   "accept": [
+    "Record pre-change profiles and compare public loads, cached requests and forced slot collisions. Preserve exact byte matching, copy-on-write and malformed input behavior. Separate a warm lookup from a new prost-reflect decode.",
+    "Exercise the public descriptor and table docs with reflection on and off, check an independent consumer, and keep qualified performance and broad parity open."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A12"
+   ],
+   "status": "done",
+   "evidence": [
+    "d90ac6f2e1b8bcdef765db14421fe9257d35ca2b keeps the original 64 slots and byte identity, sums pairs independently and selects a slot once. Prefix, malformed, colliding and concurrent loads are covered. The guide shows how to reuse a pool. A broken rustdoc table link without reflection reproduced at 5960aed and now passes with -D warnings.",
+    "bash docs/evidence/descriptor-cache-20261212/replay.sh checks base.json, trial.json, samples.json and first.json. Fresh taskset -c 2 bash docs/evidence/descriptor-cache-20261212/replay.sh <new-dir> reproduced the result with protoc 35.1 and verified Person edits, optional presence and unknown fields with Prost 0.14.4 and prost-reflect 0.16.5.",
+    "Dev-loop vs 5960aed on four schemas. Repeated identical DescriptorPool loads cost 69.30–72.61% fewer instructions, zero allocations and 4.83–5.66× less CPU time. The initial small cold-load slowdown did not reproduce in 120 pairs. Fresh pools under collisions still cost more CPU and requested bytes than prost-reflect on all four inputs. Next isolate source information and options in parse_pool_inner. PK-18 remains open for real schemas and broader parity.",
+    "cargo test --offline --locked -p pbrs --lib --test dynamic --test dynamic_required_merge --test depth --test conformance_json_output passed 280 tests. Rust 1.85.0 and 1.100.0 passed 155 reflect-only library tests and the DescriptorPool doctest each. Strict rustdoc with and without reflect, scoped Clippy, alloc-only thumbv7em-none-eabi and cargo fmt passed. Run the conformance JSON integration target with default features because it imports pbrs::gencode.",
+    "./scripts/conformance.sh with the pinned v35.1 runner passed the two required runs and recommended run through Edition 2023, each with 5,631 binary/JSON and 909 text cases and no failures or skips."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-18",
+    "GN-03"
+   ]
+  },
+  {
    "id": "PK-19",
    "title": "Speed merge, clone and size, and publish PGO guidance",
    "lane": "PK",
