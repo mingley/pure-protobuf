@@ -1,0 +1,6 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index 336336e..f3ab0bf 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -460,0 +461 @@ impl<C: PackedCodec> Packed<C> {
++    #[inline(never)]

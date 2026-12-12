@@ -2432,6 +2432,123 @@
    ]
   },
   {
+   "id": "PK-04k",
+   "title": "Reuse the decoded field when merging later packed wire runs",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04g",
+    "PK-14l",
+    "PK-14n"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "src/codegen/parse.rs",
+    "docs/evidence/packed-segments-20261212/README.md",
+    "docs/evidence/packed-fixed-view-20261212/README.md",
+    "docs/evidence/packed-loop-20261212/README.md"
+   ],
+   "write": [
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "docs/evidence/packed-varint-merge-20261212/"
+   ],
+   "deliverable": "Check whether sharing the validated append path can avoid replacing the field box on each wire merge while preserving the first lazy run and error behavior.",
+   "accept": [
+    "Reproduce 16 small int64 values in eight runs and compare generated parse, first read, write and edit against Prost. Cover split and mixed input, canonical bytes and invalid segments.",
+    "Preserve cached reads, initial lazy input, fixed-width handling, validation and recovery after decode failure or panic. Test storage through the public API.",
+    "Keep both consumer layouts and independent single-run controls. Compare CPU, elapsed time, allocated bytes, requests and instructions. Record losses and hold back a patch that fails the local win rule."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "shared-out",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "On 1359426 the shared merge_validated experiment cut eight-run int64 parse from 13 to 6 requests on TestAllTypesProto3 and 12 to 5 on Ids. First-run controls regressed. Parsing 256 ascending values measured 0.950× and 0.958× the baseline on two CPUs. The patch is held. See docs/evidence/packed-varint-merge-20261212/README.md for the patch, repeat and details.",
+    "The public wire append regression went from one extra allocation to zero on the experiment. Fifty focused tests passed, including recovery after a second decoder errors or panics. The code stays out of the runtime. PK-04l separately tests generated callers.",
+    "At 1e9ace7eb5f2f527f551f69dd6262b2f0358caec the unchanged runtime passes the expanded custom-decoder recovery test with a lazy first wire run and both a failed and panicking second decode. No runtime change shipped."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
+   "id": "PK-04l",
+   "title": "Avoid redundant wire windows in generated packed varint parsers",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04k"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "src/codegen/parse.rs",
+    "docs/evidence/packed-segments-20261212/README.md",
+    "docs/evidence/packed-fixed-view-20261212/README.md",
+    "docs/evidence/packed-loop-20261212/README.md"
+   ],
+   "write": [
+    "src/codegen/parse.rs",
+    "src/generated/",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "tests/runtime.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "docs/evidence/packed-varint-merge-20261212/"
+   ],
+   "deliverable": "Use direct slice appends when the parser can avoid a wire window. Preserve shared input, existing runtime APIs, canonicalization and the single-run fast path.",
+   "accept": [
+    "Compare small int64 runs in both generated consumers, keeping the negative, cached, fixed-width and mixed unpacked controls. Measure parse, first read, edit, write, CPU, elapsed, allocations and instructions. Hold a version that regresses the primary controls.",
+    "Check borrowed, shared and mixed-field parsing, invalid input, canonical bytes, old generated consumers, regeneration, Google conformance, MSRV and alloc-only."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "shared-out",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "At baseline 1359426c4b0a4ce4a1493ae442e2df7b2bf052d9, compare generated Ids and TestAllTypesProto3 with Prost 0.14.4. Replay both studies with bash docs/evidence/packed-varint-merge-20261212/replay.sh. The helper reduced eight-run 16-ID parse requests from 12 to 5 for Ids and 13 to 6 for the full message.",
+    "Held the helper. Parsing 16 mixed IDs in eight runs was 1.71× as fast as pbrs but only 0.55× Prost. None of 24 cases reached 3× on both clocks. All 23 independent controls met the 1% regression guard, but a single run of 256 mixed IDs lost 29 of 32 CPU pairs and slowed about 3% across two CPUs. Next isolate validation, copies and alignment in independent builds.",
+    "The helper tree e31ecdc4712039a556870dc2f77bb2dc55738a74 passed Google v35.1 through Edition 2023, shared consumers, regeneration, stable, Rust 1.85 and alloc-only. See docs/evidence/packed-varint-merge-20261212/README.md for the held patch and limits.",
+    "Test-only 1e9ace7eb5f2f527f551f69dd6262b2f0358caec covers nested varints, truncation, split runs and shared input. The existing parse_bytes path used two requests versus three from a slice for 16 IDs with buffer preparation and first read excluded. Selected suites passed 336 stable, 287 Rust 1.85 and ten no-default tests plus alloc-only. Run bash docs/evidence/packed-varint-merge-20261212/google.sh and cargo test --locked -p pbrs --test runtime packed_varint."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

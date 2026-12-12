@@ -1,0 +1,119 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index c9752d5..e80510c 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -493,14 +493 @@ impl<C: PackedCodec> Packed<C> {
+-        // Keep the field allocation ahead of the growing values buffer.
+-        // Publish only after decoding succeeds. A custom decoder can write
+-        // a prefix and then fail.
+-        let mut items = self.take_vec()?;
+-        let inner = self.inner.get_or_insert_with(|| {
+-            Box::new(PackedInner {
+-                wire: None,
+-                decoded: OnceLock::new(),
+-                encoded: OnceLock::new(),
+-            })
+-        });
+-        C::decode(buf, &mut items)?;
+-        inner.decoded = OnceLock::from(items);
+-        Ok(())
++        self.merge_validated(buf)
+@@ -530,11 +517 @@ impl<C: PackedCodec> Packed<C> {
+-            Some(_) => {
+-                let mut items = self.take_vec()?;
+-                C::decode(w.as_slice(), &mut items)?;
+-                let d = OnceLock::new();
+-                let _ = d.set(items);
+-                self.inner = Some(Box::new(PackedInner {
+-                    wire: None,
+-                    decoded: d,
+-                    encoded: OnceLock::new(),
+-                }));
+-            }
++            Some(_) => return self.merge_validated(w.as_slice()),
+@@ -544,0 +522,17 @@ impl<C: PackedCodec> Packed<C> {
++    fn merge_validated(&mut self, buf: &[u8]) -> Result<(), ParseError> {
++        // Keep the field allocation ahead of the growing values buffer.
++        // Publish only after decoding succeeds. A custom decoder can write
++        // a prefix and then fail.
++        let mut items = self.take_vec()?;
++        let inner = self.inner.get_or_insert_with(|| {
++            Box::new(PackedInner {
++                wire: None,
++                decoded: OnceLock::new(),
++                encoded: OnceLock::new(),
++            })
++        });
++        C::decode(buf, &mut items)?;
++        inner.decoded = OnceLock::from(items);
++        Ok(())
++    }
++
+diff --git a/src/packed/wire_tests.rs b/src/packed/wire_tests.rs
+index 7374550..2f05494 100644
+--- a/src/packed/wire_tests.rs
++++ b/src/packed/wire_tests.rs
+@@ -528,9 +528,15 @@ fn fixed_byte_append_does_not_publish_a_failed_decode() {
+-    for value in [2, 3] {
+-        let mut field = Packed::<Fixed>::new();
+-        field.append_bytes(&[1]).expect("first run");
+-        assert_eq!(field.packed_bytes(), Some([1].as_slice()));
+-        let result = catch_unwind(AssertUnwindSafe(|| field.append_bytes(&[value])));
+-        if value == 2 {
+-            assert!(matches!(result, Ok(Err(_))));
+-        } else {
+-            assert!(result.is_err());
++    fn check(append: impl Fn(&mut Packed<Fixed>, &[u8]) -> Result<(), ParseError>) {
++        for value in [2, 3] {
++            let mut field = Packed::<Fixed>::new();
++            append(&mut field, &[1]).expect("first run");
++            assert_eq!(field.packed_bytes(), Some([1].as_slice()));
++            let result = catch_unwind(AssertUnwindSafe(|| append(&mut field, &[value])));
++            if value == 2 {
++                assert!(matches!(result, Ok(Err(_))));
++            } else {
++                assert!(result.is_err());
++            }
++            assert_eq!(field.packed_bytes(), None);
++            append(&mut field, &[4]).expect("new run");
++            assert_eq!(field.as_slice(), [4]);
++            assert_eq!(field.packed_bytes(), Some([4].as_slice()));
+@@ -538,4 +543,0 @@ fn fixed_byte_append_does_not_publish_a_failed_decode() {
+-        assert_eq!(field.packed_bytes(), None);
+-        field.append_bytes(&[4]).expect("new run");
+-        assert_eq!(field.as_slice(), [4]);
+-        assert_eq!(field.packed_bytes(), Some([4].as_slice()));
+@@ -542,0 +545,4 @@ fn fixed_byte_append_does_not_publish_a_failed_decode() {
++
++    check(Packed::append_bytes);
++    // The first wire run stays lazy. Its decode succeeds before the next fails.
++    check(|field, buf| field.append_wire(Wire::from_slice(buf)));
+diff --git a/tests/repeated_storage.rs b/tests/repeated_storage.rs
+index 723e4d2..1553fe6 100644
+--- a/tests/repeated_storage.rs
++++ b/tests/repeated_storage.rs
+@@ -304,0 +305,24 @@ fn slice_append_reuses_decoded_storage_after_encoding() -> Result<(), pbrs::Pars
++#[cfg(pbrs_std)]
++#[test]
++fn wire_append_reuses_decoded_storage_after_encoding() -> Result<(), pbrs::ParseError> {
++    use pbrs::rt::{PackedI64, Wire};
++
++    let mut ids = PackedI64::new();
++    ids.append_wire(Wire::from_slice(&[1]))?;
++    ids.reserve(8);
++    assert_eq!(ids.packed_bytes(), Some([1].as_slice()));
++
++    // A malformed segment leaves both the values and the cached bytes intact.
++    assert!(ids.append_wire(Wire::from_slice(&[0x80])).is_err());
++    assert_eq!(ids.packed_bytes(), Some([1].as_slice()));
++
++    // The caller already owns this run. Its second value is an overlong 2.
++    let run = Wire::from_slice(&[0x80, 1, 0x82, 0]);
++    let (result, requests) = measure(|| black_box(&mut ids).append_wire(run));
++    result?;
++    assert_eq!(requests, 0);
++    assert!(ids.iter().copied().eq([1, 128, 2]));
++    assert_eq!(ids.packed_bytes(), Some([1, 0x80, 1, 2].as_slice()));
++    Ok(())
++}
++

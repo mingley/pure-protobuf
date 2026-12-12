@@ -201,6 +201,37 @@ code. To check the eight-run example from a checkout, run
 cargo test --locked -p pbrs --test repeated_storage split_fixed_runs
 ```
 
+### Read packed integers from a complete message
+
+A producer can send packed and unpacked values for the same field.
+Parse the message once and iterate over the generated accessor. It
+returns the values in arrival order, even when other fields intervene.
+
+```rust
+fn check_ids() -> Result<(), pbrs::ParseError> {
+    use pbrs::{Parse, gencode::TestAllTypesProto3};
+
+    // Field 76 contains a packed pair, an unpacked value and a final pair.
+    let input = [0xe2, 4, 2, 1, 2, 0xe0, 4, 3, 0xe2, 4, 2, 4, 5];
+    let msg = TestAllTypesProto3::parse(&input)?;
+    assert!(msg.packed_int64().iter().eq([1, 2, 3, 4, 5]));
+    Ok(())
+}
+```
+
+If you already have a shared `Bytes` buffer, pass it to `parse_bytes`.
+In the [16-ID test](../tests/repeated_storage.rs) this cut allocation
+requests during parsing from three to two. Creating the buffer and
+reading the IDs are separate costs.
+
+Compare values when checking interoperability. A nested message can keep its
+original split encoding until edited. Re-encoding its fields can combine
+the runs into one. A truncated varint must still fail at the end of its
+run, even when a valid field follows.
+
+[Check nested messages against protoc](evidence/packed-varint-merge-20261212/README.md#nested-messages)
+and [compare parsing with reading all the IDs](evidence/packed-varint-merge-20261212/README.md#generated-ids).
+
 ### Forward a packed field
 
 To send the next message, clear the output buffer first. `encode`
@@ -274,6 +305,7 @@ the next write](evidence/packed-sibling-20261212/README.md).
 
 | Read | Scope |
 |---|---|
+| [Packed integer runs](evidence/packed-varint-merge-20261212/README.md) | Check one, two and eight runs, interleaved unpacked values and single-run controls against Prost, December 12 |
 | [Forwarding packed fixed-width fields](evidence/packed-fixed-view-20261212/README.md) | Compare split messages and repeated sends with Prost, including the 5 MB case and losses on small integers, December 12 |
 | [Packed fixed32 edits](evidence/packed-edits-20261212/README.md) | Compare sizing, allocation and write costs for edits, unchanged repeats and large fields, December 12 |
 | [Generated field order and edits](evidence/writer-prefix-20261212/README.md) | Reproduce a `oneof` byte difference with Prost, then compare 28 writes with and without a shared prefix, December 12 |
