@@ -15,7 +15,7 @@ use bytes::Bytes;
 use pbrs_grpc::binlog::{BinaryLogFilter, BinaryLogger, EventType, LogRecord, Sink, VecSink};
 use pbrs_grpc::codec::CodecMessage;
 use pbrs_grpc::hello::{HelloReply, HelloRequest};
-use pbrs_grpc::{CallHandle, Channel, Code, Request, Status, StreamSender};
+use pbrs_grpc::{CallHandle, Channel, Code, Request, Status, StreamSender, Streaming};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -25,7 +25,8 @@ use tokio::sync::{mpsc, oneshot};
 
 const PATH: &str = "/probe.Service/Upload";
 const WAIT: Duration = Duration::from_secs(10);
-type UnitCall = Pin<Box<dyn Future<Output = Result<(), Status>> + Send>>;
+type TestCall<T> = Pin<Box<dyn Future<Output = Result<T, Status>> + Send>>;
+type UploadCall = TestCall<Option<Streaming<HelloReply>>>;
 
 async fn bounded<T>(future: impl Future<Output = T>) -> T {
     tokio::time::timeout(WAIT, future)
@@ -70,13 +71,13 @@ fn upload(
     channel: &Channel,
     bidi: bool,
     request: Request<()>,
-) -> (StreamSender<HelloRequest>, UnitCall, CallHandle) {
+) -> (StreamSender<HelloRequest>, UploadCall, CallHandle) {
     if bidi {
         let (sender, call) = channel.bidi::<HelloRequest, HelloReply>(PATH, request);
         let handle = call.handle();
         (
             sender,
-            Box::pin(async move { call.await.map(|_| ()) }),
+            Box::pin(async move { call.await.map(|reply| Some(reply.into_inner())) }),
             handle,
         )
     } else {
@@ -84,7 +85,7 @@ fn upload(
         let handle = call.handle();
         (
             sender,
-            Box::pin(async move { call.await.map(|_| ()) }),
+            Box::pin(async move { call.await.map(|_| None) }),
             handle,
         )
     }
@@ -193,12 +194,28 @@ impl Peer {
 async fn live_upload_cancel_before_headers_distinguishes_local_and_peer() {
     for bidi in [false, true] {
         for local in [false, true] {
-            bounded(check_live_cancel(bidi, local)).await;
+            bounded(check_live_cancel(
+                UploadPoint::BeforeHeaders { bidi },
+                local,
+            ))
+            .await;
         }
     }
 }
 
-async fn check_live_cancel(bidi: bool, local: bool) {
+#[tokio::test]
+async fn live_upload_cancel_after_bidi_reply_distinguishes_local_and_peer() {
+    for local in [false, true] {
+        bounded(check_live_cancel(UploadPoint::AfterBidiReply, local)).await;
+    }
+}
+
+enum UploadPoint {
+    BeforeHeaders { bidi: bool },
+    AfterBidiReply,
+}
+
+async fn check_live_cancel(point: UploadPoint, local: bool) {
     use pbrs_grpc::binlog::{Logger, Payload};
 
     let (client, server) = tokio::io::duplex(64 * 1024);
@@ -216,6 +233,7 @@ async fn check_live_cancel(bidi: bool, local: bool) {
             .await
             .expect("channel")
             .binary_logger(logger(sink.clone()));
+        let bidi = !matches!(point, UploadPoint::BeforeHeaders { bidi: false });
         let (sender, mut call, handle) = upload(&channel, bidi, Request::new(()));
         sender.send(HelloRequest::new()).await.expect("live send");
 
@@ -235,12 +253,42 @@ async fn check_live_cancel(bidi: bool, local: bool) {
             result = &mut call => panic!("call ended before the peer read a message: {result:?}"),
             stream = receive => stream,
         };
+        let mut events = vec![EventType::ClientHeader, EventType::ClientMessage];
+        let mut open_reply = if matches!(point, UploadPoint::AfterBidiReply) {
+            let headers = http::Response::builder()
+                .header("content-type", "application/grpc")
+                .body(())
+                .expect("response");
+            let mut send = respond.send_response(headers, false).expect("headers");
+            send.send_data(Bytes::from_static(b"\0\0\0\0\0"), false)
+                .expect("reply");
+            let mut replies = (&mut call)
+                .await
+                .expect("response headers")
+                .expect("bidi stream");
+            replies
+                .message()
+                .await
+                .expect("read reply")
+                .expect("first reply");
+            events.extend([EventType::ServerHeader, EventType::ServerMessage]);
+            Some((send, replies))
+        } else {
+            None
+        };
         assert!(!sender.is_closed());
         let terminal = if local {
             handle.cancel();
             // With this synchronous sink the event is visible before repolling the call.
             assert_eq!(cancels(&sink), 1);
             EventType::Cancel
+        } else if let Some((send, _)) = &mut open_reply {
+            let mut trailers = http::HeaderMap::new();
+            trailers.insert("grpc-status", http::HeaderValue::from_static("1"));
+            trailers.insert("grpc-message", http::HeaderValue::from_static("peer"));
+            trailers.insert("x-origin", http::HeaderValue::from_static("remote"));
+            send.send_trailers(trailers).expect("peer error");
+            EventType::ServerTrailer
         } else {
             let response = http::Response::builder()
                 .header("content-type", "application/grpc")
@@ -251,7 +299,20 @@ async fn check_live_cancel(bidi: bool, local: bool) {
             respond.send_response(response, true).expect("peer error");
             EventType::ServerTrailer
         };
-        let error = call.await.expect_err("cancelled before response headers");
+        let error = if let Some((_, replies)) = &mut open_reply {
+            let error = replies
+                .message()
+                .await
+                .expect_err("cancelled after first reply");
+            assert_eq!(
+                error.metadata().get("x-origin"),
+                (!local).then_some("remote")
+            );
+            assert!(replies.message().await.expect("stream ended").is_none());
+            error
+        } else {
+            call.await.expect_err("cancelled before response headers")
+        };
         assert_eq!(error.code(), Code::Cancelled);
         assert_eq!(handle.is_cancelled(), local);
         if !local {
@@ -261,21 +322,25 @@ async fn check_live_cancel(bidi: bool, local: bool) {
         handle.cancel();
 
         let records = sink.records();
-        let events: Vec<_> = records.iter().map(|record| record.entry.event).collect();
-        assert_eq!(
-            events,
-            [EventType::ClientHeader, EventType::ClientMessage, terminal]
-        );
+        events.push(terminal);
+        assert_eq!(records.len(), events.len());
         for (index, record) in records.iter().enumerate() {
+            assert_eq!(record.entry.event, events[index]);
             assert_eq!(record.entry.call_id, records[0].entry.call_id);
             assert_eq!(record.entry.logger, Logger::Client);
             assert_eq!(record.entry.sequence_id_within_call, index as u64 + 1);
         }
-        match &records[2].entry.payload {
+        match &records.last().expect("terminal event").entry.payload {
             None if local => {}
             Some(Payload::Trailer(trailer)) if !local => {
                 assert_eq!(trailer.status_code, 1);
                 assert_eq!(trailer.status_message, "peer");
+                if open_reply.is_some() {
+                    assert_eq!(
+                        trailer.metadata,
+                        [("x-origin".to_owned(), b"remote".to_vec())]
+                    );
+                }
             }
             payload => panic!("unexpected terminal payload {payload:?}"),
         }
@@ -330,7 +395,7 @@ impl CodecMessage for FailedEncode {
     }
 }
 
-fn failing_upload(channel: &Channel, bidi: bool) -> (StreamSender<FailedEncode>, UnitCall) {
+fn failing_upload(channel: &Channel, bidi: bool) -> (StreamSender<FailedEncode>, TestCall<()>) {
     if bidi {
         let (sender, call) = channel.bidi::<FailedEncode, HelloReply>(PATH, Request::new(()));
         (sender, Box::pin(async move { call.await.map(|_| ()) }))
