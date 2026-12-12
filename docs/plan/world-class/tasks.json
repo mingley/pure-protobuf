@@ -15115,6 +15115,64 @@
    ]
   },
   {
+   "id": "GF-07q",
+   "title": "Log a single logical request across sequential native retries",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07p",
+    "GF-04"
+   ],
+   "read": [
+    "docs/plan/world-class/README.md",
+    "pbrs-grpc/src/client/retry.rs",
+    "pbrs-grpc/src/wire/out_batch.rs",
+    "pbrs-grpc/src/rpc_cancel.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/binlog/logger.rs",
+    "pbrs-grpc/src/client/call.rs",
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/src/client/streaming/upload_retry.rs",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/tests/policy_retry.rs",
+    "pbrs-grpc/tests/policy_retry/binlog.rs",
+    "docs/gap-audit.md",
+    "docs/service-config.md",
+    "CHANGELOG.md",
+    "docs/grfc.md"
+   ],
+   "deliverable": "Keep one set of outbound client binary-log events across sequential retries. Preserve new live messages, per-attempt signals and replay storage limits. Track response commitment and hedging separately.",
+   "accept": [
+    "On all four native call shapes, compare a replay with a single request through the public binary logger. Verify one header, one copy of each application message, one successful half-close, contiguous event IDs and no change to dispatch and replay. Include a transparent refusal, open sender, buffered replay, partial upload and retry exhaustion.",
+    "Keep hedge cancellation ordering, avoid retaining additional request bytes and run the RPC, hostile, policy, docs, minimum Rust and supported interop checks. Record separately whether a losing trailer still appears."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "relates": [
+    "FL-09",
+    "GF-04"
+   ],
+   "evidence": [
+    "On 6358126 a retry logged two requests. A live sender logged its retained prefix twice. REFUSED_STREAM before the first write completed logged two headers but a single message. The request controls failed independently.",
+    "76b62d8 gates sequential request headers and successful half-closes on the filtered call. Replays skip the original frame tap. A live encoder still logs fresh writes even if the payload bytes match. No new message buffer, API, dependency or retry decision.",
+    "Run cargo test --locked -p pbrs-grpc --test policy_retry. The binlog module covers first success, retry success and exhaustion on all four generated RPC shapes and an open producer on each upload. HTTP/2 sees repeated bodies and grpc-previous-rpc-attempts. Client records retain contiguous sequence IDs, one request, and exactly the original compressed bytes in the compressed and empty frames controls. Transparent refusal covers both single-request shapes.",
+    "Three loopback repetitions with grpcio 1.84.0 and a two-attempt policy confirmed one request in each of 24 client logs. The peer saw one or two hello messages as expected. The twelve recovered calls still logged both ServerTrailer 14 and 0. Gate the initial rejection on retry commitment next, keeping peer addresses, metadata and cancellation ordering. Concurrent hedges remain separate.",
+    "Stable Rust passed 1,266 tests across the native library and 16 integration suites. Rust 1.85 passed 117 policy and telemetry tests. Formatting and Clippy passed. Local scripts/grpc-interop.sh passed 18 native and 14 in each grpc-go dd51b1c90aaf direction on plaintext and TLS plus 18 native mTLS. Four Go compression cases per direction and cross-language mTLS are outside this evidence. No performance claim."
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

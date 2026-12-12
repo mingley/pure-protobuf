@@ -477,10 +477,28 @@ Other observability surfaces include:
 - OTel export of these counters is GF-01/A96 work; this card approves the
   counter meanings, not the exporter.
 
-Client binary logging can emit events from retry or hedging attempts under one
-call ID, including attempts that do not commit. This does not yet meet A16's
-committed-stream rule. A queued sender failure may also lose a race with
-a peer response before the upload loop reads it.
+### What does a retry look like in the log?
+
+When the native client retries an RPC, the binary log shows the request
+you made. A sequential retry sends the bytes again. With full logging
+enabled you see one `ClientHeader`, one `ClientMessage` for each message
+you wrote and one `ClientHalfClose` if sending completed. For example,
+if you send `a`, the client replays it, and you then send `a` again,
+the log contains two messages. The server can receive three.
+
+Use `LifecycleObserver::on_attempt_start` or `Channel::retry_stats` to
+count attempts. [The replay tests](../pbrs-grpc/tests/policy_retry/binlog.rs)
+inspect the HTTP/2 requests and the client log separately.
+
+```sh
+cargo test --locked -p pbrs-grpc --test policy_retry -- binlog:: transparent_refusal_replays
+```
+
+[A16](https://github.com/grpc/proposal/blob/master/A16-binary-logging.md)
+also excludes events from uncommitted streams. The log can still contain
+a discarded response trailer or events from a losing hedge. A queued
+sender failure can lose a race with a peer response before the upload
+loop reads it.
 
 ### Who cancelled the server stream?
 
