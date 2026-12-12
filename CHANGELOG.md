@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Generated `pbrs` parsers allocate less when a sender splits a packed
+  fixed-width field across several runs. Regenerate bindings with the
+  matching runtime to pick up the change. The [packed field guide](docs/benchmarks.md#parse-a-field-sent-in-several-runs)
+  explains which messages benefit and how to check your workload.
+
 - `pbrs` avoids copying nested definitions while loading a descriptor set
   and uses fewer allocations for source locations. The
   [source location example](docs/guides/codegen.md#find-the-source-of-a-field)

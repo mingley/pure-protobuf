@@ -178,9 +178,33 @@ fn collect_ids() -> Result<(), pbrs::ParseError> {
 The first varint run is copied for lazy decoding. Later calls decode
 straight from the slice and reuse the field’s storage. If you already
 own a `Wire` window, `append_wire` can keep it for the first run.
-Generated parsers use that path. For a complete message, use `Parse`.
 
 [Compare the two paths and the cost of sending a batch](evidence/packed-loop-20261212/README.md).
+
+### Parse a field sent in several runs
+
+A sender can write the same packed field more than once in a message.
+For example, it can write 32 sensor readings at a time. Each group has
+its own tag and byte length. Assemble the complete message before calling
+`Parse::parse`. The generated accessor returns the readings in wire order.
+
+For packed `fixed32`, `sfixed32`, `float`, `fixed64`, `sfixed64` and `double`,
+the parser keeps the first payload for lazy decoding. When a second
+nonempty run arrives, the parser knows how many values fit in both and
+can allocate their space together. A later run can grow that buffer.
+
+[Regenerate with the matching runtime](codegen-compatibility.md#troubleshoot-a-missing-runtime-helper)
+to use this path. Existing generated files keep their previous parsing
+code. To check the eight-run example from a checkout, run
+
+```sh
+cargo test --locked -p pbrs --test repeated_storage split_fixed_runs
+```
+
+[Compare parsing, sizing and forwarding](evidence/packed-wire-merge-20261212/README.md)
+for one, two and eight runs. If you forward large messages, include the
+first write in your measurements. Sizing a merged field can allocate
+another payload-sized buffer.
 
 ### Check a packed batch against a byte limit
 

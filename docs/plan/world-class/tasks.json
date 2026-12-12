@@ -3589,6 +3589,71 @@
    ]
   },
   {
+   "id": "PK-14m",
+   "title": "Reuse field storage when parsing split packed values before sizing and writing",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-14l"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/codegen/parse.rs",
+    "src/packed/wire_tests.rs",
+    "docs/evidence/packed-loop-20261212/README.md",
+    "docs/evidence/packed-segments-20261212/README.md",
+    "docs/unsafe-invariants.md",
+    "src/codegen/naming.rs",
+    "scripts/regen-generated.sh"
+   ],
+   "write": [
+    "docs/evidence/packed-wire-merge-20261212/",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "src/packed/wire_tests.rs",
+    "docs/evidence/packed-segments-20261212/README.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "docs/benchmarks.md",
+    "src/codegen/parse.rs",
+    "src/generated/"
+   ],
+   "deliverable": "Reduce allocations before a generated packed field can be sized or written when a peer splits it across multiple runs. Preserve lazy single-run forwarding, custom codec behavior and existing generated APIs.",
+   "accept": [
+    "Profile the generated parser on fixed32, measure parse/drop and parse, size and write against Prost with one, two and eight runs. Include an edit, wire order, small and large inputs. Separate the cost of forming the field from the encoded payload cache.",
+    "Check single-run and varint controls including earlier losses, exact allocation counts, CPU, elapsed time and simulated instructions. Guard any runtime change with public tests for spare capacity, error recovery, cached bytes and Google conformance.",
+    "If changing the generic runtime slows single-run IDs, keep that proposal as evidence only. Check a fixed-width generator alternative using the existing append APIs. Regenerate pinned bindings and confirm that frozen consumers work, including multiple runs and an invalid later run."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract",
+    "shared-out"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7",
+    "A13",
+    "A14",
+    "A15"
+   ],
+   "status": "done",
+   "evidence": [
+    "3c7915a against 7117f5c. Regenerate with a matching runtime. A helper on the six built-in fixed-width codecs keeps the first run lazy, allocates for the first two together and extends decoded values thereafter. The generic wire merge and per-field branch experiments both slowed independent controls and remain archived.",
+    "Run cargo test --locked -p pbrs --lib --test repeated_storage fixed_run and bash docs/evidence/packed-wire-merge-20261212/replay.sh. For 256 fixed32 values in eight runs, parse requests fell from 20 to 5 and parse, size and write from 21 to 6. The latter used 42.42% fewer simulated instructions and reached 2.73× Prost CPU in eight pairs, 2.85× in both 16-pair repeats. Local dev-loop only.",
+    "docs/evidence/packed-wire-merge-20261212/README.md links the old and regenerated external consumer check for all six types, all 60 default comparisons, 23 independent ID controls and the clean Google v35.1 conformance report through Edition 2023. Frozen and live compatibility, shared consumers, regeneration, MSRV and alloc-only checks passed.",
+    "PK-14 remains open. Only 26/60 default comparisons reached 3× Prost on both median clocks and 13 lost on at least one. Target the 5 MB encoded cache next. Sizing and writing two runs lost to both the prior build and Prost. Preserve one-run forwarding and measure repeat writes, peak bytes, faults, CPU and tails."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "GN-02",
+    "PK-04g"
+   ]
+  },
+  {
    "id": "PK-15",
    "title": "Tune medium-string ownership thresholds",
    "lane": "PK",

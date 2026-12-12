@@ -1,0 +1,20 @@
+{
+  "cpu": 4,
+  "sha256": {
+    "base.time": "d8dc8d3a8cd57117b0c2f2d3a853a365449ec6e515cd724dea31c36fc71de328",
+    "base.alloc": "c05ccbdfca68dfb409ec418901f7b3522b65fc48e19e5df3af9ee0dc60896ccc",
+    "trial.time": "6c54c701dbdc74d9a675c49195b403693659988979e5212d29320a4755a657e8",
+    "trial.alloc": "4d9e190418e40190179c7b31404b71b132a79ad08a7c1480148a0be4d8ca248f"
+  },
+  "cgroup_delta": {
+    "usage_usec": 40367933,
+    "user_usec": 39190358,
+    "system_usec": 1177574,
+    "nice_usec": 0,
+    "nr_periods": 403,
+    "nr_throttled": 0,
+    "throttled_usec": 0,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  }
+}

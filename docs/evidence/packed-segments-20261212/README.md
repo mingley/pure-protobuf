@@ -6,10 +6,12 @@ a custom `PackedCodec`, the [fix](https://github.com/mingley/pure-protobuf/commi
 makes a failed decode of a previous lazy run visible to the appending
 caller. The field cannot expose a partial list from that failed merge.
 
-**The existing allocation strategy stays in place.** Two experiments
+**Generated varint parsers still use the original allocation strategy.**
+Two experiments
 saved seven allocation calls when reading 16 IDs split into eight runs.
 Both missed the [1% single-segment guard](../../plan/world-class/README.md#scoreboard)
 in a second consumer. Neither patch is in the runtime.
+For generated fixed-width fields, see the [separate merge measurements](../packed-wire-merge-20261212/README.md).
 
 - [Error and recovery behavior](#a-merge-could-hide-a-decode-error) for custom codecs
 - [Generated operations and results](#which-operation-matches-your-application) against Prost
