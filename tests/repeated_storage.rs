@@ -267,6 +267,41 @@ fn packed_from_repeated_reuses_spare_capacity_after_encoding() {
     assert_eq!(empty.packed_bytes(), None);
 }
 
+#[cfg(pbrs_std)]
+#[test]
+fn slice_append_reuses_decoded_storage_after_encoding() -> Result<(), pbrs::ParseError> {
+    use pbrs::rt::{PackedFx32, PackedU32};
+
+    let mut fixed = PackedFx32::new();
+    fixed.reserve(8);
+    fixed.push(1);
+    assert_eq!(fixed.packed_bytes(), Some([1, 0, 0, 0].as_slice()));
+    let (result, requests) = measure(|| black_box(&mut fixed).append_bytes(&[2, 0, 0, 0]));
+    result?;
+    assert_eq!(requests, 0);
+    assert_eq!(
+        fixed.packed_bytes(),
+        Some([1, 0, 0, 0, 2, 0, 0, 0].as_slice())
+    );
+
+    let mut ids = PackedU32::new();
+    ids.reserve(8);
+    ids.push(1);
+    assert_eq!(ids.packed_bytes(), Some([1].as_slice()));
+    assert!(ids.append_bytes(&[0x80]).is_err());
+    assert_eq!(ids.packed_bytes(), Some([1].as_slice()));
+    let (result, requests) = measure(|| black_box(&mut ids).append_bytes(&[0x80, 1]));
+    result?;
+    assert_eq!(requests, 0);
+    assert_eq!(ids.packed_bytes(), Some([1, 0x80, 1].as_slice()));
+    ids.as_mut().clear();
+    let (result, requests) = measure(|| black_box(&mut ids).append_bytes(&[3]));
+    result?;
+    assert_eq!(requests, 0);
+    assert_eq!(ids.packed_bytes(), Some([3].as_slice()));
+    Ok(())
+}
+
 #[cfg(feature = "conformance")]
 #[test]
 fn packed_setter_reuses_capacity_across_length_change() -> Result<(), pbrs::SerializeError> {

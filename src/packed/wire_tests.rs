@@ -304,6 +304,19 @@ impl PackedCodec for Custom {
 }
 
 #[test]
+fn slice_append_validates_once_and_keeps_the_first_run_lazy() {
+    COUNTERS.with(|counts| counts.set((0, 0, 0)));
+    let mut packed = Packed::<Custom>::new();
+    packed.append_bytes(&[2, 3]).expect("first run");
+    assert_eq!(COUNTERS.with(std::cell::Cell::get), (1, 0, 0));
+    packed.append_bytes(&[]).expect("empty run");
+    assert_eq!(COUNTERS.with(std::cell::Cell::get), (2, 0, 0));
+    packed.append_bytes(&[5]).expect("merge both runs");
+    assert_eq!(COUNTERS.with(std::cell::Cell::get), (3, 2, 0));
+    assert_eq!(packed.packed_bytes(), Some([0, 1, 1].as_slice()));
+}
+
+#[test]
 fn custom_codec_default_keeps_validation_and_normalization() {
     COUNTERS.with(|counts| counts.set((0, 0, 0)));
     let mut packed = Packed::<Custom>::new();
@@ -362,11 +375,20 @@ fn unknown_fields_remain_alongside_canonical_packed_wire() {
 }
 
 fn check_append_decode_failure(panic: bool, cached: bool) {
+    check_append_recovery(panic, cached, Packed::append_bytes);
+    check_append_recovery(panic, cached, |field, buf| {
+        field.append_wire(Wire::from_slice(buf))
+    });
+}
+
+fn check_append_recovery(
+    panic: bool,
+    cached: bool,
+    append: impl Fn(&mut Packed<Custom>, &[u8]) -> Result<(), ParseError>,
+) {
     use std::panic::{AssertUnwindSafe, catch_unwind};
     let mut packed = Packed::<Custom>::new();
-    packed
-        .append_wire(Wire::from_slice(&[1]))
-        .expect("first wire");
+    append(&mut packed, &[1]).expect("first run");
     if cached {
         assert_eq!(packed.packed_bytes(), Some([1].as_slice()));
     }
@@ -375,9 +397,7 @@ fn check_append_decode_failure(panic: bool, cached: bool) {
     } else {
         ERROR_DECODE.with(|flag| flag.set(true));
     }
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        packed.append_wire(Wire::from_slice(&[3]))
-    }));
+    let result = catch_unwind(AssertUnwindSafe(|| append(&mut packed, &[3])));
     if panic {
         assert!(result.is_err());
     } else {
@@ -385,9 +405,7 @@ fn check_append_decode_failure(panic: bool, cached: bool) {
     }
     assert!(packed.is_empty());
     assert_eq!(packed.packed_bytes(), None);
-    packed
-        .append_wire(Wire::from_slice(&[2]))
-        .expect("new valid wire");
+    append(&mut packed, &[2]).expect("new valid run");
     assert_eq!(packed.packed_bytes(), Some([0].as_slice()));
     assert_eq!(packed.iter().copied().collect::<Vec<_>>(), [0]);
 }

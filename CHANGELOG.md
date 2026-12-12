@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs` now calls `PackedCodec::validate` once per `Packed::append_bytes`
+  call. Merging more runs [reuses the field’s storage](tests/repeated_storage.rs)
+  and reads the incoming slice directly. A validation error leaves the
+  original values intact.
+
 - `pbrs-grpc` now logs [one request and the selected response](docs/service-config.md#which-server-answered-a-hedged-call)
   on a hedged unary call. Even when two servers receive the request,
   the client records one header, message and half-close. Only the selected

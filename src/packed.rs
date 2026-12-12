@@ -394,6 +394,10 @@ impl<C: PackedCodec> Packed<C> {
 
     /// Append a packed payload without its field tag or length.
     ///
+    /// Fixed-width codecs decode directly. Other codecs copy the first
+    /// run for lazy decoding. Subsequent runs merge from the borrowed slice.
+    /// If you already have a [`Wire`], use [`Self::append_wire`].
+    ///
     /// A validation error leaves the field unchanged. If a custom codec
     /// fails during decoding after validation, the field is left empty.
     pub fn append_bytes(&mut self, buf: &[u8]) -> Result<(), ParseError> {
@@ -401,34 +405,41 @@ impl<C: PackedCodec> Packed<C> {
         if buf.is_empty() {
             return Ok(());
         }
-        if C::MEMCPY_SAFE {
-            match self.inner.as_mut() {
+        if !C::MEMCPY_SAFE {
+            match &mut self.inner {
                 None => {
-                    let mut v = Vec::new();
-                    C::decode(buf, &mut v)?;
-                    let d = OnceLock::new();
-                    let _ = d.set(v);
                     self.inner = Some(Box::new(PackedInner {
-                        wire: None,
-                        decoded: d,
+                        wire: Some(Wire::from_slice(buf)),
+                        decoded: OnceLock::new(),
                         encoded: OnceLock::new(),
                     }));
+                    return Ok(());
                 }
+                Some(inner) if inner.wire.is_none() && inner.decoded.get().is_none() => {
+                    inner.wire = Some(Wire::from_slice(buf));
+                    return Ok(());
+                }
+                // Keep Wire's length limit even when a merge skips the copy.
                 Some(_) => {
-                    let mut items = self.take_vec()?;
-                    C::decode(buf, &mut items)?;
-                    let d = OnceLock::new();
-                    let _ = d.set(items);
-                    self.inner = Some(Box::new(PackedInner {
-                        wire: None,
-                        decoded: d,
-                        encoded: OnceLock::new(),
-                    }));
+                    u32::try_from(buf.len()).expect("Wire offset exceeds u32");
                 }
             }
-            return Ok(());
         }
-        self.append_wire(Wire::from_slice(buf))
+
+        // Keep the field allocation ahead of the growing values buffer.
+        // Publish only after decoding succeeds. A custom decoder can write
+        // a prefix and then fail.
+        let mut items = self.take_vec()?;
+        let inner = self.inner.get_or_insert_with(|| {
+            Box::new(PackedInner {
+                wire: None,
+                decoded: OnceLock::new(),
+                encoded: OnceLock::new(),
+            })
+        });
+        C::decode(buf, &mut items)?;
+        inner.decoded = OnceLock::from(items);
+        Ok(())
     }
 
     /// Append a packed payload, keeping the first run for lazy decoding.
