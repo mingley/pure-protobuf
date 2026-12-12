@@ -11,6 +11,8 @@
 )]
 
 mod common;
+#[path = "hedge_binlog_order/response.rs"]
+mod response;
 
 use pbrs_grpc::binlog::{BinaryLogFilter, BinaryLogger, EventType, LogRecord, Sink, VecSink};
 use pbrs_grpc::hello::{Greeter, HelloReply, HelloRequest};

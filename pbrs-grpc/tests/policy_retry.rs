@@ -3685,6 +3685,7 @@ async fn hedge_pushback_wait_observes_cancel_and_deadline() {
             json,
         )
         .await;
+        let (channel, sink) = binlog::with_log(channel);
         let (channel, ended) = observe_attempts(channel);
         let mut request = Request::new(req("cancel or deadline"));
         request.set_timeout(Duration::from_secs(2));
@@ -3707,6 +3708,13 @@ async fn hedge_pushback_wait_observes_cancel_and_deadline() {
             }
         );
         assert_eq!(service.calls(), 1);
+        assert!(
+            !sink
+                .records()
+                .iter()
+                .any(|r| r.entry.event == pbrs_grpc::binlog::EventType::ServerTrailer),
+            "an earlier hedge rejection cannot become the cancelled or expired call's trailer"
+        );
     }
 }
 

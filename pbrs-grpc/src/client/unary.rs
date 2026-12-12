@@ -142,7 +142,7 @@ pub(crate) async fn run_unary_frame<Resp>(
     tap: Option<&CallLogger>,
     previous_attempts: u32,
     policy_dispatch: Option<&mut PolicyRetryDispatch<'_>>,
-    hedge_attempt: Option<(&super::retry::HedgeCommit, u32)>,
+    hedge: Option<&mut super::retry::HedgeAttempt<'_>>,
 ) -> Result<Response<Resp>, UnaryFailure>
 where
     Resp: CodecMessage + Send,
@@ -163,7 +163,7 @@ where
         tap,
         previous_attempts,
         policy_dispatch,
-        hedge_attempt,
+        hedge,
     )
     .await
 }
@@ -189,11 +189,12 @@ async fn run_unary_inner<Resp>(
     tap: Option<&CallLogger>,
     previous_attempts: u32,
     policy_dispatch: Option<&mut PolicyRetryDispatch<'_>>,
-    hedge_attempt: Option<(&super::retry::HedgeCommit, u32)>,
+    hedge: Option<&mut super::retry::HedgeAttempt<'_>>,
 ) -> Result<Response<Resp>, UnaryFailure>
 where
     Resp: CodecMessage + Send,
 {
+    let hedge_attempt = hedge.as_ref().map(|h| (h.commit, h.number));
     if hedge_attempt.is_some_and(|(hc, attempt)| hc.has_lost(attempt)) {
         return Err(UnaryFailure::sibling_aborted());
     }
@@ -304,7 +305,9 @@ where
         if let Some(Ok(head)) = &ready {
             response_committed = cached_commitment.unwrap_or_else(|| response_commits(head));
         }
-        if is_direct_cancellation(&status) {
+        // A blocked upload can also return a peer's CANCELLED or
+        // DEADLINE_EXCEEDED. A hedge still has to arbitrate that response.
+        if is_direct_cancellation(&status) && !(hedge_attempt.is_some() && status.is_peer_error()) {
             reset_send_on_cancel(
                 Some(send_stream.stream_mut()),
                 &Err::<(), _>(status.clone()),
@@ -455,11 +458,21 @@ where
             }
         }
         send_stream.disarm();
-        if let (Some(tap), Some((md, peer_status)), Err(final_status)) =
-            (tap, &rejection_trailer, &result)
-        {
-            if !is_direct_cancellation(final_status) && final_status.code() == peer_status.code() {
-                tap.log_trailer_from(md, final_status, || send_stream.stream_mut().tcp_peer());
+        if let (Some(tap), Err(status)) = (tap, &result) {
+            if let Some(h) = hedge.filter(|_| status.is_peer_error()) {
+                // A rejection can come directly from the blocked send or from
+                // the response head queued alongside a transport error.
+                if response_committed {
+                    tap.log_trailer_from(status.metadata(), status, || {
+                        send_stream.stream_mut().tcp_peer()
+                    });
+                } else {
+                    h.trailer_peer = send_stream.stream_mut().tcp_peer();
+                }
+            } else if let Some((md, peer_status)) = &rejection_trailer {
+                if !is_direct_cancellation(status) && status.code() == peer_status.code() {
+                    tap.log_trailer_from(md, status, || send_stream.stream_mut().tcp_peer());
+                }
             }
         }
         return result.map_err(|status| UnaryFailure {
@@ -517,6 +530,15 @@ where
                 }
             }
             commitment = AttemptCommitment::ResponseCommitted;
+            // Only the coordinator can select an uncommitted hedge rejection.
+            let tap = if let Some(h) = hedge.filter(|_| !response_committed) {
+                if tap.is_some() {
+                    h.trailer_peer = response.body().tcp_peer();
+                }
+                None
+            } else {
+                tap
+            };
             finish_unary::<Resp>(response, wire.limits, wire.accept_gzip, tap)
                 .await
                 .map_err(|e| commitment.classify(e))

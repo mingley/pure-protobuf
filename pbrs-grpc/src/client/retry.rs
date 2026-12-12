@@ -11,6 +11,7 @@ use crate::telemetry::{
     AttemptGuard, AttemptLabels, CallGuard, CancellationReason, LifecycleObserver, OwnedCallLabels,
 };
 use http::HeaderValue;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -409,6 +410,18 @@ pub(crate) struct HedgeUnary {
     pub(crate) binlog: Option<crate::binlog::CallLogger>,
 }
 
+impl HedgeUnary {
+    // Committed responses log at the wire boundary. A trailers-only failure
+    // is still eligible to lose until the coordinator selects its status.
+    fn log_rejection(&self, status: &Status, peer: Option<SocketAddr>) {
+        if let Some(tap) = &self.binlog {
+            if status.is_peer_error() {
+                tap.log_trailer_from(status.metadata(), status, || peer);
+            }
+        }
+    }
+}
+
 /// Shared commitment state across concurrent attempts of one hedged RPC.
 ///
 /// Per gRFC A6, receiving initial metadata (`HEADERS` without `END_STREAM`) on
@@ -510,7 +523,16 @@ impl HedgeCommit {
     }
 }
 
+/// One physical send. A6 commitment is shared, but each sibling or redial
+/// owns its own peer. The returned status already carries the A16 metadata.
+pub(crate) struct HedgeAttempt<'a> {
+    pub(crate) commit: &'a HedgeCommit,
+    pub(crate) number: u32,
+    pub(crate) trailer_peer: Option<SocketAddr>,
+}
+
 struct HedgeCompleted<Resp> {
+    trailer_peer: Option<SocketAddr>,
     outcome: Result<Response<Resp>, Status>,
     committed_headers: bool,
     /// This attempt's debit reached or crossed half of the selected budget.
@@ -614,6 +636,7 @@ fn spawn_hedge_attempt<Resp>(
                 }
                 Err(status) => {
                     break Some(HedgeCompleted {
+                        trailer_peer: None,
                         outcome: Err(status),
                         committed_headers: false,
                         throttled: false,
@@ -631,6 +654,7 @@ fn spawn_hedge_attempt<Resp>(
                 Ok(permit) => permit,
                 Err(status) => {
                     break Some(HedgeCompleted {
+                        trailer_peer: None,
                         outcome: Err(status),
                         committed_headers: false,
                         throttled: false,
@@ -644,6 +668,11 @@ fn spawn_hedge_attempt<Resp>(
             // (past setup rejects, so every start pairs with an end).
             let mut stream_accounting = HedgeStreamAccounting::start(live_socket);
             let routing = channel.local.for_attempt(route.balanced());
+            let mut hedge = HedgeAttempt {
+                commit: &commit,
+                number: attempt,
+                trailer_peer: None,
+            };
             match run_unary_frame(
                 live.send,
                 &routing,
@@ -660,7 +689,7 @@ fn spawn_hedge_attempt<Resp>(
                 tap.as_ref(),
                 attempt - 1,
                 None,
-                Some((commit.as_ref(), attempt)),
+                Some(&mut hedge),
             )
             .await
             {
@@ -729,6 +758,7 @@ fn spawn_hedge_attempt<Resp>(
                         }
                     }
                     break Some(HedgeCompleted {
+                        trailer_peer: hedge.trailer_peer,
                         outcome: result,
                         committed_headers,
                         throttled,
@@ -949,7 +979,7 @@ impl super::Channel {
         let mut handles = JoinSet::new();
         let mut sent = 1u32;
         let mut outstanding = 1u32;
-        let mut last_err: Option<Status> = None;
+        let mut last_err = None;
         let mut schedule =
             HedgeSchedule::new(max, req.policy.hedging_delay, tokio::time::Instant::now());
         spawn_hedge_attempt(&mut handles, self.clone(), &req, 1, Arc::clone(&commit));
@@ -1049,6 +1079,7 @@ impl super::Channel {
                         }
                         Some(HedgeCompleted {
                             outcome: Err(status),
+                            trailer_peer,
                             committed_headers,
                             throttled,
                         }) => {
@@ -1064,6 +1095,9 @@ impl super::Channel {
                                 if committed_this_attempt || fatal_uncommitted {
                                     commit.stop_all();
                                     abort_hedges(&mut handles);
+                                    if fatal_uncommitted {
+                                        req.log_rejection(&status, trailer_peer);
+                                    }
                                     req.call_guard.finish(&status);
                                     self.local.retry_stats.record_committed(false);
                                     return Err(status);
@@ -1089,7 +1123,7 @@ impl super::Channel {
                                             tokio::time::Instant::now(),
                                         );
                                     }
-                                    last_err = Some(status);
+                                    last_err = Some((status, trailer_peer));
                                 }
                             }
                         }
@@ -1123,9 +1157,10 @@ impl super::Channel {
                 }
             }
             if outstanding == 0 && (schedule.stopped || sent >= max) {
-                let status = last_err
+                let (status, peer) = last_err
                     .take()
-                    .unwrap_or_else(|| Status::unknown("hedging ended without an outcome"));
+                    .unwrap_or_else(|| (Status::unknown("hedging ended without an outcome"), None));
+                req.log_rejection(&status, peer);
                 req.call_guard.finish(&status);
                 self.local.retry_stats.record_committed(false);
                 return Err(status);
