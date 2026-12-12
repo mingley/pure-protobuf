@@ -50,7 +50,35 @@ where
     }
 }
 
-/// Operations related to reading a message.
+/// Encode a message in the binary protobuf format.
+///
+/// Use [`serialize`](Self::serialize) when the caller needs to keep the bytes.
+/// To reuse a buffer, call [`encode`](Self::encode) and consume the bytes
+/// before clearing it. Both methods write the payload without a length prefix.
+///
+/// This example uses the `Int64Value` type available with the default features.
+///
+/// ```
+/// # #[cfg(feature = "conformance")]
+/// # {
+/// use pbrs::{Serialize, wkt::Int64Value};
+///
+/// let mut message = Int64Value::new();
+/// message.set_value(150);
+/// let owned = message.serialize().unwrap();
+/// assert_eq!(owned, [0x08, 0x96, 0x01]);
+///
+/// let mut buffer = Vec::with_capacity(message.serialized_len());
+/// message.encode(&mut buffer).unwrap();
+/// assert_eq!(buffer, owned);
+///
+/// buffer.clear(); // Retain capacity for the next message.
+/// message.set_value(1);
+/// message.encode(&mut buffer).unwrap();
+/// assert_eq!(buffer, [0x08, 0x01]);
+/// assert_eq!(owned, [0x08, 0x96, 0x01]);
+/// # }
+/// ```
 pub trait Serialize: SealedInternal {
     /// Whether `encode` efficiently appends to a generic byte buffer.
     ///
@@ -59,8 +87,15 @@ pub trait Serialize: SealedInternal {
     /// [`crate::WireOut::write_contiguous`].
     const ENCODE_APPEND_ONLY: bool = false;
 
+    /// Return the binary payload in a new vector.
     fn serialize(&self) -> Result<Vec<u8>, SerializeError>;
+
+    /// Return the payload length in bytes for the current field values.
+    ///
+    /// Use this to reserve capacity or size a fixed output slice. Recompute
+    /// the length after editing the message.
     fn serialized_len(&self) -> usize;
+
     /// Payload bytes that [`Self::encode`] hands to [`crate::WireOut::put_shared`]
     /// on a shared-capable sink instead of copying into contiguous head storage.
     #[doc(hidden)]
@@ -68,10 +103,14 @@ pub trait Serialize: SealedInternal {
     fn shared_bytes_len(&self) -> usize {
         0
     }
-    /// Write the binary payload into `out` without a per-call `Vec`.
+    /// Append the binary payload to `out`, preserving any bytes already there.
     ///
-    /// Default implementation serializes to a temporary `Vec` then copies.
-    /// Generated messages override this to call `write_to`.
+    /// Clear a reusable vector first if it should contain only this message.
+    /// For a fixed slice, provide at least [`serialized_len`](Self::serialized_len)
+    /// bytes of space. A sink can panic if it runs out of room.
+    ///
+    /// Field-wise generated messages write directly to the sink. The default
+    /// implementation copies from a temporary vector.
     fn encode(&self, out: &mut impl crate::wire::WireOut) -> Result<(), SerializeError> {
         let bytes = self.serialize()?;
         out.put_slice(&bytes);

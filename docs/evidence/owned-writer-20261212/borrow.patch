@@ -1,0 +1,5 @@
+--- a/src/gen_support.rs
++++ b/src/gen_support.rs
+@@ -936 +936 @@
+-                self.write_to(&mut out);
++                self.write_to(&mut &mut out);

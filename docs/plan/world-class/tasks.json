@@ -14601,6 +14601,62 @@
    ]
   },
   {
+   "id": "PK-32l",
+   "title": "Isolate the cost of writing into a fresh vector",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-32k"
+   ],
+   "read": [
+    "docs/evidence/inline-writer-20261212/",
+    "src/wire.rs",
+    "src/gen_support.rs",
+    "src/message.rs",
+    "tests/proof/codec_benchmark/",
+    "docs/plan/world-class/README.md"
+   ],
+   "write": [
+    "docs/evidence/owned-writer-20261212/",
+    "src/message.rs",
+    "docs/gap-audit.md",
+    "docs/scoreboard.md"
+   ],
+   "deliverable": "Measure specializing only fresh-vector serialization in an isolated consumer. Keep GN-02 and PK-26 ownership separate. Establish where time goes in matched owned output and publish a reproducible test with actionable next steps.",
+   "accept": [
+    "Use real generated messages and the same schema in both peers. Require 2% fewer instructions for an edited three-byte ID and no primary instruction or allocation regression over 1%. Stop unpromising trials early. Compare with reused output and report the remaining difference against Prost.",
+    "Preserve size limits and the public encoding contract. Check actual output and populated unknowns for any promising variant. Record reproducible measurements without changing the production macro or generated sources for a failed trial. Explain the public serialization choices with a runnable rustdoc example."
+   ],
+   "checks": [
+    "docs-contract",
+    "codegen-harness"
+   ],
+   "scoreboard": [
+    "A1",
+    "A7",
+    "A13",
+    "A15",
+    "B3",
+    "B8"
+   ],
+   "relates": [
+    "GN-02",
+    "PK-19",
+    "PK-26",
+    "PK-28"
+   ],
+   "evidence": [
+    "PK-32l on de99bd401c0d6af46f7d71f831b7f50a18d74576. Replay docs/evidence/owned-writer-20261212/README.md via choices.py and screen.py borrow or outer. Kept the production macro unchanged. Trial 7af0c971fb102010f82a31ea934e128876ef462e saved 19 instructions on owned three-byte edits, but the short unchanged writes rose 1.96% and 1.74%. Trial 1dcce77e5b29098719db7793f6d6a77122e3cec8 raised the same owned case from 259 to 265 instructions. Both stopped after 25 cases.",
+    "In the standalone consumer mixed edits took 22.91 ns of CPU vs Prost 17.41 for owned output and 10.45 vs 11.82 for reused output. Reuse won all 18 mixed pairs. No case met 3x. Both libraries requested exactly one vector per owned edit and none on reuse. The changing three-byte direct profiles show 28 extra instructions in the generated writer and 45 outside. Next separate sizing, field update, validation and return handling on identical inputs.",
+    "Added Serialize API documentation and a runnable default-feature example. Run cargo test --locked -p pbrs --doc message::Serialize, cargo doc --locked --no-deps -p pbrs --lib and bash docs/evidence/inline-writer-20261212/apps.sh. Checked example bytes with protoc 35.1 and tested exact slices and append behavior. This development comparison leaves production performance and the wider parity gates open."
+   ]
+  },
+  {
    "id": "PK-32h",
    "title": "Avoid variable-length copies for three- and four-byte varints",
    "status": "done",

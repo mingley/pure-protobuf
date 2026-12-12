@@ -162,6 +162,11 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   unchanged-write checks. Forced inlining saved 18 instructions but
   lost 37/48 three-byte owned pairs in a standalone application.
   [Writer profiles, protoc checks and replay](evidence/inline-writer-20261212/README.md)
+- On `de99bd4` the standalone mixed-width edit took 22.91 ns of CPU
+  for owned output against Prost's 17.41 ns. Reusing the buffer took
+  10.45 vs 11.82 ns, winning 18/18 pairs. No case met 3×. Two private
+  changes to fresh-vector serialization failed the instruction checks.
+  [Ownership choices, generated API example and profiles](evidence/owned-writer-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with
