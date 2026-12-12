@@ -1,0 +1,169 @@
+{
+  "window_ir": 3667022,
+  "measurements": {
+    "pbrs": {
+      "cpu_ns": 238.7866,
+      "wall_ns": 238.9069,
+      "allocations": 7.0,
+      "bytes": 768.0
+    },
+    "prost": {
+      "cpu_ns": 112.3203,
+      "wall_ns": 112.0479,
+      "allocations": 3.0,
+      "bytes": 224.0
+    }
+  },
+  "frames": [
+    [
+      "packed_window",
+      0,
+      3667022,
+      0
+    ],
+    [
+      "segments::measure::<i64, segments::main::{closure#3}>::{closure#0}",
+      0,
+      3667015,
+      1
+    ],
+    [
+      "segments::main::{closure#3}",
+      0,
+      3660000,
+      2
+    ],
+    [
+      "<segments::p::__gen_codec_cases_proto::Ids>::merge_bytes",
+      0,
+      3282000,
+      3
+    ],
+    [
+      "<pbrs::lazy::Wire>::from_slice",
+      0,
+      106000,
+      4
+    ],
+    [
+      "malloc",
+      0,
+      41000,
+      5
+    ],
+    [
+      "0x0000000000162b40",
+      41000,
+      11000,
+      5
+    ],
+    [
+      "<pbrs::lazy::Wire>::window",
+      106000,
+      102000,
+      4
+    ],
+    [
+      "<pbrs::packed::Packed<pbrs::packed::VarintI64>>::force_vec",
+      208000,
+      1204000,
+      4
+    ],
+    [
+      "<pbrs::packed::VarintI64 as pbrs::packed::PackedCodec>::decode",
+      208000,
+      995000,
+      5
+    ],
+    [
+      "<std::sync::once_lock::OnceLock<alloc::vec::Vec<i64>>>::initialize::<<std::sync::once_lock::OnceLock<alloc::vec::Vec<i64>>>::get_or_init<<std::sync::once_lock::OnceLock<alloc::vec::Vec<i64>>>::try_insert::{closure#0}>::{closure#0}, !>",
+      1203000,
+      86000,
+      5
+    ],
+    [
+      "<alloc::raw_vec::RawVec<i64>>::grow_one",
+      1412000,
+      210000,
+      4
+    ],
+    [
+      "<alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>",
+      1622000,
+      218000,
+      4
+    ],
+    [
+      "pbrs::wire::validate_varints",
+      1840000,
+      250000,
+      4
+    ],
+    [
+      "pbrs::wire::validate_bulk_16",
+      1840000,
+      124000,
+      5
+    ],
+    [
+      "malloc",
+      2090000,
+      82000,
+      4
+    ],
+    [
+      "<pbrs::packed::VarintI64 as pbrs::packed::PackedCodec>::decode",
+      2172000,
+      450000,
+      4
+    ],
+    [
+      "core::ptr::drop_glue::<pbrs::packed::PackedInner<pbrs::packed::VarintI64>>",
+      2622000,
+      19000,
+      4
+    ],
+    [
+      "free",
+      2641000,
+      65000,
+      4
+    ],
+    [
+      "<std::sync::once_lock::OnceLock<alloc::vec::Vec<i64>>>::initialize::<<std::sync::once_lock::OnceLock<alloc::vec::Vec<i64>>>::get_or_init<<std::sync::once_lock::OnceLock<alloc::vec::Vec<i64>>>::try_insert::{closure#0}>::{closure#0}, !>",
+      2706000,
+      86000,
+      4
+    ],
+    [
+      "<alloc::sync::Arc<[u8]>>::drop_slow",
+      2792000,
+      76000,
+      4
+    ],
+    [
+      "free",
+      2792000,
+      65000,
+      5
+    ],
+    [
+      "core::ptr::drop_glue::<segments::p::__gen_codec_cases_proto::Ids>",
+      3282000,
+      293000,
+      3
+    ],
+    [
+      "core::ptr::drop_glue::<pbrs::packed::PackedInner<pbrs::packed::VarintI64>>",
+      3282000,
+      212000,
+      4
+    ],
+    [
+      "free",
+      3494000,
+      65000,
+      4
+    ]
+  ]
+}

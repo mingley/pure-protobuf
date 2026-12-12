@@ -1,0 +1,33 @@
+diff --git a/src/codegen/parse.rs b/src/codegen/parse.rs
+index 2481cfb..a910ece 100644
+--- a/src/codegen/parse.rs
++++ b/src/codegen/parse.rs
+@@ -916,9 +916,14 @@ pub(crate) fn emit_merge_arm(
+                 );
+             }
+             let run = repeated_tag_run(num, &packed_wire, &format!("{st}.push({unpacked});"));
++            // A lone scalar can precede a packed run or a large unrelated field.
++            // Only use the remaining message size as a hint for consecutive tags.
++            // Noncanonical encodings still go through the normal tag decoder.
++            let mut tag = Vec::new();
++            crate::wire::encode_tag(&mut tag, num, f.field_type.default_wire());
+             let _ = writeln!(
+                 src,
+-                "                {packed_wire} => {{ {st}.push({unpacked}); let rest = data.len().saturating_sub(*pos); if rest > 2 {{ {st}.reserve(rest / 3); }} {run} }}"
++                "                {packed_wire} => {{ {st}.push({unpacked}); let rest = data.len().saturating_sub(*pos); if rest > 2 && data[*pos..].starts_with(&{tag:?}) {{ {st}.reserve(rest / 3); }} {run} }}"
+             );
+         } else {
+             let unpacked = read_scalar_expr(f.field_type, "data", "pos");
+diff --git a/src/dynamic.rs b/src/dynamic.rs
+index aaffc69..04f2cf0 100644
+--- a/src/dynamic.rs
++++ b/src/dynamic.rs
+@@ -77,7 +77,7 @@ impl FieldType {
+         )
+     }
+
+-    fn default_wire(self) -> u32 {
++    pub(crate) fn default_wire(self) -> u32 {
+         match self {
+             Self::Fixed64 | Self::Sfixed64 | Self::Double => WIRE_I64,
+             Self::Fixed32 | Self::Sfixed32 | Self::Float => WIRE_I32,

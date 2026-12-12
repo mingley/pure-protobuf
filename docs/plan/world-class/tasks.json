@@ -1150,6 +1150,13 @@
     "PK-08",
     "PK-18"
    ]
+  },
+  {
+   "path": "tests/proof/codec_benchmark/tests/",
+   "cards": [
+    "PK-04h",
+    "PK-04i"
+   ]
   }
  ],
  "tasks": [
@@ -2348,6 +2355,49 @@
     "docs/evidence/packed-segments-20261212/README.md records 24 generated operations against Prost 0.14.4 and 23 controls. Both allocation trials were held. One reduced eight-run reads from 12 calls to 5 at 16 IDs, but parsing 256 ascending IDs slowed in the independent controls.",
     "Use replay.sh verify for the fixed revision. The performance captures cover the two proposals only. Profile mixed packed and unpacked input next."
    ]
+  },
+  {
+   "id": "PK-04h",
+   "title": "Measure when to reserve storage for consecutive unpacked scalars",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": ["PK-04g"],
+   "read": ["src/codegen/parse.rs", "docs/evidence/packed-segments-20261212/README.md"],
+   "write": ["src/codegen/parse.rs", "src/dynamic.rs", "tests/proof/repeated_tag/", "tests/proof/codec_benchmark/tests/", "docs/benchmarks.md", "docs/gap-audit.md", "docs/evidence/packed-unpacked-20261212/", "CHANGELOG.md"],
+   "deliverable": "Check whether a generated parser can skip a speculative reserve after an isolated unpacked scalar without slowing consecutive values or packed messages. Compare reserving before the first push when the next tag matches.",
+   "accept": [
+    "Compare parsing, reading and mutating equal generated sequences with Prost for a single packed run, one and two interleaved scalars and fully unpacked controls.",
+    "Test reserialization, field boundaries and malformed or noncanonical tags with generated consumers. Keep scalar and packed parsing compatible.",
+    "Report instructions, exact allocations, requested bytes, CPU and elapsed time. Require existing primary control limits before landing a generator change."
+   ],
+   "checks": ["core-lib", "conformance", "shared-out", "docs-contract"],
+   "scoreboard": ["A3", "A5", "A13", "F1"],
+   "status": "done",
+   "evidence": [
+    "18d81da18993c2cb19652472bda1971e61b86ab0 adds a generated pbrs and Prost 0.14.4 comparison and a multi-byte repeated-tag consumer. The same ten inputs against protoc 35.1 and Python upb 7.35.1 agree on both mixed orders and three truncated tails. Only pbrs rejects two overlong tags. PK-04i tracks that difference.",
+    "docs/evidence/packed-unpacked-20261212/README.md archives two held generator patches against ac8f1301c9036f57c059fc774908e86ac7d06f4e, 24 generated cases, 23 controls and longer repeats. For the 256-ID mixed read, both cut seven calls to six and 8,856 requested bytes to 4,760. The second produced 0.80x Prost speed there. Both failed the repeatable 1% guard. The generator and runtime stay unchanged.",
+    "Run cargo test --locked --manifest-path tests/proof/codec_benchmark/Cargo.toml --test repeated_wire and cargo run --locked --manifest-path tests/proof/repeated_tag/Cargo.toml. See the evidence for replay commands, remaining controls and conformance through Edition 2023."
+   ]
+  },
+  {
+   "id": "PK-04i",
+   "title": "Decide compatibility for non-minimal protobuf field tags",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": ["PK-04h"],
+   "read": ["src/wire.rs", "tests/fixtures/edition2024/typed_int32_consumer.rs", "docs/evidence/packed-unpacked-20261212/README.md"],
+   "write": ["tests/proof/codec_benchmark/tests/", "docs/evidence/", "docs/gap-audit.md"],
+   "deliverable": "Reproduce the two overlong tag differences and document whether to retain strict decoding or plan a compatible change. Keep the wire policy decision separate from allocation work.",
+   "accept": [
+    "Start with cargo test --locked --manifest-path tests/proof/codec_benchmark/Cargo.toml --test repeated_wire. Compare generated C++, direct upb, Prost and generated and dynamic pbrs on matching schemas.",
+    "Separate non-minimal values from non-minimal tags. Include known and unknown fields, extensions, both wire forms, multi-byte keys, truncated tails and canonical output.",
+    "Publish the exact peer versions, commands and results. Explain the compatibility impact of any proposed change on typed extensions and existing generated code before changing the decoder."
+   ],
+   "checks": ["core-lib", "docs-contract"],
+   "scoreboard": ["F1"],
+   "status": "pending"
   },
   {
    "id": "PK-05",
