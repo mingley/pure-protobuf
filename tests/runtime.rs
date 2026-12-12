@@ -956,6 +956,30 @@ fn bytes_setter_shares_without_copy() {
 }
 
 #[test]
+fn repeated_bytes_copy_from_owns_parsed_payloads() {
+    let mut source = TestAllTypesProto3::new();
+    source.repeated_bytes_mut().push(vec![0xff, 0, 42]);
+    source.repeated_bytes_mut().push(Vec::<u8>::new());
+    source.repeated_bytes_mut().push(vec![0xa5; 4096]);
+    let wire = source.serialize().unwrap();
+    let mut dest = TestAllTypesProto3::new();
+    dest.repeated_bytes_mut().push(vec![7]);
+    {
+        let parsed =
+            TestAllTypesProto3::parse_bytes(pbrs::rt::Bytes::copy_from_slice(&wire)).unwrap();
+        dest.repeated_bytes_mut().copy_from(parsed.repeated_bytes());
+        let last = parsed.repeated_bytes().get(2).unwrap();
+        let copied = dest.repeated_bytes().get(2).unwrap();
+        assert_eq!(copied.as_bytes(), last.as_bytes());
+        assert_ne!(copied.as_bytes().as_ptr(), last.as_bytes().as_ptr());
+    }
+    assert_eq!(dest.serialize().unwrap(), wire);
+    dest.repeated_bytes_mut()
+        .copy_from(TestAllTypesProto3::new().repeated_bytes());
+    assert!(dest.repeated_bytes().is_empty());
+}
+
+#[test]
 fn bytes_collection_setters_take_vec_payload_without_copy() {
     for len in [1, 16, 4096] {
         for capacity in [len, len * 2] {

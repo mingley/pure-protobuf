@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- You can now [copy a repeated `bytes` field](docs/guides/codegen.md#copy-a-repeated-field)
+  between generated messages with `copy_from`. The destination owns the
+  copied bytes. Vector-backed fields now reuse available capacity and
+  grow at most once for a batch of values.
+
 - Fixed a panic in overflow-checked builds of `pbrs-grpc` when the native
   HTTP/2 encoder reused a header name during eviction just as its HPACK
   insertion counter wrapped. The replacement now uses the same wrapping

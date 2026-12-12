@@ -12,7 +12,8 @@ Tonic stubs and messages-only output are explicit options.
 |---|---|
 | Pick native, tonic or messages-only output | [Stub modes](#stub-generation-summary) |
 | Read or mutate nested messages efficiently | [Lazy and owned storage](#owned-nested-message-fields), [selected fields](#box-selected-nested-fields) |
-| Append a batch of values to an existing field | [Repeated fields](#append-repeated-values) |
+| Append a batch to a repeated field | [Append repeated values](#append-repeated-values) |
+| Replace a list with another message’s values | [Copy a repeated field](#copy-a-repeated-field) |
 | Retain selected byte payloads beyond a message | [Selected byte storage](bytes.md) |
 | Store unique map entries in key order | [Ordered maps](maps.md) |
 | Forbid unsafe code in generated bindings | [Safe generated defaults](#safe-generated-defaults) |
@@ -159,6 +160,33 @@ Use `set_ids` to replace the field. If you already have a slice, passing
 You can also pass a filtered iterator directly. It may need to grow the
 buffer as it goes. See the [append comparison](../evidence/repeated-extend-20261212/README.md)
 for the cost of fresh and parsed messages.
+
+### Copy a repeated field
+
+Use `copy_from` when another message already has the values you want.
+It replaces the destination in order. An empty source clears the field.
+For example, given `message Packet { repeated bytes chunks = 1; }` and
+the default generated bindings, copy two payloads like this.
+
+```rust
+let mut source = Packet::new();
+source.chunks_mut().push(vec![0xff, 0x00]);
+source.chunks_mut().push(vec![42]);
+
+let mut dest = Packet::new();
+dest.chunks_mut().push(vec![7]);
+dest.chunks_mut().copy_from(source.chunks());
+drop(source);
+
+assert_eq!(dest.chunks().len(), 2);
+assert_eq!(dest.chunks().get(0).unwrap().as_bytes(), &[0xff, 0x00]);
+assert_eq!(dest.chunks().get(1).unwrap().as_bytes(), &[42]);
+```
+
+The destination owns the copied bytes, so you can drop the parsed source
+and its input buffer. For a single value you already own, pass the
+`Vec<u8>` to `push` to transfer it directly. The default repeated-byte
+`copy_from` example requires the unreleased runtime on `main`.
 
 ### Owned nested message fields
 

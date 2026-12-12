@@ -742,6 +742,12 @@ impl crate::proxied::IntoProxied<LazyBytes> for Bytes {
 #[derive(Copy, Clone, Debug)]
 pub struct LazyBytesView<'msg>(pub &'msg [u8]);
 
+impl crate::proxied::IntoProxied<LazyBytes> for LazyBytesView<'_> {
+    fn into_proxied(self, _private: crate::internal::Private) -> LazyBytes {
+        LazyBytes::from(self.0)
+    }
+}
+
 impl core::ops::Deref for LazyBytesView<'_> {
     type Target = [u8];
     fn deref(&self) -> &[u8] {

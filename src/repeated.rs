@@ -451,15 +451,42 @@ impl<'msg, T> RepeatedMut<'msg, T> {
         }
     }
 
+    /// Replace this field's values with copies of the source values, in order.
+    /// The destination reuses its vector capacity when possible. Copying an
+    /// empty view clears the field. Use [`Self::extend`] to keep existing values.
+    ///
+    /// ```
+    /// use pbrs::Repeated;
+    ///
+    /// let source = Repeated::from_vec(vec![4_i64, 8]);
+    /// let mut dest = Repeated::from_vec(vec![1_i64]);
+    /// dest.as_mut().copy_from(source.as_view());
+    /// assert_eq!(dest.as_slice(), &[4, 8]);
+    /// ```
     pub fn copy_from(&mut self, src: RepeatedView<'_, T>)
     where
         T: crate::proxied::Proxied + 'static,
         for<'a> crate::proxied::View<'a, T>: crate::proxied::IntoProxied<T>,
     {
-        self.clear();
-        for i in 0..src.len() {
-            if let Some(v) = src.get(i) {
-                self.push(v);
+        #[cfg(pbrs_std)]
+        if self.raw.is_some() || src.raw.is_some() {
+            // An arena can contain an unknown closed-enum value. A missing
+            // view at one index must not hide later values.
+            self.clear();
+            for i in 0..src.len() {
+                if let Some(v) = src.get(i) {
+                    self.push(v);
+                }
+            }
+            return;
+        }
+        if let Some(values) = self.inner.as_deref_mut() {
+            values.clear();
+            let owned = |v: &T| -> T { AsView::as_view(v).into_proxied(crate::internal::Private) };
+            match src.inner {
+                [] => {}
+                [one] => values.push(owned(one)),
+                batch => values.extend(batch.iter().map(owned)),
             }
         }
     }

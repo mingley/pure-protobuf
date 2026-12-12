@@ -205,6 +205,18 @@ fn aligned_values_are_mutated_cloned_and_dropped_once() {
 }
 
 #[test]
+fn copy_from_replaces_values_with_at_most_one_growth() {
+    let source: Repeated<u64> = (0..256).collect();
+    let mut dest = Repeated::from_vec(vec![8_u64, 9, 10]);
+    let (_, allocations) = measure(|| dest.as_mut().copy_from(source.as_view()));
+    assert!(allocations <= 1, "copy grew {allocations} times");
+    assert_eq!(dest.as_slice(), source.as_slice());
+    let (_, allocations) = measure(|| dest.as_mut().copy_from(source.as_view()));
+    assert_eq!(allocations, 0);
+    assert_eq!(dest.as_slice(), source.as_slice());
+}
+
+#[test]
 fn exact_size_extend_grows_at_most_once_and_preserves_the_prefix() {
     let mut values = Repeated::from_vec(vec![2_u64, 3, 5]);
     let batch: Vec<_> = (10..266).collect();

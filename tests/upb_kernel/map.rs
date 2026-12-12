@@ -165,15 +165,19 @@ fn closed_repeated_enum_rejects_invalid_discriminants() {
     // SAFETY: no array view/mutator remains. Inject only a raw wire number;
     // constructing the rejected Rust discriminant would be UB under Miri.
     unsafe {
-        (*raw)
-            .items
-            .borrow_mut()
-            .push(pbrs::runtime::FieldKind::I32(7))
+        (*raw).items.borrow_mut().extend([
+            pbrs::runtime::FieldKind::I32(7),
+            pbrs::runtime::FieldKind::I32(0),
+        ])
     };
     // SAFETY: the array remains arena-owned for the entire view lifetime;
     // conversion validates enum numbers before creating any ClosedEnum value.
     let view = unsafe { pbrs::RepeatedView::<ClosedEnum>::from_raw_ptr(raw) };
     assert_eq!(view.get(0), Some(ClosedEnum::One));
     assert_eq!(view.get(1), None);
+    assert_eq!(view.get(2), Some(ClosedEnum::Zero));
     assert_eq!(view.iter().collect::<Vec<_>>(), [ClosedEnum::One]);
+    let mut dest = pbrs::Repeated::<ClosedEnum>::new();
+    dest.as_mut().copy_from(view);
+    assert_eq!(dest.as_slice(), &[ClosedEnum::One, ClosedEnum::Zero]);
 }
