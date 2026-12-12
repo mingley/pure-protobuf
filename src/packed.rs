@@ -485,24 +485,27 @@ impl<C: PackedCodec> Packed<C> {
     }
 
     fn force_vec(&mut self) -> &mut Vec<C::Elem> {
-        if self.inner.is_none() {
-            self.inner = Some(Box::new(PackedInner {
+        let i = match &mut self.inner {
+            Some(i) => {
+                i.encoded = OnceLock::new();
+                if i.decoded.get().is_none() {
+                    let mut v = Vec::new();
+                    if let Some(w) = i.wire.take() {
+                        let _ = C::decode(w.as_slice(), &mut v);
+                    }
+                    let _ = i.decoded.set(v);
+                } else {
+                    i.wire = None;
+                }
+                i
+            }
+            // A fresh field has no wire data or cached encoding to invalidate.
+            empty @ None => empty.insert(Box::new(PackedInner {
                 wire: None,
                 decoded: OnceLock::from(Vec::new()),
                 encoded: OnceLock::new(),
-            }));
-        }
-        let i = self.inner.as_mut().expect("packed inner");
-        i.encoded = OnceLock::new();
-        if i.decoded.get().is_none() {
-            let mut v = Vec::new();
-            if let Some(w) = i.wire.take() {
-                let _ = C::decode(w.as_slice(), &mut v);
-            }
-            let _ = i.decoded.set(v);
-        } else {
-            i.wire = None;
-        }
+            })),
+        };
         i.decoded.get_mut().expect("packed decoded")
     }
 }

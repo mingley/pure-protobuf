@@ -49,7 +49,10 @@ impl<T> IntoProxied<T> for T {
 macro_rules! impl_copy_proxied {
     ($($t:ty),* $(,)?) => {
         $(
-            impl SealedInternal for $t {}
+            impl SealedInternal for $t {
+                const COPY_REPEATED_SLICE: Option<crate::internal::RepeatedSliceCopy<Self>> =
+                    Some(alloc::vec::Vec::extend_from_slice);
+            }
             impl Proxied for $t {
                 type View<'msg> = $t;
             }

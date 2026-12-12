@@ -956,6 +956,39 @@ fn bytes_setter_shares_without_copy() {
 }
 
 #[test]
+fn repeated_scalar_copy_preserves_wire_bits_and_replaces_cached_values() {
+    let mut src = TestAllTypesProto3::new();
+    src.repeated_int32_mut().extend([i32::MIN, 0, i32::MAX]);
+    src.repeated_int64_mut().extend([-1, i64::MIN, i64::MAX]);
+    src.repeated_uint32_mut().extend([0, 1, u32::MAX]);
+    src.repeated_uint64_mut().extend([u64::MAX, 0, 128]);
+    src.repeated_bool_mut().extend([true, false, true]);
+    src.repeated_float_mut()
+        .extend([-0.0, f32::from_bits(0x7fc0_0042), 0.0]);
+    src.repeated_double_mut()
+        .extend([f64::from_bits(0x7ff8_0000_0000_0042), -0.0]);
+    let wire = src.serialize().unwrap();
+    let parsed = TestAllTypesProto3::parse(&wire).unwrap();
+
+    let mut dest = TestAllTypesProto3::new();
+    dest.repeated_int64_mut().extend([1, 2, 3, 4]);
+    dest.repeated_double_mut().extend([1.0, 2.0, 3.0]);
+    assert_ne!(dest.serialize().unwrap(), wire);
+    dest.repeated_int32_mut().copy_from(parsed.repeated_int32());
+    dest.repeated_int64_mut().copy_from(parsed.repeated_int64());
+    dest.repeated_uint32_mut()
+        .copy_from(parsed.repeated_uint32());
+    dest.repeated_uint64_mut()
+        .copy_from(parsed.repeated_uint64());
+    dest.repeated_bool_mut().copy_from(parsed.repeated_bool());
+    dest.repeated_float_mut().copy_from(parsed.repeated_float());
+    dest.repeated_double_mut()
+        .copy_from(parsed.repeated_double());
+    // Byte equality catches lost NaN payloads, signed zeros and stale packed data.
+    assert_eq!(dest.serialize().unwrap(), wire);
+}
+
+#[test]
 fn repeated_bytes_copy_from_owns_parsed_payloads() {
     let mut source = TestAllTypesProto3::new();
     source.repeated_bytes_mut().push(vec![0xff, 0, 42]);

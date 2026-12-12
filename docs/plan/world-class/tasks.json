@@ -14340,6 +14340,55 @@
    ]
   },
   {
+   "id": "PK-32c",
+   "title": "Isolate primitive repeated-field copy costs on warm vectors",
+   "status": "in_progress",
+   "implementer": "Codex",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-32b"
+   ],
+   "read": [
+    "tests/proof/codec_benchmark/",
+    "docs/evidence/repeated-copy-20261212/"
+   ],
+   "write": [
+    "src/packed.rs",
+    "src/proxied.rs",
+    "src/internal.rs",
+    "src/repeated.rs",
+    "tests/repeated_storage.rs",
+    "tests/runtime.rs",
+    "docs/evidence/repeated-scalar-copy-20261212/",
+    "docs/scoreboard.md",
+    "docs/gap-audit.md",
+    "docs/guides/codegen.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure warm vector replacement against Prost on generated IDs, isolate per-item work from packed storage setup and try a safe scalar slice copy. Retain only a measured improvement. Keep conversion semantics, ownership, arena behavior, wire format and layout unchanged.",
+   "accept": [
+    "Measure fresh and reused 64- and 256-ID copies. Compare packed state preparation with the element copy. Include empty, tiny and non-power-of-two sizes, parse and round-trip controls, owned strings and allocation counts.",
+    "Check the generated API and borrowing rules, preserve non-scalar behavior and document failures. Keep PK-32 gated on SB-26.",
+    "Inline dispatch alone regressed fresh empty copies in 23/24 longer pairs. Check whether avoiding redundant resets on newly created packed state fixes that loss. Preserve invalidation of a populated field and append controls."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-32",
+    "PK-32a"
+   ]
+  },
+  {
    "id": "PK-32b",
    "title": "Copy a repeated field without growing the destination one value at a time",
    "status": "done",

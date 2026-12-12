@@ -463,6 +463,7 @@ impl<'msg, T> RepeatedMut<'msg, T> {
     /// dest.as_mut().copy_from(source.as_view());
     /// assert_eq!(dest.as_slice(), &[4, 8]);
     /// ```
+    #[inline(always)]
     pub fn copy_from(&mut self, src: RepeatedView<'_, T>)
     where
         T: crate::proxied::Proxied + 'static,
@@ -470,15 +471,7 @@ impl<'msg, T> RepeatedMut<'msg, T> {
     {
         #[cfg(pbrs_std)]
         if self.raw.is_some() || src.raw.is_some() {
-            // An arena can contain an unknown closed-enum value. A missing
-            // view at one index must not hide later values.
-            self.clear();
-            for i in 0..src.len() {
-                if let Some(v) = src.get(i) {
-                    self.push(v);
-                }
-            }
-            return;
+            return self.copy_from_indexed(src);
         }
         if let Some(values) = self.inner.as_deref_mut() {
             values.clear();
@@ -486,7 +479,26 @@ impl<'msg, T> RepeatedMut<'msg, T> {
             match src.inner {
                 [] => {}
                 [one] => values.push(owned(one)),
-                batch => values.extend(batch.iter().map(owned)),
+                batch => match T::COPY_REPEATED_SLICE {
+                    Some(copy) => copy(values, batch),
+                    None => values.extend(batch.iter().map(owned)),
+                },
+            }
+        }
+    }
+
+    // An arena can contain an unknown closed-enum value. A missing
+    // view at one index must not hide later values.
+    #[cfg(pbrs_std)]
+    fn copy_from_indexed(&mut self, src: RepeatedView<'_, T>)
+    where
+        T: crate::proxied::Proxied + 'static,
+        for<'a> crate::proxied::View<'a, T>: crate::proxied::IntoProxied<T>,
+    {
+        self.clear();
+        for i in 0..src.len() {
+            if let Some(v) = src.get(i) {
+                self.push(v);
             }
         }
     }

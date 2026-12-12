@@ -2,7 +2,13 @@
 
 use core::fmt::Debug;
 
-pub trait SealedInternal: Sized {}
+pub(crate) type RepeatedSliceCopy<T> = fn(&mut alloc::vec::Vec<T>, &[T]);
+
+pub trait SealedInternal: Sized {
+    // Only types whose view-to-owned conversion is the identity can opt in.
+    // Keeping this on the internal trait lets generated types use the default.
+    const COPY_REPEATED_SLICE: Option<RepeatedSliceCopy<Self>> = None;
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Private;

@@ -165,6 +165,13 @@ for the cost of fresh and parsed messages.
 
 Use `copy_from` when another message already has the values you want.
 It replaces the destination in order. An empty source clears the field.
+
+When copying numbers in a loop, keep the destination message and call
+`dest.ids_mut().copy_from(source.ids())` on each pass. The destination
+can reuse its existing capacity, so there’s no need to clear it first.
+Reading `source.ids()` for the first time can still allocate if the
+source was parsed from packed bytes.
+
 For example, given `message Packet { repeated bytes chunks = 1; }` and
 the default generated bindings, copy two payloads like this.
 
