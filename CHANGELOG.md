@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs-grpc` now logs the [selected server and response](docs/service-config.md#which-server-answered-a-hedged-call)
+  on a hedged unary call. A discarded rejection no longer takes the
+  peer address or adds a second trailer. Client request events can still
+  repeat when more than one attempt sends a request.
+
 - `pbrs-grpc` [client binary logs](docs/service-config.md#what-does-a-retry-look-like-in-the-log)
   now record one request across sequential retries, including messages
   written to a live upload after a retry. A discarded trailers-only rejection

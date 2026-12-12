@@ -505,9 +505,26 @@ inspect the HTTP/2 requests and the client log on two round-robin backends.
 cargo test --locked -p pbrs-grpc --test policy_retry -- binlog:: transparent_refusal_replays
 ```
 
-Concurrent hedges remain a separate [A16](https://github.com/grpc/proposal/blob/master/A16-binary-logging.md)
-gap. A losing hedge can still produce log entries. A queued sender failure
-can also lose a race with a peer response before the upload loop reads it.
+### Which server answered a hedged call?
+
+With header logging enabled, look for the TCP peer on `ServerHeader`.
+For a trailers-only response, check `ServerTrailer`. A hedged unary
+call can have two requests in flight. If A returns a nonfatal
+`UNAVAILABLE` and B succeeds, the log shows B's address and one `OK`
+trailer. If both reject the call, the chosen error supplies both the
+address and the captured metadata. A local cancellation or deadline
+during a delay discards A's rejection.
+
+The [two-server grpcio example](evidence/grpc-a16-hedge-20261212/README.md)
+shows the event lists. A hedge can still add duplicate client headers,
+messages and half-closes. Count attempts with `LifecycleObserver::on_attempt_start`.
+[Binary logging](https://github.com/grpc/proposal/blob/master/A16-binary-logging.md)
+also has a separate upload limitation. A queued sender failure can lose
+a race with a peer response before the upload loop reads it.
+
+```sh
+cargo test --locked -p pbrs-grpc --test hedge_binlog_order
+```
 
 ### Who cancelled the server stream?
 

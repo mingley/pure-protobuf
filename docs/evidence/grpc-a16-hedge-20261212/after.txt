@@ -1,0 +1,3 @@
+immediate peers=[(ServerHeader, "first")] trailers=[0] events=[ClientHeader, ClientMessage, ClientHalfClose, ServerHeader, ServerMessage, ServerTrailer]
+blocked peers=[(ServerHeader, "second")] trailers=[0] events=[ClientHeader, ClientMessage, ClientHalfClose, ClientHeader, ClientMessage, ClientHalfClose, ServerHeader, ServerMessage, ServerTrailer]
+rejected peers=[(ServerHeader, "second")] trailers=[0] events=[ClientHeader, ClientMessage, ClientHalfClose, ClientHeader, ClientMessage, ClientHalfClose, ServerHeader, ServerMessage, ServerTrailer]

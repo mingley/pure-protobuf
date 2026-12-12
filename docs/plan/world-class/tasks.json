@@ -15241,6 +15241,73 @@
    ]
   },
   {
+   "id": "GF-07s",
+   "title": "Select the logged response and peer with the winning unary hedge",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07r",
+    "GF-04"
+   ],
+   "read": [
+    "docs/plan/world-class/README.md",
+    "pbrs-grpc/src/client/call.rs",
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/src/rpc_cancel.rs",
+    "pbrs-grpc/src/status.rs",
+    "pbrs-grpc/src/binlog/logger.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/src/client/retry.rs",
+    "pbrs-grpc/tests/hedge_binlog_order.rs",
+    "pbrs-grpc/tests/hedge_binlog_order/response.rs",
+    "pbrs-grpc/tests/policy_retry.rs",
+    "docs/gap-audit.md",
+    "docs/service-config.md",
+    "docs/grpc.md",
+    "docs/status.md",
+    "CHANGELOG.md",
+    "docs/grfc.md",
+    "docs/evidence/grpc-a16-hedge-20261212/README.md",
+    "docs/evidence/grpc-a16-hedge-20261212/native.rs",
+    "docs/evidence/grpc-a16-hedge-20261212/probe.py",
+    "docs/evidence/grpc-a16-hedge-20261212/before.txt",
+    "docs/evidence/grpc-a16-hedge-20261212/after.txt"
+   ],
+   "deliverable": "With concurrent unary hedging, let only the selected incoming response claim a binary-log trailer and a peer address. Keep independent attempt outcomes and the A6 commitment rule.",
+   "accept": [
+    "Compare a successful replacement, exhausted nonfatal attempts, a fatal response and an overlapping loser using the public logger and two backends. Verify metadata, address, event ordering and a single final trailer. Preserve committed ordinary responses, existing cancellation and per-attempt telemetry.",
+    "Do not store response messages or arbitrary metadata for losing attempts. Check an official peer, supported interop, native RPC, hostile, minimum Rust and docs. Track hedge request events separately from selected responses.",
+    "Publish the small grpcio loopback consumer and event sequences alongside the peer evidence. Link it from the audit."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "relates": [
+    "FL-09",
+    "GF-04"
+   ],
+   "evidence": [
+    "At 4b1c951 a discarded nonfatal rejection claimed the backend address and produced an extra ServerTrailer before the selected response. A cancellation during pushback still exposed the rejection. Tests with a blocked upload also caught a missing address on peer CANCELLED and a missing trailer on HTTP 503.",
+    "466c7dd keeps an optional socket address beside the existing rejection status for each physical send. Only the coordinator can log a fatal or last nonfatal rejection. Ordinary headers still commit immediately. Attempt telemetry and cancellation ordering remain independent of the selected response.",
+    "Run cargo test --locked -p pbrs-grpc --test hedge_binlog_order --test policy_retry. The two-backend tests gate replies and verify the selected peer, wire status, trace metadata, masking, sequence IDs, cancellation before response DATA and both attempt outcomes. Withhold upload credit to exercise early peer rejection. Cancel or expire during pushback to discard a pending rejection.",
+    "docs/evidence/grpc-a16-hedge-20261212/README.md replays three scenarios three times each against two grpcio 1.84.0 servers, on archives of 4b1c951 and 466c7dd. All three recovered calls now log the second backend with trailer code 0. Direct and overlapping success controls are unchanged.",
+    "Rust 1.100 passed 1,272 tests in the library and 16 integration suites, with two additional passes of all eight hedge logging tests. Rust 1.85 passed 125 policy, telemetry and hedge tests. Formatting and Clippy passed. Local scripts/grpc-interop.sh passed 18 native cases and 14 per grpc-go dd51b1c90aaf direction on both plaintext and TLS, plus 18 native mTLS cases. Four Go compression cases per direction and cross-language mTLS remain unverified.",
+    "A16 is partial. Both two-attempt Python scenarios still contain two sets of client headers, messages and half-closes. Next check concurrent request logging with a blocked callback and a refused first write. Keep a single Cancel after a completed header and preserve independent attempt outcomes. No speed claim."
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",
