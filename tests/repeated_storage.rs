@@ -267,6 +267,34 @@ fn packed_from_repeated_reuses_spare_capacity_after_encoding() {
     assert_eq!(empty.packed_bytes(), None);
 }
 
+#[cfg(feature = "conformance")]
+#[test]
+fn packed_setter_reuses_capacity_across_length_change() -> Result<(), pbrs::SerializeError> {
+    use pbrs::Serialize;
+    use pbrs::gencode::TestAllTypesProto3;
+
+    let mut message = TestAllTypesProto3::new();
+    message.set_packed_fixed32([42]);
+    assert_eq!(message.serialize()?, [0x8a, 5, 4, 42, 0, 0, 0]);
+
+    let mut batch = Vec::with_capacity(32);
+    batch.extend(0..31_u32);
+    message.set_packed_fixed32(black_box(batch));
+    let mut before = vec![0x8a, 5, 124];
+    before.extend((0..31_u32).flat_map(u32::to_le_bytes));
+    assert_eq!(message.serialized_len(), before.len());
+    assert_eq!(message.serialize()?, before);
+
+    // Appending fits the moved vector, but 128 payload bytes need a two-byte length.
+    let ((), requests) = measure(|| black_box(&mut message).packed_fixed32_mut().push(31));
+    assert_eq!(requests, 0);
+    let mut after = vec![0x8a, 5, 0x80, 1];
+    after.extend((0..32_u32).flat_map(u32::to_le_bytes));
+    assert_eq!(message.serialized_len(), after.len());
+    assert_eq!(message.serialize()?, after);
+    Ok(())
+}
+
 #[test]
 fn extending_packed_values_preserves_input_and_invalidates_cached_bytes() {
     let mut fresh = pbrs::rt::PackedI64::new();
