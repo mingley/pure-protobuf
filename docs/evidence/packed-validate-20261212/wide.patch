@@ -1,0 +1,50 @@
+diff --git a/src/wire.rs b/src/wire.rs
+index be579d63532d..cf620919da61 100644
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -338,0 +339,36 @@ pub fn validate_varints(buf: &[u8]) -> Result<(), ParseError> {
++/// Check mixed-width runs in overlapping windows. The first window starts
++/// at a value boundary. Each subsequent window includes the previous nine
++/// bytes, so we can check every possible tenth byte without carrying state.
++#[inline(never)]
++fn validate_mixed_runs(mut buf: &[u8]) -> Result<&[u8], ParseError> {
++    const WINDOW: usize = 64;
++    const STEP: usize = WINDOW - 9;
++    while let Some(chunk) = buf.first_chunk::<WINDOW>() {
++        let mut mask = 0_u64;
++        for (i, part) in chunk.chunks_exact(16).enumerate() {
++            mask |= u64::from(cont_mask16(part.try_into().unwrap())) << (16 * i);
++        }
++
++        // Bit i of each mask marks a run ending at byte i. A tenth byte
++        // after nine continuations must terminate with payload 0 or 1.
++        let pairs = mask & (mask << 1);
++        let fours = pairs & (pairs << 2);
++        let eights = fours & (fours << 4);
++        let mut tenths = (eights << 1) & (mask << 9);
++        while tenths != 0 {
++            if chunk[tenths.trailing_zeros() as usize] > 1 {
++                return Err(ParseError::new("varint overflow"));
++            }
++            tenths &= tenths - 1;
++        }
++
++        if buf.len() < WINDOW + STEP {
++            // Only the last window needs to find a value boundary.
++            // Recheck the unfinished suffix with the ordinary tail.
++            return Ok(&buf[WINDOW - mask.leading_ones() as usize..]);
++        }
++        buf = &buf[STEP..];
++    }
++    Ok(buf)
++}
++
+@@ -344 +380,2 @@ pub fn validate_varints(buf: &[u8]) -> Result<(), ParseError> {
+-/// or check the run across the middle and advance to the last terminator.
++/// switch to overlapping windows for longer mixed runs, or check the
++/// run across the middle and advance to the last terminator.
+@@ -374,0 +412,4 @@ fn validate_bulk_16(buf: &[u8]) -> Result<usize, ParseError> {
++        if remaining.len() >= 64 {
++            remaining = validate_mixed_runs(remaining)?;
++            continue;
++        }

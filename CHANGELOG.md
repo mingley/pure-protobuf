@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs` now validates long runs of mixed-width packed integers in
+  overlapping windows. Regenerate bindings with the matching runtime
+  to reduce allocations when a field arrives in multiple runs. See
+  [how to read packed integers](docs/benchmarks.md#read-packed-integers-from-a-complete-message).
+
 - Regenerated `pbrs` bindings on little-endian targets now size and write
   packed fixed-width fields without caching a second copy of the values.
   This also works after edits. See [how to reuse an output buffer](docs/benchmarks.md#forward-a-packed-field).

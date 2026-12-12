@@ -749,25 +749,21 @@ Resolved in PB-05/PB-06 (kept for audit continuity): wire `usize` overflow, code
 ## 11. SIMD Varint Kernels (PK-04)
 
 `src/wire.rs::cont_mask16` classifies a 16-byte varint run into a
-continuation-bit mask (bit `i` set iff `chunk[i] >= 0x80`). It is the only
-new `unsafe` on this card (one block per target, inside an otherwise safe
-`fn`); the out-of-line bulk loops (`validate_bulk_16`,
-`bulk_decode_varints`) are safe code over the mask plus bounds-checked
-slices, entered through small inline shells that keep short-buffer
-inlining identical to the scalar code. Generated inline parsing and the
-table engine share the primitive through
-`validate_varints`/`PackedCodec::decode`; no dispatch was rewired. Portable
-SWAR is intentionally absent (tried, regressed, and reverted in
-`039c7cd1`).
+continuation-bit mask (bit `i` set iff `chunk[i] >= 0x80`). The unsafe
+blocks for each target are confined to that classifier. The validation and decoding
+loops use safe, bounds-checked slices. `validate_mixed_runs` assembles
+four consecutive 16-byte masks into a `u64` with the first byte at bit
+zero on every target. This adds no new unsafe operations. Generated
+parsers and the table engine share the classifier through
+`validate_varints` and `PackedCodec::decode`.
 
 ### 11.1 Unsafe sites and preconditions
 
 - **NEON (`aarch64`).** `vld1q_u8(chunk.as_ptr())` reads exactly the 16
-  bytes behind the `&[u8; 16]` shared reference: the callee-side
-  `n - i >= 16` guard plus `first_chunk::<16>()` proves the bytes are
-  in-bounds, and `vld1q` has no alignment requirement, so unaligned packet
-  offsets cannot fault. The compare/AND/horizontal-add chain operates on
-  register values only. The `transmute` materializes a 16-byte array
+  bytes behind the `&[u8; 16]` shared reference. Callers obtain the array
+  from a complete 16-byte chunk or one of four exact slices of a 64-byte
+  window. `vld1q` accepts unaligned packet offsets. The comparison, mask
+  and horizontal sums operate on register values only. The `transmute` materializes a 16-byte array
   constant as `uint8x16_t` (same size/alignment; every bit pattern is a
   valid vector).
 - **SSE2 (`x86_64`).** `_mm_loadu_si128` reads exactly the 16 referenced
@@ -785,7 +781,7 @@ is involved.
 
 ### 11.2 Classification soundness (safe code, shared by all targets)
 
-- **Validation** starts each iteration at a value boundary. When
+- **Validation** starts each outer iteration at a value boundary. When
   `mask & 0x8080 == 0`, bytes 8 and 16 terminate values. No value can
   cross either boundary, so every value finishes within eight bytes.
   When the first nine bytes all continue, byte 10 must be 0 or 1.
@@ -797,8 +793,18 @@ is involved.
   group fits in nine bytes or fewer. Otherwise the last byte satisfies
   the ten-byte range check. A larger last byte may be a valid shorter
   value, so restart ordinary validation at the beginning of that group.
-  Eight leading continuations followed by a clear bit consume nine.
-- In the remaining cases there is a terminator in the low eight bytes.
+- **Long mixed runs** use 64-byte windows with a stride of 55. In the
+  first window, bits 9 through 63 cover every possible tenth byte.
+  Each subsequent window overlaps nine bytes, so its first candidate
+  is the byte immediately after the previous window. The intermediate
+  windows need no assumption about the first value's starting position.
+  Bit `i` of `tenths` is set when all nine preceding bytes continue.
+  The loop checks every such byte for a value of 0 or 1. A longer run
+  of continuations would fail that check at its tenth byte. At most
+  nine unfinished bytes remain at the end of the final window. Backing
+  up by exactly that count returns to a value boundary for the tail.
+- For shorter runs, eight leading continuations followed by a clear bit
+  consume nine bytes. Otherwise a terminator exists in the low eight bytes.
   Any nine consecutive set bits within 16 must cross positions 7 and 8.
   The last terminator in the low byte therefore locates the only possible
   start of a ten-byte value that ends in this window. Check its tenth
@@ -880,7 +886,12 @@ is involved.
 - `varint_validation_matches_scalar_for_every_continuation_mask` checks
   all 65,536 masks with two terminator values and two input lengths.
   `varint_validation_checks_the_tenth_byte_at_unaligned_boundaries`
-  covers a second ten-byte value beginning at offset 10. See the
+  covers a second ten-byte value beginning at offset 10.
+  `varint_validation_checks_tenths_across_overlapping_windows` compares
+  the scalar and bulk validators around the 64- and 119-byte boundaries.
+  `packed_varints_check_each_tenth_byte_before_the_first_read` checks
+  four different tenth bytes and a truncated field through both public
+  entry points. See the
   [packed-field comparison](evidence/packed-construction-20261211/README.md).
 - `simd_cont_mask_matches_scalar` (`src/wire.rs`): the intrinsic mask
   against the scalar loop over 200k deterministic chunks (500 under Miri).

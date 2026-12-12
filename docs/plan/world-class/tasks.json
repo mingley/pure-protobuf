@@ -2549,6 +2549,125 @@
    ]
   },
   {
+   "id": "PK-04m",
+   "title": "Separate mixed varint validation from copying and generated parsing",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04l"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/wire.rs",
+    "src/lazy.rs",
+    "docs/evidence/packed-boundaries-20261211/README.md",
+    "docs/evidence/packed-varint-merge-20261212/README.md",
+    "tests/proof/codec_benchmark/src/main.rs"
+   ],
+   "write": [
+    "src/wire.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "tests/runtime.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "docs/unsafe-invariants.md",
+    "docs/evidence/packed-validate-20261212/"
+   ],
+   "deliverable": "Explain the single-run control using matched integer widths, varied input offsets and independent binaries. Evaluate a simpler or faster way to check multiple wide values without speculative reads.",
+   "accept": [
+    "Time validation, copying, generated parsing and Prost separately for 256 IDs at different offsets and negative-value distributions. Keep split, single, cached and first reads distinct. Retain the 23 independent controls and the 1% regression guard for a runtime change.",
+    "Check overflow and truncation at window transitions, including non-minimal valid values. Require scalar-reference agreement, generated consumer checks and conformance for a runtime change. Record losses and leave failed candidates out."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "shared-out",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "Separated copying from validation at dd865c8eba4cb93e01867890a501d3c84a802830. Measured four permutations of the same mixed IDs at five payload offsets on CPUs 4 and 2. The original single-run loss did not hold across offsets or independently linked consumers. See docs/evidence/packed-validate-20261212/README.md.",
+    "Overlapping windows alone cut simulated instructions for 256 blended IDs by 48.18% but raised counts by 1.48% for 16 blended IDs. Held this version under the 1% guard. Next evaluate the combined parse and validation path in PK-04n."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
+   "id": "PK-04n",
+   "title": "Validate longer mixed runs and avoid redundant wire windows together",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04m"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/wire.rs",
+    "src/lazy.rs",
+    "docs/evidence/packed-boundaries-20261211/README.md",
+    "docs/evidence/packed-varint-merge-20261212/README.md",
+    "tests/proof/codec_benchmark/src/main.rs",
+    "src/codegen/parse.rs",
+    "docs/evidence/packed-varint-merge-20261212/helper.patch"
+   ],
+   "write": [
+    "src/wire.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "tests/runtime.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "docs/unsafe-invariants.md",
+    "docs/evidence/packed-validate-20261212/",
+    "src/codegen/parse.rs",
+    "src/generated/",
+    "src/packed.rs"
+   ],
+   "deliverable": "Test a single generated parser that retains shared initial input, merges later runs directly and validates long mixed runs by overlapping windows.",
+   "accept": [
+    "Compare the combined path with the original baseline and both individual changes. Keep all 24 single, split and mixed cases and 23 independent controls, allocation, instruction, CPU and elapsed evidence. Preserve the regression limit and report losses against Prost.",
+    "Verify value order, truncation, overflow, valid non-minimal values, mixed widths, shared input, decode recovery, MSRV, alloc-only, existing generated consumers, regenerated bindings and pinned Google conformance before shipping."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "shared-out",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "At 0c9f4b374427de4850699126d0af64b75195b8d7 the combined parser checked mixed runs in 64-byte windows, reused later runs and preserved lazy shared payloads. In the generated Ids consumer, parsing 256 mixed IDs took 1,694 simulated instructions versus 3,404 and 2.45–2.50× the previous speed. Parsing 16 in eight runs went from 12 allocation requests to five. Both individual changes missed the limit in isolation.",
+    "Across 47 local cases no median time rose by more than 1% on either CPU, and no instruction or allocation count rose. Six reached median 3× Prost on both clocks in both runs. 27 lost to Prost. Parsing 256 mixed IDs measured 6.28–6.32× Prost, while a full read measured 1.11×. Replay with bash docs/evidence/packed-validate-20261212/replay.sh. See the README there for controls, linked binary variation and unmeasured tails.",
+    "Passed 352 selected stable, 291 Rust 1.85, ten no-default tests, thumb alloc-only, Clippy, 13 regenerated files, 248 shared consumer and six shim tests. Google v35.1 passed twice for required and once for recommended cases through Edition 2023. Run python3 -B docs/evidence/packed-validate-20261212/google.py and cargo test --locked -p pbrs --test runtime packed_varint. Both Rust entry points preserve strict overflow handling where C++ protoc accepts a tenth byte of 2.",
+    "Next profile readlarge256 and separate the first decode from a cached sum. Keep negative IDs and split fields, compare the faster linked Prost, and repeat on Arm. No RPC or cross-platform speed claim."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
