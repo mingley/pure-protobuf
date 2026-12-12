@@ -54,6 +54,38 @@ and chooses the event based on the error it sees. [A16](https://github.com/grpc/
 allows locally generated client trailers. The probe accepts either event
 in that race. Waiting for the callback changes the ordering deliberately.
 
+## After the first bidi reply
+
+Keep the request sender open. Read the reply with
+`Streaming::message()` or `RecvMsg` before either side ends the RPC.
+The [Go server](main.go) waits for the [Rust client](native.rs) to
+confirm that it consumed the reply. This rules out cancellation between
+the server sending a message and the application reading it.
+
+At [`0b27a78`](https://github.com/mingley/pure-protobuf/commit/0b27a78cb5a66c44be0bac8a62a9e23fe34ddd9c)
+we ran each case 25 times in each of two runs with the same pinned
+clients and plaintext Go server. All 250 calls returned status 1
+on the next read. The first four events in each log were the client
+header, client message, server header and server message.
+
+| What happened after the first read | Final event on Rust | Final event on Go |
+| --- | --- | --- |
+| The server returned `CANCELLED` | 50 trailers | 50 trailers |
+| The caller cancelled and immediately read again | 50 cancels | 50 trailers |
+| The Go caller waited for the cancellation event before reading | Not exercised | 50 cancels |
+
+Both clients received the message `peer` and `x-origin: remote`
+in the peer case and recorded both in the trailer event. In the
+local case the Go handler observed context cancellation while the
+client was still connected. The immediate Go result is a sample
+of the [same race](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf/stream.go#L1192-L1238)
+as before headers. An application cannot infer the origin from
+status 1 and the event type alone across SDKs.
+
+The native test also checks that the sender closes and a later read
+returns `Ok(None)`. For a callback that crosses the deadline, see
+[how to check a selected peer error](../../service-config.md#can-logging-change-a-peer-error-into-a-timeout).
+
 ## Replay the comparison
 
 Run from the repository root with dependencies available for the
@@ -77,8 +109,21 @@ done
 LC_ALL=C sort "$work/rust.log" "$work/go.log" | uniq -c
 ```
 
-These calls exercise `StreamingInputCall` and `FullDuplexCall` before
-response headers. Cancellation after a bidi response, retries, TLS and
-other SDKs remain outside this comparison. [Queued sender errors](../../../pbrs-grpc/tests/binlog_stream_sender.rs)
+The default run covers `StreamingInputCall` and `FullDuplexCall`
+before response headers. In the same shell, run the following for
+two blocks of bidi calls after a reply. Each iteration makes two
+Rust and three Go calls.
+
+```sh
+for block in 1 2; do
+    for i in $(seq 1 25); do
+        "$work/probe" -after-reply "$work/native"
+        GRPC_BINARY_LOG_FILTER='*' "$work/probe" -after-reply
+    done > "$work/bidi-$block.log"
+    LC_ALL=C sort "$work/bidi-$block.log" | uniq -c
+done
+```
+
+Retries, TLS and other SDKs remain outside this comparison. [Queued sender errors](../../../pbrs-grpc/tests/binlog_stream_sender.rs)
 have different timing. The [Go stream API](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf/stream_interfaces.go#L61-L76)
 has no equivalent of `StreamSender::fail`.

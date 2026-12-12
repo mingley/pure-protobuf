@@ -566,9 +566,18 @@ response headers. With full binary logging the native client records
 | `Cancel` | The caller used `CallHandle::cancel()`. |
 | `ServerTrailer` with status 1 and message `peer` | The server returned `CANCELLED` with that message. |
 
-Both calls return `Code::Cancelled`. Enqueuing `StreamSender::fail` is
-a separate operation. A response can win before the upload loop reads
-that error. [Run the upload tests](../pbrs-grpc/tests/binlog_stream_sender.rs)
+Both calls return `Code::Cancelled` before headers.
+
+After a successful bidi reply, keep the sender open and call
+`Streaming::message()` again. The log now includes `ServerHeader` and
+`ServerMessage` before the same final event. Both paths return
+`Code::Cancelled` on that read. If the peer sent the error, use
+`status.message()` and `status.metadata()` to inspect its explanation
+and trailing metadata. The [generated clients](evidence/grpc-a16-live-cancel-20261212/README.md#after-the-first-bidi-reply)
+show both cases against a Go server.
+
+Enqueuing `StreamSender::fail` is a separate operation. A response
+can win before the upload loop reads that error. [Run the upload tests](../pbrs-grpc/tests/binlog_stream_sender.rs)
 with `cargo test --locked -p pbrs-grpc --test binlog_stream_sender`.
 
 When comparing logs across SDKs, also record when the application
@@ -616,11 +625,24 @@ client logs the selected error. A deadline that passes during that
 callback still leaves the peer error intact. The lifecycle observer
 reports the error without a local cancellation.
 
+After the first server-streaming or bidi reply, check the result of
+`Streaming::message()` or `Streaming::trailers()`. If the client has
+already read an error trailer when the sink starts, both methods keep
+the peer's status, message, binary details and trailing metadata.
+The attempt and call lifecycle events have already ended at response
+headers. They cannot tell you how the stream ended.
+
+The trailer must belong to this RPC. A custom decoder that runs past
+the deadline and forwards another RPC's `UNAVAILABLE` still gets a
+local timeout on the current read. [Run the decoder test](../pbrs-grpc/tests/streaming_final_status.rs)
+with `cargo test --locked -p pbrs-grpc --test streaming_final_status streaming_decode_preserves_deadline`.
+
 Keep sinks quick. They run inline and can delay delivery of a result.
 The [generated client tests](../pbrs-grpc/tests/telemetry/peer_expiry.rs)
 advance Tokio's paused clock during the callback. They cover all four
 direct RPC shapes and retry policies on uploads whose sender has closed.
-They check trailers-only replies, HTTP 503, negative pushback and a silent peer.
+They check trailers-only replies, a status after one message, HTTP 503,
+negative pushback and a silent peer.
 
 ```sh
 cargo test --locked -p pbrs-grpc --test telemetry logging_a_peer_trailer

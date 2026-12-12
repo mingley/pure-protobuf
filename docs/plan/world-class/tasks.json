@@ -16277,6 +16277,110 @@
    ]
   },
   {
+   "id": "GF-07v",
+   "title": "Check cancellation after a live bidi response with the request sender open",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07u"
+   ],
+   "read": [
+    "pbrs-grpc/src/stream.rs",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/request.rs",
+    "pbrs-grpc/src/rpc_cancel.rs",
+    "pbrs-grpc/src/binlog/logger.rs",
+    "tests/interop/go/go.mod"
+   ],
+   "write": [
+    "pbrs-grpc/tests/binlog_stream_sender.rs",
+    "docs/service-config.md",
+    "docs/evidence/grpc-a16-live-cancel-20261212/",
+    "docs/gap-audit.md",
+    "docs/grfc.md"
+   ],
+   "deliverable": "Demonstrate how callers can identify local and peer cancellation on the next bidi read after one reply. Verify sender closure and log ordering.",
+   "accept": [
+    "Read one complete reply before either side cancels. Keep the upload open and check the next Streaming::message(), sender closure, handle state, event sequence and peer trailer. Retain controls before response headers.",
+    "Use the same grpc-go server and generated Rust and Go clients. Compare immediate RecvMsg with waiting for the terminal callback. Check the peer message and keep queued sender failure distinct."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "At 0b27a78cb5a66c44be0bac8a62a9e23fe34ddd9c, cargo test --locked -p pbrs-grpc --test binlog_stream_sender live_upload_cancel checks a real reply and the next read, including peer metadata, sender closure and a second cancellation after completion. Both cases before headers also remain covered on both upload shapes.",
+    "Replay docs/evidence/grpc-a16-live-cancel-20261212/README.md with -after-reply. In two sets of 25 calls per case, the generated Rust client logged Cancel after handle cancellation and ServerTrailer for peer CANCELLED. With grpc-go dd51b1c90aaf an immediate local RecvMsg logged a trailer in all 50 calls, waiting for the callback first logged Cancel in all 50. Both clients retained the peer message and x-origin on all peer errors.",
+    "A16 stays partial. The callbacks in this comparison finish before timeout. GF-07w tracks delayed trailer callbacks after a successful reply. Retries, TLS and cost are separate."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "GF-04",
+    "FL-09"
+   ]
+  },
+  {
+   "id": "GF-07w",
+   "title": "Preserve a committed stream's peer error when trailer logging crosses the deadline",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07v"
+   ],
+   "read": [
+    "pbrs-grpc/src/client/call.rs",
+    "pbrs-grpc/src/stream.rs",
+    "pbrs-grpc/src/status.rs",
+    "pbrs-grpc/tests/telemetry.rs",
+    "docs/evidence/grpc-a16-live-cancel-20261212/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/tests/telemetry/peer_expiry.rs",
+    "pbrs-grpc/tests/streaming_final_status.rs",
+    "docs/service-config.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Make a streaming read preserve a peer status selected before expiry even if its synchronous binary log callback crosses the deadline. Keep the local deadline path for transport errors.",
+   "accept": [
+    "Use generated server-streaming and live bidi clients with a paused clock. Read a message and compare message and trailer reads of peer CANCELLED and UNAVAILABLE, with and without a delayed callback.",
+    "Keep the peer message, metadata and binary log result. Verify a silent peer still times out and the lifecycle events after headers remain accurate. A decoder forwarding another RPC’s status must not bypass the current deadline."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "At da95426cfe83aa1a3075e45b10708892c297e104, Streaming::message and Streaming::trailers preserve a selected stream trailer when a binary log sink crosses expiry. On dd4d0de, a generated bidi read changed CANCELLED to DEADLINE_EXCEEDED and the server stream trailer read did the same to UNAVAILABLE.",
+    "Run cargo test --locked -p pbrs-grpc --test telemetry logging_a_peer_trailer. Twenty new paused-clock cases cover both read methods on both streaming response shapes, a first reply, live request senders, two error codes, delayed callbacks and silent controls. Check the peer message, details, metadata, log and lifecycle events. See docs/service-config.md.",
+    "Run cargo test --locked -p pbrs-grpc --test streaming_final_status streaming_decode_preserves_deadline. Checking the error origin alone let a custom decoder forward an unrelated RPC’s UNAVAILABLE past expiry. Requiring a trailer on this stream also preserves the deadline for slice and owned decoders.",
+    "Exact source on Rust 1.100 passed 1256 tests in 14 gRPC suites, including the library, RPC, gaps, hostile, message size and retry coverage. Rust 1.85 passed 67 sender, final status and telemetry tests. Focused Clippy and the 27 documentation tests passed. scripts/grpc-interop.sh passed 18 self cases and 14 each way with grpc-go on plaintext and TLS, plus 18 self-only mTLS cases. The Go comparison excludes eight compression rows per transport. Replayed GF-07v on the fixed source.",
+    "Next verify a single throttle debit when a qualifying peer error crosses expiry during logging. Compare explicit cancellation during a blocked ServerMessage callback. No throughput or endpoint parity claim."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "GF-04",
+    "FL-09"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

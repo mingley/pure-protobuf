@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs-grpc` now preserves a peer's `CANCELLED` or `UNAVAILABLE`
+  trailer when a binary log callback crosses the deadline during a
+  server-streaming or bidi read. The caller keeps the message, binary
+  details and metadata. See [stream deadlines and logging](docs/service-config.md#can-logging-change-a-peer-error-into-a-timeout).
+
 - `pbrs` now validates long runs of mixed-width packed integers in
   overlapping windows. Regenerate bindings with the matching runtime
   to reduce allocations when a field arrives in multiple runs. See
