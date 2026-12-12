@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `pbrs` now calculates a varint's encoded length from its significant bits.
+  This speeds up `serialized_len()` after edits to wide integer fields,
+  including negative `int64` values. Wire bytes and public APIs are unchanged.
+
 - `pbrs` now uses fixed-size writes for three- to seven-byte varints.
   This reduces the cost of [editing and serializing packed integers](docs/guides/codegen.md#edit-a-repeated-number-in-place)
   and encoding into a reused vector. Existing schemas and wire bytes stay the same.

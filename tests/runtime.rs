@@ -253,7 +253,18 @@ fn generated_size_tracks_varints_and_length_prefixes_after_edits() {
 
 #[test]
 fn unknown_varint_size_includes_the_full_tag() {
-    for (number, tag_len) in [(15_u64, 1), (16, 2), (2047, 2), (2048, 3), (536_870_911, 5)] {
+    // Three low bits of a field key are reserved for its wire type.
+    for (number, tag_len) in [
+        (15_u64, 1),
+        (16, 2),
+        (2_047, 2),
+        (2_048, 3),
+        (262_143, 3),
+        (262_144, 4),
+        (33_554_431, 4),
+        (33_554_432, 5),
+        (536_870_911, 5),
+    ] {
         let mut wire = Vec::new();
         pbrs::rt::encode_varint(&mut wire, number << 3);
         pbrs::rt::encode_varint(&mut wire, u64::MAX);

@@ -247,13 +247,16 @@ impl UnknownField {
 }
 
 #[inline(always)]
-pub fn varint_len(mut value: u64) -> u64 {
-    let mut n = 1;
-    while value >= 0x80 {
-        value >>= 7;
-        n += 1;
+pub fn varint_len(value: u64) -> u64 {
+    if value < 0x80 {
+        return 1;
     }
-    n
+
+    // A varint with k continuation bytes has 7k+1 to 7k+7 significant
+    // bits. Since k <= 9 for a u64, 64k <= 9 * bits < 64(k+1).
+    // This gives the exact number of extra bytes without a shift loop.
+    let bits = u64::BITS - value.leading_zeros();
+    1 + u64::from((bits * 9) >> 6)
 }
 
 /// Continuation-bit mask of a 16-byte varint run (PK-04).
