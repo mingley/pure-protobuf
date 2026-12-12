@@ -13,7 +13,8 @@ pushback. Unary retry and hedging ship, as does server-streaming retry before
 commitment. All four native call shapes settle the retry budget (§8).
 A native client upload can retry once the complete input fits within the
 [buffer limits](#63-replay-byte-budget-rt-06). Applications handle replay
-for bidirectional calls and externally supplied Tower input streams.
+for [bidirectional calls](#when-a-bidirectional-call-fails) and externally
+supplied Tower input streams.
 
 - **Task:** FL-06 ("Approve explicit service-config retry semantics")
 - **Pinned Standards:** gRFC A6 (client retries) at
@@ -292,12 +293,33 @@ Commitment here means "this call will not be re-sent by the kernel":
   message one and sends `grpc-previous-rpc-attempts`. Ordinary response
   headers commit. An incomplete buffer, local input error or transport
   reset alone cannot trigger replay.
+  [Closed and live uploads across three clients](evidence/grpc-a6-closed-upload-replay-20261207/README.md)
 - **Bidirectional and Tower input streams.** Callers must supply fresh
   input to retry these streams.
-  [Closed and live inputs across three clients](evidence/grpc-a6-closed-upload-replay-20261207/README.md)
+  [Bidirectional commitment across three clients](evidence/grpc-a6-bidi-replay/README.md)
 - In the sequential retry path, committed, oversized, cancelled, or expired
   calls cannot retry. A retryable code on an already-committed stream is a
   terminal outcome.
+
+### When a bidirectional call fails
+
+A retry policy alone will not resend messages from `Channel::bidi`. If the
+server reads both messages and returns a trailers-only `UNAVAILABLE`,
+`call.await` can return an error even though the handler already ran.
+Closing the request sender does not change that outcome.
+
+If `call.await` returns a response stream, keep checking
+`stream.message().await` for the final status. A reply can arrive before
+the error. In a [loopback comparison with Python and Go](evidence/grpc-a6-bidi-replay/README.md),
+all three clients stopped after receiving ordinary initial headers or a
+first reply. Only Python and Go retried the trailers-only failure with
+the configured policy.
+
+Before starting another call, check whether the method can safely
+process the same messages twice. For writes, use application-level
+deduplication or resume from a server-confirmed position if your
+protocol supports it. A transport error alone cannot establish which
+messages the server processed.
 
 ## 8. Throttling
 
@@ -650,9 +672,10 @@ Each policy attempt re-acquires a connection through the pool/LB in force:
    as 5; vector 12 follows that. Do we also want a loud diagnostic (log /
    channelz trace event) when clamping, so operators notice the silent
    reduction?
-2. **Replay for bidirectional calls or an unfinished producer.** Determine
-   when the response becomes visible to the caller and how to handle
-   input that arrives during backoff (§7).
+2. **Bidirectional replay.** The [commitment comparison](#when-a-bidirectional-call-fails)
+   covers a completed request and an open sender with no further writes.
+   Decide how to admit new input during backoff without reordering messages
+   or exceeding the shared buffer limit.
 3. **`"0s"` backoff/pushback semantics:** vector 13 accepts `"0s"`. A zero
    initial backoff plus jitter yields ~zero sleeps (hot retry loop until
    throttling or attempts bite). Should `initialBackoff: "0s"` be invalid,

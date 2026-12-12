@@ -13522,6 +13522,8 @@
   },
   {
    "id": "GF-07c",
+   "status": "done",
+   "implementer": "Codex",
    "title": "Measure bidirectional retry commitment against official gRPC clients",
    "lane": "GF",
    "milestone": "M7",
@@ -13539,7 +13541,8 @@
    "write": [
     "docs/evidence/grpc-a6-bidi-replay/",
     "docs/grfc.md",
-    "docs/service-config.md"
+    "docs/service-config.md",
+    "docs/gap-audit.md"
    ],
    "deliverable": "Establish bidirectional commitment boundaries through the public client and a pinned official peer before proposing production changes.",
    "accept": [
@@ -13559,7 +13562,62 @@
     "FL-09"
    ],
    "evidence": [
-    "Use the completed upload control in docs/evidence/grpc-a6-closed-upload-replay-20261207/ as the starting point. Those results cover a unary response only."
+    "044eb551738dbe5d5ae71ffc57964fd266511d09, 2026-12-12. Five identical sets of 24 loopback transcripts. A gated native bidi call returned UNAVAILABLE once on trailers-only failure with either a closed or open sender. grpcio 1.84.0 and grpc-go dd51b1c90aaf sent both messages again and got OK. All three sent once with no policy, after ordinary headers or after a reply.",
+    "Replay python3 -B docs/evidence/grpc-a6-bidi-replay/replay.py. The README there includes source pins, the native, Python and Go drivers, wire checks and publication limits. All 128 Rust tests passed across rpc, gaps, policy_retry, streaming_final_status and retry_safety, and the existing six native upload rows matched. No runtime or performance change."
+   ]
+  },
+  {
+   "id": "GF-07d",
+   "title": "Retry a bounded bidirectional request after its producer finishes and before response headers",
+   "status": "pending",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "GF-07c"
+   ],
+   "read": [
+    "docs/evidence/grpc-a6-bidi-replay/README.md",
+    "docs/service-config.md",
+    "docs/retry-contract.md",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/client/streaming/upload_retry.rs",
+    "pbrs-grpc/src/client/retry.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/",
+    "pbrs-grpc/tests/policy_retry.rs",
+    "pbrs-grpc/tests/streaming_final_status.rs",
+    "docs/evidence/grpc-a6-bidi-replay/",
+    "docs/service-config.md",
+    "docs/grfc.md",
+    "docs/retry-contract.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Reuse the bounded upload buffer and retry policy for a completed native bidi request rejected with a retryable trailers-only status. Keep the stream usable for the winning response. Leave still-open senders, Tower streams and input during backoff separate.",
+   "accept": [
+    "Run the gated GF-07c public driver. Change only the closed, policy-enabled trailers-only row. Both attempts receive a then b and EOF, only the second has grpc-previous-rpc-attempts: 1, and only the successful response reaches the caller.",
+    "Ordinary headers, a first reply, no policy, an unfinished or failed producer, an overflow or an ambiguous reset must prevent replay. Preserve immediate application visibility of headers and replies and final stream status.",
+    "Test cancellation, deadline, throttling, pushback, per-attempt accounting, bounded memory and send permits under backpressure. Exercise a queue smaller than the input and a preclosed producer. Confirm prior upload and no-policy behavior."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F2",
+    "F4"
+   ],
+   "relates": [
+    "GF-07b",
+    "FL-09"
+   ],
+   "evidence": [
+    "The failing closed case and held-open comparison are archived in docs/evidence/grpc-a6-bidi-replay/native.jsonl. Preserve them when adding candidate results."
    ]
   },
   {

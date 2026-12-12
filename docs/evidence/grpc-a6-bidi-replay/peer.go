@@ -1,0 +1,86 @@
+// The one-string requests and responses use the same wire schema as StringValue.
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/wrapperspb"
+)
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func main() {
+	address, sync, producer, config := os.Args[1], os.Args[2], os.Args[3], os.Args[4]
+	conn, err := grpc.NewClient("passthrough:///"+address, grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithDefaultServiceConfig(config))
+	check(err)
+	defer conn.Close()
+	gate, err := net.DialTimeout("tcp", sync, 5*time.Second)
+	check(err)
+	defer gate.Close()
+	check(gate.SetDeadline(time.Now().Add(8 * time.Second)))
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	call, err := conn.NewStream(ctx, &grpc.StreamDesc{ClientStreams: true, ServerStreams: true}, "/oracle.Input/Bidi")
+	check(err)
+	check(call.SendMsg(wrapperspb.String("a")))
+	var token [1]byte
+	_, err = io.ReadFull(gate, token[:])
+	check(err)
+	if token[0] != 'B' {
+		panic("missing server receipt")
+	}
+	check(call.SendMsg(wrapperspb.String("b")))
+	switch producer {
+	case "closed":
+		check(call.CloseSend())
+	case "open":
+	default:
+		panic("unexpected producer")
+	}
+	headers, err := call.Header()
+	check(err)
+	if headers == nil {
+		fmt.Println("nil-header")
+	} else {
+		fmt.Println("header-returned")
+	}
+	if stage := headers.Get("x-stage"); len(stage) > 0 {
+		if len(stage) != 1 || stage[0] != "open" {
+			panic("unexpected initial metadata")
+		}
+		fmt.Println("headers")
+		_, err = gate.Write([]byte("H"))
+		check(err)
+	}
+	for {
+		var reply wrapperspb.StringValue
+		err := call.RecvMsg(&reply)
+		if err == io.EOF {
+			fmt.Println("OK")
+			return
+		}
+		if status.Code(err) == codes.Unavailable && status.Convert(err).Message() == "scripted" {
+			fmt.Println("UNAVAILABLE")
+			return
+		}
+		check(err)
+		fmt.Println(reply.Value)
+		if reply.Value == "early" {
+			_, err = gate.Write([]byte("M"))
+			check(err)
+		}
+	}
+}
