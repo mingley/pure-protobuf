@@ -11,7 +11,9 @@ A DNS resolver selects the inner document from an ordered TXT choice list.
 This is the implementation contract for selection, replay, throttling, and
 pushback. Unary retry and hedging ship, as does server-streaming retry before
 commitment. All four native call shapes settle the retry budget (§8).
-Applications handle client-streaming and bidirectional replay.
+A client upload closed before the call starts can retry within the
+[buffer limits](#63-replay-byte-budget-rt-06). Applications handle replay
+of live request streams and bidirectional calls.
 
 - **Task:** FL-06 ("Approve explicit service-config retry semantics")
 - **Pinned Standards:** gRFC A6 (client retries) at
@@ -170,7 +172,8 @@ One absolute deadline spans queueing, connect, TLS, attempts, backoff, and
 replay. Every attempt sends the *remaining* timeout derived from the original
 deadline, never a reset full duration.
 
-- `perAttemptRecvTimeout`, when set, caps each attempt: the attempt deadline
+- For unary and server-streaming requests, `perAttemptRecvTimeout` caps
+  each attempt. The attempt deadline
   is `min(overall deadline, attempt start + perAttemptRecvTimeout)`. Its
   expiry retries on its own — it does not consult `retryableStatusCodes`
   (so `DEADLINE_EXCEEDED` need not be listed) — but it still consumes an
@@ -183,8 +186,8 @@ deadline, never a reset full duration.
 
 ### 6.3 Replay-byte budget (RT-06)
 
-Policy retry replays the already-encoded request frame; it never
-re-serializes the message:
+Policy retries reuse encoded frames. Unary and server-streaming requests
+use the following rules.
 
 - Unary and server-streaming calls encode once (`encode_msg` under the
   method's `wire_for` caps). Eligible requests retain one segmented frame
@@ -214,6 +217,49 @@ re-serializes the message:
   and hedging retain their existing replay behavior; this policy bound does
   not establish a default memory bound for those calls.
 
+#### Retrying a small client upload
+
+Use a method `retryPolicy` with retryable status codes only when the
+server can safely process the same messages again. For example, pass this
+JSON to `Channel::service_config` to allow one retry on the method used
+by the peer probe.
+
+```json
+{
+  "methodConfig": [{
+    "name": [{"service": "oracle.Input", "method": "Upload"}],
+    "retryPolicy": {
+      "maxAttempts": 2,
+      "initialBackoff": "0.1s",
+      "maxBackoff": "1s",
+      "backoffMultiplier": 2,
+      "retryableStatusCodes": ["UNAVAILABLE"]
+    }
+  }]
+}
+```
+
+For a small batch, send the messages and **close the sender before polling the call**.
+The [two-message example](evidence/grpc-a6-closed-upload-replay-20261207/native.rs) follows this order.
+For a larger batch, poll the call while sending so a full queue can drain.
+That live upload sends once.
+
+The client retains each encoded envelope once, including its compression
+flag. It adds the transmitted payload lengths, excluding **every** five-byte
+prefix, against the finite outbound cap or 4 MiB default. A second 16 MiB
+budget shared by the channel and its clones charges the envelopes including
+prefixes and frame slots. Even empty messages consume shared space.
+This bounds replay accounting. Allocator overhead, transport buffers and
+binary logs have separate costs.
+
+If either limit is exceeded, the client discards the replay copy and
+continues the first send under its usual admission limits. Ordinary
+headers release the replay copy as soon as any active writer is finished
+with it. During backoff the call keeps its RPC slot and replay charge,
+releasing the stream, connection lease and send permits. The overall
+deadline still applies. Uploads do not retry on a per-attempt receive
+timeout.
+
 ## 7. Commitment: what may and may not retry
 
 Commitment here means "this call will not be re-sent by the kernel":
@@ -229,10 +275,14 @@ Commitment here means "this call will not be re-sent by the kernel":
   attempt as the winner. The coordinator cancels in-flight siblings and
   suppresses scheduled hedges. An error in the winning attempt's final
   trailers is the call outcome. [Wire test for header commitment and cancellation](../pbrs-grpc/tests/policy_retry.rs)
-- **Client-streaming and bidirectional:** arbitrary replay stays
-  **unsupported**. The kernel holds no replay buffer for caller-driven
-  outbound streams. Applications can re-invoke the call with fresh input. On a two-message upload, both grpcio and grpc-java replayed
-  the complete input after trailers-only UNAVAILABLE.
+- **Client-streaming with a closed sender.** A retryable trailers-only
+  status can retry a fully buffered request, including before the server
+  grants enough credit for half-close. Ordinary response headers commit.
+  An incomplete buffer, local send failure or transport reset alone cannot
+  trigger replay. Each retry starts at message one and sends
+  `grpc-previous-rpc-attempts`.
+- **Live and bidirectional inputs.** Callers must supply fresh input to
+  retry. The client never waits for a live producer to finish before sending.
   [Closed and live inputs across three clients](evidence/grpc-a6-closed-upload-replay-20261207/README.md)
 - In the sequential retry path, committed, oversized, cancelled, or expired
   calls cannot retry. A retryable code on an already-committed stream is a
@@ -255,8 +305,8 @@ of `0.5004` the native client preserves the genuine surplus after two
 successes. Java and C-core truncate that ratio to `0.500`.
 [Measured attempts across three clients](evidence/grpc-a6-throttle-precision-20261207/README.md) · [A6 validation](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#validation-of-retrythrottling) · [grpc-go parser](https://github.com/grpc/grpc-go/blob/12f41e017d38ce2bc477775348b0f94fa98d168e/service_config.go#L211-L266) · [C-core parser](https://github.com/grpc/grpc/blob/507a953784e9ea8e02b2bae95f0c0568eb1b6ac1/src/core/client_channel/retry_service_config.cc#L56-L110)
 
-- The bucket starts full. Sequential unary and replayable pre-commit
-  server-streaming attempts debit one token, down to zero, on a retryable
+- The bucket starts full. Sequential unary, server-streaming and eligible
+  client-upload attempts debit one token, down to zero, on a retryable
   status, a qualifying per-attempt timeout, or a server refusal to retry.
   A qualifying last attempt still costs a token. A retry can proceed only
   when the balance **after that debit** exceeds half of `maxTokens`.
@@ -519,10 +569,10 @@ executions; attempts are client-side sends. Baseline policy unless stated:
     counter == 1; `policy_retries == 0` (committed at first message).
 31. Server-streaming, response headers then `RST_STREAM` → client error;
     counter == 1; no retry (committed at headers).
-32. Client-streaming/bidi with a `retryPolicy` on the method: mid-call
-    failure after sends → client error; kernel sends no replayed attempt
-    (assert via execution counter and/or wire tap). Policy on these shapes
-    is accepted by the parser but inert in the executor.
+32. Two buffered client messages followed by trailers-only UNAVAILABLE
+    and then OK → two ordered uploads and one reported retry. With ordinary
+    response headers, a live producer, bidirectional streaming, an incomplete
+    buffer or only a transport reset → no policy replay.
 
 ### 14.3 Budgets
 
@@ -589,9 +639,9 @@ Each policy attempt re-acquires a connection through the pool/LB in force:
    as 5; vector 12 follows that. Do we also want a loud diagnostic (log /
    channelz trace event) when clamping, so operators notice the silent
    reduction?
-2. **Replay for client-streaming and bidirectional methods.** The method's
-   configured failure codes affect throttling. Additional attempts require
-   rules and limits for buffering the caller's messages (§7).
+2. **Replay for live client uploads and bidirectional methods.** Preserve
+   backpressure, prompt first sends and the response commitment boundary
+   when buffering live messages (§7).
 3. **`"0s"` backoff/pushback semantics:** vector 13 accepts `"0s"`. A zero
    initial backoff plus jitter yields ~zero sleeps (hot retry loop until
    throttling or attempts bite). Should `initialBackoff: "0s"` be invalid,

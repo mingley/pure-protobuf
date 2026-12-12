@@ -1,5 +1,59 @@
 # Two-message client-streaming replay
 
+## Bounded replay on 2026-12-12
+
+At [2792b11dd](https://github.com/mingley/pure-protobuf/commit/2792b11dd403554f391047e1be8d6dd895b23075),
+the native Rust client matches grpcio 1.84.0 and the recorded grpc-java
+1.86.0 results in the five cases with both messages supplied up front.
+[New native observations](native-preclosed.jsonl) · [Public API and limits](../../service-config.md#retrying-a-small-client-upload)
+
+| Server behavior | Native attempts and outcome | Peer comparison |
+|---|---|---|
+| Trailers-only UNAVAILABLE then OK | 2, OK | Matches both |
+| Ordinary headers before UNAVAILABLE | 1, UNAVAILABLE | Matches both |
+| Negative pushback | 1, UNAVAILABLE | Matches both |
+| 25 ms pushback then OK | 2, OK | Matches both |
+| Both attempts unavailable | 2, UNAVAILABLE | Matches both |
+| Live producer gated on receipt of message one | 1, UNAVAILABLE | Both peers retried and got OK |
+
+The public driver at `c4cd98a57f4238eeda97ff379c20d0abd4170de1`
+reproduced [the original native rows](native.jsonl) before the change.
+The new regression test also failed there with one attempt instead of two.
+The same grpcio loopback server checked both payloads in order, request
+half-close, the absence of a previous-attempt header on attempt one and
+the value `1` on attempt two. The Python client ran again and matched
+[its recorded rows](grpcio.jsonl). The [Java comparison](java.jsonl)
+uses the archived run. No new Java run or speed measurement was made.
+
+Rebuild the driver at either revision using the environment under
+[Replay](#replay). The driver builds as a separate Cargo consumer with
+the workspace dependency versions. For the implementation run, compare
+the six output lines with `native-preclosed.jsonl`.
+
+```sh
+ev=$repo/docs/evidence/grpc-a6-closed-upload-replay-20261207
+python3 docs/evidence/grpc-a6-pushback-20261207/build_native.py --source "$ev/native.rs" "$work/upload"
+(cd "$work" && PYTHONPATH="$work/wheel" python3 "$ev/oracle.py" "$work/upload")
+(cd "$work" && PYTHONPATH="$work/wheel" python3 "$ev/oracle.py" grpcio)
+cargo test --locked -p pbrs-grpc --test policy_retry preclosed_upload
+cargo test --locked -p pbrs-grpc --lib concurrent_replays_charge_slots
+```
+
+The [wire tests](../../../pbrs-grpc/tests/policy_retry.rs) check the
+pushback wait, cancellation, deadline, throttling, exact-fit and overflow
+accounting, single encoding of empty and gzip messages, binary log events
+and release of send permits. With an unread 128 KiB message the server
+can reject before half-close. A complete buffer replays, while an unsent
+second batch prevents prefix-only replay. The [storage test](../../../pbrs-grpc/src/client/streaming/closed_retry.rs)
+holds simultaneous reservations to check exhaustion and recovery.
+
+**Next control for GF-07b.** Keep the gate in `oracle.py`. The server must
+see message one before the producer releases message two. Retry only a
+complete sequence and never poll the source twice. Bidirectional replay
+also needs an independent response-publication test.
+
+## Original observations
+
 At `ed631498399144cceff581e0c3112f9faa493771`, a configured native client-streaming upload sent one attempt after a retryable trailers-only failure. With both grpcio 1.84.0 and grpc-java 1.86.0, the server received both messages again and returned an OK reply on the second attempt. The server checked each protobuf payload, its position, half-close, and the previous-attempt header. [Native observations](native.jsonl) · [grpcio](grpcio.jsonl) · [Java](java.jsonl)
 
 | Source and server response | Native calls, outcome | grpcio and grpc-java calls, outcome |
@@ -13,7 +67,7 @@ At `ed631498399144cceff581e0c3112f9faa493771`, a configured native client-stream
 
 The native producer sent both messages and closed its sender before the first poll of the returned call. The public APIs of the official peers accept both messages up front on an already-started call. In the live case a separate TCP signal allowed every producer to send its second message only after the server had received the first. The server saw absent on the first attempt and 1 on each replacement. The positive-pushback row checked recovery, with no delay measurement. [Native driver](native.rs) · [Java driver](ReplayPeer.java) · [Server and Python client](oracle.py)
 
-## Bounded implementation candidate
+## Original design constraints
 
 Begin with a sequential retry policy on native uploads where the sender is already closed at the first poll, all request messages fit in bounded replay storage, and the response is unary. These constraints cover the upfront case. The existing `Streaming::drain_closed_channel` distinguishes closed native channels from live producers, wire-backed input and Tower streams without waiting. Check before the first asynchronous admission wait so eligibility does not depend on TCP or resolver timing. The current upload optimization checks closure after opening HTTP/2 and uses a separate no-deadline path. This screen uses ordinary call deadlines. [Closed-channel test](https://github.com/mingley/pure-protobuf/blob/ed631498399144cceff581e0c3112f9faa493771/pbrs-grpc/src/stream.rs#L685-L709) · [Upload dispatch](https://github.com/mingley/pure-protobuf/blob/ed631498399144cceff581e0c3112f9faa493771/pbrs-grpc/src/client/streaming.rs#L2294-L2378)
 

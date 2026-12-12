@@ -353,7 +353,7 @@ transport backends: TCP/h2c, TLS, mTLS, Unix Domain Sockets, and in-process
 - **Service config adoption.** DNS-managed channels select A2 TXT choices and apply updated method policies. Invalid refreshes retain the last valid policy. Initial routing accepts modern and legacy LB fields. On main, an existing channel can switch between `pick_first` and `round_robin` without moving open streams. Startup recovery from a bad initial document is still open. [Publishing example and scoped results](resolver-contract.md#dns-service-config-choices)
 - **Load balancing**: resolver-managed channels default to `pick_first`. `loadBalancingConfig` can select `round_robin`, `weighted_round_robin`, `ring_hash`, `least_request`, `random_subsetting_experimental`, `priority`, or `outlier_detection`. These are source- and test-covered, not production-qualified traffic management.
 - **Transparent retry**: Each attempt retries transparently at most once with proof of non-execution and before response commitment; see the [retry contract](retry-contract.md).
-- **Service-config retry**: `Channel::service_config` and resolver service config support `retryPolicy` with backoff, throttling, per-attempt receive timeout, pushback, and retry stats. Unary and server-streaming calls retry before response commitment; client-streaming and bidirectional calls keep only transparent setup redial.
+- **Service-config retry**: `Channel::service_config` and resolver service config support `retryPolicy` with backoff, throttling, per-attempt receive timeout, pushback, and retry stats. Unary and server-streaming calls retry before response commitment. A bounded client upload closed before first poll can retry on a qualifying trailers-only failure. Live and bidirectional calls keep only transparent setup redial.
 - **Hedging**: Unary `hedgingPolicy` is opt-in and bounded by `maxAttempts`. Ordinary initial response headers commit the hedge race and cancel competing in-flight attempts (`RST_STREAM(CANCEL)`). See the [retry contract](retry-contract.md). Streaming hedging is not supported.
 - **HTTP CONNECT proxy**: TCP dials consult `HTTPS_PROXY` / `NO_PROXY` and tunnel with CONNECT, including TLS end-to-end through the tunnel. There is no per-channel proxy option.
 - **xDS**: xDS target URIs and the xDS control plane are not implemented.
@@ -417,7 +417,7 @@ transport backends: TCP/h2c, TLS, mTLS, Unix Domain Sockets, and in-process
 - **xDS protocol**: omitted. xDS target URIs are rejected; xDS-managed routing should terminate at service-mesh ingress or L4/L7 sidecars.
 - **Production qualification**: shipped in source and covered by tests is not the same as fleet- or claim-grade qualification.
 - **Edition 2024**: scoped descriptor and generated-consumer support is implemented; repeated/map CLOSED enums fail closed and full typed extensions remain open. The [Edition contract](edition-2024.md) defines the subset. Full conformance is still qualified only through Edition 2023.
-- **Service-config scope**: client-streaming and bidirectional streaming do not replay request bodies under policy retry; they stay call-site retries with no replay buffer.
+- **Service-config scope**: [Bounded client uploads](service-config.md#63-replay-byte-budget-rt-06) closed before first poll can retry under a method policy. Live and bidirectional uploads still send once.
 
 For a consolidated cross-framework comparison matrix, see
 [docs/guides/comparison.md](guides/comparison.md).

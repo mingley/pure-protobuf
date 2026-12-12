@@ -108,14 +108,12 @@ can remain eligible for policy retry. Streaming tests cover both accept shapes:
 - stream-created-then-cancelled matches the explicit
   streaming-transport-cancel verdict.
 
-Client-streaming and bidirectional retries remain a call-site decision. Each
-native call sends its request stream once. Both shapes participate in the
-channel's retry budget. [Streaming request accounting](#streaming-request-accounting)
-
-Unary and server-streaming policy executors record call and attempt counts
-in channel-scoped `RetryStats`. An application can read them through
-`Channel::retry_stats`. Uploads share the token bucket without adding
-policy attempts to these counters.
+A client-streaming call can retry an upload closed before first poll.
+The channel counts these policy-enabled uploads, unary calls and server
+streams in [`RetryStats`](../pbrs-grpc/src/client/retry.rs). Read the
+counters with `Channel::retry_stats`. Live and bidirectional inputs send
+once and still participate in the channel's retry budget.
+[Streaming request accounting](#streaming-request-accounting)
 
 When the coordinator selects a panicking hedged attempt before cancellation,
 the deadline, or another terminal outcome, it propagates that panic to the call
@@ -137,10 +135,14 @@ or encountering a local decoding error leaves the balance alone.
 
 ### Streaming request accounting
 
-The native client sends each upload once. In the same two-message upload
-against a grpcio server, grpcio and grpc-java replayed both messages after
-trailers-only UNAVAILABLE, including with positive pushback. Ordinary
-response headers or negative pushback stopped retries on all three clients.
+A method retry policy can resend a complete, bounded upload after a
+retryable trailers-only failure. Close the sender before the first poll.
+Use idempotent handlers or deduplication because the server can see
+every message twice. The client preserves the encoded bytes and order.
+Ordinary headers, incomplete storage or negative pushback stop replay.
+The same two-message test with a gated live producer still sends once
+here and retries with grpcio and grpc-java.
+[Buffer limits](service-config.md#63-replay-byte-budget-rt-06) ·
 [Upload replay, with closed and live inputs](evidence/grpc-a6-closed-upload-replay-20261207/README.md)
 
 Client-streaming credits a successful call once after the peer supplies the

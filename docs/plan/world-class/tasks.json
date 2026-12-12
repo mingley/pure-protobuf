@@ -13434,7 +13434,11 @@
     "pbrs-grpc/src/client/",
     "pbrs-grpc/tests/policy_retry.rs",
     "docs/service-config.md",
-    "docs/grfc.md"
+    "docs/grfc.md",
+    "docs/retry-contract.md",
+    "docs/resource-budgets.md",
+    "docs/status.md",
+    "docs/grpc.md"
    ],
    "deliverable": "Add configured sequential retries for an already-closed, bounded upload whose response has not committed.",
    "accept": [
@@ -13455,7 +13459,56 @@
     "GF-07"
    ],
    "evidence": [
-    "Six scenarios per implementation and explicit commitment/buffer controls: docs/evidence/grpc-a6-closed-upload-replay-20261207/README.md."
+    "Six scenarios per implementation and explicit commitment/buffer controls: docs/evidence/grpc-a6-closed-upload-replay-20261207/README.md.",
+    "Native 2792b11dd403554f391047e1be8d6dd895b23075 matches all five preclosed grpcio 1.84.0 and archived grpc-java 1.86.0 cases. Gated live remains single-send. See docs/evidence/grpc-a6-closed-upload-replay-20261207/native-preclosed.jsonl."
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "notes": "2026-12-12. Reproduced on c4cd98a57. Ran the public native driver and grpcio loopback, native-rpc, native-hostile, the pbrs-grpc library and policy_retry, retry safety, admission and streaming tests on Rust 1.100.0. The 17 suites passed 1186 tests with one existing HPACK test ignored. All five focused tests passed on the Rust 1.85.0 MSRV too. They cover exact wire replay, compression, cancellation, deadline, throttle, byte bounds, early credit and telemetry. GF-07b tracks live input. Bidirectional replay remains separate."
+  },
+  {
+   "id": "GF-07b",
+   "title": "Retry a complete client upload that started with a live producer",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "GF-07a"
+   ],
+   "read": [
+    "docs/evidence/grpc-a6-closed-upload-replay-20261207/README.md",
+    "docs/retry-contract.md",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/client/streaming/closed_retry.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/",
+    "pbrs-grpc/tests/policy_retry.rs",
+    "docs/service-config.md",
+    "docs/grfc.md"
+   ],
+   "deliverable": "Extend bounded client-streaming replay to a live producer that has finished before a retryable trailers-only failure. Keep bidirectional replay separate.",
+   "accept": [
+    "In the archived live case, receive message one before releasing message two. Match the two peers on the ordered pair, half-close, absent then 1 previous-attempt header and final OK. Poll the producer only once.",
+    "Retain the five closed controls. Ordinary headers, overflow, a still-incomplete upload, a forwarded input error, cancellation and deadline must prevent replay as applicable. Never send a prefix as a replacement request.",
+    "Prove that shared replay storage, ordinary send permits and the attempt slot are released at the appropriate boundaries. Exercise backpressure with more messages than the sender queue. Preserve non-policy and bidirectional behavior."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile"
+   ],
+   "scoreboard": [
+    "F2",
+    "F4"
+   ],
+   "relates": [
+    "GF-07",
+    "FL-09"
+   ],
+   "evidence": [
+    "Reproduce the sixth row using the live gate in docs/evidence/grpc-a6-closed-upload-replay-20261207/oracle.py. See the README there for the public driver, pinned peers and commands."
    ]
   },
   {

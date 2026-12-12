@@ -408,7 +408,7 @@ See the [code generation guide](guides/codegen.md) and [migration guide](guides/
 `pbrs-grpc` keeps retry behavior explicit and bounded.
 
 - **Transparent retry**: Each attempt retries at most once and requires proof that the server did not process the request. A hedged attempt does not transparently redial after its response headers commit.
-- **Service-config retries.** Attach an A6 document with `Channel::service_config` for backoff, throttling, per-attempt timeouts and server pushback. Unary and server-streaming retries can run before commitment. On a hedged unary, initial response headers select the winner and cancel its siblings. Client-streaming and bidirectional calls settle the same retry budget and send their input once. [Native retry and streaming behavior](retry-contract.md)
+- **Service-config retries.** Attach an A6 document with `Channel::service_config` for backoff, throttling, per-attempt timeouts and server pushback. Unary and server-streaming retries can run before commitment. On a hedged unary, initial response headers select the winner and cancel its siblings. For an idempotent [small client upload](service-config.md#retrying-a-small-client-upload), close the sender before polling the call to allow a complete batch to retry. Live and bidirectional inputs send once. All four shapes share the retry budget. [Native retry and streaming behavior](retry-contract.md)
 - **No policy fallback**: without a policy, application retries stay at the call site and should be evaluated with `Code::is_retryable`.
 - **In-process bypass**: in-process connections (`from_io`) have no transparent retry.
 

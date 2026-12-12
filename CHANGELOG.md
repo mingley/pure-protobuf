@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs-grpc` can [retry a buffered client upload](docs/service-config.md#retrying-a-small-client-upload)
+  after a retryable trailers-only failure. Close the sender before polling
+  the call. Enable a method retry policy only for operations safe to repeat.
+  Live and bidirectional uploads still send once.
+
 - `pbrs` now supports [`contains_key`](docs/upb.md#checking-whether-a-map-has-a-key)
   on `MapView` and `MapMut`. A key with a default value counts as present.
 
