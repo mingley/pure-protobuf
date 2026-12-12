@@ -835,6 +835,47 @@ fn packed_tenth_byte_is_checked_before_generated_getters_run() {
 }
 
 #[test]
+fn packed_uint64_tenth_byte_changes_only_the_top_bit() {
+    // Field 78. Each nine-byte prefix has distinct payload groups.
+    // Six trailing values keep both ten-byte reads in the bulk loop.
+    let mut input = vec![0xf2, 4, 26];
+    for tenth in [0, 1] {
+        input.extend_from_slice(&[0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0xc9, tenth]);
+    }
+    input.extend_from_slice(&[1, 2, 3, 4, 5, 6]);
+
+    let low = 0x4910_1c30_5080_c101_u64;
+    let expected = [low, low | (1 << 63), 1, 2, 3, 4, 5, 6];
+    let mut canonical = input.clone();
+    canonical[2] -= 1;
+    canonical[11] = 0x49;
+    canonical.remove(12); // Only the first value has a redundant tenth group.
+    for message in [
+        TestAllTypesProto3::parse(&input).unwrap(),
+        TestAllTypesProto3::parse_bytes(input.clone().into()).unwrap(),
+    ] {
+        assert!(message.packed_uint64().iter().eq(expected));
+        assert_eq!(Serialize::serialize(&message).unwrap(), canonical);
+    }
+
+    let reject = |bytes: Vec<u8>| {
+        assert!(TestAllTypesProto3::parse(&bytes).is_err());
+        assert!(TestAllTypesProto3::parse_bytes(bytes.into()).is_err());
+    };
+    for tenth in [12, 22] {
+        for invalid in [2, 0x80] {
+            let mut bytes = input.clone();
+            bytes[tenth] = invalid;
+            reject(bytes);
+        }
+        // Shorten the field too, so the error is in the value itself.
+        let mut cut = input[..tenth].to_vec();
+        cut[2] = (tenth - 3) as u8;
+        reject(cut);
+    }
+}
+
+#[test]
 fn packed_mixed_widths_check_tenth_bytes_after_a_full_block() {
     // Move the start of -1 across the next window with a 1..=9 byte ID.
     for width in 1..=9 {
