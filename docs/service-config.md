@@ -11,10 +11,11 @@ A DNS resolver selects the inner document from an ordered TXT choice list.
 This is the implementation contract for selection, replay, throttling, and
 pushback. Unary retry and hedging ship, as does server-streaming retry before
 commitment. All four native call shapes settle the retry budget (§8).
-A native client upload can retry once the complete input fits within the
-[buffer limits](#63-replay-byte-budget-rt-06). Applications handle replay
-for [bidirectional calls](#when-a-bidirectional-call-fails) and externally
-supplied Tower input streams.
+Native client uploads and [bidirectional calls](#when-a-bidirectional-call-fails)
+can retry after the entire request fits within the
+[buffer limits](#63-replay-byte-budget-rt-06). Bidirectional calls also
+require a successful request half-close. Applications handle replay of
+externally supplied Tower input streams.
 
 - **Task:** FL-06 ("Approve explicit service-config retry semantics")
 - **Pinned Standards:** gRFC A6 (client retries) at
@@ -294,32 +295,38 @@ Commitment here means "this call will not be re-sent by the kernel":
   headers commit. An incomplete buffer, local input error or transport
   reset alone cannot trigger replay.
   [Closed and live uploads across three clients](evidence/grpc-a6-closed-upload-replay-20261207/README.md)
-- **Bidirectional and Tower input streams.** Callers must supply fresh
-  input to retry these streams.
+- **Native bidirectional calls.** The client must reach the end of the input
+  and successfully queue the request half-close. A retryable trailers-only
+  error can then trigger replay under the same buffer limits. The client
+  releases the replay copy on ordinary headers even if you keep sending.
   [Bidirectional commitment across three clients](evidence/grpc-a6-bidi-replay/README.md)
+- **Tower input streams.** Callers must supply fresh input for another call.
 - In the sequential retry path, committed, oversized, cancelled, or expired
   calls cannot retry. A retryable code on an already-committed stream is a
   terminal outcome.
 
 ### When a bidirectional call fails
 
-A retry policy alone will not resend messages from `Channel::bidi`. If the
-server reads both messages and returns a trailers-only `UNAVAILABLE`,
-`call.await` can return an error even though the handler already ran.
-Closing the request sender does not change that outcome.
+**Only enable retries if repeating the whole request is safe.** A server
+can process every message and still return `UNAVAILABLE` without sending
+initial headers. Both attempts can run the handler. For writes, use
+application-level deduplication or resume from a server-confirmed position.
 
-If `call.await` returns a response stream, keep checking
-`stream.message().await` for the final status. A reply can arrive before
-the error. In a [loopback comparison with Python and Go](evidence/grpc-a6-bidi-replay/README.md),
-all three clients stopped after receiving ordinary initial headers or a
-first reply. Only Python and Go retried the trailers-only failure with
-the configured policy.
+For the [two-message example](evidence/grpc-a6-bidi-replay/native.rs),
+change the method name in the [upload policy](#retrying-a-small-client-upload)
+from `Upload` to `Bidi`. Start polling the call with `tokio::spawn(call)`
+before filling the queue. Send the messages, then call `sender.close()`
+when finished. The response side stays open.
 
-Before starting another call, check whether the method can safely
-process the same messages twice. For writes, use application-level
-deduplication or resume from a server-confirmed position if your
-protocol supports it. A transport error alone cannot establish which
-messages the server processed.
+- If the client finishes sending and gets only retryable error trailers,
+  it can resend the saved messages in order. The caller sees only the
+  winning response stream.
+- If the server rejects the request while the sender is still open, the
+  native client returns the error. In the [same test with Python and Go](evidence/grpc-a6-bidi-replay/README.md),
+  both retried with the sender open.
+- Once ordinary response headers arrive, the client cannot retry. Keep
+  reading `stream.message().await` to the end. An error can arrive before
+  the first reply or after earlier replies.
 
 ## 8. Throttling
 
@@ -602,10 +609,11 @@ executions; attempts are client-side sends. Baseline policy unless stated:
     counter == 1; `policy_retries == 0` (committed at first message).
 31. Server-streaming, response headers then `RST_STREAM` → client error;
     counter == 1; no retry (committed at headers).
-32. Two buffered client messages followed by trailers-only UNAVAILABLE
-    and then OK → two ordered uploads and one reported retry. With ordinary
-    response headers, a still-open producer, bidirectional streaming, an
-    incomplete buffer or only a transport reset → no policy replay.
+32. Two buffered messages and a request half-close, followed by trailers-only
+    UNAVAILABLE and then OK → two ordered uploads and one reported retry
+    for both native client-streaming and bidirectional calls. Ordinary
+    response headers, a still-open producer, an incomplete buffer or
+    only a transport reset → no policy replay.
 
 ### 14.3 Budgets
 

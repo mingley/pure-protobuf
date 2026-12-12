@@ -1,26 +1,35 @@
 # What can a bidirectional gRPC client retry?
 
-**GF-07c · December 12, 2026 · gRFC A6 remains partial.** With an explicit
-two-attempt policy, a server read both requests and returned only trailers
-with `UNAVAILABLE`. The [native client at 044eb55](https://github.com/mingley/pure-protobuf/tree/044eb551738dbe5d5ae71ffc57964fd266511d09)
-returned the error after one attempt. Both official clients sent the same
-two messages again and received `ok`. This happened with the sender already
-closed and with the sender still open. **Both attempts ran the handler.**
-See [what to do in a Rust application](../../service-config.md#when-a-bidirectional-call-fails).
+**GF-07d · December 12, 2026 · gRFC A6 remains partial.**
+The [native client at `2e792fa`](https://github.com/mingley/pure-protobuf/tree/2e792facce779a386cbacdb046334fea3e339527)
+matches grpcio and grpc-go in seven of eight cases. With a two-attempt
+policy, all three can now recover if the server reads the complete request
+and returns only `UNAVAILABLE` trailers. **Both attempts ran the handler.**
+See [how to enable retries safely](../../service-config.md#when-a-bidirectional-call-fails).
 
-| First response | Request sender | [pbrs-grpc](native.jsonl) | [grpcio](grpcio.jsonl) | [grpc-go](grpc-go.jsonl) |
-| --- | --- | --- | --- | --- |
-| Trailers only | Closed | 1, UNAVAILABLE | 2, OK | 2, OK |
-| Trailers only | Open | 1, UNAVAILABLE | 2, OK | 2, OK |
-| Marked headers, then error | Closed or open | 1, UNAVAILABLE | 1, UNAVAILABLE | 1, UNAVAILABLE |
-| One reply, then error | Closed or open | 1, UNAVAILABLE | 1, UNAVAILABLE | 1, UNAVAILABLE |
-| Trailers only, policy removed | Closed or open | 1, UNAVAILABLE | 1, UNAVAILABLE | 1, UNAVAILABLE |
+| First response | Request sender | [Rust before](native.jsonl) | [Rust now](native-complete.jsonl) | [grpcio](grpcio.jsonl) | [grpc-go](grpc-go.jsonl) |
+| --- | --- | --- | --- | --- | --- |
+| Trailers only | Closed | 1, UNAVAILABLE | 2, OK | 2, OK | 2, OK |
+| Trailers only | Open | 1, UNAVAILABLE | 1, UNAVAILABLE | 2, OK | 2, OK |
+| Marked headers, then error | Closed or open | 1, UNAVAILABLE | 1, UNAVAILABLE | 1, UNAVAILABLE | 1, UNAVAILABLE |
+| One reply, then error | Closed or open | 1, UNAVAILABLE | 1, UNAVAILABLE | 1, UNAVAILABLE | 1, UNAVAILABLE |
+| Trailers only, policy removed | Closed or open | 1, UNAVAILABLE | 1, UNAVAILABLE | 1, UNAVAILABLE | 1, UNAVAILABLE |
 
-Each cell gives server attempts and final status. Every row with both
-sender states represents two separate calls. Five consecutive captures
-gave identical transcripts for all 24 cases. On the same Rust checkout,
-the [unary-response upload control](../grpc-a6-closed-upload-replay-20261207/README.md)
-still matched all six saved results, including a retry with a gated producer.
+Each cell gives server attempts and final status. Each “closed or open”
+row covers two calls. Only the first case changed since
+[GF-07c at `044eb55`](https://github.com/mingley/pure-protobuf/tree/044eb551738dbe5d5ae71ffc57964fd266511d09).
+The native client sent `a`, `b` and END_STREAM twice, added
+`grpc-previous-rpc-attempts: 1` on the replacement and returned a
+stream with one `ok` reply. Five consecutive native captures were
+identical. The Python and Go reruns matched their original transcripts.
+The [unary-response upload control](../grpc-a6-closed-upload-replay-20261207/README.md)
+still matched all six saved results.
+
+**Remaining difference.** When the sender is open, the native client
+cannot tell whether more messages will follow. It returns the error.
+Both peers replayed the two messages already sent. This probe keeps
+the sender open without writing again. GF-07e tracks what happens to
+a new write between attempts.
 
 ## What the probe observes
 
@@ -73,14 +82,16 @@ protoc 35.1 and Go 1.27.4. The [Go module](../grpc-a2-dns-20261208/go.mod)
 pins grpc-go `v1.85.0-dev.0.20260917225854-dd51b1c90aaf` and protobuf
 v1.36.12. The [consumer builder](../grpc-a6-pushback-20261207/build_native.py)
 verifies Rust dependency versions and checksums against the workspace lock.
-Use the checkout containing this report for the original sources, or set
-`source` to a checkout of the pinned Rust revision before building.
+Use the checkout containing this report for the current behavior. To
+recheck the original failure, point `source` at a checkout of `044eb55`
+and set `expected=native`. Keep the drivers from this report.
 
 ```sh
 set -eu
 repo=$PWD
 ev=$repo/docs/evidence/grpc-a6-bidi-replay
 source=$repo
+expected=native-complete
 work=$(mktemp -d)
 printf '%s\n' 'grpcio==1.84.0 --hash=sha256:b44f0a0fc7bc6677d38cc80bca1a32814ce6c8f200fb8b3c1a61c9d77eaefbf3' > "$work/requirements.txt"
 python3.12 -m pip install --no-deps --only-binary=:all: --require-hashes \
@@ -94,13 +105,26 @@ for peer in native grpcio grpc-go; do
     driver="$work/$peer"
     if [ "$peer" = grpcio ]; then driver=grpcio; fi
     python3.12 -B "$ev/probe.py" "$driver" > "$work/$peer.jsonl"
-    diff -u "$ev/$peer.jsonl" "$work/$peer.jsonl"
+    reference=$peer
+    if [ "$peer" = native ]; then reference=$expected; fi
+    diff -u "$ev/$reference.jsonl" "$work/$peer.jsonl"
 done
 (cd "$source" && cargo test --locked -p pbrs-grpc --test rpc --test gaps \
     --test policy_retry --test streaming_final_status --test retry_safety)
 ```
 
-The five Rust suites passed 128 tests. A future change to the Rust client
-should produce a reviewable diff. Preserve this baseline. GF-07d starts
-with completed, bounded input and keeps the held-open producer as a
-separate case. The probe changes no production behavior.
+The five Rust suites passed 133 tests at `2e792fa` and 128 at `044eb55`.
+The five new [wire tests](../../../pbrs-grpc/tests/policy_retry.rs) also
+passed on Rust 1.85.0. They cover input closed before polling, a live
+one-slot queue, byte-identical compressed replay, a blocked log callback,
+request cancellation under flow control, limits, throttling, pushback,
+deadline expiry and early responses. These are native tests. Only the
+eight cases in the table compare SDKs.
+
+To check just the new behavior locally, run these commands from the root.
+
+```sh
+cargo test --locked -p pbrs-grpc --test policy_retry bidi_
+cargo test --locked -p pbrs-grpc --lib live_replays_share_storage_until_ordinary_headers
+cargo test --locked -p pbrs-grpc --features tower --test tower_client
+```

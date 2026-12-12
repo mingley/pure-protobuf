@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `pbrs-grpc` can now [retry bidirectional requests](docs/service-config.md#when-a-bidirectional-call-fails)
+  under a configured method policy. After a successful request half-close,
+  a retryable trailers-only error can cause the entire buffered request
+  to run again. **Use this only for operations safe to repeat.** Ordinary
+  response headers or an open sender prevent replay.
+
 - `pbrs` now [appends batches of repeated values](docs/guides/codegen.md#append-repeated-values)
   using the backing vector’s bulk operations and reduces setup work for
   the first write to a packed field. Existing generated code can use the
@@ -11,7 +17,7 @@
   after a retryable trailers-only failure, including when the first attempt
   started with a live producer. The client sends as messages arrive and
   replays only complete input. Enable retries only for operations safe
-  to repeat. Bidirectional streams still send once.
+  to repeat.
 
 - `pbrs` now supports [`contains_key`](docs/upb.md#checking-whether-a-map-has-a-key)
   on `MapView` and `MapMut`. A key with a default value counts as present.

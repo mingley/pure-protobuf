@@ -13569,7 +13569,8 @@
   {
    "id": "GF-07d",
    "title": "Retry a bounded bidirectional request after its producer finishes and before response headers",
-   "status": "pending",
+   "status": "done",
+   "implementer": "Codex",
    "lane": "GF",
    "milestone": "M7",
    "priority": "P1",
@@ -13591,7 +13592,10 @@
     "pbrs-grpc/tests/policy_retry.rs",
     "pbrs-grpc/tests/streaming_final_status.rs",
     "docs/evidence/grpc-a6-bidi-replay/",
+    "docs/evidence/grpc-a6-closed-upload-replay-20261207/README.md",
     "docs/service-config.md",
+    "docs/grpc.md",
+    "docs/status.md",
     "docs/grfc.md",
     "docs/retry-contract.md",
     "docs/gap-audit.md",
@@ -13617,7 +13621,55 @@
     "FL-09"
    ],
    "evidence": [
-    "The failing closed case and held-open comparison are archived in docs/evidence/grpc-a6-bidi-replay/native.jsonl. Preserve them when adding candidate results."
+    "2e792facce779a386cbacdb046334fea3e339527, 2026-12-12. The public driver at docs/evidence/grpc-a6-bidi-replay/native.rs now matches grpcio 1.84.0 and grpc-go dd51b1c90aaf in seven of eight cases. Only the half-closed, policy-enabled trailers-only rejection changed. Both attempts carried a, b and EOF. Only the second carried previous-attempts 1 and returned ok.",
+    "Replay python3 -B docs/evidence/grpc-a6-bidi-replay/replay.py. Compare native.jsonl (before) with native-complete.jsonl. Five consistent native runs, all eight cases with the service-config guide policy and all six existing upload controls. GF-07e isolates the open sender.",
+    "cargo test --locked -p pbrs-grpc --test policy_retry bidi_ passed on Rust 1.85.0 and 1.100.0. The five tests cover preclosed and gated live input, queue and replay limits, compressed bytes, headers, replies, a blocked logger, cancellation under flow control, deadline, throttling, pushback and reset controls. The upload_retry unit test checks saved storage release while the sender stays usable.",
+    "Rust 1.100.0 passed 1196 tests in 17 native suites with one existing HPACK ignore, 11 Tower client tests and two bidi doctests. The comparison README has the peer pins and commands. This is compatibility evidence only."
+   ]
+  },
+  {
+   "id": "GF-07e",
+   "title": "Observe a new bidirectional write between retry attempts",
+   "status": "pending",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07d"
+   ],
+   "read": [
+    "docs/evidence/grpc-a6-bidi-replay/README.md",
+    "docs/service-config.md",
+    "pbrs-grpc/src/client/streaming/upload_retry.rs"
+   ],
+   "write": [
+    "docs/evidence/grpc-a6-bidi-replay/",
+    "docs/grfc.md",
+    "docs/service-config.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Use the existing public drivers to compare input written after a retryable rejection with a held-open sender. Record the ordering needed for bounded replay before changing production code.",
+   "accept": [
+    "Preserve the eight original cases. After the first attempt receives a and b, gate a third write on forwarding its trailers-only UNAVAILABLE. Record whether the write starts and finishes before the relay sees replacement request headers. Mark ambiguous races explicitly.",
+    "For native, grpcio and grpc-go record write outcome separately from server receipt, ordered envelopes, half-close, previous-attempt metadata, reply publication and final status. Include a committed control and a finite deadline. Avoid sleep-based assertions.",
+    "Archive pins, transcripts and replay commands. Distinguish observed wire order from internal backoff and describe any missing evidence. Leave live producer behavior unchanged."
+   ],
+   "checks": [
+    "native-rpc",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F2",
+    "F4"
+   ],
+   "relates": [
+    "GF-07b",
+    "FL-09"
+   ],
+   "evidence": [
+    "At 2e792fa the open, policy-enabled trailers-only case still ends in UNAVAILABLE on one native attempt. Both pinned peers retry and return OK. The producer sends nothing new in that baseline."
    ]
   },
   {

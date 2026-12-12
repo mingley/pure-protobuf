@@ -40,9 +40,9 @@ cargo test --locked -p pbrs-grpc --features tower --test tower_client
 ```
 
 **Still open.** The live pump must reach the end of the input before
-a retry. An unfinished producer, a bidirectional response stream and
-an externally supplied Tower stream have distinct lifetimes. GF-07c
-will measure when official clients commit a bidirectional call.
+a retry. Externally supplied Tower streams require caller-managed replay.
+The [bidirectional comparison](../grpc-a6-bidi-replay/README.md) covers
+both completed requests and senders that remain open at rejection.
 
 ## Preclosed producers on 2026-12-12
 
