@@ -1,5 +1,5 @@
-//! Sequential A6 retries for a native request stream closed before admission.
-//! Keep this off the live producer path. The original sender cannot rewind.
+//! Sequential A6 retries for native client uploads. The first attempt
+//! consumes the producer once. Replacements only see complete envelopes.
 
 use super::{
     AttemptGuard, AttemptLabels, ByteBudgetTracker, BytePermit, Bytes, CallGuard, CallLogger,
@@ -13,7 +13,7 @@ use crate::client::{Channel, call::Opened, retry::POLICY_REPLAY_BYTES};
 use crate::codec::HEADER_LEN;
 use crate::rpc_cancel::RpcCancel;
 use crate::service_config::{CallRetryThrottle, RetryPolicy, RetryThrottler};
-use crate::stream::Item;
+use crate::stream::{Item, Streaming};
 use crate::telemetry::OwnedCallLabels;
 use crate::transport::SendStream;
 use std::sync::Arc;
@@ -31,17 +31,19 @@ struct Stored {
 
 struct Replay {
     frames: Vec<Stored>,
-    count: usize,
+    // Preclosed inputs have a known size. Live inputs require an observed
+    // end of stream, even if the currently retained prefix fits.
+    count: Option<usize>,
     remaining: usize,
     permit: BytePermit,
 }
 
 impl Replay {
-    fn new(count: usize, limit: Option<usize>, shared: &ByteBudgetTracker) -> Option<Self> {
-        let slots = count.checked_mul(size_of::<Stored>())?;
+    fn new(count: Option<usize>, limit: Option<usize>, shared: &ByteBudgetTracker) -> Option<Self> {
+        let slots = count.unwrap_or(0).checked_mul(size_of::<Stored>())?;
         let permit = shared.try_acquire(slots).ok()?;
         let mut frames = Vec::new();
-        frames.try_reserve_exact(count).ok()?;
+        frames.try_reserve_exact(count.unwrap_or(0)).ok()?;
         Some(Self {
             frames,
             count,
@@ -56,16 +58,38 @@ impl Replay {
         send_charge: usize,
         shared: &ByteBudgetTracker,
     ) -> Option<()> {
+        self.retain_segments(
+            frame.total_len(),
+            frame.segments().map(AsRef::as_ref),
+            send_charge,
+            shared,
+        )
+    }
+
+    fn retain_segments<'a>(
+        &mut self,
+        len: usize,
+        segments: impl Iterator<Item = &'a [u8]>,
+        send_charge: usize,
+        shared: &ByteBudgetTracker,
+    ) -> Option<()> {
         // Payload limits exclude *each* prefix. The shared budget includes
         // prefixes and slots, so empty messages still consume storage.
-        let len = frame.total_len();
         self.remaining = self.remaining.checked_sub(len.checked_sub(HEADER_LEN)?)?;
+        if self.frames.len() == self.frames.capacity() {
+            // Unknown-length inputs grow geometrically. Charge spare slots
+            // before reserving them, including for empty messages.
+            let extra = self.frames.len().max(1);
+            let slots = extra.checked_mul(size_of::<Stored>())?;
+            shared.acquire_into(&mut self.permit, slots).ok()?;
+            self.frames.try_reserve_exact(extra).ok()?;
+        }
         shared.acquire_into(&mut self.permit, len).ok()?;
         // Compact shared slices: a few wire bytes could pin a much larger
         // caller allocation throughout backoff.
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(len).ok()?;
-        for segment in frame.segments() {
+        for segment in segments {
             bytes.extend_from_slice(segment);
         }
         self.frames.push(Stored {
@@ -82,11 +106,13 @@ type Buffer = tokio::sync::Mutex<Option<Arc<Replay>>>;
 
 enum Input<Req> {
     Original(Vec<Item<Req>>),
+    Live(Streaming<Req>),
     Retry(Arc<Replay>),
 }
 
 enum UploadEnd {
     Sent,
+    Reset,
     WriteFailed(Status),
 }
 
@@ -101,18 +127,72 @@ struct Attempt<'a> {
 }
 
 impl Attempt<'_> {
+    async fn send_live<Req: CodecMessage>(
+        &self,
+        send: &mut backend::SendStream,
+        rx: Streaming<Req>,
+        replay: &Buffer,
+    ) -> Result<UploadEnd, Status> {
+        let mut recording = true;
+        let end = super::pump_outbound_budget(
+            send,
+            rx,
+            self.cancel.clone(),
+            self.wire,
+            self.send_budget,
+            self.tap,
+            self.socket,
+            |batch, item, len, ready| {
+                if !recording {
+                    return batch.encode_ready_with_len(item, len, ready);
+                }
+                batch.encode_observed(item, len, ready, |wire_len, segments| {
+                    // The pump already checked the uncompressed send charge.
+                    // Never stall a first send for optional retry storage.
+                    recording = replay.try_lock().ok().is_some_and(|mut guard| {
+                        let Some(r) = guard.as_mut().and_then(Arc::get_mut) else {
+                            return false;
+                        };
+                        if r.retain_segments(wire_len, segments, len + HEADER_LEN, self.shared)
+                            .is_none()
+                        {
+                            *guard = None;
+                            return false;
+                        }
+                        true
+                    });
+                })
+            },
+        )
+        .await;
+        match end {
+            super::PumpEnd::HalfClosed => {
+                if !recording {
+                    replay.lock().await.take();
+                }
+                Ok(UploadEnd::Sent)
+            }
+            super::PumpEnd::Failed(status) => Err(status),
+            super::PumpEnd::Reset => Ok(UploadEnd::Reset),
+        }
+    }
+
     async fn send<Req: CodecMessage>(
         &self,
         send: &mut backend::SendStream,
         input: Input<Req>,
         replay: &Buffer,
     ) -> Result<UploadEnd, Status> {
-        let entry = self.socket.and_then(crate::channelz::socket_entry);
-        let mut batch = OutBatch::new_closed_upload(self.wire);
         let (original, saved) = match input {
+            Input::Live(rx) => return self.send_live(send, rx, replay).await,
             Input::Original(items) => (items, None),
             Input::Retry(saved) => (Vec::new(), Some(saved)),
         };
+        let entry = self.socket.and_then(crate::channelz::socket_entry);
+        let mut batch = OutBatch::new_closed_upload(self.wire);
+        // A live input may be much larger than its send budget. Release
+        // each replayed message's send permit once HTTP/2 accepts it.
+        let live_retry = saved.as_ref().is_some_and(|r| r.count.is_none());
         let mut saved = saved.as_ref().map(|r| r.frames.iter());
         let mut original = original.into_iter();
         let mut permit = BytePermit::empty();
@@ -160,6 +240,7 @@ impl Attempt<'_> {
             // Match the no-deadline closed upload's aggregate admission and
             // the deadline pump's byte-bounded batches.
             if last
+                || live_retry
                 || (self.deadline.is_some()
                     && queued_bytes >= crate::wire::encode::STREAM_BATCH_BYTES)
             {
@@ -191,6 +272,7 @@ impl Attempt<'_> {
         input: Input<Req>,
         replay: &Buffer,
     ) -> (Result<Response<Resp>, Status>, bool) {
+        let live = matches!(input, Input::Live(_));
         let mut send = ResetSend::new(send);
         let mut eligible = false;
         let mut sent = false;
@@ -213,6 +295,7 @@ impl Attempt<'_> {
                         sent = true;
                         receive.await
                     }
+                    UploadEnd::Reset => receive.await,
                     UploadEnd::WriteFailed(status) => {
                         // NO_ERROR can follow a valid early response. Unlike
                         // a producer/codec error, it must not mask that result.
@@ -236,8 +319,13 @@ impl Attempt<'_> {
             || result
                 .as_ref()
                 .is_err_and(|s| matches!(s.code(), Code::Cancelled | Code::DeadlineExceeded));
+        if live && result.is_err() {
+            if let Some(tap) = self.tap {
+                tap.log_pending_streaming_sender_failure();
+            }
+        }
         note_client_stream_end(self.socket, &result);
-        (result, eligible)
+        (result, eligible && (!live || sent))
     }
 }
 
@@ -262,7 +350,7 @@ pub(super) async fn execute<Req: CodecMessage + Send, Resp: CodecMessage + Send>
     prepared: Prepared<'_>,
     labels: Option<Box<OwnedCallLabels>>,
     call: &mut CallGuard,
-    items: Vec<Item<Req>>,
+    mut rx: Streaming<Req>,
 ) -> Result<Response<Resp>, Status> {
     let Prepared {
         channel,
@@ -294,9 +382,15 @@ pub(super) async fn execute<Req: CodecMessage + Send, Resp: CodecMessage + Send>
         .inner
         .upload_replay
         .get_or_init(|| ByteBudgetTracker::with_limit(SHARED_REPLAY_BYTES));
+    let (mut input, count) = match rx.drain_closed_channel() {
+        Some(items) => {
+            let count = items.len();
+            (Input::Original(items), Some(count))
+        }
+        None => (Input::Live(rx), None),
+    };
     let mut replay =
-        Buffer::new(Replay::new(items.len(), wire.limits.max_encoding(), shared).map(Arc::new));
-    let mut input = Input::Original(items);
+        Buffer::new(Replay::new(count, wire.limits.max_encoding(), shared).map(Arc::new));
     let mut attempts = 1;
     let mut backoff = 0;
     let mut dispatch = PolicyRetryDispatch::new(stats);
@@ -398,7 +492,9 @@ pub(super) async fn execute<Req: CodecMessage + Send, Resp: CodecMessage + Send>
         // A trailers-only rejection may arrive before request credit. The
         // entire input must be encoded. Never replay a partial prefix.
         let Some(complete) = replay.get_mut().as_ref().filter(|r| {
-            trailers_only && status.is_peer_or_transport_error() && r.frames.len() == r.count
+            trailers_only
+                && status.is_peer_or_transport_error()
+                && r.count.is_none_or(|n| r.frames.len() == n)
         }) else {
             charge_attempt_failure(throttle, &status, cancel, deadline);
             break Err(status);
@@ -458,13 +554,134 @@ pub(super) async fn execute<Req: CodecMessage + Send, Resp: CodecMessage + Send>
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    #[allow(
+        clippy::expect_used,
+        reason = "in-memory HTTP/2 peer and test assertions"
+    )]
+    async fn live_replays_share_storage_until_ordinary_headers() {
+        use crate::{HelloReply, HelloRequest, Request};
+        tokio::time::timeout(Duration::from_secs(15), async {
+            let (client, peer) = tokio::io::duplex(64 * 1024);
+            let (tx, mut requests) = tokio::sync::mpsc::unbounded_channel();
+            let server = tokio::spawn(async move {
+                let mut conn = h2::server::handshake(peer).await.expect("handshake");
+                while let Some(open) = conn.accept().await {
+                    if tx.send(open.expect("request headers")).is_err() {
+                        break;
+                    }
+                }
+            });
+            let channel = Channel::from_io(client, "localhost")
+                .await
+                .expect("channel")
+                .service_config(
+                    r#"{"methodConfig":[{"name":[{}],"retryPolicy":{
+                    "maxAttempts":2,"initialBackoff":"0s","maxBackoff":"0s",
+                    "backoffMultiplier":1,"retryableStatusCodes":["UNAVAILABLE"]}}]}"#,
+                )
+                .expect("upload policy");
+            // Give both calls together room for just one empty message.
+            let storage = ByteBudgetTracker::with_limit(size_of::<Stored>() + HEADER_LEN);
+            assert!(channel.inner.upload_replay.set(storage.clone()).is_ok());
+            let mut begin = async |channel: Channel| {
+                let (sender, call) = channel
+                    .client_streaming::<HelloRequest, HelloReply>("/test/Upload", Request::new(()));
+                let pending = tokio::spawn(call);
+                let (request, respond) = requests.recv().await.expect("open upload");
+                sender.send(HelloRequest::new()).await.expect("first send");
+                sender.close();
+                let mut body = request.into_body();
+                let mut len = 0;
+                while let Some(chunk) = body.data().await {
+                    len += chunk.expect("request DATA").len();
+                }
+                assert_eq!(len, HEADER_LEN);
+                (pending, respond)
+            };
+            let (first, mut first_peer) = begin(channel.clone()).await;
+            assert_eq!(storage.available(), Some(0));
+            let (second, mut second_peer) = begin(channel.clone()).await;
+            let head = || http::Response::builder().header("content-type", "application/grpc");
+            second_peer
+                .send_response(
+                    head()
+                        .header("grpc-status", "14")
+                        .body(())
+                        .expect("headers"),
+                    true,
+                )
+                .expect("reject second");
+            assert_eq!(
+                second
+                    .await
+                    .expect("second task")
+                    .expect_err("no room for replay")
+                    .code(),
+                Code::Unavailable
+            );
+            assert_eq!(storage.available(), Some(0));
+            let mut reply = first_peer
+                .send_response(head().body(()).expect("headers"), false)
+                .expect("commit");
+            while !storage.is_quiescent() {
+                tokio::task::yield_now().await;
+            }
+            assert!(
+                !first.is_finished(),
+                "replay storage must release before trailers"
+            );
+            let mut trailers = http::HeaderMap::new();
+            trailers.insert("grpc-status", HeaderValue::from_static("14"));
+            reply.send_trailers(trailers).expect("reject first");
+            assert_eq!(
+                first
+                    .await
+                    .expect("first task")
+                    .expect_err("ordinary headers commit")
+                    .code(),
+                Code::Unavailable
+            );
+            assert_eq!(channel.retry_stats().policy_retries, 0);
+            assert!(channel.is_byte_budget_quiescent());
+            server.abort();
+        })
+        .await
+        .expect("blocked on storage, stalled commit or unexpected retry");
+    }
+
+    #[test]
+    fn live_replay_charges_spare_slots_and_releases_them_on_overflow() {
+        let slot = size_of::<Stored>();
+        let budget = ByteBudgetTracker::with_limit(4 * slot + 3 * HEADER_LEN);
+        let empty = SegFrame::single(Bytes::from_static(&[0; HEADER_LEN]));
+        let mut live = Replay::new(None, Some(0), &budget);
+        for _ in 0..3 {
+            assert!(
+                live.as_mut()
+                    .and_then(|r| r.retain(&empty, HEADER_LEN, &budget))
+                    .is_some()
+            );
+        }
+        // Three frames have paid for the fourth slot, but its prefix
+        // would exceed the channel limit even though the payload is empty.
+        assert_eq!(budget.available(), Some(0));
+        assert!(
+            live.as_mut()
+                .and_then(|r| r.retain(&empty, HEADER_LEN, &budget))
+                .is_none()
+        );
+        drop(live);
+        assert!(budget.is_quiescent());
+    }
+
     #[test]
     fn concurrent_replays_charge_slots_and_empty_envelopes_until_release() {
         let one = size_of::<Stored>() + HEADER_LEN;
         let shared = ByteBudgetTracker::with_limit(2 * one);
         let empty = SegFrame::single(Bytes::from_static(&[0; HEADER_LEN]));
         let reserve = || {
-            let mut replay = Replay::new(1, Some(0), &shared)?;
+            let mut replay = Replay::new(Some(1), Some(0), &shared)?;
             replay.retain(&empty, HEADER_LEN, &shared)?;
             Some(replay)
         };
@@ -480,7 +697,7 @@ mod tests {
         assert!(shared.is_quiescent());
 
         // A slot can fit even if its envelope exceeds the remaining space.
-        let mut too_large = Replay::new(1, None, &shared);
+        let mut too_large = Replay::new(Some(1), None, &shared);
         let frame = SegFrame::single(Bytes::from(vec![0; one + HEADER_LEN + 1]));
         assert!(too_large.is_some());
         assert!(

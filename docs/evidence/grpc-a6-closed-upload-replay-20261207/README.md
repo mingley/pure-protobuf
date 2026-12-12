@@ -44,7 +44,7 @@ pushback wait, cancellation, deadline, throttling, exact-fit and overflow
 accounting, single encoding of empty and gzip messages, binary log events
 and release of send permits. With an unread 128 KiB message the server
 can reject before half-close. A complete buffer replays, while an unsent
-second batch prevents prefix-only replay. The [storage test](../../../pbrs-grpc/src/client/streaming/closed_retry.rs)
+second batch prevents prefix-only replay. The [storage test](../../../pbrs-grpc/src/client/streaming/upload_retry.rs)
 holds simultaneous reservations to check exhaustion and recovery.
 
 **Next control for GF-07b.** Keep the gate in `oracle.py`. The server must

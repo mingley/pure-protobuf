@@ -13481,7 +13481,7 @@
     "docs/evidence/grpc-a6-closed-upload-replay-20261207/README.md",
     "docs/retry-contract.md",
     "pbrs-grpc/src/client/streaming.rs",
-    "pbrs-grpc/src/client/streaming/closed_retry.rs"
+    "pbrs-grpc/src/client/streaming/upload_retry.rs"
    ],
    "write": [
     "pbrs-grpc/src/client/",

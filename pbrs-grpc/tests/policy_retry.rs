@@ -345,6 +345,110 @@ fn reject_upload(mut respond: h2::server::SendResponse<bytes::Bytes>, pushback: 
 }
 
 #[tokio::test]
+async fn live_upload_replays_only_complete_uncommitted_messages() {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Case {
+        Recover,
+        StillOpen,
+        Overflow,
+        Committed,
+    }
+    for case in [
+        Case::Recover,
+        Case::StillOpen,
+        Case::Overflow,
+        Case::Committed,
+    ] {
+        let (channel, mut requests, _guard) = upload_peer().await;
+        let channel = channel
+            .stream_buffer(1)
+            .max_concurrent_rpcs(1)
+            // The whole upload is 24 bytes. A retry must release its send
+            // permits as it goes, just like the original live producer.
+            .byte_budget(16)
+            // Three 3-byte payloads fit exactly, or exceed the limit on the last message.
+            .max_encoding_message_size(if case == Case::Overflow { 8 } else { 9 })
+            .service_config(UPLOAD_POLICY)
+            .unwrap();
+        let encodings = Arc::new(AtomicUsize::new(0));
+        let msg = |letter| SharedRequest {
+            bytes: bytes::Bytes::copy_from_slice(&[0x0a, 1, letter]),
+            encodings: encodings.clone(),
+        };
+        tokio::time::timeout(CALL_BUDGET, async {
+            let (sender, call) = channel
+                .client_streaming::<SharedRequest, HelloReply>(CLIENT_HELLO, Request::new(()));
+            sender.send(msg(b'a')).await.unwrap();
+            let mut call = tokio::spawn(call);
+            let (mut request, mut respond) = requests.recv().await.unwrap();
+            assert_previous_attempts(request.headers(), None);
+            // Gate the producer on the peer reading a complete first envelope.
+            // An implementation that waits for sender.close() would deadlock here.
+            let mut first = Vec::new();
+            while first.len() < 8 {
+                let body = request.body_mut();
+                let chunk = body.data().await.unwrap().unwrap();
+                first.extend_from_slice(&chunk);
+                body.flow_control().release_capacity(chunk.len()).unwrap();
+            }
+            assert_eq!(first, b"\0\0\0\0\x03\x0a\x01a");
+            assert!(!request.body().is_end_stream());
+            let open = if case == Case::StillOpen {
+                Some((sender, request))
+            } else {
+                sender.send(msg(b'b')).await.unwrap();
+                sender.send(msg(b'c')).await.unwrap();
+                sender.close();
+                let tail = upload_body(request).await;
+                assert_eq!(tail, b"\0\0\0\0\x03\x0a\x01b\0\0\0\0\x03\x0a\x01c");
+                first.extend_from_slice(&tail);
+                None
+            };
+            if case == Case::Committed {
+                let head = http::Response::builder()
+                    .header("content-type", "application/grpc")
+                    .body(())
+                    .unwrap();
+                let mut send = respond.send_response(head, false).unwrap();
+                let mut trailers = http::HeaderMap::new();
+                trailers.insert("grpc-status", http::HeaderValue::from_static("14"));
+                send.send_trailers(trailers).unwrap();
+            } else {
+                reject_upload(respond, "0");
+            }
+            if case == Case::Recover {
+                let (request, respond) = tokio::select! {
+                    result = &mut call => panic!("no live upload retry: {result:?}"),
+                    attempt = requests.recv() => attempt.unwrap(),
+                };
+                assert_previous_attempts(request.headers(), Some(1));
+                assert_eq!(upload_body(request).await, first);
+                respond_upload_ok(respond);
+            }
+            let result = tokio::select! {
+                result = call => result.unwrap(),
+                _ = requests.recv() => panic!("unexpected upload attempt: {case:?}"),
+            };
+            drop(open);
+            if case == Case::Recover {
+                assert_eq!(name_of(result.unwrap().get_ref()), "ok");
+            } else {
+                assert_eq!(result.unwrap_err().code(), Code::Unavailable, "{case:?}");
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("live upload stalled: {case:?}"));
+        let sent = if case == Case::StillOpen { 1 } else { 3 };
+        assert_eq!(encodings.load(Ordering::SeqCst), sent);
+        assert_eq!(
+            channel.retry_stats().policy_retries,
+            u64::from(case == Case::Recover)
+        );
+        assert!(channel.is_byte_budget_quiescent());
+    }
+}
+
+#[tokio::test]
 async fn preclosed_upload_replay_uses_payload_sum_and_releases_send_permits() {
     for cap in [5, 6] {
         let (channel, mut requests, _guard) = upload_peer().await;
@@ -385,6 +489,15 @@ async fn preclosed_upload_replay_uses_payload_sum_and_releases_send_permits() {
 
 #[tokio::test]
 async fn preclosed_upload_replays_exact_compressed_and_empty_frames_without_reencoding() {
+    upload_replays_exact_compressed_and_empty_frames_without_reencoding(false).await;
+}
+
+#[tokio::test]
+async fn live_upload_replays_exact_compressed_and_empty_frames_without_reencoding() {
+    upload_replays_exact_compressed_and_empty_frames_without_reencoding(true).await;
+}
+
+async fn upload_replays_exact_compressed_and_empty_frames_without_reencoding(live: bool) {
     use pbrs_grpc::binlog::{BinaryLogFilter, BinaryLogger, EventType, VecSink};
     let sink = Arc::new(VecSink::new());
     let (channel, mut requests, _guard) = upload_peer().await;
@@ -411,10 +524,18 @@ async fn preclosed_upload_replays_exact_compressed_and_empty_frames_without_reen
         .send(msg(bytes::Bytes::from_static(b"payload")))
         .await
         .unwrap();
-    sender.close();
+    let held = if live {
+        Some(sender)
+    } else {
+        sender.close();
+        None
+    };
     let call = tokio::spawn(call);
     tokio::time::timeout(CALL_BUDGET, async {
         let (request, respond) = requests.recv().await.unwrap();
+        if let Some(held) = held {
+            held.close();
+        }
         assert_eq!(request.headers()["grpc-encoding"], "gzip");
         let first = upload_body(request).await;
         assert_eq!(&first[..6], &[0, 0, 0, 0, 0, 1]);
@@ -440,19 +561,41 @@ async fn preclosed_upload_replays_exact_compressed_and_empty_frames_without_reen
 
 #[tokio::test]
 async fn preclosed_upload_observes_cancellation_and_deadline_during_pushback() {
+    upload_observes_cancellation_and_deadline_during_pushback(false).await;
+}
+
+#[tokio::test]
+async fn live_upload_observes_cancellation_and_deadline_during_pushback() {
+    upload_observes_cancellation_and_deadline_during_pushback(true).await;
+}
+
+async fn upload_observes_cancellation_and_deadline_during_pushback(live: bool) {
     for cancel in [true, false] {
         let (channel, mut requests, _guard) = upload_peer().await;
-        let (channel, ended) = observe_attempts(channel.service_config(UPLOAD_POLICY).unwrap());
+        let (channel, ended) = observe_attempts(
+            channel
+                .max_concurrent_rpcs(1)
+                .service_config(UPLOAD_POLICY)
+                .unwrap(),
+        );
         let mut request = Request::new(());
         request.set_timeout(Duration::from_secs(2));
         let (sender, call) =
             channel.client_streaming::<HelloRequest, HelloReply>(CLIENT_HELLO, request);
         sender.send(req("a")).await.unwrap();
-        sender.close();
+        let held = if live {
+            Some(sender)
+        } else {
+            sender.close();
+            None
+        };
         let handle = call.handle();
         let call = tokio::spawn(call);
         let status = tokio::time::timeout(CALL_BUDGET, async {
             let (request, respond) = requests.recv().await.unwrap();
+            if let Some(held) = held {
+                held.close();
+            }
             assert_eq!(upload_body(request).await.len(), 8);
             reject_upload(respond, "60000");
             first_attempt_end(&ended).await;
@@ -474,6 +617,19 @@ async fn preclosed_upload_observes_cancellation_and_deadline_during_pushback() {
         );
         assert_eq!(channel.retry_stats().policy_retries, 0);
         assert!(requests.try_recv().is_err());
+        // The logical slot must be reusable after either exit.
+        let (sender, recovery) =
+            channel.client_streaming::<HelloRequest, HelloReply>(CLIENT_HELLO, Request::new(()));
+        sender.close();
+        tokio::time::timeout(CALL_BUDGET, async {
+            let recovery = tokio::spawn(recovery);
+            let (request, respond) = requests.recv().await.unwrap();
+            assert!(upload_body(request).await.is_empty());
+            respond_upload_ok(respond);
+            recovery.await.unwrap().unwrap();
+        })
+        .await
+        .expect("upload retained the only RPC slot");
     }
 }
 

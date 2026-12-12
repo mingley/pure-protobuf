@@ -35,8 +35,8 @@ pub(super) fn charge_attempt_failure(
 
 /// Retry statistics for one [`Channel`](super::Channel), A45-style.
 ///
-/// Counters cover unary and server-streaming calls and policy-enabled
-/// preclosed client uploads. Unary and server-streaming calls count
+/// Counters cover unary and server-streaming calls and native client
+/// uploads with a status-based policy. Unary and server-streaming calls count
 /// whether or not a retry policy is attached: calls without a policy still
 /// record `calls` and their terminal outcome, so exporters can compute retry
 /// rates. Recording is a few atomic adds per call outcome plus one per retry

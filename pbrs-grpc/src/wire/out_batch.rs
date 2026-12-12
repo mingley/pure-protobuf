@@ -86,6 +86,23 @@ impl OutBatch {
         self.encode_ready_inner(item, Some(encoded_len), ready_messages)
     }
 
+    /// Visit just the envelope appended by this encode. The observer
+    /// borrows the same segments as binary logging, before the batch can
+    /// be flushed or reused. Other producers need no extra checkpoint.
+    pub(crate) fn encode_observed<T: CodecMessage>(
+        &mut self,
+        item: Framed<T>,
+        encoded_len: usize,
+        ready_messages: usize,
+        observe: impl FnOnce(usize, &mut dyn Iterator<Item = &[u8]>),
+    ) -> Result<(), Status> {
+        let before = self.sink.checkpoint();
+        self.encode_ready_with_len(item, encoded_len, ready_messages)?;
+        let (len, mut segments) = self.sink.segments_since(&before);
+        observe(len, &mut segments);
+        Ok(())
+    }
+
     fn encode_ready_inner<T: CodecMessage>(
         &mut self,
         item: Framed<T>,

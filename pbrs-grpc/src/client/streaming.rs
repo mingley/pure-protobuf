@@ -1,6 +1,6 @@
 //! Streaming call shapes.
 
-mod closed_retry;
+mod upload_retry;
 
 use super::call::{
     AttemptCommitment, UploadHead, cancel_attempt, cancel_requested, finish_attempt, first_of,
@@ -459,6 +459,7 @@ where
                 &budget,
                 tap,
                 socket,
+                OutBatch::encode_ready_with_len,
             );
             tokio::pin!(pump);
             let fut = async {
@@ -539,6 +540,10 @@ fn upload_failure_status(
     .into_application_error()
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "share the upload pump and its admission state across encoding strategies"
+)]
 async fn pump_outbound_budget<T: CodecMessage>(
     send: &mut backend::SendStream,
     mut rx: Streaming<T>,
@@ -547,6 +552,7 @@ async fn pump_outbound_budget<T: CodecMessage>(
     budget: &ByteBudgetTracker,
     tap: Option<&CallLogger>,
     channelz_socket: Option<crate::channelz::SocketId>,
+    mut encode: impl FnMut(&mut OutBatch, crate::stream::Framed<T>, usize, usize) -> Result<(), Status>,
 ) -> PumpEnd {
     let mut batch = OutBatch::new(wire);
     if let Some(tap) = tap {
@@ -649,8 +655,7 @@ async fn pump_outbound_budget<T: CodecMessage>(
                 if let Err(status) = budget.acquire_into(&mut batch_permit, frame_len) {
                     return PumpEnd::Failed(status);
                 }
-                if let Err(status) = batch.encode_ready_with_len(item, encoded_len, ready_messages)
-                {
+                if let Err(status) = encode(&mut batch, item, encoded_len, ready_messages) {
                     return PumpEnd::Failed(status.into_application_error());
                 }
                 // Channelz: each encoded message counts as sent (a later
@@ -1479,6 +1484,7 @@ where
                                 &budget,
                                 tap.as_ref(),
                                 socket,
+                                OutBatch::encode_ready_with_len,
                             )
                             .await
                         }
@@ -2087,13 +2093,15 @@ impl super::Channel {
     /// [`crate::StreamSender::fail`] resolves the [`Call`] with that status
     /// (no request-side `grpc-status`; the stream is reset with CANCEL).
     ///
-    /// **Retries.** For an idempotent upload, set a method `retryPolicy`
-    /// with retryable status codes and close the sender before the first
-    /// poll of the call. A retryable trailers-only error can replay the
-    /// entire buffered upload, including messages the peer already handled.
-    /// Retries stop at ordinary response headers or on replay overflow.
-    /// A live producer still sends once. Poll the call concurrently when
-    /// an upload could exceed the sender queue.
+    /// **Retries.** A method `retryPolicy` can replay a complete, buffered
+    /// upload after a matching trailers-only failure. Use it only when
+    /// the server can safely process the same messages again. Ordinary
+    /// response headers or replay overflow commit the call.
+    ///
+    /// If the upload may fill the sender queue, poll the call concurrently.
+    /// The first attempt sends as you produce messages. A live upload can
+    /// retry only once all senders have closed and the client has consumed
+    /// the entire input. It never asks the producer to start over.
     ///
     /// ```no_run
     /// # use pbrs_grpc::{Channel, HelloReply, HelloRequest, Request};
@@ -2123,7 +2131,7 @@ impl super::Channel {
         Req: CodecMessage + Send + 'static,
         Resp: CodecMessage + Send + 'static,
     {
-        self.client_streaming_with_input(path, req, |wire, compress| {
+        self.client_streaming_with_input(path, req, true, |wire, compress| {
             let (tx, rx) = Streaming::channel(self.local.config.stream_buffer_size());
             (tx.with_limits(wire.limits).with_compress(compress), rx)
         })
@@ -2144,6 +2152,7 @@ impl super::Channel {
         self.client_streaming_with_input(
             path,
             Request::<()>::from_message_and_parts((), parts),
+            false,
             |wire, compress| {
                 (
                     (),
@@ -2163,6 +2172,7 @@ impl super::Channel {
         &self,
         path: &'static str,
         mut req: Request<()>,
+        native_sender: bool,
         input: impl FnOnce(Wire, bool) -> (Input, Streaming<Req>),
     ) -> (Input, Call<Response<Resp>>)
     where
@@ -2230,36 +2240,34 @@ impl super::Channel {
                         return Err(status);
                     }
                 };
-                // Decide before network admission. A live producer closing while
-                // we wait for a connection must never change the retry contract.
+                // Only the native sender participates. Tower owns its input
+                // stream and its own replay semantics.
                 if let Some(policy) = Self::method_entry(state.as_deref(), path)
                     .and_then(|method| method.retry_policy.as_ref())
-                    .filter(|policy| !policy.retryable_status_codes.is_empty())
+                    .filter(|policy| native_sender && !policy.retryable_status_codes.is_empty())
                 {
-                    if let Some(items) = rx.drain_closed_channel() {
-                        let prepared = closed_retry::Prepared {
-                            channel: &channel,
-                            path,
-                            md: &md,
-                            user_agent: &user_agent,
-                            wait,
-                            compress,
-                            wire,
-                            timeout: req_timeout,
-                            deadline,
-                            cancel: &cancel_rx,
-                            policy,
-                            throttler: state.as_ref().and_then(|s| s.throttler.as_deref()),
-                            throttle: throttle.as_ref(),
-                        };
-                        return Box::pin(closed_retry::execute(
-                            prepared,
-                            owned_labels,
-                            &mut call_guard,
-                            items,
-                        ))
-                        .await;
-                    }
+                    let prepared = upload_retry::Prepared {
+                        channel: &channel,
+                        path,
+                        md: &md,
+                        user_agent: &user_agent,
+                        wait,
+                        compress,
+                        wire,
+                        timeout: req_timeout,
+                        deadline,
+                        cancel: &cancel_rx,
+                        policy,
+                        throttler: state.as_ref().and_then(|s| s.throttler.as_deref()),
+                        throttle: throttle.as_ref(),
+                    };
+                    return Box::pin(upload_retry::execute(
+                        prepared,
+                        owned_labels,
+                        &mut call_guard,
+                        rx,
+                    ))
+                    .await;
                 }
                 drop(state);
                 if let Some(obs) = &observer {
