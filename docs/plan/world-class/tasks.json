@@ -14340,6 +14340,60 @@
    ]
   },
   {
+   "id": "PK-32b",
+   "title": "Copy a repeated field without growing the destination one value at a time",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-32a"
+   ],
+   "read": [
+    "src/proxied.rs",
+    "src/packed.rs",
+    "tests/proof/codec_benchmark/",
+    "docs/evidence/repeated-extend-20261212/"
+   ],
+   "write": [
+    "src/lazy.rs",
+    "tests/runtime.rs",
+    "src/repeated.rs",
+    "tests/repeated_storage.rs",
+    "tests/upb_kernel/map.rs",
+    "docs/evidence/repeated-copy-20261212/",
+    "docs/scoreboard.md",
+    "docs/guides/codegen.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Make repeated bytes copies available through the existing field API. Compare RepeatedMut::copy_from with an owned Prost vector replacement on generated messages. Improve the vector path if verified. Keep the storage layout, empty defaults, wire format and arena paths unchanged. PK-32 remains gated on SB-26.",
+   "accept": [
+    "Confirm excess allocations before editing the runtime. Compare empty, small, populated, reused and parsed inputs. Include a non-Copy type. Verify order, old value removal, independent ownership and arena behavior.",
+    "Record paired CPU, instruction counts and allocations with generated Prost controls. Check unchanged parse, read and append paths. Retain losses."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-32",
+    "SB-27f"
+   ],
+   "evidence": [
+    "6b96ce610be38c7e3ae5afba3674b3851e842e60 enables generated repeated bytes copy_from and grows vector batches at most once. The tests first caught a missing LazyBytesView conversion and seven growth requests on 256 values. Keep indexed arena reads across rejected closed enum values.",
+    "Replay python3 -B docs/evidence/repeated-copy-20261212/check.py and the commands in docs/evidence/repeated-copy-20261212/README.md. Fresh copy of 64 IDs fell from 201.46 to 43.89 ns CPU and six to two allocation calls. Prost 0.14.4 took 24.48 ns and one. Both peers allocated zero on reuse and Prost still led. No replacement cleared 3× across all pairs. PK-32 depends on SB-26.",
+    "Core, shared, storage, runtime, kernel and official rust_out repeated accessors passed, as did the generated guide consumer, doctest, Rust 1.85 tests, thumbv7em-none-eabi alloc-only check and strict focused Clippy. The change preserves storage layout, generator and wire behavior."
+   ]
+  },
+  {
    "id": "PK-32a",
    "title": "Avoid repeated vector growth when appending an exact-size batch through RepeatedMut",
    "status": "done",

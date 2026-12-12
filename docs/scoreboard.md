@@ -104,6 +104,12 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   Prost took 21.84 ns and one. Parsing an existing message, appending 64
   and encoding it reached 1.028–1.084× Prost across six paired blocks.
   [Repeated-field append controls and replay](evidence/repeated-extend-20261212/README.md)
+- On `6b96ce6`, replacing a generated repeated field with 64 IDs took
+  43.89 ns of CPU and two allocation requests, down from 201.46 ns and
+  six. Prost took 24.48 ns and one. With warm vectors both made zero
+  requests and Prost still led (7.53 vs 13.71 ns). Copying 64 short
+  strings reached 2.385–2.756× Prost but requested more bytes.
+  [Copy, reuse and round-trip results](evidence/repeated-copy-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with
