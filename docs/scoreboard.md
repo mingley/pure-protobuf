@@ -115,6 +115,11 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   repeat improved on all populated sizes, while a fresh empty copy lost
   21 of 24 pairs on three CPUs. The 64-ID round trip was flat.
   [Scalar copy results and losses](evidence/repeated-scalar-copy-20261212/README.md)
+- On `d35d19a`, editing one of 64 signed IDs took 5.44 ns of CPU,
+  down from 6.70 ns. Prost took 1.10 ns. The edit improved in all 24
+  longer pairs on three CPUs. Replacing all 64 IDs was flat. Encoding
+  after the edit still required seven allocations against one for Prost.
+  [Packed edits, cached output and controls](evidence/packed-mutation-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with

@@ -14439,7 +14439,7 @@
   {
    "id": "PK-32d",
    "title": "Measure and reduce repeated packed mutation overhead",
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex",
    "lane": "PK",
    "milestone": "M1",
@@ -14484,7 +14484,12 @@
     "PK-32c",
     "PK-14"
    ],
-   "evidence": []
+   "evidence": [
+    "d35d19a88adf4ea8cfc383085cea86d357633e47, 2026-12-12. The packed mutator invalidates encoded output on every write and prepares a vector separately when wire data remains or the vector is absent. Local dev-loop against 63e2a52. Editing one of 64 IDs fell from 78 to 71 instructions, replacing 64 from 165 to 158 and replacing 256 from 309 to 302. All 46 allocation counts and requested byte totals were unchanged. No cell regressed over 1% in instructions.",
+    "Replay python3 -B docs/evidence/packed-mutation-20261212/check.py samples and the repeats in its README.md. Both builds reproduced byte-for-byte. The 64-ID edit improved on all 24 longer CPU pairs. Replacing 64 was flat, replacing 256 improved on 18 pairs and fresh empty copies lost 15. The parse-replace-serialize path added eight instructions.",
+    "Prost 0.14.4 still led on the 64-ID edit at 1.10 ns versus 5.44 ns. From a fresh build directory, run python3 -B $proof/allocations.py after building the candidate as in the README. At 64 IDs the packed buffer allocated once and reallocated five times. The final message allocated once. Prost made one request. Measure alternative growth strategies across small, mixed and negative values. Keep first mutation of parsed wire, cached output and no-write controls. The 3× goal and SB-26 dependency for PK-32 remain open.",
+    "The standalone generated example, failed custom decode recovery, original clone and noncanonical input tests passed. Rust 1.85.0, 1.100.0, thumbv7em-none-eabi alloc-only and 248 shared tests passed. The native v35.1 conformance runner passed 6,540 cases through Edition 2023 on each of three passes. Shared suite exclusions and the separate Google testee limits remain."
+   ]
   },
   {
    "id": "PK-32c",
