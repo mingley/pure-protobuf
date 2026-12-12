@@ -1782,6 +1782,34 @@ mod tests {
     }
 
     #[test]
+    fn packed_decode_preserves_values_when_leaving_a_wide_run() {
+        // A seven-byte value followed by a nine-byte value fills
+        // one window. Distinct payload bits straddle the half-way point.
+        check_one_varint_input(&[
+            0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 7, 0x88, 0x89, 0x8a, 0x8b, 0x8c, 0x8d, 0x8e, 0x8f,
+            16,
+        ]);
+
+        // The first two nines cannot share a window. The second and
+        // third values can share one when the third is seven bytes.
+        for third in [7, 9] {
+            let mut bytes = [0xff; 27 + 16];
+            bytes[8] = 3;
+            bytes[17] = 5;
+            let next = 18 + third;
+            bytes[next - 1] = 7;
+            // Hand the next value to the scalar tail or a full window.
+            // A malformed tenth byte must leave exactly three values.
+            for tenth in [0, 1, 2, 0x80, 0xff] {
+                bytes[next + 9] = tenth;
+                bytes[next + 10..].fill(1);
+                check_one_varint_input(&bytes[..next + 15]);
+                check_one_varint_input(&bytes[..next + 16]);
+            }
+        }
+    }
+
+    #[test]
     fn packed_decode_checks_both_terminators_in_each_window() {
         // A missing second terminator must not look like a zero byte
         // just after the window. The next byte can also be a tenth.

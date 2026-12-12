@@ -712,6 +712,48 @@ fn packed_wide_int64_runs_read_and_reserialize_in_order() {
 }
 
 #[test]
+fn packed_wide_int64_handoff_matches_for_borrowed_and_shared_input() {
+    // Seven and nine bytes fill the first window. Two more nines
+    // leave a ten-byte -1 in a 15-byte tail or a full 16-byte window.
+    for pad in [5, 6] {
+        let mut input = vec![0xe2, 4, 44 + pad];
+        input.extend_from_slice(&[
+            0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 7, 0x88, 0x89, 0x8a, 0x8b, 0x8c, 0x8d, 0x8e, 0x8f,
+            16,
+        ]);
+        for _ in 0..2 {
+            input.extend_from_slice(&[0xff; 8]);
+            input.push(0x7f);
+        }
+        input.extend_from_slice(&[0xff; 9]);
+        input.push(1);
+        input.extend(std::iter::repeat_n(1, usize::from(pad)));
+
+        let mut expected = vec![
+            30_993_834_623_233,
+            1_161_427_776_480_380_040,
+            i64::MAX,
+            i64::MAX,
+            -1,
+        ];
+        expected.extend(std::iter::repeat_n(1, usize::from(pad)));
+        let mut appended = input.clone();
+        appended[2] += 1;
+        appended.push(42);
+
+        for mut message in [
+            TestAllTypesProto3::parse(&input).unwrap(),
+            TestAllTypesProto3::parse_bytes(input.clone().into()).unwrap(),
+        ] {
+            assert!(message.packed_int64().iter().eq(expected.iter().copied()));
+            assert_eq!(Serialize::serialize(&message).unwrap(), input);
+            message.packed_int64_mut().push(42);
+            assert_eq!(Serialize::serialize(&message).unwrap(), appended);
+        }
+    }
+}
+
+#[test]
 fn packed_mixed_lists_keep_order_across_the_reservation_boundary() {
     for short in [0, 1, 8, 9, 15] {
         let mut values = vec![7; short];
