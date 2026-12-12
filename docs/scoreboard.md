@@ -157,6 +157,11 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   from 259 to 252 but raised mixed-width owned CPU from 23.38 to
   24.60 ns. It helped with 32 unknown varints and slowed sizing with one.
   [Forwarding unknown fields and testing the tradeoff](evidence/unknown-encode-20261212/README.md)
+- On `703fb91` an edited three-byte ID took 23.34 ns with owned
+  output vs 11.42 for Prost. Neither inline hint passed the short
+  unchanged-write checks. Forced inlining saved 18 instructions but
+  lost 37/48 three-byte owned pairs in a standalone application.
+  [Writer profiles, protoc checks and replay](evidence/inline-writer-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with

@@ -14546,6 +14546,61 @@
    ]
   },
   {
+   "id": "PK-32k",
+   "title": "Measure inlining the generated writer for one integer field",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-32j"
+   ],
+   "read": [
+    "docs/evidence/unknown-encode-20261212/",
+    "src/codegen/parse.rs",
+    "src/gen_support.rs",
+    "tests/proof/codec_benchmark/",
+    "docs/plan/world-class/README.md"
+   ],
+   "write": [
+    "docs/evidence/inline-writer-20261212/",
+    "docs/evidence/unknown-encode-20261212/edits.py",
+    "docs/evidence/unknown-encode-20261212/unknown.py",
+    "docs/gap-audit.md",
+    "docs/scoreboard.md"
+   ],
+   "deliverable": "Use a private build of the real generator to isolate a write_to inline hint on one integer. Track GN-02 and PK-28 ownership. Compare emitted code, allocation counts and generated consumer profiles, including forward-compatible input.",
+   "accept": [
+    "Inspect emitted code and machine code on both sides. Require at least 2% fewer instructions on a three-byte owned update and no primary instruction or allocation regression over 1%. Compare changing and fixed inputs and look for actual owned gains in both consumers. Keep the generator unchanged if the trial fails.",
+    "Record generated source and executable sizes. Verify end-to-end encoding, unknown fields, exact output, and a repeatable way to reproduce the decision. Keep generation and shipping gates distinct."
+   ],
+   "checks": [
+    "docs-contract",
+    "codegen-harness"
+   ],
+   "scoreboard": [
+    "A1",
+    "A7",
+    "A13",
+    "A15",
+    "B3",
+    "B8"
+   ],
+   "relates": [
+    "GN-02",
+    "PK-19",
+    "PK-28"
+   ],
+   "evidence": [
+    "PK-32k on 703fb9115c1299bda0872e8deae7a6c271dd93cd. Keep both inline hints out of the generator. Forced trial tree 66ff4ac04622c678ec35b5bb540f8ce6bc688414 and regular trial e94b59b7657e5caf89610072e7127b9e6c008fe8 both removed the writer call and reduced instructions for a three-byte owned edit from 259 to 241 vs 188 for Prost. Both added one instruction to unchanged one- and two-byte reused writes, over the 1% limit. Regular stopped at the 30-case instruction screen. Forced left all 94 primary and 1,820 neighboring allocation checks unchanged.",
+    "On the larger driver, a three-byte owned edit took 23.34 ns of CPU on main vs 22.84 in the forced trial and 11.42 for Prost. Forced lost 16/18 wide mixed owned pairs and 309/384 standalone owned pairs for widths three to ten. No edited ID case met 3x. Replay docs/evidence/inline-writer-20261212/README.md with edits.py --data-dir, unknown.py --data-dir and hint.py. The samples check should reject exactly buffer 1 and buffer 2.",
+    "Run bash docs/evidence/inline-writer-20261212/apps.sh to compare generated writers with protoc. Both private trees and main passed optional and implicit zero, exact slices, round trips and unknown groups. Next isolate the owned call site without changing reusable writes, after checking GN-02 and PK-28 ownership. Require owned gains in both consumers, code size, mixed widths, populated unknowns and unchanged-message checks."
+   ]
+  },
+  {
    "id": "PK-32h",
    "title": "Avoid variable-length copies for three- and four-byte varints",
    "status": "done",

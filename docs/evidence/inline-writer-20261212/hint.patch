@@ -1,0 +1,10 @@
+--- a/src/codegen/parse.rs
++++ b/src/codegen/parse.rs
+@@ -497,0 +498,7 @@
++    if desc.fields.len() == 1
++        && desc.fields.values().any(|field| {
++            field.field_type == FieldType::Int64 && field.cardinality != Cardinality::Repeated
++        })
++    {
++        let _ = writeln!(src, "    #[inline]");
++    }

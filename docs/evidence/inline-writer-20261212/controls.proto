@@ -1,0 +1,5 @@
+syntax = "proto3";
+message Present { optional int64 value = 1; }
+message Many { repeated int64 values = 1; }
+message Pair { int64 first = 1; int64 second = 2; }
+message Text { string value = 1; }

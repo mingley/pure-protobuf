@@ -12,9 +12,12 @@ import writes
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("which", choices=("before", "samples", "orders", "mixed", "sweep", "output"))
-    parser.add_argument("--run", action="store_true")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--run", action="store_true")
+    source.add_argument("--data-dir", type=Path, default=HERE,
+                        help="directory of saved JSON files to replay")
     args = parser.parse_args()
-    directory = Path.cwd() if args.run else HERE
+    directory = Path.cwd() if args.run else args.data_dir
     if args.which in ("before", "samples"):
         targets = {("scalar", 3)}
         writes.costs(args.which, directory, args.run, targets=targets)
@@ -32,7 +35,7 @@ if __name__ == "__main__":
         sys.path.insert(0, str(HERE.parent / "long-varint-20261212"))
         import measure_widths
 
-        measure_widths.HERE = HERE
+        measure_widths.HERE = directory
         measure_widths.run("sweep", args.run)
     else:
         extra = [("setsize", w, 4_000_000) for w in range(1, 11)]

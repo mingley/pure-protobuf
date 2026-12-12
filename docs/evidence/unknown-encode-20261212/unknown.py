@@ -92,12 +92,16 @@ def report(data):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run", action="store_true")
-    if parser.parse_args().run:
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--run", action="store_true")
+    source.add_argument("--data-dir", type=Path, default=Path(__file__).resolve().parent,
+                        help="directory of saved JSON files to replay")
+    args = parser.parse_args()
+    if args.run:
         with Path("unknown.json").open("x") as out:
             data = capture()
             json.dump(data, out, separators=(",", ":"))
             out.write("\n")
     else:
-        data = json.loads(Path(__file__).with_suffix(".json").read_text())
+        data = json.loads((args.data_dir / "unknown.json").read_text())
     report(data)
