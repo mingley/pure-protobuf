@@ -14437,6 +14437,57 @@
    ]
   },
   {
+   "id": "PK-32h",
+   "title": "Avoid variable-length copies for three- and four-byte varints",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-32g",
+    "PK-22"
+   ],
+   "read": [
+    "docs/evidence/scalar-encode-20261212/",
+    "tests/proof/codec_benchmark/",
+    "src/packed.rs"
+   ],
+   "write": [
+    "src/wire.rs",
+    "tests/runtime.rs",
+    "docs/evidence/varint-writes-20261212/",
+    "docs/scoreboard.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Test whether fixed-length writes reduce the cost of three- and four-byte varints without increasing code in the inline one- and two-byte paths.",
+   "accept": [
+    "Require at least 2% fewer instructions per targeted generated scalar encode and packed edit for widths 3 and 4. Keep all widths, owned and reused vectors, changing widths, string and map controls, allocation totals and binary size visible. Apply the 1% primary regression limit.",
+    "Preserve single-slice writes and byte equality across widths, including exact sinks. Check stable, MSRV, alloc-only, a generated consumer, shared tests and native conformance before shipping any runtime change."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-14",
+    "PK-32"
+   ],
+   "evidence": [
+    "PK-32h on 60816a5eb66db850cd66a906bd51d6052c62ca2d against 4c14a2912add1986a71ab42b91b1defc2b6517ae. Commands, raw dev-loop data and profiles at docs/evidence/varint-writes-20261212/README.md. Replay writes.py before, samples, orders, mixed and sweep, then layout.py. The same bit split now emits fixed-length slices for 3–7 bytes. Generated Id::write_to stayed at 358 bytes. Executable text grew 480 bytes.",
+    "All 94 instruction and allocation checks and 1,820 neighboring allocation checks passed. For 256 three-byte IDs after an edit, CPU fell from 1,922.6 to 943.3 ns vs 982.3 for Prost. All 90 pairs for widths 3–7 improved against the base. Only the one- and two-byte fixed batches met 3× across all 18 pairs. Updating one three-byte ID fell from 16.65 to 9.52 ns with reused output but rose from 22.25 to 22.76 ns with owned output.",
+    "Rust 1.85 and 1.100, alloc-only, exact sinks, a packed prefix boundary, 41,992 values cross-decoded with protoc 35.1, 248 shared tests and native Google conformance through Edition 2023 passed. Open loss on size alone across shuffled widths. A standalone placement control timed the same loop at 4.35–6.42 ns for ten bytes. Try loop-free sizing on the new encoder across four placements, then profile generated owned output. Keep PK-14, SB-26 and full product targets separate."
+   ]
+  },
+  {
    "id": "PK-32g",
    "title": "Separate generated scalar encoding costs and reduce varint sizing work",
    "status": "done",

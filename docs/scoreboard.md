@@ -139,6 +139,13 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   The runtime stayed unchanged. At three bytes, the reused-vector
   gap grew to 16.72 ns against 5.54 ns for Prost.
   [Scalar stages and ownership](evidence/scalar-encode-20261212/README.md)
+- On `60816a5`, editing and serializing 256 packed IDs took 943 ns
+  for three-byte values and 961 ns for four bytes, down from 1,923
+  and 1,936 ns. The median paired advantage over Prost was 1.040×
+  and 1.104×. Only one- and two-byte fixed batches reached 3× in
+  every pair. For one edited three-byte ID, reused output fell from
+  16.65 to 9.52 ns and owned output rose from 22.25 to 22.76 ns.
+  [Results, sizing losses and placement control](evidence/varint-writes-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with
