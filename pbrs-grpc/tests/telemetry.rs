@@ -1073,6 +1073,166 @@ async fn test_server_streaming_telemetry() {
     server_handle.abort();
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UploadDeadline {
+    Peer,
+    AfterHeaders,
+    Sender,
+    Timer,
+}
+
+async fn check_upload_deadline(bidi: bool, source: UploadDeadline) {
+    use pbrs_grpc::binlog::{BinaryLogFilter, BinaryLogger, EventType, Payload, VecSink};
+
+    let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+    let server = tokio::spawn(async move {
+        let mut conn = h2::server::handshake(server_io).await.unwrap();
+        if let Some(Ok((_request, mut respond))) = conn.accept().await {
+            // Keep the stream open for the sender and timer controls. Only
+            // the peer case supplies an actual grpc-status on the wire.
+            let head = http::Response::builder().header("content-type", "application/grpc");
+            if source == UploadDeadline::Peer {
+                let trailers = head
+                    .header("grpc-status", "4")
+                    .header("grpc-message", "deadline exceeded")
+                    .body(())
+                    .unwrap();
+                respond.send_response(trailers, true).unwrap();
+            } else if source == UploadDeadline::AfterHeaders {
+                let mut stream = respond
+                    .send_response(head.body(()).unwrap(), false)
+                    .unwrap();
+                let mut trailers = http::HeaderMap::new();
+                trailers.insert("grpc-status", "4".parse().unwrap());
+                trailers.insert("grpc-message", "deadline exceeded".parse().unwrap());
+                stream.send_trailers(trailers).unwrap();
+            }
+            while conn.accept().await.is_some() {}
+        }
+    });
+
+    let observer = RecordingObserver::new();
+    let sink = Arc::new(VecSink::new());
+    let channel = Channel::from_io(client_io, "localhost")
+        .await
+        .unwrap()
+        .observer(observer.clone())
+        .binary_logger(BinaryLogger::new(
+            BinaryLogFilter::parse("*").unwrap(),
+            sink.clone(),
+        ));
+    let client = GreeterClient::new(channel);
+    let mut request = Request::new(());
+    if source != UploadDeadline::Peer {
+        request.set_timeout(Duration::from_secs(5));
+    }
+    let send = |tx: pbrs_grpc::StreamSender<HelloRequest>| async move {
+        tx.send(req("hello")).await.unwrap();
+        if source == UploadDeadline::Sender {
+            tx.fail(Status::deadline_exceeded()).await;
+        } else {
+            tx.close();
+        }
+    };
+    let committed_stream = bidi && source == UploadDeadline::AfterHeaders;
+    let result = async {
+        if bidi {
+            let (tx, call) = client.stream_hello(request);
+            send(tx).await;
+            if committed_stream {
+                call.await
+                    .unwrap()
+                    .into_inner()
+                    .message()
+                    .await
+                    .unwrap_err()
+            } else {
+                call.await.unwrap_err()
+            }
+        } else {
+            let (tx, call) = client.client_hello(request);
+            send(tx).await;
+            call.await.unwrap_err()
+        }
+    };
+    let status = tokio::time::timeout(Duration::from_secs(10), result)
+        .await
+        .unwrap();
+    server.abort();
+    assert_eq!(status.code(), Code::DeadlineExceeded);
+    assert_eq!(status.message(), "deadline exceeded");
+    let events = observer.events();
+    let mut ends = Vec::new();
+    let mut cancellations = Vec::new();
+    for event in &events {
+        match event {
+            RecordedEvent::AttemptEnd { code, .. } => ends.push(("attempt", *code)),
+            RecordedEvent::CallEnd { code, .. } => ends.push(("call", *code)),
+            RecordedEvent::Cancellation { reason } => cancellations.push(*reason),
+            _ => {}
+        }
+    }
+    // Once bidi headers arrive, the call returns a stream. Its reader
+    // surfaces the terminal error after the call and attempt have ended.
+    let code = if committed_stream {
+        Code::Ok
+    } else {
+        Code::DeadlineExceeded
+    };
+    assert_eq!(ends, [("attempt", code), ("call", code)]);
+    if matches!(source, UploadDeadline::Peer | UploadDeadline::AfterHeaders) {
+        let records = sink.records();
+        assert!(!records.iter().any(|r| r.entry.event == EventType::Cancel));
+        let trailers: Vec<_> = records
+            .iter()
+            .filter_map(|r| match &r.entry.payload {
+                Some(Payload::Trailer(t)) => Some(t.status_code),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(trailers, [4]);
+    }
+    // Both the attempt and the call guard report a locally fired deadline.
+    let expected = if source == UploadDeadline::Timer {
+        2
+    } else {
+        0
+    };
+    assert_eq!(
+        cancellations,
+        vec![CancellationReason::DeadlineExceeded; expected],
+        "bidi={bidi}, source={source:?}, events={events:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn upload_deadline_from_peer_trailers() {
+    for bidi in [false, true] {
+        check_upload_deadline(bidi, UploadDeadline::Peer).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn upload_deadline_after_peer_headers() {
+    for bidi in [false, true] {
+        check_upload_deadline(bidi, UploadDeadline::AfterHeaders).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn upload_deadline_from_sender() {
+    for bidi in [false, true] {
+        check_upload_deadline(bidi, UploadDeadline::Sender).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn upload_deadline_from_timer() {
+    for bidi in [false, true] {
+        check_upload_deadline(bidi, UploadDeadline::Timer).await;
+    }
+}
+
 #[tokio::test]
 async fn test_client_streaming_telemetry() {
     let client_observer = RecordingObserver::new();

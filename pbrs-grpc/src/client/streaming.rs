@@ -1708,6 +1708,32 @@ where
     }
 }
 
+// A direct upload can fail with DEADLINE_EXCEEDED from the peer, the
+// request sender or the client timer. Only the timer cancels the RPC.
+fn finish_upload_error(
+    status: &Status,
+    cancel: &crate::rpc_cancel::RpcCancel,
+    deadline: Option<tokio::time::Instant>,
+    attempt: &mut Option<AttemptGuard>,
+    call: &mut CallGuard,
+) {
+    let reason = if cancel.is_cancelled() {
+        Some(CancellationReason::CallerCancelled)
+    } else if local_deadline_exceeded(status)
+        && deadline.is_some_and(|end| tokio::time::Instant::now() >= end)
+    {
+        Some(CancellationReason::DeadlineExceeded)
+    } else {
+        None
+    };
+    if let Some(reason) = reason {
+        cancel_attempt(attempt, reason);
+        call.cancel(reason);
+    }
+    finish_attempt(attempt, status);
+    call.finish(status);
+}
+
 impl super::Channel {
     /// Issue a server-streaming RPC: one request message, many responses.
     ///
@@ -2503,18 +2529,13 @@ impl super::Channel {
                     Ok(r) => r,
                     Err(status) => {
                         charge_attempt_failure(throttle.as_ref(), &status, &cancel_rx, deadline);
-                        if cancel_rx.is_cancelled() {
-                            cancel_attempt(&mut attempt_guard, CancellationReason::CallerCancelled);
-                            call_guard.cancel(CancellationReason::CallerCancelled);
-                        } else if status.code() == Code::DeadlineExceeded {
-                            cancel_attempt(
-                                &mut attempt_guard,
-                                CancellationReason::DeadlineExceeded,
-                            );
-                            call_guard.cancel(CancellationReason::DeadlineExceeded);
-                        }
-                        finish_attempt(&mut attempt_guard, &status);
-                        call_guard.finish(&status);
+                        finish_upload_error(
+                            &status,
+                            &cancel_rx,
+                            deadline,
+                            &mut attempt_guard,
+                            &mut call_guard,
+                        );
                         return Err(status);
                     }
                 };
@@ -2903,18 +2924,13 @@ impl super::Channel {
                     Ok(resp) => resp,
                     Err(status) => {
                         charge_attempt_failure(throttle.as_ref(), &status, &cancel_rx, deadline);
-                        if cancel_rx.is_cancelled() {
-                            cancel_attempt(&mut attempt_guard, CancellationReason::CallerCancelled);
-                            call_guard.cancel(CancellationReason::CallerCancelled);
-                        } else if status.code() == Code::DeadlineExceeded {
-                            cancel_attempt(
-                                &mut attempt_guard,
-                                CancellationReason::DeadlineExceeded,
-                            );
-                            call_guard.cancel(CancellationReason::DeadlineExceeded);
-                        }
-                        finish_attempt(&mut attempt_guard, &status);
-                        call_guard.finish(&status);
+                        finish_upload_error(
+                            &status,
+                            &cancel_rx,
+                            deadline,
+                            &mut attempt_guard,
+                            &mut call_guard,
+                        );
                         return Err(status);
                     }
                 };
