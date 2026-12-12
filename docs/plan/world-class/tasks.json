@@ -14439,7 +14439,7 @@
   {
    "id": "PK-32f",
    "title": "Reduce the cost of emitting eight- to ten-byte varints",
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex",
    "lane": "PK",
    "milestone": "M1",
@@ -14483,7 +14483,11 @@
     "PK-14",
     "PK-32"
    ],
-   "evidence": []
+   "evidence": [
+    "PK-32f on c9057205577e2f3334751df35e64a778ab17b5dd against 3f51fc318ef9e8ef395b96cc5361c52f5a17d66c. Local dev-loop data, commands and losses at docs/evidence/long-varint-20261212/README.md. Packing 8\u201310 bytes together cut instructions for 256 negative IDs from 30,865 to 17,818. All 46 instruction and allocation checks passed. Requests and bytes matched across 1,820 cases. The CPU executable grew by 352 text bytes.",
+    "In 18 paired blocks per case, 256-ID edits improved in every pair at widths 8, 9 and 10. Median paired Prost 0.14.4 CPU divided by pbrs CPU was 1.904\u00d7 on negatives and 2.023\u00d7 on mixed edits. Eight-, nine- and ten-byte scalar medians regressed by 0.74, 0.75 and 0.53 ns. All ten scalar widths and 3\u20137 byte batches lost to Prost by median CPU. Profile the generated Id setter, serialized_len and encode into equal preallocated buffers separately from owned serialization. The 3\u00d7 goal, PK-14 and the SB-26 gate for PK-32 stay open.",
+    "Independent base-128 output and exact sinks checked 12,546 inputs. The standalone generated consumer agreed with protoc 35.1 in both directions. Rust 1.85 and 1.100, alloc-only and 248 shared Rust tests passed with seven documented shared-suite exclusions. The Google v35.1 runner passed 6,540 native cases on each of three passes through Edition 2023. The separate Google program has its own gaps."
+   ]
   },
   {
    "id": "PK-32e",

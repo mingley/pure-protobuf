@@ -126,6 +126,13 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   1.269× for 256. With 256 two-byte values it reached 3× in 17 of 18
   longer pairs. With 256 negatives Prost won all 18.
   [Input distributions and replays](evidence/packed-output-20261212/README.md)
+- On `c905720`, an edit and serialization of 256 negative IDs fell
+  from 2,178 to 1,005 ns of CPU. The median paired advantage over
+  Prost was 1.904× for negative IDs and 2.023× for mixed IDs. The
+  eight-, nine- and ten-byte batches beat the previous build in
+  18/18 pairs each. Single wide integers cost 0.53–0.75 ns more.
+  Prost led all ten scalar widths by median CPU time.
+  [Results by width and remaining gaps](evidence/long-varint-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with
