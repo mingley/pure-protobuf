@@ -118,9 +118,10 @@ see [metadata lookup](benchmarks/metadata-lookup-20261110.md) and
 
 ## Protobuf and code generation
 
-**Replacing a decoded batch?** If you already use the values and the
-next batch fits, reuse the vector inside the message. For example,
-this replaces all the packed `fixed32` values in `TestAllTypesProto3`.
+### Replace or refill a packed field
+
+For a decoded message that receives similar batches, reuse the vector.
+Here is a complete refill for a packed `fixed32` field.
 
 ```rust
 fn refill(msg: &mut pbrs::gencode::TestAllTypesProto3, batch: &[u32]) {
@@ -130,14 +131,30 @@ fn refill(msg: &mut pbrs::gencode::TestAllTypesProto3, batch: &[u32]) {
 }
 ```
 
-The [allocation test](../tests/repeated_storage.rs) fills 256 slots,
-encodes the message, then refills 16 and 256 slots without allocating
-during either refill. Encoding a changed field can still allocate a new
-byte buffer. An unchanged repeat can reuse it. For a field you haven't
-read, `set_packed_fixed32` replaces the old values without decoding them.
-[Compare first writes, repeats and edits with Prost](evidence/packed-cache-20261212/README.md).
+[Refilling 16 or 256 slots](../tests/repeated_storage.rs) after a
+256-value batch made no allocation during the refill. Encoding a changed
+field can still allocate. An unchanged repeat can reuse its cached bytes.
 
-**Updating an existing packed value?** If you already inspect a field,
+**When should I use the setter?**
+
+- If you own a replacement `Vec<u32>`, pass it to `msg.set_packed_fixed32(batch)`.
+  For a borrowed slice, use `msg.set_packed_fixed32(batch.iter().copied())`.
+  Both replace an unread field without decoding the old values.
+- After a large spike, use the setter with a smaller batch or
+  `msg.set_packed_fixed32([])` to discard the old storage. Clearing through
+  the mutable view keeps capacity. In a [shrink test](evidence/packed-replace-20261212/README.md#after-a-large-batch),
+  refilling 16 values after 1,250,000 kept 5 MB of value storage.
+- If your iterator might fail, collect the new batch successfully before
+  clearing the field. The [generated setter](../tests/runtime.rs) collects
+  before replacing. Clearing then extending changes the original immediately.
+
+Compare [replacement and encode costs](evidence/packed-replace-20261212/README.md)
+or [first writes, repeats and edits](evidence/packed-cache-20261212/README.md)
+with Prost.
+
+### Update or discard packed values
+
+If you already inspect a field,
 skip the mutable view when the value matches. For example, to replace
 the first word only when it exists and has changed, use the generated
 accessors on `TestAllTypesProto3`.
@@ -162,6 +179,8 @@ allocating. `message.packed_int32_mut().clear()` decoded the list first
 and kept its capacity, which saved allocations on refill. If you already
 know the field is absent, skip both calls. [Compare discard, refill and
 the next write](evidence/packed-sibling-20261212/README.md).
+
+### Codec measurements
 
 | Read | Scope |
 |---|---|

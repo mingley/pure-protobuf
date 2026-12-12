@@ -3253,6 +3253,71 @@
    ]
   },
   {
+   "id": "PK-14h",
+   "title": "Initialize already collected packed values directly in generated setters",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-14g"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/codegen/encode.rs",
+    "bench/src/main.rs",
+    "tests/proof/codec_benchmark/src/main.rs",
+    "docs/evidence/packed-construction-20261211/README.md",
+    "docs/evidence/packed-fixed-20261212/README.md",
+    "docs/unsafe-invariants.md",
+    "docs/evidence/packed-direct-20261212/README.md",
+    "docs/evidence/packed-empty-20261212/README.md",
+    "docs/evidence/writer-prefix-20261212/README.md",
+    "docs/evidence/packed-edits-20261212/README.md",
+    "docs/evidence/packed-cache-20261212/README.md"
+   ],
+   "write": [
+    "docs/evidence/packed-replace-20261212/",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/runtime.rs",
+    "tests/repeated_storage.rs",
+    "docs/gap-audit.md",
+    "docs/benchmarks.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure whether constructing the decoded cell with the supplied vector avoids publishing it separately. Preserve existing wire and mutation behavior. Compare replacement and refill to Prost with equal input ownership.",
+   "accept": [
+    "Use generated fixed32 setters, first writes and unchanged repeats. Check edits, empty, shrink, clear, reuse, and multiple scalar types. Verify Rust 1.85 and 1.100 and pinned conformance.",
+    "Target at least 2% fewer instructions for fresh setter plus write with 16 and 256 words on Rust 1.100. Check both outputs and 20 small controls, the 28 writes and the long-input guard. Keep the 1% instruction and 2% timing limits. Distinguish per-stage allocation and CPU results from end-to-end comparisons."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A13",
+    "A14",
+    "A15"
+   ],
+   "status": "done",
+   "evidence": [
+    "Dev-loop on 51e6084. Run bash docs/evidence/packed-replace-20261212/replay.sh to check saved results or pass a new directory to measure the base and isolated trial with Prost 0.14.4. Inputs cover copied slices, moved vectors, refill and range collection.",
+    "Replacement and encode at 16 and 256 words reached 1.15–2.42× Prost CPU. No pair reached 3× on both clocks. In the timing binary, copy/move/refill made 4/3/1 allocation calls versus 1/0/0 in Prost. Refilling 16 after 1,250,000 values kept 5 MB of value storage in both libraries. Replacing released that capacity.",
+    "Direct initialization saved 3.48–4.64% fresh instructions on Rust 1.100 but added 0.24–0.33% on 1.85. No small control breached 1%. The trial cut one allocation on replacement but missed the 2% CPU limit in 7/28 long writes, 4/40 default and 2/20 heap large cases. Keep the existing runtime.",
+    "61c4c12 tests spare capacity after encoding and interrupted generated replacements. Run cargo test --locked -p pbrs --test repeated_storage --test runtime. Both builds passed these tests on Rust 1.85 and 1.100 and Google v35.1 required twice and recommended once through Edition 2023. Stable core, docs, clippy, thumb alloc-only and the refill example passed on the retained code.",
+    "Debug line tables located the extra 24-byte box in Repeated::from_vec on copy and move. The range binary inlined the conversion and elided the box. Test inlining the conversion alone. Check allocation calls in the timing binaries and repeat empty, one-word, prefix and large controls. Request tails, other targets and claim-grade runs remain open."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "GN-02",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-15",
    "title": "Tune medium-string ownership thresholds",
    "lane": "PK",
