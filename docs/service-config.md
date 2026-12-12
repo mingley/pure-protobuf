@@ -486,19 +486,28 @@ you wrote and one `ClientHalfClose` if sending completed. For example,
 if you send `a`, the client replays it, and you then send `a` again,
 the log contains two messages. The server can receive three.
 
-Use `LifecycleObserver::on_attempt_start` or `Channel::retry_stats` to
-count attempts. [The replay tests](../pbrs-grpc/tests/policy_retry/binlog.rs)
-inspect the HTTP/2 requests and the client log separately.
+Suppose backend A returns `UNAVAILABLE` before sending initial metadata
+and the policy retries on backend B. The client waits for the retry
+decision before logging the rejection.
+
+| What happens next | What the client logs |
+| --- | --- |
+| B succeeds | B's address on `ServerHeader`, then its response and a single `OK` trailer |
+| B also rejects the call with trailers only, exhausting the policy | One `ServerTrailer` with B's address, status and captured metadata |
+| You cancel during backoff | A local `Cancel` and no trailer from A |
+| A had already sent ordinary response headers | A's headers commit the call. Its final error is logged and the client skips B. |
+
+Use `LifecycleObserver::on_attempt_start` to count attempts and
+`Channel::retry_stats` for aggregate counters. [The replay tests](../pbrs-grpc/tests/policy_retry/binlog.rs)
+inspect the HTTP/2 requests and the client log on two round-robin backends.
 
 ```sh
 cargo test --locked -p pbrs-grpc --test policy_retry -- binlog:: transparent_refusal_replays
 ```
 
-[A16](https://github.com/grpc/proposal/blob/master/A16-binary-logging.md)
-also excludes events from uncommitted streams. The log can still contain
-a discarded response trailer or events from a losing hedge. A queued
-sender failure can lose a race with a peer response before the upload
-loop reads it.
+Concurrent hedges remain a separate [A16](https://github.com/grpc/proposal/blob/master/A16-binary-logging.md)
+gap. A losing hedge can still produce log entries. A queued sender failure
+can also lose a race with a peer response before the upload loop reads it.
 
 ### Who cancelled the server stream?
 
@@ -548,19 +557,18 @@ message and metadata. If the timer wins before a reply, the client
 returns `DEADLINE_EXCEEDED`. A transport reset alone can also resolve to
 a local timeout when the deadline has expired.
 
-With a retry policy on a client-streaming or bidirectional upload,
-the same deadline also limits when the client can try again. If logging
-the first `UNAVAILABLE` trailer uses up the remaining time, the client
-returns that error and skips the retry. The lifecycle observer reports
-the peer error without a local cancellation. The same applies if the
-last allowed attempt returns `UNAVAILABLE` just before expiry.
+On a client-streaming or bidirectional upload with a retry policy,
+a discarded rejection never reaches the binary log sink. If the server
+refuses a retry or the last allowed attempt returns `UNAVAILABLE`, the
+client logs the selected error. A deadline that passes during that
+callback still leaves the peer error intact. The lifecycle observer
+reports the error without a local cancellation.
 
 Keep sinks quick. They run inline and can delay delivery of a result.
 The [generated client tests](../pbrs-grpc/tests/telemetry/peer_expiry.rs)
 advance Tokio's paused clock during the callback. They cover all four
 direct RPC shapes and retry policies on uploads whose sender has closed.
-They check trailers-only replies, HTTP 503 and a silent peer. Binary logs
-can still include events from earlier retries or losing hedges.
+They check trailers-only replies, HTTP 503, negative pushback and a silent peer.
 
 ```sh
 cargo test --locked -p pbrs-grpc --test telemetry logging_a_peer_trailer

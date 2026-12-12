@@ -15173,6 +15173,74 @@
    ]
   },
   {
+   "id": "GF-07r",
+   "title": "Log only the selected peer trailer after sequential policy retries",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07q",
+    "GF-07p"
+   ],
+   "read": [
+    "docs/plan/world-class/README.md",
+    "pbrs-grpc/src/client/retry.rs",
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/src/rpc_cancel.rs",
+    "pbrs-grpc/src/status.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/binlog/logger.rs",
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/src/client/streaming/upload_retry.rs",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/tests/policy_retry.rs",
+    "pbrs-grpc/tests/policy_retry/binlog.rs",
+    "pbrs-grpc/tests/telemetry/peer_expiry.rs",
+    "docs/gap-audit.md",
+    "docs/service-config.md",
+    "CHANGELOG.md",
+    "docs/grfc.md",
+    "docs/grpc.md",
+    "docs/status.md",
+    "docs/evidence/grpc-a16-retry-20261212/README.md",
+    "docs/evidence/grpc-a16-retry-20261212/native.rs",
+    "docs/evidence/grpc-a16-retry-20261212/probe.py",
+    "docs/evidence/grpc-a16-retry-20261212/before.txt",
+    "docs/evidence/grpc-a16-retry-20261212/after.txt"
+   ],
+   "deliverable": "Keep discarded sequential policy rejections out of client binary logs, preserving the selected status, metadata, target peer, sequence and per-attempt telemetry.",
+   "accept": [
+    "Check a successful retry and an exhausted retry on all four RPC shapes. Confirm contiguous sequence numbers, a single selected trailer and no duplicate request events. Preserve the first incoming peer on the committed response. Include terminal metadata, delayed callbacks, retries with a live sender, cancellation during pushback and ordinary committed response errors.",
+    "Keep logging bounded. Do not run a sink under a lock. Keep the blocked half-close race with independent synchronization. Run native RPC, hostile, policy, docs, supported peers and minimum Rust checks. Keep concurrent hedge filtering separate.",
+    "Publish the small grpcio loopback consumer and event sequences alongside the peer evidence. Link it from the audit."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "relates": [
+    "FL-09",
+    "GF-04"
+   ],
+   "evidence": [
+    "At 40f3cb5 the first UNAVAILABLE trailer took the address intended for the successful response. Both upload variants also logged the discarded rejection when the caller cancelled during pushback.",
+    "0a16213 keeps a candidate code and optional socket address in the existing peer slot. A policy decision clears it before backoff or logs the selected status using the metadata already on that status. No extra message buffer and no sink callback under the peer mutex. A discarded rejection can no longer advance the clock inside a sink. Negative pushback and exhaustion exercise delayed selected callbacks. The blocked half-close test acknowledges a flushed HTTP/2 response and drives the call before releasing the writer.",
+    "Run cargo test --locked -p pbrs-grpc --test policy_retry --test telemetry. The binlog module compares 18 cases on two round-robin TCP servers. It checks all four RPC shapes, selected peer, sequence, successful retry, same-code exhaustion, committed response errors, live writes, exact status details, redaction and trace bytes. Attempt events remain covered by logging_a_peer_trailer.",
+    "docs/evidence/grpc-a16-retry-20261212/README.md reproduces both clean archive builds. Against grpcio 1.84.0 on plaintext loopback the peer received two requests on each retry. We ran 24 calls per revision on 6358126 and 0a16213. Each of the 12 recovered logs changed from two requests and trailer codes 14 then 0 to a single request and trailer code 0. All 12 direct controls stayed unchanged.",
+    "Rust 1.100 passed 1,266 tests across the native library and 16 integration suites. Rust 1.85 passed 117 policy and telemetry tests. Formatting and Clippy passed. Local scripts/grpc-interop.sh passed 18 native cases and 14 in each grpc-go dd51b1c90aaf direction on plaintext and TLS, plus 18 native mTLS cases. Four Go compression cases per direction and cross-language mTLS remain outside this evidence.",
+    "A16 remains partial. Test concurrent hedges separately, preserving cancellation ordering and per-attempt telemetry. A queued producer failure can still lose to a terminal peer response. No performance claim."
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

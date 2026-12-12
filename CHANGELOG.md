@@ -4,7 +4,9 @@
 
 - `pbrs-grpc` [client binary logs](docs/service-config.md#what-does-a-retry-look-like-in-the-log)
   now record one request across sequential retries, including messages
-  written to a live upload after a retry. Use lifecycle observers to count attempts.
+  written to a live upload after a retry. A discarded trailers-only rejection
+  no longer adds an extra `ServerTrailer` or takes the final server's
+  peer address. Use lifecycle observers to count attempts.
 
 - `pbrs-grpc` preserves a received `CANCELLED` or `UNAVAILABLE` status
   and its metadata if the deadline passes [during binary logging](docs/service-config.md#can-logging-change-a-peer-error-into-a-timeout).

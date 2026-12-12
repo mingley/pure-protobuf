@@ -151,11 +151,16 @@ logging records `ServerTrailer` when a peer rejects a call before the request
 upload completes, keeps streaming peer `CANCELLED` statuses distinct from
 client-initiated `Cancel` events, deduplicates local streaming cancellations,
 and records unary cancellations both before logger setup and when a unary
-`Streaming<T>` is dropped before trailers. Retry and hedge logs can still
-include events from uncommitted attempts, contrary to A16's committed-stream
-rule, and a queued native sender failure emits no sender-failure event unless
-the upload loop reaches it. A never-polled unary call or local validation
-rejection before call setup emits no entries. Methods excluded by the logger's
+`Streaming<T>` is dropped before trailers.
+
+[Sequential retries](service-config.md#what-does-a-retry-look-like-in-the-log)
+log one logical request and the selected response. In the
+[Python gRPC comparison](evidence/grpc-a16-retry-20261212/README.md),
+the peer saw two attempts and the client logged a single successful call.
+Losing hedges can still produce entries. A queued native sender failure
+emits no sender-failure event unless the upload loop reaches it.
+
+A never-polled unary call or local validation rejection before call setup emits no entries. Methods excluded by the logger's
 filter emit no entries, but a configured logger still enables cancellation
 bookkeeping for those methods. An explicit cancellation can allocate logging
 state and take extra locks. Dropping a call before its logger registers avoids

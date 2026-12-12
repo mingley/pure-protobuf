@@ -1,0 +1,8 @@
+shape=0 retry=false result=ok trailers=[0] events=[ClientHeader, ClientMessage, ClientHalfClose, ServerHeader, ServerMessage, ServerTrailer]
+shape=0 retry=true result=ok trailers=[14, 0] events=[ClientHeader, ClientMessage, ClientHalfClose, ServerTrailer, ClientHeader, ClientMessage, ClientHalfClose, ServerHeader, ServerMessage, ServerTrailer]
+shape=1 retry=false result=ok trailers=[0] events=[ClientHeader, ClientMessage, ClientHalfClose, ServerHeader, ServerMessage, ServerTrailer]
+shape=1 retry=true result=ok trailers=[14, 0] events=[ClientHeader, ClientMessage, ClientHalfClose, ServerTrailer, ClientHeader, ClientMessage, ClientHalfClose, ServerHeader, ServerMessage, ServerTrailer]
+shape=2 retry=false result=ok trailers=[0] events=[ClientHeader, ClientMessage, ClientHalfClose, ServerHeader, ServerMessage, ServerTrailer]
+shape=2 retry=true result=ok trailers=[14, 0] events=[ClientHeader, ClientMessage, ClientHalfClose, ServerTrailer, ClientHeader, ClientMessage, ClientHalfClose, ServerHeader, ServerMessage, ServerTrailer]
+shape=3 retry=false result=ok trailers=[0] events=[ClientHeader, ClientMessage, ClientHalfClose, ServerHeader, ServerMessage, ServerTrailer]
+shape=3 retry=true result=ok trailers=[14, 0] events=[ClientHeader, ClientMessage, ClientHalfClose, ServerTrailer, ClientHeader, ClientMessage, ClientHalfClose, ServerHeader, ServerMessage, ServerTrailer]
