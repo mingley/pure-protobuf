@@ -155,6 +155,12 @@ envelope counts toward the original replay limits. No send permit or
 stream is held during backoff. On a bidirectional call, ordinary headers
 allow the response stream to deliver replies while the client keeps sending.
 
+Another call on the same channel can still send while the first waits,
+even if the first holds all the replay space. A qualifying peer rejection
+costs one token even when the request cannot be saved. Interrupting the
+wait frees storage without refunding that failure.
+[Follow the shared budget through cancellation, expiry and recovery](service-config.md#two-uploads-and-recovery)
+
 A request closed before the first poll uses the preclosed path and
 still needs a successful request half-close for bidirectional replay.
 A local producer failure observed by the writer or at the front of the

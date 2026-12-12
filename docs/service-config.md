@@ -276,6 +276,23 @@ releasing the stream, connection lease and send permits. The overall
 deadline still applies. Uploads do not retry on a per-attempt receive
 timeout.
 
+#### Why did my upload stop after the first attempt?
+
+Two uploads on the same `Channel` or its clones can both reach the
+server and receive `UNAVAILABLE`, yet only one may have room to keep a
+replay copy. While the first call waits for the server's requested
+delay to pass, the other can still send. If its message does not fit in
+the remaining replay space, it returns the server error without a retry.
+
+Check how `channel.retry_stats().throttled` changes during an isolated
+call. This counter covers the whole channel. Running out of replay
+space leaves it unchanged. If the call has a replay copy and the
+[token balance](#8-throttling) falls to half capacity or less, the
+counter increases when the bucket blocks its retry.
+Cancelling a waiting call frees its replay space. The earlier peer
+failure still counts against the bucket.
+[Walk through five calls on one connection](#two-uploads-and-recovery)
+
 ## 7. Commitment: what may and may not retry
 
 Commitment here means "this call will not be re-sent by the kernel":
@@ -662,7 +679,7 @@ Same harness; outage scripts fail (near-)unanimously.
     drive failures until balance ≤ half → next retryable failure does not
     retry (`throttled == 1`, counter increment of 1 for that call);
     successes refund and retries resume. First attempts are never gated.
-41. Outage caps (`rpc-bench/scenarios/retry-outage.json`): all backends
+41. Planned outage caps (`rpc-bench/scenarios/retry-outage.json`): all backends
     failing with a retryable code under the approved policy — attempt
     count, wire bytes, and concurrent work stay within the configured caps;
     recovery shows no synchronized retry storm (jitter spreads the second
@@ -670,6 +687,29 @@ Same harness; outage scripts fail (near-)unanimously.
 42. Hedging is not smuggled in: with a `retryPolicy` (not `hedgingPolicy`),
     concurrent duplicate sends for one call never occur (assert max
     in-flight attempts per call == 1 via the wire tap).
+
+### Two uploads and recovery
+
+Run `cargo test --locked -p pbrs-grpc --lib live_upload_contention_during_pushback`.
+The [HTTP/2 test](../pbrs-grpc/src/client/streaming/upload_retry/tests/contention.rs)
+uses a paused clock, room for one saved message, `maxTokens` of 6 and
+`tokenRatio` of 3. Each sender stays open until the server replies.
+The method policy allows one retry on `UNAVAILABLE`.
+
+| Call | What happens | Tokens after the call or decision |
+| --- | --- | --- |
+| A | A client upload gets 60 seconds of pushback while B is open. | 5 |
+| B | A bidirectional call sends its first message during A's wait. It has no room to replay the message after rejection. | 4 |
+| A ends | Cancellation or deadline frees the slot and replay space. No second attempt arrives. | 4 |
+| C | The message fits. The bucket blocks a retry after rejection. | 3 |
+| D | A first attempt succeeds and earns three tokens. | 6 |
+| E | Zero pushback allows one immediate replay with `grpc-previous-rpc-attempts: 1`. The peer returns OK. | 5 after rejection, then 6 |
+
+A and B overlap. The peer reads an eight-byte envelope on each of six
+attempts, then sees the client reset that stream after the early response.
+The clock passes A's original retry time without another send.
+This covers a controlled pair of callers. The outage and jitter check
+in vector 41 remains open.
 
 ## 16. FL-04 cross-reference (LB interaction)
 

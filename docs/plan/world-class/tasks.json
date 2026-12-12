@@ -14106,6 +14106,58 @@
    ]
   },
   {
+   "id": "GF-07i",
+   "title": "Bound competing live uploads during pushback and throttle recovery",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07h",
+    "FL-08",
+    "BM-05"
+   ],
+   "read": [
+    "docs/service-config.md",
+    "docs/retry-contract.md",
+    "pbrs-grpc/tests/policy_retry.rs",
+    "pbrs-grpc/src/client/retry.rs",
+    "pbrs-grpc/src/client/streaming/upload_retry.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/streaming/upload_retry.rs",
+    "pbrs-grpc/src/client/streaming/upload_retry/tests/contention.rs",
+    "docs/gap-audit.md",
+    "docs/service-config.md",
+    "docs/retry-contract.md"
+   ],
+   "deliverable": "A deterministic first FL-09 case for live uploads over one native HTTP/2 connection. Separate replay storage from admission to send and from the shared retry throttle.",
+   "accept": [
+    "Use cloned channels, open senders and two overlapping attempts. Check exact request envelopes and previous attempts at the peer. With room for one replay, both first sends must arrive. The second rejection must not retry even with enough tokens.",
+    "Cancel or expire the first call during pushback. Check both outcomes release storage and send permits without changing the previous debits. With room to replay, verify suppression at half capacity, then credit a success and recover with a single retry.",
+    "Record the observed attempts, request DATA, peak overlap and recovery in the audit. Keep larger outage, jitter, throughput and official comparisons open."
+   ],
+   "checks": [
+    "native-rpc",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "relates": [
+    "FL-09"
+   ],
+   "evidence": [
+    "7f3f9382061191c7c43815e90b7ae7fd9dffa725, 2026-12-12. Run cargo test --locked -p pbrs-grpc --lib live_upload_contention_during_pushback. Two overlapping live uploads on a Channel and its clone share space for one replay. Each cancellation and deadline scenario exercised five calls, six attempts and a peak of two open requests. The peer read six eight-byte request envelopes through early replies and remote CANCEL resets. The 48 bytes exclude HTTP/2 framing, headers and responses.",
+    "A held the only saved envelope while waiting on a 60-second pushback. B sent without room to replay. Its failure left four of six tokens and released one RPC permit. Cancelling or expiring A freed the storage and remaining permit without another debit. With storage free, C hit three tokens and was throttled. D restored six. E replayed its prefix once with grpc-previous-rpc-attempts equal to 1. No late attempt appeared after the original delay.",
+    "cargo test --locked -p pbrs-grpc --lib upload_retry::tests passed four tests on Rust 1.85.0 and 1.100.0. The paused-clock test passed 25 additional runs on 1.100.0. cargo test --locked -p pbrs-grpc --test policy_retry --test retry_safety --test gaps --test rpc --test early_upload_response --test streaming_final_status passed 153 tests. cargo test --locked -p pbrs --test documentation and cargo clippy --locked -p pbrs-grpc --lib --tests --no-deps -- -D warnings passed.",
+    "The production client needed no change for this case. See docs/service-config.md under Two uploads and recovery. FL-09 remains open for many callers, handler work, full byte accounting, recovery timing with jitter and official comparisons. No transport or codec speed was measured."
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",
