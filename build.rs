@@ -93,10 +93,7 @@ fn try_protoc(fds: &Path, root: &Path, src: &Path) -> bool {
         "google/protobuf/field_mask.proto",
         "google/protobuf/empty.proto",
     ] {
-        let p = src.join(rel);
-        if p.exists() {
-            inputs.push(p);
-        }
+        inputs.push(src.join(rel));
     }
     for rel in [
         "conformance/test_protos/test_messages_edition2023.proto",
@@ -104,12 +101,11 @@ fn try_protoc(fds: &Path, root: &Path, src: &Path) -> bool {
         "editions/golden/test_messages_proto2_editions.proto",
         "editions/golden/test_messages_proto3_editions.proto",
     ] {
-        let p = root.join(rel);
-        if p.exists() {
-            inputs.push(p);
-        }
+        inputs.push(root.join(rel));
     }
-    if inputs.is_empty() {
+    // protoc accepts a partial list, but the runner needs every fixture,
+    // including the Editions schemas for JSON and text conversions.
+    if !inputs.iter().all(|p| p.is_file()) {
         return false;
     }
     let mut cmd = Command::new("protoc");

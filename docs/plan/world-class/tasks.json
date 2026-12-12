@@ -13174,6 +13174,47 @@
    ]
   },
   {
+   "id": "QG-21",
+   "title": "Keep conformance descriptors complete with a partial protobuf checkout",
+   "status": "in_progress",
+   "implementer": "Codex",
+   "lane": "QG",
+   "milestone": "M2",
+   "priority": "P0",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-03"
+   ],
+   "read": [
+    "src/bin/conformance.rs",
+    "vendor/google/conformance_fds.bin",
+    "scripts/conformance.sh"
+   ],
+   "write": [
+    "build.rs",
+    "tests/build_script_fallback.rs",
+    "CHANGELOG.md",
+    "docs/gap-audit.md",
+    "docs/evidence/repeated-scalar-copy-20261212/"
+   ],
+   "deliverable": "Use the bundled descriptor set when a partial protobuf SDK would silently omit conformance fixtures.",
+   "accept": [
+    "Reproduce an incomplete descriptor set with the old build script. Verify partial, missing and full inputs and the feature-off case.",
+    "Run the pinned conformance runner through the real testee, including Editions JSON output."
+   ],
+   "checks": [
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F1"
+   ],
+   "relates": [
+    "PK-32c"
+   ]
+  },
+  {
    "id": "QG-20",
    "title": "Compose generated message-valued map recursion and lazy validation",
    "lane": "QG",

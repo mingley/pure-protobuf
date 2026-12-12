@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Building the `pbrs` conformance test program with a partial Google
+  protobuf checkout now uses the complete bundled descriptors. Missing
+  Editions files previously caused JSON conversion failures even when
+  `protoc` reported success.
+
 - You can now [copy a repeated `bytes` field](docs/guides/codegen.md#copy-a-repeated-field)
   between generated messages with `copy_from`. The destination owns the
   copied bytes. Vector-backed fields now reuse available capacity and

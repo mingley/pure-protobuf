@@ -174,6 +174,22 @@ fn actual_build_script_repeats_read_only_fallback_and_watches_existing_inputs() 
         )
     );
 
+    // A sparse checkout may contain valid schemas but omit the Editions
+    // fixtures. A successful protoc run on that subset would lose descriptors.
+    let partial = package.join("third_party/protobuf/src/google/protobuf");
+    std::fs::create_dir_all(&partial).unwrap();
+    std::fs::write(
+        partial.join("test_messages_proto3.proto"),
+        r#"syntax = "proto3"; message Partial {}"#,
+    )
+    .unwrap();
+    let result = fixture.run(&package, &out, true);
+    assert!(result.status.success());
+    assert!(
+        std::fs::read(&output).unwrap() == DESCRIPTORS,
+        "partial SDK replaced the complete conformance descriptors"
+    );
+
     let missing = fixture.root.join("missing-vendor");
     std::fs::create_dir(&missing).unwrap();
     let result = fixture.run(&missing, &out, true);
