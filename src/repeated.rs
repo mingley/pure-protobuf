@@ -442,6 +442,10 @@ impl<'msg, T> RepeatedMut<'msg, T> {
     where
         T: 'static,
     {
+        if let Some(values) = self.inner.as_deref_mut() {
+            values.extend(iter);
+            return;
+        }
         for item in iter {
             self.push(item);
         }
@@ -896,7 +900,12 @@ mod tests {
         let mut values: RepeatedMut<'_, crate::string::ProtoString> =
             unsafe { RepeatedMut::from_raw_inner(raw) };
         values.push("alpha");
-        values.push("beta");
+        values.extend(["beta", "delta"].map(crate::string::ProtoString::from));
+        assert_eq!(values.len(), 3);
+        assert_eq!(
+            values.get(2).map(|value| value.as_bytes()),
+            Some(b"delta".as_slice())
+        );
         values.set(0, "gamma");
         assert_eq!(
             values.get(0).map(|value| value.as_bytes()),

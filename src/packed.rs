@@ -486,11 +486,9 @@ impl<C: PackedCodec> Packed<C> {
 
     fn force_vec(&mut self) -> &mut Vec<C::Elem> {
         if self.inner.is_none() {
-            let d = OnceLock::new();
-            let _ = d.set(Vec::new());
             self.inner = Some(Box::new(PackedInner {
                 wire: None,
-                decoded: d,
+                decoded: OnceLock::from(Vec::new()),
                 encoded: OnceLock::new(),
             }));
         }

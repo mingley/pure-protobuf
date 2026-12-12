@@ -203,3 +203,51 @@ fn aligned_values_are_mutated_cloned_and_dropped_once() {
     drop(cloned);
     assert_eq!(drops.get(), 4);
 }
+
+#[test]
+fn exact_size_extend_grows_at_most_once_and_preserves_the_prefix() {
+    let mut values = Repeated::from_vec(vec![2_u64, 3, 5]);
+    let batch: Vec<_> = (10..266).collect();
+    let (_, allocations) = measure(|| values.as_mut().extend(black_box(&batch).iter().copied()));
+    assert_eq!(&values[..3], &[2, 3, 5]);
+    assert_eq!(&values[3..], batch.as_slice());
+    assert!(
+        allocations <= 1,
+        "appending a known batch requested {allocations} allocations"
+    );
+}
+
+#[test]
+fn extend_reuses_spare_capacity_and_accepts_unknown_lengths() {
+    let mut values = Vec::with_capacity(32);
+    values.push(7_i32);
+    let mut field = pbrs::RepeatedMut::from_vec(&mut values);
+    let (_, allocations) = measure(|| {
+        field.extend(std::iter::empty());
+        field.extend(0..4);
+        field.extend((4..10).filter(|v| v % 2 == 0));
+    });
+    assert_eq!(allocations, 0);
+    assert_eq!(values, [7, 0, 1, 2, 3, 4, 6, 8]);
+}
+
+#[test]
+fn extending_packed_values_preserves_input_and_invalidates_cached_bytes() {
+    let mut fresh = pbrs::rt::PackedI64::new();
+    fresh.as_mut().extend([1, 127]);
+    assert_eq!(fresh.packed_bytes(), Some([1, 127].as_slice()));
+
+    let mut parsed = pbrs::rt::PackedI64::new();
+    assert!(parsed.append_bytes(&[1, 127]).is_ok());
+    for values in [&mut fresh, &mut parsed] {
+        values.as_mut().extend([128, 300]);
+        assert_eq!(
+            values.packed_bytes(),
+            Some([1, 127, 128, 1, 172, 2].as_slice())
+        );
+        assert_eq!(
+            values.iter().copied().collect::<Vec<_>>(),
+            [1, 127, 128, 300]
+        );
+    }
+}
