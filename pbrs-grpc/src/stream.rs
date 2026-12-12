@@ -341,32 +341,46 @@ impl<T> Streaming<T> {
     /// A connected [`StreamSender`] / [`Streaming`] pair holding `buffer`
     /// messages in flight.
     ///
-    /// This is how a server-streaming handler produces its response: keep the
-    /// sender in a spawned task and return the receiver. A producer that waits
-    /// on a timer or a status map, rather than on [`StreamSender::send`],
-    /// should select on [`StreamSender::closed`] or [`crate::Request::cancelled`]:
-    /// drain aborts on client RST so those resolve without another send.
-    /// The kernel still encodes each message under the server's
-    /// [`crate::Server::max_encoding_message_size`] cap; oversize is
-    /// [`crate::Code::ResourceExhausted`] trailers, not a reset.
+    /// For a small, ready batch, a server handler can queue every reply before
+    /// returning the stream. **The whole batch must fit.** A send to a full
+    /// channel waits for a reader, and the server starts reading only after the
+    /// handler returns. Capacity counts messages, so limit their sizes too.
     ///
-    /// ```no_run
+    /// ```
     /// use pbrs_grpc::{HelloReply, Response, Status, Streaming};
     ///
     /// # async fn handler() -> Result<Response<Streaming<HelloReply>>, Status> {
-    /// let (tx, stream) = Streaming::channel(16);
-    /// tokio::spawn(async move {
-    ///     for i in 0..3 {
-    ///         let mut reply = HelloReply::new();
-    ///         reply.set_message(format!("tick {i}"));
-    ///         if tx.send(reply).await.is_err() {
-    ///             break;
-    ///         }
-    ///     }
-    /// });
+    /// const REPLIES: usize = 3;
+    /// let (tx, stream) = Streaming::channel(REPLIES);
+    /// for i in 1..=REPLIES {
+    ///     let mut reply = HelloReply::new();
+    ///     reply.set_message(format!("tick {i}"));
+    ///     tx.send(reply).await?;
+    /// }
+    /// tx.close();
     /// Ok(Response::new(stream))
     /// # }
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), Status> {
+    /// #     let mut stream = handler().await?.into_inner();
+    /// #     for i in 1..=3 {
+    /// #         let reply = stream.message().await?.unwrap();
+    /// #         assert_eq!(reply.message().to_str().unwrap(), format!("tick {i}"));
+    /// #     }
+    /// #     assert!(stream.message().await?.is_none());
+    /// #     Ok(())
+    /// # }
     /// ```
+    ///
+    /// For a larger batch, an unknown count, or replies that arrive over time,
+    /// move the sender into a task and return the receiver immediately. Stop on
+    /// [`StreamSender::send`] failure. While waiting on a timer or another source,
+    /// select on [`StreamSender::closed`] or [`crate::Request::cancelled`] so a
+    /// client reset can stop the producer before its next send.
+    ///
+    /// The server enforces [its encoding limit](crate::Server::max_encoding_message_size)
+    /// when draining the queue. An oversized message ends the stream with
+    /// [`ResourceExhausted`](crate::Code::ResourceExhausted) trailers.
     #[must_use]
     pub fn channel(buffer: usize) -> (StreamSender<T>, Self) {
         let (tx, rx) = mpsc::channel(buffer.max(1));

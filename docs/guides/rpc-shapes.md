@@ -150,6 +150,11 @@ returns a `Streaming<HelloReply>` and drops or closes its sender to signal
 end-of-file (EOF).
 
 ### Server Implementation
+
+The [greeter](../../examples/greeter/src/lib.rs) has three greetings ready
+immediately. One constant sets both the reply count and the channel capacity.
+That lets the handler borrow `name` and queue all three without starting a task.
+
 ```rust
 use pbrs_grpc::{Request, Response, Status, Streaming};
 
@@ -160,29 +165,40 @@ impl Greeter for MyGreeter {
     ) -> Result<Response<Streaming<HelloReply>>, Status> {
         let name = request.get_ref().name().to_str().map_err(|_| {
             Status::invalid_argument("name must be valid UTF-8")
-        })?.to_owned();
+        })?;
         if name.is_empty() {
             return Err(Status::invalid_argument("name must not be empty"));
         }
 
-        // Bounded channel with backpressure (queue depth 4)
-        let (tx, stream) = Streaming::channel(4);
+        if name.len() > 128 {
+            return Err(Status::resource_exhausted("name exceeds 128 bytes"));
+        }
 
-        tokio::spawn(async move {
-            for i in 1..=3 {
-                let mut reply = HelloReply::new();
-                reply.set_message(format!("hello {name} #{i}"));
-                if tx.send(reply).await.is_err() {
-                    break; // Client dropped stream or cancelled
-                }
-            }
-            // `tx` drops here, signaling EOF (clean half-close) to the client
-        });
-
+        const REPLIES: usize = 3;
+        let (tx, stream) = Streaming::channel(REPLIES);
+        for i in 1..=REPLIES {
+            let mut reply = HelloReply::new();
+            reply.set_message(format!("hello {name} #{i}"));
+            tx.send(reply).await?;
+        }
+        tx.close();
         Ok(Response::new(stream))
     }
 }
 ```
+
+**Only queue a small batch that fits.** The server cannot read the channel
+until the handler returns. A fourth send here would wait for space
+that cannot open up. Capacity counts messages. The greeter also checks the
+name before formatting any replies. Its 128-byte limit counts UTF-8 bytes,
+so each of the three greetings fits in 137 bytes of text. Avoid sizing the
+queue from a client-supplied count.
+
+For large or unknown batches, or when each reply waits for I/O, return the
+stream right away so the client can read the first reply. The
+[production greeter](../../examples/greeter/src/production.rs) moves the
+sender into a task with a two-slot queue and stops on send failure. When
+waiting for work, also watch `tx.closed()` so cancellation stops the producer.
 
 ### Client Call
 
@@ -213,11 +229,12 @@ assert_eq!(
 ### Run this recipe
 ```bash
 cargo test -p pbrs-grpc-example-greeter --lib recipe_server_streaming_asserts_content_status_shutdown
+cargo test -p pbrs-grpc-example-greeter --lib server_hello_bounds_buffered_names_in_bytes
 ```
 
-Expect `test result: ok. 1 passed; 0 failed`. The test asserts the
-three-chunk content, the `InvalidArgument` final status on bad input,
-and clean `shutdown()` drain.
+Each command runs one test. The first checks reply order, clean EOF,
+`InvalidArgument` for an empty name, and shutdown. The second sends a
+128-byte name and verifies `ResourceExhausted` at 129 bytes.
 
 ---
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The [server-streaming greeter](docs/guides/rpc-shapes.md#reading-a-stream)
+  now queues three ready replies without a producer task. Its `ServerHello`
+  example rejects names over 128 UTF-8 bytes with `ResourceExhausted`,
+  matching the production example. The library's limits are unchanged.
+
 - `pbrs-grpc` can now retry [client uploads](docs/service-config.md#retrying-a-small-client-upload)
   and [bidirectional requests](docs/service-config.md#when-a-bidirectional-call-fails)
   under a configured method policy while the sender is still open.

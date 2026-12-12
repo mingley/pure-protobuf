@@ -92,6 +92,21 @@ fn name_of(req: &HelloRequest) -> String {
     req.name().to_str().unwrap_or_default().to_owned()
 }
 
+fn bounded_name(message: &HelloRequest) -> Result<&str, Status> {
+    const MAX_NAME_BYTES: usize = 128;
+    let name = message
+        .name()
+        .to_str()
+        .map_err(|_| Status::invalid_argument("name must be valid UTF-8"))?;
+    if name.is_empty() {
+        return Err(Status::invalid_argument("name must not be empty"));
+    }
+    if name.len() > MAX_NAME_BYTES {
+        return Err(Status::resource_exhausted("name exceeds 128 bytes"));
+    }
+    Ok(name)
+}
+
 fn reply(message: impl Into<String>) -> HelloReply {
     let mut reply = HelloReply::new();
     reply.set_message(message.into());
@@ -141,24 +156,15 @@ impl Greeter for MyGreeter {
         &self,
         request: Request<HelloRequest>,
     ) -> Result<Response<Streaming<HelloReply>>, Status> {
-        let name = request
-            .get_ref()
-            .name()
-            .to_str()
-            .map_err(|_| Status::invalid_argument("name must be valid UTF-8"))?
-            .to_owned();
-        if name.is_empty() {
-            return Err(Status::invalid_argument("name must not be empty"));
-        }
+        let name = bounded_name(request.get_ref())?;
 
-        let (tx, stream) = Streaming::channel(4);
-        drop(tokio::spawn(async move {
-            for i in 1..=3 {
-                if tx.send(reply(format!("hello {name} #{i}"))).await.is_err() {
-                    break;
-                }
-            }
-        }));
+        // No reader runs until we return. The entire small batch must fit.
+        const REPLIES: usize = 3;
+        let (tx, stream) = Streaming::channel(REPLIES);
+        for i in 1..=REPLIES {
+            tx.send(reply(format!("hello {name} #{i}"))).await?;
+        }
+        tx.close();
         Ok(Response::new(stream))
     }
 
@@ -707,7 +713,13 @@ mod tests {
         let client = greeter(live.addr).await.unwrap();
 
         // Content: exact download sequence read to EOF.
-        let download = say_hello_server_stream(&client, "edsger").await.unwrap();
+        let download = tokio::time::timeout(
+            Duration::from_secs(5),
+            say_hello_server_stream(&client, "edsger"),
+        )
+        .await
+        .expect("the whole batch must fit before the handler returns")
+        .unwrap();
         assert_eq!(
             download,
             ["hello edsger #1", "hello edsger #2", "hello edsger #3"]
@@ -717,6 +729,21 @@ mod tests {
         let err = say_hello_server_stream(&client, "").await.unwrap_err();
         assert_eq!(err.code(), pbrs_grpc::Code::InvalidArgument);
 
+        live.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn server_hello_bounds_buffered_names_in_bytes() {
+        let live = serve().await.unwrap();
+        let client = greeter(live.addr).await.unwrap();
+        let mut name = "é".repeat(64);
+        let replies = server_hello(&client, &name).await.unwrap();
+        assert_eq!(replies.len(), 3);
+        assert_eq!(replies[2], format!("hello {name} #3"));
+
+        name.push('x');
+        let error = server_hello(&client, &name).await.unwrap_err();
+        assert_eq!(error.code(), pbrs_grpc::Code::ResourceExhausted);
         live.shutdown().await;
     }
 

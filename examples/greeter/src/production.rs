@@ -4,7 +4,7 @@
 //! does not embed, write to disk, print, or generate private keys. It is not a
 //! production identity or authorization policy.
 
-use crate::{Greeter, GreeterClient, GreeterServer, HelloReply, HelloRequest};
+use crate::{Greeter, GreeterClient, GreeterServer, HelloReply, HelloRequest, bounded_name};
 use pbrs_grpc::health::{
     HealthCheckRequest, HealthClient, HealthReporter, ServingStatus, service as health_service,
 };
@@ -20,7 +20,6 @@ use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::task::{JoinHandle, JoinSet};
 
-const MAX_NAME_BYTES: usize = 128;
 const MAX_STREAM_MESSAGES: usize = 4;
 const MAX_DOWNLOAD_MESSAGES: usize = 3;
 const GRACE: Duration = Duration::from_millis(250);
@@ -84,20 +83,6 @@ struct BoundedGreeter {
     activity: Activity,
 }
 
-fn name_of(message: &HelloRequest) -> Result<&str, Status> {
-    let name = message
-        .name()
-        .to_str()
-        .map_err(|_| Status::invalid_argument("name must be valid UTF-8"))?;
-    if name.is_empty() {
-        return Err(Status::invalid_argument("name must not be empty"));
-    }
-    if name.len() > MAX_NAME_BYTES {
-        return Err(Status::resource_exhausted("name exceeds 128 bytes"));
-    }
-    Ok(name)
-}
-
 fn hello(name: &str) -> HelloRequest {
     let mut message = HelloRequest::new();
     message.set_name(name);
@@ -125,7 +110,7 @@ impl Greeter for BoundedGreeter {
     ) -> Result<Response<HelloReply>, Status> {
         Ok(Response::new(reply(format!(
             "hello {}",
-            name_of(request.get_ref())?
+            bounded_name(request.get_ref())?
         ))))
     }
 
@@ -140,7 +125,7 @@ impl Greeter for BoundedGreeter {
             if names.len() == MAX_STREAM_MESSAGES {
                 return Err(Status::resource_exhausted("too many streamed names"));
             }
-            names.push(name_of(&message)?.to_owned());
+            names.push(bounded_name(&message)?.to_owned());
         }
         if names.is_empty() {
             return Err(Status::invalid_argument(
@@ -154,7 +139,7 @@ impl Greeter for BoundedGreeter {
         &self,
         request: Request<HelloRequest>,
     ) -> Result<Response<Streaming<HelloReply>>, Status> {
-        let name = name_of(request.get_ref())?.to_owned();
+        let name = bounded_name(request.get_ref())?.to_owned();
         let (tx, stream) = Streaming::channel(2);
         let active = Active::new(&self.activity.producers);
         drop(tokio::spawn(async move {
@@ -191,7 +176,7 @@ impl Greeter for BoundedGreeter {
                             .await;
                         break;
                     }
-                    Ok(Some(message)) => match name_of(&message) {
+                    Ok(Some(message)) => match bounded_name(&message) {
                         Ok(name) => {
                             if tx.send(reply(format!("hello {name}"))).await.is_err() {
                                 break;
