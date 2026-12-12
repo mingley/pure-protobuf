@@ -191,8 +191,10 @@ build.
 | Run `compile_protos` or `protoc-gen-pbrs` on application `.proto` files | Yes | `protoc` must be on `PATH`. |
 | Run `Config::compile_descriptor_set` from a checked descriptor set | No during the app build | Creating or updating the descriptor set still needs `protoc`. |
 
-There is no enforced universal `protoc` version; see the
-[support matrix](#support-matrix).
+Use the same `pbrs` release for generation and runtime. If generated
+code reports a missing `pbrs::rt` function, [check which versions your
+build uses](docs/codegen-compatibility.md#troubleshoot-a-missing-runtime-helper).
+See the [support matrix](#support-matrix) for `protoc` versions.
 
 ### Direct `.proto` generation with `build.rs`
 

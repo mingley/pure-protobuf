@@ -205,6 +205,12 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   A narrower guard helped unchanged fields but lost all 16 longer
   owned mixed edits. The runtime stayed unchanged.
   [Compare sibling storage, sizing, writing and refill costs](evidence/packed-sibling-20261212/README.md)
+- In the `d674ff7` dev-loop run, 5/20 writes reached 3× Prost on CPU and elapsed
+  time in all 12 rounds. Removing fallback loops reduced generated
+  source by 96,414 bytes and cut edited writes with a cleared sibling
+  from 208.34 to 194.42 ns CPU on reused output. Owned writes of 16
+  fixed32 values slowed in 16/16 longer pairs. Both trials stayed out.
+  [Compare packed writes, compatibility and generated size](evidence/packed-fallback-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with

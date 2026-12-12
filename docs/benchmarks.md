@@ -127,6 +127,7 @@ the next write](evidence/packed-sibling-20261212/README.md).
 
 | Read | Scope |
 |---|---|
+| [Packed fields and generated size](evidence/packed-fallback-20261212/README.md) | Compare 20 public writes, two smaller generators and a fresh consumer on five runtime versions, December 12 |
 | [Codegen target-file cache](benchmarks/codegen-target-cache-20261110.md) | Held match-reuse experiment: grouped and interleaved holdouts, November 10 |
 | [Reading non-minimal protobuf field tags](evidence/bounded-tags-20261212/README.md) | Compare seven parser paths, check the five-byte limit and separate faster key reads from mixed whole-message results, December 12 |
 | [Packed and unpacked integers in the same field](evidence/packed-unpacked-20261212/README.md) | Compare two allocation experiments with Prost and replay 24 generated cases, December 12 |

@@ -1,0 +1,19 @@
+--- a/src/codegen/encode.rs
++++ b/src/codegen/encode.rs
+@@ -120,2 +120,3 @@
+-        } else if f.packed && f.field_type.is_packable() {
+-            let plen = packed_len_expr("*t", f.field_type);
++        } else if is_packed_scalar(f) {
++            // The generated Packed storage supplies a payload for every
++            // nonempty field, including values built or edited in Rust.
+@@ -124 +125 @@
+-                "        if let ::core::option::Option::Some(p) = {fld}.packed_bytes() {{ n += {runtime}::rt::key_len_value_len({num}, p.len() as u64); }} else if !{fld}.is_empty() {{ let mut payload = 0u64; for t in {fld}.iter() {{ payload += {plen}; }} n += {runtime}::rt::key_len_value_len({num}, payload); }}"
++                "        if let ::core::option::Option::Some(p) = {fld}.packed_bytes() {{ n += {runtime}::rt::key_len_value_len({num}, p.len() as u64); }}"
+@@ -331,3 +332 @@
+-        } else if f.packed && f.field_type.is_packable() {
+-            let plen = packed_len_expr("*t", f.field_type);
+-            let stmt = write_packed_stmt("out", "*t", f.field_type);
++        } else if is_packed_scalar(f) {
+@@ -336 +335 @@
+-                "        if let ::core::option::Option::Some(p) = {fld}.packed_bytes() {{ {runtime}::rt::encode_len_header(out, {num}, p.len() as u64); out.extend_from_slice(p); }} else if !{fld}.is_empty() {{ let mut payload = 0u64; for t in {fld}.iter() {{ payload += {plen}; }} {runtime}::rt::encode_len_header(out, {num}, payload); for t in {fld}.iter() {{ {stmt}; }} }}"
++                "        if let ::core::option::Option::Some(p) = {fld}.packed_bytes() {{ {runtime}::rt::encode_len_header(out, {num}, p.len() as u64); out.extend_from_slice(p); }}"
