@@ -613,7 +613,10 @@ pub(crate) fn prefer_deadline_in<R: Runtime, T>(
     };
     match &result {
         Err(status)
-            if matches!(status.code(), Code::Unavailable | Code::Cancelled) && R::now() >= at =>
+            if matches!(status.code(), Code::Unavailable | Code::Cancelled)
+                && R::now() >= at
+                // A trailer callback can run across expiry after the peer result won.
+                && !status.is_peer_error() =>
         {
             Err(Status::deadline_exceeded())
         }
@@ -1117,10 +1120,15 @@ mod tests {
         let expired =
             first_of_in::<ManualRuntime, ()>(std::future::pending(), cancel_rx, Some(now)).await;
         assert_eq!(expired.unwrap_err().code(), Code::DeadlineExceeded);
-        // The rewrite reads the manual clock too.
-        let rewritten =
-            prefer_deadline_in::<ManualRuntime, ()>(Err(Status::unavailable("raced")), Some(now));
-        assert_eq!(rewritten.unwrap_err().code(), Code::DeadlineExceeded);
+        // The deadline still wins over local cancellation or a transport loss.
+        for status in [
+            Status::cancelled(),
+            Status::unavailable("raced"),
+            Status::stream_closed(),
+        ] {
+            let result = prefer_deadline_in::<ManualRuntime, ()>(Err(status), Some(now));
+            assert_eq!(result.unwrap_err().code(), Code::DeadlineExceeded);
+        }
         // A future deadline parks until the manual clock advances.
         let cancel_rx = crate::rpc_cancel::RpcCancel::new();
         let (done_tx, mut done_rx) = tokio::sync::oneshot::channel();

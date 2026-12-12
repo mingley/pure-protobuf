@@ -529,6 +529,12 @@ impl Status {
         detail.origin = ErrorOrigin::Peer;
     }
 
+    pub(crate) fn is_peer_error(&self) -> bool {
+        self.detail
+            .as_ref()
+            .is_some_and(|d| d.origin == ErrorOrigin::Peer)
+    }
+
     pub(crate) fn is_peer_or_transport_error(&self) -> bool {
         self.detail.as_ref().is_some_and(|detail| {
             detail.origin != ErrorOrigin::Application
