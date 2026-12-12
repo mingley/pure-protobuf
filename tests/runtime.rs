@@ -275,6 +275,43 @@ fn unknown_varint_size_includes_the_full_tag() {
 }
 
 #[test]
+fn unknown_fields_follow_the_edited_scalar_and_keep_their_order() {
+    // Two occurrences of field 3 surround a group containing field 1.
+    let suffix = [0x18, 0xac, 2, 0x23, 8, 7, 0x24, 0x18, 1];
+    let mut timestamp = Timestamp::parse(&suffix).unwrap();
+    for (seconds, prefix) in [(1, &[8, 1][..]), (16_384, &[8, 0x80, 0x80, 1]), (0, &[])] {
+        timestamp.set_seconds(seconds);
+        let expected = [prefix, &suffix].concat();
+        assert_eq!(timestamp.serialized_len(), expected.len());
+        let mut out = vec![0; expected.len()];
+        let mut remaining = out.as_mut_slice();
+        timestamp.encode(&mut remaining).unwrap();
+        assert!(remaining.is_empty());
+        assert_eq!(out, expected);
+        assert_eq!(timestamp.serialize().unwrap(), expected);
+    }
+    assert!(Timestamp::parse(&suffix[..6]).is_err()); // missing end group
+}
+
+#[test]
+fn retaining_no_unknown_fields_is_equivalent_to_clearing() {
+    let mut unknown = pbrs::UnknownFields::default();
+    for (value, expected) in [(300, &[0x18, 0xac, 2][..]), (1, &[0x18, 1])] {
+        unknown
+            .fields
+            .push(pbrs::rt::UnknownField::Varint { number: 3, value });
+        let mut bytes = Vec::new();
+        unknown.encode(&mut bytes);
+        assert_eq!(unknown.encoded_len(), expected.len() as u64);
+        assert_eq!(bytes, expected);
+        unknown.fields.retain(|_| false);
+        assert_eq!(unknown.encoded_len(), 0);
+        unknown.encode(&mut bytes);
+        assert_eq!(bytes, expected);
+    }
+}
+
+#[test]
 fn generated_fields_preserve_full_width_varints() {
     let mut msg = TestAllTypesProto3::new();
     msg.set_optional_int32(-1);
