@@ -179,6 +179,13 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   also left 32 calls for 32 ordinary fields and slowed sizing four nested
   pairs from 36.42 to 43.88 ns.
   [Forward with a reusable buffer and replay the comparisons](evidence/unknown-size-20261212/README.md)
+- At `fe801e9`, 16 of 40 large packed fixed32 cases reached 3× on
+  CPU and elapsed time in every local pair. All eight construction
+  plus write cases used more median CPU than Prost. Writing 5 MB
+  into reused output first allocated a 5 MB cache on a newly built
+  message. The next write allocated nothing. Changing glibc settings
+  reversed the first-write result with the same allocation counts.
+  [Reuse a buffer and compare first and repeated writes](evidence/packed-fixed-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with
@@ -285,7 +292,7 @@ The measurements above apply to the source revisions named in each linked record
 | A11 text | unmeasured | Not gated, not measured |
 | A12 dynamic decode | partial | [Native vs prost-reflect](evidence/reflection-person-20261207/field-lookup-empty/README.md) covers dense, sparse, unknown, required and empty messages. The shipping pool-less four-field parse took 403 ns against 250 ns for its peer. Matched C++/upb, hyperpb and independent-host comparisons remain open. |
 | A13 allocations/retained | unmeasured | Counting-allocator snapshots exist; upb C arenas and borrowed input buffers are excluded, so total-memory comparisons remain open |
-| A14 1–64 MiB | unmeasured | Historical 1–5 MiB tables plus SB-13 diagnostics through 8 MiB; no full qualified 64 MiB matrix |
+| A14 1–64 MiB | unmeasured | [Packed fixed32](evidence/packed-fixed-20261212/README.md#first-write-cost) covers 1 and 5 MB and MiB locally. SB-13 reaches 8 MiB. The 64 MiB matrix remains open. |
 | A15 mutate-then-encode | unmeasured | Diagnostic declares no winners |
 | B1 generation time | unmeasured | SB-09 has five-repeat seeded and realistic-corpus diagnostics; pbrs wins and loses depending on corpus/peer |
 | B2 generator RSS | unmeasured | SB-09 reports process RSS, with sampling/shared-page limits |

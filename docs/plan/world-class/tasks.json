@@ -2889,6 +2889,55 @@
    ]
   },
   {
+   "id": "PK-14b",
+   "title": "Compare the first and repeated large packed fixed32 writes with Prost",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-14a"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/codegen/encode.rs",
+    "bench/src/main.rs",
+    "tests/proof/codec_benchmark/src/main.rs",
+    "docs/evidence/packed-construction-20261211/README.md"
+   ],
+   "write": [
+    "docs/evidence/packed-fixed-20261212/",
+    "docs/gap-audit.md",
+    "docs/scoreboard.md"
+   ],
+   "deliverable": "Find the cost hidden by preparing packed_fixed32 before timing. Provide a runnable example for first and repeated generated writes and identify the next production experiment.",
+   "accept": [
+    "Use identical generated schemas and complete byte checks for built and parsed values, owned and reusable output, and fresh and repeated writes. Keep setup, validation and destruction outside timing.",
+    "Record paired CPU and elapsed samples and separate allocation counts at the benchmark's exact sizes. Check cross-implementation decode, invalid wire and edits. Separate local findings from target qualification."
+   ],
+   "checks": [
+    "docs-contract",
+    "codegen-harness"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A13",
+    "A14"
+   ],
+   "status": "done",
+   "evidence": [
+    "On fe801e946dcb4f86c56c88c043fecc24601c488b, bash docs/evidence/packed-fixed-20261212/replay.sh /tmp/pbrs-fixed-run compares 40 cases in eight pairs each plus 20 allocator controls. See docs/evidence/packed-fixed-20261212/README.md for the public API example, commands, raw captures and scope.",
+    "16/40 reached 3× on CPU and elapsed time in every default-allocator pair. All eight build-and-write cases trailed Prost on median CPU. Built first writes cache an extra 1–5 MB payload. Sizing also fills the cache. The glibc control changed timings without changing allocation counts.",
+    "Keep PK-14 open. Test removing the extra allocation for built-in fixed-width fields against both allocator conditions, small fields, edits, repeated writes and parsed forwarding. Direct upb C, generated C++ and packed varint canonicality remain separate.",
+    "Clean replay and the extracted guide passed. The two peers agreed on every written byte and rejected both invalid runs. protoc 35.1 matched four values both ways. Reviewed the measurements and clean-checkout reproduction. Local docs, pinned codegen and runtime checks passed."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-15",
    "title": "Tune medium-string ownership thresholds",
    "lane": "PK",
