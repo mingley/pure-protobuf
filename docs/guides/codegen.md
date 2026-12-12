@@ -188,6 +188,13 @@ at 92 ns against 129 ns and 128 ns. These are single-host examples.
 [Compare first and repeated reads](../evidence/codec-first-read-20261212/README.md)
 or [check both profiles against Prost](../../tests/proof/owned_messages/README.md).
 
+If your message contains repeated children, this setting only affects
+singular fields inside the tree. For example, it can construct each record's
+`Any` field during parsing. Your handler still has to unpack the bytes inside
+each `Any`. With 100 records, the default decoded faster in all 12 pairs on
+one host. Owned fields won all 12 when the handler also unpacked and read
+every record. [Compare queries and Any payloads](../evidence/adoption-child-cost-20261212/README.md).
+
 The option changes generated storage layout. Imported or extern-mapped child
 types keep their own layout; generate those schemas with the same profile to
 construct the complete tree during parsing. Owned children serialize from their

@@ -13793,6 +13793,53 @@
     "Compared the two Quick pathspecs against first-parent diffs from ed9cf4aa32578088a9a5662172e4e91990d2c315 (exclusive) through c0daf5a7a79777b1a077eba0e609ceac3ba1d350 (inclusive). Of 100 commits, 33 already skipped the suites, 25 qualify with the exact task lists added and 42 still need Rust tests. Counts describe individual diffs. Hosted push counts and future runner savings are unknown.",
     "python3 -B -m unittest tests.test_release_context -q exercises the real shell step in local Git. The planner test failed on the old rule. Both exact task paths, mixed edits, multi-commit fallback, missing origin, an unrelated JSON file, benchmark and workflow changes pass with the new rule. Keep python3 -B scripts/plan-lint.py and the existing release and compatibility policies."
    ]
+  },
+  {
+   "id": "SB-27f",
+   "title": "Measure nested field storage on recursive queries and Any payloads",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "SB-27e",
+    "SB-26c"
+   ],
+   "read": [
+    "bench/devloop/adoption/src/workloads.rs",
+    "bench/devloop/adoption/src/corpus.rs",
+    "docs/evidence/codec-first-read-20261212/README.md"
+   ],
+   "write": [
+    "docs/evidence/adoption-child-cost-20261212/",
+    "docs/scoreboard.md",
+    "docs/gap-audit.md",
+    "docs/guides/codegen.md"
+   ],
+   "deliverable": "Compare both shipped storage profiles with Prost at the public adoption codec entry point and attribute the remaining full-read gap.",
+   "accept": [
+    "Keep the checked decode and read-all operations, identical wire fingerprints, full field walks including embedded Any payloads and an unrelated control.",
+    "Report process CPU, allocation requests and requested bytes separately from paired N and 2N Callgrind instruction counts. Record unresolved attribution and losses without changing any production defaults."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5"
+   ],
+   "relates": [
+    "BM-03",
+    "PK-26",
+    "PK-27"
+   ],
+   "evidence": [
+    "Dev-loop on 47412e72ffb9184fee0a6bdbf272a94b969e7e1f. Two captures of 30 cases each. At depth eight read-all, owned pbrs beat default pbrs in 12/12 blocks and reached 0.823–0.996× Prost. On 100 entities it lost to default on decode alone in 12/12 and beat default on full reads in 12/12. No 3× result or change to shipping defaults.",
+    "Replay python3 -B docs/evidence/adoption-child-cost-20261212/probe.py and the repeat.csv command in docs/evidence/adoption-child-cost-20261212/README.md. Both profiles had 18 allocation calls directly from Repeated methods on query.d8.v6 read-all. Check the boxed vector header with sparse, empty and populated controls. Named self costs exclude callees. PK-27 and BM-03 remain open."
+   ]
   }
  ],
  "last_audit": {

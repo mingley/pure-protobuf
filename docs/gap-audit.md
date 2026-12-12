@@ -13,7 +13,7 @@ Use this page to choose the next contribution on `main`. The review covers the p
 
 | Priority and card | First experiment | Completion evidence |
 | --- | --- | --- |
-| P1 · BM-03 / PK-27 · generated codec | [SB-27e](evidence/codec-first-read-20261212/README.md) isolated six allocations on the first depth-eight walk. Profile child initialization and wire windows on a recursive tree and a list of records with Any payloads. | Attribute CPU and allocation costs separately. Keep inclusive reads, the leaf, duplicate merge and shared forwarding as controls. Recheck PK-27 dependencies before changing storage. [Survey](evidence/codec-candidate-20261207/README.md) · [Map ownership](evidence/map-bulk-construction-20261207/hashmap-stages.md) |
+| P1 · BM-03 / PK-27 · generated codec | [SB-27f](evidence/adoption-child-cost-20261212/README.md) counted 18 allocation calls directly from repeated-field methods on the depth-eight query in both profiles. Isolate the cost of the boxed vector header for populated fields and measure the size cost of alternatives on mostly empty messages. | Preserve full reads, exact allocation counts, clone and merge behavior, empty defaults and shared forwarding. Retain the [singular child controls](evidence/codec-first-read-20261212/README.md) and check PK-27 dependencies before changing storage. [Survey](evidence/codec-candidate-20261207/README.md) · [Map ownership](evidence/map-bulk-construction-20261207/hashmap-stages.md) |
 | P0 · RX-10 · gRPC runtime scheduling | Build on [per-side library spawn counts](evidence/rx-10a/README.md). Attribute one channel handoff or wake site on both sides of the four-reply workload, excluding generator activity. | Keep instrumentation opt-in. Reconcile with per-endpoint CPU and instruction totals before changing the runtime. The [timer trial](evidence/grpc-constant-pacing-20261211/README.md) missed generator headroom and cannot rank transports. |
 | P1 · GF-07c · bidirectional retry commitment | Adapt the [gated upload probe](evidence/grpc-a6-closed-upload-replay-20261207/README.md) to two-way streaming. Compare trailers-only failure with ordinary initial headers and a first response message. | Record exactly when each implementation publishes its response, which attempts and messages the server sees and whether the client replays. Keep the source, flow control and retry policy fixed. |
 | Decision / qualification · UK-02, CG-14b, QL-04, QG-06, SB-15, SB-22 | Use the narrower evidence below before changing descriptors, choosing enum wire policy, promoting a profile or allocating a dedicated host. | Each decision has a named consumer, independent oracle, applicable scope and recorded acceptance. The operator gates and existing claims are visible in the [plan](plan/world-class/tasks.json) and [promotion matrix](ROADMAP.md#product-scope-and-promotion). |
@@ -96,6 +96,8 @@ python3 scripts/plan-lint.py
 python3 scripts/plan-status.py --ready
 python3 -B docs/evidence/codec-candidate-20261207/replay.py --prost-target 3
 python3 -B docs/evidence/codec-first-read-20261212/probe.py
+python3 -B docs/evidence/adoption-child-cost-20261212/probe.py
+python3 -B docs/evidence/adoption-child-cost-20261212/probe.py --replay docs/evidence/adoption-child-cost-20261212/repeat.csv
 python3 -B docs/evidence/reflection-person-20261207/pool-reuse/analyze.py docs/evidence/reflection-person-20261207/pool-reuse/raw
 python3 -B docs/evidence/grpc-four-reply-offered-load-20261207/report.py
 python3 -B docs/evidence/grpc-client-four-reply-20261211/report.py

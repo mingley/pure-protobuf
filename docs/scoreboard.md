@@ -93,6 +93,12 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   forward in all six blocks at 1.046–1.097× Prost. No inclusive operation
   in this probe reached 3×.
   [First reads, repeated reads and allocations](evidence/codec-first-read-20261212/README.md)
+- On `47412e7`, a full read of the depth-eight recursive query used
+  79 allocation requests by default, 69 with owned children and 39 in Prost.
+  Owned pbrs reached 0.823–0.996× Prost for this read and 1.019–1.104×
+  on 100 entities with `Any` payloads. The default beat owned on decoding
+  those entities without access in all 12 paired blocks.
+  [CPU, allocation callers and instructions](evidence/adoption-child-cost-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with
