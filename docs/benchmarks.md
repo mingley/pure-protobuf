@@ -118,6 +118,25 @@ see [metadata lookup](benchmarks/metadata-lookup-20261110.md) and
 
 ## Protobuf and code generation
 
+**Updating an existing packed value?** If you already inspect a field,
+skip the mutable view when the value matches. For example, to replace
+the first word only when it exists and has changed, use the generated
+accessors on `TestAllTypesProto3`.
+
+```rust
+fn update_first(msg: &mut pbrs::gencode::TestAllTypesProto3, next: u32) {
+    if msg.packed_fixed32().get(0).is_some_and(|old| old != next) {
+        msg.packed_fixed32_mut().set(0, next);
+    }
+}
+```
+
+For 4,096 previously read values, skipping a redundant update saved one
+16 KiB allocation when encoding into a reused vector. Reading an
+untouched field still decodes it. If you only need to forward a
+message, encode it directly. [Run the example and compare allocation
+counts with Prost](evidence/packed-edits-20261212/README.md#application-example).
+
 **Dropping an unread packed field?** On a parsed message with 4,096
 `int32` values, `message.set_packed_int32([])` discarded them without
 allocating. `message.packed_int32_mut().clear()` decoded the list first
@@ -127,6 +146,7 @@ the next write](evidence/packed-sibling-20261212/README.md).
 
 | Read | Scope |
 |---|---|
+| [Packed fixed32 edits](evidence/packed-edits-20261212/README.md) | Compare sizing, allocation and write costs for edits, unchanged repeats and large fields, December 12 |
 | [Generated field order and edits](evidence/writer-prefix-20261212/README.md) | Reproduce a `oneof` byte difference with Prost, then compare 28 writes with and without a shared prefix, December 12 |
 | [Packed fields and generated size](evidence/packed-fallback-20261212/README.md) | Compare 20 public writes, two smaller generators and a fresh consumer on five runtime versions, December 12 |
 | [Codegen target-file cache](benchmarks/codegen-target-cache-20261110.md) | Held match-reuse experiment: grouped and interleaved holdouts, November 10 |

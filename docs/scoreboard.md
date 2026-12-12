@@ -217,6 +217,12 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   source bytes. Reused writes of 92 bytes improved in 16/16 longer
   pairs but slowed in 13/16 when editing one element. The generator
   stayed unchanged. [Reproduce field order and edits](evidence/writer-prefix-20261212/README.md)
+- At `ac2160f` the fixed32 dev-loop trial removed a 64-byte allocation
+  and improved 127/128 edited CPU pairs. The 92-byte edit with reused
+  output rose from 0.69× to 0.82× Prost. Both builds met 3× on CPU
+  and elapsed time in every round for 3/28 cases. Eight of 20 instruction
+  controls exceeded the 1% limit, so the trial stayed out.
+  [Compare first writes, repeats and redundant edits](evidence/packed-edits-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with

@@ -3116,6 +3116,79 @@
    ]
   },
   {
+   "id": "PK-14f",
+   "title": "Size and write edited packed fixed32 values without rebuilding a byte vector",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-14e",
+    "GN-02b"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/codegen/encode.rs",
+    "bench/src/main.rs",
+    "tests/proof/codec_benchmark/src/main.rs",
+    "docs/evidence/packed-construction-20261211/README.md",
+    "docs/evidence/packed-fixed-20261212/README.md",
+    "docs/unsafe-invariants.md",
+    "docs/evidence/packed-direct-20261212/README.md",
+    "docs/evidence/packed-empty-20261212/README.md",
+    "docs/evidence/writer-prefix-20261212/README.md"
+   ],
+   "write": [
+    "docs/evidence/packed-edits-20261212/",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/runtime.rs",
+    "docs/gap-audit.md",
+    "docs/scoreboard.md",
+    "docs/benchmarks.md",
+    "CHANGELOG.md",
+    "tests/repeated_storage.rs",
+    "src/codegen/encode.rs",
+    "docs/design.md",
+    "src/generated/test_messages_proto3.rs",
+    "src/generated/test_messages_proto2.rs",
+    "src/generated/test_messages_proto3_editions.rs",
+    "src/generated/test_messages_proto2_editions.rs",
+    "src/generated/test_messages_edition2023.rs",
+    "src/generated/test_messages_edition_unstable.rs",
+    "src/generated/struct.rs"
+   ],
+   "deliverable": "Measure checked length and direct little-endian output for concrete packed fixed32 fields. Protect validated wire reuse and unchanged writes. Keep the public codec trait unchanged.",
+   "accept": [
+    "Cover first and repeated writes, edited values, wire byte order, size boundaries and segmented output through generated messages. Require the pinned conformance runner on any shipping change.",
+    "Measure the allocation during sizing, CPU and elapsed time against the parent and Prost on 28 writes. Check 20 instruction controls and large fixed-width payloads. Hold any regression outside the 1% instruction and 2% timing limits."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A13",
+    "A14",
+    "A15"
+   ],
+   "status": "done",
+   "evidence": [
+    "Dev-loop on ac2160f. See docs/evidence/packed-edits-20261212/README.md and replay.sh. Checked sizing and bounded writes removed one 64-byte allocation after each edit. The trial won 127/128 edited CPU pairs in the longer run. Both builds reached 3× Prost CPU and elapsed time in every paired round for 3/28 cases.",
+    "Trial held. Eight of 20 small instruction controls exceeded 1%. A repeated write into reused output after setting 16 values rose from 617 to 667 instructions, and 256 values rose from 871 to 929. Large writes kept allocation counts and bytes but 11/40 default and 5/20 heap controls exceeded 2% median paired CPU regression.",
+    "cc2031f covers unread forwarding and unchanged repeats without allocations plus segmented output at two length prefix transitions. Stable, 1.85, alloc-only thumb, Clippy, pinned regeneration and Google v35.1 conformance through Edition 2023 passed. The shipping example saved one 16 KiB allocation on a redundant update to 4,096 previously read words.",
+    "Keep PK-14 open. Separate built repeats from edited values. Profile the short stack copy and the large cache lookup independently, then test a fast return for an existing encoding with the same controls and downstream runtime checks."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "GN-02",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-15",
    "title": "Tune medium-string ownership thresholds",
    "lane": "PK",

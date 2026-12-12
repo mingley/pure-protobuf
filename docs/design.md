@@ -63,6 +63,13 @@ of the engine does not mean generated services already use it.
 in equality. Setters, mutable accessors, clear, and merge invalidate it.
 The next size or serialization operation recomputes it.
 
+Packed fixed-width fields have a separate [payload cache](../src/packed.rs).
+A single validated wire run can be forwarded without reading each word.
+A mutable view invalidates the saved bytes even when the caller writes back
+the same value. The next size query or write can allocate another buffer
+for the packed payload, even with a preallocated output vector. If you
+already inspect values, [skip redundant mutations](benchmarks.md#protobuf-and-code-generation).
+
 Maps retain wire-order pairs with last-key-wins semantics. Small maps scan
 their entries. At 16 entries, indexed reads can build one sorted index of
 unique keys and last positions, then use binary search. Insert updates an
