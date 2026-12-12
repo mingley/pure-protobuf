@@ -121,7 +121,8 @@ see [metadata lookup](benchmarks/metadata-lookup-20261110.md) and
 | Read | Scope |
 |---|---|
 | [Codegen target-file cache](benchmarks/codegen-target-cache-20261110.md) | Held match-reuse experiment: grouped and interleaved holdouts, November 10 |
-| [Packed and unpacked integers in the same field](evidence/packed-unpacked-20261212/README.md) | Compare two allocation experiments with Prost, replay 24 generated cases and check the field tags that Google accepts and pbrs rejects, December 12 |
+| [Reading non-minimal protobuf field tags](evidence/bounded-tags-20261212/README.md) | Compare seven parser paths, check the five-byte limit and separate faster key reads from mixed whole-message results, December 12 |
+| [Packed and unpacked integers in the same field](evidence/packed-unpacked-20261212/README.md) | Compare two allocation experiments with Prost and replay 24 generated cases, December 12 |
 | [Merging split packed fields](evidence/packed-segments-20261212/README.md) | Check generated reads and mutation against Prost in one, two and eight runs, reproduce a custom codec failure and compare two held allocation experiments, December 12 |
 | [Packed integer reads and appends](evidence/packed-reserve-20261211/README.md) | Compare allocations and CPU for medium lists, reproduce the 17-ID append regression and check the larger controls, December 11 |
 | [Reading two packed integers per window](evidence/packed-pairs-20261211/README.md) | See which widths benefit, compare 48 pairs with Prost and reproduce the separate negative-ID and size checks, December 11 |

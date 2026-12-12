@@ -1,5 +1,9 @@
 # Reading packed and unpacked integers in the same field
 
+> **Historical snapshot.** PK-04j changed tag acceptance in `28f0cbf`.
+> Use the [current comparison](../bounded-tags-20261212/README.md#compare-against-google-and-prost)
+> on newer checkouts. The results below describe the earlier strict parser.
+
 **PK-04h · December 12, 2026 · local dev-loop.** A repeated integer
 field can arrive as one packed block, as separate values, or as a mix
 of the two. The [protobuf encoding guide](https://protobuf.dev/programming-guides/encoding/#packed)

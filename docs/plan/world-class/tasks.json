@@ -2413,7 +2413,7 @@
    "size": "S",
    "depends_on": ["PK-04i"],
    "read": ["docs/evidence/nonminimal-tags-20261212/README.md", "docs/evidence/nonminimal-tags-20261212/results.tsv", "src/wire.rs"],
-   "write": ["src/wire.rs", "tests/runtime.rs", "tests/proof/repeated_tag/", "tests/proof/codec_benchmark/tests/", "tests/fixtures/edition2024/typed_int32_consumer.rs", "docs/gap-audit.md", "docs/evidence/", "CHANGELOG.md"],
+   "write": ["src/wire.rs", "tests/runtime.rs", "tests/proof/repeated_tag/", "tests/proof/codec_benchmark/tests/", "tests/fixtures/edition2024/typed_int32_consumer.rs", "fuzz/fuzz_targets/varint_diff.rs", "docs/gap-audit.md", "docs/benchmarks.md", "docs/codegen-compatibility.md", "docs/evidence/", "CHANGELOG.md"],
    "deliverable": "Match generated C++ and upb acceptance on the PK-04i cases while keeping short-tag performance and existing output semantics.",
    "accept": [
     "Reproduce the 33-case comparison first. Require all four pbrs paths to accept the eleven complete non-minimal tag examples through five bytes. Keep the historical results available.",
@@ -2422,7 +2422,12 @@
    ],
    "checks": ["core-lib", "conformance", "shared-out", "docs-contract"],
    "scoreboard": ["A3", "F1"],
-   "status": "pending"
+   "status": "done",
+   "evidence": [
+    "28f0cbf26eb2aa2f2f6952996039384e3ea6a5da accepts complete tags through five bytes. The ten-row repeated_wire test failed on overlong_unpacked_tag before this change. Four pbrs paths now agree with generated C++ on all 33 PK-04i inputs and output bytes. Each path newly accepts 11 inputs. Direct upb agrees on acceptance and retains different unknown-field bytes.",
+    "docs/evidence/bounded-tags-20261212/README.md includes the seven-path replay, native conformance, two local captures and source pins. Direct two-byte and five-byte key reads improved by 1.19x to 1.25x against the prior pbrs build. Whole-message timings were mixed. No case lost over 1% twice. External kernel ratios remain unmeasured here.",
+    "281 stable and 242 Rust 1.85 checks, 248 shared consumer checks with seven documented exclusions, Edition 2024 typed extension consumer, 33 fixed fuzz-target inputs and 17,843,009 differential inputs passed. Next cover nested lazy messages and map entries. Preserve tag width and numeric overflow tests."
+   ]
   },
   {
    "id": "PK-05",

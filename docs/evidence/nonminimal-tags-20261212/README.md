@@ -1,5 +1,9 @@
 # Which protobuf tags do the Rust and Google parsers accept?
 
+> **Historical snapshot.** PK-04j changed tag acceptance in `28f0cbf`.
+> Use the [current comparison](../bounded-tags-20261212/README.md#compare-against-google-and-prost)
+> on newer checkouts. The results below describe the earlier strict parser.
+
 **PK-04i · December 12, 2026 · compatibility decision.** Target the
 behavior of generated C++ and direct upb C for field tags. Both accept
 the tested complete tags with redundant bytes **up to five bytes total**.

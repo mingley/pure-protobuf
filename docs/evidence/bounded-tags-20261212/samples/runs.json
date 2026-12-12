@@ -1,0 +1,42 @@
+{
+  "first": {
+    "cpu": 4,
+    "sha256": {
+      "base.time": "a77b6d273ee3ce66d232ba5e7f62a3bb4f39f8e8673accc1728555989a62ebdb",
+      "base.alloc": "f3a9d2d27068f93e21003e1c33b9dba30f0def0c5aaecc0a8827f5905e50b3a9",
+      "bounded.time": "fab6ac4f5049ba98fbc64ba9bc0a73bc6675ebb7e0e15026969560badc0c534b",
+      "bounded.alloc": "5aa4a15245e9dffb41b594a7fca3e52b6c4fe960f8bdf0966eb3cc1ca9de294a"
+    },
+    "cgroup_delta": {
+      "usage_usec": 6362345,
+      "user_usec": 5701422,
+      "system_usec": 660922,
+      "nice_usec": 0,
+      "nr_periods": 63,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    }
+  },
+  "repeat": {
+    "cpu": 4,
+    "sha256": {
+      "base.time": "a77b6d273ee3ce66d232ba5e7f62a3bb4f39f8e8673accc1728555989a62ebdb",
+      "base.alloc": "f3a9d2d27068f93e21003e1c33b9dba30f0def0c5aaecc0a8827f5905e50b3a9",
+      "bounded.time": "fab6ac4f5049ba98fbc64ba9bc0a73bc6675ebb7e0e15026969560badc0c534b",
+      "bounded.alloc": "5aa4a15245e9dffb41b594a7fca3e52b6c4fe960f8bdf0966eb3cc1ca9de294a"
+    },
+    "cgroup_delta": {
+      "usage_usec": 3988277,
+      "user_usec": 3804056,
+      "system_usec": 184221,
+      "nice_usec": 0,
+      "nr_periods": 41,
+      "nr_throttled": 0,
+      "throttled_usec": 0,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    }
+  }
+}

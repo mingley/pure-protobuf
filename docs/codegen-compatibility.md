@@ -205,7 +205,7 @@ The tests in `tests/codegen_compat.rs` validate schema evolution across frozen v
 ### 8.1 Forward Compatibility: Old Consumer Reading New Wire Data
 
 - **Unknown field preservation.** When a v1 consumer reads wire data containing fields added in v2, such as tags 12, 13, 14, 15, and 16, the unknown fields are captured in `msg.unknown` (`UnknownFields`).
-- **Round-trip fidelity.** Re-serializing the v1 message preserves all unknown fields bit-for-bit. A later v2 deserializer recovers all newly added fields with zero data loss.
+- **Round-trip fidelity.** The v2 reader recovers the added field values in these fixtures. The encoded bytes can change. For example, a v1 reader can accept a [non-minimal field tag](evidence/bounded-tags-20261212/README.md) or a longer varint for the value 7 and write the shorter encoding. Keep the original bytes when exact forwarding matters.
 - **Open enum forward compatibility.** Newly added enum variants in proto3, such as `STATUS_SUSPENDED = 3` and `STATUS_ARCHIVED = 4`, parse into `Status(3)` without error and are preserved across round-trips.
 - **Oneof forward compatibility.** Newly added branches in a `oneof`, such as tag 16, are preserved as unknown fields. Older oneof branches remain cleanly unset.
 

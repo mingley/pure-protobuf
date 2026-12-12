@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="370">
+<rect width="100%" height="100%" fill="#fafafa"/>
+<text x="10" y="30" font-family="sans-serif" font-size="18">Full read · 16 unpacked IDs, field 76 · bounded · Callgrind Ir · 1,000 operations</text>
+<g><title>packed_window · 4758022 Ir</title><rect x="10.0" y="313" width="1180.0" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="335" font-size="12" font-family="monospace">packed_window · 4758.0</text>
+</g>
+<g><title>pbrs_codec_proof::measure::&lt;i64, pbrs_codec_proof::main::{closure#2}&gt;::{closure#0} · 4758015 Ir</title><rect x="10.0" y="275" width="1179.9982639844877" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="297" font-size="12" font-family="monospace">measure · 4758.0</text>
+</g>
+<g><title>pbrs_codec_proof::main::{closure#2} · 4751000 Ir</title><rect x="10.0" y="237" width="1178.2585284389186" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="14.0" y="259" font-size="12" font-family="monospace">pbrs_codec_proof::main::{closure#2} · 4751.0</text>
+</g>
+<g><title>0x0000000000163540 · 56000 Ir</title><rect x="10.0" y="199" width="13.88812409862754" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::TestAllTypesProto3&gt;::merge_bytes · 2727000 Ir</title><rect x="23.88812409862754" y="199" width="676.3020431599517" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="27.88812409862754" y="221" font-size="12" font-family="monospace">merge_bytes · 2727.0</text>
+</g>
+<g><title>&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::TestAllTypesProto3&gt;::__pbrs_merge_mode · 2709000 Ir</title><rect x="23.88812409862754" y="161" width="671.8380032711071" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="27.88812409862754" y="183" font-size="12" font-family="monospace">2709.0</text>
+</g>
+<g><title>&lt;core::option::Option&lt;alloc::boxed::Box&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::TestAllTypesProto3Cold&gt;&gt;&gt;::get_or_insert_with::&lt;&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::TestAllTypesProto3&gt;::cold_mut::{closure#0}&gt; · 189000 Ir</title><rect x="23.88812409862754" y="123" width="46.87241883286794" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="27.88812409862754" y="145" font-size="12" font-family="monospace">189.0</text>
+</g>
+<g><title>0x0000000000163540 · 49000 Ir</title><rect x="23.88812409862754" y="85" width="12.152108586299097" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>calloc · 112000 Ir</title><rect x="36.040232684926636" y="85" width="27.77624819725508" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>0x0000000000163540 · 49000 Ir</title><rect x="36.040232684926636" y="47" width="12.152108586299097" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>pbrs::wire::decode_varint · 14000 Ir</title><rect x="70.76054293149548" y="123" width="3.472031024656885" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>&lt;pbrs::packed::Packed&lt;pbrs::packed::VarintI64&gt;&gt;::push · 339000 Ir</title><rect x="74.23257395615236" y="123" width="84.072751239906" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="78.23257395615236" y="145" font-size="12" font-family="monospace">push · 339.0</text>
+</g>
+<g><title>&lt;pbrs::packed::Packed&lt;pbrs::packed::VarintI64&gt;&gt;::force_vec · 208000 Ir</title><rect x="74.23257395615236" y="85" width="51.58446093775943" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="78.23257395615236" y="107" font-size="12" font-family="monospace">208.0</text>
+</g>
+<g><title>&lt;alloc::raw_vec::RawVec&lt;f64&gt;&gt;::grow_one · 110000 Ir</title><rect x="125.8170348939118" y="85" width="27.280243765161238" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>&lt;alloc::raw_vec::RawVecInner&gt;::finish_grow · 86000 Ir</title><rect x="125.8170348939118" y="47" width="21.328190580035148" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>&lt;pbrs::packed::Packed&lt;pbrs::packed::VarintI64&gt;&gt;::reserve · 465000 Ir</title><rect x="158.30532519605836" y="123" width="115.32103046181795" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="162.30532519605836" y="145" font-size="12" font-family="monospace">465.0</text>
+</g>
+<g><title>&lt;pbrs::packed::Packed&lt;pbrs::packed::VarintI64&gt;&gt;::force_vec · 38000 Ir</title><rect x="158.30532519605836" y="85" width="9.424084209782972" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>&lt;alloc::raw_vec::RawVecInner&lt;_&gt;&gt;::reserve::do_reserve_and_handle::&lt;alloc::alloc::Global&gt; · 413000 Ir</title><rect x="167.72940940584132" y="85" width="102.4249152273781" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="171.72940940584132" y="107" font-size="12" font-family="monospace">413.0</text>
+</g>
+<g><title>&lt;alloc::raw_vec::RawVecInner&gt;::finish_grow · 381000 Ir</title><rect x="167.72940940584132" y="47" width="94.48884431387665" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="171.72940940584132" y="69" font-size="12" font-family="monospace">381.0</text>
+</g>
+<g><title>&lt;pbrs::packed::Packed&lt;pbrs::packed::VarintI64&gt;&gt;::force_vec · 570000 Ir</title><rect x="273.62635565787633" y="123" width="141.3612631467446" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="277.62635565787633" y="145" font-size="12" font-family="monospace">570.0</text>
+</g>
+<g><title>0x0000000000162b40 · 300000 Ir</title><rect x="700.1901672585793" y="199" width="74.4006648140761" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="704.1901672585793" y="221" font-size="12" font-family="monospace">300.0</text>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::TestAllTypesProto3&gt; · 1560000 Ir</title><rect x="774.5908320726554" y="199" width="386.8834570331957" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="778.5908320726554" y="221" font-size="12" font-family="monospace">drop_glue · 1560.0</text>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::lazy::LazyMsg&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::FloatValue&gt;&gt; · 9000 Ir</title><rect x="774.5908320726554" y="161" width="2.2320199444222832" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::repeated::Repeated&lt;pbrs::lazy::LazyStr&gt;&gt; · 51000 Ir</title><rect x="776.8228520170777" y="161" width="12.648113018392937" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::repeated::Repeated&lt;pbrs::lazy::LazyBytes&gt;&gt; · 17000 Ir</title><rect x="789.4709650354706" y="161" width="4.216037672797646" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::map::Map&lt;bool, bool&gt;&gt; · 117000 Ir</title><rect x="793.6870027082683" y="161" width="29.01625927748968" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::map::Map&lt;pbrs::lazy::LazyStr, pbrs::lazy::LazyStr&gt;&gt; · 13000 Ir</title><rect x="822.703261985758" y="161" width="3.2240288086099644" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::map::Map&lt;pbrs::lazy::LazyStr, pbrs::lazy::LazyBytes&gt;&gt; · 13000 Ir</title><rect x="825.9272907943679" y="161" width="3.2240288086099644" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::map::Map&lt;pbrs::lazy::LazyStr, pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::ForeignMessage&gt;&gt; · 13000 Ir</title><rect x="829.1513196029779" y="161" width="3.2240288086099644" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::map::Map&lt;pbrs::lazy::LazyStr, i32&gt;&gt; · 34000 Ir</title><rect x="832.3753484115879" y="161" width="8.432075345595292" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::packed::Packed&lt;pbrs::packed::Bools&gt;&gt; · 27000 Ir</title><rect x="840.8074237571832" y="161" width="6.696059833266849" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;core::option::Option&lt;alloc::boxed::Box&lt;pbrs::lazy::LazyStr&gt;&gt;&gt; · 9000 Ir</title><rect x="847.50348359045" y="161" width="2.2320199444222832" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::TestAllTypesProto3Cold&gt; · 1082000 Ir</title><rect x="849.7355035348722" y="161" width="268.3383977627678" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="853.7355035348722" y="183" font-size="12" font-family="monospace">drop_glue · 1082.0</text>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::packed::Packed&lt;pbrs::packed::Bools&gt;&gt; · 216000 Ir</title><rect x="849.7355035348722" y="123" width="53.568478666134794" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="853.7355035348722" y="145" font-size="12" font-family="monospace">216.0</text>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::repeated::Repeated&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::FloatValue&gt;&gt; · 85000 Ir</title><rect x="903.3039822010071" y="123" width="21.080188363988228" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::packed::PackedInner&lt;pbrs::packed::VarintI64&gt;&gt; · 212000 Ir</title><rect x="924.3841705649953" y="123" width="52.57646980194711" height="36" fill="#b1cbeb" stroke="white"/>
+<text x="928.3841705649953" y="145" font-size="12" font-family="monospace">212.0</text>
+</g>
+<g><title>free · 187000 Ir</title><rect x="924.3841705649953" y="85" width="46.3764144007741" height="36" fill="#87c5bf" stroke="white"/>
+<text x="928.3841705649953" y="107" font-size="12" font-family="monospace">187.0</text>
+</g>
+<g><title>free · 65000 Ir</title><rect x="976.9606403669424" y="123" width="16.120144043049823" height="36" fill="#87c5bf" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::lazy::LazyMsg&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::FloatValue&gt;&gt; · 36000 Ir</title><rect x="993.0807844099922" y="123" width="8.928079777689133" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::lazy::LazyMsg&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::Int64Value&gt;&gt; · 27000 Ir</title><rect x="1002.0088641876813" y="123" width="6.696059833266849" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::lazy::LazyMsg&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::StringValue&gt;&gt; · 9000 Ir</title><rect x="1008.7049240209482" y="123" width="2.2320199444222832" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::lazy::LazyMsg&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::BytesValue&gt;&gt; · 9000 Ir</title><rect x="1010.9369439653705" y="123" width="2.2320199444222832" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::repeated::Repeated&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::Int64Value&gt;&gt; · 51000 Ir</title><rect x="1013.1689639097928" y="123" width="12.648113018392937" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::repeated::Repeated&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::StringValue&gt;&gt; · 13000 Ir</title><rect x="1025.8170769281855" y="123" width="3.2240288086099644" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::repeated::Repeated&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::BytesValue&gt;&gt; · 13000 Ir</title><rect x="1029.0411057367955" y="123" width="3.2240288086099644" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::lazy::LazyMsg&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::Duration&gt;&gt; · 18000 Ir</title><rect x="1032.2651345454055" y="123" width="4.4640398888445665" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::lazy::LazyMsg&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::FieldMask&gt;&gt; · 9000 Ir</title><rect x="1036.7291744342501" y="123" width="2.2320199444222832" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::lazy::LazyMsg&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::Struct&gt;&gt; · 10000 Ir</title><rect x="1038.9611943786724" y="123" width="2.480022160469203" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::lazy::LazyMsg&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::Any&gt;&gt; · 9000 Ir</title><rect x="1041.4412165391416" y="123" width="2.2320199444222832" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::lazy::LazyMsg&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::PbValue&gt;&gt; · 9000 Ir</title><rect x="1043.6732364835639" y="123" width="2.2320199444222832" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::lazy::LazyMsg&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::Empty&gt;&gt; · 9000 Ir</title><rect x="1045.9052564279862" y="123" width="2.2320199444222832" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::repeated::Repeated&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::Duration&gt;&gt; · 34000 Ir</title><rect x="1048.1372763724085" y="123" width="8.432075345595292" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::repeated::Repeated&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::FieldMask&gt;&gt; · 17000 Ir</title><rect x="1056.5693517180039" y="123" width="4.216037672797646" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::repeated::Repeated&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::Any&gt;&gt; · 13000 Ir</title><rect x="1060.7853893908016" y="123" width="3.2240288086099644" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::repeated::Repeated&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::ListValue&gt;&gt; · 13000 Ir</title><rect x="1064.0094181994114" y="123" width="3.2240288086099644" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::repeated::Repeated&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::Empty&gt;&gt; · 17000 Ir</title><rect x="1067.2334470080214" y="123" width="4.216037672797646" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>core::ptr::drop_glue::&lt;pbrs::repeated::Repeated&lt;pbrs::generated::test_messages_proto3::__gen_google_protobuf_test_messages_proto3_proto::Struct&gt;&gt; · 13000 Ir</title><rect x="1071.449484680819" y="123" width="3.2240288086099644" height="36" fill="#b1cbeb" stroke="white"/>
+</g>
+<g><title>free · 65000 Ir</title><rect x="1118.07390129764" y="161" width="16.120144043049823" height="36" fill="#87c5bf" stroke="white"/>
+</g>
+</svg>
