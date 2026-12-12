@@ -120,6 +120,12 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   longer pairs on three CPUs. Replacing all 64 IDs was flat. Encoding
   after the edit still required seven allocations against one for Prost.
   [Packed edits, cached output and controls](evidence/packed-mutation-20261212/README.md)
+- On `4372451`, editing and serializing 64 mixed IDs fell from seven
+  allocation requests to three. Prost used one. Median paired Prost
+  CPU time divided by pbrs time was 1.012× for 64 mixed IDs and
+  1.269× for 256. With 256 two-byte values it reached 3× in 17 of 18
+  longer pairs. With 256 negatives Prost won all 18.
+  [Input distributions and replays](evidence/packed-output-20261212/README.md)
 - The tuned `/v1/items` decode reached 1.03–1.23×. At `03f8352`,
   a reflected Person read took 311 ns and three heap requests (824 B) with the
   owning pool, 502 ns with a standalone descriptor and 304 ns with

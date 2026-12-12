@@ -14439,7 +14439,7 @@
   {
    "id": "PK-32e",
    "title": "Reduce buffer growth when serializing edited packed IDs",
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex",
    "lane": "PK",
    "milestone": "M1",
@@ -14483,7 +14483,11 @@
     "PK-32",
     "PK-14"
    ],
-   "evidence": []
+   "evidence": [
+    "PK-32e on 4372451d5201c85909952b6f254558403bd1acfe. Local dev-loop evidence at docs/evidence/packed-output-20261212/README.md. Against e96cb95, editing and serializing 64 mixed int64s fell from seven requests to three and 285.66 to 264.70 ns process CPU. At 256 IDs requests fell from ten to four and CPU from 901.39 to 872.18 ns. Both improved in all 24 longer pairs. Prost 0.14.4 used one request. All 72 primary detector cases and the 1,820-case allocation sweep passed.",
+    "Run python3 -B docs/evidence/packed-output-20261212/peers.py. At 256 two-byte IDs pbrs reached 3× Prost CPU performance in 17/18 pairs. Mixed IDs missed in 18/18 and negatives lost to Prost in 18/18. The long-varint loop in wire.rs used 72 instructions per negative value. Measure a dedicated ten-byte path. Preserve short, wide, cached, first-write and prefilled-buffer controls. The 3× matrix, PK-14 fixed-width work and SB-26 gate for PK-32 remain open.",
+    "The public allocation regression failed against the base and passed after the change. The standalone consumer, Rust 1.85 and 1.100 checks, alloc-only cross-check and 248 shared Rust tests passed. The pinned Google v35.1 runner passed 6,540 native cases through Edition 2023 on each of three passes. There are seven shared-suite exclusions. The separate Google test program retains its own gaps."
+   ]
   },
   {
    "id": "PK-32d",
