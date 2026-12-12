@@ -190,6 +190,103 @@ impl Peer {
 }
 
 #[tokio::test]
+async fn live_upload_cancel_before_headers_distinguishes_local_and_peer() {
+    for bidi in [false, true] {
+        for local in [false, true] {
+            bounded(check_live_cancel(bidi, local)).await;
+        }
+    }
+}
+
+async fn check_live_cancel(bidi: bool, local: bool) {
+    use pbrs_grpc::binlog::{Logger, Payload};
+
+    let (client, server) = tokio::io::duplex(64 * 1024);
+    let (accepted, incoming) = oneshot::channel();
+    let drive = async {
+        let mut conn = h2::server::handshake(server).await.expect("handshake");
+        let stream = conn.accept().await.expect("request").expect("stream");
+        accepted.send(stream).expect("deliver stream");
+        // Drive HTTP/2 while the test holds both halves of the first stream.
+        conn.accept().await
+    };
+    let check = async {
+        let sink = Arc::new(VecSink::new());
+        let channel = Channel::from_io(client, "localhost")
+            .await
+            .expect("channel")
+            .binary_logger(logger(sink.clone()));
+        let (sender, mut call, handle) = upload(&channel, bidi, Request::new(()));
+        sender.send(HelloRequest::new()).await.expect("live send");
+
+        // Headers or queue acceptance alone do not prove that a message arrived.
+        let receive = async {
+            let (request, respond) = incoming.await.expect("stream");
+            let mut body = request.into_body();
+            let mut frame = Vec::new();
+            while frame.len() < 5 {
+                frame.extend_from_slice(&body.data().await.expect("DATA").expect("payload"));
+            }
+            assert_eq!(frame, [0; 5], "one empty uncompressed protobuf");
+            assert!(!body.is_end_stream());
+            (body, respond)
+        };
+        let (_body, mut respond) = tokio::select! {
+            result = &mut call => panic!("call ended before the peer read a message: {result:?}"),
+            stream = receive => stream,
+        };
+        assert!(!sender.is_closed());
+        let terminal = if local {
+            handle.cancel();
+            // With this synchronous sink the event is visible before repolling the call.
+            assert_eq!(cancels(&sink), 1);
+            EventType::Cancel
+        } else {
+            let response = http::Response::builder()
+                .header("content-type", "application/grpc")
+                .header("grpc-status", "1")
+                .header("grpc-message", "peer")
+                .body(())
+                .expect("trailers only");
+            respond.send_response(response, true).expect("peer error");
+            EventType::ServerTrailer
+        };
+        let error = call.await.expect_err("cancelled before response headers");
+        assert_eq!(error.code(), Code::Cancelled);
+        assert_eq!(handle.is_cancelled(), local);
+        if !local {
+            assert_eq!(error.message(), "peer");
+        }
+        sender.closed().await;
+        handle.cancel();
+
+        let records = sink.records();
+        let events: Vec<_> = records.iter().map(|record| record.entry.event).collect();
+        assert_eq!(
+            events,
+            [EventType::ClientHeader, EventType::ClientMessage, terminal]
+        );
+        for (index, record) in records.iter().enumerate() {
+            assert_eq!(record.entry.call_id, records[0].entry.call_id);
+            assert_eq!(record.entry.logger, Logger::Client);
+            assert_eq!(record.entry.sequence_id_within_call, index as u64 + 1);
+        }
+        match &records[2].entry.payload {
+            None if local => {}
+            Some(Payload::Trailer(trailer)) if !local => {
+                assert_eq!(trailer.status_code, 1);
+                assert_eq!(trailer.status_message, "peer");
+            }
+            payload => panic!("unexpected terminal payload {payload:?}"),
+        }
+    };
+    tokio::select! {
+        _ = drive => panic!("unexpected second request or early disconnect"),
+        () = check => {}
+    }
+}
+
+#[tokio::test]
 async fn reached_sender_failure_preserves_status_and_logs_once() {
     for bidi in [false, true] {
         for live in [false, true] {
