@@ -1,0 +1,67 @@
+--- a/rpc-bench/src/main.rs
++++ b/rpc-bench/src/main.rs
+@@ -85,4 +85,9 @@
+ use std::net::SocketAddr;
+ use std::time::{Duration, Instant};
++
++fn inline_producer() -> bool {
++    static INLINE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *INLINE.get_or_init(|| std::env::var_os("PBRS_INLINE").is_some())
++}
+ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+ use tokio::net::{TcpListener, TcpStream};
+@@ -1390,5 +1395,6 @@
+         let (tx, rx) = tokio::sync::mpsc::channel(self.response_channel_depth);
+         let gap = self.reply_gap;
+-        tokio::spawn(async move {
++        let inline = crate::inline_producer() && gap.is_zero() && sizes.len() <= self.response_channel_depth;
++        let produce = async move {
+             for (index, size) in sizes.into_iter().enumerate() {
+                 let msg = match prost_stream_reply(size, index, gap).await {
+@@ -1403,5 +1409,10 @@
+                 }
+             }
+-        });
++        };
++        if inline {
++            produce.await;
++        } else {
++            tokio::spawn(produce);
++        }
+         Ok(tonic::Response::new(
+             tokio_stream::wrappers::ReceiverStream::new(rx),
+@@ -1766,5 +1777,5 @@
+     };
+     println!(
+-        "READY port={} addr={} transport={} compression={} payload_pattern={} payload_seed={} payload_validation={} payload_request_bytes={} payload_response_bytes={}{pacing}{depth}",
++        "READY port={} addr={} transport={} compression={} payload_pattern={} payload_seed={} payload_validation={} payload_request_bytes={} payload_response_bytes={}{pacing}{depth} inline_enabled={}",
+         addr.port(),
+         addr,
+@@ -1780,4 +1791,5 @@
+         opts.req_bytes.unwrap_or(0),
+         opts.resp_bytes.unwrap_or(0),
++        inline_producer(),
+     );
+     match transport {
+--- a/rpc-bench/src/native_prost.rs
++++ b/rpc-bench/src/native_prost.rs
+@@ -311,5 +311,6 @@
+         let (tx, stream) = Streaming::channel(self.response_channel_depth);
+         let gap = self.reply_gap;
+-        tokio::spawn(async move {
++        let inline = crate::inline_producer() && gap.is_zero() && sizes.len() <= self.response_channel_depth;
++        let produce = async move {
+             for (index, size) in sizes.into_iter().enumerate() {
+                 let response = match crate::prost_stream_reply(size, index, gap).await {
+@@ -324,5 +325,10 @@
+                 }
+             }
+-        });
++        };
++        if inline {
++            produce.await;
++        } else {
++            tokio::spawn(produce);
++        }
+         Ok(Response::new(stream))
+     }

@@ -133,9 +133,13 @@ inclusive instruction shares also include transport and application work.
 generated native server and both clients on a four-reply stream.
 [RX-10c](../../evidence/rx-10c/README.md) traced the default burst's single
 server wait to the response channel. The one-slot burst picked up more input
-after each yield. Keep producer depth fixed across peers. RX-10 still needs
-per-side instruction attribution under load, other call shapes and the
-connection drivers.
+after each yield. [RX-10d](../../evidence/rx-10d/README.md) compared both
+servers at 8,000 offers/s. The native server used less CPU in three blocks
+when the handler queued all four replies, but missed the timing budget twice.
+Keep the same spawned producer and depth across peers. First establish
+generator headroom and match admissions. RX-10 still needs time from
+first send to first drain, worker migration and per-side instruction
+attribution under load, including other call shapes and connection drivers.
 
 Measure structural changes to futures, task hops, and buffer ownership
 against the existing controls before adopting them. [RX-08](../../evidence/rx-08.md)

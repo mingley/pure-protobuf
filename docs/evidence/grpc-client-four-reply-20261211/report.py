@@ -72,22 +72,24 @@ def verify_sweeps(docs, **pins):
     return captures
 
 
-def verify_call(r, check):
+def verify_call(r, check, *, vary="client"):
+    check(vary in ("client", "server"), "unknown endpoint")
+    server, client = ("tonic", r["role"]) if vary == "client" else (r["role"], "native")
     m, ready = r["metrics"], r["server_ready"]
     gap, calls, ok = r["gap_ms"], r["requested"], m["successful_rpcs"]
     warm, rejected = warmup_calls(gap), m["queue_overflows"]
     payload = dict(payload_pattern="noise", payload_seed=7, payload_validation="full-body",
                    payload_request_bytes=1024, payload_response_bytes=1024)
     check(all(m[k] == v and ready[k] == str(v) for k, v in payload.items()), "payload mismatch")
-    check(ready["transport"] == "tonic" and ready["response_channel_depth"] == "8" and
+    check(ready["transport"] == server and ready["response_channel_depth"] == "8" and
           ready["compression"] == "identity" and int(ready.get("reply_gap_ms", 0)) == gap and
           ready["addr"] == "127.0.0.1:" + ready["port"], "wrong server")
     common = ["--codec=prost", "--compression=identity", "--req-bytes=1024", "--resp-bytes=1024",
               "--payload-pattern=noise", "--payload-seed=7"]
-    check(r["server_args"] == ["load-server", "--port=0", "--transport=tonic",
+    check(r["server_args"] == ["load-server", "--port=0", "--transport=" + server,
                               "--response-channel-depth=8", f"--reply-gap-ms={gap}", *common], "server args")
     check(r["client_args"] == [
-        "load", "--transport=" + r["role"], *common, "--shape=server_stream", "--stream-msgs=4",
+        "load", "--transport=" + client, *common, "--shape=server_stream", "--stream-msgs=4",
         "--connections=1", "--max-in-flight=32", "--distribution=constant", f'--rate={r["rate"]}',
         f"--rpc-count={calls}", "--duration-secs=15", "--timeout-secs=2", f"--warmup-rpcs={warm}",
         "--first-response-latency", "--server_addr=" + ready["addr"]], "client args")

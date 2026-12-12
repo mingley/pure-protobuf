@@ -10563,7 +10563,8 @@
    "notes": " 2026-10-03 current-source audit: historical Tokio self/context-switch figures are not current per-side wake measurements. First bounded leaf RX-10a qualifies side/site-labelled library spawn counts only; parent wake/channel/migration/context-switch and <=5% instruction-attribution acceptance remains open. Frozen original workload worker counts and failed inline-dispatch controls must remain unchanged.",
    "evidence": [
     "RX-10a and RX-10b cover named spawn expressions and three wake sites in isolation. See docs/evidence/rx-10b/README.md for the queue-depth control on 1fa75bf.",
-    "RX-10c on 72886fb traced the default four-reply burst to one initial wait for the response queue. There were no deliberate yields or HTTP/2 capacity waits on this path in the fixture. Next profile the initial handoff on separate cores at matched load. Keep producers, queue depths and validation equal. Other shapes, cross-thread work, CPU and instruction reconciliation within 5% remain open."
+    "RX-10c on 72886fb traced the default four-reply burst to one initial wait for the response queue. There were no deliberate yields or HTTP/2 capacity waits on this path in the fixture.",
+    "RX-10d on 9126b32 compared the same producer strategies on native and Tonic servers at 8,000 offers/s. See docs/evidence/rx-10d/README.md. Admission and tails varied with generator lag. Keep spawned producers, queue depth and validation equal. Establish generator headroom and matched admission on isolated cores, then time first send to first drain and check worker migration. Other shapes, cross-thread work and endpoint instruction reconciliation within 5% remain open."
    ]
   },
   {
@@ -12745,6 +12746,59 @@
     "TC-30b2a"
    ],
    "notes": "2026-10-03: bounded leaf qualified and pushed in main0a0ae991, shipping source87f031d7 against matched semantic baseline8f009b94, final evidence96e652b9. 128 successful executions (127 distinct tests) cover private framing, native malformed/flow-control, and unchanged generated clients across all four RPC shapes in plaintext and mTLS. Four genuine successfully built baseline semantic failures, initial fixture/lint failures and their corrections remain retained. Actual native1.85 feature-off and native1.88 tonic checks/graphs, strict Clippy, strict rustdoc and scoped format pass. Root independently checked all10,710 retained ELF/generated/full-fingerprint/dependency artifacts plus rustdoc archive and exact two-file shipping delta. Own transform storage is charged before allocation and held across Bytes clones/backlog; private tonic buffers, finite opaque byte budgets, unsupported codecs/hooks and broader policies remain fail-closed. Trigger is changed compression settings AND finite max_encoding; cap-only/default paths and stricter tonic serialization limits are preserved. No client/server performance capture or full TC-30b completion claim. Portable proof is committed; large retained artifacts remain local and explicitly indexed."
+  },
+  {
+   "id": "RX-10d",
+   "title": "Measure the first producer handoff for a bounded reply batch",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P0",
+   "executor": "small",
+   "size": "S",
+   "status": "done",
+   "implementer": "Codex",
+   "depends_on": [
+    "RX-10c"
+   ],
+   "read": [
+    "docs/evidence/rx-10c/README.md",
+    "docs/evidence/grpc-four-reply-offered-load-20261207/screen.py",
+    "rpc-bench/src/main.rs",
+    "rpc-bench/src/native_prost.rs"
+   ],
+   "write": [
+    "CHANGELOG.md",
+    "docs/evidence/rx-10d/",
+    "docs/evidence/grpc-client-four-reply-20261211/report.py",
+    "docs/gap-audit.md",
+    "docs/plan/dominance/README.md",
+    "docs/guides/rpc-shapes.md",
+    "examples/greeter/src/production.rs",
+    "examples/greeter/src/lib.rs",
+    "pbrs-grpc/src/stream.rs"
+   ],
+   "deliverable": "Measure a small known batch produced before returning the stream versus spawning a task. Give greeter users a runnable bounded recipe and a safe rule for larger streams.",
+   "accept": [
+    "Keep one native client. Toggle the same application change for each server in one scratch build. Preserve validation, queue depth, arrival schedule, and paced fallback. Keep the default benchmark and transport unchanged.",
+    "Separate timing, active CPU and allocation captures. Show losses and limits. Test the public recipe through generated stubs and a runnable channel example."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "RX-10",
+    "RX-10c",
+    "SB-27b"
+   ],
+   "evidence": [
+    "2026-12-12. Scratch server and fixed client from 9126b32966210fbbac4fb9178ee9453b9e3fb39b. See docs/evidence/rx-10d/README.md for build commands. Replay with python3 -B docs/evidence/rx-10d/replay.py and python3 -B docs/evidence/rx-10d/test_replay.py. All 66 cells checked. The earlier 72-cell client sweep and its four validator tests still pass.",
+    "Dev-loop, four pairs per server at 8,000 offers/s. Native spawned met budget in 4/4 timing blocks and inline in 2/4. Tonic spawned passed 2/4 and inline 4/4. Native inline used less server CPU per covered completion in 3/4 separate CPU blocks. Rejections and scheduling lag prevent a speed or transport claim. Both paced controls delivered all 128 calls with early first replies.",
+    "Greeter recipe 10fba4144cfbe3671ab14b72fa56ad82044e73ee. The 129-byte control returned three replies before the shared byte check. cargo test --locked -p pbrs-grpc-example-greeter passed 17 tests, including exact delivery, EOF, empty input and a 128/129-byte UTF-8 boundary. cargo run --locked -p pbrs-grpc-example-greeter passed in default, TLS and mTLS modes. cargo test --locked -p pbrs-grpc --doc channel passed 14 tests including Streaming::channel. Shipping runtime unchanged."
+   ]
   },
   {
    "id": "RX-10c",
