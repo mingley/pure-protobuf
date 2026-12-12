@@ -16,6 +16,8 @@
     reason = "integration tests"
 )]
 
+#[path = "policy_retry/binlog.rs"]
+mod binlog;
 mod common;
 
 use common::{name_of, name_of_request, req, serve};
@@ -794,7 +796,7 @@ async fn bidi_retries_when_the_peer_replies_during_half_close_logging() {
     })
     .await
     .expect("lost a completed upload during logging");
-    assert_eq!(sink.closes.load(Ordering::SeqCst), 2);
+    assert_eq!(sink.closes.load(Ordering::SeqCst), 1);
     assert_eq!(sink.trailers.load(Ordering::SeqCst), 2);
 }
 
@@ -1226,7 +1228,7 @@ async fn live_upload_replays_exact_compressed_and_empty_frames_without_reencodin
 }
 
 async fn upload_replays_exact_compressed_and_empty_frames_without_reencoding(live: bool) {
-    use pbrs_grpc::binlog::{BinaryLogFilter, BinaryLogger, EventType, VecSink};
+    use pbrs_grpc::binlog::{BinaryLogFilter, BinaryLogger, EventType, Payload, VecSink};
     let sink = Arc::new(VecSink::new());
     let (channel, mut requests, _guard) = upload_peer().await;
     let channel = channel
@@ -1259,7 +1261,7 @@ async fn upload_replays_exact_compressed_and_empty_frames_without_reencoding(liv
         None
     };
     let call = tokio::spawn(call);
-    tokio::time::timeout(CALL_BUDGET, async {
+    let wire = tokio::time::timeout(CALL_BUDGET, async {
         let (request, respond) = requests.recv().await.unwrap();
         if let Some(held) = held {
             held.close();
@@ -1274,16 +1276,32 @@ async fn upload_replays_exact_compressed_and_empty_frames_without_reencoding(liv
         assert_eq!(upload_body(request).await, first);
         respond_upload_ok(respond);
         call.await.unwrap().unwrap();
+        first
     })
     .await
     .expect("compressed retry did not complete");
     assert_eq!(encodings.load(Ordering::SeqCst), 2);
     let records = sink.records();
-    let count = |event| records.iter().filter(|r| r.entry.event == event).count();
-    assert_eq!(count(EventType::ClientHeader), 2);
-    assert_eq!(count(EventType::ClientMessage), 4);
-    assert_eq!(count(EventType::ClientHalfClose), 2);
-    assert_eq!(count(EventType::ServerTrailer), 2);
+    binlog::assert_request(&sink, 2);
+    let payloads: Vec<_> = records
+        .iter()
+        .filter_map(
+            |record| match (&record.entry.event, &record.entry.payload) {
+                (EventType::ClientMessage, Some(Payload::Message(message))) => {
+                    Some(message.data.as_slice())
+                }
+                _ => None,
+            },
+        )
+        .collect();
+    assert_eq!(payloads, [&[][..], &wire[10..]]);
+    assert_eq!(
+        records
+            .iter()
+            .filter(|r| r.entry.event == EventType::ServerTrailer)
+            .count(),
+        2
+    );
     assert!(channel.is_byte_budget_quiescent());
 }
 
@@ -2003,6 +2021,7 @@ async fn transparent_refusal_replays_single_request_without_encoding_again() {
             .await
             .expect("connect")
             .byte_budget(64 * 1024);
+            let (channel, sink) = binlog::with_log(channel);
             let encoded = Arc::new(AtomicUsize::new(0));
             let mut request = Request::new(ObservableRequest {
                 encoded: encoded.clone(),
@@ -2030,6 +2049,7 @@ async fn transparent_refusal_replays_single_request_without_encoding_again() {
                 assert_eq!(seen.stream_calls(), 1);
             }
             encodings.push((shape, compressed, encoded.load(Ordering::SeqCst)));
+            binlog::assert_request(&sink, 1);
             assert_eq!(channel.retry_stats().transparent_retries, 1);
             assert_eq!(channel.retry_stats().policy_retries, 0);
             assert_eq!(channel.byte_budget_allocated(), 0);

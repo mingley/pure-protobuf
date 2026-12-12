@@ -1010,7 +1010,7 @@ impl super::Channel {
                             send.send_reset(Reason::CANCEL);
                             return Err(Status::cancelled());
                         };
-                        tap.log_client_header(md, path, routing.authority().as_str(), timeout);
+                        tap.log_sequential_header(md, path, routing.authority().as_str(), timeout);
                     } else if cancel_requested(&cancel_rx) {
                         send.send_reset(Reason::CANCEL);
                         return Err(Status::cancelled());

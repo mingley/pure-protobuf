@@ -200,7 +200,11 @@ where
     let mut commitment = AttemptCommitment::Uncommitted;
     if let Some(tap) = tap {
         if let Some(_header) = cancel_rx.begin_unary_header() {
-            tap.log_client_header(md, path, routing.authority().as_str(), timeout);
+            if hedge_attempt.is_some() {
+                tap.log_client_header(md, path, routing.authority().as_str(), timeout);
+            } else {
+                tap.log_sequential_header(md, path, routing.authority().as_str(), timeout);
+            }
         }
     }
     let opened = tokio::select! {
@@ -238,7 +242,9 @@ where
         dispatch.on_headers_opened();
     }
     commitment = AttemptCommitment::BodyStarted;
-    let log_frame = tap.is_some().then(|| frame.clone());
+    let log_frame = tap
+        .is_some_and(|tap| !tap.request_half_closed())
+        .then(|| frame.clone());
     let mut received = UploadHead::default();
     let sent = tokio::select! {
         biased;
@@ -262,7 +268,11 @@ where
         if let (Some(tap), Some(log_frame)) = (tap, &log_frame) {
             // Unary sends with end-of-stream set: message and half-close together.
             tap.log_written_frame(log_frame);
-            tap.log_half_close();
+            if hedge_attempt.is_some() {
+                tap.log_half_close();
+            } else {
+                tap.log_sequential_half_close();
+            }
         }
     }
     // Logging's temporary owner must not retain a committed upload while

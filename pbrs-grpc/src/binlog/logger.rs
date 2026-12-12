@@ -108,6 +108,8 @@ impl BinaryLogger {
                 sequence: AtomicU64::new(1),
                 peer: std::sync::Mutex::new(None),
                 peer_logged: AtomicBool::new(false),
+                request_header_logged: AtomicBool::new(false),
+                request_half_closed: AtomicBool::new(false),
                 streaming_cancel_logged: AtomicBool::new(false),
                 streaming_sender_failed: AtomicBool::new(false),
                 mask_sensitive: self.mask_sensitive,
@@ -131,6 +133,8 @@ struct CallState {
     sequence: AtomicU64,
     peer: std::sync::Mutex<Option<Address>>,
     peer_logged: AtomicBool,
+    request_header_logged: AtomicBool,
+    request_half_closed: AtomicBool,
     streaming_cancel_logged: AtomicBool,
     streaming_sender_failed: AtomicBool,
     mask_sensitive: bool,
@@ -159,6 +163,37 @@ impl CallLogger {
     /// trailers-only. Later events never repeat it.
     pub fn set_peer(&self, peer: SocketAddr) {
         *self.inner.peer.lock().unwrap_or_else(|e| e.into_inner()) = Some(log_address(peer));
+    }
+
+    // Sequential retries share a logical request. Keep the cancellation guard
+    // on each open, but report only the first header. Concurrent hedge attempts
+    // have their own callback ordering and use the ordinary taps.
+    pub(crate) fn log_sequential_header(
+        &self,
+        md: &Metadata,
+        method: &str,
+        authority: &str,
+        timeout: Option<Duration>,
+    ) {
+        if !self
+            .inner
+            .request_header_logged
+            .swap(true, Ordering::Relaxed)
+        {
+            self.log_client_header(md, method, authority, timeout);
+        }
+    }
+
+    // A refused stream can fail before sending the request. Only a successful
+    // end-of-stream write closes the request for logging purposes.
+    pub(crate) fn request_half_closed(&self) -> bool {
+        self.inner.request_half_closed.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn log_sequential_half_close(&self) {
+        if !self.inner.request_half_closed.swap(true, Ordering::Relaxed) {
+            self.log_half_close();
+        }
     }
 
     /// Log a header sent from client to server.

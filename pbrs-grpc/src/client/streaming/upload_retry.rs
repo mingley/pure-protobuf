@@ -268,7 +268,9 @@ impl Attempt<'_> {
                 }
                 (frame, original.len() == 0)
             };
-            if let Some(tap) = self.tap {
+            // The original encoder logged each saved frame. New messages
+            // from a resumed producer still go through the live encoder.
+            if let (None, Some(tap)) = (&saved, self.tap) {
                 tap.log_written_frame(&frame);
             }
             if let Some(entry) = &entry {

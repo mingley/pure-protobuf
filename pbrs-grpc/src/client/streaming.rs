@@ -98,7 +98,7 @@ where
     let mut commitment = AttemptCommitment::Uncommitted;
     if let Some(tap) = tap {
         if let Some(_header) = cancel_rx.begin_unary_header() {
-            tap.log_client_header(md, path, routing.authority().as_str(), timeout);
+            tap.log_sequential_header(md, path, routing.authority().as_str(), timeout);
         }
     }
     let (mut resp_fut, mut send_stream) = match open(
@@ -124,7 +124,9 @@ where
         dispatch.on_headers_opened();
     }
     commitment = AttemptCommitment::BodyStarted;
-    let log_frame = tap.is_some().then(|| frame.clone());
+    let log_frame = tap
+        .is_some_and(|tap| !tap.request_half_closed())
+        .then(|| frame.clone());
     let mut received = UploadHead::default();
     let sent = send_request_frame(
         &mut send_stream,
@@ -141,7 +143,7 @@ where
         if let (Some(tap), Some(log_frame)) = (tap, &log_frame) {
             // Server-streaming sends one request with end-of-stream set.
             tap.log_written_frame(log_frame);
-            tap.log_half_close();
+            tap.log_sequential_half_close();
         }
     }
     drop(log_frame);
@@ -502,7 +504,7 @@ fn half_close_upload(
     send.send_data(Bytes::new(), true)
         .map_err(Status::from_h2_send)?;
     if let Some(tap) = tap {
-        tap.log_half_close();
+        tap.log_sequential_half_close();
     }
     Ok(())
 }
