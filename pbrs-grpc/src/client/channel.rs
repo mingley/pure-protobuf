@@ -668,8 +668,9 @@ impl RequestRouting for DirectRouting<'_> {
 /// observe the death after the slot still looked live (a raced `GOAWAY`)
 /// retry that redial once on the same RPC, matching gRPC transparent retry.
 /// Client-streaming and bidi retry that same redial once when HEADERS never
-/// went out; after the stream is open they do not, because the caller already
-/// holds the send half.
+/// went out. After opening, a configured method policy can also retry
+/// a bounded [client upload](Self::client_streaming) whose sender was
+/// closed before first poll. Live and bidirectional uploads send once.
 /// There is no grpc-go `WithDisableRetry` DialOption: that disables
 /// service-config retries and does not impact transparent retries.
 /// Service-config `retryPolicy`/`hedgingPolicy` attach with
@@ -1318,8 +1319,9 @@ impl super::Channel {
 
     /// A snapshot of this channel's retry statistics.
     ///
-    /// Counters cover unary and server-streaming calls and are shared by
-    /// clones. Recording is always on and lock-free; GF-01 exports these to
+    /// Clones share counters for unary and server-streaming calls and
+    /// policy-enabled client uploads closed before first poll.
+    /// Recording is always on and lock-free. GF-01 exports these to
     /// OpenTelemetry.
     /// Distinct from [`Self::service_config_doc`]: that is the policy; this
     /// is what the policy did.

@@ -26,8 +26,8 @@ impl super::Channel {
         state.config.method_config(service, method)
     }
 
-    /// Streaming requests are sent once. Their terminal status still settles the
-    /// target-wide A6 bucket using the policy selected at the start of the call.
+    /// Request streams settle the target-wide A6 bucket using the policy
+    /// selected at the start of the call, including single-attempt streams.
     pub(super) fn request_stream_throttle(
         state: Option<&crate::service_config::ServiceConfigState>,
         path: &str,

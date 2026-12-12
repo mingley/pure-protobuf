@@ -1,4 +1,4 @@
-//! A6 service-config retry, hedging, throttling, and pushback over unary calls.
+//! A6 service-config retry, hedging, throttling, and pushback over native RPCs.
 
 #![allow(
     clippy::disallowed_methods,
@@ -29,6 +29,11 @@ use tokio::sync::Mutex;
 
 const SAY_HELLO: &str = "/helloworld.Greeter/SayHello";
 const SERVER_HELLO: &str = "/helloworld.Greeter/ServerHello";
+const CLIENT_HELLO: &str = "/helloworld.Greeter/ClientHello";
+const UPLOAD_POLICY: &str = r#"{"methodConfig":[{
+    "name":[{"service":"helloworld.Greeter","method":"ClientHello"}],
+    "retryPolicy":{"maxAttempts":2,"initialBackoff":"0s","maxBackoff":"0s",
+    "backoffMultiplier":1,"retryableStatusCodes":["UNAVAILABLE"]}}]}"#;
 const CALL_BUDGET: Duration = Duration::from_secs(15);
 
 struct AttemptObserver {
@@ -169,6 +174,365 @@ fn assert_previous_attempts(headers: &http::HeaderMap, expected: Option<usize>) 
         values.next().is_none(),
         "duplicate previous attempts header"
     );
+}
+
+type UploadAttempt = (
+    http::Request<h2::RecvStream>,
+    h2::server::SendResponse<bytes::Bytes>,
+);
+
+// Drive HTTP/2 separately so tests can wait for the upload half-close before replying.
+async fn upload_peer() -> (
+    Channel,
+    tokio::sync::mpsc::UnboundedReceiver<UploadAttempt>,
+    common::ServerGuard,
+) {
+    let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+    let (send, requests) = tokio::sync::mpsc::unbounded_channel();
+    let guard = common::ServerGuard(tokio::spawn(async move {
+        let mut conn = h2::server::handshake(server_io).await.expect("handshake");
+        while let Some(attempt) = conn.accept().await {
+            if send.send(attempt.expect("request headers")).is_err() {
+                break;
+            }
+        }
+    }));
+    let channel = Channel::from_io(client_io, "localhost").await.unwrap();
+    (channel, requests, guard)
+}
+
+async fn upload_body(request: http::Request<h2::RecvStream>) -> Vec<u8> {
+    let mut body = request.into_body();
+    let mut data = Vec::new();
+    while let Some(chunk) = body.data().await {
+        let chunk = chunk.expect("request DATA");
+        data.extend_from_slice(&chunk);
+        body.flow_control().release_capacity(chunk.len()).unwrap();
+    }
+    data
+}
+
+fn respond_upload_ok(mut respond: h2::server::SendResponse<bytes::Bytes>) {
+    let head = http::Response::builder()
+        .header("content-type", "application/grpc")
+        .body(())
+        .unwrap();
+    let mut send = respond.send_response(head, false).unwrap();
+    let payload = common::reply("ok").encode_to_vec().unwrap();
+    send.send_data(pbrs_grpc::codec::encode(&payload, false).unwrap(), false)
+        .unwrap();
+    let mut trailers = http::HeaderMap::new();
+    trailers.insert("grpc-status", http::HeaderValue::from_static("0"));
+    send.send_trailers(trailers).unwrap();
+}
+
+#[tokio::test]
+async fn preclosed_upload_replays_only_uncommitted_retryable_responses() {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Failure {
+        Recover,
+        Committed,
+        Refused,
+        Delayed,
+        Throttled,
+        Exhaust,
+    }
+    for (failure, expected_attempts, success) in [
+        (Failure::Recover, 2, true),
+        (Failure::Committed, 1, false),
+        (Failure::Refused, 1, false),
+        (Failure::Delayed, 2, true),
+        (Failure::Throttled, 1, false),
+        (Failure::Exhaust, 2, false),
+    ] {
+        let (channel, mut requests, _guard) = upload_peer().await;
+        let throttled = UPLOAD_POLICY.replacen(
+            '{',
+            r#"{"retryThrottling":{"maxTokens":2,"tokenRatio":1},"#,
+            1,
+        );
+        let config = if failure == Failure::Throttled {
+            &throttled
+        } else {
+            UPLOAD_POLICY
+        };
+        let channel = channel.byte_budget(1024).service_config(config).unwrap();
+        let (sender, call) =
+            channel.client_streaming::<HelloRequest, HelloReply>(CLIENT_HELLO, Request::new(()));
+        sender.send(req("a")).await.unwrap();
+        sender.send(req("b")).await.unwrap();
+        sender.close();
+        let mut call = tokio::spawn(call);
+        let mut attempts = 0;
+        let mut pushed_at: Option<Instant> = None;
+        let result = tokio::time::timeout(CALL_BUDGET, async {
+            loop {
+                let (request, mut respond) = tokio::select! {
+                    result = &mut call => break result.expect("upload task"),
+                    attempt = requests.recv() => attempt.expect("upload request"),
+                };
+                assert!(attempts < expected_attempts, "extra attempt: {failure:?}");
+                assert_eq!(request.uri().path(), CLIENT_HELLO);
+                assert_previous_attempts(request.headers(), (attempts > 0).then_some(attempts));
+                if let Some(sent) = pushed_at {
+                    assert!(sent.elapsed() >= Duration::from_millis(20), "early retry");
+                }
+                attempts += 1;
+                // Two distinct gRPC envelopes, in order, terminated by END_STREAM.
+                assert_eq!(
+                    upload_body(request).await,
+                    b"\0\0\0\0\x03\x0a\x01a\0\0\0\0\x03\x0a\x01b"
+                );
+                if attempts == 2 && success {
+                    respond_upload_ok(respond);
+                    continue;
+                }
+                let head = http::Response::builder().header("content-type", "application/grpc");
+                if failure == Failure::Committed {
+                    let mut send = respond
+                        .send_response(head.body(()).unwrap(), false)
+                        .unwrap();
+                    let mut trailers = http::HeaderMap::new();
+                    trailers.insert("grpc-status", http::HeaderValue::from_static("14"));
+                    send.send_trailers(trailers).unwrap();
+                } else {
+                    let head = match failure {
+                        Failure::Refused => head.header("grpc-retry-pushback-ms", "-1"),
+                        Failure::Delayed => {
+                            pushed_at = Some(Instant::now());
+                            head.header("grpc-retry-pushback-ms", "25")
+                        }
+                        _ => head,
+                    };
+                    let head = head.header("grpc-status", "14").body(()).unwrap();
+                    respond.send_response(head, true).unwrap();
+                }
+            }
+        })
+        .await
+        .expect("upload hung");
+        assert_eq!(attempts, expected_attempts, "{failure:?}");
+        if success {
+            assert_eq!(name_of(result.unwrap().get_ref()), "ok");
+        } else {
+            assert_eq!(result.unwrap_err().code(), Code::Unavailable);
+        }
+        let stats = channel.retry_stats();
+        assert_eq!(stats.policy_retries, (attempts - 1) as u64);
+        assert_eq!(stats.transparent_retries, 0);
+        assert_eq!(
+            stats.pushback_delays,
+            u64::from(failure == Failure::Delayed)
+        );
+        assert_eq!(
+            stats.pushback_refusals,
+            u64::from(failure == Failure::Refused)
+        );
+        assert_eq!(stats.exhausted, u64::from(failure == Failure::Exhaust));
+        assert_eq!(stats.throttled, u64::from(failure == Failure::Throttled));
+        assert_eq!(channel.byte_budget_allocated(), 0);
+    }
+}
+
+fn reject_upload(mut respond: h2::server::SendResponse<bytes::Bytes>, pushback: &'static str) {
+    let head = http::Response::builder()
+        .header("content-type", "application/grpc")
+        .header("grpc-status", "14")
+        .header("grpc-retry-pushback-ms", pushback)
+        .body(())
+        .unwrap();
+    respond.send_response(head, true).unwrap();
+}
+
+#[tokio::test]
+async fn preclosed_upload_replay_uses_payload_sum_and_releases_send_permits() {
+    for cap in [5, 6] {
+        let (channel, mut requests, _guard) = upload_peer().await;
+        let channel = channel
+            .max_encoding_message_size(cap)
+            .byte_budget(16)
+            .max_concurrent_rpcs(1)
+            .service_config(UPLOAD_POLICY)
+            .unwrap();
+        let (sender, call) =
+            channel.client_streaming::<HelloRequest, HelloReply>(CLIENT_HELLO, Request::new(()));
+        sender.send(req("a")).await.unwrap();
+        sender.send(req("b")).await.unwrap();
+        sender.close();
+        let call = tokio::spawn(call);
+        tokio::time::timeout(CALL_BUDGET, async {
+            let (request, respond) = requests.recv().await.unwrap();
+            let body = upload_body(request).await;
+            assert_eq!(body.len(), 16);
+            reject_upload(respond, "0");
+            if cap == 6 {
+                let (request, respond) = requests.recv().await.unwrap();
+                assert_eq!(upload_body(request).await, body);
+                respond_upload_ok(respond);
+                call.await.unwrap().unwrap();
+            } else {
+                assert_eq!(call.await.unwrap().unwrap_err().code(), Code::Unavailable);
+            }
+        })
+        .await
+        .expect("payload budget changed the first send or blocked replay");
+        assert!(requests.try_recv().is_err());
+        assert_eq!(channel.retry_stats().policy_retries, u64::from(cap == 6));
+        assert_eq!(channel.byte_budget_tracker().peak_allocated(), 16);
+        assert!(channel.is_byte_budget_quiescent());
+    }
+}
+
+#[tokio::test]
+async fn preclosed_upload_replays_exact_compressed_and_empty_frames_without_reencoding() {
+    use pbrs_grpc::binlog::{BinaryLogFilter, BinaryLogger, EventType, VecSink};
+    let sink = Arc::new(VecSink::new());
+    let (channel, mut requests, _guard) = upload_peer().await;
+    let channel = channel
+        .binary_logger(BinaryLogger::new(
+            BinaryLogFilter::parse("*").unwrap(),
+            sink.clone(),
+        ))
+        .send_compressed()
+        .service_config(UPLOAD_POLICY)
+        .unwrap();
+    let encodings = Arc::new(AtomicUsize::new(0));
+    let msg = |bytes| SharedRequest {
+        bytes,
+        encodings: encodings.clone(),
+    };
+    let (sender, call) =
+        channel.client_streaming::<SharedRequest, HelloReply>(CLIENT_HELLO, Request::new(()));
+    sender
+        .send_framed(pbrs_grpc::Framed::new(msg(bytes::Bytes::new())))
+        .await
+        .unwrap();
+    sender
+        .send(msg(bytes::Bytes::from_static(b"payload")))
+        .await
+        .unwrap();
+    sender.close();
+    let call = tokio::spawn(call);
+    tokio::time::timeout(CALL_BUDGET, async {
+        let (request, respond) = requests.recv().await.unwrap();
+        assert_eq!(request.headers()["grpc-encoding"], "gzip");
+        let first = upload_body(request).await;
+        assert_eq!(&first[..6], &[0, 0, 0, 0, 0, 1]);
+        assert_eq!(&first[10..12], &[0x1f, 0x8b]);
+        reject_upload(respond, "0");
+        let (request, respond) = requests.recv().await.unwrap();
+        assert_eq!(request.headers()["grpc-encoding"], "gzip");
+        assert_eq!(upload_body(request).await, first);
+        respond_upload_ok(respond);
+        call.await.unwrap().unwrap();
+    })
+    .await
+    .expect("compressed retry did not complete");
+    assert_eq!(encodings.load(Ordering::SeqCst), 2);
+    let records = sink.records();
+    let count = |event| records.iter().filter(|r| r.entry.event == event).count();
+    assert_eq!(count(EventType::ClientHeader), 2);
+    assert_eq!(count(EventType::ClientMessage), 4);
+    assert_eq!(count(EventType::ClientHalfClose), 2);
+    assert_eq!(count(EventType::ServerTrailer), 2);
+    assert!(channel.is_byte_budget_quiescent());
+}
+
+#[tokio::test]
+async fn preclosed_upload_observes_cancellation_and_deadline_during_pushback() {
+    for cancel in [true, false] {
+        let (channel, mut requests, _guard) = upload_peer().await;
+        let (channel, ended) = observe_attempts(channel.service_config(UPLOAD_POLICY).unwrap());
+        let mut request = Request::new(());
+        request.set_timeout(Duration::from_secs(2));
+        let (sender, call) =
+            channel.client_streaming::<HelloRequest, HelloReply>(CLIENT_HELLO, request);
+        sender.send(req("a")).await.unwrap();
+        sender.close();
+        let handle = call.handle();
+        let call = tokio::spawn(call);
+        let status = tokio::time::timeout(CALL_BUDGET, async {
+            let (request, respond) = requests.recv().await.unwrap();
+            assert_eq!(upload_body(request).await.len(), 8);
+            reject_upload(respond, "60000");
+            first_attempt_end(&ended).await;
+            assert!(channel.is_byte_budget_quiescent());
+            if cancel {
+                handle.cancel();
+            }
+            call.await.unwrap().unwrap_err()
+        })
+        .await
+        .expect("pushback outlived cancellation or deadline");
+        assert_eq!(
+            status.code(),
+            if cancel {
+                Code::Cancelled
+            } else {
+                Code::DeadlineExceeded
+            }
+        );
+        assert_eq!(channel.retry_stats().policy_retries, 0);
+        assert!(requests.try_recv().is_err());
+    }
+}
+
+#[tokio::test]
+async fn preclosed_upload_requires_a_complete_buffer_before_peer_grants_credit() {
+    for partial in [false, true] {
+        let (channel, mut requests, _guard) = upload_peer().await;
+        let channel = channel
+            .max_send_buffer_size(1024)
+            .service_config(UPLOAD_POLICY)
+            .unwrap();
+        let encodings = Arc::new(AtomicUsize::new(0));
+        let data = bytes::Bytes::from(vec![0x61; 128 * 1024]);
+        let mut request = Request::new(());
+        // With a deadline the pump flushes a full batch before encoding the next.
+        request.set_timeout(CALL_BUDGET);
+        let (sender, call) =
+            channel.client_streaming::<SharedRequest, HelloReply>(CLIENT_HELLO, request);
+        sender
+            .send(SharedRequest {
+                bytes: data.clone(),
+                encodings: encodings.clone(),
+            })
+            .await
+            .unwrap();
+        if partial {
+            sender
+                .send(SharedRequest {
+                    bytes: bytes::Bytes::from_static(b"still queued"),
+                    encodings: encodings.clone(),
+                })
+                .await
+                .unwrap();
+        }
+        sender.close();
+        let call = tokio::spawn(call);
+        tokio::time::timeout(CALL_BUDGET, async {
+            let (unread, respond) = requests.recv().await.unwrap();
+            // Larger than the HTTP/2 stream window. Reject before the client
+            // can half-close, while retaining the original receive stream.
+            reject_upload(respond, "0");
+            if partial {
+                assert_eq!(call.await.unwrap().unwrap_err().code(), Code::Unavailable);
+                assert!(requests.try_recv().is_err());
+                return;
+            }
+            let (request, respond) = requests.recv().await.unwrap();
+            assert_previous_attempts(request.headers(), Some(1));
+            drop(unread);
+            let body = upload_body(request).await;
+            assert_eq!(&body[5..], data.as_ref());
+            respond_upload_ok(respond);
+            call.await.unwrap().unwrap();
+        })
+        .await
+        .expect("early response stalled on request flow control");
+        assert_eq!(encodings.load(Ordering::SeqCst), 1);
+        assert!(channel.is_byte_budget_quiescent());
+    }
 }
 
 // The raw peer accepts opaque CodecMessage payloads, drains every DATA byte,

@@ -35,7 +35,8 @@ pub(super) fn charge_attempt_failure(
 
 /// Retry statistics for one [`Channel`](super::Channel), A45-style.
 ///
-/// Every counter covers the channel's unary and server-streaming calls,
+/// Counters cover unary and server-streaming calls and policy-enabled
+/// preclosed client uploads. Unary and server-streaming calls count
 /// whether or not a retry policy is attached: calls without a policy still
 /// record `calls` and their terminal outcome, so exporters can compute retry
 /// rates. Recording is a few atomic adds per call outcome plus one per retry
@@ -44,7 +45,7 @@ pub(super) fn charge_attempt_failure(
 /// [`Channel::retry_stats`](super::Channel::retry_stats).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RetryStats {
-    /// Calls entering the unary or server-streaming executors.
+    /// Calls entering a policy-aware executor.
     pub calls: u64,
     /// Additional policy attempts whose request HEADERS were opened.
     /// A retry decision or interrupted backoff alone does not increment this.
@@ -200,7 +201,7 @@ impl<'a> PolicyRetryDispatch<'a> {
 
 /// Policy replay's existing service-config §6.3 fallback. This does not
 /// change the unlimited outbound message-size default.
-const POLICY_REPLAY_BYTES: usize = 4 * 1024 * 1024;
+pub(super) const POLICY_REPLAY_BYTES: usize = 4 * 1024 * 1024;
 
 /// One encoded request, retained only while replay is authorized. Oversized
 /// policy requests move into their first attempt and commit against any

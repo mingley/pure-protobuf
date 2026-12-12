@@ -213,6 +213,8 @@ impl RrTable {
 const WAIT_FOR_READY_BACKOFF_MS: &[u64] = &[20, 40, 80, 160, 320, 640, 1000];
 
 pub(crate) struct ChannelInner {
+    /// Held across upload retries, independently of ordinary HTTP/2 send permits.
+    pub(super) upload_replay: std::sync::OnceLock<ByteBudgetTracker>,
     pub(crate) executor: crate::executor::TaskExecutor,
     pub(crate) slots: Vec<Mutex<ConnSlot>>,
     pub(crate) loads: Vec<Arc<SlotLoad>>,
@@ -550,6 +552,7 @@ pub(crate) fn finish_channel_with_executor(
         .map(|_| Arc::new(SlotLoad::new()))
         .collect();
     let inner = Arc::new(ChannelInner {
+        upload_replay: std::sync::OnceLock::new(),
         executor,
         slots,
         loads,

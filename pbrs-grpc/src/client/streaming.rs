@@ -1,5 +1,7 @@
 //! Streaming call shapes.
 
+mod closed_retry;
+
 use super::call::{
     AttemptCommitment, UploadHead, cancel_attempt, cancel_requested, finish_attempt, first_of,
     is_direct_cancellation, open, peer_rejection_with_metadata_from_head, poll_now,
@@ -2085,6 +2087,14 @@ impl super::Channel {
     /// [`crate::StreamSender::fail`] resolves the [`Call`] with that status
     /// (no request-side `grpc-status`; the stream is reset with CANCEL).
     ///
+    /// **Retries.** For an idempotent upload, set a method `retryPolicy`
+    /// with retryable status codes and close the sender before the first
+    /// poll of the call. A retryable trailers-only error can replay the
+    /// entire buffered upload, including messages the peer already handled.
+    /// Retries stop at ordinary response headers or on replay overflow.
+    /// A live producer still sends once. Poll the call concurrently when
+    /// an upload could exceed the sender queue.
+    ///
     /// ```no_run
     /// # use pbrs_grpc::{Channel, HelloReply, HelloRequest, Request};
     /// # async fn run(channel: Channel) -> Result<(), pbrs_grpc::Status> {
@@ -2163,7 +2173,7 @@ impl super::Channel {
         let prepared = self.prepare_outbound(path, &mut req, state.as_deref());
         let wire = self.wire_for(path, state.as_deref());
         let throttle = Self::request_stream_throttle(state.as_deref(), path);
-        let (tx, rx) = input(wire, req.compress());
+        let (tx, mut rx) = input(wire, req.compress());
         let cancel = crate::rpc_cancel::RpcCancel::new_unary(self.local.binlog.is_some());
         let cancel_rx = cancel.clone();
         let channel = self.clone();
@@ -2220,6 +2230,38 @@ impl super::Channel {
                         return Err(status);
                     }
                 };
+                // Decide before network admission. A live producer closing while
+                // we wait for a connection must never change the retry contract.
+                if let Some(policy) = Self::method_entry(state.as_deref(), path)
+                    .and_then(|method| method.retry_policy.as_ref())
+                    .filter(|policy| !policy.retryable_status_codes.is_empty())
+                {
+                    if let Some(items) = rx.drain_closed_channel() {
+                        let prepared = closed_retry::Prepared {
+                            channel: &channel,
+                            path,
+                            md: &md,
+                            user_agent: &user_agent,
+                            wait,
+                            compress,
+                            wire,
+                            timeout: req_timeout,
+                            deadline,
+                            cancel: &cancel_rx,
+                            policy,
+                            throttler: state.as_ref().and_then(|s| s.throttler.as_deref()),
+                            throttle: throttle.as_ref(),
+                        };
+                        return Box::pin(closed_retry::execute(
+                            prepared,
+                            owned_labels,
+                            &mut call_guard,
+                            items,
+                        ))
+                        .await;
+                    }
+                }
+                drop(state);
                 if let Some(obs) = &observer {
                     obs.on_attempt_start(&AttemptLabels::new(labels(), 1));
                 }
@@ -2297,7 +2339,6 @@ impl super::Channel {
                 // them out of the state polled while the unary response arrives.
                 drop(user_agent);
                 drop(md);
-                let mut rx = rx;
                 // A closed upload with no deadline is the common case. Queue it
                 // before waiting so this future does not carry the pump.
                 let response: Result<Response<Resp>, Status> =

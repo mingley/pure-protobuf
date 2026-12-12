@@ -947,7 +947,7 @@ impl super::Channel {
         tap: Option<&crate::binlog::CallLogger>,
     ) -> impl std::future::Future<Output = Result<Opened, Status>> {
         self.open_retrying_in::<TokioRuntime>(
-            cancel_rx, timeout, deadline, wait, path, md, compress, user_agent, tap,
+            cancel_rx, timeout, deadline, wait, path, md, compress, user_agent, tap, 0,
         )
     }
 
@@ -968,6 +968,7 @@ impl super::Channel {
         compress: bool,
         user_agent: &http::HeaderValue,
         tap: Option<&crate::binlog::CallLogger>,
+        previous_attempts: u32,
     ) -> Result<Opened, Status> {
         let mut retried = false;
         loop {
@@ -996,7 +997,7 @@ impl super::Channel {
                 compress.then_some(self.local.config.send_algorithm()),
                 self.local.config.accepts_compressed(),
                 user_agent,
-                0,
+                previous_attempts,
             )
             .await
             {
