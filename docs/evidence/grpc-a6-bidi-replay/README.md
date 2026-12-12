@@ -1,35 +1,55 @@
 # What can a bidirectional gRPC client retry?
 
-**GF-07d · December 12, 2026 · gRFC A6 remains partial.**
-The [native client at `2e792fa`](https://github.com/mingley/pure-protobuf/tree/2e792facce779a386cbacdb046334fea3e339527)
-matches grpcio and grpc-go in seven of eight cases. With a two-attempt
-policy, all three can now recover if the server reads the complete request
-and returns only `UNAVAILABLE` trailers. **Both attempts ran the handler.**
-See [how to enable retries safely](../../service-config.md#when-a-bidirectional-call-fails).
+**GF-07f · December 12, 2026 · gRFC A6 remains partial.**
+The [native client at `76e29e5`](https://github.com/mingley/pure-protobuf/tree/76e29e571dada9f3d6c82ec43fcc1a66382cbd41)
+matches grpcio and grpc-go on handler reads, attempts, reply publication
+and final status in all eight cases below. With a two-attempt policy, each
+client can retry a trailers-only `UNAVAILABLE` while the sender is open.
+**Both attempts ran the handler.** See [how to enable retries safely](../../service-config.md#when-a-bidirectional-call-fails).
 
-| First response | Request sender | [Rust before](native.jsonl) | [Rust now](native-complete.jsonl) | [grpcio](grpcio.jsonl) | [grpc-go](grpc-go.jsonl) |
-| --- | --- | --- | --- | --- | --- |
-| Trailers only | Closed | 1, UNAVAILABLE | 2, OK | 2, OK | 2, OK |
-| Trailers only | Open | 1, UNAVAILABLE | 1, UNAVAILABLE | 2, OK | 2, OK |
-| Marked headers, then error | Closed or open | 1, UNAVAILABLE | 1, UNAVAILABLE | 1, UNAVAILABLE | 1, UNAVAILABLE |
-| One reply, then error | Closed or open | 1, UNAVAILABLE | 1, UNAVAILABLE | 1, UNAVAILABLE | 1, UNAVAILABLE |
-| Trailers only, policy removed | Closed or open | 1, UNAVAILABLE | 1, UNAVAILABLE | 1, UNAVAILABLE | 1, UNAVAILABLE |
+| First response | Request sender | [Rust now](native-open.jsonl) | [grpcio](grpcio.jsonl) | [grpc-go](grpc-go.jsonl) |
+| --- | --- | --- | --- | --- |
+| Trailers only | Closed | 2, OK | 2, OK | 2, OK |
+| Trailers only | Open | 2, OK | 2, OK | 2, OK |
+| Marked headers, then error | Closed or open | 1, UNAVAILABLE | 1, UNAVAILABLE | 1, UNAVAILABLE |
+| One reply, then error | Closed or open | 1, UNAVAILABLE | 1, UNAVAILABLE | 1, UNAVAILABLE |
+| Trailers only, policy removed | Closed or open | 1, UNAVAILABLE | 1, UNAVAILABLE | 1, UNAVAILABLE |
 
 Each cell gives server attempts and final status. Each “closed or open”
-row covers two calls. Only the first case changed since
-[GF-07c at `044eb55`](https://github.com/mingley/pure-protobuf/tree/044eb551738dbe5d5ae71ffc57964fd266511d09).
-The native client sent `a`, `b` and END_STREAM twice, added
-`grpc-previous-rpc-attempts: 1` on the replacement and returned a
-stream with one `ok` reply. Five consecutive native captures were
-identical. The Python and Go reruns matched their original transcripts.
-The [unary-response upload control](../grpc-a6-closed-upload-replay-20261207/README.md)
+row covers two calls. [Rust at `044eb55`](native.jsonl) sent once in
+all eight. [Rust at `2e792fa`](native-complete.jsonl) recovered the
+closed case. Only the open, policy-enabled trailers-only case changed
+in GF-07f. The [client-streaming control](../grpc-a6-closed-upload-replay-20261207/README.md)
 still matched all six saved results.
 
-**Remaining difference.** When the sender is open, the native client
-cannot tell whether more messages will follow. It returns the error.
-Both peers replayed the two messages already sent. This probe keeps
-the sender open without writing again. The [third-write test](#writing-after-a-rejection)
-below adds input while the rejection is in flight.
+## Retrying with an open sender
+
+The caller keeps using the original sender. When the server rejected
+the first attempt after reading `a` and `b`, the replacement received
+both messages without waiting for another write or EOF. Neither
+attempt saw a request half-close in the open case above.
+
+The [third-write comparison](between-open.jsonl) adds `c` after the
+relay forwards the rejection. In five calls per SDK, every replacement
+handler read `a`, `b`, `c` and request EOF in order. Each had
+`grpc-previous-rpc-attempts: 1` and returned one `ok` reply. All
+15 controls with ordinary response headers stopped after one attempt.
+The earlier [GF-07e capture](#writing-after-a-rejection) shows where
+the previous Rust client lost the opportunity to retry.
+
+Write completion can differ even when the handler reads the same input.
+The pre-call marker preceded replacement HEADERS in all 15 retries.
+In this capture Rust returned before the relay saw those headers in all
+five calls. Python returned after them in all five. Go returned before
+them twice with three ambiguous results. Python's committed controls
+also included local INTERNAL outcomes. See [how these markers are bounded](#writing-after-a-rejection).
+
+The [native wire tests](../../../pbrs-grpc/tests/policy_retry.rs)
+interrupt a burst partway through a 128 KiB envelope. The replacement
+sends the retained bytes before messages that left the queue but had
+yet to be encoded. A third attempt must also replay input added after
+the first rejection. Separate cases check a one-slot queue, cancellation,
+deadlines and a producer failure queued during backoff.
 
 ## What the probe observes
 
@@ -71,7 +91,7 @@ cancellation, TLS and other SDKs remain outside the peer comparison.
 
 ## Writing after a rejection
 
-**GF-07e · December 12, 2026.** A successful send can leave the server
+**Earlier behavior at GF-07e · December 12, 2026.** A successful send can leave the server
 unaware of the message. The [Rust client at `a409458`](https://github.com/mingley/pure-protobuf/tree/a409458bbe1cb17ff995b00f291334f8c0e5dd2a)
 accepted two of five third writes after a trailers-only failure crossed
 the relay. The handler read just `a` and `b` in all five calls.
@@ -118,11 +138,6 @@ is ambiguous. This does not reveal when an SDK processed the rejection,
 entered backoff or transmitted headers. The gate confirms only that the
 relay wrote and drained the rejection before authorizing the third write.
 
-**Next step for GF-07f.** Keep a bounded copy of the uncommitted prefix
-and keep the sender usable. The replacement must send that prefix before
-newly accepted input, even when the sender has yet to close. Preserve the
-ordinary-header control, byte limits and cancellation under backpressure.
-
 ## Replay the comparison
 
 From the repository root, Python alone can validate the saved transcripts.
@@ -130,6 +145,7 @@ From the repository root, Python alone can validate the saved transcripts.
 ```sh
 python3 -B docs/evidence/grpc-a6-bidi-replay/replay.py
 python3 -B docs/evidence/grpc-a6-bidi-replay/between.py
+python3 -B docs/evidence/grpc-a6-bidi-replay/between.py --results docs/evidence/grpc-a6-bidi-replay/between-open.jsonl
 python3 -B docs/evidence/grpc-a6-bidi-replay/test_between.py
 ```
 
@@ -140,14 +156,15 @@ v1.36.12. The [consumer builder](../grpc-a6-pushback-20261207/build_native.py)
 verifies Rust dependency versions and checksums against the workspace lock.
 Use the checkout containing this report for the current behavior. To
 recheck the original failure, point `source` at a checkout of `044eb55`
-and set `expected=native`. Keep the drivers from this report.
+and set `expected=native`. For the intermediate behavior at `2e792fa`,
+set `expected=native-complete`. Keep the drivers from this report.
 
 ```sh
 set -eu
 repo=$PWD
 ev=$repo/docs/evidence/grpc-a6-bidi-replay
 source=$repo
-expected=native-complete
+expected=native-open
 work=$(mktemp -d)
 printf '%s\n' 'grpcio==1.84.0 --hash=sha256:b44f0a0fc7bc6677d38cc80bca1a32814ce6c8f200fb8b3c1a61c9d77eaefbf3' > "$work/requirements.txt"
 python3.12 -m pip install --no-deps --only-binary=:all: --require-hashes \
@@ -176,10 +193,10 @@ Compare handler order and attempts with the saved table. Exact times and
 race counts vary. Each RPC has an eight-second deadline, and each case
 has a fifteen-second harness timeout.
 
-The five Rust suites passed 133 tests at `2e792fa` and 128 at `044eb55`.
-The five new [wire tests](../../../pbrs-grpc/tests/policy_retry.rs) also
-passed on Rust 1.85.0. They cover input closed before polling, a live
-one-slot queue, byte-identical compressed replay, a blocked log callback,
+The five Rust suites passed 138 tests at `76e29e5`, 133 at `2e792fa`
+and 128 at `044eb55`. All ten [bidirectional wire tests](../../../pbrs-grpc/tests/policy_retry.rs)
+passed on both Rust 1.85.0 and 1.100.0. They cover input closed before
+polling, a live one-slot queue, byte-identical compressed replay, a blocked log callback,
 request cancellation under flow control, limits, throttling, pushback,
 deadline expiry and early responses. These are native tests. The two
 peer comparisons use the public drivers above.

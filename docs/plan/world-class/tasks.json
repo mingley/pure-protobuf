@@ -13678,7 +13678,8 @@
   {
    "id": "GF-07f",
    "title": "Keep a bounded bidirectional sender usable across a retryable rejection",
-   "status": "pending",
+   "status": "done",
+   "implementer": "Codex",
    "lane": "GF",
    "milestone": "M7",
    "priority": "P1",
@@ -13727,7 +13728,58 @@
     "FL-09"
    ],
    "evidence": [
-    "See docs/evidence/grpc-a6-bidi-replay/between.jsonl for handler reads, wire bytes and API outcomes on a409458. Write timing can race with stream closure. Match delivery and commitment without prescribing a return instant."
+    "76e29e571dada9f3d6c82ec43fcc1a66382cbd41, 2026-12-12. On c29c543 a retryable rejection with an open sender ended the call. The replacement now sends the retained prefix before taking pending and new messages from the same receiver. All eight bidirectional cases match grpcio 1.84.0 and grpc-go dd51b1c90aaf on attempts, handler reads, replies and final status. All six client-streaming controls are unchanged.",
+    "Reproduce with docs/evidence/grpc-a6-bidi-replay/README.md. In five runs of 30 calls, all 25 eligible native replacements read a, b, c and EOF in order, matching both peers. No committed case retried. Write completion can differ across SDKs. replay.py and between.py preserve the earlier comparisons alongside native-open.jsonl and between-open.jsonl.",
+    "cargo test --locked -p pbrs-grpc --test policy_retry bidi_ passed ten tests on Rust 1.85.0 and 1.100.0. They cover backpressure, a partially sent burst, an extended prefix on a third attempt, cancellation and local failure. The five guide suites passed 138 tests. A6 remains partial. No throughput or latency claim.",
+    "scripts/grpc-interop.sh --skip-build with prebuilt debug client and server, Go 1.25.3 and grpc-go dd51b1c90aaf passed 18 native and 14 cases per cross-language direction, both plaintext and --use-tls. The four compression cases per Go direction are unsupported. --self-only --use-mtls passed 18 native cases. These are separate from the retry probe."
+   ]
+  },
+  {
+   "id": "GF-07g",
+   "title": "Compare client-streaming retries when the server rejects an open upload",
+   "status": "pending",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07f"
+   ],
+   "read": [
+    "docs/evidence/grpc-a6-closed-upload-replay-20261207/README.md",
+    "docs/evidence/grpc-a6-bidi-replay/README.md",
+    "docs/service-config.md",
+    "pbrs-grpc/src/client/streaming/upload_retry.rs"
+   ],
+   "write": [
+    "docs/evidence/grpc-a6-closed-upload-replay-20261207/",
+    "docs/evidence/grpc-a6-bidi-replay/",
+    "docs/gap-audit.md",
+    "docs/service-config.md",
+    "docs/grfc.md"
+   ],
+   "deliverable": "Compare public Rust, grpcio and grpc-go client-streaming calls with a single response when a retryable rejection arrives before the producer finishes. Preserve the existing six controls. Record the gap, if any, before changing the runtime.",
+   "accept": [
+    "Use a bounded open producer. Reject the first attempt after a and b. Permit c and EOF only after the relay forwards trailers-only UNAVAILABLE. Include committed response headers and a disabled retry policy as separate controls.",
+    "Record sender results, wire and handler order, previous-attempt metadata, half-close, final response and status. Bound hangs and distinguish local acceptance from handler delivery. Rerun all six current upload cases.",
+    "Pin source and peer versions, save small replayable transcripts and a guide with real public entry points. State whether the peers agree. Track follow-up work only for an observed mismatch. Do not infer throughput or full A6 parity."
+   ],
+   "checks": [
+    "native-rpc",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F2",
+    "F4"
+   ],
+   "relates": [
+    "GF-07b",
+    "GF-07e",
+    "FL-09"
+   ],
+   "evidence": [
+    "The six existing client-streaming comparisons cover completed input. GF-07f exercises rejection before EOF only for bidirectional methods."
    ]
   },
   {

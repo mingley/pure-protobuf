@@ -32,8 +32,8 @@ struct Stored {
 
 struct Replay {
     frames: Vec<Stored>,
-    // Preclosed inputs have a known size. Live inputs require an observed
-    // end of stream, even if the currently retained prefix fits.
+    // Only preclosed inputs have a known size. Live uploads with a unary
+    // response still require EOF. Live bidi calls can resume the receiver.
     count: Option<usize>,
     remaining: usize,
     permit: BytePermit,

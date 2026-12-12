@@ -9,6 +9,7 @@ PEERS = ("native", "grpcio", "grpc-go")
 CASES = [(peer, failure) for peer in PEERS for failure in ("trailers", "headers")]
 ROUNDS = 5
 ARCHIVE = Path(__file__).with_name("between.jsonl")
+OPEN_SENDER = ARCHIVE.with_name("between-open.jsonl")
 
 
 def position(times, marker):
@@ -96,9 +97,13 @@ def report(path):
     assert [(r["run"], r["peer"], r["failure"]) for r in rows] == [
         (run, peer, failure) for run in range(1, ROUNDS + 1) for peer, failure in CASES
     ]
+    original = path.resolve() == ARCHIVE.resolve()
+    resumed = path.resolve() == OPEN_SENDER.resolve()
     counts = Counter()
     for row in rows:
-        start, finish = check(row, path.resolve() == ARCHIVE.resolve())
+        start, finish = check(row, original)
+        if resumed:
+            assert len(row["attempts"]) == (2 if row["failure"] == "trailers" else 1)
         attempts = row["attempts"]
         counts[row["peer"], row["failure"], row["write"], attempts[0]["wire"],
                start, finish, len(attempts), row.get("read_status", "-"), row["status"]] += 1

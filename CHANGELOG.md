@@ -3,10 +3,11 @@
 ## Unreleased
 
 - `pbrs-grpc` can now [retry bidirectional requests](docs/service-config.md#when-a-bidirectional-call-fails)
-  under a configured method policy. After a successful request half-close,
-  a retryable trailers-only error can cause the entire buffered request
-  to run again. **Use this only for operations safe to repeat.** Ordinary
-  response headers or an open sender prevent replay.
+  under a configured method policy, including while the sender is open.
+  After a retryable trailers-only error the client resends buffered
+  messages before new input. Keep using the same sender. **Enable retries
+  only for operations safe to repeat.** Ordinary response headers or a
+  full replay buffer that cannot store the next message prevent replay.
 
 - `pbrs` now [appends batches of repeated values](docs/guides/codegen.md#append-repeated-values)
   using the backing vector’s bulk operations and reduces setup work for

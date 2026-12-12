@@ -11,10 +11,9 @@ A DNS resolver selects the inner document from an ordered TXT choice list.
 This is the implementation contract for selection, replay, throttling, and
 pushback. Unary retry and hedging ship, as does server-streaming retry before
 commitment. All four native call shapes settle the retry budget (§8).
-Native client uploads and [bidirectional calls](#when-a-bidirectional-call-fails)
-can retry after the entire request fits within the
-[buffer limits](#63-replay-byte-budget-rt-06). Bidirectional calls also
-require a successful request half-close. Applications handle replay of
+Native client uploads can retry once all input fits within the
+[buffer limits](#63-replay-byte-budget-rt-06). [Bidirectional calls](#when-a-bidirectional-call-fails)
+can also retry with an open sender. Applications handle replay of
 externally supplied Tower input streams.
 
 - **Task:** FL-06 ("Approve explicit service-config retry semantics")
@@ -295,10 +294,12 @@ Commitment here means "this call will not be re-sent by the kernel":
   headers commit. An incomplete buffer, local input error or transport
   reset alone cannot trigger replay.
   [Closed and live uploads across three clients](evidence/grpc-a6-closed-upload-replay-20261207/README.md)
-- **Native bidirectional calls.** The client must reach the end of the input
-  and successfully queue the request half-close. A retryable trailers-only
-  error can then trigger replay under the same buffer limits. The client
-  releases the replay copy on ordinary headers even if you keep sending.
+- **Native bidirectional calls.** A retryable trailers-only error can
+  trigger replay while a sender is open. Every consumed message must fit
+  the same buffer limits. A replacement starts at message one and resumes
+  the queue after sending the saved bytes. An input closed before the
+  first poll still requires successful request half-close. Ordinary
+  response headers commit the call even if you keep sending.
   [Bidirectional commitment across three clients](evidence/grpc-a6-bidi-replay/README.md)
 - **Tower input streams.** Callers must supply fresh input for another call.
 - In the sequential retry path, committed, oversized, cancelled, or expired
@@ -318,18 +319,15 @@ from `Upload` to `Bidi`. Start polling the call with `tokio::spawn(call)`
 before filling the queue. Send the messages, then call `sender.close()`
 when finished. The response side stays open.
 
-- If the client finishes sending and gets only retryable error trailers,
-  it can resend the saved messages in order. The caller sees only the
-  winning response stream.
-- If the server rejects the request while the sender is still open, the
-  native client returns the error. In the [same test with Python and Go](evidence/grpc-a6-bidi-replay/README.md),
-  both retried with the sender open.
-- **A successful `sender.send(message).await` means the local queue accepted the message.**
-  The server might never read it. For example, in the
-  [three-message test](evidence/grpc-a6-bidi-replay/README.md#writing-after-a-rejection),
-  Rust accepted a third write in two of five calls after the relay
-  forwarded a trailers-only error. The handler never read the third
-  message. Use a server acknowledgement to decide where to resume.
+- **Keep the same sender.** If the server reads `a` and `b` and returns
+  only retryable error trailers, the client can start another attempt
+  without waiting for `c` or a half-close. It sends `a` and `b` again
+  before any new input. In the [three-client comparison](evidence/grpc-a6-bidi-replay/README.md#retrying-with-an-open-sender),
+  all three replacement handlers read `a`, `b`, `c` in order.
+- **Respect queue pressure.** During backoff a full queue makes
+  `sender.send(message).await` wait. A successful send means the local
+  queue accepted the message. Use a server acknowledgement to decide
+  where to resume if the call ultimately fails.
 - Once ordinary response headers arrive, the client cannot retry. Keep
   reading `stream.message().await` to the end. An error can arrive before
   the first reply or after earlier replies.
@@ -617,9 +615,10 @@ executions; attempts are client-side sends. Baseline policy unless stated:
     counter == 1; no retry (committed at headers).
 32. Two buffered messages and a request half-close, followed by trailers-only
     UNAVAILABLE and then OK → two ordered uploads and one reported retry
-    for both native client-streaming and bidirectional calls. Ordinary
-    response headers, a still-open producer, an incomplete buffer or
-    only a transport reset → no policy replay.
+    for both native client-streaming and bidirectional calls. With an open
+    sender, only bidirectional calls replay the prefix and continue with
+    new input. Ordinary headers, incomplete replay storage or only a
+    transport reset → no policy replay.
 
 ### 14.3 Budgets
 
@@ -686,15 +685,11 @@ Each policy attempt re-acquires a connection through the pool/LB in force:
    as 5; vector 12 follows that. Do we also want a loud diagnostic (log /
    channelz trace event) when clamping, so operators notice the silent
    reduction?
-2. **Bidirectional replay.** The [commitment comparison](#when-a-bidirectional-call-fails)
-   covers a completed request and an open sender with no further writes.
-   Decide how to admit new input during backoff without reordering messages
-   or exceeding the shared buffer limit.
-3. **`"0s"` backoff/pushback semantics:** vector 13 accepts `"0s"`. A zero
+2. **`"0s"` backoff/pushback semantics:** vector 13 accepts `"0s"`. A zero
    initial backoff plus jitter yields ~zero sleeps (hot retry loop until
    throttling or attempts bite). Should `initialBackoff: "0s"` be invalid,
    or is operator's-choice with the attempt cap sufficient?
-4. **Throttler scope:** the bucket is channel-lineage-wide. With a shared
+3. **Throttler scope:** the bucket is channel-lineage-wide. With a shared
    `Channel` serving hot and cold methods, one method's outage throttles
    the other's retries. Acceptable per A6, or do we want a documented
    per-method opt-out later?

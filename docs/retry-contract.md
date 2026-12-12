@@ -108,8 +108,9 @@ can remain eligible for policy retry. Streaming tests cover both accept shapes:
 - stream-created-then-cancelled matches the explicit
   streaming-transport-cancel verdict.
 
-Native client-streaming and bidirectional calls can retry completely
-buffered input. The channel counts these calls with a status-based retry
+Native client-streaming calls can retry complete uploads. Bidirectional
+calls can also replay a bounded prefix and resume a live sender.
+The channel counts these calls with a status-based retry
 policy, plus all unary and server-streaming calls, in
 [`RetryStats`](../pbrs-grpc/src/client/retry.rs). Read the counters with
 `Channel::retry_stats`.
@@ -140,17 +141,25 @@ retryable trailers-only failure. Use idempotent handlers or deduplication
 because the server may process every message again. The client preserves
 the encoded bytes and order. Ordinary headers, incomplete storage or
 negative pushback stop replay. For live input, the first attempt sends
-while the producer is running. A retry requires the pump to observe
-the end of the input. Both client-streaming sender modes match grpcio
+while the producer is running. A client-streaming retry requires the pump
+to observe end of input. Both client-streaming sender modes match grpcio
 and the archived grpc-java observations on the gated and closed cases.
 [Buffer limits](service-config.md#63-replay-byte-budget-rt-06) ·
 [Upload replay, with closed and live inputs](evidence/grpc-a6-closed-upload-replay-20261207/README.md)
 
-Bidirectional replay also requires the client to queue the request
-half-close successfully. This applies even if all messages fit in the
-queue before the first poll. An open sender at rejection or a failed
-write prevents replay. Once the server sends ordinary headers, the
-response stream can deliver replies while the client continues sending.
+A bidirectional call can retry without waiting for the sender to close.
+The failed writer exits before the replacement takes the same receiver.
+The replacement sends the saved envelopes, then any messages taken out
+of the queue but still awaiting encoding, then new input. Each new
+envelope counts toward the original replay limits. No send permit or
+stream is held during backoff. Once ordinary headers arrive, the response
+stream can deliver replies while the client continues sending.
+
+A request closed before the first poll uses the preclosed path and
+still needs a successful request half-close for bidirectional replay.
+A local producer failure observed by the writer or at the front of the
+queue after backoff stops the retry. The application still needs to read
+the final status even if its last write succeeded.
 [Bidirectional example and peer comparison](service-config.md#when-a-bidirectional-call-fails)
 
 Client-streaming credits a successful call once after the peer supplies the
@@ -328,7 +337,7 @@ In `pbrs-grpc/tests/retry_safety.rs`, deterministic test fixtures reproduce this
 That helper only retries when `open()` fails *before* request `DATA` frames are
 sent. Once `open()` returns, the caller-held `StreamSender` takes over and no
 automatic transport retry is attempted. A [configured policy](#streaming-request-accounting)
-can separately retry complete input on a qualifying peer status.
+can separately replay buffered input on a qualifying peer status.
 
 ---
 
