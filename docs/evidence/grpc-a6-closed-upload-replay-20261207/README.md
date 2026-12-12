@@ -1,4 +1,88 @@
-# Two-message client-streaming replay
+# Client-streaming retries before and after request EOF
+
+## When the server rejects an open upload
+
+**GF-07g · December 12, 2026.** On [`2acbea6`](https://github.com/mingley/pure-protobuf/tree/2acbea684040772d867d60162641fcc404b51e3f),
+a native client-streaming call with one response can retry a completed
+upload. It returned `UNAVAILABLE` if the server rejected the upload
+before the sender closed. This differs from a [bidirectional call](../grpc-a6-bidi-replay/README.md#retrying-with-an-open-sender).
+
+The server read `a` and `b`, then rejected the first attempt with
+`UNAVAILABLE`. A relay released `c` only after forwarding the terminal
+headers. The [45 calls](../grpc-a6-bidi-replay/upload.jsonl) cover five
+runs of each combination. Each cell counts calls with a second attempt.
+
+| First response | Retry policy | Rust | grpcio | grpc-go |
+| --- | --- | --- | --- | --- |
+| Trailers only | Enabled | 0/5 | 5/5 | 5/5 |
+| Ordinary headers, then trailers | Enabled | 0/5 | 0/5 | 0/5 |
+| Trailers only | Disabled | 0/5 | 0/5 | 0/5 |
+
+Every second handler received `grpc-previous-rpc-attempts: 1`, read
+`a`, `b`, `c` and EOF in order, and returned one `ok` reply. All first
+handlers read only `a` and `b`. In the first row Rust accepted two third
+writes locally and cancelled three. In two Go calls the relay even saw
+`c` on the first stream after the rejection. **Check the final response
+before assuming delivery.** The first handler can run again on retry.
+
+The [checker](../grpc-a6-bidi-replay/upload.py) separates the write
+result, complete request envelopes at the relay (`wire`), handler reads
+(`messages`) and the frame sequence (`trace`, where `end` marks request
+END_STREAM). In the two control rows grpcio sometimes surfaced a local
+write error as `INTERNAL` after the server sent `UNAVAILABLE`. The capture
+records both the response read and the final status. Local write outcomes
+can race with shutdown. This comparison checks message delivery and
+commitment. It does not establish when an SDK processes the rejection.
+
+The [native driver](native.rs) uses `Channel::client_streaming` with a
+one-item queue. The [Go driver](../grpc-a6-bidi-replay/peer.go) uses
+`GenericClientStream.Send` and `CloseAndRecv`. The [Python driver](../grpc-a6-bidi-replay/probe.py)
+uses `grpc.aio.Channel.stream_unary`. All three use loopback HTTP/2,
+an eight-second deadline and a fifteen-second harness timeout. The
+policy allows two attempts for `UNAVAILABLE` with 25 ms initial and
+maximum backoff. The control passes an empty service config.
+
+### Repeat the open upload comparison
+
+From the project root, inspect the saved results using Python alone.
+
+```sh
+python3 -B docs/evidence/grpc-a6-bidi-replay/upload.py
+python3 -B docs/evidence/grpc-a6-bidi-replay/test_between.py
+```
+
+To run all three clients, use Linux x86-64, CPython 3.12.14, Rust 1.100.0,
+protoc 35.1 and Go 1.25.3. The [Go module](../../../tests/interop/go/go.mod)
+pins grpc-go `dd51b1c90aaf`. Keep the drivers from this checkout and
+set `source` to the Rust revision under test. The last four commands
+also check all six completed-input controls.
+
+```sh
+set -eu
+repo=$PWD
+source=$repo
+ev=$repo/docs/evidence/grpc-a6-bidi-replay
+upload=$repo/docs/evidence/grpc-a6-closed-upload-replay-20261207
+build=$repo/docs/evidence/grpc-a6-pushback-20261207/build_native.py
+work=$(mktemp -d)
+printf '%s\n' 'grpcio==1.84.0 --hash=sha256:b44f0a0fc7bc6677d38cc80bca1a32814ce6c8f200fb8b3c1a61c9d77eaefbf3' > "$work/requirements.txt"
+python3.12 -m pip install --no-deps --only-binary=:all: --require-hashes \
+    --target "$work/wheel" -r "$work/requirements.txt"
+export PYTHONPATH="$work/wheel"
+(cd "$source" && python3.12 -B "$build" --source "$upload/native.rs" "$work/native")
+(cd tests/interop/go && go build -mod=readonly -o "$work/grpc-go" "$ev/peer.go")
+python3.12 -B "$ev/upload.py" --capture "$work/native" "$work/grpc-go" > "$work/upload.jsonl"
+python3 -B "$ev/upload.py" --results "$work/upload.jsonl"
+python3.12 -B "$upload/oracle.py" "$work/native" > "$work/native-live.jsonl"
+diff -u "$upload/native-live.jsonl" "$work/native-live.jsonl"
+python3.12 -B "$upload/oracle.py" grpcio > "$work/grpcio.jsonl"
+diff -u "$upload/grpcio.jsonl" "$work/grpcio.jsonl"
+```
+
+**Next step for GF-07h.** Preserve a bounded prefix and the live
+producer for this single-response case. Keep the winning response
+authoritative if it arrives while the sender is blocked. Test both
+early rejection and early success under send backpressure.
 
 ## Live and preclosed producers on 2026-12-12
 

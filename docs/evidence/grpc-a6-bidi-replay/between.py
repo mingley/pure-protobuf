@@ -29,18 +29,34 @@ def position(times, marker):
     return "ambiguous"
 
 
-def check(row, archived=False):
+def check_traffic(row):
     peer, failure, attempts = row["peer"], row["failure"], row["attempts"]
     assert (peer, failure) in CASES and len(attempts) in (1, 2)
     headers, retried = failure == "headers", len(attempts) == 2
-    if archived:
-        assert retried == (peer != "native" and not headers)
     assert row["write"] in {
         "native": ("accepted", "cancelled"),
         "grpcio": ("accepted", "finished", "internal", "unavailable"),
         "grpc-go": ("accepted", "eof"),
     }[peer]
     assert ("read_status" in row) == (peer == "grpcio")
+    first = attempts[0]
+    assert first["previous"] is None and first["messages"] == ["a", "b"]
+    assert first["wire"] in ("ab", "abc")
+    trace = ["headers", "terminal"] if headers else ["terminal"]
+    if first["wire"] == "abc":
+        trace.append("c")
+    assert first["trace"] in (trace, trace + ["end"])
+    if retried:
+        assert not headers and row["write"] == "accepted"
+        assert attempts[1] == dict(previous="1", messages=["a", "b", "c"], wire="abc",
+                                   trace=["c", "end", "headers", "data", "terminal"])
+    return peer, headers, retried
+
+
+def check(row, archived=False):
+    peer, headers, retried = check_traffic(row)
+    if archived:
+        assert retried == (peer != "native" and not headers)
     if peer == "grpcio":
         if headers and row["write"] == "internal":
             assert row["read_status"] in ("INTERNAL", "UNAVAILABLE")
@@ -55,18 +71,8 @@ def check(row, archived=False):
         "grpcio": "metadata-returned" if headers else "empty-metadata",
         "grpc-go": "header-returned" if headers or retried else "nil-header",
     }[peer]
-    first = attempts[0]
-    assert first["previous"] is None and first["messages"] == ["a", "b"]
-    assert first["wire"] in ("ab", "abc")
-    trace = ["headers", "terminal"] if headers else ["terminal"]
-    if first["wire"] == "abc":
-        trace.append("c")
-    assert first["trace"] in (trace, trace + ["end"])
     if retried:
-        assert not headers and row["write"] == "accepted"
         assert t["replacement"] >= t["received_b"]
-        assert attempts[1] == dict(previous="1", messages=["a", "b", "c"], wire="abc",
-                                   trace=["c", "end", "headers", "data", "terminal"])
         assert row["published"] == ["ok"] and row["status"] == "OK"
     else:
         assert row["published"] == (["headers"] if headers else [])

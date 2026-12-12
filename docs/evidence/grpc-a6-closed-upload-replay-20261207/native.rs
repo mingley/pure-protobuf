@@ -17,6 +17,12 @@ async fn main() {
         .unwrap()
         .service_config(&args[4])
         .unwrap();
+    let late = args[3] == "upload";
+    let channel = if late {
+        channel.stream_buffer(1)
+    } else {
+        channel
+    };
     let mut req = Request::new(());
     req.set_timeout(Duration::from_secs(8));
     let (sender, call) =
@@ -31,8 +37,19 @@ async fn main() {
         let pending = tokio::spawn(call);
         sender.send(msg("a")).await.unwrap();
         let mut gate = tokio::net::TcpStream::connect(&args[2]).await.unwrap();
-        assert_eq!(gate.read_u8().await.unwrap(), b'R');
+        assert_eq!(
+            gate.read_u8().await.unwrap(),
+            if late { b'B' } else { b'R' }
+        );
         sender.send(msg("b")).await.unwrap();
+        if late {
+            assert_eq!(gate.read_u8().await.unwrap(), b'C');
+            match sender.send(msg("c")).await {
+                Ok(()) => println!("accepted"),
+                Err(status) if status.code() == Code::Cancelled => println!("cancelled"),
+                Err(status) => panic!("unexpected third write: {status:?}"),
+            }
+        }
         sender.close();
         pending.await.unwrap()
     };

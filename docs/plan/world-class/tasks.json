@@ -13737,7 +13737,8 @@
   {
    "id": "GF-07g",
    "title": "Compare client-streaming retries when the server rejects an open upload",
-   "status": "pending",
+   "status": "done",
+   "implementer": "Codex",
    "lane": "GF",
    "milestone": "M7",
    "priority": "P1",
@@ -13779,7 +13780,68 @@
     "FL-09"
    ],
    "evidence": [
-    "The six existing client-streaming comparisons cover completed input. GF-07f exercises rejection before EOF only for bidirectional methods."
+    "2acbea684040772d867d60162641fcc404b51e3f, 2026-12-12. The server rejected a client upload after a and b. Only then could the client send c and close. Rust 1.100.0 retried none of five eligible calls and returned UNAVAILABLE. grpcio 1.84.0 and grpc-go dd51b1c90aaf on Go 1.25.3 retried all five each. Each replacement read a, b, c and EOF and replied ok. Both controls stopped after one attempt on all three clients.",
+    "python3 -B docs/evidence/grpc-a6-bidi-replay/upload.py checks the 45 archived calls. The open upload guide in docs/evidence/grpc-a6-closed-upload-replay-20261207/README.md reproduces the comparison. Across five runs each peer had 25 eligible calls and 50 controls. The delivery gap persisted. Rust accepted ten third writes in those 25 calls but no handler read them.",
+    "The six completed uploads still match the saved Rust and Python results. The eight bidirectional cases on all three clients, their late-write controls and five offline checker tests also passed. GF-07h tracks the single-response gap. No production or benchmark change."
+   ]
+  },
+  {
+   "id": "GF-07h",
+   "title": "Resume a bounded live client upload after a retryable rejection before EOF",
+   "status": "pending",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "coordinator",
+   "size": "M",
+   "depends_on": [
+    "GF-07g"
+   ],
+   "read": [
+    "docs/evidence/grpc-a6-closed-upload-replay-20261207/README.md",
+    "docs/evidence/grpc-a6-bidi-replay/README.md",
+    "docs/service-config.md",
+    "pbrs-grpc/src/client/streaming/upload_retry.rs",
+    "docs/retry-contract.md",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/tests/early_upload_response.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/",
+    "pbrs-grpc/tests/policy_retry.rs",
+    "pbrs-grpc/tests/early_upload_response.rs",
+    "docs/evidence/grpc-a6-closed-upload-replay-20261207/",
+    "docs/evidence/grpc-a6-bidi-replay/",
+    "docs/gap-audit.md",
+    "docs/service-config.md",
+    "docs/grfc.md",
+    "docs/grpc.md",
+    "docs/status.md",
+    "docs/retry-contract.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "For native Channel::client_streaming with a status retry policy, replay a bounded prefix in order and resume the live producer on an eligible trailers-only rejection. Preserve early successful responses. Keep Tower and bidirectional behavior independent.",
+   "accept": [
+    "Reproduce GF-07g on current main and add a failing native wire test before changing behavior. Use a one-item queue. Gate c on rejection after a and b. Verify previous-attempts metadata, exact replay order, request EOF and a single visible successful reply.",
+    "Keep the original six upload controls and the bidirectional comparisons. Cover ordinary headers, no policy, buffer overflow, local sender errors, refused pushback, cancellation and deadline. Verify early success wins over a blocked sender and release send permits during backoff.",
+    "Use the shared producer and budget invariants where applicable. Do not assume bidirectional response timing applies to a unary reply. Check the idle producer separately. Preserve the original transcripts, compare both pinned clients again and explain any difference in delivery or commitment."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F2",
+    "F4"
+   ],
+   "relates": [
+    "GF-07b",
+    "GF-07f",
+    "FL-09"
+   ],
+   "evidence": [
+    "At 2acbea6 the live upload path in Attempt::run requires the writer to finish. The StillOpen case of live_upload_replays_only_complete_uncommitted_messages codifies the old behavior. See docs/evidence/grpc-a6-bidi-replay/upload.jsonl."
    ]
   },
   {

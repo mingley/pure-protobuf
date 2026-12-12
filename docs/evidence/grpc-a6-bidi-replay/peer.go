@@ -22,6 +22,41 @@ func check(err error) {
 	}
 }
 
+// Use the same Send and CloseAndRecv operations as a generated upload client.
+func upload(ctx context.Context, conn *grpc.ClientConn, gate net.Conn) {
+	stream, err := conn.NewStream(ctx, &grpc.StreamDesc{ClientStreams: true}, "/oracle.Input/Upload")
+	check(err)
+	call := grpc.GenericClientStream[wrapperspb.StringValue, wrapperspb.StringValue]{ClientStream: stream}
+	check(call.Send(wrapperspb.String("a")))
+	sendAfter := func(marker byte, value string) error {
+		var token [1]byte
+		_, err := io.ReadFull(gate, token[:])
+		check(err)
+		if token[0] != marker {
+			panic("unexpected upload gate")
+		}
+		return call.Send(wrapperspb.String(value))
+	}
+	check(sendAfter('B', "b"))
+	err = sendAfter('C', "c")
+	if err == io.EOF {
+		fmt.Println("eof")
+	} else {
+		check(err)
+		fmt.Println("accepted")
+	}
+	reply, err := call.CloseAndRecv()
+	if status.Code(err) == codes.Unavailable && status.Convert(err).Message() == "scripted" {
+		fmt.Println("UNAVAILABLE")
+		return
+	}
+	check(err)
+	if reply.Value != "ok" {
+		panic("unexpected upload response")
+	}
+	fmt.Println("OK")
+}
+
 // Keep receiving while SendMsg waits for the transport or a retry.
 func lateWrite(call grpc.ClientStream, gate net.Conn, origin time.Time) string {
 	var token [1]byte
@@ -55,6 +90,10 @@ func main() {
 	check(gate.SetDeadline(time.Now().Add(8 * time.Second)))
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
+	if producer == "upload" {
+		upload(ctx, conn, gate)
+		return
+	}
 	call, err := conn.NewStream(ctx, &grpc.StreamDesc{ClientStreams: true, ServerStreams: true}, "/oracle.Input/Bidi")
 	check(err)
 	check(call.SendMsg(wrapperspb.String("a")))

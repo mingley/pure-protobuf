@@ -3,6 +3,7 @@ from copy import deepcopy
 import json
 import unittest
 
+import upload
 from between import ARCHIVE, check, position
 
 
@@ -39,6 +40,29 @@ class BetweenTests(unittest.TestCase):
         row["attempts"][0]["messages"].append("c")
         with self.assertRaises(AssertionError):
             check(row)
+
+
+class UploadTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = [json.loads(line) for line in upload.ARCHIVE.read_text().splitlines()]
+
+    def test_only_uncommitted_policy_calls_may_retry(self):
+        won = next(r for r in self.rows if r["peer"] == "grpc-go" and r["status"] == "OK")
+        upload.check(won, archived=True)
+        for row in [dict(won, policy=False), dict(won, reply=None), dict(won, write="eof")]:
+            with self.assertRaises(AssertionError):
+                upload.check(row)
+        committed = deepcopy(won)
+        committed["failure"] = "headers"
+        committed["attempts"][0]["trace"].insert(0, "headers")
+        with self.assertRaises(AssertionError):
+            upload.check(committed)
+
+    def test_write_acceptance_cannot_substitute_for_a_response(self):
+        row = next(r for r in self.rows if r["peer"] == "native" and r["write"] == "accepted")
+        upload.check(row, archived=True)
+        with self.assertRaises(AssertionError):
+            upload.check(dict(row, status="OK", reply="ok"))
 
 
 if __name__ == "__main__":

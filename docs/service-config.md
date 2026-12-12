@@ -244,8 +244,14 @@ by the peer probe.
 queue. The first attempt sends as messages arrive. Close every sender
 when finished. Once the client drains the input, a matching trailers-only
 error can trigger a retry from the first message using the saved bytes.
-An error while the producer is still open never replays a prefix.
 A small batch that fits in the queue can also close before the first poll.
+
+**If the server rejects a client upload before the sender closes, the
+native client returns the error.** A local send may still succeed. In the
+[open upload comparison](evidence/grpc-a6-closed-upload-replay-20261207/README.md#when-the-server-rejects-an-open-upload),
+the handler serving the Rust client never saw the third message. Python and Go clients
+retried and delivered all three. Check the call result before recording
+success. Retry the whole operation only if it is safe to repeat.
 
 The [two-message example](evidence/grpc-a6-closed-upload-replay-20261207/native.rs)
 shows both patterns. Its live producer waits for the server to receive

@@ -20,7 +20,8 @@ row covers two calls. [Rust at `044eb55`](native.jsonl) sent once in
 all eight. [Rust at `2e792fa`](native-complete.jsonl) recovered the
 closed case. Only the open, policy-enabled trailers-only case changed
 in GF-07f. The [client-streaming control](../grpc-a6-closed-upload-replay-20261207/README.md)
-still matched all six saved results.
+still matched all six saved results. See the [separate open upload comparison](../grpc-a6-closed-upload-replay-20261207/README.md#when-the-server-rejects-an-open-upload)
+for calls that return one response.
 
 ## Retrying with an open sender
 
