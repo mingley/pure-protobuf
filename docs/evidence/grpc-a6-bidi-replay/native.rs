@@ -31,13 +31,33 @@ async fn main() {
     let pending = tokio::spawn(call);
     sender.send(request("a")).await.unwrap();
     assert_eq!(gate.read_u8().await.unwrap(), b'B');
+    let origin = std::time::Instant::now();
     sender.send(request("b")).await.unwrap();
+    let (mut release, mut ack) = gate.into_split();
+    let mut late = None;
     let held = match args[3].as_str() {
         "closed" => {
             sender.close();
             None
         }
         "open" => Some(sender),
+        "late" => {
+            late = Some(tokio::spawn(async move {
+                assert_eq!(release.read_u8().await.unwrap(), b'C');
+                let message = request("c");
+                let start = origin.elapsed().as_nanos();
+                let result = sender.send(message).await;
+                let end = origin.elapsed().as_nanos();
+                let outcome = match result {
+                    Ok(()) => "accepted",
+                    Err(status) if status.code() == Code::Cancelled => "cancelled",
+                    Err(status) => panic!("unexpected third write: {status:?}"),
+                };
+                sender.close();
+                format!("write {outcome} {start} {end}")
+            }));
+            None
+        }
         _ => panic!("unexpected producer"),
     };
 
@@ -51,7 +71,7 @@ async fn main() {
             if let Some(stage) = response.metadata().get("x-stage") {
                 assert_eq!(stage, "open");
                 println!("headers");
-                gate.write_all(b"H").await.unwrap();
+                ack.write_all(b"H").await.unwrap();
             }
             let mut stream = response.into_inner();
             loop {
@@ -60,7 +80,7 @@ async fn main() {
                         let value = reply.message().to_str().unwrap();
                         println!("{value}");
                         if value == "early" {
-                            gate.write_all(b"M").await.unwrap();
+                            ack.write_all(b"M").await.unwrap();
                         }
                     }
                     Ok(None) => {
@@ -76,4 +96,7 @@ async fn main() {
         }
     }
     drop(held);
+    if let Some(task) = late {
+        println!("{}", task.await.unwrap());
+    }
 }

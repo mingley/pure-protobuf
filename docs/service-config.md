@@ -324,6 +324,12 @@ when finished. The response side stays open.
 - If the server rejects the request while the sender is still open, the
   native client returns the error. In the [same test with Python and Go](evidence/grpc-a6-bidi-replay/README.md),
   both retried with the sender open.
+- **A successful `sender.send(message).await` means the local queue accepted the message.**
+  The server might never read it. For example, in the
+  [three-message test](evidence/grpc-a6-bidi-replay/README.md#writing-after-a-rejection),
+  Rust accepted a third write in two of five calls after the relay
+  forwarded a trailers-only error. The handler never read the third
+  message. Use a server acknowledgement to decide where to resume.
 - Once ordinary response headers arrive, the client cannot retry. Keep
   reading `stream.message().await` to the end. An error can arrive before
   the first reply or after earlier replies.

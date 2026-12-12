@@ -13630,7 +13630,8 @@
   {
    "id": "GF-07e",
    "title": "Observe a new bidirectional write between retry attempts",
-   "status": "pending",
+   "status": "done",
+   "implementer": "Codex",
    "lane": "GF",
    "milestone": "M7",
    "priority": "P1",
@@ -13669,7 +13670,64 @@
     "FL-09"
    ],
    "evidence": [
-    "At 2e792fa the open, policy-enabled trailers-only case still ends in UNAVAILABLE on one native attempt. Both pinned peers retry and return OK. The producer sends nothing new in that baseline."
+    "a409458bbe1cb17ff995b00f291334f8c0e5dd2a, 2026-12-12. The native client accepted two of five third writes locally after the relay forwarded trailers-only UNAVAILABLE. The server read a and b in all five, never c. Both grpcio 1.84.0 and grpc-go dd51b1c90aaf retried in every such call. Each replacement handler read a, b, c and EOF. All 15 committed controls stopped after one attempt.",
+    "python3 -B docs/evidence/grpc-a6-bidi-replay/between.py checks the 30 saved cases. The adjacent README documents the public entry points, exact peer versions, write marker bounds, three ambiguous Go return markers and the grpcio read versus final status difference. test_between.py checks timing and wire controls. The original 24 client observations still match.",
+    "Five more 30-call runs passed the transcript checks. Running the guide from a fresh consumer exercised all three clients and passed 133 tests in five Rust suites. No production code or throughput change. GF-07f tracks the open producer."
+   ]
+  },
+  {
+   "id": "GF-07f",
+   "title": "Keep a bounded bidirectional sender usable across a retryable rejection",
+   "status": "pending",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "coordinator",
+   "size": "M",
+   "depends_on": [
+    "GF-07e"
+   ],
+   "read": [
+    "docs/evidence/grpc-a6-bidi-replay/README.md",
+    "docs/service-config.md",
+    "docs/retry-contract.md",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/client/streaming/upload_retry.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/",
+    "pbrs-grpc/tests/policy_retry.rs",
+    "docs/evidence/grpc-a6-bidi-replay/",
+    "docs/grpc.md",
+    "docs/status.md",
+    "docs/grfc.md",
+    "docs/service-config.md",
+    "docs/retry-contract.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "For a native bidirectional request with a status retry policy, preserve the still-open input through an eligible rejection. Send the retained prefix before new messages and avoid polling the producer twice. Keep Tower and client-streaming behavior separate.",
+   "accept": [
+    "Reproduce the held-open and late-write cases on current main. A retry must start even without another write or EOF. Through Channel::bidi verify both the original two-message replacement with no half-close and ordered a, b, c with half-close, previous-attempts metadata and a single visible success.",
+    "Use a one-item queue and a blocked writer. Prove that a message accepted during the handoff is neither dropped nor duplicated. Preserve compression, caller backpressure, bounded per-call and shared storage, and release of send permits during backoff.",
+    "Keep all response commitment, pushback, throttling, overflow, failed producer, reset and no-policy controls. Cover cancellation and deadline while sending and waiting. Preserve the original transcripts and compare new ones with both pinned peers. Document handler repetition risk."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F2",
+    "F4"
+   ],
+   "relates": [
+    "GF-07b",
+    "GF-07d",
+    "FL-09"
+   ],
+   "evidence": [
+    "See docs/evidence/grpc-a6-bidi-replay/between.jsonl for handler reads, wire bytes and API outcomes on a409458. Write timing can race with stream closure. Match delivery and commitment without prescribing a return instant."
    ]
   },
   {

@@ -28,8 +28,8 @@ still matched all six saved results.
 **Remaining difference.** When the sender is open, the native client
 cannot tell whether more messages will follow. It returns the error.
 Both peers replayed the two messages already sent. This probe keeps
-the sender open without writing again. GF-07e tracks what happens to
-a new write between attempts.
+the sender open without writing again. The [third-write test](#writing-after-a-rejection)
+below adds input while the rejection is in flight.
 
 ## What the probe observes
 
@@ -66,8 +66,62 @@ a new write between attempts.
 explains why receiving ordinary headers rules out another attempt.
 [Previous-attempt metadata](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#exposed-retry-metadata)
 lets the handler distinguish executions. This comparison covers small
-messages and one retry. It leaves new writes during backoff, buffer limits,
-compression, concurrent cancellation, TLS and other SDKs unverified.
+messages and one retry. Buffer limits, compression, concurrent
+cancellation, TLS and other SDKs remain outside the peer comparison.
+
+## Writing after a rejection
+
+**GF-07e · December 12, 2026.** A successful send can leave the server
+unaware of the message. The [Rust client at `a409458`](https://github.com/mingley/pure-protobuf/tree/a409458bbe1cb17ff995b00f291334f8c0e5dd2a)
+accepted two of five third writes after a trailers-only failure crossed
+the relay. The handler read just `a` and `b` in all five calls.
+
+We kept the sender open. After the relay forwarded the first server's
+`UNAVAILABLE` trailers, a control socket released the client to send
+`c` and finish writing. The response reader ran concurrently. Here are
+the five [captured calls](between.jsonl) per client without prior response
+headers. Counts describe this capture. Scheduling can change them.
+
+| Client | Write of `c` | Handler reads | Write markers compared with replacement HEADERS | Final result |
+| --- | --- | --- | --- | --- |
+| pbrs-grpc | 2 accepted, 3 cancelled | `ab` | No replacement | 5 UNAVAILABLE |
+| grpcio | 5 accepted | `ab` then `abc` | 5 starts before, 5 returns after | 5 OK |
+| grpc-go | 5 accepted | `ab` then `abc` | 5 starts before, 2 returns before, 3 returns ambiguous | 5 OK |
+
+Each replacement carried `grpc-previous-rpc-attempts: 1`, delivered
+`a`, `b`, `c` exactly once each in that order, and reached request EOF
+before replying `ok`. In two Go calls, the relay also saw `c` on the first
+stream after the terminal headers. The first handler had already stopped
+reading. The transcript separates API acceptance (`write`), complete
+request envelopes at the relay (`wire`) and handler reads (`messages`).
+The request events `c` and `end` mark the first bytes of the third
+envelope and END_STREAM in the ordered frame trace.
+
+**Committed control.** The server waited for the client to acknowledge
+`x-stage: open` before sending the same error. All 15 calls stopped after
+one attempt. Rust accepted all five writes locally and Go returned EOF on
+all five. Both returned UNAVAILABLE. In these five Python calls the write
+raised INTERNAL. The response reader saw INTERNAL four times and
+UNAVAILABLE once. After joining the writer, `call.code()` reported
+INTERNAL in all five. The handler called `abort(UNAVAILABLE)` in every
+case. The Python result describes this race in grpcio 1.84.0.
+
+**How to read the timing.** All participants ran on the same Linux host.
+The client sampled its monotonic clock after receiving permission to send
+`b` and before sending it. That origin falls between release of `b`
+(relay time zero) and handler receipt (`received_b`). For a client elapsed
+time `t` immediately before or after the call to send `c`, the relay-time
+bounds in nanoseconds are `max(release_c, t)` and `received_b + t`.
+[The checker](between.py) compares both bounds to the relay reading the
+nine-byte frame header for the replacement request. Overlap or equality
+is ambiguous. This does not reveal when an SDK processed the rejection,
+entered backoff or transmitted headers. The gate confirms only that the
+relay wrote and drained the rejection before authorizing the third write.
+
+**Next step for GF-07f.** Keep a bounded copy of the uncommitted prefix
+and keep the sender usable. The replacement must send that prefix before
+newly accepted input, even when the sender has yet to close. Preserve the
+ordinary-header control, byte limits and cancellation under backpressure.
 
 ## Replay the comparison
 
@@ -75,6 +129,8 @@ From the repository root, Python alone can validate the saved transcripts.
 
 ```sh
 python3 -B docs/evidence/grpc-a6-bidi-replay/replay.py
+python3 -B docs/evidence/grpc-a6-bidi-replay/between.py
+python3 -B docs/evidence/grpc-a6-bidi-replay/test_between.py
 ```
 
 To repeat on a checkout, use Linux x86-64, CPython 3.12.14, Rust 1.100.0,
@@ -109,17 +165,24 @@ for peer in native grpcio grpc-go; do
     if [ "$peer" = native ]; then reference=$expected; fi
     diff -u "$ev/$reference.jsonl" "$work/$peer.jsonl"
 done
+python3.12 -B "$ev/between.py" --capture "$work/native" "$work/grpc-go" > "$work/between.jsonl"
+python3.12 -B "$ev/between.py" --results "$work/between.jsonl"
 (cd "$source" && cargo test --locked -p pbrs-grpc --test rpc --test gaps \
     --test policy_retry --test streaming_final_status --test retry_safety)
 ```
+
+The `--results` report groups fresh results by observed outcome and timing.
+Compare handler order and attempts with the saved table. Exact times and
+race counts vary. Each RPC has an eight-second deadline, and each case
+has a fifteen-second harness timeout.
 
 The five Rust suites passed 133 tests at `2e792fa` and 128 at `044eb55`.
 The five new [wire tests](../../../pbrs-grpc/tests/policy_retry.rs) also
 passed on Rust 1.85.0. They cover input closed before polling, a live
 one-slot queue, byte-identical compressed replay, a blocked log callback,
 request cancellation under flow control, limits, throttling, pushback,
-deadline expiry and early responses. These are native tests. Only the
-eight cases in the table compare SDKs.
+deadline expiry and early responses. These are native tests. The two
+peer comparisons use the public drivers above.
 
 To check just the new behavior locally, run these commands from the root.
 

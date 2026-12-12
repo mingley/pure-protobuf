@@ -22,6 +22,28 @@ func check(err error) {
 	}
 }
 
+// Keep receiving while SendMsg waits for the transport or a retry.
+func lateWrite(call grpc.ClientStream, gate net.Conn, origin time.Time) string {
+	var token [1]byte
+	_, err := io.ReadFull(gate, token[:])
+	check(err)
+	if token[0] != 'C' {
+		panic("missing rejection")
+	}
+	message := wrapperspb.String("c")
+	start := time.Since(origin).Nanoseconds()
+	err = call.SendMsg(message)
+	end := time.Since(origin).Nanoseconds()
+	outcome := "accepted"
+	if err == io.EOF {
+		outcome = "eof"
+	} else {
+		check(err)
+		check(call.CloseSend())
+	}
+	return fmt.Sprintf("write %s %d %d", outcome, start, end)
+}
+
 func main() {
 	address, sync, producer, config := os.Args[1], os.Args[2], os.Args[3], os.Args[4]
 	conn, err := grpc.NewClient("passthrough:///"+address, grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithDefaultServiceConfig(config))
@@ -42,11 +64,16 @@ func main() {
 	if token[0] != 'B' {
 		panic("missing server receipt")
 	}
+	origin := time.Now()
 	check(call.SendMsg(wrapperspb.String("b")))
 	switch producer {
 	case "closed":
 		check(call.CloseSend())
 	case "open":
+	case "late":
+		done := make(chan string, 1)
+		go func() { done <- lateWrite(call, gate, origin) }()
+		defer func() { fmt.Println(<-done) }()
 	default:
 		panic("unexpected producer")
 	}
