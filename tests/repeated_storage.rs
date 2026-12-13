@@ -14,17 +14,17 @@ use std::rc::Rc;
 thread_local! {
     // Const TLS initialization does not allocate. Other harness threads do not
     // contribute to the current measurement.
-    static ALLOCATIONS: Cell<Option<usize>> = const { Cell::new(None) };
+    static ALLOCATIONS: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
 }
 
 struct CountingAllocator;
 
-fn record_allocation(ptr: *mut u8) {
+fn record_allocation(ptr: *mut u8, size: usize) {
     if !ptr.is_null() {
         ALLOCATIONS
             .try_with(|count| {
-                if let Some(value) = count.get() {
-                    count.set(Some(value.saturating_add(1)));
+                if let Some((calls, bytes)) = count.get() {
+                    count.set(Some((calls.saturating_add(1), bytes.saturating_add(size))));
                 }
             })
             .unwrap_or(());
@@ -37,14 +37,14 @@ unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         // SAFETY: GlobalAlloc's caller supplies a valid allocation layout.
         let ptr = unsafe { System.alloc(layout) };
-        record_allocation(ptr);
+        record_allocation(ptr, layout.size());
         ptr
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         // SAFETY: GlobalAlloc's caller supplies a valid allocation layout.
         let ptr = unsafe { System.alloc_zeroed(layout) };
-        record_allocation(ptr);
+        record_allocation(ptr, layout.size());
         ptr
     }
 
@@ -56,7 +56,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         // SAFETY: the caller supplies the live allocation, layout, and valid size.
         let ptr = unsafe { System.realloc(ptr, layout, new_size) };
-        record_allocation(ptr);
+        record_allocation(ptr, new_size);
         ptr
     }
 }
@@ -73,12 +73,18 @@ impl Drop for Disarm {
 }
 
 fn measure<R>(action: impl FnOnce() -> R) -> (R, usize) {
-    ALLOCATIONS.with(|count| count.set(Some(0)));
+    let (result, calls, _) = measure_storage(action);
+    (result, calls)
+}
+
+// Count each successful request, including the full new size on reallocation.
+fn measure_storage<R>(action: impl FnOnce() -> R) -> (R, usize, usize) {
+    ALLOCATIONS.with(|count| count.set(Some((0, 0))));
     let guard = Disarm;
     let result = action();
-    let allocations = ALLOCATIONS.with(|count| count.get().unwrap_or(usize::MAX));
+    let (calls, bytes) = ALLOCATIONS.with(|count| count.get().unwrap_or((usize::MAX, usize::MAX)));
     drop(guard);
-    (result, allocations)
+    (result, calls, bytes)
 }
 
 #[cfg(feature = "conformance")]
@@ -395,6 +401,60 @@ fn packed_first_read_and_two_edits_limit_growth() -> Result<(), Box<dyn std::err
                 assert!(edited.packed_int64().iter().eq(expected));
                 values.reverse();
             }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
+fn packed_wide_prefix_bounds_read_and_edit_storage() -> Result<(), Box<dyn std::error::Error>> {
+    use pbrs::gencode::TestAllTypesProto3;
+    use pbrs::{Parse, Serialize};
+
+    // The first two inputs share their length and first 20 bytes. A batch of
+    // 16 singles can jump from 4 to 18 slots. Starting at 8 would cost 32
+    // extra bytes without changing the request count. With eight pairs the
+    // first read fills 11 slots, so a later push can hide a read regression.
+    // Each row bounds cumulative slots through the read and the two edits.
+    for (wide, tail, count, read_slots, edit_slots) in [
+        (2, 7, 28, 4 + 18 + 36, 4 + 18 + 36),
+        (4, 7, 8, 4 + 8 + 16, 4 + 8 + 16),
+        (3, 128, 8, 4 + 11, 4 + 11 + 22),
+    ] {
+        let mut ids = vec![-1; wide];
+        ids.extend(std::iter::repeat_n(tail, count));
+        let mut source = TestAllTypesProto3::new();
+        source.set_packed_int64(ids.iter().copied());
+        let wire = source.serialize()?;
+
+        for read_first in [false, true] {
+            let mut msg = TestAllTypesProto3::parse(&wire)?;
+            let (calls, bytes) = if read_first {
+                let (matches, calls, bytes) =
+                    measure_storage(|| msg.packed_int64().iter().eq(ids.iter().copied()));
+                assert!(matches);
+                assert!(
+                    bytes <= read_slots * size_of::<i64>(),
+                    "{wide} wide IDs requested {bytes} bytes on first read"
+                );
+                (calls, bytes)
+            } else {
+                (0, 0)
+            };
+            let ((), more_calls, more_bytes) = measure_storage(|| {
+                msg.packed_int64_mut().push(17);
+                msg.packed_int64_mut().push(-2);
+            });
+            let calls = calls + more_calls;
+            let bytes = bytes + more_bytes;
+            assert!(
+                calls <= 3 && bytes <= edit_slots * size_of::<i64>(),
+                "{wide} wide, read first {read_first}: {calls} calls, {bytes} bytes"
+            );
+            let edited = TestAllTypesProto3::parse(&msg.serialize()?)?;
+            let expected = ids.iter().copied().chain([17, -2]);
+            assert!(edited.packed_int64().iter().eq(expected));
         }
     }
     Ok(())
