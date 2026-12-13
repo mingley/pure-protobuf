@@ -888,9 +888,16 @@ impl<T> StreamSender<T> {
     /// Uncompressed unless this sender was built with channel-wide gzip
     /// ([`crate::ChannelConfig::send_compressed`]), the request called
     /// [`crate::Request::set_compress`], or a client interceptor set
-    /// [`crate::Outgoing::set_compress`]. `Err` means the peer is
-    /// gone or the message exceeds the outbound cap. An oversize send
-    /// also ends a server response stream with [`crate::Code::ResourceExhausted`].
+    /// [`crate::Outgoing::set_compress`].
+    ///
+    /// If the queue closes while a write is waiting, that write returns
+    /// [`crate::Code::Cancelled`]. A client response decoder can cause
+    /// this by rejecting a reply.
+    /// For the RPC outcome, await the client-streaming [`crate::Call`] or
+    /// read the bidirectional response with [`crate::Streaming::message`].
+    ///
+    /// Exceeding the outbound cap returns [`crate::Code::ResourceExhausted`]
+    /// and also ends a server response stream with that status.
     pub async fn send(&self, message: T) -> Result<(), Status>
     where
         T: CodecMessage,

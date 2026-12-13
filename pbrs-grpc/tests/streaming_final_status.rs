@@ -21,6 +21,9 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::task::{JoinHandle, JoinSet};
 
+#[path = "streaming_final_status/live_upload.rs"]
+mod live_upload;
+
 const UNARY: &str = "/helloworld.Greeter/SayHello";
 const CLIENT_STREAM: &str = "/helloworld.Greeter/ClientHello";
 const SERVER_STREAM: &str = "/helloworld.Greeter/ServerHello";
@@ -70,6 +73,7 @@ enum Terminal {
     NegativePushback,
     RefusedStream,
     AwaitProducerReset,
+    ReplyDuringUpload,
 }
 
 struct Reply {
@@ -111,6 +115,7 @@ struct Observed {
     waiting_headers: Notify,
     release_headers: Notify,
     cancelled_before_headers: Notify,
+    reset_after_reply: Notify,
 }
 
 struct Peer {
@@ -154,6 +159,10 @@ impl Peer {
                         state.calls.fetch_add(1, Ordering::SeqCst);
                         let state = state.clone();
                         handlers.spawn(async move {
+                            if matches!(reply.terminal, Terminal::ReplyDuringUpload) {
+                                live_upload::reply(request, respond, reply, &state).await;
+                                return;
+                            }
                             let mut recv = request.into_body();
                             if matches!(reply.terminal, Terminal::AwaitProducerReset) {
                                 let chunk = recv.data().await.expect("request body").expect("request DATA");
@@ -251,9 +260,16 @@ impl Peer {
         (channel, peer)
     }
 
-    async fn finish(mut self, expected: usize) {
+    async fn finish(self, expected: usize) {
+        self.finish_counts(expected, expected).await;
+    }
+
+    async fn finish_counts(mut self, expected: usize, half_closes: usize) {
         assert_eq!(self.observed.calls.load(Ordering::SeqCst), expected);
-        assert_eq!(self.observed.half_closes.load(Ordering::SeqCst), expected);
+        assert_eq!(
+            self.observed.half_closes.load(Ordering::SeqCst),
+            half_closes
+        );
         assert_eq!(self.observed.responses.load(Ordering::SeqCst), expected);
         let task = self.task.take().expect("owned raw driver");
         task.abort();
@@ -1131,6 +1147,16 @@ fn begin_upload(
 }
 
 async fn upload_budget_peer(target: Reply, at_threshold: bool) -> (Channel, Peer) {
+    budget_peer(target, at_threshold, RetryScope::All).await
+}
+
+#[derive(Clone, Copy, Debug)]
+enum RetryScope {
+    All,
+    ProbeOnly,
+}
+
+async fn budget_peer(target: Reply, at_threshold: bool, scope: RetryScope) -> (Channel, Peer) {
     let unavailable = || Reply {
         terminal: Terminal::HeadersOnlyUnavailable,
         ..Reply::missing(UNARY)
@@ -1141,13 +1167,21 @@ async fn upload_budget_peer(target: Reply, at_threshold: bool) -> (Channel, Peer
     }
     replies.extend([target, unavailable(), Reply::ok(UNARY)]);
     let (channel, peer) = Peer::start(replies).await;
+    let name = match scope {
+        RetryScope::All => serde_json::json!({}),
+        RetryScope::ProbeOnly => {
+            serde_json::json!({"service":"helloworld.Greeter","method":"SayHello"})
+        }
+    };
+    let config = serde_json::json!({
+        "methodConfig": [{"name": [name], "retryPolicy": {
+            "maxAttempts": 2, "initialBackoff": "0s", "maxBackoff": "0s", "backoffMultiplier": 1,
+            "retryableStatusCodes": ["UNAVAILABLE","DEADLINE_EXCEEDED","INTERNAL"]
+        }}],
+        "retryThrottling": {"maxTokens": 4, "tokenRatio": 4}
+    });
     let channel = channel
-        .service_config(
-            r#"{"methodConfig":[{"name":[{}],"retryPolicy":{
-        "maxAttempts":2,"initialBackoff":"0s","maxBackoff":"0s","backoffMultiplier":1,
-        "retryableStatusCodes":["UNAVAILABLE","DEADLINE_EXCEEDED","INTERNAL"]}}],
-        "retryThrottling":{"maxTokens":4,"tokenRatio":4}}"#,
-        )
+        .service_config(&config.to_string())
         .expect("upload/probe policy");
     if at_threshold {
         let status = bounded(unary_call(&channel, UNARY))
@@ -1441,22 +1475,30 @@ enum DecoderAction {
     CancelThenSucceed,
 }
 
+impl DecoderAction {
+    fn decode(
+        self,
+        handle: &pbrs_grpc::CallHandle,
+        foreign: &Status,
+    ) -> Result<CodecReply, Status> {
+        if !matches!(self, Self::ForwardError) {
+            handle.cancel();
+            assert!(handle.is_cancelled());
+        }
+        match self {
+            Self::CancelThenSucceed => Ok(CodecReply),
+            _ => Err(foreign.clone()),
+        }
+    }
+}
+
 async fn decode_response<T: std::fmt::Debug>(
     read: impl Future<Output = Result<T, Status>>,
     handle: pbrs_grpc::CallHandle,
     foreign: Status,
     action: DecoderAction,
 ) -> Status {
-    let decode = move || {
-        if !matches!(action, DecoderAction::ForwardError) {
-            handle.cancel();
-            assert!(handle.is_cancelled());
-        }
-        match action {
-            DecoderAction::CancelThenSucceed => Ok(CodecReply),
-            _ => Err(foreign.clone()),
-        }
-    };
+    let decode = move || action.decode(&handle, &foreign);
     DECODE_REPLY
         .scope(Box::new(decode), bounded(read))
         .await
