@@ -4045,7 +4045,10 @@ fn edition2024_selected_extensions_validate_int32_default_syntax_and_bounds() {
 
 #[test]
 fn edition2024_selected_extensions_validate_scalar_defaults() {
-    use pbrs::FieldType::{Bool, Double, Float, Int64, Uint32, Uint64};
+    use pbrs::FieldType::{
+        Bool, Double, Fixed32, Fixed64, Float, Int64, Sfixed32, Sfixed64, Sint32, Sint64, Uint32,
+        Uint64,
+    };
     let file = scalar_test_file(&scalar_extension_test_fds(1001, 101, None, false));
     let with_default = |kind, text: &str| {
         let changed = scalar_test_rewrite_len(&file, 7, |field| {
@@ -4095,6 +4098,12 @@ fn edition2024_selected_extensions_validate_scalar_defaults() {
         (Uint64, "-0"),
         (Uint64, "18446744073709551616"),
         (Uint64, "0x-1"),
+        (Sint32, "-2147483649"),
+        (Sint64, "9223372036854775808"),
+        (Fixed32, "-1"),
+        (Fixed64, "18446744073709551616"),
+        (Sfixed32, "2147483648"),
+        (Sfixed64, "-9223372036854775809"),
         (Bool, "1"),
         (Bool, "TRUE"),
         (Bool, "false || true"),
@@ -4594,7 +4603,27 @@ fn edition2024_selected_int32_extensions_generated_consumer() {
         ],
     );
     let original = selected_original_extension_sources();
+    let integers = selected_scalar_extension_sources(
+        &["integer_extensions.proto"],
+        include_bytes!("fixtures/edition2024/integer_extensions.fds"),
+        &[
+            "integers.delta",
+            "integers.offset",
+            "integers.mask",
+            "integers.bits",
+            "integers.error",
+            "integers.shift",
+        ],
+    );
     for (file, source) in [
+        (
+            "integers.rs",
+            integers
+                .into_iter()
+                .find(|(path, _)| path == "integer_extensions.rs")
+                .unwrap()
+                .1,
+        ),
         ("default_checked.rs", default),
         (
             "checked.rs",
@@ -4654,7 +4683,7 @@ fn edition2024_selected_int32_extensions_generated_consumer() {
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );
-    assert!(String::from_utf8_lossy(&result.stdout).contains("11 passed; 0 failed"));
+    assert!(String::from_utf8_lossy(&result.stdout).contains("13 passed; 0 failed"));
     std::fs::create_dir_all(consumer.join("src/bin")).unwrap();
     std::fs::write(consumer.join("src/bin/wrong_host.rs"),
         "fn main() { let value = typed_int32_consumer::original::TestExtensions::new(); let _ = value.get_extension(&typed_int32_consumer::checked::extensions::EXT_INT32); }\n"

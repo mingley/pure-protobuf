@@ -1920,7 +1920,7 @@ impl Config {
 
     /// Select a singular Edition 2024 extension by its full protobuf name.
     ///
-    /// Supports `int32`, `int64`, `uint32`, `uint64`, `bool`, `float` and `double`.
+    /// Supports all integer encodings, `bool`, `float` and `double`.
     ///
     /// The extension and its owned host must be declared in the same requested
     /// file. Repeated calls select additional identifiers. Unsupported selected

@@ -6,6 +6,9 @@ pub mod default_checked {
 pub mod checked {
     include!("checked.rs");
 }
+pub mod integers {
+    include!("integers.rs");
+}
 pub mod original {
     include!("original.rs");
 }
@@ -336,6 +339,84 @@ mod tests {
         value.clear_extension(&F32_EXTENSION);
         assert!(!value.has_extension(&F32_EXTENSION));
         assert_eq!(value.serialize().unwrap(), retained);
+    }
+
+    #[test]
+    fn integer_defaults_extrema_and_exact_wire() {
+        use super::integers::{Sample, extensions::*};
+        let mut value = Sample::new();
+        macro_rules! check {
+            ($id:ident, $default:expr, $min:expr, $max:expr) => {{
+                assert_eq!(value.get_extension(&$id), $default);
+                assert!(!value.has_extension(&$id));
+                for n in [$min, $max, 0, $default] {
+                    value.set_extension(&$id, n);
+                    let size = value.serialized_len();
+                    let bytes = value.serialize().unwrap();
+                    assert_eq!(size, bytes.len());
+                    let parsed = Sample::parse(&bytes).unwrap();
+                    assert!(parsed.has_extension(&$id));
+                    assert_eq!(parsed.get_extension(&$id), n);
+                }
+                value.clear_extension(&$id);
+                assert!(!value.has_extension(&$id));
+                assert_eq!(value.get_extension(&$id), $default);
+                assert_eq!(value.serialized_len(), 0);
+            }};
+        }
+        check!(DELTA, -17, i32::MIN, i32::MAX);
+        check!(OFFSET, -1_234_567_890_123, i64::MIN, i64::MAX);
+        check!(MASK, u32::MAX, 0, u32::MAX);
+        check!(BITS, u64::MAX, 0, u64::MAX);
+        check!(ERROR, i32::MIN, i32::MIN, i32::MAX);
+        check!(SHIFT, i64::MIN, i64::MIN, i64::MAX);
+
+        value.set_extension(&DELTA, -1);
+        value.set_extension(&OFFSET, -2);
+        value.set_extension(&MASK, 0x0123_4567);
+        value.set_extension(&BITS, 0xfedc_ba98_7654_3210);
+        value.set_extension(&ERROR, -2);
+        value.set_extension(&SHIFT, -1);
+        assert_eq!(
+            value.serialize().unwrap(),
+            [
+                0x08, 1, 0x10, 3, 0x1d, 0x67, 0x45, 0x23, 0x01, 0x21, 0x10, 0x32, 0x54, 0x76, 0x98,
+                0xba, 0xdc, 0xfe, 0x2d, 0xfe, 0xff, 0xff, 0xff, 0x31, 0xff, 0xff, 0xff, 0xff, 0xff,
+                0xff, 0xff, 0xff,
+            ]
+        );
+    }
+
+    #[test]
+    fn integer_updates_respect_wire_types_and_order() {
+        use super::integers::{Sample, extensions::*};
+        let mut value = Sample::parse(&[8, 4, 0x1d, 1, 0, 0, 0]).unwrap();
+        assert_eq!(value.serialized_len(), 7);
+        // Low 32 bits are 1. Truncate before the ZigZag sign conversion.
+        value
+            .merge_from_bytes(&[
+                8, 0x81, 0x80, 0x80, 0x80, 0x10, 0x0d, 11, 0, 0, 0, 0x1d, 2, 0, 0, 0, 0x18, 3,
+                0x78, 7,
+            ])
+            .unwrap();
+        let allocations = super::allocation_probe::during(|| {
+            assert_eq!(value.get_extension(&DELTA), -1);
+            assert_eq!(value.get_extension(&MASK), 2);
+            assert!(value.has_extension(&MASK));
+        });
+        assert_eq!(allocations, 0);
+        assert_eq!(value.serialized_len(), 27);
+        value.set_extension(&DELTA, -3);
+        value.clear_extension(&MASK);
+        assert!(!value.has_extension(&MASK));
+        assert_eq!(value.serialized_len(), 11);
+        assert_eq!(
+            value.serialize().unwrap(),
+            [0x0d, 11, 0, 0, 0, 0x18, 3, 0x78, 7, 8, 5]
+        );
+        value.clear_extension(&DELTA);
+        assert!(!value.has_extension(&DELTA));
+        assert_eq!(value.serialized_len(), 9);
     }
 
     #[test]

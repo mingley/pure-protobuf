@@ -1,0 +1,16 @@
+edition = "2024";
+
+package integers;
+
+message Sample {
+  extensions 1 to 100;
+}
+
+extend Sample {
+  sint32 delta = 1 [default = -17];
+  sint64 offset = 2 [default = -1234567890123];
+  fixed32 mask = 3 [default = 4294967295];
+  fixed64 bits = 4 [default = 18446744073709551615];
+  sfixed32 error = 5 [default = -2147483648];
+  sfixed64 shift = 6 [default = -9223372036854775808];
+}

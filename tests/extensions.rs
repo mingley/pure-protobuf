@@ -157,3 +157,37 @@ fn clearing_explicit_zero_restores_the_float_default_bits() {
     assert_eq!(single.get(&host).to_bits(), (-0.0_f32).to_bits());
     assert_eq!(double.get(&host).to_bits(), f64::INFINITY.to_bits());
 }
+
+#[test]
+fn same_rust_type_selects_distinct_integer_encodings() {
+    let mut host = Host::default();
+    let zigzag = Extension::<Host, i32>::__new_sint32(101, "test.delta", -1).unwrap();
+    let fixed = Extension::<Host, i32>::__new_sfixed32(101, "test.mask", 0).unwrap();
+
+    zigzag.set(&mut host, -2);
+    fixed.set(&mut host, -2);
+    assert_eq!(zigzag.get(&host), -2);
+    assert_eq!(VALUE.get(&host), 3);
+    assert_eq!(fixed.get(&host), -2);
+    assert_eq!(
+        host.unknown.fields.as_slice(),
+        [
+            UnknownField::Varint {
+                number: 101,
+                value: 3
+            },
+            UnknownField::Fixed32 {
+                number: 101,
+                value: 0xffff_fffe
+            },
+        ]
+    );
+    host.cached_size.set(7);
+    fixed.clear(&mut host);
+    assert_eq!(host.cached_size.get(), None);
+    assert!(!fixed.has(&host));
+    assert_eq!(zigzag.get(&host), -2);
+
+    assert!(Extension::<Host, i32>::__new_sint32(19_000, "test.bad", 0).is_none());
+    assert!(Extension::<Host, u64>::__new_fixed64(0, "test.bad", 0).is_none());
+}

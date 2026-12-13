@@ -12,6 +12,7 @@ pub(crate) struct SelectedExtension {
     identifier: String,
     number: u32,
     proto_type: &'static str,
+    constructor: &'static str,
     rust_type: std::borrow::Cow<'static, str>,
     default: String,
 }
@@ -113,7 +114,7 @@ pub(crate) fn select_typed_extensions(
         let unsupported = || {
             selection_error(
                 name,
-                "only singular int32, int64, uint32, uint64, bool, float and double extensions are supported",
+                "only singular integer, bool, float and double extensions are supported",
             )
         };
         if field.cardinality != Cardinality::Optional || field.delimited || field.is_map {
@@ -151,15 +152,38 @@ pub(crate) fn select_typed_extensions(
             ));
         }
         let text = field.default.as_deref();
-        let (proto_type, default) = match field.field_type {
-            FieldType::Int32 => ("int32", integer_default::<i32>(text, true)),
-            FieldType::Int64 => ("int64", integer_default::<i64>(text, true)),
-            FieldType::Uint32 => ("uint32", integer_default::<u32>(text, false)),
-            FieldType::Uint64 => ("uint64", integer_default::<u64>(text, false)),
-            FieldType::Float => ("float", float_default(text, field.field_type)),
-            FieldType::Double => ("double", float_default(text, field.field_type)),
+        let (proto_type, constructor, default) = match field.field_type {
+            FieldType::Int32 => ("int32", "__new", integer_default::<i32>(text, true)),
+            FieldType::Int64 => ("int64", "__new", integer_default::<i64>(text, true)),
+            FieldType::Uint32 => ("uint32", "__new", integer_default::<u32>(text, false)),
+            FieldType::Uint64 => ("uint64", "__new", integer_default::<u64>(text, false)),
+            FieldType::Sint32 => ("sint32", "__new_sint32", integer_default::<i32>(text, true)),
+            FieldType::Sint64 => ("sint64", "__new_sint64", integer_default::<i64>(text, true)),
+            FieldType::Fixed32 => (
+                "fixed32",
+                "__new_fixed32",
+                integer_default::<u32>(text, false),
+            ),
+            FieldType::Fixed64 => (
+                "fixed64",
+                "__new_fixed64",
+                integer_default::<u64>(text, false),
+            ),
+            FieldType::Sfixed32 => (
+                "sfixed32",
+                "__new_sfixed32",
+                integer_default::<i32>(text, true),
+            ),
+            FieldType::Sfixed64 => (
+                "sfixed64",
+                "__new_sfixed64",
+                integer_default::<i64>(text, true),
+            ),
+            FieldType::Float => ("float", "__new", float_default(text, field.field_type)),
+            FieldType::Double => ("double", "__new", float_default(text, field.field_type)),
             FieldType::Bool => (
                 "bool",
+                "__new",
                 text.unwrap_or("false")
                     .parse::<bool>()
                     .ok()
@@ -202,6 +226,7 @@ pub(crate) fn select_typed_extensions(
             identifier,
             number: field.number,
             proto_type,
+            constructor,
             rust_type: scalar_type(&field),
             default,
         });
@@ -623,9 +648,10 @@ pub(crate) fn emit_typed_extensions(
         );
         let _ = writeln!(
             src,
-            "    pub const {}: {runtime}::Extension<super::{host}, {}> = {runtime}::Extension::__new({}, {:?}, {}).expect(\"validated extension number\");",
+            "    pub const {}: {runtime}::Extension<super::{host}, {}> = {runtime}::Extension::{}({}, {:?}, {}).expect(\"validated extension number\");",
             extension.identifier,
             extension.rust_type,
+            extension.constructor,
             extension.number,
             extension.full_name,
             extension.default
