@@ -614,3 +614,124 @@ fn reply_gap_delivers_the_first_reply_before_completion_on_both_transports() {
         }
     }
 }
+
+fn control(args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_rpc-bench"))
+        .arg("load-control")
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn generator_control_reports_tasks_without_rpc_results() {
+    assert!(String::from_utf8_lossy(&control(&["--help"]).stdout).contains("load-control"));
+    for distribution in ["--distribution=constant", "--distribution=poisson"] {
+        let mut args = vec![
+            distribution,
+            "--rate=1000",
+            "--rpc-count",
+            "8",
+            "--max-in-flight=8",
+        ];
+        if distribution.ends_with("poisson") {
+            args.push("--seed=1234");
+        }
+        let out = control(&args);
+        assert!(out.status.success(), "{out:?}");
+        let m: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(m["kind"], "generator_control");
+        assert_eq!(m["distribution"], distribution.split_once('=').unwrap().1);
+        if distribution.ends_with("poisson") {
+            assert_eq!(m["seed"], 1234);
+        } else {
+            assert!(m["seed"].is_null());
+        }
+        assert_eq!(m["offered_tasks"], 8);
+        assert_eq!(m["completed_tasks"], 8);
+        assert_eq!(m["rejected_tasks"], 0);
+        assert_eq!(m["unfinished_tasks"], 0);
+        assert!(m["scheduling_lag_nanos"]["p99"].is_u64());
+        for key in [
+            "successful_rpcs",
+            "attempted_rpcs",
+            "throughput_qps",
+            "e2e_latency_nanos",
+        ] {
+            assert!(m.get(key).is_none(), "{key}");
+        }
+    }
+}
+
+#[test]
+fn generator_control_preserves_short_schedules_and_rejects_mixed_roles() {
+    let out = control(&["--rate=1", "--duration-secs=0.000001", "--rpc-count=2"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let m: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(m["offered_tasks"], 1);
+    assert_eq!(m["requested_tasks"], 2);
+    assert_eq!(m["completed_tasks"], 1);
+    for extra in [
+        "--transport=native",
+        "--server_addr=127.0.0.1:1",
+        "--rate=1",
+        "--seed=42",
+        "--distribution=closed",
+        "--max-in-flight",
+        "--trace-offers=8",
+    ] {
+        let out = control(&["--rate=1000", "--rpc-count=2", extra]);
+        assert_eq!(out.status.code(), Some(2), "{extra}: {out:?}");
+        assert!(out.stdout.is_empty());
+    }
+    for args in [
+        &["--rate=1000"][..],
+        &["--rpc-count=2"],
+        &["--rate=NaN", "--rpc-count=2"],
+        &["--rate=1000", "--rpc-count=1000001"],
+        &["--rate=1000", "--rpc-count=2", "--duration-secs=0"],
+        &[
+            "--rate=1000",
+            "--rpc-count=2",
+            &format!("--max-in-flight={}", usize::MAX),
+        ],
+    ] {
+        let out = control(args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(out.stdout.is_empty());
+    }
+}
+
+#[test]
+fn generator_control_keeps_the_seeded_schedule_and_marks_a_truncated_prefix() {
+    // Same Poisson vector as open_loop_counts_arrivals_by_due_time.
+    let out = control(&[
+        "--distribution=poisson",
+        "--seed=104372539623704",
+        "--rate=5000",
+        "--duration-secs=0.0025",
+        "--rpc-count=64",
+    ]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let m: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(m["offered_tasks"], 11);
+    assert!(m["first_unoffered_ns"].is_null());
+
+    // More overdue slots than the generator is allowed to catch up.
+    let out = control(&[
+        "--rate=1000000000",
+        "--duration-secs=0.00001",
+        "--rpc-count=10000",
+        "--max-in-flight=1",
+    ]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let m: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let offered = m["offered_tasks"].as_u64().unwrap();
+    assert!((4096..10000).contains(&offered));
+    assert_eq!(m["first_unoffered_ns"], offered);
+    assert_eq!(m["completed_tasks"], m["dispatched_tasks"]);
+    assert_eq!(
+        offered,
+        m["dispatched_tasks"].as_u64().unwrap() + m["rejected_tasks"].as_u64().unwrap()
+    );
+}

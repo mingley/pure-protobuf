@@ -3,6 +3,7 @@
 //! `load` drives unary, client-streaming, server-streaming, and bidi RPCs with
 //! pbrs or prost messages on either transport. `load-server` runs the peer
 //! in a separate process. Both support verified TLS and identity/gzip encoding.
+//! `load-control` measures scheduling lag without opening an RPC connection.
 //!
 //! The legacy smoke role compares loopback latency and throughput. Its 90%
 //! streaming regression bands are diagnostics; they do not establish the
@@ -53,6 +54,7 @@ pub mod fairness;
 #[path = "generated_wkt.rs"]
 pub mod google;
 pub mod load;
+mod load_control;
 pub mod report;
 pub mod resources;
 pub mod worker_client;
@@ -755,6 +757,7 @@ pub fn extended_usage() -> String {
     format!(
         "{}\n\
          Load generator options:\n  \
+           load-control --rate <R> --rpc-count <N>  Schedule ready tasks without RPCs. Print JSON.\n  \
            --distribution <MODE>    Load distribution: closed, constant, or poisson (default: closed)\n  \
            --rate <QPS>             Target offered rate in queries per second (for constant/poisson)\n  \
            --trace-offers <N>       Trace first N constant-rate admissions and rejections in JSON (1..=4096)\n  \
@@ -2431,7 +2434,7 @@ where
     let _ = tokio::join!(reader, writer);
 }
 
-async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), String> {
+fn load_config(opts: &LoadCliArgs) -> load::LoadConfig {
     let distribution = opts.distribution.unwrap_or(if opts.rate.is_some() {
         load::LoadDistribution::Constant
     } else {
@@ -2467,6 +2470,14 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
     cfg = cfg.with_timeout(Duration::from_secs(5));
 
     cfg.max_calls = opts.rpc_count;
+    cfg
+}
+
+async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), String> {
+    let cfg = load_config(&opts);
+    let distribution = cfg.distribution;
+    let rate = cfg.rate_qps.or(opts.rate);
+    let duration = cfg.duration;
     let shape = opts.shape.unwrap_or(LoadShape::Unary);
     let transport = opts.transport.unwrap_or(LoadTransport::Native);
     let codec = opts.codec.unwrap_or(LoadCodec::Pbrs);
@@ -2741,8 +2752,12 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
     }
 
     allocation_snapshot();
+    require_load_success(&record, opts.rpc_count)
+}
+
+fn require_load_success(record: &load::LoadRecord, requested: Option<u64>) -> Result<(), String> {
     record.require_success()?;
-    if let Some(want) = opts.rpc_count
+    if let Some(want) = requested
         && record.successful_calls != want
     {
         return Err(format!(
@@ -3117,6 +3132,17 @@ async fn main() {
         }
     };
 
+    if args.get(1).map(String::as_str) == Some("load-control") {
+        let cfg = load_control::schedule(&args, &load_opts).unwrap_or_else(|err| {
+            eprintln!("Invalid load-control arguments: {err}");
+            std::process::exit(2);
+        });
+        if let Err(err) = load_control::run(cfg).await {
+            eprintln!("Generator control failed: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if args.get(1).map(String::as_str) == Some("load-server") {
         let timeout = get_arg_val(&args, "--timeout-secs")
             .map(|value| value.parse::<u64>())
