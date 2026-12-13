@@ -19031,6 +19031,68 @@
    ]
   },
   {
+   "id": "GF-07ai",
+   "title": "Keep a logged server refusal in the retry budget across a dropped future",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07ah"
+   ],
+   "read": [
+    "docs/retry-contract.md",
+    "docs/service-config.md",
+    "pbrs-grpc/src/client/hedge_contention_tests.rs",
+    "pbrs-grpc/tests/telemetry/peer_expiry/throttle.rs",
+    "pbrs-grpc/tests/service_config.rs",
+    "pbrs-grpc/tests/policy_retry/credit.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/src/client/retry.rs",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/client/streaming/upload_retry.rs",
+    "pbrs-grpc/src/service_config.rs",
+    "pbrs-grpc/tests/policy_retry/credit.rs",
+    "pbrs-grpc/tests/service_config.rs",
+    "docs/gap-audit.md",
+    "docs/service-config.md",
+    "docs/grfc.md",
+    "CHANGELOG.md",
+    "docs/evidence/grpc-a6-throttle-20261207/README.md",
+    "docs/evidence/grpc-a6-throttle-20261207/refusal.py",
+    "docs/evidence/grpc-a6-throttle-20261207/peer.go"
+   ],
+   "deliverable": "Verify whether the client can lose a selected server refusal at the throttle gate after logging a trailer. Preserve the async public API and hedge admission.",
+   "accept": [
+    "Drive real unary and server-streaming calls on a shared channel. Check both boundaries for the next call and keep an ordinary error as control.",
+    "Check throttling across resolver updates and contention. Preserve cancellation and deadline behavior, verify the official peers and document what remains open."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "Dev-loop fix fc63f03e66d7b67e1376c80ed789f0c09c7bec4f over cb05f9d307b09edd71e150e79df5639af3d67fa2. Run cargo test --locked -p pbrs-grpc --test policy_retry credit::. The trailer logger exhausts the Tokio task budget and the caller drops the future on Pending. At four tokens both unary and server-streaming controls failed on the base. The next method reached the server twice instead of once. After the fix a refusal costs exactly one token. At six tokens or with an ordinary error the next call still reaches the server twice. Ten repeats passed.",
+    "At e21b2022ee953aa8530db9e21ef1b58304d8685f run cargo test --locked -p pbrs-grpc --test service_config resolver_update_preserves_admission_order. A generated GreeterClient holds two calls across a DNS TXT update from four to eight tokens with a credit of three. The held failure and next call reached the server 2/1 times with credit first and 1/2 with failure first. Both orders passed five repeats. Next release both replies together and scale beyond two calls.",
+    "Replay docs/evidence/grpc-a6-throttle-20261207/refusal.py per its README. Native and grpc-go dd51b1c90aaf matched all 11 saved native traces against the grpcio 1.84.0 server. The grpcio client reproduced its own 11 traces. In the four-token refusal case only grpcio retried the second method. The three native controls were unchanged after adding the busy logger to the independent client. These are sequential unary observations.",
+    "Rust 1.100 passed 1,370 tests across the pbrs-grpc library, rpc, gaps, hostile, message_size, streaming_final_status, telemetry, retry_deadline_boundary, retry_safety, hedge_commit, hedge_supervision, hedge_binlog_order, binlog_stream_sender, policy_retry, service_config, resolver, regress_metadata, interop_assertions and hedge_channelz_accounting. Rust 1.85 passed all 1,059 library, policy_retry and service_config tests. Formatting, strict targeted Clippy and rustdoc passed. Offline cargo-deny passed with existing hashbrown and syn duplication warnings.",
+    "scripts/grpc-interop.sh with pinned grpc-go dd51b1c90aaf passed 18 native and 14 cases in each cross-peer direction for plaintext and again with --use-tls. Eight compression cases per transport remain unsupported. --use-mtls --self-only passed 18 native cases. No speed or general parity claim."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "GF-04",
+    "FL-09"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

@@ -473,6 +473,58 @@ Run `cargo test --locked -p pbrs-grpc --test policy_retry unary_credit_survives`
 The threshold is strict. With exactly half the tokens left, the client
 can start another call but cannot retry this one.
 
+### Why did a server refusal affect another method?
+
+All methods on a native channel share one retry budget. Suppose a method
+with no retry policy returns `UNAVAILABLE` with `grpc-retry-pushback-ms`
+set to `-1`. That explicit refusal spends one token under
+[A6 throttling](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#throttling).
+An ordinary `UNAVAILABLE` on the same method spends none.
+
+Now call a second method that can retry `UNAVAILABLE` once. Its first
+attempt fails with that status. Starting with four tokens, the refusal
+and this failure leave two. That is exactly half, so the native client
+stops. Starting with six, four remain and the client tries again.
+
+The table counts attempts on the **second method**. The server would
+return `OK` on the second attempt.
+
+| Initial tokens | First method | Native | grpc-go `dd51b1c` | grpcio 1.84.0 |
+|---:|---|---:|---:|---:|
+| 4 | Explicit refusal | 1 | 1 | 2 |
+| 6 | Explicit refusal | 2 | 2 | 2 |
+| 4 | Ordinary error | 2 | 2 | 2 |
+
+If you switch from grpcio, a call that recovered on retry can now
+return `UNAVAILABLE` in the first row. The grpcio server saw the same
+native counts with and without a busy trailer logger.
+[Replay the three clients](evidence/grpc-a6-throttle-20261207/README.md#compare-a-refusal-across-three-clients).
+
+The native client records the failure and checks the resulting balance
+in one synchronous step. This removes a chance to lose the charge if
+another branch drops the call after the logger returns. To exercise
+both unary and server-streaming calls, run
+`cargo test --locked -p pbrs-grpc --test policy_retry credit::`.
+
+### Can a late success change a retry decision?
+
+A later credit helps future attempts. It cannot reopen a retry the client
+already declined. For example, two active calls share two of four tokens
+when a DNS update raises capacity to eight and the success credit to
+three. The remaining balance scales to four. Both calls retain their
+original limit of two attempts.
+
+- If the success arrives first, the balance rises to seven. The failure
+  leaves six, so the other call retries. A second failure leaves five.
+  The next call gets one attempt if the server keeps failing.
+- If the failure arrives first, the balance falls to three and the call
+  ends. The success brings it to six. The next call gets two attempts.
+
+The [resolver test](../pbrs-grpc/tests/service_config.rs) holds both
+requests at the server until the new policy is visible. Run
+`cargo test --locked -p pbrs-grpc --test service_config resolver_update_preserves_admission_order`
+to check both completion orders.
+
 ## 9. Server pushback
 
 The server may steer retries with `grpc-retry-pushback-ms` in a valid

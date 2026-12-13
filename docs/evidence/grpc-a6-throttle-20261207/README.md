@@ -20,7 +20,7 @@ The usual configuration starts with four tokens, credits 1.0 on success and sele
 
 The six-token threshold stops the official client's first call on its third qualifying failure. The attempt-limit case separately shows that a qualifying failure consumes a token even when no attempts remain in that call. The native baseline was `8b95739767445025618c5c793e3d88cc6cd3918c`, built with Rust 1.100.0 and registry versions checked against that tree's lockfile. Native baseline executable SHA-256 was `e2fd36b356ceac5999db8d7398bc498107437a6376202bf8245261bd673d053a`. [Baseline attempts and statuses](baseline.jsonl) · [Official attempts and statuses](official.jsonl)
 
-The official wheel differed from A6's all-method success and explicit refusal rules. C-core checks for a retry policy before success accounting and filters non-retryable status before reading negative pushback. Its service config parser multiplies whole tokens by 1000 only when the JSON number includes a decimal point, so the `1` control credits one milli-token per success on this wheel. The main controls used `1.0` or `0.1`. Pinned grpc-go v1.85.0-dev checks refusal before policy/status and credits a successful call on finish. Go was source-reviewed only. [C-core decision order](https://github.com/grpc/grpc/blob/3252a89f10d8e92997862167ca7d095ecda85973/src/core/client_channel/retry_filter_legacy_call_data.cc#L531-L593) · [C-core numeric conversion](https://github.com/grpc/grpc/blob/3252a89f10d8e92997862167ca7d095ecda85973/src/core/client_channel/retry_service_config.cc#L68-L110) · [Go refusal and threshold](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/stream.go#L838-L878) · [Go success](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/stream.go#L1240-L1242)
+The official wheel differed from A6's all-method success and explicit refusal rules. C-core checks for a retry policy before success accounting and filters non-retryable status before reading negative pushback. Its service config parser multiplies whole tokens by 1000 only when the JSON number includes a decimal point, so the `1` control credits one milli-token per success on this wheel. The main controls used `1.0` or `0.1`. Pinned grpc-go v1.85.0-dev checks refusal before policy/status and credits a successful call on finish. The [later client replay](#compare-a-refusal-across-three-clients) checks both behaviors on the wire. [C-core decision order](https://github.com/grpc/grpc/blob/3252a89f10d8e92997862167ca7d095ecda85973/src/core/client_channel/retry_filter_legacy_call_data.cc#L531-L593) · [C-core numeric conversion](https://github.com/grpc/grpc/blob/3252a89f10d8e92997862167ca7d095ecda85973/src/core/client_channel/retry_service_config.cc#L68-L110) · [Go refusal and threshold](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/stream.go#L838-L878) · [Go success](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/stream.go#L1240-L1242)
 
 The candidate matched the A6 expectation in all eleven cases, including cross-method success and explicit refusal. Each client ran 29 logical calls. The server received 91 attempts from the native baseline, 42 from grpcio and 42 from the native candidate across these independent synthetic cases. An isolated consumer built with the five finalized throttle files and the same registry versions reproduced the complete candidate log byte for byte. [Exact throttle source checksums](candidate-inputs.sha256) · [Candidate attempts and statuses](candidate.jsonl)
 
@@ -33,4 +33,30 @@ evidence=$PWD/docs/evidence/grpc-a6-throttle-20261207
 PYTHONPATH="$work/wheel" python3.12 "$evidence/oracle.py"
 python3 docs/evidence/grpc-a6-pushback-20261207/build_native.py --source "$evidence/native.rs" "$work/throttle"
 PYTHONPATH="$work/wheel" python3.12 "$evidence/oracle.py" "$work/throttle"
+```
+
+## Compare a refusal across three clients
+
+At `e21b202` the native client and [grpc-go](peer.go) both reproduced
+the 11 candidate rows above byte for byte. The grpcio 1.84.0 client
+reproduced the original official rows. The comparison covers terminal
+status codes and previous-attempt headers. Go wraps the last server error
+at the attempt limit, so the driver checks the underlying status and message.
+
+The [refusal check](refusal.py) makes one call without a method policy,
+then calls a method that can recover on its second attempt. With four
+tokens and `-1` pushback on the first call, only grpcio tried again on
+the second call. With six tokens or without pushback, all three clients
+retried once. See the [retry budget walkthrough](../../service-config.md#why-did-a-server-refusal-affect-another-method).
+
+Run the [replay setup](#replay) first. These commands reuse the
+[pinned Go module](../grpc-a2-dns-20261208/go.mod) at grpc-go
+`dd51b1c90aaf`. The local run used Go 1.27.4.
+
+```sh
+(cd docs/evidence/grpc-a2-dns-20261208 && go build -mod=readonly -o "$work/go-client" "$evidence/peer.go")
+export PYTHONPATH="$work/wheel"
+python3.12 -B "$evidence/oracle.py" "$work/go-client" > "$work/go.jsonl"
+cmp "$work/go.jsonl" "$evidence/candidate.jsonl"
+python3.12 -B "$evidence/refusal.py" "$work/throttle" "$work/go-client"
 ```
