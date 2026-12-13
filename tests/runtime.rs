@@ -69,6 +69,32 @@ fn generated_integer_encode_and_merge_reuse_storage_across_widths() {
 }
 
 #[test]
+fn scalar_varint_merge_preserves_adjacent_payload_bits() {
+    // Each shifted continuation bit overlaps the next group's low bit.
+    // Toggle those payload bits independently, including bit 63 and
+    // nonminimal encodings whose last group is zero.
+    for width in 3..=10 {
+        let mut wire = vec![0x80; width + 3];
+        wire[0] = 8; // seconds
+        wire[1] = 0x85;
+        wire[width + 1..].copy_from_slice(&[16, 7]); // nanos follows immediately
+        let mut dst = Timestamp::new();
+        for bits in 0..(1u16 << (width - 1)) {
+            let mut seconds = 5i64;
+            for group in 1..width {
+                let bit = ((bits >> (group - 1)) & 1) as u8;
+                wire[group + 1] = 0x80 | bit;
+                seconds |= i64::from(bit) << (7 * group);
+            }
+            wire[width] &= 0x7f;
+            dst.set_nanos(0);
+            dst.merge_from_bytes(&wire).unwrap();
+            assert_eq!((dst.seconds(), dst.nanos()), (seconds, 7), "{wire:x?}");
+        }
+    }
+}
+
+#[test]
 fn scalar_varint_merge_retains_completed_fields_on_truncated_and_overflowing_values() {
     // A nonminimal 300 followed by a duplicate. Only a complete second
     // value replaces the first, even when it encodes the default value.
