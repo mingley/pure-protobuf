@@ -312,6 +312,15 @@ or rejected visibly, not silently queued behind a saturated channel.
 Per-channel scheduling behavior against the original driver is not yet
 independently qualified.
 
+For [duration-limited open-loop load](../rpc-bench/README.md#check-that-both-clients-had-the-same-work),
+compare the scheduled arrivals in the half-open window `[0, duration)`,
+subject to the requested call count. A late admission keeps its scheduled
+time for lag and completion latency. A report containing `first_unoffered_ns`
+covers an incomplete schedule and cannot qualify. That offset identifies
+the first missing offer. It represents neither a queue rejection nor a
+server failure. The optional `offer_trace.omitted` counts offers outside
+the recorded trace prefix that are included in the aggregate counters.
+
 WorkerService `CoreCount` and `RunServer` setup require an observed,
 i32-representable system CPU count; a failed probe returns a non-OK status
 instead of claiming one core. `RunServer` and `RunClient` require an actual

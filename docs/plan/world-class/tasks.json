@@ -12279,7 +12279,8 @@
    "evidence": [
     "RX-10a and RX-10b cover named spawn expressions and three wake sites in isolation. See docs/evidence/rx-10b/README.md for the queue-depth control on 1fa75bf.",
     "RX-10c on 72886fb traced the default four-reply burst to one initial wait for the response queue. There were no deliberate yields or HTTP/2 capacity waits on this path in the fixture.",
-    "RX-10d on 9126b32 compared the same producer strategies on native and Tonic servers at 8,000 offers/s. See docs/evidence/rx-10d/README.md. Admission and tails varied with generator lag. Keep spawned producers, queue depth and validation equal. Establish generator headroom and matched admission on isolated cores, then time first send to first drain and check worker migration. Other shapes, cross-thread work and endpoint instruction reconciliation within 5% remain open."
+    "RX-10d on 9126b32 compared the same producer strategies on native and Tonic servers at 8,000 offers/s. See docs/evidence/rx-10d/README.md. Admission and tails varied with generator lag. Keep spawned producers, queue depth and validation equal. Establish generator headroom and matched admission on isolated cores, then time first send to first drain and check worker migration. Other shapes, cross-thread work and endpoint instruction reconciliation within 5% remain open.",
+    "SB-27g on 3105cc6 fixes silently omitted arrivals in duration-limited runs. Reconcile offer counts before comparing endpoints. Generator saturation and scheduling attribution remain open. docs/evidence/grpc-schedule-window-20261213/README.md"
    ]
   },
   {
@@ -17185,6 +17186,63 @@
    "evidence": [
     "Dev-loop on 47412e72ffb9184fee0a6bdbf272a94b969e7e1f. Two captures of 30 cases each. At depth eight read-all, owned pbrs beat default pbrs in 12/12 blocks and reached 0.823–0.996× Prost. On 100 entities it lost to default on decode alone in 12/12 and beat default on full reads in 12/12. No 3× result or change to shipping defaults.",
     "Replay python3 -B docs/evidence/adoption-child-cost-20261212/probe.py and the repeat.csv command in docs/evidence/adoption-child-cost-20261212/README.md. Both profiles had 18 allocation calls directly from Repeated methods on query.d8.v6 read-all. Check the boxed vector header with sparse, empty and populated controls. Named self costs exclude callees. PK-27 and BM-03 remain open."
+   ]
+  },
+  {
+   "id": "SB-27g",
+   "title": "Account for late constant and Poisson arrivals at the end of a gRPC run",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P0",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "SB-27c"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/grpc-offer-trace-20261211/README.md",
+    "rpc-bench/src/worker_client.rs",
+    "rpc-bench/src/report.rs"
+   ],
+   "write": [
+    "rpc-bench/src/report.rs",
+    "scripts/grpc-load-smoke.py",
+    "tests/test_grpc_load_smoke.py",
+    "rpc-bench/src/load.rs",
+    "rpc-bench/src/main.rs",
+    "rpc-bench/src/fairness.rs",
+    "rpc-bench/tests/load_shapes.rs",
+    "rpc-bench/README.md",
+    "docs/benchmark-contract.md",
+    "docs/gap-audit.md",
+    "docs/evidence/grpc-schedule-window-20261213/"
+   ],
+   "deliverable": "Prevent a late wake from making the generator silently discard in-window calls. Keep original due times, the count cap, queue semantics, bounded drain and closed-loop behavior.",
+   "accept": [
+    "Reproduce incomplete successful reports through rpc-bench load. Verify exact schedules for both native and Tonic clients against the same Prost server, including fixed-seed Poisson and overload controls.",
+    "Force a stall through the end of the schedule. Check original offsets on admissions and rejections, exclusive end, count and trace caps, aggregate-only collection and explicit failure for an excessive backlog. Preserve worker cancellation and avoid precomputing schedules."
+   ],
+   "checks": [
+    "rpc-bench-tests",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C2",
+    "C3",
+    "D2"
+   ],
+   "relates": [
+    "RX-10",
+    "SB-21",
+    "SB-22"
+   ],
+   "evidence": [
+    "On 20a8d14 a forced delay left one callback of four. A separate Tonic server and Prost clients reproduced normal exits with 24/32 constant arrivals on native and 9/11 Poisson on Tonic. See docs/evidence/grpc-schedule-window-20261213/README.md for the complete control table, source pins and commands.",
+    "On 3105cc6c08ca55860511793ad5b69af23c29b724 three probe runs retained all 32 constant, 11 Poisson and four fixed-count calls for both clients. Each slow stream control had one completion and 31 rejections. After 4,096 late attempts an excessive backlog saved first_unoffered_ns and failed. CLI, typed, fairness and smoke checks reject partial schedules. No change to production client or server.",
+    "Passed 106 benchmark binary tests, 97 worker, 14 load shapes, both fairness suites, strict benchmark Clippy and 41 Python smoke and campaign tests. Next establish generator headroom on isolated cores under RX-10. These are accounting checks. They give no speed or capacity ratio."
    ]
   },
   {

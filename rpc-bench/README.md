@@ -408,10 +408,35 @@ with the same prost messages used by tonic. The five shapes are `unary`,
 Both bidi shapes send the requested upload body. Load TLS uses TLS 1.3,
 AES-128-GCM and h2 on both transports, with CA and server-name verification.
 
-`--rpc-count=N` requires exactly N successful RPCs. The duration limit stops
-new offers. Admitted calls can still finish during the bounded drain. A partial
-run saves its metrics and exits with failure. Fixed counts let instruction and
-allocation measurements subtract setup using N and 2N runs.
+`--rpc-count=N` requires exactly N successful RPCs. A partial run saves its
+metrics and exits with failure. Fixed counts let instruction and allocation
+measurements subtract setup using N and 2N runs.
+
+### Check that both clients had the same work
+
+For constant or Poisson load, `--duration-secs` limits the **scheduled**
+arrival times. A call due exactly at the end is excluded. A constant schedule
+starts at zero. A Poisson schedule starts after the first seeded gap. If you
+also pass `--rpc-count`, scheduling stops when either limit is reached.
+
+For example, the command below schedules 32 calls, one every 125 µs. To check
+Tonic, replace `native` with `tonic`. This short loopback check tests the
+schedule. Use separate processes and longer runs for latency comparisons.
+
+```sh
+cargo run --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench -- \
+  load --transport=native --codec=prost --rate=8000 --duration-secs=0.004 \
+  --warmup-rpcs=2 --output=offers.json
+```
+
+Check that `offered_rpcs` is 32 and equals `dispatched_rpcs` plus
+`queue_overflows`. A late wake still attempts each due call using its
+original timestamp. The normal in-flight limit still applies. After the
+window closes the generator attempts up to 4,096 late calls, then drains
+admitted calls. If work remains, the command exits with failure and
+`first_unoffered_ns` gives the scheduled offset of the first missed call.
+Discard that run even if every recorded call succeeded. The field is absent
+on a complete schedule. [See the native and Tonic checks](../docs/evidence/grpc-schedule-window-20261213/README.md).
 
 `throughput_qps` divides successful RPCs by elapsed seconds from the start
 of the measured schedule through drain and task cleanup (`duration_nanos`).
