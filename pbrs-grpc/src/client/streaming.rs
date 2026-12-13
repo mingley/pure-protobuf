@@ -2032,7 +2032,6 @@ impl super::Channel {
                                     per_attempt_timeout,
                                     window,
                                 )
-                                .await
                             } else {
                                 PolicyDecision::Declined
                             };

@@ -359,7 +359,7 @@ pub(super) enum PolicyAttempt {
 }
 
 /// Decide whether `status` earns another attempt under `policy`.
-pub(super) async fn policy_retry_delay(
+pub(super) fn policy_retry_delay(
     throttler: Option<&crate::service_config::RetryThrottler>,
     policy: Option<&RetryPolicy>,
     status: &Status,
@@ -391,7 +391,7 @@ pub(super) async fn policy_retry_delay(
     }
     // Debit once, before checking replay space or the remaining attempts.
     let allowed = match throttler {
-        Some(bucket) => bucket.debit_allows_retry().await,
+        Some(bucket) => bucket.debit_allows_retry(),
         None => true,
     };
     if window != RetryWindow::Open {
@@ -1268,8 +1268,7 @@ async fn committed_unary_charges_its_own_peer_and_never_replays() {
             &mut backoff,
             false,
             RetryWindow::Open,
-        )
-        .await;
+        );
         assert!(matches!(decision, PolicyDecision::Declined));
         assert_eq!(bucket.tokens().await, tokens);
         assert_eq!(backoff, 0);
@@ -1320,8 +1319,7 @@ async fn expired_peer_error_charges_without_scheduling_another_attempt() {
             &mut backoff,
             false,
             window,
-        )
-        .await;
+        );
         assert!(matches!(decision, PolicyDecision::Declined));
         assert_eq!(bucket.tokens().await, tokens);
         assert_eq!(backoff, 0);
@@ -1349,8 +1347,7 @@ async fn cancellation_preserves_only_a_direct_peer_refusal() {
             &mut backoff,
             false,
             RetryWindow::Cancelled,
-        )
-        .await;
+        );
         assert!(matches!(decision, PolicyDecision::Declined));
         assert_eq!(bucket.tokens().await, tokens);
         assert_eq!(backoff, 0);
@@ -1374,8 +1371,7 @@ async fn replay_overflow_ignores_local_transport_and_cancelled_failures() {
             &mut backoff,
             false,
             window,
-        )
-        .await;
+        );
         assert!(matches!(decision, PolicyDecision::Declined));
         assert_eq!(bucket.tokens().await, 6.0);
         assert_eq!(backoff, 0);

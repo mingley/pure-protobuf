@@ -955,8 +955,7 @@ impl super::Channel {
                                     &mut backoff_index,
                                     per_attempt_timeout,
                                     window,
-                                )
-                                .await;
+                                );
                                 if let Some(log) = retry_log {
                                     let retrying =
                                         matches!(decision, PolicyDecision::Proceed { .. });

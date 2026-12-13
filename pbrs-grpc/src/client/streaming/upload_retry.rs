@@ -796,9 +796,7 @@ where
             &mut backoff,
             false,
             window,
-        )
-        .await
-        {
+        ) {
             PolicyDecision::Proceed {
                 delay,
                 via_pushback,

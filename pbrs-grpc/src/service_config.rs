@@ -307,7 +307,7 @@ pub struct RetryThrottling {
 #[derive(Debug)]
 pub struct RetryThrottler {
     initial: TokenUnits,
-    // Async admission and public operations share this gate. A selected
+    // Hedge admission and public operations share this gate. A selected
     // response must be able to finish without awaiting it.
     gate: Mutex<()>,
     tokens: AtomicU64,
@@ -616,10 +616,10 @@ impl RetryThrottler {
         self.debit_units().tokens()
     }
 
-    /// Check admission from this debit's balance. Reading the bucket again
-    /// would let another attempt's update change this decision.
-    pub(crate) async fn debit_allows_retry(&self) -> bool {
-        let _guard = self.gate.lock().await;
+    /// Settle before another poll can drop the call and lose a peer refusal.
+    /// Decide from this debit's balance, before a later credit or resolver
+    /// update can change what a separate read would see.
+    pub(crate) fn debit_allows_retry(&self) -> bool {
         self.debit_units().allows_retry()
     }
 
@@ -681,7 +681,7 @@ impl CallRetryThrottle {
         if self.retryable_codes & (1 << status.code() as u32) != 0
             || matches!(status.retry_pushback(), Some(crate::Pushback::DoNotRetry))
         {
-            return self.bucket.debit_units().allows_retry();
+            return self.bucket.debit_allows_retry();
         }
         true
     }
@@ -2381,7 +2381,7 @@ mod tests {
         assert_eq!(capped.on_success().await, 1.001);
 
         let fine_capacity = bucket(2.0004, 0.5);
-        assert!(fine_capacity.debit_allows_retry().await);
+        assert!(fine_capacity.debit_allows_retry());
         let fine_credit = bucket(2.0, 0.0004);
         assert_eq!(fine_credit.on_failure().await, 1.0);
         assert!(fine_credit.on_success().await > 1.0);

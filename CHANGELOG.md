@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs-grpc` now records a qualifying server refusal without yielding
+  during the retry budget update. Dropping a unary or server-streaming
+  call just after its trailer was logged could previously allow an extra
+  retry on another method.
+
 - `pbrs-grpc` now returns a successful unary reply and restores its retry
   credit in the same poll after response hooks accept it. Previously,
   dropping a call that yielded at this point could suppress a retry on the
