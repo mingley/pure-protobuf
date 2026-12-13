@@ -5228,7 +5228,63 @@
    "relates": [
     "PK-18"
    ],
-   "notes": "PK-18h eliminated a temporary child vector on reuse. Fresh serialize still allocates and copies for the child. Treat the two operations separately."
+   "notes": "PK-18h eliminated a temporary child vector on reuse. Fresh serialize still allocates and copies for the child. Treat the two operations separately.",
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "938a01759a440b3564675f58aca7a6125f4cb08c writes an immediate child with a single known scalar into fresh output. No descendant size walk. Exact-commit rebuild matched the measured executables. See docs/evidence/reflection-fresh/README.md and bash docs/evidence/reflection-fresh/study.sh.",
+    "Compared with 815e0a3 (runtime matches 1f823a7), the 16,384-byte child dropped from four requests / 32,788 bytes to one / 16,388. The control without reservation made two requests. Direct output removed 16,384 emitted bytes and used 57–59% less CPU across two release builds. The peer took about 2.06x the new CPU time. Both large children still miss 3x.",
+    "All 156 operations passed the instruction and allocation guard. Across both builds 31/52 fresh, 41/52 reused and 19/52 size cases met 3x prost-reflect on CPU, elapsed, p50 and p99. Empty fresh cost 0.6–0.9 ns more. The consumer gained 7,052 text bytes. PK-18j covers the packed child.",
+    "424 focused tests and strict Clippy passed. Rust 1.85 and 1.100 each passed 217 reflect-only tests. Pinned native conformance passed through Edition 2023. The C++ encoder, upb, pure Python and both Rust consumers agreed on explicit empty and implicit default values and 127/128 and 16,383/16,384-byte siblings."
+   ]
+  },
+  {
+   "id": "PK-18j",
+   "title": "Write a packed child directly into fresh reflected output",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18i"
+   ],
+   "read": [
+    "docs/evidence/reflection-fresh/README.md",
+    "docs/evidence/reflection-preflight/README.md",
+    "docs/evidence/reflection-child/README.md",
+    "src/dynamic.rs",
+    "src/wire.rs",
+    "tests/dynamic.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-packed-child/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Test using the packed writer's payload length for both prefixes when a singular child holds one packed field. Avoid scanning the elements twice for sizes or walking descendants. Leave general fallback behavior intact.",
+   "accept": [
+    "Compare the 256-word child with 938a017 and prost-reflect. Include empty and malformed mixed variants, multiple siblings, bit-preserving doubles, depth and both length boundaries. Verify no loss of unknown fields or presence.",
+    "Keep PK-18i's 156 operations and two builds. Report instructions, requests, bytes, emitted slices, CPU, elapsed, p50 and p99, stack and code size. Preserve the scalar child win and keep only evidence if the dev-loop guard fails."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
+   ],
+   "notes": "At 938a017 the 256-word child took three requests totaling 2,065 bytes on fresh output and reached 2.10–2.18x on CPU. The existing packed length routine checks every variant. Never assume width times count on dynamic input."
   },
   {
    "id": "PK-19",

@@ -1,0 +1,68 @@
+{
+  "current.1": {
+    "text": 1835903,
+    "compute_size": {
+      "symbol_bytes": 4887,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 186,
+      "max_cfa_offset": 48
+    }
+  },
+  "current.0": {
+    "text": 1835873,
+    "compute_size": {
+      "symbol_bytes": 4887,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 186,
+      "max_cfa_offset": 48
+    }
+  },
+  "direct.1": {
+    "text": 1842955,
+    "compute_size": {
+      "symbol_bytes": 4887,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 6518,
+      "max_cfa_offset": 528
+    }
+  },
+  "direct.0": {
+    "text": 1842925,
+    "compute_size": {
+      "symbol_bytes": 4887,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 6518,
+      "max_cfa_offset": 528
+    }
+  },
+  "growth.1": {
+    "text": 1842763,
+    "compute_size": {
+      "symbol_bytes": 4887,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 6454,
+      "max_cfa_offset": 528
+    }
+  },
+  "growth.0": {
+    "text": 1842733,
+    "compute_size": {
+      "symbol_bytes": 4887,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 6454,
+      "max_cfa_offset": 528
+    }
+  }
+}
