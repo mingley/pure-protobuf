@@ -126,8 +126,14 @@ pub trait ClearAndParse: SealedInternal {
     const EMPTY_PARSE_OK: bool = false;
     fn clear_and_parse(&mut self, data: &[u8]) -> Result<(), ParseError>;
     fn clear_and_parse_dont_enforce_required(&mut self, data: &[u8]) -> Result<(), ParseError>;
-    /// Merge `data` into an empty/default message. Used by [`Parse`] to avoid
-    /// a redundant `clear()` after `Default`.
+    /// Merge the encoded fields in `data` into this message without clearing it.
+    ///
+    /// Absent fields keep their current values. A scalar tag can explicitly
+    /// overwrite a field with zero. If parsing fails, earlier fields may
+    /// already have been applied.
+    ///
+    /// Use [`Self::clear_and_parse`] to replace the contents. For an update
+    /// you already have as a message, see [`MergeFrom::merge_from`].
     fn merge_from_bytes(&mut self, data: &[u8]) -> Result<(), ParseError>;
     fn merge_from_bytes_dont_enforce_required(&mut self, data: &[u8]) -> Result<(), ParseError> {
         self.merge_from_bytes(data)
@@ -148,7 +154,38 @@ pub trait TakeFrom: AsView + SealedInternal {
     fn take_from(&mut self, src: impl AsMut<MutProxied = Self::Proxied>);
 }
 
+/// Merge another message of the same type into an existing message.
 pub trait MergeFrom: AsView + SealedInternal {
+    /// Apply `src` using protobuf merge semantics. Borrow it with
+    /// [`AsView::as_view`] to keep using the source.
+    ///
+    /// Generated messages omit default values for scalars with implicit
+    /// presence. If the original bytes explicitly encode a default, pass them to
+    /// [`ClearAndParse::merge_from_bytes`] to preserve the overwrite.
+    ///
+    /// ```
+    /// # #[cfg(feature = "conformance")]
+    /// # {
+    /// use pbrs::{prelude::*, wkt::Int64Value};
+    ///
+    /// let mut current = Int64Value::new();
+    /// let mut update = Int64Value::new();
+    /// update.set_value(150);
+    ///
+    /// // Keep the encoded update and merge directly from the typed source.
+    /// let mut payload = Vec::new();
+    /// update.encode(&mut payload).unwrap();
+    /// current.merge_from(update.as_view());
+    /// assert_eq!(payload, [8, 150, 1]);
+    /// assert_eq!(current.value(), 150);
+    ///
+    /// update.set_value(0);
+    /// current.merge_from(update.as_view());
+    /// assert_eq!(current.value(), 150);
+    /// current.merge_from_bytes(&[8, 0]).unwrap();
+    /// assert_eq!(current.value(), 0);
+    /// # }
+    /// ```
     fn merge_from(&mut self, src: impl AsView<Proxied = Self::Proxied>);
 }
 
