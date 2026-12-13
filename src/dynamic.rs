@@ -1583,7 +1583,9 @@ impl DynamicMessage {
         n + self.unknown.encoded_len()
     }
 
-    fn write_to(&self, out: &mut impl crate::wire::WireOut) {
+    // Owned vectors can reserve the header and payload together. Passing
+    // the reservation here keeps WireOut unchanged for caller-provided sinks.
+    fn write_to<W: wire::WireOut>(&self, out: &mut W, reserve: impl Fn(&mut W, usize) + Copy) {
         if self.desc.message_set_wire_format {
             self.write_message_set(out);
             self.unknown.encode(out);
@@ -1591,7 +1593,7 @@ impl DynamicMessage {
         }
         for (number, val) in &self.fields {
             if let Some(field) = self.desc.field(*number) {
-                write_field_value(field, val, out);
+                write_field_value(field, val, out, reserve);
             } else {
                 write_untyped(*number, val, out);
             }
@@ -1605,7 +1607,7 @@ impl DynamicMessage {
                 continue;
             };
             let mut inner = Vec::new();
-            m.write_to(&mut inner);
+            m.write_to(&mut inner, Vec::reserve);
             encode_tag(out, 1, WIRE_SGROUP);
             encode_tag(out, 2, WIRE_VARINT);
             encode_varint(out, u64::from(*number));
@@ -1710,10 +1712,15 @@ fn untyped_size(number: u32, val: &FieldValue) -> u64 {
 
 fn write_untyped(number: u32, val: &FieldValue, out: &mut impl crate::wire::WireOut) {
     match val {
-        FieldValue::Singular(v) => write_field_value(&synthetic(number, v), val, out),
+        FieldValue::Singular(v) => write_field_value(&synthetic(number, v), val, out, |_, _| {}),
         FieldValue::Repeated(items) => {
             for v in items {
-                write_field_value(&synthetic(number, v), &FieldValue::Singular(v.clone()), out);
+                write_field_value(
+                    &synthetic(number, v),
+                    &FieldValue::Singular(v.clone()),
+                    out,
+                    |_, _| {},
+                );
             }
         }
         FieldValue::Map(_) => {}
@@ -1731,10 +1738,7 @@ fn field_value_size(field: &FieldDescriptor, val: &FieldValue) -> u64 {
         }
         FieldValue::Repeated(items) => {
             if field.packed && field.field_type.is_packable() {
-                let payload: u64 = items
-                    .iter()
-                    .map(|v| packed_scalar_len(field.field_type, v))
-                    .sum();
+                let payload = packed_payload_len(field.field_type, items);
                 if payload == 0 {
                     0
                 } else {
@@ -1751,10 +1755,11 @@ fn field_value_size(field: &FieldDescriptor, val: &FieldValue) -> u64 {
     }
 }
 
-fn write_field_value(
+fn write_field_value<W: wire::WireOut>(
     field: &FieldDescriptor,
     val: &FieldValue,
-    out: &mut impl crate::wire::WireOut,
+    out: &mut W,
+    reserve: impl FnOnce(&mut W, usize),
 ) {
     match val {
         FieldValue::Singular(v) => {
@@ -1765,12 +1770,13 @@ fn write_field_value(
         }
         FieldValue::Repeated(items) => {
             if field.packed && field.field_type.is_packable() {
-                let mut payload = Vec::new();
-                for v in items {
-                    write_packed_scalar(field.field_type, v, &mut payload);
-                }
-                if !payload.is_empty() {
-                    encode_len_field(out, field.number, &payload);
+                let payload = packed_payload_len(field.field_type, items);
+                if payload != 0 {
+                    reserve(out, key_len_value_len(field.number, payload) as usize);
+                    wire::encode_len_header(out, field.number, payload);
+                    for v in items {
+                        write_packed_scalar(field.field_type, v, out);
+                    }
                 }
             } else {
                 for v in items {
@@ -1854,10 +1860,23 @@ fn scalar_size(field: &FieldDescriptor, v: &Value) -> u64 {
     }
 }
 
+// DynamicMessage::push accepts any Value. Count only the variants
+// write_packed_scalar will emit, including for fixed-width descriptors.
+fn packed_payload_len(ty: FieldType, items: &[Value]) -> u64 {
+    items.iter().map(|value| packed_scalar_len(ty, value)).sum()
+}
+
+// Keep both scalar matches visible to the packed loops. Out-of-line calls
+// per element cost more than the temporary buffer this path avoids.
+#[inline(always)]
 fn packed_scalar_len(ty: FieldType, v: &Value) -> u64 {
     match (ty, v) {
-        (FieldType::Double | FieldType::Fixed64 | FieldType::Sfixed64, _) => 8,
-        (FieldType::Float | FieldType::Fixed32 | FieldType::Sfixed32, _) => 4,
+        (FieldType::Double, Value::Double(_))
+        | (FieldType::Fixed64, Value::Uint64(_))
+        | (FieldType::Sfixed64, Value::Int64(_)) => 8,
+        (FieldType::Float, Value::Float(_))
+        | (FieldType::Fixed32, Value::Uint32(_))
+        | (FieldType::Sfixed32, Value::Int32(_)) => 4,
         (FieldType::Bool, Value::Bool(b)) => varint_len(u64::from(*b)),
         (FieldType::Int32, Value::Int32(n)) => varint_len(*n as u64),
         (FieldType::Int64, Value::Int64(n)) => varint_len(*n as u64),
@@ -1880,12 +1899,12 @@ fn write_scalar(field: &FieldDescriptor, v: &Value, out: &mut impl crate::wire::
     match v {
         Value::Message(m) if field.delimited || field.field_type == FieldType::Group => {
             encode_tag(out, field.number, WIRE_SGROUP);
-            m.write_to(out);
+            m.write_to(out, |_, _| {});
             encode_tag(out, field.number, WIRE_EGROUP);
         }
         Value::Message(m) => {
             let mut inner = Vec::new();
-            m.write_to(&mut inner);
+            m.write_to(&mut inner, Vec::reserve);
             encode_len_field(out, field.number, &inner);
         }
         Value::String(s) => encode_len_field(out, field.number, s.as_bytes()),
@@ -1897,6 +1916,7 @@ fn write_scalar(field: &FieldDescriptor, v: &Value, out: &mut impl crate::wire::
     }
 }
 
+#[inline(always)]
 fn write_packed_scalar(ty: FieldType, v: &Value, out: &mut impl crate::wire::WireOut) {
     match (ty, v) {
         (FieldType::Double, Value::Double(n)) => out.extend_from_slice(&n.to_bits().to_le_bytes()),
@@ -2014,7 +2034,7 @@ impl<'msg> IntoMut<'msg> for DynamicMessageMut<'msg> {
 impl Serialize for DynamicMessage {
     fn serialize(&self) -> Result<Vec<u8>, SerializeError> {
         let mut out = Vec::new();
-        self.write_to(&mut out);
+        self.write_to(&mut out, Vec::reserve);
         wire::check_size(out.len() as u64)?;
         Ok(out)
     }
@@ -2023,7 +2043,7 @@ impl Serialize for DynamicMessage {
     }
     fn encode(&self, out: &mut impl crate::wire::WireOut) -> Result<(), SerializeError> {
         wire::check_size(self.compute_size())?;
-        self.write_to(out);
+        self.write_to(out, |_, _| {});
         Ok(())
     }
 }

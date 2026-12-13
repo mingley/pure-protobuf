@@ -1375,6 +1375,113 @@ fn edition2024_field_and_enum_overrides_match_pinned_descriptors() {
 }
 
 #[test]
+fn pk18_packed_size_matches_written_values() {
+    // push is untyped. A nonmatching value contributes no bytes to a packed
+    // record, even when the descriptor specifies a fixed width.
+    for (kind, valid, width) in [
+        (FieldType::Fixed32, Value::Uint32(1), 4),
+        (FieldType::Sfixed32, Value::Int32(1), 4),
+        (FieldType::Float, Value::Float(f32::from_bits(1)), 4),
+        (FieldType::Fixed64, Value::Uint64(1), 8),
+        (FieldType::Sfixed64, Value::Int64(1), 8),
+        (FieldType::Double, Value::Double(f64::from_bits(1)), 8),
+    ] {
+        let desc = MessageDescriptor::builder("pk18.Packed")
+            .field(FieldDescriptor::new(
+                "values",
+                1,
+                kind,
+                Cardinality::Repeated,
+                Presence::Explicit,
+            ))
+            .build();
+        let mut message = DynamicMessage::new(std::sync::Arc::new(desc));
+        message.push(1, Value::Bool(false));
+        assert!(message.serialize().unwrap().is_empty());
+        assert_eq!(message.serialized_len(), 0, "{kind:?}");
+
+        message.push(1, valid.clone());
+        message.push(1, Value::Bool(true));
+        message.push(1, valid);
+        let mut expected = vec![0x0a, 2 * width];
+        for _ in 0..2 {
+            expected.extend_from_slice(&1_u64.to_le_bytes()[..usize::from(width)]);
+        }
+        assert_eq!(message.serialize().unwrap(), expected);
+        assert_eq!(message.serialized_len(), expected.len(), "{kind:?}");
+        let mut bytes = vec![0; expected.len()];
+        let mut output = bytes.as_mut_slice();
+        message.encode(&mut output).unwrap();
+        assert!(output.is_empty());
+        assert_eq!(bytes, expected);
+    }
+}
+
+#[test]
+fn pk18_packed_headers_follow_the_wire_length() {
+    for (kind, value, byte) in [
+        (FieldType::Int32, Value::Int32(1), 1),
+        (FieldType::Int64, Value::Int64(1), 1),
+        (FieldType::Uint32, Value::Uint32(1), 1),
+        (FieldType::Uint64, Value::Uint64(1), 1),
+        (FieldType::Sint32, Value::Int32(-1), 1),
+        (FieldType::Sint64, Value::Int64(-1), 1),
+        (FieldType::Bool, Value::Bool(false), 0),
+        (FieldType::Enum, Value::Enum(1), 1),
+    ] {
+        let desc = MessageDescriptor::builder("pk18.Values")
+            .field(FieldDescriptor::new(
+                "items",
+                801,
+                kind,
+                Cardinality::Repeated,
+                Presence::Explicit,
+            ))
+            .build();
+        let mut message = DynamicMessage::new(std::sync::Arc::new(desc));
+        for _ in 0..127 {
+            message.push(801, value.clone());
+        }
+        for len in [127, 128] {
+            let mut expected = vec![0x8a, 0x32];
+            encode_varint_for_test(&mut expected, len);
+            expected.extend(std::iter::repeat_n(byte, len as usize));
+            assert_eq!(message.serialized_len(), expected.len());
+            assert_eq!(message.serialize().unwrap(), expected, "{kind:?}");
+            let mut out = vec![0x08, 1];
+            message.encode(&mut out).unwrap();
+            assert_eq!(out[..2], [0x08, 1]);
+            assert_eq!(out[2..], expected);
+            message.push(801, value.clone());
+        }
+    }
+}
+
+#[test]
+fn pk18_mixed_packed_extension_preserves_order_and_unknowns() {
+    let pool = std::sync::Arc::new(edition2024_fds("extensions"));
+    let desc = pool
+        .get_message("edition2024.extensions.ExtendableMessage")
+        .unwrap();
+    // Expanded 1, packed 2 and 3, an empty run, expanded 4, then a
+    // same-number fixed32 that is unrelated to the int32 extension.
+    let mut wire = vec![0xb8, 6, 1, 0xba, 6, 2, 2, 3, 0xba, 6, 0, 0xb8, 6, 4];
+    let unrelated = [0xbd, 6, 1, 2, 3, 4];
+    wire.extend_from_slice(&unrelated);
+    let mut message = DynamicMessage::parse_with_pool(desc, Some(pool), &wire).unwrap();
+    assert_eq!(
+        message.get_repeated(103).unwrap(),
+        [1, 2, 3, 4].map(Value::Int32)
+    );
+    let mut expected = vec![0xba, 6, 4, 1, 2, 3, 4];
+    expected.extend_from_slice(&unrelated);
+    assert_eq!(message.serialized_len(), expected.len());
+    assert_eq!(message.serialize().unwrap(), expected);
+    message.clear_extension(103);
+    assert_eq!(message.serialize().unwrap(), unrelated);
+}
+
+#[test]
 fn edition2024_extensions_match_pinned_wire_and_closed_enum() {
     let pool = std::sync::Arc::new(edition2024_fds("extensions"));
     let desc = pool
