@@ -1,0 +1,37 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -464,0 +465,22 @@
++/// The caller checked the first ten-byte value. Stay here while successive
++/// values also pass the width and overflow checks. Leave the first different
++/// value for normal decoding, including malformed input and the scalar tail.
++#[inline(never)]
++fn decode_ten_run<T, F: Fn(u64) -> T>(buf: &[u8], out: &mut Vec<T>, conv: &F) -> usize {
++    let mut taken = 0;
++    let mut chunk = buf.first_chunk::<16>().unwrap();
++    loop {
++        let payload = packed_payload(u128::from_le_bytes(*chunk), 9);
++        out.push(conv(payload | (u64::from(chunk[9]) << 63)));
++        taken += 10;
++        let Some(next) = buf[taken..].first_chunk::<16>() else {
++            break;
++        };
++        if cont_mask16(next) & 0x01ff != 0x01ff || next[9] > 1 {
++            break;
++        }
++        chunk = next;
++    }
++    taken
++}
++
+@@ -551,0 +574,11 @@
++            // Two ten-byte values alone did not pay for a separate loop.
++            // Look for a long third prefix. The helper still checks every value.
++            const SIX_MORE: u16 = 0xfc00;
++            if mask & SIX_MORE == SIX_MORE
++                && buf[i + 10..]
++                    .first_chunk::<16>()
++                    .is_some_and(|next| cont_mask16(next) == (0x01ff | SIX_MORE) && next[9] <= 1)
++            {
++                i += decode_ten_run(&buf[i..], out, &conv);
++                continue;
++            }
