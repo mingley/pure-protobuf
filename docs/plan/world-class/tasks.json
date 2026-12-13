@@ -5339,6 +5339,57 @@
    ]
   },
   {
+   "id": "PK-19f",
+   "title": "Isolate freshly written buffers from integer encoding in the merge comparison",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-19d"
+   ],
+   "read": [
+    "src/message.rs",
+    "src/wire.rs",
+    "src/gen_support.rs",
+    "src/codegen/parse.rs",
+    "tests/runtime.rs",
+    "proto/codec_cases.proto"
+   ],
+   "write": [
+    "docs/gap-audit.md",
+    "docs/scoreboard.md",
+    "docs/evidence/merge-input-20261213/",
+    "docs/guides/performance.md"
+   ],
+   "deliverable": "Compare immediate consumption after a generated write or byte copy against a separate equal input in the same executable. Isolate output observation and retain a read-only control.",
+   "accept": [
+    "Use the same fixed indexing, inputs, validation, reuse and output observation per peer. Keep the separate merge input independent of the copy source. Verify all prefixes for all paths, shuffles and link layouts.",
+    "Report both peers, CPU and elapsed ratios, latency, allocations and instruction counts. Preserve the earlier study and test replay. Document the decision and next experiment. No runtime changes."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A6",
+    "A13"
+   ],
+   "relates": [
+    "PK-19",
+    "BM-03"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop on 0c2fb0d8c891d4b93c25345d1049c52808105114. Run bash docs/evidence/merge-input-20261213/copy/replay.sh. Verified 11,400 prefixes over three shuffles, both link layouts, nine common paths and a typed pbrs control. All timed loops allocated zero times.",
+    "Fresh copy versus reading a separate slice after the same copy cost 1.48–1.61× pbrs CPU and 1.30–1.44× Prost CPU. The pbrs caller can avoid the copy entirely when the original is available. Copy and read took 2.16–2.37× as much CPU as read alone. See docs/guides/performance.md.",
+    "With the output observed, Prost CPU divided by pbrs CPU was 0.86–0.94× after copying, 0.90–0.93× after encoding and 1.18–1.21× on existing bytes. The quiet controls can eliminate intermediate writes. No 3× result. A clean rebuild repeated the comparison. Replaying PK-19d still produced identical output.",
+    "PK-19 / BM-03. The slow varint decoder accounted for 34% of simulated instructions on the single read profile. Try combining continuation bits once per value. Require all ten widths, cursor and error checks, existing and freshly written inputs."
+   ]
+  },
+  {
    "id": "GN-01",
    "title": "Attribute downstream compile-time costs",
    "lane": "GN",

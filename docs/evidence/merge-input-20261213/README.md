@@ -92,8 +92,7 @@ histograms retain all 16,384 samples per case and use nearest ranks.
 Callgrind counts use the difference between 1,000 and 500 calls divided
 by 500. An allocator build counts requests and bytes over 2,000 calls.
 
-**Next experiment.** Copy each prebuilt encoding into a reusable vector
-immediately before merging. Compare that with reading the same bytes
-directly while keeping the output observation unchanged. This will
-test how much of the loss remains without the generated writer. Keep
-the typed path separate and retain `relay` as an output control.
+**Follow-up.** [Reading a fresh copy](copy/README.md) also costs more
+CPU than reading a separate slice after the same copy, even without the
+generated writer. If you have received bytes, merge the original slice
+directly when its lifetime allows.

@@ -3,22 +3,22 @@ from collections import Counter, defaultdict
 import gzip
 import json
 from math import ceil
-from pathlib import Path
 from statistics import median
 
-from capture import BLOCKS, CASES, CLOCKS, LINKS, MODES, N, SEEDS, key
+from capture import (BLOCKS, CLOCKS, COPY_MODES, COPY_WRITES, LINKS, N, SEEDS,
+                     cases_for, key, select_modes)
 
 
-def load(name, iters):
+def load(name, iters, modes):
     with gzip.open(name + ".json.gz") as f:
         data = json.load(f)
-    if data["iters"] != iters or data["rows"].keys() != {key(c) for c in CASES + CLOCKS}:
+    if data["iters"] != iters or data["rows"].keys() != {key(c) for c in cases_for(modes) + CLOCKS}:
         raise ValueError("unexpected iterations or cases")
     hashes = data["sha256"]
     if (hashes.keys() != {f"{link}.{kind}" for link in LINKS for kind in ("time", "alloc")}
             or len(set(hashes.values())) != 4):
         raise ValueError("expected separate allocator and timing links")
-    for case in CASES + CLOCKS:
+    for case in cases_for(modes) + CLOCKS:
         row = data["rows"][key(case)]
         if len(row["latency"]) != BLOCKS or len(row["times"]) != (0 if case in CLOCKS else BLOCKS):
             raise ValueError(f"incomplete capture for {case}")
@@ -48,10 +48,10 @@ def tails(row):
     return result
 
 
-def summarize(data, baseline, ratios):
+def summarize(data, baseline, ratios, modes):
     print("link/seed/peer/operation  cpu_ns wall_ns  p50 p99   Ir calls bytes")
     rows = data["rows"]
-    for c in CASES + CLOCKS:
+    for c in cases_for(modes) + CLOCKS:
         row = rows[key(c)]
         if c in CLOCKS:
             print(key(c), "timer", *tails(row))
@@ -74,22 +74,30 @@ def summarize(data, baseline, ratios):
     print("link seed comparison CPU ratio, elapsed ratio")
     for link in LINKS:
         for seed in SEEDS:
-            for mode in MODES:
+            for mode in modes:
                 paired("Prost/pbrs " + mode, ("prost", mode), ("pbrs", mode))
-            for peer in ("pbrs", "prost"):
-                for mode in ("split", "relay"):
-                    paired(peer + " fresh/" + mode, (peer, "fresh"), (peer, mode))
-            paired("pbrs fresh/typed", ("pbrs", "fresh"), ("pbrs", "typed"))
+            if modes == COPY_MODES:
+                for peer in ("pbrs", "prost"):
+                    for op in COPY_WRITES:
+                        paired(peer + " " + op + "/ref", (peer, op), (peer, op + "ref"))
+                    paired(peer + " copy/read", (peer, "copy"), (peer, "read"))
+                paired("pbrs encode/typed", ("pbrs", "encode"), ("pbrs", "typed"))
+            else:
+                for peer in ("pbrs", "prost"):
+                    for mode in ("split", "relay"):
+                        paired(peer + " fresh/" + mode, (peer, "fresh"), (peer, mode))
+                paired("pbrs fresh/typed", ("pbrs", "fresh"), ("pbrs", "typed"))
 
 
 if __name__ == "__main__":
-    short = load("short", 500_000)
-    long = load("long", 2_000_000)
+    modes = select_modes()
+    short = load("short", 500_000, modes)
+    long = load("long", 2_000_000, modes)
     if short["cpu"] == long["cpu"] or short["sha256"] != long["sha256"]:
         raise ValueError("expected the same executables on two CPUs")
     ratios = defaultdict(list)
     for capture in (short, long):
-        summarize(capture, short, ratios)
+        summarize(capture, short, ratios, modes)
     print("Ranges of 12 paired medians per comparison, first CPU then elapsed")
     for label, pairs in ratios.items():
         print(f"{label:22}", *(f"{min(v):.3f}-{max(v):.3f}" for v in zip(*pairs)))

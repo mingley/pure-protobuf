@@ -1,4 +1,5 @@
 """Capture generated consumers on Linux. Run from a scratch directory."""
+import argparse
 from collections import Counter
 import gzip
 import hashlib
@@ -14,13 +15,24 @@ import measure
 
 LINKS = ("normal", "shuffled")
 SEEDS = (279, 1193, 8887)
-MODES = ("encode", "read", "relay", "fresh", "split")
+BASE_MODES = ("encode", "read", "relay", "fresh", "split")
 BLOCKS, N = 16, 1024
-CASES = [(link, seed, peer, mode)
-         for link in LINKS for seed in SEEDS
-         for peer in ("pbrs", "prost")
-         for mode in MODES + (("typed",) if peer == "pbrs" else ())]
+COPY_WRITES = ("encode", "copy", "quietencode", "quietcopy")
+COPY_MODES = tuple(mode + suffix for mode in COPY_WRITES for suffix in ("", "ref")) + ("read",)
 CLOCKS = [(link, 279, "clock", "clock") for link in LINKS]
+
+
+def select_modes():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--copy", action="store_true", help="use the PK-19f control matrix")
+    return COPY_MODES if parser.parse_args().copy else BASE_MODES
+
+
+def cases_for(modes):
+    return [(link, seed, peer, mode)
+            for link in LINKS for seed in SEEDS
+            for peer in ("pbrs", "prost")
+            for mode in modes + (("typed",) if peer == "pbrs" else ())]
 
 
 def key(case):
@@ -43,21 +55,21 @@ def audit(case):
     return dict(ir=ir, calls=int(calls), bytes=int(size))
 
 
-def capture(cpu, iters, counters):
+def capture(cpu, iters, counters, cases):
     os.sched_setaffinity(0, {cpu})
     files = [f"{link}.{mode}" for link in LINKS for mode in ("time", "alloc")]
     hashes = {name: hashlib.sha256(Path(name).read_bytes()).hexdigest() for name in files}
-    measure.CASES = {mode + str(seed): iters for _, seed, _, mode in CASES}
-    rows = {key(c): dict(times=[], latency=[]) for c in CASES + CLOCKS}
+    measure.CASES = {mode + str(seed): iters for _, seed, _, mode in cases}
+    rows = {key(c): dict(times=[], latency=[]) for c in cases + CLOCKS}
     if counters:
         print("Checking prefixes and collecting counters", flush=True)
-        for case in CASES:
+        for case in cases:
             rows[key(case)].update(audit(case))
     before = measure.cgroup()
     for timing in ("cpu", "latency"):
         print(cpu, timing, flush=True)
         for block in range(BLOCKS):
-            order = CASES.copy() if timing == "cpu" else CASES + CLOCKS
+            order = cases.copy() if timing == "cpu" else cases + CLOCKS
             random.Random(717 + block // 2).shuffle(order)
             if block % 2:
                 order.reverse()
@@ -76,11 +88,12 @@ def capture(cpu, iters, counters):
 
 
 if __name__ == "__main__":
+    cases = cases_for(select_modes())
     available = os.sched_getaffinity(0)
     other = int(os.environ["REPEAT_CPU"])
     if other not in available - {max(available)}:
         sys.exit("choose a second CPU other than the highest allowed one")
     for file, cpu, n in [("short", max(available), 500_000), ("long", other, 2_000_000)]:
-        result = capture(cpu, n, file == "short")
+        result = capture(cpu, n, file == "short", cases)
         with gzip.GzipFile(file + ".json.gz", mode="xb", mtime=0) as f:
             f.write(json.dumps(result, separators=(",", ":")).encode())

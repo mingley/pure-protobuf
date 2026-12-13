@@ -46,6 +46,14 @@ needs to own a separate vector, use `update.serialize()?`.
 
 ## When the original bytes matter
 
+`merge_from_bytes` borrows a slice for the call. If you already have
+a payload in memory, pass `current.merge_from_bytes(&payload)?`.
+You can reuse the payload buffer once the call returns. In a
+[local ID comparison](../evidence/merge-input-20261213/copy/README.md),
+copying each payload into a second reusable buffer before merging took
+2.16–2.37× as much pbrs CPU as reading the original. Neither path
+allocated during the measured loop.
+
 A missing field leaves the current value alone. An explicitly encoded
 zero can overwrite it. For example, `[8, 0]` sets `Timestamp.seconds`
 to zero. A typed `Timestamp` with zero seconds omits the field because
