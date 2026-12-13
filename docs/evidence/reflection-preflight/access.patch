@@ -1,0 +1,4 @@
+--- a/src/dynamic.rs
++++ b/src/dynamic.rs
+@@ -308,0 +309 @@
++    #[inline]

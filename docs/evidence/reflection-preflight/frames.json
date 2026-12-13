@@ -1,0 +1,68 @@
+{
+  "current.1": {
+    "text": 1823931,
+    "encode": {
+      "symbol_bytes": 5182,
+      "max_cfa_offset": 176
+    },
+    "compute_size": {
+      "symbol_bytes": 4972,
+      "max_cfa_offset": 464
+    }
+  },
+  "current.0": {
+    "text": 1823901,
+    "encode": {
+      "symbol_bytes": 5182,
+      "max_cfa_offset": 176
+    },
+    "compute_size": {
+      "symbol_bytes": 4972,
+      "max_cfa_offset": 464
+    }
+  },
+  "nested.1": {
+    "text": 1835903,
+    "encode": {
+      "symbol_bytes": 16078,
+      "max_cfa_offset": 240
+    },
+    "compute_size": {
+      "symbol_bytes": 4887,
+      "max_cfa_offset": 128
+    }
+  },
+  "nested.0": {
+    "text": 1835873,
+    "encode": {
+      "symbol_bytes": 16078,
+      "max_cfa_offset": 240
+    },
+    "compute_size": {
+      "symbol_bytes": 4887,
+      "max_cfa_offset": 128
+    }
+  },
+  "access.1": {
+    "text": 1823403,
+    "encode": {
+      "symbol_bytes": 5502,
+      "max_cfa_offset": 176
+    },
+    "compute_size": {
+      "symbol_bytes": 4972,
+      "max_cfa_offset": 464
+    }
+  },
+  "access.0": {
+    "text": 1823373,
+    "encode": {
+      "symbol_bytes": 5502,
+      "max_cfa_offset": 176
+    },
+    "compute_size": {
+      "symbol_bytes": 4972,
+      "max_cfa_offset": 464
+    }
+  }
+}

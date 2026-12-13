@@ -5173,7 +5173,62 @@
    "relates": [
     "PK-18"
    ],
-   "notes": "PK-18g found 6.66x the instructions on depth-64/reuse and seven fresh requests for the 256-word child with recursive compute_size. Do not repeat that approach."
+   "notes": "PK-18g found 6.66x the instructions on depth-64/reuse and seven fresh requests for the 256-word child with recursive compute_size. Do not repeat that approach.",
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "1f823a77ba7249de0959ca5bda88bf1259b2d285 reuses the last known singular length-delimited child's identity and size during DynamicMessage::encode. No further size walks. Other children stay buffered. The 13-byte reused write dropped from 2 requests / 24 bytes to zero, 18.61% fewer instructions. Depth 64 still allocates 122 times.",
+    "docs/evidence/reflection-preflight/README.md and report.py compare fd5bd09 (same consumer source as ab3c266), lookup inlining alone, the change and prost-reflect 0.16.5. All 156 operations passed the local guard. CPU ratios on nested reuse were 1.16–1.26x vs baseline and 2.25–2.28x on a reused 16,384-byte child. Short sizing losses varied by build. The consumer grew 11,972 text bytes and the encode frame offset rose 64 bytes.",
+    "Across both builds and three blocks each, 32/52 fresh, 40/52 reused and 21/52 length operations reached 3x the peer on CPU, elapsed, p50 and p99. Fresh writes at 16,383 and 16,384 child bytes lost CPU in both builds. PK-18i covers them.",
+    "Pinned native conformance through Edition 2023, 422 focused tests, strict Clippy, 215 reflect-only tests on each of Rust 1.85 and 1.100, two Google Python readers, the external MessageSet consumer and the buffer reuse example passed. Rebuilding from the commit reproduced both timed candidate executables byte for byte."
+   ]
+  },
+  {
+   "id": "PK-18i",
+   "title": "Reduce copying on fresh reflected writes with large children",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18h"
+   ],
+   "read": [
+    "docs/evidence/reflection-preflight/README.md",
+    "docs/evidence/reflection-child/README.md",
+    "src/dynamic.rs",
+    "src/wire.rs",
+    "tests/dynamic.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-fresh/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Explain the 16,383- and 16,384-byte child losses against prost-reflect on fresh writes. Separate temporary allocation, output growth and payload copying. Measure a bounded single-pass change on the fresh vector path.",
+   "accept": [
+    "Use the PK-18h inputs, including 127/128/129 bytes, the 256-word child and depths 2 through 64. Keep reused writes and size-only controls. Verify exact prefixes across siblings, groups, maps, MessageSet and unknowns.",
+    "Report requests, bytes, instructions, CPU, elapsed, p50 and p99 vs 1f823a7 and prost-reflect in both builds. Check stack and code size, avoid repeated subtree size walks, and retain only evidence if the dev-loop guard fails."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
+   ],
+   "notes": "PK-18h eliminated a temporary child vector on reuse. Fresh serialize still allocates and copies for the child. Treat the two operations separately."
   },
   {
    "id": "PK-19",
