@@ -76,6 +76,7 @@ enum Terminal {
     RefusedStream,
     AwaitProducerReset,
     ReplyDuringUpload,
+    EmptyDuringUpload,
 }
 
 struct Reply {
@@ -113,6 +114,7 @@ struct Observed {
     calls: AtomicUsize,
     half_closes: AtomicUsize,
     responses: AtomicUsize,
+    response_queued: Notify,
     permit_data: Notify,
     waiting_headers: Notify,
     release_headers: Notify,
@@ -166,6 +168,10 @@ impl Peer {
                                 return;
                             }
                             let mut recv = request.into_body();
+                            if matches!(reply.terminal, Terminal::EmptyDuringUpload) {
+                                deadline::empty_during_upload(recv, respond, &state).await;
+                                return;
+                            }
                             if matches!(reply.terminal, Terminal::AwaitProducerReset) {
                                 let chunk = recv.data().await.expect("request body").expect("request DATA");
                                 assert!(!chunk.is_empty());
@@ -244,6 +250,7 @@ impl Peer {
                                 }
                             }
                             state.responses.fetch_add(1, Ordering::SeqCst);
+                            state.response_queued.notify_one();
                         });
                     }
                 }
@@ -1449,7 +1456,7 @@ async fn streaming_decode_preserves_deadline_for_a_forwarded_peer_status() {
     let reject = move || {
         // The decoder crosses the deadline and returns a real status from
         // another call. This stream has not read its own trailers yet.
-        deadline::advance_in_decoder(Duration::from_secs(6));
+        deadline::advance_without_yield(Duration::from_secs(6));
         Err(foreign.clone())
     };
     DECODE_REPLY

@@ -755,7 +755,10 @@ type TryDecodeSlice<T> = fn(&mut FrameReader) -> Option<Result<Framed<T>, Status
 enum StatusRequirement {
     Optional,
     Trailers,
+    // A non-200 response can supply a provisional OK before DATA.
     InitialOk,
+    // Validated OK in END_STREAM headers. No body or trailers remain.
+    TrailersOnlyOk,
 }
 
 /// An inbound message stream, decoded straight off its HTTP/2 stream.
@@ -787,9 +790,8 @@ pub(crate) struct WireStream<T> {
     /// Requests may half-close without status; responses normally require a
     /// status in trailers unless the initial response already supplied OK.
     status_requirement: StatusRequirement,
-    // True for a validated trailers-only OK at open, or an explicit peer
-    // error in the final trailers. Local read failures leave this clear.
-    peer_terminal_status: bool,
+    // Only an explicit peer error in the final trailers can cost retry credit.
+    peer_error: bool,
     retry_throttle: Option<crate::service_config::CallRetryThrottle>,
     trailers: Metadata,
     tap: Option<CallLogger>,
@@ -804,6 +806,26 @@ impl<T: CodecMessage> WireStream<T> {
         codec: Option<CompressionAlgorithm>,
         tap: Option<CallLogger>,
     ) -> Self {
+        Self::with_status(
+            recv,
+            limits,
+            deadline,
+            accept_gzip,
+            codec,
+            tap,
+            StatusRequirement::Optional,
+        )
+    }
+
+    fn with_status(
+        recv: backend::RecvStream,
+        limits: MessageLimits,
+        deadline: Option<tokio::time::Instant>,
+        accept_gzip: bool,
+        codec: Option<CompressionAlgorithm>,
+        tap: Option<CallLogger>,
+        status_requirement: StatusRequirement,
+    ) -> Self {
         Self {
             recv,
             reader: FrameReader::new(limits),
@@ -815,11 +837,15 @@ impl<T: CodecMessage> WireStream<T> {
             accept_gzip,
             codec,
             deadline,
-            sleep: deadline.map(|at| Box::pin(tokio::time::sleep_until(at))),
+            // Keep the absolute deadline for cancel_read, even if the response
+            // is already complete and needs no read timer.
+            sleep: deadline
+                .filter(|_| status_requirement != StatusRequirement::TrailersOnlyOk)
+                .map(|at| Box::pin(tokio::time::sleep_until(at))),
             ended: false,
             trailers_done: false,
-            status_requirement: StatusRequirement::Optional,
-            peer_terminal_status: false,
+            status_requirement,
+            peer_error: false,
             retry_throttle: None,
             trailers: Metadata::new(),
             tap,
@@ -832,7 +858,7 @@ impl<T> WireStream<T> {
         &mut self,
         throttle: crate::service_config::CallRetryThrottle,
     ) {
-        if self.peer_terminal_status {
+        if self.status_requirement == StatusRequirement::TrailersOnlyOk {
             // The successful END_STREAM headers already carry final status.
             throttle.success();
         } else {
@@ -855,28 +881,12 @@ impl<T> WireStream<T> {
                 // Any error consumes the observer: a later trailers() poll
                 // may encounter EOF after an error has already been delivered.
                 if let Some(throttle) = self.retry_throttle.take() {
-                    if self.peer_terminal_status {
+                    if self.peer_error {
                         throttle.failure_allows_retry(status);
                     }
                 }
             }
         }
-    }
-
-    fn requiring_response_status(mut self, required: bool) -> Self {
-        self.status_requirement = if required {
-            StatusRequirement::Trailers
-        } else {
-            StatusRequirement::Optional
-        };
-        self
-    }
-
-    fn accepting_initial_ok(mut self, initial_ok: bool) -> Self {
-        if initial_ok {
-            self.status_requirement = StatusRequirement::InitialOk;
-        }
-        self
     }
 
     /// Release retained decode memory while trailers may still be pending.
@@ -918,6 +928,12 @@ impl<T> WireStream<T> {
         &mut self,
         cx: &mut Context<'_>,
     ) -> Poll<Result<Option<Framed<T>>, Status>> {
+        if self.status_requirement == StatusRequirement::TrailersOnlyOk {
+            // The upload timer can reset the send half before this first read.
+            // Neither that reset nor elapsed time can change the accepted OK.
+            self.trailers_done = true;
+            return Poll::Ready(Ok(None));
+        }
         if let Some(at) = self.deadline {
             if tokio::time::Instant::now() >= at {
                 self.release_terminal();
@@ -944,7 +960,7 @@ impl<T> WireStream<T> {
                     // was selected. Keep deadline precedence for transport resets.
                     && !(self.trailers_done && status.is_peer_error()) =>
             {
-                self.peer_terminal_status = false;
+                self.peer_error = false;
                 Poll::Ready(Err(Status::deadline_exceeded()))
             }
             other => other,
@@ -1067,14 +1083,14 @@ impl<T> WireStream<T> {
                     status_from(&map, Some(&map))
                 };
                 if self.retry_throttle.is_some() && status.code() != Code::Ok {
-                    self.peer_terminal_status = has_error_status(&map);
+                    self.peer_error = has_error_status(&map);
                 }
                 if self.status_requirement != StatusRequirement::Optional {
                     if let Err(framing_error) = self.reader.finish() {
                         if self.status_requirement == StatusRequirement::InitialOk
                             || !has_error_status(&map)
                         {
-                            self.peer_terminal_status = false;
+                            self.peer_error = false;
                             status = framing_error;
                         }
                     }
@@ -1374,6 +1390,12 @@ pub(crate) fn finish_stream<Resp: CodecMessage + Send + 'static>(
     if trailers_only {
         // Trailers-Only: the status is in the headers and there is no stream.
         let status = status_from(&parts.headers, None);
+        // A queued head can be ready before the timer driver runs. Select
+        // success against the clock here, before invoking an inline logger.
+        if status.code() == Code::Ok && deadline.is_some_and(|at| tokio::time::Instant::now() >= at)
+        {
+            return Err(Status::deadline_exceeded());
+        }
         if let Some(tap) = tap.take() {
             tap.log_trailer_from(
                 &Metadata::from_owned_headers(parts.headers.clone()),
@@ -1409,10 +1431,22 @@ pub(crate) fn finish_stream<Resp: CodecMessage + Send + 'static>(
     if let Some(tap) = &tap {
         tap.log_server_header_from(&header_md, || body.tcp_peer());
     }
-    let mut stream = WireStream::<Resp>::new(body, limits, deadline, accept_gzip, codec, tap)
-        .requiring_response_status(!trailers_only)
-        .accepting_initial_ok(non_200_initial_ok);
-    stream.peer_terminal_status = trailers_only;
+    let requirement = if trailers_only {
+        StatusRequirement::TrailersOnlyOk
+    } else if non_200_initial_ok {
+        StatusRequirement::InitialOk
+    } else {
+        StatusRequirement::Trailers
+    };
+    let stream = WireStream::<Resp>::with_status(
+        body,
+        limits,
+        deadline,
+        accept_gzip,
+        codec,
+        tap,
+        requirement,
+    );
     Ok(crate::request::Response::from_parts(
         Streaming::from_wire(stream),
         header_md,

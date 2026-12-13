@@ -220,9 +220,11 @@ where
 /// A stream received from a [`crate::Channel`] holds the HTTP/2 driver, so
 /// dropping the client after headers still lets you read to the end,
 /// including over TLS, mTLS, Unix, and [`crate::Channel::from_io`].
-/// An expired deadline is never a clean end of stream: [`Self::message`]
-/// returns [`crate::Code::DeadlineExceeded`], not `Ok(None)`, including
-/// over TLS, mTLS, Unix, and [`crate::Channel::from_io`].
+/// If the deadline expires before the client accepts the final status,
+/// [`Self::message`] returns [`crate::Code::DeadlineExceeded`]. A trailers-only
+/// OK ends the response in the initial headers. Once accepted, the first
+/// read still returns `Ok(None)` if the deadline has since passed. Read
+/// custom metadata on [`crate::Response::metadata`] before taking the stream.
 /// Dropping this `Streaming` before the end resets the HTTP/2 stream, even
 /// if a bidi [`StreamSender`] is still held: that is how a client cancels a
 /// streaming RPC after it already has headers. A server-side producer waiting
@@ -641,10 +643,15 @@ impl<T> Streaming<T> {
     /// `grpc-status` is `Err`, with the custom trailers on
     /// [`Status::metadata`](crate::Status::metadata) and
     /// `grpc-status-details-bin` on [`Status::error_details`](crate::Status::error_details)
-    /// when the peer sent one. Applies to server-streaming and bidi; unary
-    /// and client-streaming use [`crate::Response::trailers`]. A `-bin`
-    /// trailer must not appear as a header, including over TLS, mTLS, Unix,
-    /// and [`crate::Channel::from_io`].
+    /// when the peer sent one. Unary and client-streaming calls use
+    /// [`crate::Response::trailers`].
+    ///
+    /// If the server ends the response in its initial headers with OK,
+    /// read custom metadata from [`crate::Response::metadata`] before
+    /// taking the stream. This method returns empty metadata in that case.
+    /// When trailers arrive separately, their `-bin` values stay out of
+    /// the initial headers, including over TLS, mTLS, Unix, and
+    /// [`crate::Channel::from_io`].
     ///
     /// Application-produced streams ([`Self::channel`]) have no HTTP/2
     /// trailers: this returns empty metadata without consuming remaining
