@@ -609,6 +609,26 @@ impl<C: PackedCodec> Packed<C> {
         self.force_vec().push(v);
     }
 
+    /// Reserves space for at least `additional` more values.
+    ///
+    /// If you know the count and plan to read every value, reserve before
+    /// the first [payload](Self::append_bytes). A nonzero reservation
+    /// decodes any pending payload and makes subsequent appends decode
+    /// immediately. Reserving zero leaves the field unchanged.
+    ///
+    /// The count is in values. Here each payload takes three bytes.
+    /// The first holds two values and the second holds three.
+    ///
+    /// ```
+    /// use pbrs::rt::PackedI64;
+    ///
+    /// let mut ids = PackedI64::new();
+    /// ids.reserve(5);
+    /// ids.append_bytes(&[7, 0x80, 1])?;
+    /// ids.append_bytes(&[1, 2, 3])?;
+    /// assert!(ids.iter().copied().eq([7, 128, 1, 2, 3]));
+    /// # Ok::<(), pbrs::ParseError>(())
+    /// ```
     pub fn reserve(&mut self, additional: usize) {
         if additional == 0 {
             return;

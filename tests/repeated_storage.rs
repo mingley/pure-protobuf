@@ -361,6 +361,94 @@ fn slice_append_reuses_decoded_storage_after_encoding() -> Result<(), pbrs::Pars
     Ok(())
 }
 
+#[cfg(pbrs_std)]
+#[test]
+fn packed_split_growth_stays_bounded_at_four_and_five_values() -> Result<(), pbrs::ParseError> {
+    use pbrs::rt::{PackedI64, Wire};
+
+    // Equal byte counts can encode different numbers of values.
+    let two = [7, 0x80, 1].as_slice();
+    let three = [1, 2, 3].as_slice();
+    for use_wire in [false, true] {
+        for (first, second, expected) in [
+            (two, two, &[7, 128, 7, 128][..]),
+            (two, three, &[7, 128, 1, 2, 3]),
+            (three, two, &[1, 2, 3, 7, 128]),
+            (three, &[0x82, 0, 3], &[1, 2, 3, 2, 3]),
+            (&[7], &[1, 2, 3, 4], &[7, 1, 2, 3, 4]),
+            (&[7], &[1, 2, 0x83, 0], &[7, 1, 2, 3]),
+        ] {
+            let mut ids = PackedI64::new();
+            ids.append_bytes(first)?;
+            ids.append_bytes(&[])?;
+            assert!(ids.append_wire(Wire::from_slice(&[0x80])).is_err());
+            let (result, requests, bytes) = if use_wire {
+                let wire = Wire::from_slice(second);
+                measure_storage(|| ids.append_wire(wire))
+            } else {
+                measure_storage(|| ids.append_bytes(second))
+            };
+            result?;
+            assert!(ids.iter().eq(expected));
+            if expected.len() == 4 {
+                assert!(
+                    requests <= 1 && bytes <= 32,
+                    "{requests} requests, {bytes} bytes"
+                );
+            } else {
+                assert!(
+                    requests <= 2 && bytes <= 96,
+                    "{requests} requests, {bytes} bytes"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(pbrs_std)]
+#[test]
+fn packed_split_growth_with_a_known_count() -> Result<(), pbrs::ParseError> {
+    use pbrs::rt::PackedI64;
+
+    for count in [0, 5] {
+        // Include field setup, the reservation and the first complete read.
+        let (result, requests, bytes) = measure_storage(|| {
+            let mut ids = PackedI64::new();
+            ids.reserve(count);
+            ids.append_bytes(&[7, 0x80, 1])?;
+            ids.append_bytes(&[1, 2, 3])?;
+            Ok::<_, pbrs::ParseError>(ids.iter().copied().eq([7, 128, 1, 2, 3]))
+        });
+        assert!(result?);
+        eprintln!("reserved {count} slots: {requests} requests, {bytes} bytes");
+        assert!(requests <= if count == 0 { 4 } else { 2 });
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
+fn packed_split_growth_respects_payload_boundaries() -> Result<(), pbrs::ParseError> {
+    use pbrs::gencode::TestAllTypesProto3;
+    use pbrs::{Parse, Serialize};
+
+    // Two field 76 payloads. The second starts with a non-minimal 2.
+    let wire = [0xe2, 4, 3, 1, 2, 3, 0xe2, 4, 3, 0x82, 0, 3];
+    for msg in [
+        TestAllTypesProto3::parse(&wire)?,
+        TestAllTypesProto3::parse_bytes(wire.to_vec().into())?,
+    ] {
+        assert!(msg.packed_int64().iter().eq([1, 2, 3, 2, 3]));
+        assert_eq!(msg.serialize().unwrap(), [0xe2, 4, 5, 1, 2, 3, 2, 3]);
+    }
+    // The 1 in the next run cannot finish the truncated varint.
+    let bad = [0xe2, 4, 3, 1, 2, 0x80, 0xe2, 4, 3, 1, 2, 3];
+    assert!(TestAllTypesProto3::parse(&bad).is_err());
+    assert!(TestAllTypesProto3::parse_bytes(bad.to_vec().into()).is_err());
+    Ok(())
+}
+
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
 fn split_varint_runs_reuse_the_field_after_the_first_payload() -> Result<(), pbrs::ParseError> {
