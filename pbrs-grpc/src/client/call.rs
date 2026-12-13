@@ -333,7 +333,7 @@ pub(crate) async fn send_request_frame_in<R: Runtime>(
                     }
                     Poll::Pending
                 });
-                first_of_in::<R, _>(upload, cancel_rx.clone(), deadline).await
+                first_of_in::<R, _>(upload, cancel_rx, deadline).await
             }
         }
     };
@@ -541,7 +541,7 @@ pub(crate) async fn open_in<R: Runtime>(
             if !stock_admission {
                 crate::h2_backend::header_pool::clear_next_stock();
             }
-            first_of_in::<R, _>(guarded, cancel_rx.clone(), deadline).await
+            first_of_in::<R, _>(guarded, cancel_rx, deadline).await
         }
     };
     // The warm poll above already returned. This is the path that waited,
@@ -626,7 +626,7 @@ pub(crate) fn prefer_deadline_in<R: Runtime, T>(
 
 pub(crate) fn first_of<'a, T>(
     fut: impl Future<Output = Result<T, Status>> + Send + 'a,
-    cancel_rx: crate::rpc_cancel::RpcCancel,
+    cancel_rx: &'a crate::rpc_cancel::RpcCancel,
     deadline: Option<tokio::time::Instant>,
 ) -> impl Future<Output = Result<T, Status>> + Send + 'a
 where
@@ -641,7 +641,7 @@ where
 /// boxed so a call with no deadline does not carry the timer.
 pub(crate) fn first_of_in<'a, R, T>(
     fut: impl Future<Output = Result<T, Status>> + Send + 'a,
-    cancel_rx: crate::rpc_cancel::RpcCancel,
+    cancel_rx: &'a crate::rpc_cancel::RpcCancel,
     deadline: Option<tokio::time::Instant>,
 ) -> impl Future<Output = Result<T, Status>> + Send + 'a
 where
@@ -657,7 +657,7 @@ where
 
 async fn first_of_cancel<T>(
     fut: impl Future<Output = Result<T, Status>>,
-    cancel_rx: crate::rpc_cancel::RpcCancel,
+    cancel_rx: &crate::rpc_cancel::RpcCancel,
 ) -> Result<T, Status> {
     tokio::select! {
         biased;
@@ -668,7 +668,7 @@ async fn first_of_cancel<T>(
 
 async fn first_of_deadline<R, T, F>(
     fut: F,
-    cancel_rx: crate::rpc_cancel::RpcCancel,
+    cancel_rx: &crate::rpc_cancel::RpcCancel,
     at: tokio::time::Instant,
 ) -> Result<T, Status>
 where
@@ -702,7 +702,7 @@ async fn grab_wait<R: Runtime>(
     let raced = match poll_now(acquire.as_mut()) {
         Some(result) if deadline.is_none() => return result,
         Some(result) => result,
-        None => first_of_in::<R, _>(acquire, cancel_rx, deadline).await,
+        None => first_of_in::<R, _>(acquire, &cancel_rx, deadline).await,
     };
     if deadline.is_none() {
         return raced;
@@ -1118,7 +1118,7 @@ mod tests {
         // clock rather than a wall wait.
         let cancel_rx = crate::rpc_cancel::RpcCancel::new();
         let expired =
-            first_of_in::<ManualRuntime, ()>(std::future::pending(), cancel_rx, Some(now)).await;
+            first_of_in::<ManualRuntime, ()>(std::future::pending(), &cancel_rx, Some(now)).await;
         assert_eq!(expired.unwrap_err().code(), Code::DeadlineExceeded);
         // The deadline still wins over local cancellation or a transport loss.
         for status in [
@@ -1135,7 +1135,7 @@ mod tests {
         ManualRuntime::spawn(async move {
             let outcome = first_of_in::<ManualRuntime, ()>(
                 std::future::pending(),
-                cancel_rx,
+                &cancel_rx,
                 Some(now + Duration::from_secs(10)),
             )
             .await;

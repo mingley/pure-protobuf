@@ -182,7 +182,7 @@ where
                 cached_commitment.or(received.reset.then_some(true)),
                 &mut rejection_trailer,
             ),
-            cancel_rx,
+            &cancel_rx,
             deadline,
         )
         .await;
@@ -315,7 +315,7 @@ where
             )
             .map_err(|e| commitment.classify(e))
         },
-        cancel_rx.clone(),
+        &cancel_rx,
         deadline,
     )
     .await;
@@ -415,7 +415,7 @@ where
             tokio::pin!(pump);
             let fut = async {
                 let response = resp_fut.await.map_err(Status::from_h2_post_dispatch)?;
-                finish_unary::<Resp>(response, wire.limits, wire.accept_gzip, tap).await
+                finish_unary::<Resp>(response, &wire, tap, &cancel_rx).await
             };
             tokio::pin!(fut);
             let until_deadline = async {
@@ -425,13 +425,13 @@ where
                 }
             };
             tokio::pin!(until_deadline);
-            let cancelled = cancel_rx;
+
             let mut half_closed = false;
             loop {
                 tokio::select! {
                     biased;
                     () = &mut until_deadline => break Err(Status::deadline_exceeded()),
-                    _ = cancelled.wait() => break Err(Status::cancelled()),
+                    _ = cancel_rx.wait() => break Err(Status::cancelled()),
                     end = &mut pump, if !half_closed => {
                         match end {
                             PumpEnd::Failed(status) => {
@@ -961,15 +961,14 @@ async fn await_closed_client_response<Resp: CodecMessage>(
     socket: Option<crate::channelz::SocketId>,
 ) -> Result<Response<Resp>, Status> {
     let mut send = ResetSend::new(send_stream);
-    let cancelled = cancel_rx;
     let fut = async {
         let response = resp_fut.await.map_err(Status::from_h2_post_dispatch)?;
-        finish_unary::<Resp>(response, wire.limits, wire.accept_gzip, tap).await
+        finish_unary::<Resp>(response, &wire, tap, &cancel_rx).await
     };
     tokio::pin!(fut);
     let result = tokio::select! {
         biased;
-        _ = cancelled.wait() => {
+        _ = cancel_rx.wait() => {
             send.stream_mut().send_reset(Reason::CANCEL);
             Err(Status::cancelled())
         }
@@ -999,7 +998,7 @@ async fn send_client_rest<Resp: CodecMessage>(
         tokio::pin!(send_fut);
         let response_fut = async {
             let response = resp_fut.await.map_err(Status::from_h2_post_dispatch)?;
-            finish_unary::<Resp>(response, wire.limits, wire.accept_gzip, tap.as_ref()).await
+            finish_unary::<Resp>(response, &wire, tap.as_ref(), &cancel_rx).await
         };
         tokio::pin!(response_fut);
         loop {
@@ -2058,7 +2057,7 @@ impl super::Channel {
                                             tokio::time::sleep(delay).await;
                                             Ok::<(), Status>(())
                                         },
-                                        cancel_rx.clone(),
+                                        &cancel_rx,
                                         deadline,
                                     )
                                     .await;

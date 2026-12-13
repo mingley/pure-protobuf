@@ -327,7 +327,7 @@ impl Attempt<'_> {
                 if !eligible {
                     replay.lock().await.take();
                 }
-                finish_unary::<Resp>(head, self.wire.limits, self.wire.accept_gzip, self.tap).await
+                finish_unary::<Resp>(head, &self.wire, self.tap, self.cancel).await
             };
             tokio::pin!(receive);
             let write = self.send(send.stream_mut(), input, replay);
@@ -357,7 +357,7 @@ impl Attempt<'_> {
                 result = &mut receive => result,
             }
         };
-        let result = first_of(exchange, self.cancel.clone(), self.deadline).await;
+        let result = first_of(exchange, self.cancel, self.deadline).await;
         let result = prefer_deadline(result, self.deadline);
         send.live = !sent
             || result
@@ -810,7 +810,7 @@ where
                     tokio::time::sleep(delay).await;
                     Ok(())
                 };
-                if let Err(status) = first_of(sleep, cancel.clone(), deadline).await {
+                if let Err(status) = first_of(sleep, cancel, deadline).await {
                     break Err(status);
                 }
                 // Take the writer's reference before racing with headers.

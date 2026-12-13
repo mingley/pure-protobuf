@@ -7,8 +7,10 @@ use super::headers::{
 use crate::binlog::{CallLogger, Logger};
 use crate::codec::{self, CodecMessage, Frame};
 use crate::compression::{CompressionAlgorithm, DECODE_LOOKAHEAD_BYTES};
+use crate::config::Wire;
 use crate::limits::MessageLimits;
 use crate::metadata::{self, Metadata};
+use crate::rpc_cancel::RpcCancel;
 use crate::status::{Code, Pushback, Status, parse_pushback_value};
 use crate::stream::{Framed, Streaming};
 use crate::transport::{Error as TransportError, RecvStream, h2 as backend};
@@ -654,6 +656,26 @@ fn decode_stream_frame<T: CodecMessage>(
     result
 }
 
+/// Only client reads have a local cancellation signal and a final gRPC status.
+#[derive(Clone, Copy)]
+pub(crate) struct UnaryResponse<'a> {
+    cancel: &'a RpcCancel,
+    prefer_error_trailer: bool,
+}
+
+// A synchronous codec may cancel the call and still return a value or a
+// status from a different RPC. Check before accepting either result, while
+// the outer cancellation waiter cannot be polled. No peer trailer has won yet.
+fn finish_decode<T>(
+    decoded: Result<Framed<T>, Status>,
+    response: Option<UnaryResponse<'_>>,
+) -> Result<Framed<T>, Status> {
+    if response.is_some_and(|r| r.cancel.is_cancelled()) {
+        return Err(Status::cancelled());
+    }
+    decoded.map_err(Status::into_application_error)
+}
+
 /// Read the single message of a unary request or response.
 ///
 /// An absent message remains `None`, distinct from a framed zero-length
@@ -664,7 +686,7 @@ pub(crate) async fn read_one_message<T: CodecMessage>(
     accept_gzip: bool,
     codec: Option<CompressionAlgorithm>,
     tap: Option<&CallLogger>,
-    response: bool,
+    response: Option<UnaryResponse<'_>>,
 ) -> Result<Option<Framed<T>>, Status> {
     let mut reader = FrameReader::new(limits);
     let mut found: Option<Framed<T>> = None;
@@ -672,7 +694,7 @@ pub(crate) async fn read_one_message<T: CodecMessage>(
         reader.push(chunk);
         if tap.is_none() && found.is_none() {
             if let Some(res) = reader.try_decode_uncompressed_slice::<T>() {
-                found = Some(res.map_err(Status::into_application_error)?);
+                found = Some(finish_decode(res, response)?);
             }
         }
         while let Some(frame) = reader.next_frame()? {
@@ -683,18 +705,16 @@ pub(crate) async fn read_one_message<T: CodecMessage>(
                 tap.log_read(&frame.payload);
                 // The synchronous ServerMessage callback can outlive a caller
                 // cancellation. Stop before decoding or selecting a queued trailer.
-                if tap.caller_cancelled() {
+                if response.is_some_and(|r| r.cancel.is_cancelled()) {
                     return Err(Status::cancelled());
                 }
             }
-            found = Some(
-                decode_frame(frame, limits, accept_gzip, codec)
-                    .map_err(Status::into_application_error)?,
-            );
+            let decoded = decode_frame(frame, reader.limits, accept_gzip, codec);
+            found = Some(finish_decode(decoded, response)?);
         }
     }
     if let Err(framing_error) = reader.finish() {
-        if response {
+        if response.is_some_and(|r| r.prefer_error_trailer) {
             if let Some(trailers) = read_trailers(recv).await? {
                 if has_error_status(&trailers) {
                     return Err(status_from(&trailers, Some(&trailers)));
@@ -1222,23 +1242,21 @@ fn prepare_unary(
 
 pub(crate) fn finish_unary<Resp: CodecMessage>(
     response: http::Response<backend::RecvStream>,
-    limits: MessageLimits,
-    accept_gzip: bool,
+    wire: &Wire,
     tap: Option<&CallLogger>,
+    cancel: &RpcCancel,
 ) -> impl Future<Output = Result<crate::request::Response<Resp>, Status>> {
-    match prepare_unary(response, accept_gzip, tap) {
+    match prepare_unary(response, wire.accept_gzip, tap) {
         Err(status) => Either::Left(std::future::ready(Err(status))),
-        Ok((prepared, tap)) => {
-            Either::Right(complete_unary::<Resp>(prepared, limits, accept_gzip, tap))
-        }
+        Ok((prepared, tap)) => Either::Right(complete_unary::<Resp>(prepared, wire, tap, cancel)),
     }
 }
 
 async fn complete_unary<Resp: CodecMessage>(
     prepared: PreparedUnary,
-    limits: MessageLimits,
-    accept_gzip: bool,
+    wire: &Wire,
     tap: Option<&CallLogger>,
+    cancel: &RpcCancel,
 ) -> Result<crate::request::Response<Resp>, Status> {
     let PreparedUnary {
         parts,
@@ -1250,11 +1268,14 @@ async fn complete_unary<Resp: CodecMessage>(
     let non_200_initial_ok = parts.status != StatusCode::OK;
     let framed = read_one_message::<Resp>(
         &mut body,
-        limits,
-        accept_gzip,
+        wire.limits,
+        wire.accept_gzip,
         codec,
         tap,
-        !non_200_initial_ok,
+        Some(UnaryResponse {
+            cancel,
+            prefer_error_trailer: !non_200_initial_ok,
+        }),
     )
     .await;
     let framed = match framed {
@@ -1263,7 +1284,7 @@ async fn complete_unary<Resp: CodecMessage>(
             // A local cancellation already has its own event.
             if let Some(tap) = tap {
                 if status.code() != Code::Cancelled
-                    || !tap.caller_cancelled()
+                    || !cancel.is_cancelled()
                     || status.is_peer_error()
                 {
                     tap.log_trailer(status.metadata(), &status);

@@ -1761,7 +1761,7 @@ impl InboundRpc {
             ))
             .await;
         }
-        read_one_message::<Req>(recv, limits, accept, codec, self.binlog.as_ref(), false)
+        read_one_message::<Req>(recv, limits, accept, codec, self.binlog.as_ref(), None)
             .await?
             .ok_or_else(|| Status::internal("Missing request message."))
     }

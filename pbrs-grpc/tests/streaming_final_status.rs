@@ -1329,12 +1329,14 @@ async fn forwarded_peer_failure_does_not_debit_the_upload_target() {
     }
 }
 
-tokio::task_local! { static DECODE_ERROR: Box<dyn Fn() -> Status + Send + Sync>; }
+tokio::task_local! {
+    static DECODE_REPLY: Box<dyn Fn() -> Result<CodecReply, Status> + Send + Sync>;
+}
 
 #[derive(Debug)]
-struct RejectReply;
+struct CodecReply;
 
-impl pbrs_grpc::CodecMessage for RejectReply {
+impl pbrs_grpc::CodecMessage for CodecReply {
     fn encoded_len(&self) -> usize {
         0
     }
@@ -1349,27 +1351,19 @@ impl pbrs_grpc::CodecMessage for RejectReply {
     }
     fn decode_payload_slice(payload: &[u8]) -> Result<Self, Status> {
         assert_eq!(payload, b"\n\x05reply");
-        Err(DECODE_ERROR.with(|reject| reject()))
+        DECODE_REPLY.with(|decode| decode())
     }
     fn decode_payload(payload: Bytes) -> Result<Self, Status> {
         assert_eq!(payload.as_ref(), b"\n\x06second");
-        Err(DECODE_ERROR.with(|reject| reject()))
+        DECODE_REPLY.with(|decode| decode())
     }
 }
 
 #[tokio::test]
 async fn upload_response_codec_cannot_charge_the_target_for_a_forwarded_error() {
-    let (source, original) = Peer::start(vec![Reply {
-        terminal: Terminal::NegativePushback,
-        ..Reply::ok(UNARY)
-    }])
-    .await;
-    let status = bounded(unary_call(&source, UNARY))
-        .await
-        .expect_err("foreign peer status");
-    original.finish(1).await;
-    DECODE_ERROR
-        .scope(Box::new(move || status.clone()), async {
+    let status = foreign_refusal().await;
+    DECODE_REPLY
+        .scope(Box::new(move || Err(status.clone())), async {
             for bytes in [REPLY, SECOND] {
                 let target = Reply {
                     chunks: vec![Bytes::from_static(bytes)],
@@ -1377,7 +1371,7 @@ async fn upload_response_codec_cannot_charge_the_target_for_a_forwarded_error() 
                 };
                 let (channel, peer) = upload_budget_peer(target, false).await;
                 let (sender, call) = channel
-                    .client_streaming::<HelloRequest, RejectReply>(CLIENT_STREAM, Request::new(()));
+                    .client_streaming::<HelloRequest, CodecReply>(CLIENT_STREAM, Request::new(()));
                 sender.close();
                 let error = bounded(call)
                     .await
@@ -1413,9 +1407,9 @@ async fn streaming_decode_preserves_deadline_for_a_forwarded_peer_status() {
         let mut advance = std::pin::pin!(tokio::time::advance(Duration::from_secs(6)));
         let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
         let _advanced = advance.as_mut().poll(&mut cx);
-        foreign.clone()
+        Err(foreign.clone())
     };
-    DECODE_ERROR
+    DECODE_REPLY
         .scope(Box::new(reject), async {
             for bytes in [REPLY, SECOND] {
                 let (channel, peer) = Peer::start(vec![Reply {
@@ -1426,7 +1420,7 @@ async fn streaming_decode_preserves_deadline_for_a_forwarded_peer_status() {
                 let mut req = Request::new(request());
                 req.set_timeout(Duration::from_secs(5));
                 let mut replies = channel
-                    .server_streaming::<HelloRequest, RejectReply>(SERVER_STREAM, req)
+                    .server_streaming::<HelloRequest, CodecReply>(SERVER_STREAM, req)
                     .await
                     .expect("response headers")
                     .into_inner();
@@ -1438,4 +1432,186 @@ async fn streaming_decode_preserves_deadline_for_a_forwarded_peer_status() {
             }
         })
         .await;
+}
+
+#[derive(Clone, Copy, Debug)]
+enum DecoderAction {
+    ForwardError,
+    CancelThenForwardError,
+    CancelThenSucceed,
+}
+
+async fn decode_response<T: std::fmt::Debug>(
+    read: impl Future<Output = Result<T, Status>>,
+    handle: pbrs_grpc::CallHandle,
+    foreign: Status,
+    action: DecoderAction,
+) -> Status {
+    let decode = move || {
+        if !matches!(action, DecoderAction::ForwardError) {
+            handle.cancel();
+            assert!(handle.is_cancelled());
+        }
+        match action {
+            DecoderAction::CancelThenSucceed => Ok(CodecReply),
+            _ => Err(foreign.clone()),
+        }
+    };
+    DECODE_REPLY
+        .scope(Box::new(decode), bounded(read))
+        .await
+        .expect_err("decoder either failed or cancelled the call")
+}
+
+async fn decoder_outcome(
+    channel: &Channel,
+    path: &'static str,
+    foreign: Status,
+    action: DecoderAction,
+) -> Status {
+    if path == UNARY || path == CLIENT_STREAM {
+        let call = if path == UNARY {
+            channel.unary::<HelloRequest, CodecReply>(path, Request::new(request()))
+        } else {
+            let (sender, call) =
+                channel.client_streaming::<HelloRequest, CodecReply>(path, Request::new(()));
+            sender.close();
+            call
+        };
+        let handle = call.handle();
+        return decode_response(call, handle, foreign, action).await;
+    }
+    let call = if path == SERVER_STREAM {
+        channel.server_streaming::<HelloRequest, CodecReply>(path, Request::new(request()))
+    } else {
+        let (sender, call) = channel.bidi::<HelloRequest, CodecReply>(path, Request::new(()));
+        sender.close();
+        call
+    };
+    let handle = call.handle();
+    let mut replies = bounded(call).await.expect("headers").into_inner();
+    let status = decode_response(replies.message(), handle, foreign, action).await;
+    assert!(
+        bounded(replies.message())
+            .await
+            .expect("terminal read")
+            .is_none()
+    );
+    status
+}
+
+async fn foreign_refusal() -> Status {
+    let (source, original) = Peer::start(vec![Reply {
+        terminal: Terminal::NegativePushback,
+        ..Reply::ok(UNARY)
+    }])
+    .await;
+    let foreign = bounded(unary_call(&source, UNARY))
+        .await
+        .expect_err("other RPC refused retries");
+    assert_eq!(foreign.code(), Code::InvalidArgument);
+    assert_eq!(
+        foreign.retry_pushback(),
+        Some(pbrs_grpc::Pushback::DoNotRetry)
+    );
+    original.finish(1).await;
+    foreign
+}
+
+#[tokio::test]
+async fn direct_decoder_cancel_without_a_retry_policy() {
+    let foreign = foreign_refusal().await;
+    for path in [UNARY, CLIENT_STREAM] {
+        // Closed uploads take a separate response path without a deadline.
+        for timed in [false, true] {
+            for action in [
+                DecoderAction::CancelThenForwardError,
+                DecoderAction::CancelThenSucceed,
+            ] {
+                let (mut channel, peer) = Peer::start(vec![Reply::ok(path)]).await;
+                if timed {
+                    channel = channel.timeout(Duration::from_secs(10));
+                }
+                let status = decoder_outcome(&channel, path, foreign.clone(), action).await;
+                assert_eq!(
+                    status.code(),
+                    Code::Cancelled,
+                    "{path} {action:?} timed={timed}"
+                );
+                assert_eq!(status.retry_pushback(), None);
+                peer.finish(1).await;
+            }
+        }
+    }
+}
+
+async fn check_decoder_cancel(path: &'static str) {
+    let foreign = foreign_refusal().await;
+    for action in [
+        DecoderAction::ForwardError,
+        DecoderAction::CancelThenForwardError,
+        DecoderAction::CancelThenSucceed,
+    ] {
+        for at_threshold in [false, true] {
+            // REPLY takes the borrowed path. SECOND requires an owned payload.
+            for (bytes, logged) in [(REPLY, false), (SECOND, false), (SECOND, true)] {
+                let target = Reply {
+                    chunks: vec![Bytes::from_static(bytes)],
+                    ..Reply::ok(path)
+                };
+                let (mut channel, peer) = upload_budget_peer(target, at_threshold).await;
+                let sink = Arc::new(VecSink::new());
+                if logged {
+                    channel = channel.binary_logger(BinaryLogger::new(
+                        BinaryLogFilter::parse("*").expect("log filter"),
+                        sink.clone(),
+                    ));
+                }
+                let status = decoder_outcome(&channel, path, foreign.clone(), action).await;
+                if matches!(action, DecoderAction::ForwardError) {
+                    assert_eq!(status.code(), foreign.code());
+                    assert_eq!(status.retry_pushback(), foreign.retry_pushback());
+                } else {
+                    assert_eq!(
+                        status.code(),
+                        Code::Cancelled,
+                        "{path} {action:?} {bytes:?}"
+                    );
+                    assert_eq!(status.retry_pushback(), None);
+                    if logged {
+                        let records = sink.records();
+                        let count =
+                            |event| records.iter().filter(|r| r.entry.event == event).count();
+                        assert_eq!(count(EventType::ServerMessage), 1);
+                        assert_eq!(count(EventType::Cancel), 1);
+                        assert_eq!(count(EventType::ServerTrailer), 0);
+                    }
+                }
+                // From full, an incorrect debit suppresses the probe's retry.
+                // From half, an incorrect success credit enables it.
+                assert_upload_probe(&channel, &peer, at_threshold, !at_threshold).await;
+                peer.finish(if at_threshold { 4 } else { 3 }).await;
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn unary_decoder_cancel() {
+    check_decoder_cancel(UNARY).await;
+}
+
+#[tokio::test]
+async fn client_streaming_decoder_cancel() {
+    check_decoder_cancel(CLIENT_STREAM).await;
+}
+
+#[tokio::test]
+async fn server_streaming_decoder_cancel() {
+    check_decoder_cancel(SERVER_STREAM).await;
+}
+
+#[tokio::test]
+async fn bidi_decoder_cancel() {
+    check_decoder_cancel(BIDI).await;
 }

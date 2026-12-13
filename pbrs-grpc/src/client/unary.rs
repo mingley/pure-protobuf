@@ -347,7 +347,7 @@ where
                     cached_commitment,
                     &mut rejection_trailer,
                 ),
-                cancel_rx,
+                &cancel_rx,
                 deadline,
             ) => result,
         };
@@ -539,11 +539,11 @@ where
             } else {
                 tap
             };
-            finish_unary::<Resp>(response, wire.limits, wire.accept_gzip, tap)
+            finish_unary::<Resp>(response, &wire, tap, &cancel_rx)
                 .await
                 .map_err(|e| commitment.classify(e))
         },
-        cancel_rx,
+        &cancel_rx,
         deadline,
     )
     .await;
@@ -979,7 +979,7 @@ impl super::Channel {
                                                 tokio::time::sleep(delay).await;
                                                 Ok::<(), Status>(())
                                             },
-                                            cancel_rx.clone(),
+                                            &cancel_rx,
                                             deadline,
                                         )
                                         .await;

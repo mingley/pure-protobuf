@@ -316,15 +316,6 @@ impl RpcCancel {
         {
             let mut additional = inner.additional.lock().unwrap_or_else(|p| p.into_inner());
             let logging = additional.logging.get_or_insert_with(Box::default);
-            // Publish the signal before waking the reader. Only set an atomic
-            // flag here, never invoke a user sink while holding this lock.
-            if let Some(logger) = logging
-                .cancel_log
-                .as_ref()
-                .and_then(|log| log.logger.as_ref())
-            {
-                logger.note_caller_cancel();
-            }
             logging.active_wakes = logging.active_wakes.checked_add(1).unwrap_or_else(|| {
                 std::process::abort();
             });
@@ -358,9 +349,6 @@ impl RpcCancel {
         let (previous, emit, release) = {
             let mut additional = inner.additional.lock().unwrap_or_else(|p| p.into_inner());
             let cancelled = inner.cancelled.load(Ordering::Acquire);
-            if cancelled {
-                logger.note_caller_cancel();
-            }
             let next = CancelLog {
                 logger: Some(logger.clone()),
                 active_headers: 0,
@@ -691,7 +679,7 @@ mod tests {
         let guard = cancel.observe_unary_cancel(&tap);
         let header = cancel.begin_unary_header().expect("header reserved");
         cancel.signal();
-        assert!(tap.caller_cancelled(), "the signal precedes the log event");
+        assert!(cancel.is_cancelled(), "the signal precedes the log event");
         assert!(sink.is_empty(), "cancel waits for the header sink");
         tap.log_client_header(&crate::Metadata::new(), "/test.Service/Call", "host", None);
         drop(header);
@@ -715,7 +703,7 @@ mod tests {
         let cancel = RpcCancel::new_unary(true);
         cancel.signal();
         let guard = cancel.observe_unary_cancel(&tap);
-        assert!(tap.caller_cancelled());
+        assert!(cancel.is_cancelled());
         assert!(cancel.begin_unary_header().is_none());
         assert_eq!(events(&sink), [EventType::Cancel]);
         drop(guard);
@@ -725,7 +713,6 @@ mod tests {
         let guard = cancel.observe_unary_cancel(&tap);
         drop(guard);
         cancel.signal();
-        assert!(!tap.caller_cancelled());
         assert!(sink.is_empty(), "post-completion handle cannot log");
     }
 
@@ -736,9 +723,9 @@ mod tests {
         let _guard = cancel.observe_unary_cancel(&tap);
         tap.note_streaming_sender_failure();
         tap.log_pending_streaming_sender_failure();
-        assert!(!tap.caller_cancelled());
+        assert!(!cancel.is_cancelled());
         cancel.signal();
-        assert!(tap.caller_cancelled());
+        assert!(cancel.is_cancelled());
         assert_eq!(events(&sink), [crate::binlog::EventType::Cancel]);
     }
 
@@ -766,9 +753,7 @@ mod tests {
         assert!(sink.is_empty(), "sender closure is not cancellation");
     }
 
-    #[test]
-    fn unlogged_cancel_is_visible_while_registry_is_locked() {
-        let cancel = RpcCancel::new();
+    fn signal_while_registry_is_locked(cancel: &RpcCancel) {
         let other = cancel.clone();
         let (started, receiver) = std::sync::mpsc::channel();
         let registry = cancel.inner().additional.lock().expect("registry");
@@ -787,6 +772,20 @@ mod tests {
         }
         drop(registry);
         thread.join().expect("cancel thread");
+    }
+
+    #[test]
+    fn unlogged_cancel_is_visible_while_registry_is_locked() {
+        signal_while_registry_is_locked(&RpcCancel::new());
+    }
+
+    #[test]
+    fn logged_cancel_is_visible_while_registry_is_locked() {
+        let (sink, tap) = client_log();
+        let cancel = RpcCancel::new_unary(true);
+        let _guard = cancel.observe_unary_cancel(&tap);
+        signal_while_registry_is_locked(&cancel);
+        assert_eq!(events(&sink), [crate::binlog::EventType::Cancel]);
     }
 
     #[test]
