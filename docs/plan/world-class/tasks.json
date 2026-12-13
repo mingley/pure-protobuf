@@ -5390,6 +5390,63 @@
    ]
   },
   {
+   "id": "PK-19g",
+   "title": "Check whether decoding continuation bits together reduces integer merge costs",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-19f",
+    "PK-19b"
+   ],
+   "read": [
+    "src/codegen/parse.rs",
+    "tests/runtime.rs",
+    "proto/codec_cases.proto",
+    "docs/evidence/varint-merge-20261213/",
+    "docs/evidence/merge-input-20261213/copy/"
+   ],
+   "write": [
+    "src/wire.rs",
+    "tests/runtime.rs",
+    "docs/gap-audit.md",
+    "docs/evidence/varint-merge-20261213/continuations/",
+    "docs/evidence/merge-input-20261213/copy/README.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Compare removing the continuation bits at the end of a multi-byte read with masking each byte. Retain the current decoder if either counter or CPU evidence fails.",
+   "accept": [
+    "Collect paired instruction and allocation counts for all ten widths, an 80-value mixed input and scalar controls. Target a 2% instruction reduction on mixed and widths 4–10. No primary counter regression over 1%. Check CPU on existing and freshly written inputs before promoting a candidate.",
+    "Verify nonminimal encodings, truncation, tenth-byte overflow, cursor position, partial updates and cached sizes. Require the differential campaign, conformance and upstream suites before landing any runtime change. Record held trials and why."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "devloop-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A6",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-19",
+    "BM-03"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop on ab8e90328d0eb94917cbb7e0f54b1aa5458f2f82. Replay bash docs/evidence/varint-merge-20261213/continuations/replay.sh. Two local patches, 23 cases each. On 80 shuffled fields XOR reduced simulated instructions from 6,992 to 6,408 and the ten-byte window to 5,974. Window missed the width-four target. No primary counter regressed by more than 1%.",
+    "Both trials helped single shuffled IDs but used 9–12% more CPU on mixed messages and lost 63 of 64 pairs. Both held. The unchanged baseline achieved 1.11–1.12× Prost CPU speed on mixed and 0.87–0.88× on encoding and merging a four-byte ID, below 3×.",
+    "25dd597ecae7fe418a07c713e3d9a18ab93d0fc7 adds scalar_varint_merge_preserves_adjacent_payload_bits. Run bash docs/evidence/varint-merge-20261213/continuations/peers.sh $(mktemp -d)/peers. All 1,020 Timestamp inputs matched Prost 0.14.4 and Google Python upb 7.35.1. Stable, Rust 1.85, alloc-only, 315,793 differential cases, all 20 shared suites and v35.1 required and recommended conformance through Edition 2023 passed.",
+    "PK-19 / BM-03. Replay the same 80 values in the same order with 1, 2, 4, 8, 16 or 80 fields per merge on one destination. Check each boundary and truncation before comparing call overhead across pbrs and Prost."
+   ]
+  },
+  {
    "id": "GN-01",
    "title": "Attribute downstream compile-time costs",
    "lane": "GN",

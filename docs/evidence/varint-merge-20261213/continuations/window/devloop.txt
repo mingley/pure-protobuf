@@ -1,0 +1,8 @@
+codec.pbrs.merge.wire6 instructions: improved 2.99e2 -> 2.93e2 (-2.01%)
+codec.pbrs.merge.width5 instructions: improved 1.33e2 -> 1.3e2 (-2.26%)
+codec.pbrs.merge.width6 instructions: improved 1.43e2 -> 1.38e2 (-3.50%)
+codec.pbrs.merge.width7 instructions: improved 1.53e2 -> 1.46e2 (-4.58%)
+codec.pbrs.merge.width8 instructions: improved 1.63e2 -> 1.54e2 (-5.52%)
+codec.pbrs.merge.width9 instructions: improved 1.73e2 -> 1.61e2 (-6.94%)
+codec.pbrs.merge.width10 instructions: improved 1.82e2 -> 1.51e2 (-17.03%)
+codec.pbrs.merge.mixed1 instructions: improved 6.992e3 -> 5.974e3 (-14.56%)

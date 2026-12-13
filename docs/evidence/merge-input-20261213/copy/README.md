@@ -85,7 +85,7 @@ on two CPUs and both links, or twelve nearest-rank percentiles from
 16,384 samples each. CPU 4 ran 500,000 iterations per block and CPU 2
 ran 2,000,000. The shared AMD EPYC 9V74 host reported no throttling.
 
-**Next experiment.** The existing-byte profile spends 34% of simulated
-instructions in `decode_varint_slow`. Check whether combining continuation
-bits once per value helps widths three through ten. Preserve the short
-integer paths and verify both freshly written and existing inputs.
+**Follow-up.** The existing-byte profile spent 34% of simulated
+instructions in `decode_varint_slow`. [Combining continuation bits](../../varint-merge-20261213/continuations/README.md)
+helped individual reads but slowed a message with 80 integer occurrences.
+Both trial patches are available for comparison.
