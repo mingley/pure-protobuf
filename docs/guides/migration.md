@@ -21,6 +21,8 @@ also distinct Rust traits from those exported by Google's crate.
 | **Core Trait** | `prost::Message` | `pbrs::Message` |
 | **Parsing** | `Message::decode(bytes)` | `Parse::parse(&bytes)` |
 | **Serialization** | `Message::encode(&mut buf)` | `Serialize::serialize(&self) -> Result<Vec<u8>, ...>` |
+| **Merge bytes into an existing message** | `Message::merge(&mut dst, bytes)` | `ClearAndParse::merge_from_bytes(&mut dst, bytes)` |
+| **Merge another message** | Encode the source, then call `merge` | `dst.merge_from(src.as_view())` |
 | **Field Presence** | `Option<T>` for optional / message | Accessors: `has_foo()`, `foo()`, `clear_foo()` |
 | **Repeated Fields** | `Vec<T>` | `RepeatedView<T>` / `Vec<T>` |
 | **String Fields** | Standard `String` | Small-string optimized (SSO <= 23 bytes) |
@@ -43,6 +45,37 @@ use pbrs::prelude::*;
 let msg = MyMessage::parse(&bytes)?;
 let out = msg.serialize()?;
 ```
+
+### How do I merge two messages?
+
+Use `merge_from` when you already have a generated message. Borrow the
+source with `as_view()` to keep using it. With the default features, try
+this example using the bundled `Timestamp`.
+
+```rust
+use pbrs::prelude::*;
+use pbrs::wkt::Timestamp;
+
+let mut current = Timestamp::new();
+current.set_nanos(42);
+let mut update = Timestamp::new();
+update.set_seconds(300);
+
+current.merge_from(update.as_view());
+assert_eq!((current.seconds(), current.nanos()), (300, 42));
+assert_eq!(update.nanos(), 0);
+```
+
+The nanoseconds stay at 42 because `nanos` uses
+[implicit presence](https://protobuf.dev/programming-guides/field_presence/).
+To reset that value, call `current.set_nanos(0)` directly. If the input
+is already encoded, use `current.merge_from_bytes(bytes)?`. A tag present
+in the bytes can explicitly write zero.
+
+On `main`, regenerate bindings to use [direct scalar merges](../evidence/scalar-merge-20261213/README.md).
+They skip the temporary encoding for messages like `Timestamp` when the
+source contains no unknown fields. Other message shapes can still use an
+intermediate buffer.
 
 ### Serialized byte order
 

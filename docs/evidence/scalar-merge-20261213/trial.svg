@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="540"><text x="10" y="18">Callgrind Ir, typed merge of six implicit scalars, reused destination, 1000 iterations, trial.cg, up to 32 callers visible</text>
+<g><title>packed_window 51019</title><rect x="0" y="516" width="1200.0" height="21" fill="rgb(255,219,80)" stroke="white"/><text font-size="11" x="2" y="530">packed_window</text></g>
+<g><title>merge::measure::&lt;(), merge::main::{closure#9}&gt;::{closure#0} 51012</title><rect x="0" y="494" width="1199.8353554558105" height="21" fill="rgb(255,212,80)" stroke="white"/><text font-size="11" x="2" y="508">merge::measure::&lt;(), merge::main::{closure#9}&gt;::{closure#0}</text></g>
+<g><title>merge::main::{closure#9} 46000</title><rect x="0" y="472" width="1081.949861816186" height="21" fill="rgb(255,150,80)" stroke="white"/><text font-size="11" x="2" y="486">merge::main::{closure#9}</text></g>
+</svg>

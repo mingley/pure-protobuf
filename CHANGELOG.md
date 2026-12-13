@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Regenerated `pbrs` bindings now [merge implicit scalars](docs/guides/migration.md#how-do-i-merge-two-messages)
+  without a temporary byte buffer for messages such as `Timestamp` and
+  `Duration`. Sources with unknown fields keep the existing wire merge.
+
 - The `pbrs-grpc` [bidirectional streaming guide](docs/service-config.md#what-if-my-upload-fails-during-a-reply)
   explains which read returns `CANCELLED` after an upload failure and
   when to drop the response to release a channel slot.

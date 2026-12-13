@@ -1,0 +1,66 @@
+{
+  "sha256": {
+    "base.time": "1f19d94231adc2160e9a6061e307eb2e32248d3359ec02e7c94859d15fab712e",
+    "base.alloc": "68a623f8c218f5b0518fb23dd5065849d6d558084833b28535756ee12afbf3ef"
+  },
+  "typed1": {
+    "ir": 368.0,
+    "calls": 1.0,
+    "bytes": 5.0
+  },
+  "typed6": {
+    "ir": 621.0,
+    "calls": 1.0,
+    "bytes": 22.0
+  },
+  "typed2": {
+    "ir": 332.0,
+    "calls": 1.0,
+    "bytes": 5.0
+  },
+  "typed0": {
+    "ir": 88.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "reuse1": {
+    "ir": 241.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "reuse6": {
+    "ir": 493.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "reuse2": {
+    "ir": 207.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "reuse0": {
+    "ir": 50.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "wire1": {
+    "ir": 135.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "wire6": {
+    "ir": 311.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "wire2": {
+    "ir": 126.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "wire0": {
+    "ir": 10.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  }
+}

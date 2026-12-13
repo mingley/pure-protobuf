@@ -5057,6 +5057,65 @@
    "notes": "Observed 2026-09-29 while evaluating adoption against a private production-shaped corpus (deeply nested recursive query trees; responses of repeated entity records carrying google.protobuf.Any payloads) with pbrs 18e36617, prost 0.14.3 and tonic 0.14.6: Linux arm64 callgrind (2N-N)/N instructions and exact counting-allocator allocations; dev-loop evidence only, not claim-grade. Cloning setter-built responses (10/100/1000 records with Any payloads) cost +34%/+62%/+66% instructions vs prost and more allocations; see PK-27."
   },
   {
+   "id": "PK-19a",
+   "title": "Merge generated implicit numeric scalars directly when the source has no unknown fields",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-01",
+    "MX-01"
+   ],
+   "read": [
+    "src/codegen/",
+    "src/gen_support.rs",
+    "src/message.rs",
+    "proto/codec_cases.proto",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "src/codegen/messages.rs",
+    "src/gen_support.rs",
+    "src/generated/",
+    "tests/repeated_storage.rs",
+    "tests/runtime.rs",
+    "docs/guides/migration.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "docs/evidence/scalar-merge-20261213/"
+   ],
+   "deliverable": "Avoid intermediate wire allocation and parsing in generated typed MergeFrom for plain implicit scalars. Keep the existing wire path for unknown sources and other shapes.",
+   "accept": [
+    "Check implicit defaults, float bit patterns, enum numbers, warmed size caches, views, unknown fields and compatibility. Run conformance.",
+    "Compare generated Id and Scalars against the exact base and Prost. Separate typed inputs, reused encoding buffers and pre-encoded merges. Capture profiles, CPU, latency and allocations. Keep the parent open for remaining shapes, clone, size and PGO."
+   ],
+   "checks": [
+    "codegen",
+    "core-lib",
+    "conformance",
+    "devloop-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A6",
+    "F1"
+   ],
+   "relates": [
+    "PK-19",
+    "BM-03"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "At be667318cb2385ece9b24e01fc930ffb69937e2a, cargo test --locked -p pbrs --test repeated_storage merging_implicit_scalars observed one allocation. At 2baf2faf30dfccd4c2a8a6a1c7b72c14cf87f1ca it observes zero. Run the scalar_merge_ filter on --test runtime for implicit defaults, signed zero, NaN bits, writable views and unknown source and destination fields. Only directly stored implicit scalars with no unknown source fields skip the wire path.",
+    "Dev-loop. Run bash docs/evidence/scalar-merge-20261213/replay.sh. The four typed inputs used 50–95% fewer instructions. Against Prost 0.14.4 with reused scratch the three populated inputs reached 6.77–11.17× in process CPU on two CPUs, all defaults only 1.88–1.89×. No pre-encoded case reached 3× on both. Timer overhead limits tails. All eight buffer controls held instructions and allocations flat. Five slowed in the mixed binary. The bytes-only build showed a different sparse-input loss. See docs/evidence/scalar-merge-20261213/README.md for the profiles, devloop compare command and raw results.",
+    "Google v35.1 conformance on clean 2baf2faf30dfccd4c2a8a6a1c7b72c14cf87f1ca passed 5,631 binary/JSON and 909 text cases per pass through Edition 2023. All 20 shared suites passed. Checked bundled regeneration, compatibility consumers, onboarding, plugins, descriptor input, 36.1 preview cases, Rust 1.85, stable, alloc-only and the guide snippet. See docs/evidence/scalar-merge-20261213/conformance.json.",
+    "PK-19 stays open. Try an empty-source size cache check with cold and warm inputs, time independent byte-only links, vary source and destination values, and keep clone, size, PGO and other message shapes separate."
+   ]
+  },
+  {
    "id": "GN-01",
    "title": "Attribute downstream compile-time costs",
    "lane": "GN",
