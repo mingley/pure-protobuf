@@ -5230,6 +5230,61 @@
    ]
   },
   {
+   "id": "PK-19d",
+   "title": "Compare freshly encoded, prebuilt and typed updates in one generated consumer",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-19c"
+   ],
+   "read": [
+    "src/message.rs",
+    "src/gen_support.rs",
+    "src/codegen/parse.rs",
+    "tests/runtime.rs",
+    "proto/codec_cases.proto",
+    "docs/evidence/reused-id-20261213/"
+   ],
+   "write": [
+    "src/message.rs",
+    "docs/README.md",
+    "docs/guides/performance.md",
+    "docs/gap-audit.md",
+    "docs/scoreboard.md",
+    "docs/evidence/merge-input-20261213/"
+   ],
+   "deliverable": "Test whether the source of merged bytes changes the cost when both consumers must encode the same update. Document the faster applicable public call path and the limits of the comparison.",
+   "accept": [
+    "Measure fresh and prebuilt byte merges with identical generated inputs, encoded output observation, destinations, fixed indexing, multiple shuffles and two links. Include CPU, instruction counts, allocations and tails. Separate typed input from validated wire comparisons.",
+    "Check every transition against both generated implementations. Verify implicit defaults and explicit wire zero through the public API. Compile and run the documented example and link the evidence from the audit. No runtime changes."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A6",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-19",
+    "BM-03"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop on 4fa36dcd35d791d058655b88d9387583da54a662. Run bash docs/evidence/merge-input-20261213/replay.sh for CPU, elapsed time, p50/p99, instructions and allocations. Checked 6,600 prefixes on three shuffles and two links. Repeating the capture from scratch also passed.",
+    "Keeping the encoded output and consuming it immediately gave 0.87–0.91× Prost speed by CPU. Merging a prebuilt copy after encoding gave 1.02–1.09×. Observing only the merged state in the loop gave 0.65–0.67×. No 3× result. All measured loops allocated zero times.",
+    "At ba34efcf7b1c78ae3be659a59c90ddcc1a81f737, cargo test --locked -p pbrs --doc and the docs/guides/performance.md consumer passed on stable and Rust 1.85. Reusing the typed source for this ID saved 39–41% pbrs CPU with the same output. This path starts with a valid message and cannot replace validation of received bytes.",
+    "PK-19 / BM-03. Compare a prebuilt slice with a copy written to a reused vector immediately before merge, retaining both output controls. Separately check implicit presence in DynamicMessage typed merges."
+   ]
+  },
+  {
    "id": "GN-01",
    "title": "Attribute downstream compile-time costs",
    "lane": "GN",

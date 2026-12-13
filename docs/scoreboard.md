@@ -321,7 +321,7 @@ The measurements above apply to the source revisions named in each linked record
 | A3 owned decode | unmeasured | Local diagnostics exist; `rpc_sparse`/`tags_32` gates are smoke checks |
 | A4 borrowed decode | unmeasured | buffa-view rows; person/TAT sit in an explicit ~3% non-gated band |
 | A5 parse+touch | unmeasured | tonic survey checks all populated fields/payload bytes; semantic coverage and independent qualification remain BM-03/SB-15 work |
-| A6 merge | unmeasured | Local comparisons cover [typed scalar merge](evidence/scalar-merge-20261213/README.md), [pre-encoded bytes](evidence/varint-merge-20261213/README.md) and [reused output buffers](evidence/reused-id-20261213/README.md). Controlled runs are pending. |
+| A6 merge | unmeasured | Local comparisons cover [typed scalar merge](evidence/scalar-merge-20261213/README.md), [pre-encoded bytes](evidence/varint-merge-20261213/README.md), [reused output buffers](evidence/reused-id-20261213/README.md) and [freshly encoded versus prebuilt updates](evidence/merge-input-20261213/README.md). Controlled runs are pending. |
 | A7 size | unmeasured | No measurements |
 | A8 clone | unmeasured | [One-host kernel comparison](evidence/kernel-clone-20261207/README.md) covers five Google-generated message shapes. Generated pbrs versus Prost and independent-host qualification remain open. |
 | A9 JSON encode | unmeasured | Not gated, no table |
