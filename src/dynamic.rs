@@ -1613,6 +1613,12 @@ impl DynamicMessage {
     }
 
     fn compute_size(&self) -> u64 {
+        if self.fields.is_empty() {
+            return self.unknown.encoded_len();
+        }
+        if self.desc.message_set_wire_format {
+            return self.message_set_size() + self.unknown.encoded_len();
+        }
         let mut n = 0u64;
         for (number, val) in &self.fields {
             if let Some(field) = self.desc.field(*number) {
@@ -1650,16 +1656,34 @@ impl DynamicMessage {
         self.unknown.encode(out);
     }
 
+    fn message_set_items(&self) -> impl Iterator<Item = (u32, &DynamicMessage)> {
+        self.fields
+            .iter()
+            .filter_map(|(&number, value)| match value {
+                FieldValue::Singular(Value::Message(m)) => Some((number, m)),
+                _ => None,
+            })
+    }
+
+    fn message_set_size(&self) -> u64 {
+        self.message_set_items()
+            .map(|(number, m)| {
+                tag_len(1, WIRE_SGROUP)
+                    + tag_len(2, WIRE_VARINT)
+                    + varint_len(u64::from(number))
+                    + key_len_value_len(3, m.compute_size())
+                    + tag_len(1, WIRE_EGROUP)
+            })
+            .sum()
+    }
+
     fn write_message_set(&self, out: &mut impl crate::wire::WireOut) {
-        for (number, val) in &self.fields {
-            let FieldValue::Singular(Value::Message(m)) = val else {
-                continue;
-            };
+        for (number, m) in self.message_set_items() {
             let mut inner = Vec::new();
             m.write_to(&mut inner, Vec::reserve);
             encode_tag(out, 1, WIRE_SGROUP);
             encode_tag(out, 2, WIRE_VARINT);
-            encode_varint(out, u64::from(*number));
+            encode_varint(out, u64::from(number));
             encode_len_field(out, 3, &inner);
             encode_tag(out, 1, WIRE_EGROUP);
         }
@@ -1833,19 +1857,29 @@ fn write_field_value<W: wire::WireOut>(
     }
 }
 
+// Map entries suppress delimited encoding. A hand-built map may also
+// omit the entry descriptor or one of its fields. Size and write must
+// resolve the same wire type in all three cases.
+fn map_field<'a>(
+    field: &'a FieldDescriptor,
+    number: u32,
+    value: &Value,
+) -> std::borrow::Cow<'a, FieldDescriptor> {
+    use std::borrow::Cow;
+    match field.message.as_ref().and_then(|entry| entry.field(number)) {
+        Some(f) if !f.delimited => Cow::Borrowed(f),
+        Some(f) => {
+            let mut f = f.clone();
+            f.delimited = false;
+            Cow::Owned(f)
+        }
+        None => Cow::Owned(synthetic(number, value)),
+    }
+}
+
 fn map_entry_len(field: &FieldDescriptor, key: &MapKeyValue, value: &Value) -> u64 {
-    let entry = match field.message.as_ref() {
-        Some(e) => e,
-        None => return 0,
-    };
-    let mut n = 0u64;
-    if let Some(kf) = entry.field(1) {
-        n += scalar_size(kf, &map_key_to_value(key));
-    }
-    if let Some(vf) = entry.field(2) {
-        n += scalar_size(vf, value);
-    }
-    n
+    let kv = map_key_to_value(key);
+    scalar_size(&map_field(field, 1, &kv), &kv) + scalar_size(&map_field(field, 2, value), value)
 }
 
 fn write_map_entry(
@@ -1855,20 +1889,8 @@ fn write_map_entry(
     out: &mut impl crate::wire::WireOut,
 ) {
     let kv = map_key_to_value(key);
-    let mut kf = field
-        .message
-        .as_ref()
-        .and_then(|e| e.field(1).cloned())
-        .unwrap_or_else(|| synthetic(1, &kv));
-    kf.delimited = false;
-    write_scalar(&kf, &kv, out);
-    let mut vf = field
-        .message
-        .as_ref()
-        .and_then(|e| e.field(2).cloned())
-        .unwrap_or_else(|| synthetic(2, value));
-    vf.delimited = false;
-    write_scalar(&vf, value, out);
+    write_scalar(&map_field(field, 1, &kv), &kv, out);
+    write_scalar(&map_field(field, 2, value), value, out);
 }
 
 fn map_key_to_value(key: &MapKeyValue) -> Value {

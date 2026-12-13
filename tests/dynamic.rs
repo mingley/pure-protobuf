@@ -1489,7 +1489,7 @@ fn edition2024_field_and_enum_overrides_match_pinned_descriptors() {
     let parsed = DynamicMessage::parse_with_pool(desc.clone(), Some(pool.clone()), &delimited)
         .expect("group");
     assert!(parsed.has(5));
-    assert_eq!(parsed.serialize().expect("serialize group"), delimited);
+    assert_reflected_output(&parsed, &delimited);
 
     let known = [0x10, 0x01, 0x38, 0x01];
     let parsed = DynamicMessage::parse_with(desc.clone(), &known).expect("known closed enum");
@@ -1544,6 +1544,146 @@ fn edition2024_field_and_enum_overrides_match_pinned_descriptors() {
             .get_message("edition2024.visibility.DefaultTopLevelMessage.ExportedNestedMessage")
             .is_some()
     );
+}
+
+fn assert_reflected_output(message: &DynamicMessage, expected: &[u8]) {
+    use bytes::BufMut;
+
+    assert_eq!(message.serialize().unwrap(), expected);
+    let mut appended = vec![0xff];
+    message.encode(&mut appended).unwrap();
+    assert_eq!(appended[0], 0xff);
+    assert_eq!(&appended[1..], expected);
+    assert_eq!(message.serialized_len(), expected.len());
+    for split in 0..=expected.len() {
+        let mut bytes = vec![0xff; expected.len()];
+        let (first, second) = bytes.split_at_mut(split);
+        let mut sink = first.chain_mut(second);
+        message.encode(&mut sink).unwrap();
+        assert_eq!(sink.remaining_mut(), 0);
+        assert_eq!(bytes, expected, "split {split}");
+    }
+}
+
+#[test]
+fn reflected_child_size_crosses_a_length_prefix_boundary() {
+    for size in [125u8, 126] {
+        let mut wire = if size == 125 {
+            vec![50, 127]
+        } else {
+            vec![50, 128, 1]
+        };
+        wire.extend([10, size]);
+        wire.extend(std::iter::repeat_n(b'x', usize::from(size)));
+        let person = DynamicMessage::parse_with(person_desc(), &wire).unwrap();
+        assert_reflected_output(&person, &wire);
+    }
+}
+
+#[test]
+fn reflected_child_size_includes_message_set_framing() {
+    use std::sync::Arc;
+
+    let value = MessageDescriptor::builder("nested.Payload")
+        .field(FieldDescriptor::new(
+            "id",
+            1,
+            FieldType::Int32,
+            Cardinality::Optional,
+            Presence::Explicit,
+        ))
+        .build();
+    let mut extension = FieldDescriptor::new(
+        "payload",
+        100,
+        FieldType::Message,
+        Cardinality::Optional,
+        Presence::Explicit,
+    );
+    extension.message = Some(Arc::new(value));
+    let mut set = MessageDescriptor::builder("nested.Set")
+        .field(extension)
+        .build();
+    set.message_set_wire_format = true;
+    let set = Arc::new(set);
+    let mut child = FieldDescriptor::new(
+        "items",
+        1,
+        FieldType::Message,
+        Cardinality::Repeated,
+        Presence::Explicit,
+    );
+    child.message = Some(set.clone());
+    let parent = Arc::new(
+        MessageDescriptor::builder("nested.Parent")
+            .field(child)
+            .build(),
+    );
+
+    // One empty set and one with type ID 100 and a two-byte payload.
+    let wire = [10, 0, 10, 8, 11, 16, 100, 26, 2, 8, 42, 12];
+    let message = DynamicMessage::parse_with(parent, &wire).unwrap();
+    assert_reflected_output(&message, &wire);
+
+    // The MessageSet writer retains unknown items but skips non-message values.
+    let unknown = [11, 16, 101, 26, 2, 8, 9, 12];
+    let mut unregistered = DynamicMessage::parse_with(set, &unknown).unwrap();
+    unregistered.set(100, Value::Int32(42));
+    assert_reflected_output(&unregistered, &unknown);
+}
+
+#[test]
+fn reflected_child_size_matches_map_entry_fallbacks() {
+    use std::sync::Arc;
+
+    let mut field = FieldDescriptor::new(
+        "items",
+        1,
+        FieldType::Message,
+        Cardinality::Repeated,
+        Presence::Explicit,
+    );
+    field.is_map = true;
+    // Hand-built descriptors may omit all or part of the entry schema.
+    let mut value = FieldDescriptor::new(
+        "value",
+        2,
+        FieldType::Message,
+        Cardinality::Optional,
+        Presence::Explicit,
+    );
+    value.delimited = true;
+    let partial = MessageDescriptor::builder("nested.Entry")
+        .map_entry(true)
+        .field(value.clone())
+        .build();
+    let complete = MessageDescriptor::builder("nested.Entry")
+        .map_entry(true)
+        .field(FieldDescriptor::new(
+            "key",
+            1,
+            FieldType::Int32,
+            Cardinality::Optional,
+            Presence::Explicit,
+        ))
+        .field(value)
+        .build();
+    // Map values always use a length prefix, even with delimited encoding
+    // on the descriptor. At 128 bytes its size differs from an end tag.
+    let mut expected = vec![10, 133, 1, 8, 7, 18, 128, 1, 10, 126];
+    expected.extend([b'x'; 126]);
+    for desc in [None, Some(Arc::new(partial)), Some(Arc::new(complete))] {
+        field.message = desc;
+        let host = MessageDescriptor::builder("nested.Host")
+            .field(field.clone())
+            .build();
+        let mut message = DynamicMessage::new(Arc::new(host));
+        let mut payload =
+            DynamicMessage::new(Arc::new(MessageDescriptor::builder("nested.Child").build()));
+        payload.set(1, Value::String("x".repeat(126).into()));
+        message.insert_map(1, MapKeyValue::I32(7), Value::Message(payload));
+        assert_reflected_output(&message, &expected);
+    }
 }
 
 #[test]

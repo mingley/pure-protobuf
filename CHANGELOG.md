@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs` now reports the exact `DynamicMessage::serialized_len()` for
+  MessageSet items and maps with incomplete or delimited entry descriptors.
+  Callers can use that length to allocate an output buffer. The encoded
+  bytes are unchanged.
+
 - `pbrs` now [respects field presence](docs/guides/performance.md#what-happens-with-runtime-descriptors)
   when merging a `DynamicMessage`. An implicit zero or empty string in
   the source leaves the current value intact, including in nested
