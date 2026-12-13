@@ -530,13 +530,17 @@ fn bounded_offer_trace_excludes_warmup_and_preserves_rejected_calls() {
         for (index, offer) in offers.iter().enumerate() {
             assert_eq!(offer["scheduled_ns"], index * 100_000);
             if offer["admitted"] == true {
-                assert!(
-                    offer["task_start_ns"].as_u64().unwrap()
-                        >= offer["offered_ns"].as_u64().unwrap()
-                );
+                let started = offer["task_start_ns"].as_u64().unwrap();
+                assert!(started >= offer["offered_ns"].as_u64().unwrap());
+                assert_eq!(offer["outcome"], "success");
+                let finished = offer["task_finish_ns"].as_u64().unwrap();
+                assert!(finished >= started);
+                assert!(finished <= m["duration_nanos"].as_u64().unwrap());
             } else {
                 assert_eq!(offer["permits_before"], 0);
+                assert_eq!(offer["outcome"], "rejected");
                 assert!(offer["task_start_ns"].is_null());
+                assert!(offer["task_finish_ns"].is_null());
             }
         }
     }

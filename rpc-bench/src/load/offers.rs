@@ -1,5 +1,5 @@
-//! Opt-in admission observations. Only the scheduler writes the offer list.
-//! Each admitted task can fill exactly one start time before its first RPC poll.
+//! Opt-in observations for the first N offers. Only the scheduler writes the
+//! list. Each admitted task fills its own slot, even if tasks finish out of order.
 
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
@@ -7,7 +7,7 @@ use std::time::Instant;
 use serde::Serialize;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, TryAcquireError};
 
-use super::MAX_TRACE_OFFERS;
+use super::{MAX_TRACE_OFFERS, RpcCallError};
 
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct OfferTrace {
@@ -17,6 +17,16 @@ pub(crate) struct OfferTrace {
     pub(super) offers: Vec<Offer>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Outcome {
+    Success,
+    Error,
+    Timeout,
+    Rejected,
+    Unfinished,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub(super) struct Offer {
     pub(super) scheduled_ns: u64,
@@ -24,11 +34,60 @@ pub(super) struct Offer {
     pub(super) permits_before: usize,
     pub(super) admitted: bool,
     pub(super) task_start_ns: Option<u64>,
+    pub(super) task_finish_ns: Option<u64>,
+    pub(super) outcome: Outcome,
+}
+
+#[derive(Default)]
+struct Times {
+    start: OnceLock<u64>,
+    finish: OnceLock<(u64, Outcome)>,
 }
 
 pub(super) struct Recorder {
     trace: OfferTrace,
-    starts: Arc<[OnceLock<u64>]>,
+    times: Arc<[Times]>,
+}
+
+// The ordinary load path uses the zero-sized observer. Only a traced task
+// keeps a slot across the await. A drain abort can leave just the start.
+pub(super) trait TaskObserver {
+    fn started(&self, _at: Instant) {}
+    fn finished(&self, _at: Option<Instant>, _result: &Result<(), RpcCallError>) {}
+}
+
+impl TaskObserver for () {}
+
+struct Task {
+    times: Arc<[Times]>,
+    index: usize,
+    origin: Instant,
+}
+
+impl TaskObserver for Option<Task> {
+    fn started(&self, at: Instant) {
+        if let Some(task) = self {
+            let _ = task.times[task.index]
+                .start
+                .set(at.duration_since(task.origin).as_nanos() as u64);
+        }
+    }
+
+    fn finished(&self, at: Option<Instant>, result: &Result<(), RpcCallError>) {
+        if let Some(task) = self {
+            // Reuse the histogram timestamp before timeout clamping. Only
+            // aggregate-only callers lack that sample.
+            let at = at.unwrap_or_else(Instant::now);
+            let outcome = match result {
+                Ok(()) => Outcome::Success,
+                Err(RpcCallError::Timeout) => Outcome::Timeout,
+                Err(_) => Outcome::Error,
+            };
+            let _ = task.times[task.index]
+                .finish
+                .set((at.duration_since(task.origin).as_nanos() as u64, outcome));
+        }
+    }
 }
 
 impl Recorder {
@@ -41,7 +100,7 @@ impl Recorder {
                 omitted: 0,
                 offers: Vec::with_capacity(limit),
             },
-            starts: (0..limit).map(|_| OnceLock::new()).collect(),
+            times: (0..limit).map(|_| Times::default()).collect(),
         }
     }
 
@@ -52,7 +111,7 @@ impl Recorder {
         gate: &Arc<Semaphore>,
     ) -> (
         Result<OwnedSemaphorePermit, TryAcquireError>,
-        impl FnOnce(Instant) + use<>,
+        impl TaskObserver + use<>,
     ) {
         let index = self.trace.offers.len();
         let sample = (index < self.trace.limit)
@@ -60,27 +119,37 @@ impl Recorder {
         // A task can release a permit between the snapshot and the attempt.
         // Only the attempt determines admission.
         let permit = gate.clone().try_acquire_owned();
-        let starts = sample.map(|(offered_ns, permits_before)| {
+        let observer = sample.and_then(|(offered_ns, permits_before)| {
             self.trace.offers.push(Offer {
                 scheduled_ns,
                 offered_ns,
                 permits_before,
                 admitted: permit.is_ok(),
                 task_start_ns: None,
+                task_finish_ns: None,
+                outcome: if permit.is_ok() {
+                    Outcome::Unfinished
+                } else {
+                    Outcome::Rejected
+                },
             });
-            self.starts.clone()
+            permit.is_ok().then(|| Task {
+                times: self.times.clone(),
+                index,
+                origin: start,
+            })
         });
-        (permit, move |actual| {
-            if let Some(starts) = starts {
-                let _ = starts[index].set(actual.duration_since(start).as_nanos() as u64);
-            }
-        })
+        (permit, observer)
     }
 
     pub(super) fn finish(mut self, offered: u64) -> OfferTrace {
         self.trace.omitted = offered - self.trace.offers.len() as u64;
-        for (offer, start) in self.trace.offers.iter_mut().zip(self.starts.iter()) {
-            offer.task_start_ns = start.get().copied();
+        for (offer, times) in self.trace.offers.iter_mut().zip(self.times.iter()) {
+            offer.task_start_ns = times.start.get().copied();
+            if let Some(&(at, outcome)) = times.finish.get() {
+                offer.task_finish_ns = Some(at);
+                offer.outcome = outcome;
+            }
         }
         self.trace
     }

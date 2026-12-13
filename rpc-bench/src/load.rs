@@ -468,11 +468,13 @@ impl GeneratorState {
         res: Result<(), RpcCallError>,
         timed_out: bool,
         call_timeout: Option<Duration>,
+        observer: impl offers::TaskObserver,
     ) {
         self.completed_calls.fetch_add(1, Ordering::Relaxed);
 
-        if self.collect_samples {
-            let t_finish = Instant::now();
+        let finished = self.collect_samples.then(Instant::now);
+        observer.finished(finished, &res);
+        if let Some(t_finish) = finished {
             let service_nanos = if timed_out {
                 call_timeout
                     .map(|t| t.as_nanos().min(u64::MAX as u128) as u64)
@@ -684,7 +686,7 @@ impl LoadGenerator {
             // semaphore queries, allocations or task state for diagnostics.
             LoadDistribution::Constant | LoadDistribution::Poisson => {
                 self.run_open_loop(invoke, &on_rejection, |_, _, gate| {
-                    (gate.clone().try_acquire_owned(), |_| {})
+                    (gate.clone().try_acquire_owned(), ())
                 })
                 .await
             }
@@ -763,7 +765,7 @@ impl LoadGenerator {
                         (fut.await, false)
                     };
 
-                    state.record_call_outcome(t_sched, t_actual, res, timed_out, timeout);
+                    state.record_call_outcome(t_sched, t_actual, res, timed_out, timeout, ());
                 }
             });
         }
@@ -792,7 +794,7 @@ impl LoadGenerator {
             u64,
             &Arc<Semaphore>,
         ) -> (Result<OwnedSemaphorePermit, TryAcquireError>, S),
-        S: FnOnce(Instant) + Send + 'static,
+        S: offers::TaskObserver + Send + 'static,
     {
         let rate = self
             .cfg
@@ -843,7 +845,7 @@ impl LoadGenerator {
             }
 
             state.offered_calls.fetch_add(1, Ordering::Relaxed);
-            let (permit, started) = admit(start_time, due, &semaphore);
+            let (permit, observer) = admit(start_time, due, &semaphore);
             match permit {
                 Ok(permit) => {
                     state.dispatched_calls.fetch_add(1, Ordering::Relaxed);
@@ -856,7 +858,7 @@ impl LoadGenerator {
                     handles.spawn(async move {
                         let _permit = permit;
                         let t_actual = state.record_scheduling_lag(t_sched);
-                        started(t_actual);
+                        observer.started(t_actual);
                         let (res, timed_out) = if let Some(t) = timeout {
                             match tokio::time::timeout(t, fut).await {
                                 Ok(r) => (r, false),
@@ -866,7 +868,9 @@ impl LoadGenerator {
                             (fut.await, false)
                         };
 
-                        state.record_call_outcome(t_sched, t_actual, res, timed_out, timeout);
+                        state.record_call_outcome(
+                            t_sched, t_actual, res, timed_out, timeout, observer,
+                        );
                     });
                 }
                 Err(_) => {
@@ -1095,6 +1099,7 @@ mod tests {
                 Err(RpcCallError::Status("RESOURCE_EXHAUSTED".into())),
                 false,
                 Some(Duration::from_millis(50)),
+                (),
             );
         });
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -1293,11 +1298,12 @@ mod tests {
         let started = Arc::new(AtomicUsize::new(0));
         let observed = active.clone();
         let started_calls = started.clone();
-        let generator = LoadGenerator::new(
+        let mut generator = LoadGenerator::new(
             LoadConfig::open_constant(1_000.0, Duration::from_millis(60))
                 .with_max_in_flight(2)
                 .with_drain_timeout(Duration::from_millis(10)),
         );
+        generator.trace_offers = 2;
         let record = generator
             .run(move || {
                 let active = active.clone();
@@ -1312,6 +1318,17 @@ mod tests {
             })
             .await;
         assert!(started_calls.load(Ordering::SeqCst) > 0);
+        let trace = record.offer_trace.as_ref().unwrap();
+        assert!(
+            trace
+                .offers
+                .iter()
+                .any(|offer| offer.task_start_ns.is_some())
+        );
+        for offer in &trace.offers {
+            assert_eq!(offer.outcome, offers::Outcome::Unfinished);
+            assert!(offer.task_finish_ns.is_none());
+        }
         assert_eq!(observed.load(Ordering::SeqCst), 0);
         assert_eq!(record.completed_calls, 0);
         assert_eq!(record.unfinished_calls, record.dispatched_calls);
@@ -1448,6 +1465,10 @@ mod tests {
         assert_eq!(first.permits_before, 1);
         assert!(first.admitted && first.offered_ns >= 20_000_000);
         let started = first.task_start_ns.unwrap();
+        let finished = first.task_finish_ns.unwrap();
+        assert_eq!(first.outcome, offers::Outcome::Success);
+        assert_eq!(record.service_latencies_nanos, [finished - started]);
+        assert_eq!(record.e2e_latencies_nanos, [finished - first.scheduled_ns]);
         for (i, offer) in trace.offers.iter().enumerate() {
             assert_eq!(offer.scheduled_ns, i as u64 * 1_000_000);
             assert!(offer.offered_ns <= started);
@@ -1473,6 +1494,89 @@ mod tests {
         let trace = record.offer_trace.unwrap();
         assert!(trace.offers[0].admitted);
         assert_eq!(trace.offers[0].task_start_ns, None);
+        assert_eq!(trace.offers[0].task_finish_ns, None);
+        assert_eq!(trace.offers[0].outcome, offers::Outcome::Unfinished);
+    }
+
+    #[tokio::test]
+    async fn trace_joins_outcomes_by_offer_even_when_the_second_call_finishes_first() {
+        use offers::Outcome;
+        for collect in [true, false] {
+            let mut cfg = LoadConfig::open_constant(1_000.0, Duration::from_secs(5))
+                .with_max_calls(3)
+                .with_max_in_flight(3);
+            cfg.collect_samples = collect;
+            let mut generator = LoadGenerator::new(cfg);
+            generator.trace_offers = 3;
+            let index = Arc::new(AtomicUsize::new(0));
+            let ready = Arc::new(tokio::sync::Notify::new());
+            let record = generator
+                .run(move || {
+                    let i = index.fetch_add(1, Ordering::Relaxed);
+                    let ready = ready.clone();
+                    async move {
+                        match i {
+                            0 => {
+                                ready.notified().await;
+                                Ok(())
+                            }
+                            1 => {
+                                ready.notify_one();
+                                Err(RpcCallError::Status("DEADLINE_EXCEEDED".into()))
+                            }
+                            _ => Err(RpcCallError::Timeout),
+                        }
+                    }
+                })
+                .await;
+            let trace = record.offer_trace.unwrap();
+            let offers = &trace.offers;
+            assert_eq!(record.completed_calls, 3);
+            assert_eq!((record.failed_calls, record.timed_out_calls), (2, 1));
+            assert_eq!(
+                offers.iter().map(|o| o.outcome).collect::<Vec<_>>(),
+                [Outcome::Success, Outcome::Error, Outcome::Timeout]
+            );
+            assert!(offers[1].task_finish_ns.unwrap() <= offers[0].task_finish_ns.unwrap());
+            let mut e2e = Vec::new();
+            let mut service = Vec::new();
+            for offer in offers {
+                let start = offer.task_start_ns.unwrap();
+                let finish = offer.task_finish_ns.unwrap();
+                assert!(offer.offered_ns <= start && start <= finish);
+                if collect {
+                    e2e.push(finish - offer.scheduled_ns);
+                    service.push(finish - start);
+                }
+            }
+            for (mut samples, mut traced) in [
+                (record.e2e_latencies_nanos, e2e),
+                (record.service_latencies_nanos, service),
+            ] {
+                samples.sort_unstable();
+                traced.sort_unstable();
+                assert_eq!(samples, traced);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn trace_keeps_observed_timeout_separate_from_deadline_accounting() {
+        let mut generator = LoadGenerator::new(
+            LoadConfig::open_constant(100.0, Duration::from_secs(5))
+                .with_max_calls(1)
+                .with_timeout(Duration::ZERO),
+        );
+        generator.trace_offers = 1;
+        let record = generator.run(std::future::pending).await;
+        assert_eq!((record.completed_calls, record.timed_out_calls), (1, 1));
+        assert_eq!(record.service_latencies_nanos, [0]);
+        let trace = record.offer_trace.unwrap();
+        let offer = &trace.offers[0];
+        assert_eq!(offer.outcome, offers::Outcome::Timeout);
+        let started = offer.task_start_ns.unwrap();
+        assert_eq!(record.e2e_latencies_nanos, [started - offer.scheduled_ns]);
+        assert!(offer.task_finish_ns.unwrap() >= started);
     }
 
     #[tokio::test]
