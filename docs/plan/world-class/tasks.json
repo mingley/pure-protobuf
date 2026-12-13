@@ -98,6 +98,7 @@
  },
  "checks": {
   "docs-contract": "cargo test -p pbrs --test documentation",
+  "extended-cell-tests": "python3 -B bench/stack-matrix/scenarios/extended_cells.py --self-test",
   "rpc-bench-tests": "cargo test --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench --test worker --test fairness",
   "rpc-wake-check": "cargo test --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench --features copy-counts native_prost::wakes:: -- --nocapture",
   "rpc-wait-check": "bash docs/evidence/rx-10c/run.sh",
@@ -848,7 +849,8 @@
    "cards": [
     "SB-12",
     "SB-19",
-    "SB-21"
+    "SB-21",
+    "SB-27m"
    ]
   },
   {
@@ -12489,7 +12491,8 @@
     "SB-27h at e283f11 links offers to their actual finishes in docs/evidence/grpc-offer-completion/README.md. At 8,000/s the p50 scheduling lag reached 59–78% of p50 completion across all eight traced runs. Of 207 completions over 5 ms, 65 had already missed at task start. Compare the same schedule and permit path with a trivial future on isolated cores, then require untraced headroom and matched admissions before ranking endpoints.",
     "SB-27i at 299ea67 runs a ready task through the load generator. At 8,000/s on one client CPU the median scheduling lag was 552–592 µs without any RPCs. Even untraced RPC runs missed the generator limit in 8/8 cells. See docs/evidence/grpc-generator-control/README.md. Test bounded driver pacing in SB-27j before transport attribution. Host isolation, CPU by endpoint, allocations and the full per-shape scheduler budget remain open.",
     "SB-27j at 69bfdc6 tested a bounded wait on the calling thread. See docs/evidence/grpc-driver-pacing/README.md. All 16 paired RPC runs reduced median scheduling lag, but client CPU rose 33–96% and completion p99 regressed in four pairs. No run met both the median lag screen and the admission and tail budget. Keep the timer unchanged. SB-27k separates spin cost from more frequent wakes. Per-endpoint attribution and isolated headroom remain open.",
-    "SB-27k on 5a3e543 kept the same server for the current timer, sleep plus spin and sleep alone. Of 72 RPC runs none cleared both the lag screen and workload checks. Removing the spin gave no consistent CPU savings across the four equal-admission RPC pairs. Keep the timer and see docs/evidence/grpc-driver-wakes/README.md for the no-peer controls. SB-27l separates time before the permit decision from time waiting for the task. The transport comparison still needs isolated headroom."
+    "SB-27k on 5a3e543 kept the same server for the current timer, sleep plus spin and sleep alone. Of 72 RPC runs none cleared both the lag screen and workload checks. Removing the spin gave no consistent CPU savings across the four equal-admission RPC pairs. Keep the timer and see docs/evidence/grpc-driver-wakes/README.md for the no-peer controls. SB-27l separates time before the permit decision from time waiting for the task. The transport comparison still needs isolated headroom.",
+    "SB-27l on 18bf31c found 531 rejections in 102,400 untraced ready tasks. At 385 of 435 individually recorded rejections, 32 earlier admissions still awaited first poll. See docs/evidence/grpc-ready-admission/README.md. Another 434 rejections had no timestamps. Keep the current driver and producer. Verify scheduling lag, CPU headroom and isolation separately before attributing misses to a peer."
    ]
   },
   {
@@ -18024,7 +18027,7 @@
   {
    "id": "SB-27l",
    "title": "Locate missed offers before and after ready-task admission",
-   "status": "pending",
+   "status": "done",
    "lane": "SB",
    "milestone": "M0",
    "priority": "P1",
@@ -18059,6 +18062,59 @@
     "C2",
     "C3",
     "D2"
+   ],
+   "relates": [
+    "RX-10",
+    "SB-21",
+    "SB-22"
+   ],
+   "evidence": [
+    "Dev-loop on 18bf31cb14c94b91d83c90cc35c8b33e7da72abe with Rust 1.100.0 and protoc 35.1. Reproduce from docs/evidence/grpc-ready-admission/README.md. One temporary binary reused the constant-rate offer recorder for load-control. The public CLI, timer, 32 permits and two Tokio workers stay unchanged.",
+    "python3 -B docs/evidence/grpc-ready-admission/review.py checks 32 captures at 2,000/s and 8,000/s over 512 ms and 2,048 ms. All 102,400 tasks per arm were offered. Plain completed 101,869 and rejected 531. Traced completed 101,531 and rejected 869. No failures or unfinished tasks. Of 52,813 individually recorded successes, 42,099 were at least one interval late before the permit check and 269 first crossed it before first poll.",
+    "With --misses, 431 of 435 observed rejections had another arrival due. All showed zero free permits, with 32 earlier tasks awaiting first poll at 385 checks and 31 at the other 50. The 49,152 untraced suffix offers included 434 rejections. With --matched, 9/16 pairs had equal admission and seven of those used more CPU with tracing. Shared CPU, whole-process output and unequal admissions preclude endpoint conclusions.",
+    "The locked rpc-bench suite with worker, fairness, tonic_fairness and load_shapes passed on both builds (228 tests with the stall test, 226 on base), including cancellations and late schedules. Both passed formatting and strict Clippy. Seven replay checks cover timing, rejection, omissions, ordering and CPU accounting."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "SB-27m",
+   "title": "Show when extended server scenarios lack usable scheduling measurements",
+   "status": "pending",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "SB-27l",
+    "SB-19"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/grpc-ready-admission/README.md",
+    "bench/stack-matrix/run.py",
+    "bench/stack-matrix/scenarios/extended_cells.py",
+    "bench/stack-matrix/scenarios/README.md"
+   ],
+   "write": [
+    "bench/stack-matrix/scenarios/extended_cells.py",
+    "bench/stack-matrix/scenarios/README.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Keep the extended workload and overload validation status. Show whether scheduling lag was measured and within the contract limit on each measured step. Expose missing or excessive lag separately so a diagnostic pass cannot be mistaken for a valid timing comparison.",
+   "accept": [
+    "Reproduce the 29 excessive-lag reports with no generator cap under a clear CPU flag in the pinned SB-27l replay. A missing lag sample currently becomes zero. Add regression checks for missing, invalid, zero, exactly 10% and just over 10% of a positive end-to-end p50. Use integer nanoseconds.",
+    "Preserve CPU and rejection evidence, overload and recovery semantics, existing diagnostics and raw counts. Document how to read the result. Test the runner entry point and reuse archived or synthetic cases. No new hosted campaign or endpoint ranking."
+   ],
+   "checks": [
+    "extended-cell-tests",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D7",
+    "E4",
+    "E5"
    ],
    "relates": [
     "RX-10",
