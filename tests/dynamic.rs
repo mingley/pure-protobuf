@@ -1581,6 +1581,82 @@ fn reflected_child_size_crosses_a_length_prefix_boundary() {
 }
 
 #[test]
+fn reflected_preflight_keeps_child_lengths_with_their_values() {
+    use std::sync::Arc;
+
+    let child = person_desc();
+    let field = |name, number, kind, cardinality| {
+        let mut field = FieldDescriptor::new(name, number, kind, cardinality, Presence::Explicit);
+        field.message = Some(child.clone());
+        field
+    };
+    let parent = MessageDescriptor::builder("nested.Siblings")
+        .field(field("first", 1, FieldType::Message, Cardinality::Optional))
+        .field(field("items", 2, FieldType::Message, Cardinality::Repeated))
+        .field(field("last", 3, FieldType::Message, Cardinality::Optional))
+        .field(field("group", 4, FieldType::Group, Cardinality::Optional))
+        .build();
+
+    // The repeated children, group and unknown records need their own
+    // framing, even when they follow the last length-delimited child.
+    let prefix = [10, 2, 8, 1, 18, 0, 18, 3, 8, 150, 1];
+    // The last child contains a map entry and unknown field 10.
+    let last = [26, 12, 8, 2, 42, 5, 10, 1, b'a', 16, 7, 80, 150, 1];
+    let suffix = [35, 8, 3, 36, 48, 7];
+    let wire = [&prefix[..], &last, &suffix].concat();
+    let mut message = DynamicMessage::parse_with(Arc::new(parent), &wire).unwrap();
+    assert_reflected_output(&message, &wire);
+
+    message.clear_field(3);
+    assert_reflected_output(&message, &[&prefix[..], &suffix].concat());
+    message.set(3, Value::Message(DynamicMessage::new(child)));
+    message.set(5, Value::Int32(42)); // untyped
+    let wire = [&prefix[..], &[26, 0, 35, 8, 3, 36, 40, 42, 48, 7]].concat();
+    assert_reflected_output(&message, &wire);
+}
+
+#[test]
+fn reflected_preflight_rejects_oversized_child_before_writing() {
+    // Clones share a single buffer. The wire size exceeds the limit without
+    // allocating a multi-gigabyte input or output.
+    use std::sync::Arc;
+    let desc = Arc::new(
+        MessageDescriptor::builder("nested.Chunks")
+            .field(FieldDescriptor::new(
+                "data",
+                7,
+                FieldType::Bytes,
+                Cardinality::Repeated,
+                Presence::Explicit,
+            ))
+            .build(),
+    );
+    let mut child = DynamicMessage::new(desc.clone());
+    let chunk = Value::Bytes(vec![0; 512 * 1024].into());
+    for _ in 0..4096 {
+        child.push(7, chunk.clone());
+    }
+    let mut field = FieldDescriptor::new(
+        "child",
+        6,
+        FieldType::Message,
+        Cardinality::Optional,
+        Presence::Explicit,
+    );
+    field.message = Some(desc);
+    let mut parent = DynamicMessage::new(Arc::new(
+        MessageDescriptor::builder("nested.Envelope")
+            .field(field)
+            .build(),
+    ));
+    parent.set(1, Value::Int32(42));
+    parent.set(6, Value::Message(child));
+    let mut out = [0xaa; 2];
+    assert!(parent.encode(&mut &mut out[..]).is_err());
+    assert_eq!(out, [0xaa; 2]);
+}
+
+#[test]
 fn reflected_child_size_includes_message_set_framing() {
     use std::sync::Arc;
 
@@ -1614,16 +1690,30 @@ fn reflected_child_size_includes_message_set_framing() {
         Presence::Explicit,
     );
     child.message = Some(set.clone());
+    let mut single = FieldDescriptor::new(
+        "single",
+        2,
+        FieldType::Message,
+        Cardinality::Optional,
+        Presence::Explicit,
+    );
+    single.message = Some(set.clone());
     let parent = Arc::new(
         MessageDescriptor::builder("nested.Parent")
             .field(child)
+            .field(single)
             .build(),
     );
 
     // One empty set and one with type ID 100 and a two-byte payload.
     let wire = [10, 0, 10, 8, 11, 16, 100, 26, 2, 8, 42, 12];
-    let message = DynamicMessage::parse_with(parent, &wire).unwrap();
+    let message = DynamicMessage::parse_with(parent.clone(), &wire).unwrap();
     assert_reflected_output(&message, &wire);
+
+    // The singular child can use its preflighted MessageSet length directly.
+    let single = [18, 8, 11, 16, 100, 26, 2, 8, 42, 12];
+    let message = DynamicMessage::parse_with(parent, &single).unwrap();
+    assert_reflected_output(&message, &single);
 
     // The MessageSet writer retains unknown items but skips non-message values.
     let unknown = [11, 16, 101, 26, 2, 8, 9, 12];

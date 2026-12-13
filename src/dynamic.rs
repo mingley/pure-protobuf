@@ -306,6 +306,7 @@ impl MessageDescriptor {
         }
     }
 
+    #[inline]
     pub fn field(&self, number: u32) -> Option<&FieldDescriptor> {
         self.fields.get(&number)
     }
@@ -1613,6 +1614,10 @@ impl DynamicMessage {
     }
 
     fn compute_size(&self) -> u64 {
+        self.size_with(|_, _| {})
+    }
+
+    fn size_with<'a>(&'a self, mut remember: impl FnMut(&'a DynamicMessage, u64)) -> u64 {
         if self.fields.is_empty() {
             return self.unknown.encoded_len();
         }
@@ -1622,7 +1627,7 @@ impl DynamicMessage {
         let mut n = 0u64;
         for (number, val) in &self.fields {
             if let Some(field) = self.desc.field(*number) {
-                n += field_value_size(field, val);
+                n += field_value_size(field, val, &mut remember);
             } else {
                 n += untyped_size(*number, val);
             }
@@ -1636,6 +1641,15 @@ impl DynamicMessage {
     // Owned vectors can reserve the header and payload together. Passing
     // the reservation here keeps WireOut unchanged for caller-provided sinks.
     fn write_to<W: wire::WireOut>(&self, out: &mut W, reserve: impl Fn(&mut W, usize) + Copy) {
+        self.write_with(out, reserve, |_| None);
+    }
+
+    fn write_with<W: wire::WireOut>(
+        &self,
+        out: &mut W,
+        reserve: impl Fn(&mut W, usize) + Copy,
+        size: impl Fn(&DynamicMessage) -> Option<u64> + Copy,
+    ) {
         // Skip the descriptor and map walk for empty and unknown-only messages.
         if self.fields.is_empty() {
             self.unknown.encode(out);
@@ -1648,12 +1662,17 @@ impl DynamicMessage {
         }
         for (number, val) in &self.fields {
             if let Some(field) = self.desc.field(*number) {
-                write_field_value(field, val, out, reserve);
+                write_field_value(field, val, out, reserve, size);
             } else {
                 write_untyped(*number, val, out);
             }
         }
         self.unknown.encode(out);
+    }
+
+    fn write_prefixed(&self, out: &mut impl wire::WireOut, number: u32, len: u64) {
+        wire::encode_len_header(out, number, len);
+        self.write_to(out, |_, _| {});
     }
 
     fn message_set_items(&self) -> impl Iterator<Item = (u32, &DynamicMessage)> {
@@ -1792,8 +1811,17 @@ fn write_untyped(number: u32, val: &FieldValue, out: &mut impl wire::WireOut) {
     }
 }
 
-fn field_value_size(field: &FieldDescriptor, val: &FieldValue) -> u64 {
+fn field_value_size<'a>(
+    field: &FieldDescriptor,
+    val: &'a FieldValue,
+    remember: &mut impl FnMut(&'a DynamicMessage, u64),
+) -> u64 {
     match val {
+        FieldValue::Singular(Value::Message(m)) if !uses_group_encoding(field) => {
+            let len = m.compute_size();
+            remember(m, len);
+            key_len_value_len(field.number, len)
+        }
         FieldValue::Singular(v) => {
             if field.presence == Presence::Implicit && v.is_implicit_default() {
                 0
@@ -1827,11 +1855,18 @@ fn write_field_value<W: wire::WireOut>(
     val: &FieldValue,
     out: &mut W,
     reserve: impl FnOnce(&mut W, usize),
+    size: impl Fn(&DynamicMessage) -> Option<u64> + Copy,
 ) {
     match val {
         FieldValue::Singular(v) => {
             if field.presence == Presence::Implicit && v.is_implicit_default() {
                 return;
+            }
+            if let Value::Message(m) = v {
+                if let Some(len) = size(m) {
+                    m.write_prefixed(out, field.number, len);
+                    return;
+                }
             }
             write_scalar(field, v, out);
         }
@@ -1904,9 +1939,13 @@ fn map_key_to_value(key: &MapKeyValue) -> Value {
     }
 }
 
+fn uses_group_encoding(field: &FieldDescriptor) -> bool {
+    field.delimited || field.field_type == FieldType::Group
+}
+
 fn scalar_size(field: &FieldDescriptor, v: &Value) -> u64 {
     match v {
-        Value::Message(m) if field.delimited || field.field_type == FieldType::Group => {
+        Value::Message(m) if uses_group_encoding(field) => {
             tag_len(field.number, WIRE_SGROUP)
                 + m.compute_size()
                 + tag_len(field.number, WIRE_EGROUP)
@@ -2038,7 +2077,7 @@ fn write_scalar(field: &FieldDescriptor, v: &Value, out: &mut impl crate::wire::
 fn write_scalars(field: &FieldDescriptor, values: &[Value], out: &mut impl crate::wire::WireOut) {
     for v in values {
         match v {
-            Value::Message(m) if field.delimited || field.field_type == FieldType::Group => {
+            Value::Message(m) if uses_group_encoding(field) => {
                 encode_tag(out, field.number, WIRE_SGROUP);
                 m.write_to(out, |_, _| {});
                 encode_tag(out, field.number, WIRE_EGROUP);
@@ -2184,8 +2223,17 @@ impl Serialize for DynamicMessage {
         self.compute_size() as usize
     }
     fn encode(&self, out: &mut impl crate::wire::WireOut) -> Result<(), SerializeError> {
-        wire::check_size(self.compute_size())?;
-        self.write_to(out, |_, _| {});
+        // Keep the last singular child's length from preflight. Match by
+        // identity so siblings cannot swap prefixes. Descendants stay on
+        // the original writer, with no further size walks.
+        let mut last = None;
+        let total = self.size_with(|m, len| last = Some((m, len)));
+        wire::check_size(total)?;
+        self.write_with(
+            out,
+            |_, _| {},
+            |m| last.and_then(|(child, len)| std::ptr::eq(child, m).then_some(len)),
+        );
         Ok(())
     }
 }

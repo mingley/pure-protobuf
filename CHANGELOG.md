@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `pbrs` now reuses the length of one immediate child when
+  `DynamicMessage::encode` writes to a caller-provided buffer. This
+  avoids a temporary vector for the last known singular message with a
+  length prefix. Other children can still allocate. `serialize()` keeps
+  its single pass.
+
 - `pbrs` now reports the exact `DynamicMessage::serialized_len()` for
   MessageSet items and maps with incomplete or delimited entry descriptors.
   Callers can use that length to allocate an output buffer. The encoded
