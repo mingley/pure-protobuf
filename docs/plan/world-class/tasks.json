@@ -1643,6 +1643,56 @@
    "notes": "2026-09-29 DONE (2f2b3ec1): drift tests 4/4, pins+checksums match SB08_PROVENANCE.md, 21 cases with handwritten person diagnostic, byte-identical-wire asserts clean over 4 runs (1 debug + 3 release); residual perf-gate failures hop cases run-to-run (smoke-knob noise, worker saw same); tonic-bench 2/2 + 9/9 green. Note: bench deps fetched via public crates.io (corp artifactory mirror DNS-dead); user cargo config untouched (verified byte-identical restore)."
   },
   {
+   "id": "SB-08a",
+   "title": "Measure generated field placement under wire-equivalent renames",
+   "lane": "SB",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "SB-08",
+    "SB-09"
+   ],
+   "read": [
+    "src/codegen/naming.rs",
+    "tests/proof/codec_benchmark/",
+    "src/generated/test_messages_proto3.rs",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/field-names-20261213/",
+    "docs/gap-audit.md",
+    "docs/upb.md",
+    "docs/benchmarks.md"
+   ],
+   "deliverable": "Quantify the effects of changing only field names in generated Rust bindings. Supply a reusable comparison and guidance on which results generalize beyond the original schema.",
+   "accept": [
+    "Generate the same message twice with matched field numbers, types and options. Check both directions, values and wire bytes in pbrs and Prost. Separate packed and nested names and keep a control away from the placement threshold.",
+    "Record message size, allocations, CPU, elapsed time and tails for matched public decode-and-read operations. Identify any effect from code layout. Keep any changes to production field placement separate."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A5",
+    "A13",
+    "B3"
+   ],
+   "relates": [
+    "BM-03",
+    "GN-02"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop at bcfe6750d1096a21daa2eb416f54b7c5652cf453. Run python3 -B docs/evidence/field-names-20261213/check.py for 14 generated decode-and-read cases across two links and CPU windows. See docs/evidence/field-names-20261213/README.md for regeneration, both Google Python backends and per-case losses.",
+    "One rename per six-field parent changed 64 to 24 inline bytes and added a 48-byte allocation even with only the sibling on the wire. Both generated Rust readers agreed on bytes and sums. Python and upb 7.35.1 agreed on fields and bytes. All 112 timing-binary allocation counts matched the counters. Generated pbrs Rust grew from 184647 to 187905 bytes.",
+    "The best median CPU ratio was 1.470× Prost. Timing varied even on the peer. Compare structural placement on both spellings, TestAllTypes and independent schemas with sparse reads, memory, size, unknowns and tail controls before changing the generator. No production change.",
+    "Run cargo test --locked -p pbrs --test documentation and python3 scripts/plan-lint.py."
+   ]
+  },
+  {
    "id": "SB-09",
    "title": "Build the codegen comparator matrix",
    "lane": "SB",

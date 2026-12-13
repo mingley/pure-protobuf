@@ -336,13 +336,23 @@ descriptors without it.
 
 ### Layout specialization
 
-`packed_fixed32`, `packed_fixed64`, `packed_float`, and
-`repeated_nested_message` are on the TAT hot struct. Remaining packed and
-unpacked scalars stay in `Cold`.
+In the native Rust bindings, the [generator](../src/codegen/naming.rs)
+can group less frequently used fields in separately allocated `Cold`
+storage. It uses two rules at `bcfe675`.
 
-Growing every memcpy-packed slot onto hot (TAT 824) lost `strings` vs v4. A
-648-byte layout still wins that row. The split is shaped around TestAllTypes,
-not a general overlay kernel.
+- With one to four singular numbers, booleans or enums and at least three other fields,
+  the sparse layout keeps those fields inline and moves the rest out.
+  This rule excludes MessageSet.
+- Otherwise, the split needs at least six eligible fields. The generator
+  excludes packed `fixed32`, `fixed64` and `float` fields whose names
+  start with `packed_`, and ordinary repeated message fields named
+  `repeated_nested_message`. Those stay inline in `TestAllTypesProto3`.
+
+A rename can move one field or change placement for the entire message.
+The [dev-loop rename comparison](evidence/field-names-20261213/README.md)
+separates those cases. Measure your generated bindings before applying
+a TestAllTypes result to your schema. Google's generated Rust API uses
+a separate kernel.
 
 ## Already matching rust_upb
 

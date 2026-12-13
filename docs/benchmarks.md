@@ -118,6 +118,21 @@ see [metadata lookup](benchmarks/metadata-lookup-20261110.md) and
 
 ## Protobuf and code generation
 
+### Can a field rename change performance?
+
+Yes. The native Rust generator uses some field names to decide what stays
+inside the message. In a [dev-loop comparison](evidence/field-names-20261213/README.md),
+renaming `packed_fixed32` to `series_fixed32` in a six-field message cut
+its inline size from 64 to 24 bytes. Reading the same input then needed
+one more allocation, even when the wire contained only a different field.
+
+Keep names meaningful. For a performance-sensitive change, regenerate
+both versions, decode the same bytes, read the fields your application
+uses and count heap requests as well as time. Include a sparse input.
+Keeping numbers and types fixed here preserved the binary encoding.
+A rename still changes Rust accessors and descriptors and can affect JSON
+and text consumers. See [how placement works](upb.md#layout-specialization).
+
 ### Replace or refill a packed field
 
 For a decoded message that receives similar batches, reuse the vector.
