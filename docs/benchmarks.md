@@ -264,6 +264,13 @@ that uses the IDs, include that first read. In a
 parsing and dropping 256 mixed IDs ran about 6.3× as fast. Including a sum
 over the IDs brought the ratio to 1.1×. Small split fields still lost.
 
+Preserve the order of values from your application when building a
+benchmark. In a [generated full-read comparison](evidence/packed-runs-20261213/README.md),
+median pbrs process CPU time per message ranged from 763 to 864 ns
+on one CPU. Each parse and sum covered the same 256 signed IDs in
+943 bytes. Grouping long and short encodings changed the work the
+decoder did. Sorting IDs can also change the meaning of a repeated field.
+
 Benchmark a fresh message for each first read. Iterating over the same
 message twice measures a cached list on the second pass. For example,
 on [256 wide IDs](evidence/packed-wide-payload-20261212/README.md)

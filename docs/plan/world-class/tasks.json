@@ -2778,6 +2778,53 @@
    ]
   },
   {
+   "id": "PK-04q",
+   "title": "Isolate the effect of consecutive negative IDs on generated packed reads",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04p"
+   ],
+   "read": [
+    "src/wire.rs",
+    "tests/proof/codec_benchmark/",
+    "docs/evidence/packed-ten-byte-20261212/",
+    "docs/evidence/packed-construction-20261211/"
+   ],
+   "write": [
+    "docs/evidence/packed-runs-20261213/",
+    "docs/gap-audit.md",
+    "docs/benchmarks.md"
+   ],
+   "deliverable": "Measure a fresh generated parse and sum with equal wire length, values and ownership while varying run length. Decide whether a dedicated loop warrants a production change. Keep experiments out of shipping code.",
+   "accept": [
+    "Check identical values, both encoders and both decoders on seven layouts, plus mixed-width controls. Keep fresh reads separate from cached values. Use generated pbrs and pinned Prost in the same executable.",
+    "Archive paired CPU and elapsed time, allocation costs, instruction counts and profiles. Retain the short and split controls and the 1% regression guard when screening a candidate. Record limitations, losses and a reproducible next step."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "Dev-loop only. Replay bash docs/evidence/packed-runs-20261213/replay.sh at cf51bb2b17d3cf1af9445f939ad5480d784f3e38. The report includes commands for fresh generated pbrs and Prost 0.14.4 consumers. Both start from the same slice, parse a fresh message, sum all 256 IDs and drop it. Check encodings, values, run lengths and sums before timing.",
+    "At 77b9daac24135312a11b72a2e78ce4a29c20848f, seven orders of one 943-byte message reached median 1.18–1.36× Prost CPU speed in the first executable on two logical CPUs. Per message pbrs requested 4 allocations and 4136 bytes, Prost 7 and 4064. The p99 winner switched for isolated negatives. Two-byte IDs fell from 3.25–3.26× to 2.67–2.69× against the faster linked Prost. No target closed.",
+    "Keep both trial patches out of the runtime. They reduced simulated instructions for all-negative IDs by 38% but slowed groups of one or two, strict alternation and reads split over two packed fields beyond 1% on both CPUs. The guarded loop also shifted a cached sum that never calls the decoder. Raw CPU, elapsed time, clock controls, current latency samples, allocation counts and profiles accompany the 12 cases and 10 linked controls.",
+    "A clean release-mode build passed 48 checks across 12 inputs, both consumers and both allocator modes. The archived comparison replayed. Cargo passed 27 documentation tests, 18 repeated_storage tests and the packed_uint64_tenth_byte runtime regression. Next isolate readrange256 and decode_wide_pair by width in one executable, then independent links. Keep the complete 47-case gate for a runtime change. Arm, isolated hosts, direct C and C++, RPCs and broad parity remain open."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
