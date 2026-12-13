@@ -12,6 +12,7 @@ Tonic stubs and messages-only output are explicit options.
 |---|---|
 | Pick native, tonic or messages-only output | [Stub modes](#stub-generation-summary) |
 | Read or mutate nested messages efficiently | [Lazy and owned storage](#owned-nested-message-fields), [selected fields](#box-selected-nested-fields) |
+| Check extension presence and defaults | [Typed Edition 2024 extensions](#read-and-write-typed-extensions) |
 | Append a batch to a repeated field | [Append repeated values](#append-repeated-values) |
 | Check signed zero and NaN payloads | [Compare packed floats by their bits](#compare-packed-floats-by-their-bits) |
 | Replace a list with another message’s values | [Copy a repeated field](#copy-a-repeated-field) |
@@ -458,6 +459,79 @@ pub mod pb {
     include!(concat!(env!("OUT_DIR"), "/service.rs"));
 }
 ```
+
+### Read and write typed extensions
+
+**On main, unreleased.** Version 0.2.4 supports `int32` here. Main also
+accepts `int64`, `uint32`, `uint64` and `bool`. Use `protoc` 35.1 for this
+example and the same `pbrs` checkout for generation and runtime.
+
+Start with a binary crate next to your `pure-protobuf` checkout. Add these
+entries to its `Cargo.toml`.
+
+```toml
+[dependencies]
+pbrs = { path = "../pure-protobuf" }
+
+[build-dependencies]
+pbrs = { path = "../pure-protobuf" }
+```
+
+Save [request.proto](typed-extensions/request.proto) as `proto/request.proto`.
+It extends `demo.Request` with a `uint64` request ID and a `bool` tracing
+flag that defaults to `true`. Checking presence distinguishes a missing
+flag from an explicit choice by the sender.
+
+In `build.rs`, select each extension by its full protobuf name.
+
+```rust
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    pbrs::codegen::Config::new()
+        .typed_extension("demo.request_id")
+        .typed_extension("demo.trace_enabled")
+        .compile_protos(&["proto/request.proto"], &["proto"])?;
+    Ok(())
+}
+```
+
+In `src/main.rs`, use the generated constants to read, set and clear values.
+
+```rust
+mod pb {
+    include!(concat!(env!("OUT_DIR"), "/request.rs"));
+}
+
+use pb::extensions::{REQUEST_ID, TRACE_ENABLED};
+use pbrs::{Parse, Serialize};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut request = pb::Request::new();
+    assert!(!request.has_extension(&TRACE_ENABLED));
+    assert!(request.get_extension(&TRACE_ENABLED));
+
+    request.set_extension(&REQUEST_ID, u64::MAX);
+    request.set_extension(&TRACE_ENABLED, false);
+    let mut received = pb::Request::parse(&request.serialize()?)?;
+    assert_eq!(received.get_extension(&REQUEST_ID), u64::MAX);
+    assert!(received.has_extension(&TRACE_ENABLED));
+    assert!(!received.get_extension(&TRACE_ENABLED));
+
+    received.clear_extension(&TRACE_ENABLED);
+    assert!(!received.has_extension(&TRACE_ENABLED));
+    assert!(received.get_extension(&TRACE_ENABLED));
+    Ok(())
+}
+```
+
+Run `cargo run`. The assertions check that `false` survives serialization
+and that clearing the field restores the default. For the plugin, pass
+`--pbrs_opt=typed_extension=demo.request_id,typed_extension=demo.trace_enabled`.
+
+Select singular extensions declared in the same Edition 2024 file as
+their owned host. Reads scan stored unknown fields, so the last matching
+varint wins. Unselected fields pass through as unknowns. Selecting an
+unsupported type or a cross-file host fails generation. See the
+[Edition 2024 limits](../edition-2024.md#53-generated-code-extension-status).
 
 ### Generating from a checked descriptor set
 

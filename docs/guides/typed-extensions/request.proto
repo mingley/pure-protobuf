@@ -1,0 +1,11 @@
+edition = "2024";
+package demo;
+
+message Request {
+  extensions 100 to max;
+}
+
+extend Request {
+  uint64 request_id = 100;
+  bool trace_enabled = 101 [default = true];
+}

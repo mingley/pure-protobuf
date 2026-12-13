@@ -351,7 +351,8 @@
    "disposition": "retained",
    "by": [
     "UK-08",
-    "GN-15"
+    "GN-15",
+    "GN-15a"
    ],
    "gate": []
   },
@@ -14697,6 +14698,67 @@
    "notes": "2026-10-03: composed source71635367/base68e4d57d passed all22 original ordinary stages: native1.85 and strict1.88, primitive4, plugin16, generated primary7/alias1 and wrong-host rejection; affected213 plus generated group9/map15; all6 raw controls and genuine13 regeneration byte-identical. Accepted consumer locks/graphs and feature-off graph preserved. Full selected compiler assets, executed binaries and child payloads retained and independently read back. Failed Python interpretations and resource-interrupted185 primary remain recorded; only that interrupted check retried. Nineteen commits integrated on main with all11 changed files byte-identical; Combined-main c7f21cd8 identical-tree qualification passed Rust1.88 primitive4/plugin16/build-script1/strict core Clippy plus both actual full consumer graphs. Only the new std-only fallback test target differs; all14 registry tuples/whole dependency edges/dependency kinds/features/provider edges preserved. Root full readback492903b1. Combined-main context uses vendored fallback, not a separate SDK or gRPC runtime qualification. No performance/dependency/unsafe/default/parse-policy claim. Broader kinds, repeated/enum/message/cross-file/view and official registry/ABI/O(1) parents remain open.",
    "evidence": [
     "docs/evidence/typed-int32-extensions-20261003.md"
+   ]
+  },
+  {
+   "id": "GN-15a",
+   "title": "Select singular int64, uint32, uint64 and bool extensions",
+   "lane": "GN",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "status": "done",
+   "implementer": "Codex",
+   "depends_on": [
+    "GN-15"
+   ],
+   "read": [
+    "docs/evidence/typed-int32-extensions-20261003.md",
+    "vendor/google/rust/test/extensions.proto",
+    "src/wire.rs",
+    "tests/fixtures/edition2024/fds/"
+   ],
+   "write": [
+    "src/extension.rs",
+    "src/codegen/extensions.rs",
+    "src/codegen/descriptors.rs",
+    "src/codegen/config.rs",
+    "tests/extensions.rs",
+    "tests/documentation.rs",
+    "tests/plugin.rs",
+    "tests/fixtures/edition2024/typed_int32_consumer.rs",
+    "docs/edition-2024.md",
+    "docs/guides/codegen.md",
+    "docs/guides/typed-extensions/request.proto",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "docs/evidence/typed-varint-extensions-20261213/"
+   ],
+   "deliverable": "Extend typed_extension on existing same-file Edition 2024 hosts to the remaining ordinary integer varints and bool in the pinned Google schema. Keep defaults checked, access opt-in, and the host parser and layout unchanged.",
+   "accept": [
+    "Show the baseline plugin rejects the selected fields. Compile a generated consumer with int32 and all four extra types, test the actual plugin, compare wire bytes with pinned protoc and Python upb, and retain no-option output.",
+    "Check integer extrema, descriptor defaults, invalid literals and unsupported kinds, explicit false/zero, duplicates, wrong wire types, cache invalidation and clearing. Run stable and MSRV tests, document remaining limits separately from official upb support."
+   ],
+   "checks": [
+    "core-lib",
+    "codegen",
+    "shared",
+    "shared-out",
+    "conformance",
+    "clippy",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F1"
+   ],
+   "relates": [
+    "CG-14b",
+    "UK-08"
+   ],
+   "notes": "2026-12-13. Plugin at bccbc87 rejected all four selections. Source 5c586a6 passed generated consumers on Rust 1.85 and 1.100, C++ and Python upb exchanges, shared tests and conformance through Edition 2023. Default and int32-only outputs matched the baseline. The guide exposed a path-only dependency check fixed in be493f9. Next test f32_extension and f64_extension under CG-14b. UK-08 remains separate. No throughput or latency measurements.",
+   "evidence": [
+    "docs/evidence/typed-varint-extensions-20261213/README.md"
    ]
   },
   {

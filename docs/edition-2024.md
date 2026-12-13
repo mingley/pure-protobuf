@@ -2,7 +2,8 @@
 
 `protoc-gen-pbrs` accepts a qualified subset of Protocol Buffers Edition
 2024 and advertises maximum edition `1001`. Repeated and map fields with
-closed enums are rejected; typed extension accessors remain CG-14b work.
+closed enums are rejected. [Typed extensions](guides/codegen.md#read-and-write-typed-extensions)
+cover five singular varint types on same-file owned messages.
 These limits prevent a full Edition 2024 support claim.
 
 This is the semantic reference for contributors implementing descriptors,
@@ -313,17 +314,18 @@ extend ExtendableMessage {
 
 Google's official `rust_upb` implementation has an empty typed extension test stub in `third_party/protobuf/rust/test/shared/extensions_test.rs`; see [docs/upb.md](upb.md).
 
-In `pure-protobuf`:
-
-- Native code generation has an opt-in scalar slice: repeatable
-  `typed_extension=fully.qualified.name` plugin parameters (or
-  `Config::typed_extension(name)`) select singular Edition 2024 `int32`
-  identifiers. The extension and its owned host must be declared in the same
-  requested file. Without selections, existing generated output is unchanged.
+- Repeat `typed_extension=fully.qualified.name` or call
+  `Config::typed_extension(name)` for each singular Edition 2024 extension.
+  The extension and its owned host must be declared in the same requested
+  file. With no selections, generated output stays unchanged.
+- `int32` maps to `i32`. Main also supports `int64`, `uint32`, `uint64` and
+  `bool` as `i64`, `u32`, `u64` and `bool`. The generator checks descriptor
+  defaults against the selected type. Boolean reads test the full varint
+  for a nonzero value. Writes emit `0` or `1`.
 - Selected hosts receive `get_extension`, `has_extension`, `set_extension`, and
-  `clear_extension` methods taking `Extension<Host, i32>` constants from a
-  generated `extensions` module. Reads scan the existing unknown bag without
-  mutation; the last matching varint wins, with the descriptor default when
+  `clear_extension` methods taking `Extension<Host, V>` constants from a
+  generated `extensions` module. Reads scan unknown fields without changing
+  them. The last matching varint wins, with the descriptor default when
   absent. Set/clear affect matching varints only, preserving unrelated records
   and same-number fields of other wire types. Explicit default/zero values are
   present and serialize. Mutations invalidate the encoded-size cache.
@@ -335,12 +337,12 @@ In `pure-protobuf`:
   canonical unknown values and order are retained, without promising arbitrary
   noncanonical original byte fidelity.
 - Extension fields parsed on typed messages are retained in the `UnknownFields` bag and can be inspected through dynamic reflection. `CG-14` qualifies this wire-preserving behavior for the approved fixture extensions and every extension kind in the original `rust/test/extensions.proto` schema (see §8).
-- This scalar slice is tracked as `GN-15`. Repeated, enum, message, group,
-  cross-file and view/mut extension access remain unresolved under `CG-14b`;
-  the official upb extension ABI/registry remains separate under `UK-08`.
-  Neither full card is completed by the scalar slice. Source and behavioral
-  qualification for this slice must be read from its evidence record; an API
-  description alone is not a gate result.
+- [GN-15](evidence/typed-int32-extensions-20261003.md) covers `int32`.
+  [GN-15a](evidence/typed-varint-extensions-20261213/README.md) checks the four
+  additional types against C++ and Python upb. Other scalars, repeated,
+  enum, message, group, cross-file and view/mut access remain open under
+  `CG-14b`. The official upb extension ABI and registry remain separate
+  under `UK-08`.
 
 ---
 
@@ -388,7 +390,7 @@ Policy for pure-protobuf:
 | `export` / `local` keywords | `src/dynamic.rs` | Parsed on Message/Enum and enforced for cross-file references | **CG-13** | Local imports rejected by fixture tests |
 | Extension Ranges & Declarations | `src/dynamic.rs` | Supported (`parse_extension_range`, `collect_raw`) | Existing | Fully parsed into `MessageDescriptor.extension_ranges` |
 | Dynamic Extension Access | `src/dynamic.rs` | Supported (`get_extension`, `set_extension`) | Existing | Verified by `tests/json_text_ext.rs` |
-| Typed Extension Codegen | `src/codegen.rs` | Not implemented; matches upstream `rust_upb` stub | **CG-14b** | Split task card for typed extension accessors |
+| Typed Extension Codegen | `src/codegen/extensions.rs` | Partial for [five singular varint types](#53-generated-code-extension-status) | **CG-14b** | GN-15 and GN-15a cover opt-in same-file native identifiers |
 | Plugin Supported Edition Range | `src/codegen.rs` | Advertises `EDITION_2024` (`1001`) for the qualified subset | **CG-14** | Raised after differential + original shared evidence; closed collections and `CG-14b` block a full claim |
 
 ### 7.2 Task Card Decomposition
@@ -422,9 +424,9 @@ Full Edition 2024 coverage spans descriptor resolution, symbol visibility, gener
                                    ▼
        ┌────────────────────────────────────────────────────────┐
        │ CG-14b (Split Card): Typed Extension Code Generation   │
-       │ - Emit typed Extension identifiers for extend blocks   │
-       │ - Implement typed get/set extension accessors on structs│
-       │ - Qualify vendor/google/rust/test/extensions.proto     │
+       │ - Extend same-file access beyond five varint types     │
+       │ - Cover repeated values, other hosts and views         │
+       │ - Check the remaining Google extension declarations    │
        └────────────────────────────────────────────────────────┘
 ```
 
@@ -476,14 +478,21 @@ Generated map decoders use the resolved key and value features of the map entry.
 
 #### Original shared-test evidence
 
-The upstream `rust/test/shared/extensions_test.rs` is a license-only stub at the pinned `v35.1` (`35cd01f9fe9afbeea38cc7b979a3b6bfcde82c03`); the vendored copy is byte-identical to `third_party/protobuf` at that SHA. There are no runnable original Edition 2024 extension cases, so the applicable original evidence is the Edition 2024 `rust/test/extensions.proto` schema itself: `edition2024_original_shared_extension_suite_is_empty_at_pin` asserts the stub gained no cases and that all 23 declared extension numbers resolve in the checked preview descriptor set. Compiling that schema and checking unknown-extension wire preservation does not qualify typed extension access; that remains `CG-14b`.
+At `v35.1` (`35cd01f9fe9afbeea38cc7b979a3b6bfcde82c03`), Google's
+`rust/test/shared/extensions_test.rs` contains only a license header. The
+vendored copy is byte-identical to the pinned source. Our
+`edition2024_original_shared_extension_suite_is_empty_at_pin` test checks
+that the stub still has no cases and all 23 extension numbers from
+`rust/test/extensions.proto` resolve in the preview descriptor set.
+See [`5.3](#53-generated-code-extension-status) for the separate generated
+consumer and its typed access checks.
 
 #### Exclusions blocking a full 2024 claim
 
 The Rust generator rejects repeated and map fields with closed enum values.
 Full generated support needs tests that read, edit and reserialize these fields
 against independent implementations. Extension bytes round-trip through unknown
-fields. Typed extension accessors remain open under `CG-14b`.
+fields. `CG-14b` tracks accessors beyond the five supported scalar types.
 
 Reflection can read these schemas directly. After the December 3 candidate,
 `DynamicMessage` retains a map entry with an unrecognized closed enum value in
