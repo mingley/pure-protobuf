@@ -48,10 +48,10 @@ mod corpus;
 pub use corpus::*;
 mod fresh;
 pub use fresh::*;
-pub mod rpc;
-pub mod workloads;
 #[cfg(feature = "bridge")]
 pub mod bridge;
+pub mod rpc;
+pub mod workloads;
 
 #[cfg(test)]
 mod generated_ownership_tests {

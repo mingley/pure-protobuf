@@ -6,11 +6,16 @@ use prost::Message;
 use serde_json::{Value, json};
 use std::fmt::Debug;
 
+mod defaults;
+pub use defaults::map_default_report;
+
 /// Unary returns one complete message; streaming returns four complete messages.
 pub const STREAM_REPLIES: usize = 4;
 
-/// Parsed, fully read messages of the same public schema and encoded length.
-/// Preparation and full semantic comparisons happen outside measurement.
+/// Fully read messages of the same public schema. Encoded lengths can differ.
+///
+/// Call [`Pair::assert_equal_wire_work`] before timing. Diagnostics keep
+/// both lengths even when a specimen cannot enter a measurement window.
 pub struct Pair<N, P> {
     pub native: N,
     pub prost: P,
