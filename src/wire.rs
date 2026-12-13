@@ -615,24 +615,27 @@ pub fn decode_varint(buf: &[u8], pos: &mut usize) -> Result<u64, ParseError> {
 
 #[inline(never)]
 fn decode_varint_slow(buf: &[u8], pos: &mut usize) -> Result<u64, ParseError> {
-    let mut result = 0u64;
-    let mut shift = 0;
-    for i in 0..10 {
-        if *pos >= buf.len() {
-            return Err(ParseError::new("truncated varint"));
+    let rest = &buf[*pos..];
+    // The caller already checked both continuation bits when both bytes
+    // were present. Decode those payload bits together and resume at byte 3.
+    if let [lo, hi, ..] = rest {
+        let mut result = u64::from(lo & 0x7f) | (u64::from(hi & 0x7f) << 7);
+        for i in 2..10 {
+            let Some(&byte) = rest.get(i) else { break };
+            if i == 9 && byte > 1 {
+                *pos += 10;
+                return Err(ParseError::new("varint overflow"));
+            }
+            result |= u64::from(byte & 0x7f) << (7 * i);
+            if byte < 0x80 {
+                *pos += i + 1;
+                return Ok(result);
+            }
         }
-        let byte = buf[*pos];
-        *pos += 1;
-        if i == 9 && byte > 1 {
-            return Err(ParseError::new("varint overflow"));
-        }
-        result |= u64::from(byte & 0x7f) << shift;
-        if byte < 0x80 {
-            return Ok(result);
-        }
-        shift += 7;
     }
-    Err(ParseError::new("varint overflow"))
+    // Includes an empty input and a lone continuation byte.
+    *pos += rest.len();
+    Err(ParseError::new("truncated varint"))
 }
 
 #[inline(always)]

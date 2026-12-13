@@ -34,6 +34,39 @@ fn tat_default_is_empty_and_zeroed() {
 }
 
 #[test]
+fn scalar_varint_merge_retains_completed_fields_on_truncated_and_overflowing_values() {
+    // A nonminimal 300 followed by a duplicate. Only a complete second
+    // value replaces the first, even when it encodes the default value.
+    let first = [8, 0xac, 0x82, 0];
+    for width in 1..=10 {
+        let mut bytes = first.to_vec();
+        bytes.push(8);
+        bytes.extend(std::iter::repeat_n(0x80, width - 1));
+        let mut dst = Timestamp::new();
+        dst.set_seconds(1);
+        assert_eq!(dst.serialized_len(), 2);
+        assert!(dst.merge_from_bytes(&bytes).is_err());
+        assert_eq!(dst.seconds(), 300);
+        assert_eq!(dst.serialize().unwrap(), [8, 0xac, 2]);
+
+        bytes.push(0);
+        dst.merge_from_bytes(&bytes).unwrap();
+        assert_eq!(dst.seconds(), 0);
+        assert_eq!(dst.serialized_len(), 0);
+    }
+
+    for last in [2, 0x7f, 0x80, 0xff] {
+        let mut bytes = first.to_vec();
+        bytes.push(8);
+        bytes.extend([0xff; 9]);
+        bytes.extend([last, 16, 9]);
+        let mut dst = Timestamp::new();
+        assert!(dst.merge_from_bytes(&bytes).is_err());
+        assert_eq!((dst.seconds(), dst.nanos()), (300, 0));
+    }
+}
+
+#[test]
 fn scalar_merge_preserves_destination_unknowns_and_appends_source_unknowns() {
     // Field 3 is unknown to Timestamp. Preserve both occurrences in order.
     let mut dst = Timestamp::parse(&[8, 1, 16, 2, 24, 3]).unwrap();
