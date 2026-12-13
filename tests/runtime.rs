@@ -754,6 +754,55 @@ fn packed_wide_int64_handoff_matches_for_borrowed_and_shared_input() {
 }
 
 #[test]
+fn packed_int64_keeps_each_value_when_a_long_field_changes_width() {
+    // Leave zero, one or two nine-byte IDs after the last full triple.
+    for n in 126..=128 {
+        let mut values: Vec<i64> = (0..n)
+            .map(|i| 0x0123_4567_89ab_cd00 + i as i64)
+            .chain((0..128).map(|i| 0x0008_7654_3200 + i))
+            .collect();
+        let mut message = TestAllTypesProto3::new();
+        for nine_first in [true, false] {
+            message.set_packed_int64(values.iter().copied());
+            let wire = message.serialize().unwrap();
+            // Field 76 with a two-byte length prefix.
+            assert_eq!(wire.len(), 4 + 9 * n + 6 * 128);
+            let boundary = if nine_first { n } else { 128 };
+            let mut edited = values.clone();
+            edited[boundary] = -1;
+            message.set_packed_int64(edited);
+            let expected = message.serialize().unwrap();
+            for mut parsed in [
+                TestAllTypesProto3::parse(&wire).unwrap(),
+                TestAllTypesProto3::parse_bytes(wire.clone().into()).unwrap(),
+            ] {
+                assert!(parsed.packed_int64().iter().eq(values.iter().copied()));
+                parsed.packed_int64_mut().set(boundary, -1);
+                assert_eq!(parsed.serialize().unwrap(), expected);
+            }
+            if nine_first {
+                // The following six-byte ID cannot supply a legal tenth byte.
+                let mut malformed = wire;
+                let end = 4 + 9 * n;
+                malformed[end - 1] |= 0x80;
+                assert!(TestAllTypesProto3::parse(&malformed).is_err());
+                assert!(TestAllTypesProto3::parse_bytes(malformed.clone().into()).is_err());
+
+                // Neither can a tag in the next field complete this value.
+                let len = 9 * n - 1;
+                malformed.truncate(4 + len);
+                malformed[2] = 0x80 | (len & 127) as u8;
+                malformed[3] = (len >> 7) as u8;
+                malformed.extend_from_slice(&[8, 1]);
+                assert!(TestAllTypesProto3::parse(&malformed).is_err());
+                assert!(TestAllTypesProto3::parse_bytes(malformed.into()).is_err());
+                values.rotate_left(n);
+            }
+        }
+    }
+}
+
+#[test]
 fn packed_mixed_lists_keep_order_across_the_reservation_boundary() {
     for short in [0, 1, 8, 9, 15] {
         let mut values = vec![7; short];
