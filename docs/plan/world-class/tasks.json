@@ -18920,6 +18920,61 @@
    ]
   },
   {
+   "id": "GF-07ah",
+   "title": "Finish a successful unary call and credit the shared retry budget in the same poll",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07ag"
+   ],
+   "read": [
+    "docs/retry-contract.md",
+    "docs/service-config.md",
+    "pbrs-grpc/src/client/hedge_contention_tests.rs",
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/src/service_config.rs",
+    "pbrs-grpc/tests/policy_retry.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/src/service_config.rs",
+    "pbrs-grpc/tests/policy_retry.rs",
+    "pbrs-grpc/tests/policy_retry/credit.rs",
+    "docs/gap-audit.md",
+    "docs/service-config.md",
+    "docs/grfc.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Check whether an accepted native unary reply can yield at the retry gate and lose its success credit. Keep the public throttle API and retry admission behavior.",
+   "accept": [
+    "Drive a real Channel with a depleted retry balance. Check the next call at both sides of the retry threshold, including a rejected response hook.",
+    "Recheck decimal credit, resolver updates and contended hedge admission. Document the observed starts, limits and the next open case."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "Dev-loop at 75e3754930513ef31efd45ad5b105c7c0d79e582 over 08c7cb4d57de094389be5a835d9e0d5df715d1ca. Run cargo test --locked -p pbrs-grpc --test policy_retry unary_credit_survives. A real Channel spends two tokens, accepts a reply and tries a third call. The response hook consumes the remaining Tokio task budget. Drop the call if it returns Pending after that hook. Base yielded and the server saw four starts. With tokenRatio 2 the fix returns the reply and allows a fifth start. Ratio 1 and a rejecting hook each leave four. Ten repeats passed.",
+    "The independent native consumer and grpcio 1.84.0 both reached an official grpcio server. For the ordinary policy control, use docs/evidence/grpc-a6-throttle-20261207/oracle.py with four tokens, floating ratios 2.0 and 1.0, and [(L, \"U\"), (P, \"O\"), (L, \"UO\")]. Both clients sent 2/1/2 then 2/1/1 attempts. Every retry carried grpc-previous-rpc-attempts 1. Adding the Rust test hook and drop check to the independent consumer on the middle call preserved these counts. The unmodified native consumer reproduced all 11 saved candidate traces.",
+    "Rust 1.100 passed 1,137 tests with cargo test --locked -p pbrs-grpc --lib --test policy_retry --test rpc --test gaps --test hostile --test message_size --test streaming_final_status. Rust 1.85 passed the library and policy_retry suites. Checked decimal credit, resolver updates and contended hedge admission. Another 166 tests passed across the hedge, retry deadline, safety, resolver, service_config, metadata and interop assertion suites. Strict Clippy, rustdoc and offline cargo-deny passed with existing hashbrown and syn duplication warnings from cargo-deny.",
+    "Run scripts/grpc-interop.sh with grpc-go dd51b1c90aaf. Plaintext and --use-tls each passed 18 native cases and 14 cross-peer cases in each direction. Eight cross-peer compression cases per transport remain unsupported. --self-only --use-mtls passed 18 native cases. See docs/service-config.md under Throttling. Next race this credit against another call entering retry admission during a resolver update. No timing or general parity claim."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "GF-04",
+    "FL-09"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

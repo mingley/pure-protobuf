@@ -445,6 +445,34 @@ successes. Java and C-core truncate that ratio to `0.500`.
 - A throttled call reports its last RPC status and increments `throttled`
   (§10).
 
+### Can retry throttling delay an accepted unary reply?
+
+On the native sequential path, once the response hooks accept a successful
+unary reply, the client restores credit and returns the reply in the same
+poll. A hook that rejects the reply earns no credit. Cancellation can
+still win [during decoding](#what-if-i-cancel-during-response-decoding).
+
+This matters when you race a call against another future with
+`tokio::select!`. Previously, waiting for the retry gate could yield even
+after the hook accepted the reply. If the other branch won and dropped
+the pending call, the channel lost the credit.
+
+To check this on a real channel, start with four tokens and spend two on
+`UNAVAILABLE` attempts. Let the next call receive an OK reply. The
+[regression test](../pbrs-grpc/tests/policy_retry/credit.rs) uses up the
+task's cooperative budget in the response hook and drops the call if it
+yields afterward. The server then fails the first attempt of a third call.
+
+| Second call | Tokens left after the third call's first failure | Third call |
+|---|---:|---|
+| Accepted, `tokenRatio` 2 | 3 | Retries once and succeeds |
+| Accepted, `tokenRatio` 1 | 2 | Returns `UNAVAILABLE` |
+| Rejected by hook, `tokenRatio` 2 | 1 | Returns `UNAVAILABLE` |
+
+Run `cargo test --locked -p pbrs-grpc --test policy_retry unary_credit_survives`.
+The threshold is strict. With exactly half the tokens left, the client
+can start another call but cannot retry this one.
+
 ## 9. Server pushback
 
 The server may steer retries with `grpc-retry-pushback-ms` in a valid
