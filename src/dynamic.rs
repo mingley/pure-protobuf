@@ -1193,6 +1193,26 @@ impl Value {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MergeSource {
+    Message,
+    ParsedFields,
+}
+
+impl MergeSource {
+    fn copy_value(self, value: &Value) -> Value {
+        // A new child is present even if every field in it is omitted.
+        // This also applies to list elements and replacement map values.
+        let (Self::Message, Value::Message(child)) = (self, value) else {
+            return value.clone();
+        };
+        let mut copy = DynamicMessage::new(child.desc.clone());
+        copy.pool = child.pool.clone();
+        copy.merge_fields(child, self);
+        Value::Message(copy)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum FieldValue {
     Singular(Value),
@@ -1523,46 +1543,67 @@ impl DynamicMessage {
         )
     }
 
+    /// Binary map entries and text fragments retain every supplied field,
+    /// including implicit defaults that a message would omit on serialization.
     pub(crate) fn merge_from_dyn(&mut self, src: &DynamicMessage) {
+        self.merge_fields(src, MergeSource::ParsedFields);
+    }
+
+    fn merge_fields(&mut self, src: &DynamicMessage, source: MergeSource) {
         for (n, val) in &src.fields {
-            if matches!(val, FieldValue::Singular(_)) {
-                if let Some(members) = self
-                    .desc
-                    .field(*n)
-                    .and_then(|field| field.oneof_index)
-                    .and_then(|index| self.desc.oneofs.get(index as usize))
-                {
-                    for member in members {
-                        if member != n {
-                            self.fields.remove(member);
+            match val {
+                FieldValue::Singular(value) => {
+                    if source == MergeSource::Message
+                        && value.is_implicit_default()
+                        && src
+                            .desc
+                            .field(*n)
+                            .is_some_and(|field| field.presence == Presence::Implicit)
+                    {
+                        continue;
+                    }
+                    if let Some(members) = self
+                        .desc
+                        .field(*n)
+                        .and_then(|field| field.oneof_index)
+                        .and_then(|index| self.desc.oneofs.get(index as usize))
+                    {
+                        for member in members {
+                            if member != n {
+                                self.fields.remove(member);
+                            }
+                        }
+                    }
+
+                    if let Value::Message(child) = value {
+                        if let Some(FieldValue::Singular(Value::Message(dst))) =
+                            self.fields.get_mut(n)
+                        {
+                            dst.merge_fields(child, source);
+                            continue;
+                        }
+                    }
+                    self.fields
+                        .insert(*n, FieldValue::Singular(source.copy_value(value)));
+                }
+                FieldValue::Repeated(items) => {
+                    let copies = items.iter().map(|v| source.copy_value(v));
+                    match self.fields.get_mut(n) {
+                        Some(FieldValue::Repeated(dst)) => dst.extend(copies),
+                        _ => {
+                            self.fields
+                                .insert(*n, FieldValue::Repeated(copies.collect()));
                         }
                     }
                 }
-            }
-            match val {
-                FieldValue::Singular(Value::Message(child)) => match self.fields.get_mut(n) {
-                    Some(FieldValue::Singular(Value::Message(dst))) => dst.merge_from_dyn(child),
-                    _ => {
-                        self.fields
-                            .insert(*n, FieldValue::Singular(Value::Message(child.clone())));
+                FieldValue::Map(items) => {
+                    let copies = items.iter().map(|(k, v)| (k.clone(), source.copy_value(v)));
+                    match self.fields.get_mut(n) {
+                        Some(FieldValue::Map(dst)) => dst.extend(copies),
+                        _ => {
+                            self.fields.insert(*n, FieldValue::Map(copies.collect()));
+                        }
                     }
-                },
-                FieldValue::Repeated(items) => match self.fields.get_mut(n) {
-                    Some(FieldValue::Repeated(dst)) => dst.extend(items.iter().cloned()),
-                    _ => {
-                        self.fields.insert(*n, FieldValue::Repeated(items.clone()));
-                    }
-                },
-                FieldValue::Map(items) => match self.fields.get_mut(n) {
-                    Some(FieldValue::Map(dst)) => {
-                        dst.extend(items.iter().map(|(k, v)| (k.clone(), v.clone())));
-                    }
-                    _ => {
-                        self.fields.insert(*n, FieldValue::Map(items.clone()));
-                    }
-                },
-                other => {
-                    self.fields.insert(*n, other.clone());
                 }
             }
         }
@@ -2232,13 +2273,12 @@ impl TakeFrom for DynamicMessageMut<'_> {
 impl MergeFrom for DynamicMessage {
     fn merge_from(&mut self, src: impl AsView<Proxied = Self>) {
         let src = src.as_view();
-        self.merge_from_dyn(src.inner);
+        self.merge_fields(src.inner, MergeSource::Message);
     }
 }
 impl MergeFrom for DynamicMessageMut<'_> {
     fn merge_from(&mut self, src: impl AsView<Proxied = DynamicMessage>) {
-        let src = src.as_view();
-        self.inner.merge_from_dyn(src.inner);
+        self.inner.merge_from(src);
     }
 }
 

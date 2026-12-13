@@ -180,6 +180,178 @@ fn dynamic_matches_typed_wire() {
 }
 
 #[test]
+fn dynamic_merge_distinguishes_implicit_defaults_from_explicit_updates() {
+    let mut current = DynamicMessage::new(person_desc());
+    current.set(1, Value::Int32(150));
+    current.set(2, Value::String("Ada".into()));
+    current.set(3, Value::String("old".into()));
+    let key = MapKeyValue::String("score".into());
+    current.insert_map(5, key.clone(), Value::Int32(9));
+
+    let mut update = DynamicMessage::new(person_desc());
+    update.set(1, Value::Int32(0));
+    update.set(2, Value::String("".into()));
+    update.set(3, Value::String("".into())); // explicit email
+    update.push(4, Value::String("".into()));
+    update.insert_map(5, key.clone(), Value::Int32(0));
+    update.merge_from_bytes(&[0x78, 7]).unwrap(); // unknown field 15
+
+    let mut expected = current.clone();
+    expected
+        .merge_from_bytes(&update.serialize().unwrap())
+        .unwrap();
+    current.merge_from(update.as_view());
+    assert_eq!(current.get_singular(1), Some(&Value::Int32(150)));
+    assert_eq!(current.get_singular(2), Some(&Value::String("Ada".into())));
+    assert_eq!(current.get_singular(3), Some(&Value::String("".into())));
+    assert_eq!(
+        current.get_repeated(4).unwrap(),
+        &[Value::String("".into())]
+    );
+    assert_eq!(current.get_map(5).unwrap()[&key], Value::Int32(0));
+    assert_eq!(current, expected);
+    // Google protobuf 7.35.1 (Python upb), including the unknown field.
+    assert_eq!(
+        current.serialize().unwrap(),
+        b"\x08\x96\x01\x12\x03Ada\x1a\x00\x22\x00\x2a\x09\x0a\x05score\x10\x00\x78\x07"
+    );
+
+    // An actual occurrence on the wire must still replace the old value.
+    current.merge_from_bytes(&[8, 0]).unwrap();
+    assert_eq!(current.get_singular(1), Some(&Value::Int32(0)));
+}
+
+#[test]
+fn dynamic_merge_respects_presence_inside_a_child() {
+    let desc = person_desc();
+    // The address is present but its city is the implicit empty string.
+    let update = DynamicMessage::parse_with(desc.clone(), &[50, 2, 10, 0]).unwrap();
+    assert_eq!(update.serialize().unwrap(), [50, 0]);
+    let paris = [50, 7, 10, 5, b'P', b'a', b'r', b'i', b's'];
+    let mut current = DynamicMessage::parse_with(desc.clone(), &paris).unwrap();
+    current.as_mut().merge_from(update.as_view());
+    assert_eq!(current.serialize().unwrap(), paris);
+
+    let mut fresh = DynamicMessage::new(desc.clone());
+    fresh.merge_from(update.as_view());
+    assert_eq!(
+        fresh,
+        DynamicMessage::parse_with(desc.clone(), &[50, 0]).unwrap()
+    );
+
+    current.merge_from_bytes(&[50, 2, 10, 0]).unwrap();
+    assert_eq!(current, update);
+    #[cfg(feature = "text")]
+    assert_eq!(
+        DynamicMessage::from_text(desc, r#"address { city: "Paris" } address { city: "" }"#)
+            .unwrap(),
+        update
+    );
+}
+
+#[test]
+fn dynamic_merge_preserves_negative_zero_and_explicit_oneof_zero() {
+    let mut desc = MessageDescriptor::builder("example.Measurement");
+    for (number, name) in [(1, "value"), (2, "left"), (3, "right")] {
+        let mut field = FieldDescriptor::new(
+            name,
+            number,
+            FieldType::Float,
+            Cardinality::Optional,
+            Presence::Implicit,
+        );
+        if number != 1 {
+            field.presence = Presence::Explicit;
+            field.oneof_index = Some(0);
+        }
+        desc = desc.field(field);
+    }
+    let mut desc = desc.build();
+    desc.oneofs.push(vec![2, 3]);
+    let desc = std::sync::Arc::new(desc);
+    let mut current = DynamicMessage::new(desc.clone());
+    current.set(2, Value::Float(1.0));
+    let mut update = DynamicMessage::new(desc);
+    update.set(1, Value::Float(0.0));
+    update.set(3, Value::Float(0.0));
+    current.merge_from(update.as_view());
+    assert!(!current.has(1));
+    assert!(!current.has(2));
+    assert_eq!(current.get_singular(3), Some(&Value::Float(0.0)));
+
+    update.set(1, Value::Float(-0.0));
+    current.merge_from(update.as_view());
+    assert_eq!(
+        current.serialize().unwrap(),
+        [13, 0, 0, 0, 128, 29, 0, 0, 0, 0]
+    );
+}
+
+#[test]
+fn dynamic_merge_applies_presence_in_appended_and_replaced_messages() {
+    let person = person_desc();
+    let mut people = FieldDescriptor::new(
+        "people",
+        1,
+        FieldType::Message,
+        Cardinality::Repeated,
+        Presence::Explicit,
+    );
+    people.message = Some(person.clone());
+    let mut value = FieldDescriptor::new(
+        "value",
+        2,
+        FieldType::Message,
+        Cardinality::Optional,
+        Presence::Explicit,
+    );
+    value.message = Some(person);
+    let entry = MessageDescriptor::builder("example.Book.ByIdEntry")
+        .map_entry(true)
+        .field(FieldDescriptor::new(
+            "key",
+            1,
+            FieldType::Int32,
+            Cardinality::Optional,
+            Presence::Implicit,
+        ))
+        .field(value)
+        .build();
+    let mut by_id = FieldDescriptor::new(
+        "by_id",
+        2,
+        FieldType::Message,
+        Cardinality::Repeated,
+        Presence::Explicit,
+    );
+    by_id.is_map = true;
+    by_id.message = Some(std::sync::Arc::new(entry));
+    let desc = std::sync::Arc::new(
+        MessageDescriptor::builder("example.Book")
+            .field(people)
+            .field(by_id)
+            .build(),
+    );
+
+    // One person in the list and one map value with two wire occurrences.
+    // The latter must apply the second id (zero) before the typed merge.
+    let update = DynamicMessage::parse_with(
+        desc.clone(),
+        &[10, 2, 8, 0, 18, 10, 8, 1, 18, 2, 8, 7, 18, 2, 8, 0],
+    )
+    .unwrap();
+    let bytes = update.serialize().unwrap();
+    assert_eq!(bytes, [10, 0, 18, 4, 8, 1, 18, 0]);
+    for initial in [&[][..], &[10, 2, 8, 9, 18, 6, 8, 1, 18, 2, 8, 7]] {
+        let mut current = DynamicMessage::parse_with(desc.clone(), initial).unwrap();
+        let mut expected = current.clone();
+        expected.merge_from_bytes(&bytes).unwrap();
+        current.merge_from(update.as_view());
+        assert_eq!(current, expected);
+    }
+}
+
+#[test]
 fn dynamic_message_trait_parse() {
     let bytes = proto!(Person { id: 4, name: "x" }).serialize().unwrap();
     // Default DynamicMessage has an empty descriptor; parse_with is the real entry.
