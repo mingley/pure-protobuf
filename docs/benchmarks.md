@@ -361,6 +361,15 @@ To test a change, run
 The tests include a fifth ID that overflows after four valid ones.
 Check both the decoded prefix and the bytes requested for it.
 
+**What happens on the next edit?** Start with a vector that has room
+for five IDs. Decode four wide and seven short IDs, then push one more.
+A [trial that batched the last seven](evidence/packed-tail-20261213/README.md)
+requested only 88 bytes for the read but 176 more on the next push.
+Individual pushes requested 240 bytes in total. The test now checks
+both stages across six starting capacities and fifteen tail lengths.
+To compare both trials with Prost using saved samples, run
+`python3 -B docs/evidence/packed-tail-20261213/compare_tail.py`.
+
 Also split the IDs across several packed fields. A field with fewer
 than 16 payload bytes skips bulk decoding, even in a large message.
 For example, [16 IDs across eight fields](evidence/packed-suffix-20261213/README.md)

@@ -3469,6 +3469,63 @@
    ]
   },
   {
+   "id": "PK-04ac",
+   "title": "Batch complete one-byte tails in packed reads",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04ab"
+   ],
+   "read": [
+    "docs/evidence/packed-growth-20261213/",
+    "docs/evidence/packed-suffix-20261213/",
+    "src/packed.rs",
+    "src/wire.rs",
+    "tests/repeated_storage.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-tail-20261213/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "src/wire.rs",
+    "tests/repeated_storage.rs",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Test one bulk append for trailing single-byte IDs, preserving capacity for later edits and handing malformed or mixed tails to the existing decoder.",
+   "accept": [
+    "Compare the same generated full read and edit with Prost on CPU, elapsed, tail samples, instructions and allocations. Include both sides of 45/46 and 48/49, runs of pairs and negative values, split reads and owners.",
+    "Keep the exact decoded prefix on a bad final ID. Check caller-provided storage and cumulative allocation calls and bytes after edits. Test the public path and conformance. Reject a trial on repeatable slowdowns or extra storage, keeping evidence and the next control."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "Dev-loop on 06c03fe8afb7c498595bdebb94343e0ba8e2d3b4. Keep the existing decoder. See docs/evidence/packed-tail-20261213/README.md. Run python3 -B docs/evidence/packed-tail-20261213/compare_tail.py and python3 -B docs/evidence/packed-tail-20261213/loop_cost.py from the repository root.",
+    "Both trials saved one request and 64 bytes on 8/168 cases, all with four wide IDs followed by six to nine short IDs. At 48 bytes the inline trial took 2,025 instructions vs 2,298. Its median CPU speedups were 1.177× and 1.163×, still below Prost. A direct extend requested 264 bytes through the next push vs 240 for individual pushes into a vector with five slots.",
+    "Repeat slowdowns over 1% affected 3/48 full reads inline and 4/48 with a helper. Neither trial repeatedly slowed an edit. Each build reached 3× Prost 0.14.4 on both clocks and CPUs for two reads and no edits. Each lost on 31 reads and 16/19 edits. Unchanged Prost controls moved over 2% in up to 20 reads. This measures generated Rust bindings only.",
+    "At f77db4c1e9d05b8f8887c734cfe92b55b54f404c, run cargo test --locked -p pbrs --test repeated_storage packed_wide for 180 complete and truncated caller-storage checks plus prior controls. Run python3 -B docs/evidence/packed-tail-20261213/check_peers.py with protoc 35.1 and Python protobuf 7.35.1. Both Rust parsers, protoc and upb agreed on reads, edits and rejections for 15 lengths in the current build and both timed trials.",
+    "Stable passed 375 selected library and integration tests. Rust 1.85 passed 314. No-default storage, formatting, targeted Clippy, rustdoc, offline cargo-deny and Google v35.1 conformance through Edition 2023 passed on the unchanged runtime. Next try the batch in the caller after bulk_decode_varints. Check 32, 256 and 512 nine- and ten-byte IDs first. Both trials added a jump to the loop even for wide IDs."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
