@@ -1918,11 +1918,13 @@ impl Config {
         Self::default()
     }
 
-    /// Select a singular Edition 2024 `int32` extension by its protobuf name.
+    /// Select a singular Edition 2024 extension by its full protobuf name.
+    ///
+    /// Supports `int32`, `int64`, `uint32`, `uint64` and `bool`.
     ///
     /// The extension and its owned host must be declared in the same requested
     /// file. Repeated calls select additional identifiers. Unsupported selected
-    /// kinds/scopes fail during generation; unselected extensions stay unknown.
+    /// kinds or scopes fail during generation. Unselected extensions stay unknown.
     pub fn typed_extension(&mut self, name: impl Into<String>) -> &mut Self {
         self.typed_extensions.push(name.into());
         self

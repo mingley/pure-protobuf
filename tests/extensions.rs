@@ -124,3 +124,19 @@ fn int32_reads_match_existing_wire_cast_semantics() {
         assert_eq!(VALUE.get(&host), expected);
     }
 }
+
+#[test]
+fn uint32_reads_truncate_without_changing_the_stored_varint() {
+    let uint32 = Extension::<Host, u32>::__new(101, "test.small", 42).unwrap();
+    let mut host = Host::default();
+    let record = |value| UnknownField::Varint { number: 101, value };
+    host.unknown.fields.push(record(1 << 32));
+    assert!(uint32.has(&host));
+    assert_eq!(uint32.get(&host), 0);
+    assert_eq!(host.unknown.fields.as_slice(), [record(1 << 32)]);
+    uint32.set(&mut host, 0);
+    assert!(uint32.has(&host));
+    assert_eq!(host.unknown.fields.as_slice(), [record(0)]);
+    uint32.clear(&mut host);
+    assert_eq!(uint32.get(&host), 42);
+}

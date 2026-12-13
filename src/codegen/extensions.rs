@@ -1,4 +1,4 @@
-//! Opt-in native singular int32 extension generation.
+//! Opt-in native singular varint extension generation.
 
 use super::*;
 use crate::dynamic::{Cardinality, DescriptorPool, FieldDescriptor, FieldType, MessageDescriptor};
@@ -11,7 +11,9 @@ pub(crate) struct SelectedExtension {
     full_name: String,
     identifier: String,
     number: u32,
-    default: i32,
+    proto_type: &'static str,
+    rust_type: std::borrow::Cow<'static, str>,
+    default: String,
 }
 
 fn selection_error(name: &str, reason: &str) -> CodegenError {
@@ -21,8 +23,16 @@ fn selection_error(name: &str, reason: &str) -> CodegenError {
     }
 }
 
-fn int32_default(text: &str) -> Option<i32> {
+// Emit only checked, canonical Rust literals, even for hand-built descriptors.
+fn integer_default<T: TryFrom<i128> + ToString>(
+    text: Option<&str>,
+    signed: bool,
+) -> Option<String> {
+    let text = text.unwrap_or("0");
     let (negative, magnitude) = if let Some(value) = text.strip_prefix('-') {
+        if !signed {
+            return None;
+        }
         (true, value)
     } else {
         (false, text.strip_prefix('+').unwrap_or(text))
@@ -40,13 +50,9 @@ fn int32_default(text: &str) -> Option<i32> {
     if digits.starts_with('+') || digits.starts_with('-') {
         return None;
     }
-    let value = i64::from_str_radix(digits, radix).ok()?;
-    let value = if negative {
-        value.checked_neg()?
-    } else {
-        value
-    };
-    i32::try_from(value).ok()
+    let magnitude = i128::from(u64::from_str_radix(digits, radix).ok()?);
+    let value = if negative { -magnitude } else { magnitude };
+    Some(T::try_from(value).ok()?.to_string())
 }
 
 pub(crate) fn select_typed_extensions(
@@ -77,12 +83,14 @@ pub(crate) fn select_typed_extensions(
         if pool.file_edition(file) != Some(1001) {
             return Err(selection_error(name, "only Edition 2024 is supported"));
         }
-        if field.field_type != FieldType::Int32
-            || field.cardinality != Cardinality::Optional
-            || field.delimited
-            || field.is_map
-        {
-            return Err(selection_error(name, "only singular int32 is supported"));
+        let unsupported = || {
+            selection_error(
+                name,
+                "only singular int32, int64, uint32, uint64 and bool extensions are supported",
+            )
+        };
+        if field.cardinality != Cardinality::Optional || field.delimited || field.is_map {
+            return Err(unsupported());
         }
         if file != host.file_name {
             return Err(selection_error(
@@ -115,11 +123,23 @@ pub(crate) fn select_typed_extensions(
                 "field number is outside its host extension ranges",
             ));
         }
-        let default = match field.default.as_deref() {
-            None => 0,
-            Some(value) => int32_default(value)
-                .ok_or_else(|| selection_error(name, "int32 default is invalid"))?,
+        let text = field.default.as_deref();
+        let (proto_type, default) = match field.field_type {
+            FieldType::Int32 => ("int32", integer_default::<i32>(text, true)),
+            FieldType::Int64 => ("int64", integer_default::<i64>(text, true)),
+            FieldType::Uint32 => ("uint32", integer_default::<u32>(text, false)),
+            FieldType::Uint64 => ("uint64", integer_default::<u64>(text, false)),
+            FieldType::Bool => (
+                "bool",
+                text.unwrap_or("false")
+                    .parse::<bool>()
+                    .ok()
+                    .map(|v| v.to_string()),
+            ),
+            _ => return Err(unsupported()),
         };
+        let default = default
+            .ok_or_else(|| selection_error(name, &format!("{proto_type} default is invalid")))?;
         let descriptor = pool
             .get_file(file)
             .ok_or_else(|| selection_error(name, "declaration file was not found"))?;
@@ -152,6 +172,8 @@ pub(crate) fn select_typed_extensions(
             full_name: name.clone(),
             identifier,
             number: field.number,
+            proto_type,
+            rust_type: scalar_type(&field),
             default,
         });
     }
@@ -567,13 +589,17 @@ pub(crate) fn emit_typed_extensions(
         let host = rust_ident(&extension.host.full_name);
         let _ = writeln!(
             src,
-            "    /// The `{}` singular int32 extension.",
-            extension.full_name
+            "    /// The `{}` singular {} extension.",
+            extension.full_name, extension.proto_type
         );
         let _ = writeln!(
             src,
-            "    pub const {}: {runtime}::Extension<super::{host}, i32> = {runtime}::Extension::__new({}, {:?}, {}).expect(\"validated extension number\");",
-            extension.identifier, extension.number, extension.full_name, extension.default
+            "    pub const {}: {runtime}::Extension<super::{host}, {}> = {runtime}::Extension::__new({}, {:?}, {}).expect(\"validated extension number\");",
+            extension.identifier,
+            extension.rust_type,
+            extension.number,
+            extension.full_name,
+            extension.default
         );
     }
     let _ = writeln!(src, "}}");

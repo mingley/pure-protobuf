@@ -582,7 +582,7 @@ use {runtime}::prelude::*;\n\
             let edition2024 = pool.file_edition(&desc.file_name) == Some(1001);
             let emitted = edition2024.then(|| {
                 let mut message = desc.as_ref().clone();
-                // CG-14b will add typed extension access; for now keep them in unknown wire fields.
+                // Typed extension identifiers also read from the unknown fields.
                 message
                     .fields
                     .retain(|_, field| field.extension_name.is_none());
