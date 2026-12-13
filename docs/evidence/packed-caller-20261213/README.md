@@ -14,7 +14,7 @@ with the standard library. The Rust tests exercise the public API.
 
 ```sh
 study=docs/evidence/packed-caller-20261213
-python3 -B "$study/check.py"
+python3 -B "$study/compare_caller.py"
 python3 -B "$study/calls.py"
 cargo test --locked -p pbrs --test repeated_storage packed_wide
 cargo test --locked -p pbrs --doc PackedCodec
@@ -92,6 +92,12 @@ that threshold. Both builds lost to Prost on at least one clock in
 each run for 31 reads and 16 edits. These are binding measurements
 on one shared AMD EPYC 9V74.
 
+The largest gap was `readfront40`, four negative IDs with no short
+values at all. The current decoder ran at **0.52–0.54×** Prost on
+both CPUs and clocks. At the other extreme, 256 two-byte IDs reached
+**4.66–4.77×**. A one-byte tail check cannot improve either input
+by batching the final values.
+
 Both peers parse the same bytes, sum every ID and drop the message.
 Edits also push 99. The [consumer](../packed-getter-20261213/getter.rs)
 checks values, re-encoding, edits and invalid input. `share` includes
@@ -108,6 +114,7 @@ the difference between 500 and 1,000 iterations.
 
 | Case | Prost / current | Current / trial | Prost / trial | Current → trial instructions |
 |---|---:|---:|---:|---:|
+| `readfront40` | 0.523 / 0.535 | 1.016 / 0.992 | 0.536 / 0.531 | 1,379 → 1,386 |
 | `readrear45` | 0.737 / 0.735 | 0.984 / 1.007 | 0.731 / 0.736 | 2,265 → 2,272 |
 | `readrear46` | 0.764 / 0.759 | 1.084 / 1.087 | 0.834 / 0.815 | 2,254 → 2,051 |
 | `readrear48` | 0.810 / 0.799 | 1.102 / 1.100 | 0.905 / 0.867 | 2,298 → 2,054 |
@@ -181,9 +188,9 @@ cargo fetch --locked --manifest-path tests/proof/codec_benchmark/Cargo.toml
 cd "$(mktemp -d)"
 bash "$study/rebuild.sh" base
 bash "$study/rebuild.sh" trial
-python3 -B "$study/check.py" --capture-loop
+python3 -B "$study/compare_caller.py" --capture-loop
 cd trial
 python3 -B "$study/../packed-getter-20261213/sweep.py" --capture
-python3 -B "$study/check.py" --capture 2
+python3 -B "$study/compare_caller.py" --capture 2
 python3 -B "$study/calls.py" --capture
 ```

@@ -3569,7 +3569,7 @@
    ],
    "status": "done",
    "evidence": [
-    "Dev-loop at 48b0aac8731dc41adc81e83c9d52cad4c9ddce46. Keep the current runtime. See docs/evidence/packed-caller-20261213/README.md. Run python3 -B docs/evidence/packed-caller-20261213/check.py and python3 -B docs/evidence/packed-caller-20261213/calls.py.",
+    "Dev-loop at 48b0aac8731dc41adc81e83c9d52cad4c9ddce46. Keep the current runtime. See docs/evidence/packed-caller-20261213/README.md. Run python3 -B docs/evidence/packed-caller-20261213/compare_caller.py and python3 -B docs/evidence/packed-caller-20261213/calls.py.",
     "Checking after the bulk call added seven instructions for 32 through 512 nine- and ten-byte IDs. At 48 bytes, current/trial CPU ratios were 1.102 and 1.100. Only 8/168 read and edit cases saved a request. No increases. Full reads of 16 shared IDs in two fields added 44 instructions, with one helper call. With 256 IDs in eight fields, four calls added 176 instructions overall.",
     "Both CPUs flagged slowdowns over 1% on 5/48 reads, 1/19 edits and a cached-read control. Unchanged Prost timings shifted over 2% on 23 and 18 reads. Both builds reached 3× Prost 0.14.4 on CPU and elapsed for two reads and no edits. Both lost on 31 reads and 16 edits. This comparison covers generated bindings only.",
     "At 7a893f71ac92d9707df705f34c362e9c2ba8396e, run cargo test --locked -p pbrs --test repeated_storage packed_wide and cargo test --locked -p pbrs --doc PackedCodec. The 15/16/17-byte boundary matches protoc 35.1 and Python upb 7.35.1 for both public parsers. The direct codec preserves the valid prefix and needs no further allocation. The current build and trial passed the earlier 15-length peer sweep.",
