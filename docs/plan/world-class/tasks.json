@@ -7847,6 +7847,46 @@
    ]
   },
   {
+   "id": "CH-07a",
+   "title": "Check least-request picks without a random pass condition",
+   "lane": "CH",
+   "milestone": "M6",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "CH-07"
+   ],
+   "read": [
+    "pbrs-grpc/src/lb/pick_first.rs",
+    "pbrs-grpc/tests/lb_ring_hash.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/lb/least_request.rs",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Exercise the real least-request selection logic on every pair of two ready addresses. Keep the live RPC test and production sampling with replacement.",
+   "accept": [
+    "Reproduce why 39 idle picks in 40 is legal. Assert the exact winner with either endpoint busy and when both loads tie, including repeated draws and guard release.",
+    "Pass the native library, live balancer and Quick tests without changing the production RNG, choice count or CI workflow."
+   ],
+   "checks": [
+    "native-lib",
+    "native-rpc"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "relates": [],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Quick on 2809c4e reported 39 idle wins out of 40 in avoids_loaded_backend. Under independent uniform draws the idle endpoint wins three of four pairs. The former 20 through 38 acceptance band rejects a correct picker with probability 0.000319 per run. https://github.com/mingley/pure-protobuf/actions/runs/49056543976/job/150897903919",
+    "9e9e68ec0f749ef21a4902db8618f267dd57f99e checks draws 00, 01, 10, 11 in the real selection loop. When endpoint 1 is busy the winners are [1, 2, 2, 2]. When endpoint 2 is busy they are [1, 1, 1, 2]. Releasing the guard gives [1, 1, 2, 2]. Reversing tie handling in a disposable copy failed pair 01. The public picker still uses SplitMix64 and the live test still makes real RPCs.",
+    "Rust 1.100 offline cargo test --locked -p pbrs -p pbrs-grpc --lib passed 216 and 932. cargo test --locked -p pbrs-grpc --test regress_metadata --test interop_assertions passed 5 and 47. --test rpc --test gaps --test lb_ring_hash passed 12, 6 and 7. cargo +1.85.0 test --locked -p pbrs-grpc --lib lb::least_request::tests passed all three. cargo clippy --locked -p pbrs-grpc --lib --all-features --tests -- -D warnings passed. A48 streaming load accounting and xDS delivery remain open. No timing claim."
+   ]
+  },
+  {
    "id": "CH-08",
    "title": "Implement priority and outlier detection policies",
    "lane": "CH",
