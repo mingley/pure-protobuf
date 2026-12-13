@@ -5064,7 +5064,61 @@
    ],
    "relates": [
     "PK-18"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Local dev-loop measurements at ddafbf05939a39c8a11a6ec62e10a7c5af3af55b. Run python3 -B docs/evidence/reflection-short/report.py or add --csv. The adjacent README.md gives the 39 inputs, pinned sources, paired timing orders, profiles, tools and exact commands.",
+    "The historical reuse slowdown on the 42-byte message reproduced against 3464bb2 on 5a5ccbe. Separate builds show a 25-instruction saving for sizing and an eight-instruction cost for grouped emission. The CPU direction varied across current links despite identical instruction and allocation counts to 5a5ccbe. Four new rows exceeded the 1% instruction limit. Keep evidence only.",
+    "Against prost-reflect 0.16.5, 23/39 fresh, 32/39 reused and 15/39 length operations reached 3x on CPU, elapsed, p50 and p99 in all six blocks. Short packed IDs on reuse fell below 3x p50 with a different peer link. No general performance claim.",
+    "Rust 1.100 passed 310 focused tests and strict Clippy. Rust 1.85 and 1.100 each passed 210 reflect-only tests. Both Google Python backends reproduced all C++ inputs. Pinned native conformance passed through Edition 2023. PK-18g isolates nested child allocations. Keep seven words and the two-plus-two control in scope."
    ]
+  },
+  {
+   "id": "PK-18g",
+   "title": "Measure nested reflected writes without a child buffer",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18f"
+   ],
+   "read": [
+    "docs/evidence/reflection-short/README.md",
+    "src/dynamic.rs",
+    "src/wire.rs",
+    "tests/dynamic.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-child/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Identify the two allocation requests in nested/reuse. Compare direct child output with the existing temporary vector. Account for repeated size walks as depth grows.",
+   "accept": [
+    "Reproduce the 13-byte nested fixture and compare fresh and reused writes with ddafbf0 and prost-reflect. Record allocations, requested bytes, instructions, CPU, elapsed and tails. Keep PK-18f controls including seven words and two words with two doubles.",
+    "Check empty and repeated children, groups, unknowns, length-prefix boundaries and split outputs. Include deep trees and account for size preflight and traversal complexity. Keep only evidence if the dev-loop gate fails."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
+   ],
+   "notes": "On ddafbf0 nested/reuse took two requests totaling 24 bytes. The peer allocated nothing. See docs/evidence/reflection-short/README.md. This is separate from the Google MiniTable writer."
   },
   {
    "id": "PK-19",
