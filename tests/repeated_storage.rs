@@ -407,6 +407,41 @@ fn packed_first_read_and_two_edits_limit_growth() -> Result<(), Box<dyn std::err
 }
 
 #[test]
+fn packed_wide_growth_uses_only_the_valid_prefix() {
+    use pbrs::rt::{PackedCodec, VarintI64};
+
+    // The fifth push normally grows a four-slot vector. A continuation
+    // mask alone cannot tell whether any of these ten-byte IDs is valid.
+    let ids = [-1, -128, i64::MIN, -2, -3];
+    let mut wire = Vec::new();
+    VarintI64::encode(&ids, &mut wire);
+    assert_eq!(wire.len(), 50);
+    let check = |input: &[u8], valid: usize| {
+        let mut out = Vec::new();
+        let (status, calls, bytes) =
+            measure_storage(|| VarintI64::decode(black_box(input), &mut out));
+        assert!(status.is_err());
+        assert_eq!(out, &ids[..valid]);
+        let limit = usize::from(valid != 0);
+        assert!(
+            calls <= limit && bytes <= limit * 4 * size_of::<i64>(),
+            "after {valid} valid IDs, requests={calls}, bytes={bytes}"
+        );
+    };
+
+    for index in (0..ids.len()).rev() {
+        let end = 10 * index + 9;
+        wire[end] = 2;
+        check(&wire, index);
+        wire[end] = 1;
+    }
+    // Run out of bytes at every position inside the fifth ID.
+    for len in 41..50 {
+        check(&wire[..len], 4);
+    }
+}
+
+#[test]
 fn packed_wide_decode_preserves_caller_storage_on_overflow() {
     use pbrs::rt::{PackedCodec, VarintI64};
 
