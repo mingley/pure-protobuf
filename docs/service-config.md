@@ -699,6 +699,27 @@ to four and a retry is allowed.
 cargo test --locked -p pbrs-grpc --test telemetry cancelling_during_a_message
 ```
 
+### What if I cancel during response decoding?
+
+A custom `CodecMessage` decoder runs synchronously. If `CallHandle::cancel()`
+returns while the decoder is running, the native client waits for the
+decoder to return and discards its result. A queued `OK` or an error copied
+from another call cannot turn that cancellation into a success or a peer
+failure. With time left on the deadline, expect `CANCELLED` from the call
+or the current `message()` read. A second read returns `Ok(None)`.
+
+Without cancellation, your decoder can return an error with another RPC's
+retry pushback. The caller sees the error and pushback. Neither this local
+error nor cancellation changes the target's retry budget. If the client
+already selected a peer trailer, see [trailer logging](#what-if-i-cancel-while-the-client-logs-a-trailer).
+
+[Check the next RPC's retry count](evidence/grpc-message-cancel/decoder.md)
+on all four native call shapes. The upload cases close the sender first.
+
+```sh
+cargo test --locked -p pbrs-grpc --test streaming_final_status decoder_cancel
+```
+
 ### What if I cancel while the client logs a trailer?
 
 Check the result returned to your code. All four native call shapes can

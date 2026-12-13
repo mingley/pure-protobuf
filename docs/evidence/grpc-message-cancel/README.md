@@ -5,6 +5,10 @@
 Two questions matter here. Has the client selected the trailer yet?
 Did this RPC return a qualifying error from its own peer?
 
+For cancellation in a custom response decoder, see [the separate decoder
+tests and call sizes](decoder.md). That change also lets the message logger
+and the reader use the same cancellation flag.
+
 ## Check the next call
 
 ```sh

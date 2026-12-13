@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs-grpc` now honors [cancellation during response decoding](docs/service-config.md#what-if-i-cancel-during-response-decoding).
+  Unary and client-streaming calls return local `CANCELLED` even if a custom
+  decoder returns a valid reply or forwards an error from another RPC.
+  The cancelled call leaves the shared retry budget unchanged.
+
 - `pbrs-grpc` now returns local `CANCELLED` if `CallHandle::cancel()`
   returns while the binary logger handles a valid [response message](docs/service-config.md#what-if-i-cancel-while-the-client-logs-a-response-message),
   even if a unary or client-streaming reply already has a queued OK trailer.

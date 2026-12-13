@@ -17236,6 +17236,72 @@
    ]
   },
   {
+   "id": "GF-07ab",
+   "title": "Preserve cancellation while a response codec forwards another call’s status",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07aa"
+   ],
+   "read": [
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/binlog/logger.rs",
+    "docs/retry-contract.md",
+    "pbrs-grpc/src/service_config.rs",
+    "pbrs-grpc/src/rpc_cancel.rs",
+    "pbrs-grpc/tests/binlog_stream_sender.rs",
+    "pbrs-grpc/tests/streaming_final_status.rs",
+    "docs/evidence/grpc-message-cancel/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/tests/streaming_final_status.rs",
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/client/call.rs",
+    "pbrs-grpc/src/client/streaming/upload_retry.rs",
+    "pbrs-grpc/src/server/rpc.rs",
+    "pbrs-grpc/src/rpc_cancel.rs",
+    "pbrs-grpc/src/binlog/logger.rs",
+    "docs/service-config.md",
+    "docs/retry-contract.md",
+    "docs/grfc.md",
+    "docs/gap-audit.md",
+    "docs/evidence/grpc-message-cancel/",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Exercise local cancellation during a custom response decoder with an error from a different RPC. Keep terminal peer errors distinct. Observe the next RPC through a scripted HTTP/2 peer.",
+   "accept": [
+    "Check both borrowed and owned decode with and without cancellation on the four native call shapes. A cancellation observed before decoding finishes must survive a forwarded status. Keep the existing deadline and selected-trailer controls.",
+    "At full and half token balances, verify successful or suppressed retries on a later call through real request counts. A local codec failure or cancellation must neither debit nor refill the bucket. Keep the normal success path and public API stable."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "Runtime d5914f32a413d42d3ba2845b21719442bb3fc70f vs 93061992adec57f6695346632d82168f22e95f65. Run bash docs/evidence/grpc-message-cancel/replay.sh decoder. Applying only the new streaming_final_status test file to the archived base failed unary, client-streaming and direct tests. The other call's INVALID_ARGUMENT escaped instead of local CANCELLED. All five pass on the fix.",
+    "cargo test --locked -p pbrs-grpc --test streaming_final_status decoder_cancel passed 72 policy scenarios and eight direct cases, repeated three times. The independent h2 peer counts the next request's attempts with full and half-full budgets. Logged cancellations emit one Cancel and no synthetic ServerTrailer. Existing peer_expiry::throttle, sender failure and locked-registry tests passed.",
+    "Rust 1.100.0 passed 1306 tests in 17 native suites including rpc, gaps, hostile, message_size, telemetry, policy_retry and retry_safety. Rust 1.85.0 passed 1097 across --lib, policy_retry, telemetry, binlog_stream_sender and streaming_final_status. Focused Clippy with -D warnings, cargo deny --locked --offline --workspace check and 28 documentation tests passed. Existing duplicate hashbrown and syn warnings remain.",
+    "scripts/grpc-interop.sh passed 18 native cases and 14 per direction with grpc-go dd51b1c90aaf in plaintext and TLS. Four compression cases per direction remain unsupported by the Go harness. Mutual TLS covered the native pair only. Custom decoder behavior is a local client check. A6 and A16 remain partial.",
+    "Dev-loop call construction in both archives held allocation counts flat and reduced requested bytes by 88 for unary, 40 for client-streaming and 8 each for server-streaming and bidi. See docs/evidence/grpc-message-cancel/decoder.md for pins, limits and commands. No RPC performance claim. Next exercise an open upload sender during decoding, including reset and retry accounting."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "GF-04",
+    "FL-09"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",
