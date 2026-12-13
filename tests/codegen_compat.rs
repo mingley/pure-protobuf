@@ -321,6 +321,26 @@ fn test_presence_semantics_across_versions() {
 // ---------------------------------------------------------------------------
 
 #[test]
+fn frozen_parsers_merge_multiple_packed_runs_in_order() {
+    // Both snapshots call append_wire for each occurrence of field 6.
+    let split = [0x32, 1, 42, 0x32, 2, 0x80, 1, 0x32, 1, 7];
+    let merged = [0x32, 4, 42, 0x80, 1, 7];
+    let v1 = v1::CompatMessage::parse(&split).unwrap();
+    let v2 = v2::CompatMessage::parse(&split).unwrap();
+    assert!(v1.scores().iter().eq([42, 128, 7]));
+    assert!(v2.scores().iter().eq([42, 128, 7]));
+    assert_eq!(v1.serialized_len(), merged.len());
+    assert_eq!(v2.serialized_len(), merged.len());
+    assert_eq!(v1.serialize().unwrap(), merged);
+    assert_eq!(v2.serialize().unwrap(), merged);
+
+    // The second value must terminate before the third occurrence starts.
+    let truncated = [0x32, 1, 42, 0x32, 1, 0x80, 0x32, 1, 7];
+    assert!(v1::CompatMessage::parse(&truncated).is_err());
+    assert!(v2::CompatMessage::parse(&truncated).is_err());
+}
+
+#[test]
 fn frozen_packed_setter_replaces_cached_scores_and_clears_on_empty_input() {
     // The frozen setter collects through Packed::from_repeated. Exercise it
     // even when the current generator uses a different construction path.

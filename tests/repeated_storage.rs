@@ -293,6 +293,41 @@ fn packed_from_repeated_reuses_spare_capacity_after_encoding() {
 
 #[cfg(pbrs_std)]
 #[test]
+fn wire_append_reuses_the_field_and_caller_storage_after_encoding() -> Result<(), pbrs::ParseError>
+{
+    use pbrs::rt::{Bytes, PackedI64, Wire};
+    use std::sync::Arc;
+
+    let mut input = Vec::with_capacity(8);
+    input.push(7);
+    let storage = input.as_ptr();
+    let mut ids = PackedI64::from_repeated(Repeated::from_vec(input));
+    assert_eq!(ids.packed_bytes(), Some([7].as_slice()));
+    assert!(ids.append_wire(Wire::from_slice(&[0x80])).is_err());
+    assert_eq!(ids.packed_bytes(), Some([7].as_slice()));
+
+    // Count only the merge. The second value has a non-minimal encoding.
+    let owner: Arc<[u8]> = [0x80, 1, 0x83, 0].into();
+    let original = Arc::downgrade(&owner);
+    let wire = Wire::from_bytes(Bytes::from_owner(owner));
+    let (result, requests, bytes) = measure_storage(|| black_box(&mut ids).append_wire(wire));
+    result?;
+    assert!(original.upgrade().is_none());
+    assert_eq!(ids.iter().as_slice().as_ptr(), storage);
+    assert!(ids.iter().copied().eq([7, 128, 3]));
+    assert_eq!(ids.packed_bytes(), Some([7, 0x80, 1, 3].as_slice()));
+    assert_eq!((requests, bytes), (0, 0));
+
+    let next = Wire::from_slice(&[4]);
+    let (result, requests) = measure(|| black_box(&mut ids).append_wire(next));
+    result?;
+    assert_eq!(requests, 0);
+    assert_eq!(ids.packed_bytes(), Some([7, 0x80, 1, 3, 4].as_slice()));
+    Ok(())
+}
+
+#[cfg(pbrs_std)]
+#[test]
 fn slice_append_reuses_decoded_storage_after_encoding() -> Result<(), pbrs::ParseError> {
     use pbrs::rt::{PackedFx32, PackedU32};
 

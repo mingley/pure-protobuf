@@ -551,9 +551,6 @@ impl<C: PackedCodec> Packed<C> {
         }
 
         // Keep the field allocation ahead of the growing values buffer.
-        // Publish only after decoding succeeds. A custom decoder can write
-        // a prefix and then fail.
-        let mut items = self.take_vec()?;
         let inner = self.inner.get_or_insert_with(|| {
             Box::new(PackedInner {
                 wire: None,
@@ -561,9 +558,7 @@ impl<C: PackedCodec> Packed<C> {
                 encoded: OnceLock::new(),
             })
         });
-        C::decode(buf, &mut items)?;
-        inner.decoded = OnceLock::from(items);
-        Ok(())
+        inner.append_validated(buf)
     }
 
     /// Append a packed payload, keeping the first run for lazy decoding.
@@ -574,6 +569,21 @@ impl<C: PackedCodec> Packed<C> {
     /// As with [`Self::append_bytes`], a validation error preserves the field.
     /// Merging runs may decode the earlier payload. A decode error in
     /// either run clears the field and returns that error.
+    ///
+    /// Later runs reuse the field allocation. If you know how many values
+    /// to expect and plan to read them all, [reserve](Self::reserve) room
+    /// up front. This makes even the first run decode immediately.
+    ///
+    /// ```
+    /// use pbrs::rt::{PackedI64, Wire};
+    ///
+    /// let mut ids = PackedI64::new();
+    /// ids.reserve(3);
+    /// ids.append_wire(Wire::from_slice(&[7, 0x80, 1]))?;
+    /// ids.append_wire(Wire::from_slice(&[42]))?;
+    /// assert!(ids.iter().copied().eq([7, 128, 42]));
+    /// # Ok::<(), pbrs::ParseError>(())
+    /// ```
     pub fn append_wire(&mut self, w: Wire) -> Result<(), ParseError> {
         C::validate(w.as_slice())?;
         if w.as_slice().is_empty() {
@@ -590,17 +600,7 @@ impl<C: PackedCodec> Packed<C> {
             Some(i) if i.decoded.get().is_none() && i.wire.is_none() => {
                 i.wire = Some(retain_packed_run(w));
             }
-            Some(_) => {
-                let mut items = self.take_vec()?;
-                C::decode(w.as_slice(), &mut items)?;
-                let d = OnceLock::new();
-                let _ = d.set(items);
-                self.inner = Some(Box::new(PackedInner {
-                    wire: None,
-                    decoded: d,
-                    encoded: OnceLock::new(),
-                }));
-            }
+            Some(inner) => return inner.append_validated(w.as_slice()),
         }
         Ok(())
     }
@@ -645,24 +645,6 @@ impl<C: PackedCodec> Packed<C> {
         })
     }
 
-    fn take_vec(&mut self) -> Result<Vec<C::Elem>, ParseError> {
-        let Some(i) = self.inner.as_mut() else {
-            return Ok(Vec::new());
-        };
-        i.encoded = OnceLock::new();
-        let items = if let Some(v) = i.decoded.take() {
-            i.wire = None;
-            v
-        } else if let Some(w) = i.wire.take() {
-            let mut v = Vec::new();
-            C::decode(w.as_slice(), &mut v)?;
-            v
-        } else {
-            Vec::new()
-        };
-        Ok(items)
-    }
-
     #[inline]
     fn force_vec(&mut self) -> &mut Vec<C::Elem> {
         let i = match &mut self.inner {
@@ -688,6 +670,26 @@ impl<C: PackedCodec> Packed<C> {
 }
 
 impl<C: PackedCodec> PackedInner<C> {
+    // Keep the allocation, but take the values out of the field. Publish
+    // them only after both runs decode. A custom decoder can write a
+    // prefix and then fail or panic.
+    fn append_validated(&mut self, buf: &[u8]) -> Result<(), ParseError> {
+        self.encoded = OnceLock::new();
+        let mut items = if let Some(v) = self.decoded.take() {
+            self.wire = None;
+            v
+        } else if let Some(w) = self.wire.take() {
+            let mut v = Vec::new();
+            C::decode(w.as_slice(), &mut v)?;
+            v
+        } else {
+            Vec::new()
+        };
+        C::decode(buf, &mut items)?;
+        self.decoded = OnceLock::from(items);
+        Ok(())
+    }
+
     // Keep lazy decoding out of the common edit path.
     #[inline(never)]
     fn materialize_for_write(&mut self) {
