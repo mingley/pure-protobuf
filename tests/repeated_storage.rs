@@ -407,6 +407,53 @@ fn packed_first_read_and_two_edits_limit_growth() -> Result<(), Box<dyn std::err
 }
 
 #[test]
+fn packed_wide_tail_keeps_room_for_an_edit_in_caller_storage() {
+    use pbrs::rt::{PackedCodec, VarintI64};
+
+    // With five slots, scalar pushes grow to ten and then twenty.
+    // Appending seven IDs after four can grow to eleven, then 22 on edit.
+    let mut ids = vec![-1, -2, i64::MIN, -3];
+    ids.extend(1..=15);
+    let mut wire = Vec::new();
+    VarintI64::encode(&ids, &mut wire);
+
+    for capacity in [5, 3, 4, 7, 16, 20] {
+        for tail in 1..=15 {
+            let end = 40 + tail;
+            for truncated in [false, true] {
+                let input = &mut wire[..end];
+                let valid = 4 + tail - usize::from(truncated);
+                if truncated {
+                    input[end - 1] |= 0x80;
+                }
+                let mut expected = Vec::with_capacity(capacity);
+                let ((), calls, bytes) = measure_storage(|| {
+                    for &id in &ids[..valid] {
+                        expected.push(id);
+                    }
+                });
+                let mut out = Vec::with_capacity(capacity);
+                let (status, reads, read_bytes) =
+                    measure_storage(|| VarintI64::decode(black_box(input), &mut out));
+                assert_eq!(status.is_err(), truncated);
+                assert_eq!(out, expected);
+                assert!(reads <= calls && read_bytes <= bytes);
+
+                let ((), edits, edit_bytes) = measure_storage(|| out.push(99));
+                let ((), more, more_bytes) = measure_storage(|| expected.push(99));
+                assert_eq!(out, expected);
+                assert!(
+                    reads + edits <= calls + more && read_bytes + edit_bytes <= bytes + more_bytes,
+                    "capacity={capacity}, tail={tail}, truncated={truncated}, read={read_bytes}, edit={edit_bytes}, scalar={}",
+                    bytes + more_bytes
+                );
+                input[end - 1] &= 0x7f;
+            }
+        }
+    }
+}
+
+#[test]
 fn packed_wide_growth_uses_only_the_valid_prefix() {
     use pbrs::rt::{PackedCodec, VarintI64};
 
