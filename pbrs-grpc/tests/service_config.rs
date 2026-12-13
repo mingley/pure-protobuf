@@ -310,6 +310,36 @@ async fn probe_attempts(client: &GreeterClient, attempts: &AtomicUsize, name: &s
     attempts.load(Ordering::SeqCst) - before
 }
 
+const BUDGET_TARGET: &str = "dns:///cfg.invalid:443";
+
+async fn budget_channel(
+    addr: SocketAddr,
+    initial: String,
+) -> (Channel, Arc<CellTxt>, ResolverConfig) {
+    let txt = Arc::new(CellTxt {
+        current: tokio::sync::Mutex::new(TxtOutcome::Doc(initial)),
+    });
+    let dns = Arc::new(ScriptA {
+        steps: tokio::sync::Mutex::new(vec![vec![addr]]),
+    });
+    let resolver = ResolverConfig::with_dns_provider(bounds(), dns).with_txt_provider(txt.clone());
+    let channel = Channel::connect_uri(BUDGET_TARGET, resolver.clone())
+        .await
+        .expect("initial channel");
+    (channel, txt, resolver)
+}
+
+async fn update_budget(channel: &Channel, txt: &CellTxt, capacity: u32) {
+    *txt.current.lock().await = TxtOutcome::Doc(budget_doc(capacity, 3, 3));
+    while !channel.service_config_doc().is_some_and(|doc| {
+        doc.method_config("helloworld.Greeter", "SayHello")
+            .and_then(|m| m.retry_policy.as_ref())
+            .is_some_and(|policy| policy.max_attempts == 3)
+    }) {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
 async fn check_delayed_settlement(old_capacity: u32, capacity: u32, old_ratio: u32, success: bool) {
     let attempts = Arc::new(AtomicUsize::new(0));
     let (addr, _guard) = common::serve(
@@ -320,17 +350,8 @@ async fn check_delayed_settlement(old_capacity: u32, capacity: u32, old_ratio: u
     )
     .await
     .expect("serve");
-    let txt = Arc::new(CellTxt {
-        current: tokio::sync::Mutex::new(TxtOutcome::Doc(budget_doc(old_capacity, old_ratio, 2))),
-    });
-    let dns = Arc::new(ScriptA {
-        steps: tokio::sync::Mutex::new(vec![vec![addr]]),
-    });
-    let resolver = ResolverConfig::with_dns_provider(bounds(), dns).with_txt_provider(txt.clone());
-    let target = "dns:///cfg.invalid:443";
-    let channel = Channel::connect_uri(target, resolver.clone())
-        .await
-        .expect("initial channel");
+    let (channel, txt, resolver) =
+        budget_channel(addr, budget_doc(old_capacity, old_ratio, 2)).await;
     let client = GreeterClient::new(channel.clone());
     if success {
         // Each two-attempt call consumes two tokens. Stop at exactly half.
@@ -348,14 +369,7 @@ async fn check_delayed_settlement(old_capacity: u32, capacity: u32, old_ratio: u
         .into_inner();
     assert!(held.message().await.expect("first DATA").is_some());
 
-    *txt.current.lock().await = TxtOutcome::Doc(budget_doc(capacity, 3, 3));
-    while !channel.service_config_doc().is_some_and(|doc| {
-        doc.method_config("helloworld.Greeter", "SayHello")
-            .and_then(|m| m.retry_policy.as_ref())
-            .is_some_and(|policy| policy.max_attempts == 3)
-    }) {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    update_budget(&channel, &txt, capacity).await;
     if success {
         assert_eq!(
             probe_attempts(&client, &attempts, "before old OK").await,
@@ -363,7 +377,7 @@ async fn check_delayed_settlement(old_capacity: u32, capacity: u32, old_ratio: u
             "depleted budget refilled during update"
         );
         let independent = GreeterClient::new(
-            Channel::connect_uri(target, resolver)
+            Channel::connect_uri(BUDGET_TARGET, resolver)
                 .await
                 .expect("independent channel"),
         );
@@ -387,6 +401,84 @@ async fn check_delayed_settlement(old_capacity: u32, capacity: u32, old_ratio: u
             1,
             "old attempt debits the current balance"
         );
+    }
+}
+
+// Let two old calls finish in either order after the resolver replaces the
+// policy. Do not rely on a sleep or a particular order of request arrival.
+#[derive(Clone)]
+struct HeldPair {
+    attempts: Arc<AtomicUsize>,
+    started: Arc<tokio::sync::Barrier>,
+    succeed: Arc<tokio::sync::Notify>,
+    fail: Arc<tokio::sync::Notify>,
+}
+
+impl Greeter for HeldPair {
+    async fn say_hello(
+        &self,
+        request: Request<HelloRequest>,
+    ) -> Result<Response<HelloReply>, Status> {
+        if request.get_ref().name().as_bytes() == b"credit" {
+            self.started.wait().await;
+            self.succeed.notified().await;
+            return Ok(Response::new(HelloReply::new()));
+        }
+        // Two priming failures precede the first attempt of the held call.
+        if self.attempts.fetch_add(1, Ordering::SeqCst) == 2 {
+            self.started.wait().await;
+            self.fail.notified().await;
+        }
+        Err(Status::unavailable("scripted"))
+    }
+}
+
+async fn overlap_budget_update(credit_first: bool) {
+    let peer = HeldPair {
+        attempts: Arc::default(),
+        started: Arc::new(tokio::sync::Barrier::new(3)),
+        succeed: Arc::default(),
+        fail: Arc::default(),
+    };
+    let (addr, _guard) = common::serve(peer.clone(), ServerConfig::new())
+        .await
+        .unwrap();
+    let (channel, txt, _) = budget_channel(addr, budget_doc(4, 1, 2)).await;
+    let client = GreeterClient::new(channel.clone());
+    assert_eq!(probe_attempts(&client, &peer.attempts, "prime").await, 2);
+
+    let caller = GreeterClient::new(channel.clone());
+    let ok = tokio::spawn(async move { caller.say_hello(Request::new(req("credit"))).await });
+    let caller = GreeterClient::new(channel.clone());
+    let attempts = peer.attempts.clone();
+    let error = tokio::spawn(async move { probe_attempts(&caller, &attempts, "held").await });
+    peer.started.wait().await;
+    // Two of four tokens become four of eight. Old calls retain their
+    // two-attempt limit but now share a success credit of three.
+    update_budget(&channel, &txt, 8).await;
+    if credit_first {
+        // 4 + 3 - 1 = 6 admits one retry. The next call starts at five.
+        peer.succeed.notify_one();
+        ok.await.unwrap().unwrap();
+        peer.fail.notify_one();
+        assert_eq!(error.await.unwrap(), 2);
+        assert_eq!(probe_attempts(&client, &peer.attempts, "next").await, 1);
+    } else {
+        // 4 - 1 = 3 denies the retry. Later credit only helps the next call.
+        peer.fail.notify_one();
+        assert_eq!(error.await.unwrap(), 1);
+        peer.succeed.notify_one();
+        ok.await.unwrap().unwrap();
+        assert_eq!(probe_attempts(&client, &peer.attempts, "next").await, 2);
+    }
+}
+
+#[tokio::test]
+async fn resolver_update_preserves_admission_order_across_overlapping_calls() {
+    for credit_first in [false, true] {
+        tokio::time::timeout(Duration::from_secs(10), overlap_budget_update(credit_first))
+            .await
+            .expect("resolver and both callers completed");
     }
 }
 
