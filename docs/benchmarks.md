@@ -333,6 +333,14 @@ and Prost, including the cost of appending one more ID.
 python3 -B docs/evidence/packed-getter-20261213/sweep.py 48
 ```
 
+**Can the first read use more memory even if the total looks better?**
+Yes. Try three `-1` IDs followed by eight `128` IDs. A test decoder
+requested 192 bytes for the decoded vector on first read. The current
+decoder requested 120. After two pushes the totals were 192 and 296.
+Measure each stage separately. The [packed ID comparison](evidence/packed-mask-20261213/README.md)
+includes the inputs, CPU time, latency and a test that catches both
+allocation regressions.
+
 Also split the IDs across several packed fields. A field with fewer
 than 16 payload bytes skips bulk decoding, even in a large message.
 For example, [16 IDs across eight fields](evidence/packed-suffix-20261213/README.md)

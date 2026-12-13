@@ -1,0 +1,17 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -536,6 +536,14 @@
+             );
+             i += 16;
+             continue;
++        }
++        // At least five values, without a full first batch of single-byte IDs.
++        if core::mem::size_of::<T>() == 8
++            && out.capacity() == 0
++            && (41..=80).contains(&(n - i))
++            && mask & 0xf != 0
++        {
++            out.reserve(8);
+         }
+         let singles = mask.trailing_zeros() as usize;
+         if singles > 0 {

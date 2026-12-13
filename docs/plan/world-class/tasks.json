@@ -3300,6 +3300,62 @@
    ]
   },
   {
+   "id": "PK-04z",
+   "title": "Use the first continuation mask when decoding short packed lists",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04y"
+   ],
+   "read": [
+    "docs/evidence/packed-getter-20261213/",
+    "docs/evidence/packed-reserve-20261211/",
+    "src/packed.rs",
+    "src/wire.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-mask-20261213/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "src/wire.rs",
+    "tests/repeated_storage.rs",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Compare both width orders at 48 bytes in the same consumer before using the bulk decoder's existing first mask to reduce vector growth. Preserve validated lazy reads, edits and caller-supplied storage.",
+   "accept": [
+    "Reproduce generated reads against matching Prost input in both orders. Measure CPU, elapsed, allocations, instructions and target tails. Check readfront48, readrear81, 256 single-byte IDs and edits first. Keep the prior reservation, owner and malformed-input controls.",
+    "Reject extra allocations, requested bytes and repeatable regressions. Preserve error prefixes and conformance. Record the next step and run consumer and conformance gates for a runtime change."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "Dev-loop at 6eec0c70a488899d83a11e2f005fe1de92a855b3. Run python3 -B docs/evidence/packed-mask-20261213/prefix.py and check.py in the same directory. The same 48-byte packed field in opposite orders requested 360/392 bytes vs Prost 0.14.4 at 224 in either order. The first mask hint saved 32 bytes on four wide IDs, then added 32 on two wide IDs with identical size and first 20 bytes.",
+    "The second hint saved a request and 32 bytes on 88/168 earlier probes. The 46-byte case of three -1 IDs then eight 128s required 192 bytes on first read vs the original 120. Two pushes hid the loss. Both patches were rejected. No runtime change.",
+    "With four wide IDs first, the second trial reduced instructions 2,298 to 2,108 and won 32/32 CPU pairs. Twelve full reads and two edits slowed over 1% on at least one clock in both captures. Current and trial cleared 3× Prost in 2/44 full reads on both clocks and CPUs and lost 27. None of 12 edits cleared 3×. See the paired and long captures, allocation sweep, individual 48-byte p50/p99 and owner checks in docs/evidence/packed-mask-20261213/README.md.",
+    "At cdd87b79969847ade9a74c91694fd12cb3ffc6bd run cargo test --locked -p pbrs --test repeated_storage packed_wide_prefix_bounds_read_and_edit_storage. This test fails on both archived patches for different reasons. 372 focused tests passed on 1.100 and 311 on 1.85, including direct varint error prefixes. The 12 codegen compatibility tests on 1.100 include the offline cross-version consumer. The unchanged runtime passed Google v35.1 through Edition 2023.",
+    "Next check a first-allocation decision outside the recurring ten-byte path. Require both the paired and single-byte batches, unread edits, split and medium lists, shared owner release and caller capacity. Start with the 256-negative-ID control where the second trial added 766 instructions for no allocation savings."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
