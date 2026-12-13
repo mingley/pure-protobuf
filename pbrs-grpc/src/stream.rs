@@ -225,6 +225,11 @@ where
 /// OK ends the response in the initial headers. Once accepted, the first
 /// read still returns `Ok(None)` if the deadline has since passed. Read
 /// custom metadata on [`crate::Response::metadata`] before taking the stream.
+///
+/// With [`crate::Channel::max_concurrent_rpcs`], the response stream holds a
+/// slot until you drop it, even after `Ok(None)` or an error. Read any trailers
+/// you need, then drop the stream before starting another RPC at the limit.
+///
 /// Dropping this `Streaming` before the end resets the HTTP/2 stream, even
 /// if a bidi [`StreamSender`] is still held: that is how a client cancels a
 /// streaming RPC after it already has headers. A server-side producer waiting
@@ -237,6 +242,7 @@ where
 ///     println!("{}", reply.message());
 /// }
 /// let trailers = stream.trailers().await?;
+/// drop(stream); // Release the channel's RPC slot.
 /// # let _ = trailers;
 /// # Ok(())
 /// # }
@@ -895,6 +901,9 @@ impl<T> StreamSender<T> {
 
     /// Queue one message, waiting if the buffer is full.
     ///
+    /// `Ok(())` means the queue accepted the message. Encoding and transmission
+    /// can still fail. Use the call or response stream to check the RPC outcome.
+    ///
     /// Uncompressed unless this sender was built with channel-wide gzip
     /// ([`crate::ChannelConfig::send_compressed`]), the request called
     /// [`crate::Request::set_compress`], or a client interceptor set
@@ -903,8 +912,6 @@ impl<T> StreamSender<T> {
     /// If the queue closes while a write is waiting, that write returns
     /// [`crate::Code::Cancelled`]. A client response decoder can cause
     /// this by rejecting a reply.
-    /// For the RPC outcome, await the client-streaming [`crate::Call`] or
-    /// read the bidirectional response with [`crate::Streaming::message`].
     ///
     /// Exceeding the outbound cap returns [`crate::Code::ResourceExhausted`]
     /// and also ends a server response stream with that status.
@@ -962,13 +969,16 @@ impl<T> StreamSender<T> {
     /// `Err`.
     /// [`crate::Status::from_error_details`] is the typed bag after this StreamSender fail on a server response producer; those trailers ship after any messages already sent.
     ///
-    /// On a **client request** sender (client-streaming or bidi), gRPC has no
-    /// request-side `grpc-status`. This resets the HTTP/2 stream with CANCEL,
-    /// matching [`crate::CallHandle::cancel`]. A client-streaming
-    /// [`crate::Call`], or a bidi [`crate::Call`] that has not yet seen
-    /// headers, resolves with `status` — not `UNAVAILABLE` from that reset.
-    /// A bidi call that already has headers surfaces the reset on the
-    /// received [`Streaming`] as [`crate::Code::Cancelled`], not `status`.
+    /// On a **client request** sender, this queues a failure. The peer can
+    /// finish the response before the writer reaches it. Await the call or
+    /// keep reading the response to learn which result won.
+    ///
+    /// If the writer reaches the failure first, it resets the HTTP/2 stream
+    /// with CANCEL. A client-streaming call or a bidi call still waiting for
+    /// headers returns `status`. After bidi headers, [`Streaming::message`]
+    /// can still deliver an in-progress reply before the reset surfaces as
+    /// [`crate::Code::Cancelled`]. Use [`crate::CallHandle::cancel`] to
+    /// request cancellation directly.
     pub async fn fail(self, status: Status) {
         self.tx
             .send(Err(Box::new(ItemError::SenderFailure(status))))

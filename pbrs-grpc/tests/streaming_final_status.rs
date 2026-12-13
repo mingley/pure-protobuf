@@ -25,6 +25,8 @@ use tokio::task::{JoinHandle, JoinSet};
 mod deadline;
 #[path = "streaming_final_status/live_upload.rs"]
 mod live_upload;
+#[path = "streaming_final_status/sender_logging.rs"]
+mod sender_logging;
 
 const UNARY: &str = "/helloworld.Greeter/SayHello";
 const CLIENT_STREAM: &str = "/helloworld.Greeter/ClientHello";
@@ -83,6 +85,8 @@ struct Reply {
     path: &'static str,
     chunks: Vec<Bytes>,
     terminal: Terminal,
+    // When set, check the retry header on the request that consumes this reply.
+    expected_attempt: Option<u32>,
     non_200_initial_ok: bool,
     // Deliver initial headers before the application permits the empty DATA
     // half-close. Otherwise h2 may already classify it as headers-only, which
@@ -96,6 +100,7 @@ impl Reply {
             path,
             chunks: vec![Bytes::from_static(REPLY)],
             terminal: Terminal::Missing,
+            expected_attempt: None,
             non_200_initial_ok: false,
             hold_data: false,
         }
@@ -160,6 +165,13 @@ impl Peer {
                         assert_eq!(request.method(), Method::POST);
                         assert_eq!(request.uri().path(), reply.path);
                         assert_eq!(request.headers().get("content-type").expect("gRPC type"), "application/grpc");
+                        if let Some(attempt) = reply.expected_attempt {
+                            let mut previous = request.headers().get_all("grpc-previous-rpc-attempts").iter();
+                            if attempt > 0 {
+                                assert_eq!(previous.next().expect("retry header"), attempt.to_string().as_str());
+                            }
+                            assert!(previous.next().is_none(), "unexpected retry header");
+                        }
                         state.calls.fetch_add(1, Ordering::SeqCst);
                         let state = state.clone();
                         handlers.spawn(async move {
@@ -1058,6 +1070,7 @@ async fn partial_response_preserves_explicit_peer_errors_for_all_shapes() {
                     path,
                     chunks: vec![Bytes::copy_from_slice(partial)],
                     terminal,
+                    expected_attempt: None,
                     non_200_initial_ok: false,
                     hold_data: false,
                 };
@@ -1112,6 +1125,7 @@ async fn partial_response_with_ok_missing_or_malformed_status_is_still_invalid()
                     path,
                     chunks: vec![Bytes::copy_from_slice(partial)],
                     terminal,
+                    expected_attempt: None,
                     non_200_initial_ok: false,
                     hold_data: false,
                 };
@@ -1175,15 +1189,20 @@ async fn budget_peer_with_credit(
     scope: RetryScope,
     credit: u32,
 ) -> (Channel, Peer) {
-    let unavailable = || Reply {
+    let unavailable = |attempt| Reply {
         terminal: Terminal::HeadersOnlyUnavailable,
+        expected_attempt: Some(attempt),
         ..Reply::missing(UNARY)
     };
     let mut replies = Vec::new();
     if at_threshold {
-        replies.extend([unavailable(), unavailable()]);
+        replies.extend([unavailable(0), unavailable(1)]);
     }
-    replies.extend([target, unavailable(), Reply::ok(UNARY)]);
+    let retry = Reply {
+        expected_attempt: Some(1),
+        ..Reply::ok(UNARY)
+    };
+    replies.extend([target, unavailable(0), retry]);
     let (channel, peer) = Peer::start(replies).await;
     let name = match scope {
         RetryScope::All => serde_json::json!({}),
@@ -1191,10 +1210,12 @@ async fn budget_peer_with_credit(
             serde_json::json!({"service":"helloworld.Greeter","method":"SayHello"})
         }
     };
+    // Include CANCELLED and INTERNAL so a local reset or codec failure
+    // misclassified as a peer status would affect the next probe.
     let config = serde_json::json!({
         "methodConfig": [{"name": [name], "retryPolicy": {
             "maxAttempts": 2, "initialBackoff": "0s", "maxBackoff": "0s", "backoffMultiplier": 1,
-            "retryableStatusCodes": ["UNAVAILABLE","DEADLINE_EXCEEDED","INTERNAL"]
+            "retryableStatusCodes": ["UNAVAILABLE","DEADLINE_EXCEEDED","INTERNAL","CANCELLED"]
         }}],
         "retryThrottling": {"maxTokens": 4, "tokenRatio": credit}
     });
