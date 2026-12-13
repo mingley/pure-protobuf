@@ -14,6 +14,7 @@ enum Outcome {
     Refusal,
     Unlisted,
     StreamError,
+    StreamCancelled,
     StreamUnlisted,
     StreamRefusal,
 }
@@ -22,7 +23,7 @@ impl Outcome {
     fn committed(self) -> bool {
         matches!(
             self,
-            Self::StreamError | Self::StreamUnlisted | Self::StreamRefusal
+            Self::StreamError | Self::StreamCancelled | Self::StreamUnlisted | Self::StreamRefusal
         )
     }
 
@@ -40,10 +41,10 @@ enum Callback {
 
 async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, callback: Callback) -> bool {
     let delayed = callback == Callback::Expire;
-    let code = if matches!(outcome, Outcome::StreamUnlisted) {
-        Code::InvalidArgument
-    } else {
-        Code::Unavailable
+    let code = match outcome {
+        Outcome::StreamUnlisted => Code::InvalidArgument,
+        Outcome::StreamCancelled => Code::Cancelled,
+        _ => Code::Unavailable,
     };
     let (client, server) = tokio::io::duplex(64 * 1024);
     let (sent, mut attempts) = tokio::sync::mpsc::unbounded_channel();
@@ -123,9 +124,11 @@ async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, callback: Callback) ->
     } else {
         r#"{"service":"budget.Probe","method":"Check"}"#
     };
+    // Listing CANCELLED makes an accidental debit for local cancellation
+    // visible even when both the peer and the reader return the same code.
     let config = r#"{"methodConfig":[{"name":[METHODS],"retryPolicy":{
         "maxAttempts":2,"initialBackoff":"0s","maxBackoff":"0s","backoffMultiplier":1,
-        "retryableStatusCodes":["UNAVAILABLE"]}}],
+        "retryableStatusCodes":["UNAVAILABLE","CANCELLED"]}}],
         "retryThrottling":{"maxTokens":CAPACITY,"tokenRatio":1}}"#
         .replace("CAPACITY", &capacity.to_string())
         .replace("METHODS", methods);
@@ -175,6 +178,7 @@ async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, callback: Callback) ->
         callback == Callback::Cancel && matches!(rpc, Rpc::Bidi) && outcome.committed();
     if cancelled_read {
         assert_eq!(status.code(), Code::Cancelled);
+        assert_ne!(status.message(), "peer");
         assert_eq!(status.retry_pushback(), None);
     } else {
         assert_eq!(status.code(), code);
@@ -244,6 +248,7 @@ async fn check_balance(callback: Callback) {
             Outcome::Refusal,
             Outcome::Unlisted,
             Outcome::StreamError,
+            Outcome::StreamCancelled,
             Outcome::StreamUnlisted,
             Outcome::StreamRefusal,
         ] {
