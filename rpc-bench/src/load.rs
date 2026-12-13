@@ -1568,7 +1568,14 @@ mod tests {
                 .with_timeout(Duration::ZERO),
         );
         generator.trace_offers = 1;
-        let record = generator.run(std::future::pending).await;
+        // Keep the first poll busy past the zero deadline so an observation
+        // copied from the clamped histogram would fail the strict comparison.
+        let record = generator
+            .run(|| async {
+                std::thread::sleep(Duration::from_millis(2));
+                std::future::pending().await
+            })
+            .await;
         assert_eq!((record.completed_calls, record.timed_out_calls), (1, 1));
         assert_eq!(record.service_latencies_nanos, [0]);
         let trace = record.offer_trace.unwrap();
@@ -1576,7 +1583,7 @@ mod tests {
         assert_eq!(offer.outcome, offers::Outcome::Timeout);
         let started = offer.task_start_ns.unwrap();
         assert_eq!(record.e2e_latencies_nanos, [started - offer.scheduled_ns]);
-        assert!(offer.task_finish_ns.unwrap() >= started);
+        assert!(offer.task_finish_ns.unwrap() > started);
     }
 
     #[tokio::test]
