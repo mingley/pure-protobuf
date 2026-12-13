@@ -1,0 +1,36 @@
+{
+  "base": {
+    "sha256": "3ec180e4968ab3e9107bd39eaeda0542470fe2b55b3807ceac357c1669481e3b",
+    "live": {
+      "1024": [
+        true,
+        true
+      ],
+      "1025": [
+        false,
+        false
+      ],
+      "65536": [
+        false,
+        false
+      ]
+    }
+  },
+  "trial": {
+    "sha256": "db92dae9c807f09bcaed648f0c759654a532166dfd44dcc4264dc3947dbe55bf",
+    "live": {
+      "1024": [
+        true,
+        true
+      ],
+      "1025": [
+        false,
+        false
+      ],
+      "65536": [
+        false,
+        false
+      ]
+    }
+  }
+}

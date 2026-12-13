@@ -352,7 +352,14 @@ Include this error path when testing buffer reuse. A
 [one-time capacity check](evidence/packed-initial-20261213/README.md)
 saved a request on 108 of 168 valid input cases. It also allocated
 before rejecting a bad first ID and slowed 16 of 44 complete reads.
-The current decoder keeps the original growth policy.
+[Waiting until the first valid ID](evidence/packed-growth-20261213/README.md)
+avoided that allocation. It helped the 48- and 49-byte inputs but slowed
+the 41- and 45-byte ones. The shipped decoder keeps its growth policy.
+
+To test a change, run
+`cargo test --locked -p pbrs --test repeated_storage packed_wide`.
+The tests include a fifth ID that overflows after four valid ones.
+Check both the decoded prefix and the bytes requested for it.
 
 Also split the IDs across several packed fields. A field with fewer
 than 16 payload bytes skips bulk decoding, even in a large message.
