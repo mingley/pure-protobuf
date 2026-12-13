@@ -2825,6 +2825,56 @@
    ]
   },
   {
+   "id": "PK-04r",
+   "title": "Profile mixed-width packed reads and reduce the cost of decoding wide pairs",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04q"
+   ],
+   "read": [
+    "docs/evidence/packed-wide-payload-20261212/",
+    "docs/evidence/packed-runs-20261213/",
+    "tests/proof/codec_benchmark/",
+    "src/packed.rs"
+   ],
+   "write": [
+    "docs/evidence/packed-widths-20261213/",
+    "docs/gap-audit.md",
+    "docs/benchmarks.md",
+    "tests/runtime.rs",
+    "src/wire.rs",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Locate the varying-width full-read loss. Compare a portable decoder change in one executable and separate links. Keep the current runtime if the regression screen fails.",
+   "accept": [
+    "Profile the generated input and count width transitions. Validate exact values, order, malformed tails and re-encoding through generated bindings. Compare against the faster linked Prost and distinguish hardware timings from simulated instructions.",
+    "Use the same-executable diagnostic before the independent build. Keep grouped, short, cached and split controls. Require 2% fewer instructions or allocations, the 1% regression guard, all 47 controls, shared suites and conformance before shipping any decoder change."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "Run bash docs/evidence/packed-widths-20261213/replay.sh for the comparisons described in docs/evidence/packed-widths-20261213/README.md. At 281bf08, decode_wide_pair accounted for 40.5% of simulated instructions in the grouped readrange256 driver. Compacting both halves independently saved 589 instructions and about 3% CPU, with unchanged allocation counts. The trial still lost to Prost 0.14.4 in both drivers.",
+    "Keep the runtime unchanged. Only 7/47 trial cases reached median 3× on both clocks in both captures. Four exceeded the 1% regression limit repeatedly. The largest loss, negative256, never calls the changed decoder. Its validation bytes moved by 48 bytes. The four losses did not repeat in the shared executable. Next keep a cheap path when the second value cannot fit and compare readnine256 and readrange256 before repeating both independent links. Single-operation tails and isolated hardware remain open.",
+    "Run cargo test --locked -p pbrs --test runtime packed_uint64_pairs and python3 -B docs/evidence/packed-widths-20261213/peers.py. At 87f6ffe both Rust parse APIs, protoc 35.1 and Python upb 7.35.1 agreed on 50 pair fixtures, 50 edits and 45 invalid tails. The stable core, runtime, repeated storage, codegen, differential and Google tests passed 356 cases. Rust 1.85 passed 295. All 13 generated outputs matched. Shared suites passed 248 with five file and two scoped exclusions. Pinned conformance through edition 2023 passed 5,631 binary/JSON and 909 text cases in all three runs. All 27 documentation tests passed."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

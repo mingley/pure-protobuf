@@ -287,6 +287,10 @@ original split encoding until edited. Re-encoding its fields can combine
 the runs into one. A truncated varint must still fail at the end of its
 run, even when a valid field follows.
 
+For IDs of different widths, check the [first read and the byte boundaries](evidence/packed-widths-20261213/README.md).
+Run `cargo test --locked -p pbrs --test runtime packed_uint64_pairs` to
+exercise reads and edits where the next ID crosses a 16-byte window.
+
 [Check nested messages against protoc](evidence/packed-varint-merge-20261212/README.md#nested-messages)
 and [compare parsing with reading all the IDs](evidence/packed-varint-merge-20261212/README.md#generated-ids).
 
