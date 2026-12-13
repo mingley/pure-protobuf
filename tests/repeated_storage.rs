@@ -81,6 +81,24 @@ fn measure<R>(action: impl FnOnce() -> R) -> (R, usize) {
     (result, allocations)
 }
 
+#[cfg(feature = "conformance")]
+#[test]
+fn merging_implicit_scalars_does_not_allocate_wire_storage() {
+    use pbrs::gencode::Timestamp;
+    use pbrs::prelude::*;
+
+    let mut dst = Timestamp::new();
+    dst.set_seconds(1);
+    dst.set_nanos(42);
+    let mut src = Timestamp::new();
+    src.set_seconds(300);
+    let before = dst.serialized_len();
+    let (_, calls) = measure(|| black_box(&mut dst).merge_from(black_box(&src).as_view()));
+    assert_eq!((dst.seconds(), dst.nanos()), (300, 42));
+    assert_eq!(dst.serialized_len(), before + 1);
+    assert_eq!(calls, 0);
+}
+
 #[test]
 fn empty_mutable_slices_do_not_allocate() {
     let (control, allocations) = measure(|| black_box(Vec::<u64>::with_capacity(37)));

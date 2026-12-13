@@ -1303,7 +1303,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(BoolValue, BoolValueView, BoolValueMut);
+    ::pbrs::impl_typed_message!(BoolValue, BoolValueView, BoolValueMut => from {
+        value: from.value,
+    });
     /// Wrapper message for `bytes`.
     ///
     /// The JSON representation for `BytesValue` is JSON string.
@@ -1973,7 +1975,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(DoubleValue, DoubleValueView, DoubleValueMut);
+    ::pbrs::impl_typed_message!(DoubleValue, DoubleValueView, DoubleValueMut => from {
+        value: from.value.to_bits() != 0,
+    });
     /// A Duration represents a signed, fixed-length span of time represented
     /// as a count of seconds and fractions of seconds at nanosecond
     /// resolution. It is independent of any calendar and concepts like "day"
@@ -2424,7 +2428,10 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(Duration, DurationView, DurationMut);
+    ::pbrs::impl_typed_message!(Duration, DurationView, DurationMut => from {
+        seconds: from.seconds != 0,
+        nanos: from.nanos != 0,
+    });
     /// A generic empty message that you can re-use to avoid defining duplicated
     /// empty messages in your APIs. A typical example is to use it as the request
     /// or the response type of an API method. For instance:
@@ -3591,7 +3598,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(FloatValue, FloatValueView, FloatValueMut);
+    ::pbrs::impl_typed_message!(FloatValue, FloatValueView, FloatValueMut => from {
+        value: from.value.to_bits() != 0,
+    });
     /// Wrapper message for `int32`.
     ///
     /// The JSON representation for `Int32Value` is JSON number.
@@ -3921,7 +3930,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(Int32Value, Int32ValueView, Int32ValueMut);
+    ::pbrs::impl_typed_message!(Int32Value, Int32ValueView, Int32ValueMut => from {
+        value: from.value != 0,
+    });
     /// Wrapper message for `int64`.
     ///
     /// The JSON representation for `Int64Value` is JSON string.
@@ -4251,7 +4262,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(Int64Value, Int64ValueView, Int64ValueMut);
+    ::pbrs::impl_typed_message!(Int64Value, Int64ValueView, Int64ValueMut => from {
+        value: from.value != 0,
+    });
     /// Represents a JSON array.
     ///
     /// The `google.protobuf.ListValue` protobuf message.
@@ -5856,7 +5869,10 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(Timestamp, TimestampView, TimestampMut);
+    ::pbrs::impl_typed_message!(Timestamp, TimestampView, TimestampMut => from {
+        seconds: from.seconds != 0,
+        nanos: from.nanos != 0,
+    });
     /// Wrapper message for `uint32`.
     ///
     /// The JSON representation for `UInt32Value` is JSON number.
@@ -6186,7 +6202,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(UInt32Value, UInt32ValueView, UInt32ValueMut);
+    ::pbrs::impl_typed_message!(UInt32Value, UInt32ValueView, UInt32ValueMut => from {
+        value: from.value != 0,
+    });
     /// Wrapper message for `uint64`.
     ///
     /// The JSON representation for `UInt64Value` is JSON string.
@@ -6516,7 +6534,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(UInt64Value, UInt64ValueView, UInt64ValueMut);
+    ::pbrs::impl_typed_message!(UInt64Value, UInt64ValueView, UInt64ValueMut => from {
+        value: from.value != 0,
+    });
     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
     struct PbValueCold {
         string_value: ::core::option::Option<::std::boxed::Box<::pbrs::rt::LazyStr>>,
@@ -8059,7 +8079,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(ForeignMessage, ForeignMessageView, ForeignMessageMut);
+    ::pbrs::impl_typed_message!(ForeignMessage, ForeignMessageView, ForeignMessageMut => from {
+        c: from.c != 0,
+    });
     /// The `protobuf_test_messages.editions.proto3.NullHypothesisProto3` protobuf message.
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct NullHypothesisProto3 {

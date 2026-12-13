@@ -443,7 +443,9 @@ mod __gen_google_protobuf_wrappers_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(BoolValue, BoolValueView, BoolValueMut);
+    ::pbrs::impl_typed_message!(BoolValue, BoolValueView, BoolValueMut => from {
+        value: from.value,
+    });
     /// Wrapper message for `bytes`.
     ///
     /// The JSON representation for `BytesValue` is JSON string.
@@ -1113,7 +1115,9 @@ mod __gen_google_protobuf_wrappers_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(DoubleValue, DoubleValueView, DoubleValueMut);
+    ::pbrs::impl_typed_message!(DoubleValue, DoubleValueView, DoubleValueMut => from {
+        value: from.value.to_bits() != 0,
+    });
     /// Wrapper message for `float`.
     ///
     /// The JSON representation for `FloatValue` is JSON number.
@@ -1442,7 +1446,9 @@ mod __gen_google_protobuf_wrappers_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(FloatValue, FloatValueView, FloatValueMut);
+    ::pbrs::impl_typed_message!(FloatValue, FloatValueView, FloatValueMut => from {
+        value: from.value.to_bits() != 0,
+    });
     /// Wrapper message for `int32`.
     ///
     /// The JSON representation for `Int32Value` is JSON number.
@@ -1772,7 +1778,9 @@ mod __gen_google_protobuf_wrappers_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(Int32Value, Int32ValueView, Int32ValueMut);
+    ::pbrs::impl_typed_message!(Int32Value, Int32ValueView, Int32ValueMut => from {
+        value: from.value != 0,
+    });
     /// Wrapper message for `int64`.
     ///
     /// The JSON representation for `Int64Value` is JSON string.
@@ -2102,7 +2110,9 @@ mod __gen_google_protobuf_wrappers_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(Int64Value, Int64ValueView, Int64ValueMut);
+    ::pbrs::impl_typed_message!(Int64Value, Int64ValueView, Int64ValueMut => from {
+        value: from.value != 0,
+    });
     /// Wrapper message for `string`.
     ///
     /// The JSON representation for `StringValue` is JSON string.
@@ -2769,7 +2779,9 @@ mod __gen_google_protobuf_wrappers_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(UInt32Value, UInt32ValueView, UInt32ValueMut);
+    ::pbrs::impl_typed_message!(UInt32Value, UInt32ValueView, UInt32ValueMut => from {
+        value: from.value != 0,
+    });
     /// Wrapper message for `uint64`.
     ///
     /// The JSON representation for `UInt64Value` is JSON string.
@@ -3099,7 +3111,9 @@ mod __gen_google_protobuf_wrappers_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(UInt64Value, UInt64ValueView, UInt64ValueMut);
+    ::pbrs::impl_typed_message!(UInt64Value, UInt64ValueView, UInt64ValueMut => from {
+        value: from.value != 0,
+    });
 }
 #[allow(unused_imports, reason = "generated re-exports may not all be used")]
 pub use __gen_google_protobuf_wrappers_proto::*;

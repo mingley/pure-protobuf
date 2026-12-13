@@ -564,7 +564,10 @@ mod __gen_google_protobuf_duration_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(Duration, DurationView, DurationMut);
+    ::pbrs::impl_typed_message!(Duration, DurationView, DurationMut => from {
+        seconds: from.seconds != 0,
+        nanos: from.nanos != 0,
+    });
 }
 #[allow(unused_imports, reason = "generated re-exports may not all be used")]
 pub use __gen_google_protobuf_duration_proto::*;

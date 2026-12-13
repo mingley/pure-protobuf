@@ -593,7 +593,10 @@ mod __gen_google_protobuf_timestamp_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(Timestamp, TimestampView, TimestampMut);
+    ::pbrs::impl_typed_message!(Timestamp, TimestampView, TimestampMut => from {
+        seconds: from.seconds != 0,
+        nanos: from.nanos != 0,
+    });
 }
 #[allow(unused_imports, reason = "generated re-exports may not all be used")]
 pub use __gen_google_protobuf_timestamp_proto::*;

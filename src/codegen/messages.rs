@@ -542,6 +542,24 @@ pub(crate) fn emit_clear_doc(src: &mut String, f: &FieldDescriptor) {
     }
 }
 
+// These fields have plain Copy storage. Presence is exactly the condition
+// used by the binary writer. Closed enums may route a value to unknowns.
+fn can_merge_implicit_scalars(desc: &MessageDescriptor) -> bool {
+    !desc.fields.is_empty()
+        && !desc.is_map_entry
+        && !desc.message_set_wire_format
+        && desc.extension_ranges.is_empty()
+        && desc.fields.values().all(|f| {
+            f.cardinality == Cardinality::Optional
+                && f.presence == crate::dynamic::Presence::Implicit
+                && f.oneof_index.is_none()
+                && !f.is_map
+                && f.field_type.is_packable()
+                && (f.field_type != FieldType::Enum
+                    || f.enum_ty.as_ref().is_some_and(|e| !e.closed))
+        })
+}
+
 pub(crate) fn emit_message(src: &mut String, desc: &MessageDescriptor, edition2024: bool) {
     let boxed = runtime_path("::std::boxed::Box");
     let string = runtime_path("::std::string::String");
@@ -688,7 +706,18 @@ pub(crate) fn emit_message(src: &mut String, desc: &MessageDescriptor, edition20
     } else {
         ""
     };
-    if parse::uses_prevalidated_merge(desc) {
+    if !use_cold && can_merge_implicit_scalars(desc) {
+        let _ = writeln!(
+            src,
+            "{runtime}::impl_typed_message!({name}, {view}, {mut_} => from {{"
+        );
+        for f in desc.fields.values() {
+            let id = field_id(f);
+            let present = encode::implicit_present(&format!("from.{id}"), f.field_type);
+            let _ = writeln!(src, "    {id}: {present},");
+        }
+        src.push_str("});\n");
+    } else if parse::uses_prevalidated_merge(desc) {
         let _ = writeln!(
             src,
             "{runtime}::impl_typed_message!({name}, {view}, {mut_}, __pbrs_merge_prevalidated{shared_tail});"

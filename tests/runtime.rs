@@ -34,6 +34,53 @@ fn tat_default_is_empty_and_zeroed() {
 }
 
 #[test]
+fn scalar_merge_preserves_destination_unknowns_and_appends_source_unknowns() {
+    // Field 3 is unknown to Timestamp. Preserve both occurrences in order.
+    let mut dst = Timestamp::parse(&[8, 1, 16, 2, 24, 3]).unwrap();
+    let mut src = Timestamp::new();
+    src.set_seconds(300);
+    let _ = dst.serialized_len();
+    dst.as_mut().merge_from(src.as_view());
+    assert_eq!(dst.serialize().unwrap(), [8, 172, 2, 16, 2, 24, 3]);
+    let other = Timestamp::parse(&[16, 4, 24, 5]).unwrap();
+    dst.merge_from(other.as_view());
+    let expected = [8, 172, 2, 16, 4, 24, 3, 24, 5];
+    assert_eq!(dst.serialized_len(), expected.len());
+    assert_eq!(dst.serialize().unwrap(), expected);
+}
+
+#[test]
+fn scalar_merge_uses_wire_presence_for_float_bits_and_bools() {
+    use pbrs::gencode::{DoubleValue, FloatValue};
+
+    let mut dst = BoolValue::new();
+    dst.set_value(true);
+    dst.merge_from(BoolValue::new());
+    assert!(dst.value());
+
+    macro_rules! check_float {
+        ($wrapper:ty, $nan:expr) => {{
+            let mut dst = <$wrapper>::new();
+            dst.set_value(1.5);
+            let mut src = <$wrapper>::new();
+            for value in [0.0, -0.0, $nan, 0.0] {
+                src.set_value(value);
+                let mut expected = dst.clone();
+                expected
+                    .merge_from_bytes(&src.serialize().unwrap())
+                    .unwrap();
+                let _ = dst.serialized_len();
+                dst.merge_from(src.as_view());
+                assert_eq!(dst.value().to_bits(), expected.value().to_bits());
+                assert_eq!(dst.serialize().unwrap(), expected.serialize().unwrap());
+            }
+        }};
+    }
+    check_float!(FloatValue, f32::from_bits(0x7fc0_1234));
+    check_float!(DoubleValue, f64::from_bits(0x7ff8_0000_0000_1234));
+}
+
+#[test]
 fn generated_wkt_timestamp_roundtrip() {
     let mut t = Timestamp::new();
     t.set_seconds(1);

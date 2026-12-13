@@ -804,7 +804,8 @@ pub use dynamic_support::*;
 /// Trait impls for field-wise generated messages (`merge_bytes` / `write_to` / `compute_size`).
 #[macro_export]
 macro_rules! impl_typed_message {
-    ($Owned:ident, $View:ident, $Mut:ident $(, $prevalidated:ident)? $(; $shared_len:ident)?) => {
+    ($Owned:ident, $View:ident, $Mut:ident $(, $prevalidated:ident)? $(; $shared_len:ident)?
+        $(=> $from:ident { $($field:ident: $present:expr,)+ })?) => {
         #[derive(::core::clone::Clone, ::core::marker::Copy, ::core::fmt::Debug)]
         pub struct $View<'msg>(pub &'msg $Owned);
         pub struct $Mut<'msg>(pub &'msg mut $Owned);
@@ -1098,7 +1099,18 @@ macro_rules! impl_typed_message {
         }
         impl $crate::MergeFrom for $Owned {
             fn merge_from(&mut self, src: impl $crate::AsView<Proxied = Self>) {
-                let b = $crate::Serialize::serialize(src.as_view().0).unwrap_or_default();
+                let source = src.as_view().0;
+                $(
+                    // Keep the wire merge for unknown fields, including tags
+                    // whose numbers also occur in the destination schema.
+                    if source.unknown.fields.is_empty() {
+                        let $from = source;
+                        self.cached_size.dirty();
+                        $(if $present { self.$field = $from.$field; })+
+                        return;
+                    }
+                )?
+                let b = $crate::Serialize::serialize(source).unwrap_or_default();
                 let _ = self.merge_bytes(&b, 0);
             }
         }
