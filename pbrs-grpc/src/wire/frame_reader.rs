@@ -681,6 +681,11 @@ pub(crate) async fn read_one_message<T: CodecMessage>(
             }
             if let Some(tap) = tap {
                 tap.log_read(&frame.payload);
+                // The synchronous ServerMessage callback can outlive a caller
+                // cancellation. Stop before decoding or selecting a queued trailer.
+                if tap.caller_cancelled() {
+                    return Err(Status::cancelled());
+                }
             }
             found = Some(
                 decode_frame(frame, limits, accept_gzip, codec)
@@ -1255,8 +1260,14 @@ async fn complete_unary<Resp: CodecMessage>(
     let framed = match framed {
         Ok(framed) => framed,
         Err(status) => {
+            // A local cancellation already has its own event.
             if let Some(tap) = tap {
-                tap.log_trailer(status.metadata(), &status);
+                if status.code() != Code::Cancelled
+                    || !tap.caller_cancelled()
+                    || status.is_peer_error()
+                {
+                    tap.log_trailer(status.metadata(), &status);
+                }
             }
             return Err(status);
         }

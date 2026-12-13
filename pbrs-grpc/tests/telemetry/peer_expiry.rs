@@ -55,21 +55,22 @@ fn trailer_code(record: &LogRecord) -> Option<u32> {
 }
 
 #[derive(Debug)]
-struct TrailerSink {
+struct ResponseSink {
     captured: VecSink,
     delayed: bool,
-    cancel: std::sync::Mutex<Option<pbrs_grpc::CallHandle>>,
+    cancel: std::sync::Mutex<Option<(EventType, pbrs_grpc::CallHandle)>>,
 }
 
-impl Sink for TrailerSink {
+impl Sink for ResponseSink {
     fn emit(&self, record: &LogRecord) {
         self.captured.emit(record);
-        if trailer_code(record).is_none() {
-            return;
-        }
         // Cancel may itself emit a log entry. Release the lock before waiting.
-        let handle = self.cancel.lock().unwrap().take();
-        if let Some(handle) = handle {
+        let trigger = self
+            .cancel
+            .lock()
+            .unwrap()
+            .take_if(|(event, _)| *event == record.entry.event);
+        if let Some((_, handle)) = trigger {
             let (done, wait) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 handle.cancel();
@@ -77,7 +78,7 @@ impl Sink for TrailerSink {
             });
             wait.recv_timeout(Duration::from_secs(5)).unwrap();
         }
-        if self.delayed {
+        if self.delayed && trailer_code(record).is_some() {
             // The synchronous callback runs after the client has the peer status.
             // Advance the paused clock before returning, without a wall-clock race.
             let mut advance = std::pin::pin!(tokio::time::advance(Duration::from_secs(6)));
@@ -90,9 +91,10 @@ impl Sink for TrailerSink {
 async fn observed_channel(
     client_io: tokio::io::DuplexStream,
     delayed: bool,
-) -> (Channel, RecordingObserver, Arc<TrailerSink>) {
+    logging: bool,
+) -> (Channel, RecordingObserver, Arc<ResponseSink>) {
     let observer = RecordingObserver::new();
-    let sink = Arc::new(TrailerSink {
+    let sink = Arc::new(ResponseSink {
         captured: VecSink::new(),
         delayed,
         cancel: Default::default(),
@@ -100,11 +102,15 @@ async fn observed_channel(
     let channel = Channel::from_io(client_io, "localhost")
         .await
         .unwrap()
-        .observer(observer.clone())
-        .binary_logger(BinaryLogger::new(
+        .observer(observer.clone());
+    let channel = if logging {
+        channel.binary_logger(BinaryLogger::new(
             BinaryLogFilter::parse("*").unwrap(),
             sink.clone(),
-        ));
+        ))
+    } else {
+        channel
+    };
     (channel, observer, sink)
 }
 
@@ -145,7 +151,7 @@ async fn check(rpc: Rpc, reply: Reply, delayed: bool, policy: Policy, attempts: 
         while conn.accept().await.is_some() {}
     });
 
-    let (channel, observer, sink) = observed_channel(client_io, delayed).await;
+    let (channel, observer, sink) = observed_channel(client_io, delayed, true).await;
     let client = GreeterClient::new(policy.apply(channel));
     let timeout = Duration::from_secs(5);
     let mut single = Request::new(req("hello"));
@@ -266,7 +272,7 @@ async fn check_stream_end(bidi: bool, trailers: bool, peer: Option<Code>, delaye
         while conn.accept().await.is_some() {}
     });
 
-    let (channel, observer, sink) = observed_channel(client_io, delayed).await;
+    let (channel, observer, sink) = observed_channel(client_io, delayed, true).await;
     let client = GreeterClient::new(channel);
     let timeout = Duration::from_secs(5);
     let start = tokio::time::Instant::now();

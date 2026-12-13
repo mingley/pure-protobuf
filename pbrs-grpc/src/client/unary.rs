@@ -7,8 +7,8 @@ use super::call::{
     response_commits, send_request_frame,
 };
 use super::retry::{
-    HedgeUnary, PolicyDecision, PolicyRetryDispatch, RequestReplay, RetryWindow, attempt_timed_out,
-    local_deadline_exceeded, policy_retry_delay, retry_exhausted,
+    HedgeUnary, PolicyAttempt, PolicyDecision, PolicyRetryDispatch, RequestReplay, RetryWindow,
+    attempt_timed_out, local_deadline_exceeded, policy_retry_delay, retry_exhausted,
 };
 use crate::binlog::CallLogger;
 use crate::codec::CodecMessage;
@@ -942,20 +942,21 @@ impl super::Channel {
                                 let window = RetryWindow::current(&cancel_rx, deadline);
                                 let per_attempt_timeout = window == RetryWindow::Open
                                     && attempt_timed_out(status, attempt_deadline, deadline);
-                                let decision = if response_committed {
-                                    PolicyDecision::Declined
+                                let attempt = if response_committed {
+                                    PolicyAttempt::Committed
                                 } else {
-                                    policy_retry_delay(
-                                        throttler,
-                                        retry_policy,
-                                        status,
-                                        replay.policy_attempt(policy_attempts),
-                                        &mut backoff_index,
-                                        per_attempt_timeout,
-                                        window,
-                                    )
-                                    .await
+                                    replay.policy_attempt(policy_attempts)
                                 };
+                                let decision = policy_retry_delay(
+                                    throttler,
+                                    retry_policy,
+                                    status,
+                                    attempt,
+                                    &mut backoff_index,
+                                    per_attempt_timeout,
+                                    window,
+                                )
+                                .await;
                                 if let Some(log) = retry_log {
                                     let retrying =
                                         matches!(decision, PolicyDecision::Proceed { .. });

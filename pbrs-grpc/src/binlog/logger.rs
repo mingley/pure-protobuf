@@ -110,6 +110,7 @@ impl BinaryLogger {
                 peer_logged: AtomicBool::new(false),
                 request_header_logged: AtomicBool::new(false),
                 request_half_closed: Once::new(),
+                caller_cancelled: AtomicBool::new(false),
                 streaming_cancel_logged: AtomicBool::new(false),
                 streaming_sender_failed: AtomicBool::new(false),
                 mask_sensitive: self.mask_sensitive,
@@ -135,6 +136,7 @@ struct CallState {
     peer_logged: AtomicBool,
     request_header_logged: AtomicBool,
     request_half_closed: Once,
+    caller_cancelled: AtomicBool,
     streaming_cancel_logged: AtomicBool,
     streaming_sender_failed: AtomicBool,
     mask_sensitive: bool,
@@ -465,6 +467,16 @@ impl CallLogger {
     /// detected on a server logger.
     pub fn log_cancel(&self) {
         self.emit(EventType::Cancel, None, false, None);
+    }
+
+    // The cancel event is also used for a sender failure. Track the caller's
+    // signal separately so an in-progress response callback can observe it.
+    pub(crate) fn note_caller_cancel(&self) {
+        self.inner.caller_cancelled.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn caller_cancelled(&self) -> bool {
+        self.inner.caller_cancelled.load(Ordering::Acquire)
     }
 
     /// Share a single cancellation event between the upload pump and the

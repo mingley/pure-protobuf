@@ -354,6 +354,8 @@ pub(super) fn attempt_timed_out(
 pub(super) enum PolicyAttempt {
     Retained(u32),
     ReplayOverflow,
+    /// Initial response headers prohibit replay. A final peer error still counts.
+    Committed,
 }
 
 /// Decide whether `status` earns another attempt under `policy`.
@@ -372,15 +374,19 @@ pub(super) async fn policy_retry_delay(
     );
     let retryable = policy
         .is_some_and(|p| per_attempt_timeout || p.retryable_status_codes.contains(&status.code()));
-    if !(refused || retryable) || !window.may_charge(status, policy) {
+    if !(refused || retryable) {
         return PolicyDecision::Declined;
     }
-    // A trailers-only rejection still counts against the shared throttle if
-    // the request exceeded replay storage. Keep local and transport failures
-    // on the single-send path out of this accounting.
-    if matches!(attempt, PolicyAttempt::ReplayOverflow)
-        && (!status.is_peer_or_transport_error() || status.is_transport())
-    {
+    let charge = match attempt {
+        // The reader already selected this peer status before logging the
+        // trailer. Local cancellation, decoding and transport errors don't count.
+        PolicyAttempt::Committed => status.is_peer_error() && !status.is_transport(),
+        PolicyAttempt::ReplayOverflow => {
+            status.is_peer_error() && !status.is_transport() && window.may_charge(status, policy)
+        }
+        PolicyAttempt::Retained(_) => window.may_charge(status, policy),
+    };
+    if !charge {
         return PolicyDecision::Declined;
     }
     // Debit once, before checking replay space or the remaining attempts.
@@ -1242,6 +1248,32 @@ fn retry_fixture() -> (crate::service_config::RetryThrottler, RetryPolicy, Statu
     let mut peer = Status::unavailable("scripted");
     peer.set_peer_metadata(crate::metadata::Metadata::default());
     (bucket, policy, peer)
+}
+
+#[tokio::test]
+async fn committed_unary_charges_its_own_peer_and_never_replays() {
+    let (bucket, policy, peer) = retry_fixture();
+    let mut backoff = 0;
+    for (status, tokens) in [
+        (Status::unavailable("local"), 6.0),
+        (Status::stream_closed(), 6.0),
+        (peer.clone().into_application_error(), 6.0),
+        (peer, 5.0),
+    ] {
+        let decision = policy_retry_delay(
+            Some(&bucket),
+            Some(&policy),
+            &status,
+            PolicyAttempt::Committed,
+            &mut backoff,
+            false,
+            RetryWindow::Open,
+        )
+        .await;
+        assert!(matches!(decision, PolicyDecision::Declined));
+        assert_eq!(bucket.tokens().await, tokens);
+        assert_eq!(backoff, 0);
+    }
 }
 
 #[tokio::test]
