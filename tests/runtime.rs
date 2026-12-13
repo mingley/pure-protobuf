@@ -444,6 +444,40 @@ fn unknown_fields_follow_the_edited_scalar_and_keep_their_order() {
 }
 
 #[test]
+fn failed_merge_keeps_complete_unknowns_and_discards_the_incomplete_field() {
+    // Timestamp.seconds expects a varint. Preserve the length-delimited field
+    // with the same number, then a group containing a nested nanos tag.
+    let update = [8, 0xac, 2, 10, 2, 8, 7, 35, 16, 9, 36, 24, 2];
+    let expected = [8, 0xac, 2, 24, 1, 10, 2, 8, 7, 35, 16, 9, 36, 24, 2];
+    for tail in [
+        &[10, 2, 7][..], // Truncated length-delimited field.
+        &[29, 1, 2, 3],  // Truncated fixed32.
+        &[35, 8, 7, 44], // End tag for a different group.
+    ] {
+        let bytes = [update.as_slice(), tail].concat();
+        for shared in [false, true] {
+            let mut dst = Timestamp::parse(&[8, 1, 24, 1]).unwrap();
+            assert_eq!(dst.serialized_len(), 4);
+            let result = if shared {
+                dst.merge_from_bytes_shared(pbrs::rt::Bytes::copy_from_slice(&bytes))
+            } else {
+                dst.merge_from_bytes(&bytes)
+            };
+            assert!(result.is_err());
+            assert_eq!((dst.seconds(), dst.nanos()), (300, 0));
+            assert_eq!(dst.serialized_len(), expected.len());
+            assert_eq!(dst.serialize().unwrap(), expected);
+
+            dst.merge_from_bytes(&[24, 3]).unwrap();
+            assert_eq!(
+                dst.serialize().unwrap(),
+                [expected.as_slice(), &[24, 3]].concat()
+            );
+        }
+    }
+}
+
+#[test]
 fn retaining_no_unknown_fields_is_equivalent_to_clearing() {
     let mut unknown = pbrs::UnknownFields::default();
     for (value, expected) in [(300, &[0x18, 0xac, 2][..]), (1, &[0x18, 1])] {
