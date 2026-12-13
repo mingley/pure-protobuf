@@ -3085,6 +3085,61 @@
    ]
   },
   {
+   "id": "PK-04w",
+   "title": "Bound shared frame retention for lazy packed fields",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04v",
+    "PK-09"
+   ],
+   "read": [
+    "docs/evidence/packed-empty-20261213/",
+    "src/packed.rs",
+    "src/lazy.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-share-20261213/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "src/lazy.rs",
+    "tests/repeated_storage.rs",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Check whether parsing a small packed payload over a shared message retains a disproportionate frame. Apply the existing wire policy if needed. Compare owned reads of matching Bytes and borrowed slices with Prost.",
+   "accept": [
+    "Trace actual owner release through generated parse_bytes. Preserve lazy validation, ordinary sharing, split merges, edits, canonical bytes and truncated input. Verify the allocation tradeoff and conformance for a runtime change.",
+    "Measure generated full reads for one, two and eight fields, with one pre-shared Bytes clone per operation on both sides and separate borrowed inputs. Record CPU, elapsed, tails, instructions and allocations. Retain control losses, scope and next steps."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "At 79fc7ffc1d30c18f5161853bd28da4764a9a3469 one packed ID pinned a 64 KiB shared input. At 6f5a34b28d7234afbea15b4a847485943bc63fd0 run cargo test --locked -p pbrs --test repeated_storage small_packed_field_releases_large_shared_input. Validation still precedes retention. Private windows and eligible shared spans keep their backing. A one-byte field releases the last strong input reference before the getter at 1,025 and 65,536 bytes and still shares at 1,024. Other handles can retain the caller's storage.",
+    "Dev-loop at docs/evidence/packed-share-20261213/README.md. Run bash docs/evidence/packed-share-20261213/replay.sh. The 1,025-byte full read costs one extra allocation of 24 bytes. Compare paired.json and long.json with Prost 0.14.4. All six 16-ID cases lost, and 0/14 reached median 3× on CPU and elapsed time twice. Four 256-ID cases slowed by over 1% twice against previous pbrs. The unchanged Prost controls shifted over 2% in 10/14 and 11/14. Retain the memory fix without claiming speed.",
+    "At 6f5a34b, 362 stable tests, 301 Rust 1.85 tests, 10 no-default storage tests, alloc-only thumbv7em-none-eabi, regeneration, focused Clippy and all 20 shared Rust suites passed. See docs/evidence/packed-share-20261213/conformance.json. Google v35.1 passed through Edition 2023 with 5,631 binary/JSON and 909 text successes in each pass and no skips.",
+    "Next isolate the clone and drop costs of a pre-shared Bytes handle and time parse and first read separately for one and eight fields with 16 IDs. Decide using the full read. Retain the 256-ID controls and the sharing boundary. The 14 cases overlap earlier evidence and have no individual tails for 16 IDs or the frames."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

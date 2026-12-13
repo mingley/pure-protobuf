@@ -325,9 +325,20 @@ or check the archived counts locally.
 python3 -B docs/evidence/packed-empty-20261213/compare.py --paths
 ```
 
-For `parse_bytes`, say whether you count the first `Bytes` clone. It can
-allocate when a buffer first becomes shared. Include the same preparation
-in both measurements when comparing libraries.
+**Should I convert a slice to `Bytes`?** Start with the input you already
+have. In a [full read of 16 IDs](evidence/packed-share-20261213/README.md),
+`parse_bytes` with a pre-shared buffer saved one allocation, but a borrowed
+slice was faster for a single packed field. The first `Bytes` clone can
+allocate. Include the same preparation in both measurements.
+
+A tiny packed ID can outlive its input. To avoid holding a large shared
+input for that ID alone, pbrs can [copy just the packed payload](evidence/packed-share-20261213/README.md#when-does-the-field-copy).
+Other fields may still hold the input. Check the owner lifetime, full
+reads and allocation costs with the saved data.
+
+```sh
+bash docs/evidence/packed-share-20261213/replay.sh
+```
 
 [Check nested messages against protoc](evidence/packed-varint-merge-20261212/README.md#nested-messages)
 and [compare parsing with reading all the IDs](evidence/packed-varint-merge-20261212/README.md#generated-ids).
