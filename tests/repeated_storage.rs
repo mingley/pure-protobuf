@@ -347,6 +347,43 @@ fn split_varint_runs_reuse_the_field_after_the_first_payload() -> Result<(), pbr
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
+fn packed_first_read_and_two_edits_limit_growth() -> Result<(), Box<dyn std::error::Error>> {
+    use pbrs::gencode::TestAllTypesProto3;
+    use pbrs::rt::Bytes;
+    use pbrs::{Parse, Serialize};
+
+    // Four or eight ten-byte IDs, optionally with a single byte at
+    // either end. Count through the edits to catch deferred growth.
+    for (wide, limit) in [(4, 2), (8, 3)] {
+        for short in [0, 1] {
+            let mut values = vec![-1; wide];
+            values.extend(std::iter::repeat_n(7, short));
+            for _ in 0..=short {
+                let mut source = TestAllTypesProto3::new();
+                source.set_packed_int64(values.iter().copied());
+                let bytes = Bytes::from(source.serialize()?);
+                assert_eq!(bytes.len(), 3 + 10 * wide + short);
+                let mut msg = TestAllTypesProto3::parse_bytes(bytes)?;
+                let (correct, requests) = measure(|| {
+                    let correct = msg.packed_int64().iter().eq(values.iter().copied());
+                    msg.packed_int64_mut().push(17);
+                    msg.packed_int64_mut().push(-2);
+                    correct
+                });
+                assert!(correct);
+                assert!(requests <= limit, "{values:?} used {requests} allocations");
+                let edited = TestAllTypesProto3::parse(&msg.serialize()?)?;
+                let expected = values.iter().copied().chain([17, -2]);
+                assert!(edited.packed_int64().iter().eq(expected));
+                values.reverse();
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
 fn empty_packed_runs_need_no_backing_on_shared_input() -> Result<(), pbrs::ParseError> {
     use pbrs::gencode::TestAllTypesProto3;
     use pbrs::rt::Bytes;
