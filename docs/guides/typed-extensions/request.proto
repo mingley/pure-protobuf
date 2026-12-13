@@ -10,4 +10,6 @@ extend Request {
   bool trace_enabled = 101 [default = true];
   float sample_rate = 102 [default = 0.25];
   double latency_ms = 103 [default = nan];
+  sint32 clock_offset_ms = 104;
+  fixed32 flags = 105;
 }

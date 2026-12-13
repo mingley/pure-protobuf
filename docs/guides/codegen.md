@@ -462,9 +462,9 @@ pub mod pb {
 
 ### Read and write typed extensions
 
-**On main, unreleased.** Version 0.2.4 supports `int32` here. Main also
-accepts `int64`, `uint32`, `uint64`, `bool`, `float` and `double`. Use
-`protoc` 35.1 and the same `pbrs` checkout for generation and runtime.
+**On main, unreleased.** Version 0.2.4 supports `int32` here. Main supports
+all ten integer types plus `bool`, `float` and `double`. Use `protoc` 35.1
+and the same `pbrs` checkout for generation and runtime.
 
 Start with a binary crate next to your `pure-protobuf` checkout. Add these
 entries to its `Cargo.toml`.
@@ -478,9 +478,10 @@ pbrs = { path = "../pure-protobuf" }
 ```
 
 Save [request.proto](typed-extensions/request.proto) as `proto/request.proto`.
-It extends `demo.Request` with a request ID, a tracing flag, a sample
-rate and a latency measurement. The sample rate defaults to `0.25`.
-Use `has_extension` to tell whether the sender supplied it.
+It adds six fields to `demo.Request`. The sample rate defaults to `0.25`.
+Use `has_extension` to tell whether the sender supplied it. The clock offset
+uses `sint32` so small negative values stay compact. The `fixed32` bit flags
+always use four bytes after the tag.
 
 In `build.rs`, select each extension by its full protobuf name.
 
@@ -491,6 +492,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .typed_extension("demo.trace_enabled")
         .typed_extension("demo.sample_rate")
         .typed_extension("demo.latency_ms")
+        .typed_extension("demo.clock_offset_ms")
+        .typed_extension("demo.flags")
         .compile_protos(&["proto/request.proto"], &["proto"])?;
     Ok(())
 }
@@ -503,7 +506,7 @@ mod pb {
     include!(concat!(env!("OUT_DIR"), "/request.rs"));
 }
 
-use pb::extensions::{LATENCY_MS, REQUEST_ID, SAMPLE_RATE, TRACE_ENABLED};
+use pb::extensions::{CLOCK_OFFSET_MS, FLAGS, LATENCY_MS, REQUEST_ID, SAMPLE_RATE, TRACE_ENABLED};
 use pbrs::{Parse, Serialize};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -516,10 +519,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     request.set_extension(&TRACE_ENABLED, false);
     request.set_extension(&SAMPLE_RATE, 0.25);
     request.set_extension(&LATENCY_MS, 1.5);
+    request.set_extension(&CLOCK_OFFSET_MS, -3);
+    request.set_extension(&FLAGS, 0x8000_0001);
     let mut received = pb::Request::parse(&request.serialize()?)?;
     assert_eq!(received.get_extension(&REQUEST_ID), u64::MAX);
     assert!(received.has_extension(&SAMPLE_RATE));
     assert_eq!(received.get_extension(&LATENCY_MS), 1.5_f64);
+    assert_eq!(received.get_extension(&CLOCK_OFFSET_MS), -3);
+    assert_eq!(received.get_extension(&FLAGS), 0x8000_0001);
     assert!(received.has_extension(&TRACE_ENABLED));
     assert!(!received.get_extension(&TRACE_ENABLED));
 
@@ -534,6 +541,18 @@ Run `cargo run`. An explicitly set default is present after parsing.
 Clearing the flag restores `true`. A sender can explicitly send NaN.
 Use `has_extension` to check presence and `is_nan()` to test the value.
 Use `to_bits()` to distinguish negative zero from positive zero.
+
+The generated constant selects the wire encoding. Keep the declared protobuf
+type when updating a schema. For example, `int32` and `sint32` both take
+`i32` in Rust but interpret the same varint differently.
+
+| Protobuf extension | Rust value |
+| --- | --- |
+| `int32`, `sint32`, `sfixed32` | `i32` |
+| `int64`, `sint64`, `sfixed64` | `i64` |
+| `uint32`, `fixed32` | `u32` |
+| `uint64`, `fixed64` | `u64` |
+| `bool`, `float`, `double` | `bool`, `f32`, `f64` respectively |
 
 With the plugin, pass `--pbrs_opt=typed_extension=demo.request_id` and
 repeat the option for each additional name. Select singular extensions

@@ -3,7 +3,7 @@
 `protoc-gen-pbrs` accepts a qualified subset of Protocol Buffers Edition
 2024 and advertises maximum edition `1001`. Repeated and map fields with
 closed enums are rejected. [Typed extensions](guides/codegen.md#read-and-write-typed-extensions)
-cover seven singular scalar types on same-file owned messages.
+cover 13 singular scalar types on same-file owned messages.
 These limits prevent a full Edition 2024 support claim.
 
 This is the semantic reference for contributors implementing descriptors,
@@ -325,10 +325,13 @@ Google's official `rust_upb` implementation has an empty typed extension test st
   `Config::typed_extension(name)` for each singular Edition 2024 extension.
   The extension and its owned host must be declared in the same requested
   file. With no selections, generated output stays unchanged.
-- `int32` maps to `i32`. Main also supports `int64`, `uint32`, `uint64` and
-  `bool` as `i64`, `u32`, `u64` and `bool`. The generator checks descriptor
-  defaults against the selected type. Boolean reads test the full varint
-  for a nonzero value. Writes emit `0` or `1`.
+- Main supports [all ten integer types](guides/codegen.md#read-and-write-typed-extensions).
+  The Rust type follows the signedness and width. The extension constant
+  selects ordinary varint (`int`, `uint`), ZigZag (`sint`) or fixed-width
+  (`fixed`, `sfixed`) encoding. The generator checks the declared default
+  against the selected type.
+- `bool` maps to `bool`. Reads test the full varint for a nonzero value.
+  Writes emit `0` or `1`.
 - `float` and `double` map to `f32` and `f64`. The native getters and setters
   move the exact bits between these types and existing fixed-width unknown
   fields, including negative zero and NaN payloads. The generator accepts
@@ -356,7 +359,9 @@ Google's official `rust_upb` implementation has an empty typed extension test st
   five varint types against C++ and Python upb.
   [GN-15b](evidence/typed-float-extensions-20261213/README.md) compares both
   floating-point types and lists differences for hand-built descriptors.
-  Other scalars, repeated values, enums, messages, groups, cross-file
+  [GN-15c](evidence/typed-integer-extensions-20261213/README.md) checks
+  all six ZigZag and fixed-width integer types against C++ and both Python
+  backends. Strings, bytes, repeated values, enums, messages, groups, cross-file
   declarations and view/mut access remain open under
   `CG-14b`. The official upb extension ABI and registry remain separate
   under `UK-08`.
@@ -407,7 +412,7 @@ Policy for pure-protobuf:
 | `export` / `local` keywords | `src/dynamic.rs` | Parsed on Message/Enum and enforced for cross-file references | **CG-13** | Local imports rejected by fixture tests |
 | Extension Ranges & Declarations | `src/dynamic.rs` | Supported (`parse_extension_range`, `collect_raw`) | Existing | Fully parsed into `MessageDescriptor.extension_ranges` |
 | Dynamic Extension Access | `src/dynamic.rs` | Supported (`get_extension`, `set_extension`) | Existing | Verified by `tests/json_text_ext.rs` |
-| Typed Extension Codegen | `src/codegen/extensions.rs` | Partial for [seven singular scalar types](#53-generated-code-extension-status) | **CG-14b** | GN-15 through GN-15b cover opt-in same-file native identifiers |
+| Typed Extension Codegen | `src/codegen/extensions.rs` | Partial for [13 singular scalar types](#53-generated-code-extension-status) | **CG-14b** | GN-15 through GN-15c cover opt-in same-file native identifiers |
 | Plugin Supported Edition Range | `src/codegen.rs` | Advertises `EDITION_2024` (`1001`) for the qualified subset | **CG-14** | Raised after differential + original shared evidence; closed collections and `CG-14b` block a full claim |
 
 ### 7.2 Task Card Decomposition
@@ -441,7 +446,7 @@ Full Edition 2024 coverage spans descriptor resolution, symbol visibility, gener
                                    ▼
        ┌────────────────────────────────────────────────────────┐
        │ CG-14b (Split Card): Typed Extension Code Generation   │
-       │ - Extend same-file access beyond seven scalar types    │
+       │ - Extend same-file access beyond 13 scalar types       │
        │ - Cover repeated values, other hosts and views         │
        │ - Check the remaining Google extension declarations    │
        └────────────────────────────────────────────────────────┘
@@ -509,7 +514,7 @@ consumer and its typed access checks.
 The Rust generator rejects repeated and map fields with closed enum values.
 Full generated support needs tests that read, edit and reserialize these fields
 against independent implementations. Extension bytes round-trip through unknown
-fields. `CG-14b` tracks accessors beyond the seven supported scalar types.
+fields. `CG-14b` tracks accessors beyond the 13 supported scalar types.
 
 Reflection can read these schemas directly. After the December 3 candidate,
 `DynamicMessage` retains a map entry with an unrecognized closed enum value in

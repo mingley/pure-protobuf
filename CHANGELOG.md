@@ -57,8 +57,10 @@
   See [how to append a repeated extension](docs/guides/codegen.md#read-and-append-a-repeated-extension).
 
 - `pbrs` now generates [typed Edition 2024 extensions](docs/guides/codegen.md#read-and-write-typed-extensions)
-  for singular `int64`, `uint32`, `uint64`, `bool`, `float` and `double`
-  alongside `int32`. Floating-point reads and writes preserve signed zero
+  for all ten singular integer types, `bool`, `float` and `double`.
+  The generated constants handle ZigZag (`sint32`, `sint64`) and fixed-width
+  (`fixed32`, `fixed64`, `sfixed32`, `sfixed64`) encoding automatically.
+  Floating-point reads and writes preserve signed zero
   and NaN payloads. Use the matching generator and runtime and select each
   extension by name. The extension and its message must share a file.
 
