@@ -1,0 +1,20 @@
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -464,13 +464,13 @@
+         data: &[u8],
+         start: usize,
+         end: usize,
+     ) -> Result<(), ParseError> {
+-        // Later runs decode immediately. A final borrowed payload can stay
+-        // lazy without copying or retaining the rest of the input. Keep the
+-        // existing Wire offset check for inputs larger than u32::MAX.
++        // Later runs decode immediately. Empty runs need no backing, and
++        // a final borrowed payload can stay lazy without retaining the
++        // entire input. Keep Wire's offset check for oversized inputs.
+         if data.len() <= u32::MAX as usize
+-            && (self.inner.is_some() || (end == data.len() && wire.is_none()))
++            && (self.inner.is_some() || ((start == end || end == data.len()) && wire.is_none()))
+         {
+             self.append_bytes(&data[start..end])
+         } else {
+             self.append_wire(Wire::ensure(wire, data).window(start, end))

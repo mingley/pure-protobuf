@@ -315,6 +315,20 @@ made zero bulk calls. Run `bash docs/evidence/packed-suffix-20261213/replay.sh`
 to check which cases exercise the loop and compare time, instructions
 and allocation counts without rebuilding.
 
+**Measure the first read together with parsing.** With 16 IDs in one
+packed field, the first getter made three allocation requests. Split
+the same IDs across eight fields and all five requests happened during
+parsing. [See the costs by field](evidence/packed-empty-20261213/README.md)
+or check the archived counts locally.
+
+```sh
+python3 -B docs/evidence/packed-empty-20261213/compare.py --paths
+```
+
+For `parse_bytes`, say whether you count the first `Bytes` clone. It can
+allocate when a buffer first becomes shared. Include the same preparation
+in both measurements when comparing libraries.
+
 [Check nested messages against protoc](evidence/packed-varint-merge-20261212/README.md#nested-messages)
 and [compare parsing with reading all the IDs](evidence/packed-varint-merge-20261212/README.md#generated-ids).
 

@@ -3033,6 +3033,58 @@
    ]
   },
   {
+   "id": "PK-04v",
+   "title": "Trace split packed allocations and skip backing for an empty first run",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04u"
+   ],
+   "read": [
+    "docs/evidence/packed-suffix-20261213/",
+    "src/packed.rs",
+    "src/lazy.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-empty-20261213/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Attribute generated short split-field requests before and after the second merge. Test whether an empty leading packed field can avoid creating a private wire buffer, preserving validation and the first real payload.",
+   "accept": [
+    "Compare generated parse and first read with Prost for the split layouts and empty controls. Separate the first retained wire, field, vector and getter. Keep the 256-ID single-run control and check for independent shifts across links.",
+    "Check ordinary and empty runs, borrowed and shared parsing, malformed input, canonical output, allocation bytes and requests, instructions, paired CPU and elapsed. Apply existing improvement and non-regression rules before shipping any runtime change."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "At 936de747ad19002e9b88f36540d248af6208805f use python3 -B docs/evidence/packed-empty-20261213/compare.py --paths in the evidence checkout. For 16 IDs in eight fields, the first field requests 96 bytes for the parent and 104 for storage. Fields 2, 3 and 5 request 32, 64 and 128 bytes. The first getter requests nothing. The generated test now counts through that read.",
+    "Run bash docs/evidence/packed-empty-20261213/replay.sh. Both trials eliminate the first copy for empty input. The guard parsed two empty fields 2.45–2.48× as fast as the baseline and 1.04–1.06× as fast as Prost 0.14.4. Keep both out of the runtime. Of 47 ordinary cases the changed condition slowed three twice and the guard slowed readsplit256 and parse256 twice. All builds met median 3× in 6/47 on both clocks and CPUs and lost 27/47. The 18 additional cases with empty fields reached 3× in only two parse-only cases.",
+    "cargo test --locked -p pbrs --test repeated_storage covers shared empty input, canonical output and truncation. python3 -B docs/evidence/packed-empty-20261213/peers.py exercises protoc 35.1 and Python upb 7.35.1. The archived regression failed on borrowed input as expected. Both trial trees passed 299 focused Rust tests and Clippy. No full conformance or release run.",
+    "Next isolate private backing with equal pre-shared Bytes input and count a clone on both sides through the first read. Include 1, 2 and 8 fields, a large enclosing message and the slice controls. Track changes in the independent Prost links before attributing small differences."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

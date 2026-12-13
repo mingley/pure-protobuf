@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="540"><text x="10" y="18">Callgrind Ir, parseempty 2, 1000 iterations, trial-1000.cg, up to 32 callers visible</text>
+<g><title>packed_window 247025</title><rect x="0" y="516" width="1200.0" height="21" fill="rgb(255,205,80)" stroke="white"/><text font-size="11" x="2" y="530">packed_window</text></g>
+<g><title>empty::measure::&lt;empty::p::__gen_codec_cases_proto::Ids, empty::main::{closure#1}&gt;::{closure#0} 247018</title><rect x="0" y="494" width="1199.9659953446007" height="21" fill="rgb(255,198,80)" stroke="white"/><text font-size="11" x="2" y="508">empty::measure::&lt;empty::p::__gen_codec_cases_proto::Ids, empty::main::{closure#1}&gt;::{closure#0}</text></g>
+<g><title>&lt;empty::p::__gen_codec_cases_proto::Ids&gt;::merge_bytes 208000</title><rect x="0" y="472" width="1010.4240461491752" height="21" fill="rgb(255,230,80)" stroke="white"/><text font-size="11" x="2" y="486">&lt;empty::p::__gen_codec_cases_proto::Ids&gt;::merge_bytes</text></g>
+<g><title>pbrs::wire::validate_varints 30000</title><rect x="0" y="450" width="145.7342374253618" height="21" fill="rgb(255,210,80)" stroke="white"/><text font-size="11" x="2" y="464">pbrs::wire::validat</text></g>
+<g><title>core::ptr::drop_glue::&lt;empty::p::__gen_codec_cases_proto::Ids&gt; 12000</title><rect x="1010.4240461491752" y="472" width="58.29369497014472" height="21" fill="rgb(255,140,80)" stroke="white"/><text font-size="11" x="1012.4240461491752" y="486">core::p</text></g>
+</svg>
