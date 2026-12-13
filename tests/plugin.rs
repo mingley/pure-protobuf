@@ -3379,7 +3379,7 @@ fn edition2024_extension_fields_remain_unknown_until_typed_api() {
     }
 }
 
-fn selected_varint_extension_sources(
+fn selected_scalar_extension_sources(
     targets: &[&str],
     fds: &[u8],
     names: &[&str],
@@ -3392,12 +3392,12 @@ fn selected_varint_extension_sources(
         .join(",");
     pbrs::rt::encode_len_field(&mut request, 2, parameter.as_bytes());
     pbrs::codegen::generate_from_code_generator_request(&request)
-        .expect("selected singular Edition 2024 varint extensions must generate")
+        .expect("selected singular Edition 2024 scalar extensions must generate")
 }
 
 #[test]
 fn edition2024_selected_int32_extensions_generate_checked_identifiers() {
-    let sources = selected_varint_extension_sources(
+    let sources = selected_scalar_extension_sources(
         &["extensions.proto"],
         include_bytes!("fixtures/edition2024/fds/extensions.fds"),
         &[
@@ -3424,7 +3424,7 @@ fn edition2024_selected_int32_extensions_generate_checked_identifiers() {
 }
 
 fn selected_original_extension_sources() -> Vec<(String, String)> {
-    selected_varint_extension_sources(
+    selected_scalar_extension_sources(
         &["rust/test/extensions.proto"],
         include_bytes!("fixtures/edition2024/fds/cg14_preview.fds"),
         &[
@@ -3433,6 +3433,8 @@ fn selected_original_extension_sources() -> Vec<(String, String)> {
             "third_party_protobuf_rust_test.i64_extension",
             "third_party_protobuf_rust_test.u32_extension",
             "third_party_protobuf_rust_test.u64_extension",
+            "third_party_protobuf_rust_test.f32_extension",
+            "third_party_protobuf_rust_test.f64_extension",
             "third_party_protobuf_rust_test.bool_extension",
             "third_party_protobuf_rust_test.TestExtensions.nested_extension",
         ],
@@ -3440,7 +3442,7 @@ fn selected_original_extension_sources() -> Vec<(String, String)> {
 }
 
 #[test]
-fn edition2024_selected_varint_extensions_generate_original_identifiers() {
+fn edition2024_selected_scalar_extensions_generate_original_identifiers() {
     let sources = selected_original_extension_sources();
     let source = &sources
         .iter()
@@ -3453,6 +3455,8 @@ fn edition2024_selected_varint_extensions_generate_original_identifiers() {
         "I64_EXTENSION",
         "U32_EXTENSION",
         "U64_EXTENSION",
+        "F32_EXTENSION",
+        "F64_EXTENSION",
         "BOOL_EXTENSION",
         "TEST_EXTENSIONS_NESTED_EXTENSION",
     ] {
@@ -3491,8 +3495,8 @@ fn edition2024_selected_extensions_reject_unsupported_kinds_and_scope() {
     for name in [
         "repeated_i64_extension",
         "repeated_bool_extension",
-        "f32_extension",
-        "f64_extension",
+        "repeated_f32_extension",
+        "repeated_f64_extension",
     ] {
         scalar_test_invalid_selection(
             &["rust/test/extensions.proto"],
@@ -4040,8 +4044,8 @@ fn edition2024_selected_extensions_validate_int32_default_syntax_and_bounds() {
 }
 
 #[test]
-fn edition2024_selected_extensions_validate_varint_defaults() {
-    use pbrs::FieldType::{Bool, Int64, Uint32, Uint64};
+fn edition2024_selected_extensions_validate_scalar_defaults() {
+    use pbrs::FieldType::{Bool, Double, Float, Int64, Uint32, Uint64};
     let file = scalar_test_file(&scalar_extension_test_fds(1001, 101, None, false));
     let with_default = |kind, text: &str| {
         let changed = scalar_test_rewrite_len(&file, 7, |field| {
@@ -4057,6 +4061,17 @@ fn edition2024_selected_extensions_validate_varint_defaults() {
         (Uint64, "0xFFFFFFFFFFFFFFFF", "18446744073709551615"),
         (Bool, "true", "true"),
         (Bool, "false", "false"),
+        (Float, "nan", "f32::NAN"),
+        (Float, "-0", "f32::from_bits(0x80000000)"),
+        // protoc rounds the decimal to f64 first. Parsing directly as f32 rounds up.
+        (Float, "1.0000000596046448", "f32::from_bits(0x3f800000)"),
+        (Float, "1.40129846e-45", "f32::from_bits(0x00000001)"),
+        (Float, "3.40282347e+38", "f32::from_bits(0x7f7fffff)"),
+        (Float, "inf", "f32::from_bits(0x7f800000)"),
+        (Double, "nan", "f64::NAN"),
+        (Double, "-0.0", "f64::from_bits(0x8000000000000000)"),
+        (Double, "1.25e0", "f64::from_bits(0x3ff4000000000000)"),
+        (Double, "-inf", "f64::from_bits(0xfff0000000000000)"),
     ] {
         let fds = with_default(kind, text);
         let output =
@@ -4083,6 +4098,12 @@ fn edition2024_selected_extensions_validate_varint_defaults() {
         (Bool, "1"),
         (Bool, "TRUE"),
         (Bool, "false || true"),
+        (Float, "1e39"),
+        (Float, "1.0f32"),
+        (Float, ""),
+        (Double, "-1e309"),
+        (Double, "1.0 + 2.0"),
+        (Double, "NaN(123)"),
     ] {
         scalar_test_invalid_selection(
             &["scalar.proto"],
@@ -4563,7 +4584,7 @@ fn edition2024_selected_int32_extensions_generated_consumer() {
     );
     std::fs::create_dir_all(consumer.join("src")).unwrap();
     let default = edition2024_generated_fixture("extensions");
-    let checked = selected_varint_extension_sources(
+    let checked = selected_scalar_extension_sources(
         &["extensions.proto"],
         include_bytes!("fixtures/edition2024/fds/extensions.fds"),
         &[
@@ -4633,7 +4654,7 @@ fn edition2024_selected_int32_extensions_generated_consumer() {
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );
-    assert!(String::from_utf8_lossy(&result.stdout).contains("9 passed; 0 failed"));
+    assert!(String::from_utf8_lossy(&result.stdout).contains("11 passed; 0 failed"));
     std::fs::create_dir_all(consumer.join("src/bin")).unwrap();
     std::fs::write(consumer.join("src/bin/wrong_host.rs"),
         "fn main() { let value = typed_int32_consumer::original::TestExtensions::new(); let _ = value.get_extension(&typed_int32_consumer::checked::extensions::EXT_INT32); }\n"

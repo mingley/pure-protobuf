@@ -1,4 +1,4 @@
-//! Opt-in native singular varint extension generation.
+//! Opt-in native singular scalar extension generation.
 
 use super::*;
 use crate::dynamic::{Cardinality, DescriptorPool, FieldDescriptor, FieldType, MessageDescriptor};
@@ -55,6 +55,33 @@ fn integer_default<T: TryFrom<i128> + ToString>(
     Some(T::try_from(value).ok()?.to_string())
 }
 
+// Like protoc, parse through double precision before narrowing to float.
+// Emit bits so that -0 stays negative and no descriptor text becomes Rust.
+fn float_default(text: Option<&str>, kind: FieldType) -> Option<String> {
+    let text = text.unwrap_or("0");
+    // A descriptor's nan has no payload. Keep it independent of host NaN bits.
+    if text == "nan" {
+        return match kind {
+            FieldType::Float => Some("f32::NAN".into()),
+            FieldType::Double => Some("f64::NAN".into()),
+            _ => None,
+        };
+    }
+    let value = text.parse::<f64>().ok()?;
+    // Overflow also parses as infinity. Require explicit non-finite defaults.
+    let special = matches!(text, "inf" | "-inf");
+    match kind {
+        FieldType::Float => {
+            let value = value as f32;
+            (value.is_finite() || special)
+                .then(|| format!("f32::from_bits({:#010x})", value.to_bits()))
+        }
+        FieldType::Double => (value.is_finite() || special)
+            .then(|| format!("f64::from_bits({:#018x})", value.to_bits())),
+        _ => None,
+    }
+}
+
 pub(crate) fn select_typed_extensions(
     pool: &DescriptorPool,
     names: &[String],
@@ -86,7 +113,7 @@ pub(crate) fn select_typed_extensions(
         let unsupported = || {
             selection_error(
                 name,
-                "only singular int32, int64, uint32, uint64 and bool extensions are supported",
+                "only singular int32, int64, uint32, uint64, bool, float and double extensions are supported",
             )
         };
         if field.cardinality != Cardinality::Optional || field.delimited || field.is_map {
@@ -129,6 +156,8 @@ pub(crate) fn select_typed_extensions(
             FieldType::Int64 => ("int64", integer_default::<i64>(text, true)),
             FieldType::Uint32 => ("uint32", integer_default::<u32>(text, false)),
             FieldType::Uint64 => ("uint64", integer_default::<u64>(text, false)),
+            FieldType::Float => ("float", float_default(text, field.field_type)),
+            FieldType::Double => ("double", float_default(text, field.field_type)),
             FieldType::Bool => (
                 "bool",
                 text.unwrap_or("false")

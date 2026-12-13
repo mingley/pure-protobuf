@@ -1,7 +1,8 @@
 //! Typed native extension identifiers backed by a message's unknown fields.
 //!
 //! Generated code can select singular Edition 2024 `int32`, `int64`, `uint32`,
-//! `uint64` and `bool` extensions. This is independent of the upb extension ABI.
+//! `uint64`, `bool`, `float` and `double` extensions. This is independent of the
+//! upb extension ABI.
 
 use crate::wire::{MAX_FIELD_NUMBER, UnknownField, UnknownFields};
 use core::marker::PhantomData;
@@ -12,8 +13,9 @@ mod sealed {
 
 /// Supported scalar values for native typed extension identifiers.
 ///
-/// This sealed trait covers `i32`, `i64`, `u32`, `u64` and `bool` encoded as
-/// ordinary varints. Its wire helpers are for generated code.
+/// This sealed trait covers ordinary varints (`i32`, `i64`, `u32`, `u64` and
+/// `bool`) and fixed-width floating-point values (`f32` and `f64`). Its wire
+/// helpers are for generated code.
 pub trait ExtensionValue: sealed::Sealed + Copy {
     #[doc(hidden)]
     fn __read(field: &UnknownField, number: u32) -> Option<Self>;
@@ -21,14 +23,14 @@ pub trait ExtensionValue: sealed::Sealed + Copy {
     fn __write(self, number: u32) -> UnknownField;
 }
 
-macro_rules! varint_extension {
-    ($ty:ty, $decode:expr, $encode:expr) => {
+macro_rules! scalar_extension {
+    ($ty:ty, $wire:ident, $decode:expr, $encode:expr) => {
         impl sealed::Sealed for $ty {}
 
         impl ExtensionValue for $ty {
             fn __read(field: &UnknownField, number: u32) -> Option<Self> {
                 match field {
-                    UnknownField::Varint { number: tag, value } if *tag == number => {
+                    UnknownField::$wire { number: tag, value } if *tag == number => {
                         Some(($decode)(*value))
                     }
                     _ => None,
@@ -36,7 +38,7 @@ macro_rules! varint_extension {
             }
 
             fn __write(self, number: u32) -> UnknownField {
-                UnknownField::Varint {
+                UnknownField::$wire {
                     number,
                     value: ($encode)(self),
                 }
@@ -46,11 +48,15 @@ macro_rules! varint_extension {
 }
 
 // Signed writes sign-extend to 64 bits. Reads of 32-bit fields keep the low word.
-varint_extension!(i32, |v| v as i32, |v: i32| v as u64);
-varint_extension!(i64, |v| v as i64, |v: i64| v as u64);
-varint_extension!(u32, |v| v as u32, u64::from);
-varint_extension!(u64, |v| v, |v| v);
-varint_extension!(bool, |v| v != 0, u64::from);
+scalar_extension!(i32, Varint, |v| v as i32, |v: i32| v as u64);
+scalar_extension!(i64, Varint, |v| v as i64, |v: i64| v as u64);
+scalar_extension!(u32, Varint, |v| v as u32, u64::from);
+scalar_extension!(u64, Varint, |v| v, |v| v);
+scalar_extension!(bool, Varint, |v| v != 0, u64::from);
+
+// Keep signed zero and NaN payloads intact in both directions.
+scalar_extension!(f32, Fixed32, f32::from_bits, f32::to_bits);
+scalar_extension!(f64, Fixed64, f64::from_bits, f64::to_bits);
 
 /// A generated extension identifier, bound to its owned message and value type.
 ///

@@ -140,3 +140,20 @@ fn uint32_reads_truncate_without_changing_the_stored_varint() {
     uint32.clear(&mut host);
     assert_eq!(uint32.get(&host), 42);
 }
+
+#[test]
+fn clearing_explicit_zero_restores_the_float_default_bits() {
+    let single = Extension::<Host, f32>::__new(101, "test.rate", -0.0).unwrap();
+    let double = Extension::<Host, f64>::__new(102, "test.limit", f64::INFINITY).unwrap();
+    let mut host = Host::default();
+    single.set(&mut host, 0.0);
+    double.set(&mut host, -0.0);
+    assert!(single.has(&host) && double.has(&host));
+    assert_eq!(single.get(&host).to_bits(), 0);
+    assert_eq!(double.get(&host).to_bits(), (-0.0_f64).to_bits());
+    single.clear(&mut host);
+    double.clear(&mut host);
+    assert!(!single.has(&host) && !double.has(&host));
+    assert_eq!(single.get(&host).to_bits(), (-0.0_f32).to_bits());
+    assert_eq!(double.get(&host).to_bits(), f64::INFINITY.to_bits());
+}
