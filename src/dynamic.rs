@@ -1699,30 +1699,22 @@ fn synthetic(number: u32, v: &Value) -> FieldDescriptor {
     f
 }
 
+// Synthetic descriptors have explicit presence. Size and write each value
+// directly, without constructing a temporary FieldValue for each occurrence.
 fn untyped_size(number: u32, val: &FieldValue) -> u64 {
+    let size = |v: &Value| scalar_size(&synthetic(number, v), v);
     match val {
-        FieldValue::Singular(v) => field_value_size(&synthetic(number, v), val),
-        FieldValue::Repeated(items) => items
-            .iter()
-            .map(|v| field_value_size(&synthetic(number, v), &FieldValue::Singular(v.clone())))
-            .sum(),
+        FieldValue::Singular(v) => size(v),
+        FieldValue::Repeated(items) => items.iter().map(size).sum(),
         FieldValue::Map(_) => 0,
     }
 }
 
-fn write_untyped(number: u32, val: &FieldValue, out: &mut impl crate::wire::WireOut) {
+fn write_untyped(number: u32, val: &FieldValue, out: &mut impl wire::WireOut) {
+    let mut emit = |v: &Value| write_scalar(&synthetic(number, v), v, out);
     match val {
-        FieldValue::Singular(v) => write_field_value(&synthetic(number, v), val, out, |_, _| {}),
-        FieldValue::Repeated(items) => {
-            for v in items {
-                write_field_value(
-                    &synthetic(number, v),
-                    &FieldValue::Singular(v.clone()),
-                    out,
-                    |_, _| {},
-                );
-            }
-        }
+        FieldValue::Singular(v) => emit(v),
+        FieldValue::Repeated(items) => items.iter().for_each(emit),
         FieldValue::Map(_) => {}
     }
 }
@@ -1779,9 +1771,7 @@ fn write_field_value<W: wire::WireOut>(
                     }
                 }
             } else {
-                for v in items {
-                    write_scalar(field, v, out);
-                }
+                write_scalars(field, items, out);
             }
         }
         FieldValue::Map(items) => {
@@ -1896,22 +1886,28 @@ fn packed_scalar_len(ty: FieldType, v: &Value) -> u64 {
 }
 
 fn write_scalar(field: &FieldDescriptor, v: &Value, out: &mut impl crate::wire::WireOut) {
-    match v {
-        Value::Message(m) if field.delimited || field.field_type == FieldType::Group => {
-            encode_tag(out, field.number, WIRE_SGROUP);
-            m.write_to(out, |_, _| {});
-            encode_tag(out, field.number, WIRE_EGROUP);
-        }
-        Value::Message(m) => {
-            let mut inner = Vec::new();
-            m.write_to(&mut inner, Vec::reserve);
-            encode_len_field(out, field.number, &inner);
-        }
-        Value::String(s) => encode_len_field(out, field.number, s.as_bytes()),
-        Value::Bytes(b) => encode_len_field(out, field.number, b.as_bytes()),
-        _ => {
-            encode_tag(out, field.number, field.field_type.default_wire());
-            write_packed_scalar(field.field_type, v, out);
+    write_scalars(field, std::slice::from_ref(v), out);
+}
+
+fn write_scalars(field: &FieldDescriptor, values: &[Value], out: &mut impl crate::wire::WireOut) {
+    for v in values {
+        match v {
+            Value::Message(m) if field.delimited || field.field_type == FieldType::Group => {
+                encode_tag(out, field.number, WIRE_SGROUP);
+                m.write_to(out, |_, _| {});
+                encode_tag(out, field.number, WIRE_EGROUP);
+            }
+            Value::Message(m) => {
+                let mut inner = Vec::new();
+                m.write_to(&mut inner, Vec::reserve);
+                encode_len_field(out, field.number, &inner);
+            }
+            Value::String(s) => encode_len_field(out, field.number, s.as_bytes()),
+            Value::Bytes(b) => encode_len_field(out, field.number, b.as_bytes()),
+            _ => {
+                encode_tag(out, field.number, field.field_type.default_wire());
+                write_packed_scalar(field.field_type, v, out);
+            }
         }
     }
 }

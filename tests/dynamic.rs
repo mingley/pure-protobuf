@@ -1375,6 +1375,24 @@ fn edition2024_field_and_enum_overrides_match_pinned_descriptors() {
 }
 
 #[test]
+fn pk18_untyped_occurrences_keep_explicit_defaults_and_individual_tags() {
+    let desc = std::sync::Arc::new(MessageDescriptor::builder("pk18.Untyped").build());
+    let mut child = DynamicMessage::new(desc.clone());
+    child.set(1, Value::Int32(7));
+    let mut message = DynamicMessage::new(desc);
+    message.set(1, Value::Bool(false));
+    message.push(2, Value::Int32(0));
+    message.push(2, Value::String("ok".into()));
+    message.push(2, Value::Message(child));
+    let expected = [8, 0, 16, 0, 18, 2, b'o', b'k', 18, 2, 8, 7];
+    assert_eq!(message.serialized_len(), expected.len());
+    assert_eq!(message.serialize().unwrap(), expected);
+    let mut out = Vec::with_capacity(expected.len());
+    message.encode(&mut out).unwrap();
+    assert_eq!(out, expected);
+}
+
+#[test]
 fn pk18_packed_size_matches_written_values() {
     // push is untyped. A nonmatching value contributes no bytes to a packed
     // record, even when the descriptor specifies a fixed width.
