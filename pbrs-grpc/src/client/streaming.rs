@@ -10,8 +10,8 @@ use super::call::{
 };
 use super::pool;
 use super::retry::{
-    PolicyDecision, PolicyRetryDispatch, RequestReplay, attempt_timed_out, charge_attempt_failure,
-    local_deadline_exceeded, policy_retry_delay, retry_exhausted,
+    PolicyDecision, PolicyRetryDispatch, RequestReplay, RetryWindow, attempt_timed_out,
+    charge_upload_failure, local_deadline_exceeded, policy_retry_delay, retry_exhausted,
 };
 use crate::binlog::CallLogger;
 use crate::codec::CodecMessage;
@@ -2020,9 +2020,8 @@ impl super::Channel {
                             drop(_load);
                             drop(lease);
                             drop(driver);
-                            let cancelled =
-                                cancel_rx.is_cancelled() || remaining_timeout(deadline).is_err();
-                            let per_attempt_timeout = !cancelled
+                            let window = RetryWindow::current(&cancel_rx, deadline);
+                            let per_attempt_timeout = window == RetryWindow::Open
                                 && attempt_timed_out(&status, attempt_deadline, deadline);
                             let decision = if !response_committed {
                                 policy_retry_delay(
@@ -2032,7 +2031,7 @@ impl super::Channel {
                                     replay.policy_attempt(policy_attempts),
                                     &mut backoff_index,
                                     per_attempt_timeout,
-                                    cancelled,
+                                    window,
                                 )
                                 .await
                             } else {
@@ -2094,7 +2093,7 @@ impl super::Channel {
                                             &status,
                                             policy_attempts,
                                             per_attempt_timeout,
-                                            cancelled,
+                                            window,
                                         )
                                     {
                                         channel.local.retry_stats.record_exhausted();
@@ -2490,7 +2489,7 @@ impl super::Channel {
                 let response: Response<Resp> = match response {
                     Ok(r) => r,
                     Err(status) => {
-                        charge_attempt_failure(throttle.as_ref(), &status, &cancel_rx, deadline);
+                        charge_upload_failure(throttle.as_ref(), &status, &cancel_rx, deadline);
                         finish_upload_error(
                             &status,
                             &cancel_rx,
@@ -2885,7 +2884,7 @@ impl super::Channel {
                 let response = match bidi_result {
                     Ok(resp) => resp,
                     Err(status) => {
-                        charge_attempt_failure(throttle.as_ref(), &status, &cancel_rx, deadline);
+                        charge_upload_failure(throttle.as_ref(), &status, &cancel_rx, deadline);
                         finish_upload_error(
                             &status,
                             &cancel_rx,

@@ -7,7 +7,7 @@ use super::call::{
     response_commits, send_request_frame,
 };
 use super::retry::{
-    HedgeUnary, PolicyDecision, PolicyRetryDispatch, RequestReplay, attempt_timed_out,
+    HedgeUnary, PolicyDecision, PolicyRetryDispatch, RequestReplay, RetryWindow, attempt_timed_out,
     local_deadline_exceeded, policy_retry_delay, retry_exhausted,
 };
 use crate::binlog::CallLogger;
@@ -939,9 +939,8 @@ impl super::Channel {
                                 }
                             }
                             if let Err(status) = &result {
-                                let cancelled = cancel_rx.is_cancelled()
-                                    || remaining_timeout(deadline).is_err();
-                                let per_attempt_timeout = !cancelled
+                                let window = RetryWindow::current(&cancel_rx, deadline);
+                                let per_attempt_timeout = window == RetryWindow::Open
                                     && attempt_timed_out(status, attempt_deadline, deadline);
                                 let decision = if response_committed {
                                     PolicyDecision::Declined
@@ -953,7 +952,7 @@ impl super::Channel {
                                         replay.policy_attempt(policy_attempts),
                                         &mut backoff_index,
                                         per_attempt_timeout,
-                                        cancelled,
+                                        window,
                                     )
                                     .await
                                 };
@@ -1016,7 +1015,7 @@ impl super::Channel {
                                                 status,
                                                 policy_attempts,
                                                 per_attempt_timeout,
-                                                cancelled,
+                                                window,
                                             )
                                         {
                                             channel.local.retry_stats.record_exhausted();

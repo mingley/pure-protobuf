@@ -5,14 +5,14 @@ use super::{
     AttemptGuard, AttemptLabels, ByteBudgetTracker, BytePermit, Bytes, CallGuard, CallLogger,
     CancellationReason, Code, CodecMessage, HeaderValue, OutBatch, PolicyDecision,
     PolicyRetryDispatch, RejectionReason, ResetSend, Response, SegFrame, Status, Wire, backend,
-    cancel_attempt, charge_attempt_failure, checked_budget_frame_len, finish_attempt, finish_unary,
+    cancel_attempt, charge_upload_failure, checked_budget_frame_len, finish_attempt, finish_unary,
     first_of, note_client_stream_end, policy_retry_delay, prefer_deadline, reject_attempt,
     remaining_timeout, response_commits, retry_exhausted, upload_failure_status, upload_timed_out,
 };
 use crate::client::{
     Channel,
     call::Opened,
-    retry::{POLICY_REPLAY_BYTES, PolicyAttempt},
+    retry::{POLICY_REPLAY_BYTES, PolicyAttempt, RetryWindow},
 };
 use crate::codec::HEADER_LEN;
 use crate::rpc_cancel::RpcCancel;
@@ -769,7 +769,7 @@ where
         };
         // Expiry during logging can rule out another attempt without
         // cancelling the response already selected.
-        let cancelled = cancel.is_cancelled() || remaining_timeout(deadline).is_err();
+        let window = RetryWindow::current(cancel, deadline);
         if cancel.is_cancelled() {
             cancel_attempt(&mut guard, CancellationReason::CallerCancelled);
         } else if upload_timed_out(&status, deadline) {
@@ -783,7 +783,7 @@ where
                 && status.is_peer_or_transport_error()
                 && r.count.is_none_or(|n| r.frames.len() == n)
         }) else {
-            charge_attempt_failure(throttle.as_ref(), &status, cancel, deadline);
+            charge_upload_failure(throttle.as_ref(), &status, cancel, deadline);
             break Err(status);
         };
         // policy_retry_delay already accounts for qualifying failures, even
@@ -795,7 +795,7 @@ where
             PolicyAttempt::Retained(attempts),
             &mut backoff,
             false,
-            cancelled,
+            window,
         )
         .await
         {
@@ -831,7 +831,7 @@ where
             PolicyDecision::Throttled => stats.record_throttled(),
             PolicyDecision::PushbackRefused => stats.record_pushback_refusal(),
             PolicyDecision::Declined => {
-                if retry_exhausted(Some(policy), &status, attempts, false, cancelled) {
+                if retry_exhausted(Some(policy), &status, attempts, false, window) {
                     stats.record_exhausted();
                 }
             }

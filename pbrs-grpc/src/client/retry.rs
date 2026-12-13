@@ -18,9 +18,59 @@ use std::time::Duration;
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::task::JoinSet;
 
-/// A dispatched attempt charges the target bucket only for its own failure
+/// A peer result can be selected before expiry, then spend the rest of
+/// the deadline in a logging callback. Account for the completed attempt
+/// separately from permission to start another one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RetryWindow {
+    Open,
+    Expired,
+    Cancelled,
+}
+
+impl RetryWindow {
+    pub(super) fn current(
+        cancel: &crate::rpc_cancel::RpcCancel,
+        deadline: Option<tokio::time::Instant>,
+    ) -> Self {
+        if cancel.is_cancelled() {
+            Self::Cancelled
+        } else if crate::timeout::remaining_timeout(deadline).is_err() {
+            Self::Expired
+        } else {
+            Self::Open
+        }
+    }
+
+    fn may_charge(self, status: &Status) -> bool {
+        match self {
+            Self::Open => true,
+            Self::Expired => status.is_peer_error(),
+            Self::Cancelled => false,
+        }
+    }
+}
+
+/// Settle an upload whose result is final. A local failure, including a
+/// caller forwarding a different RPC's error, costs no token.
+pub(super) fn charge_upload_failure(
+    throttle: Option<&CallRetryThrottle>,
+    status: &Status,
+    cancel: &crate::rpc_cancel::RpcCancel,
+    deadline: Option<tokio::time::Instant>,
+) {
+    if let Some(bucket) = throttle {
+        if status.is_peer_or_transport_error()
+            && RetryWindow::current(cancel, deadline).may_charge(status)
+        {
+            bucket.failure_allows_retry(status);
+        }
+    }
+}
+
+/// An independently running hedge charges the target bucket only for its own failure
 /// while the call is live. Return whether that charge now suppresses a retry.
-pub(super) fn charge_attempt_failure(
+fn charge_hedge_failure(
     throttle: Option<&CallRetryThrottle>,
     status: &Status,
     cancel: &crate::rpc_cancel::RpcCancel,
@@ -307,7 +357,7 @@ pub(super) async fn policy_retry_delay(
     attempt: PolicyAttempt,
     backoff_index: &mut u32,
     per_attempt_timeout: bool,
-    cancelled: bool,
+    window: RetryWindow,
 ) -> PolicyDecision {
     let refused = matches!(
         status.retry_pushback(),
@@ -315,7 +365,7 @@ pub(super) async fn policy_retry_delay(
     );
     let retryable = policy
         .is_some_and(|p| per_attempt_timeout || p.retryable_status_codes.contains(&status.code()));
-    if cancelled || !(refused || retryable) {
+    if !(refused || retryable) || !window.may_charge(status) {
         return PolicyDecision::Declined;
     }
     // A trailers-only rejection still counts against the shared throttle if
@@ -331,6 +381,9 @@ pub(super) async fn policy_retry_delay(
         Some(bucket) => bucket.debit_allows_retry().await,
         None => true,
     };
+    if window != RetryWindow::Open {
+        return PolicyDecision::Declined;
+    }
     let (Some(policy), PolicyAttempt::Retained(attempts_made)) = (policy, attempt) else {
         return PolicyDecision::Declined;
     };
@@ -366,17 +419,17 @@ pub(super) async fn policy_retry_delay(
 }
 
 /// Whether `status` fails a call whose policy attempts ran out.
-pub(crate) fn retry_exhausted(
+pub(super) fn retry_exhausted(
     policy: Option<&RetryPolicy>,
     status: &Status,
     attempts_made: u32,
     per_attempt_timeout: bool,
-    cancelled: bool,
+    window: RetryWindow,
 ) -> bool {
     match policy {
         None => false,
         Some(policy) => {
-            !cancelled
+            window == RetryWindow::Open
                 && attempts_made >= policy.max_attempts
                 && (per_attempt_timeout || policy.retryable_status_codes.contains(&status.code()))
                 && !matches!(
@@ -726,12 +779,7 @@ fn spawn_hedge_attempt<Resp>(
                     // Settle the attempt before yielding or publishing its outcome.
                     // Several failures can arrive before the coordinator selects one.
                     let throttled = result.as_ref().err().is_some_and(|status| {
-                        charge_attempt_failure(
-                            commit.throttle.as_ref(),
-                            status,
-                            &cancel_rx,
-                            deadline,
-                        )
+                        charge_hedge_failure(commit.throttle.as_ref(), status, &cancel_rx, deadline)
                     });
                     // Channelz: the hedged attempt's stream ends here
                     // (completed unaries claim one message each way).
@@ -1169,8 +1217,8 @@ impl super::Channel {
     }
 }
 
-#[tokio::test]
-async fn replay_overflow_ignores_local_transport_and_cancelled_failures() {
+#[cfg(test)]
+fn retry_fixture() -> (crate::service_config::RetryThrottler, RetryPolicy, Status) {
     use crate::service_config::{RetryThrottler, RetryThrottling};
     let bucket = RetryThrottler::new(&RetryThrottling {
         max_tokens: 6.0,
@@ -1182,14 +1230,52 @@ async fn replay_overflow_ignores_local_transport_and_cancelled_failures() {
         max_backoff: Duration::ZERO,
         backoff_multiplier: 1.0,
         per_attempt_recv_timeout: None,
-        retryable_status_codes: [crate::Code::Unavailable].into(),
+        retryable_status_codes: [crate::Code::Unavailable, crate::Code::DeadlineExceeded].into(),
     };
     let mut peer = Status::unavailable("scripted");
     peer.set_peer_metadata(crate::metadata::Metadata::default());
-    for (status, cancelled) in [
-        (Status::unavailable("local"), false),
-        (Status::stream_closed(), false),
-        (peer, true),
+    (bucket, policy, peer)
+}
+
+#[tokio::test]
+async fn expired_peer_error_charges_without_scheduling_another_attempt() {
+    let (bucket, policy, peer) = retry_fixture();
+    for (status, window, tokens) in [
+        (Status::unavailable("local"), RetryWindow::Expired, 6.0),
+        (Status::stream_closed(), RetryWindow::Expired, 6.0),
+        (Status::deadline_exceeded(), RetryWindow::Expired, 6.0),
+        (
+            peer.clone().into_application_error(),
+            RetryWindow::Expired,
+            6.0,
+        ),
+        (peer.clone(), RetryWindow::Cancelled, 6.0),
+        (peer, RetryWindow::Expired, 5.0),
+    ] {
+        let mut backoff = 0;
+        let decision = policy_retry_delay(
+            Some(&bucket),
+            Some(&policy),
+            &status,
+            PolicyAttempt::Retained(1),
+            &mut backoff,
+            false,
+            window,
+        )
+        .await;
+        assert!(matches!(decision, PolicyDecision::Declined));
+        assert_eq!(bucket.tokens().await, tokens);
+        assert_eq!(backoff, 0);
+    }
+}
+
+#[tokio::test]
+async fn replay_overflow_ignores_local_transport_and_cancelled_failures() {
+    let (bucket, policy, peer) = retry_fixture();
+    for (status, window) in [
+        (Status::unavailable("local"), RetryWindow::Open),
+        (Status::stream_closed(), RetryWindow::Open),
+        (peer, RetryWindow::Cancelled),
     ] {
         let mut backoff = 0;
         let decision = policy_retry_delay(
@@ -1199,7 +1285,7 @@ async fn replay_overflow_ignores_local_transport_and_cancelled_failures() {
             PolicyAttempt::ReplayOverflow,
             &mut backoff,
             false,
-            cancelled,
+            window,
         )
         .await;
         assert!(matches!(decision, PolicyDecision::Declined));

@@ -316,3 +316,6 @@ async fn logging_a_peer_trailer_after_one_reply_preserves_the_result() {
         }
     }
 }
+
+#[path = "peer_expiry/throttle.rs"]
+mod throttle;
