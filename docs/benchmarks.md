@@ -308,6 +308,16 @@ decoder sees first. In the [two-order test](evidence/packed-prefix-20261213/READ
 a proposed optimization helped one order and slowed the other.
 Run `bash docs/evidence/packed-prefix-20261213/replay.sh` to see both.
 
+**How many allocations does a short list need?** In the [48-byte example](evidence/packed-getter-20261213/README.md),
+the same 12 IDs took four allocation requests with short values first
+and five with wide values first. Try any payload length from 40 to
+81 bytes. This command reads saved counts for pbrs, a rejected trial
+and Prost, including the cost of appending one more ID.
+
+```sh
+python3 -B docs/evidence/packed-getter-20261213/sweep.py 48
+```
+
 Also split the IDs across several packed fields. A field with fewer
 than 16 payload bytes skips bulk decoding, even in a large message.
 For example, [16 IDs across eight fields](evidence/packed-suffix-20261213/README.md)

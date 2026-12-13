@@ -3195,6 +3195,61 @@
    ]
   },
   {
+   "id": "PK-04y",
+   "title": "Size the first decoded vector on short lazy packed reads",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04x"
+   ],
+   "read": [
+    "docs/evidence/packed-handles-20261213/",
+    "docs/evidence/packed-reserve-20261211/",
+    "src/packed.rs",
+    "src/wire.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-getter-20261213/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "src/wire.rs",
+    "tests/repeated_storage.rs",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Check whether a bounded reservation on the first lazy read reduces growth and total time for short mixed-width int64 lists.",
+   "accept": [
+    "Reproduce the 57-byte loss through generated parse and first read against matched Prost input. Check 40/41 and 80/81 byte payloads, both width orders, edits, dense runs, split layouts and larger controls. Capture CPU, elapsed, allocations, instructions and target tails.",
+    "Keep validation, storage reuse, full reads and later pushes as decision criteria. Reject regressions and record the next experiment. Require conformance and consumer gates for any runtime change."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "Dev-loop on b5a7777fbac053eec45122f280cc9245bea07346. Run python3 -B docs/evidence/packed-getter-20261213/sweep.py 48. With the same 12 IDs in opposite orders, the baseline took four allocation requests with short values first and five with wide values first. The eight-slot trial saved one 32-byte request on 112/168 allocation probes. The other 56 were unchanged. See allocations.json and the archived patch in that directory.",
+    "Run bash docs/evidence/packed-getter-20261213/replay.sh for paired.json, long.json, CPU and elapsed results, instruction counts, allocations and individual 16-ID tails. The shared 57-byte payload used 2,725 versus 2,502 simulated instructions, four versus three allocations and baseline/trial CPU ratios of 1.070 and 1.088. Reject the trial. Six full reads slowed by more than 1% in both captures. Only 2/41 baseline reads reached 3× over Prost 0.14.4 on both clocks and CPUs. There were 27/41 baseline losses and all seven read-then-push cases lost on both builds. Keep the three diagnostic controls separate.",
+    "At 7c14e8341f4f4cbae41835cb12ffb0097a3e399c run cargo test --locked -p pbrs --test repeated_storage packed_first_read_and_two_edits_limit_growth. Both trees passed 303 focused Rust tests and Clippy. The unchanged runtime passed storage tests on 1.85 and with no defaults. See PK-04w for conformance of the unchanged runtime. The experimental patch has no release qualification.",
+    "Next isolate the 48-byte opposite orders in one binary. Use readfront48, readrear81, readones256 and a read plus push as sentinels before exploring reuse of the bulk decoder's first continuation mask. Preserve the medium-list and ownership controls."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
