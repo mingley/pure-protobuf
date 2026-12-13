@@ -171,6 +171,8 @@ coverage, raw/combined row equality, ratios and target counts without changing
 the artifacts. P1/P2 remain unmet in this instrumented dev-loop diagnostic;
 The complete RPC matrix, startup and codegen measurement remain open.
 
+## RPC fixture qualification
+
 SB-26d's `rpc-inventory` binary qualifies 64 RPC specimens for unary
 and four-message server streaming before transport timing. Both request
 templates are decoded from the same prost wire, completely read and cloned
@@ -194,6 +196,28 @@ length mismatch still fails timing preflight. The collector uses the separate
 source revision, and the historical inventory stays intact. This is a changed
 workload, so new map results are not directly comparable to the historical
 blocked cells.
+
+### Compare default map entries
+
+To see why the original maps failed qualification, run the same command
+with `--map-defaults`. This mode sends no RPCs.
+
+```sh
+cargo run --locked --manifest-path bench/devloop/adoption/Cargo.toml \
+  --bin rpc-inventory -- --map-defaults
+```
+
+- In `fixtures`, compare `original` with `current` for each size. Within
+  each report `request_bytes` is the Prost length and `native_request_bytes`
+  is the pbrs length. The original maps differ by four bytes. Check
+  `request_read_checksum` before comparing workloads. The native lengths
+  alone cannot tell the two fixtures apart.
+- In `wire_hex`, compare the same single entry across both codecs. For
+  example, `0a00` preserves an entry with an empty key and a zero value.
+  The [annotated examples](../../../docs/decisions/map-entry-wire-parity.md#which-bytes-differ)
+  also cover empty messages and a oneof explicitly set to `false`.
+
+### Qualify and measure the RPC matrix
 
 The parent now registers 512 `rpc.adoption` cells. Build its existing release
 binary with pinned protoc 35.1, then run the complete qualification/collector:

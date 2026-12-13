@@ -1,45 +1,112 @@
 # Default-valued map-entry wire parity (PK-30)
 
-Status: proposal for maintainer review. No serializer policy change is approved
-by this record. The SB-26d equal-wire gate remains in force.
+**Open for maintainer review.** The generated pbrs and Prost bindings
+recover the same map values, but they can write different numbers of bytes.
+The shipping serializer and the equal-wire timing gate are unchanged.
 
-SB-26d qualifies all 64 adoption specimens at source `22b16557`. Full decoded
-equality and complete read checksums agree for all specimens. Map sizes
-8/64/512 produce four additional native bytes, so all 24 map/profile/shape
-cells reject timing. The [inventory](../../bench/devloop/adoption/evidence/rpc-inventory.json)
-and [corpus](../../bench/devloop/adoption/src/corpus.rs) retain this result.
+## Reproduce the difference
 
-## Source diagnosis
+Use [the diagnostic at d514ac6](https://github.com/mingley/pure-protobuf/commit/d514ac68eb2a44c8b4f0aafde44cb709b52bc0fd) or later.
+From the repository root, run the [standalone consumer](../../bench/devloop/adoption/README.md#compare-default-map-entries).
+The comparison uses the same generated `MapHeavy` type and fully read
+request preparation as the RPC harness. It does no networking or timing.
 
-The frozen `MapHeavy` constructor supplies two relevant defaults at every
-size: `counts["count-0000"] = 0`, and the entity map has integer key `0`
-(the constructor uses keys -4 through 3). The generated native map writer in
-[encode.rs](../../src/codegen/encode.rs) computes both key and value sizes and
-emits both subfields unconditionally. The runtime map encoder similarly
-emits the default key. Prost 0.14.4's `encoding::hash_map::encode_with_default`
-compares keys with `K::default()` and values with their configured default,
-omitting default subfields while retaining the outer map entry.
+```sh
+cargo run --locked --manifest-path bench/devloop/adoption/Cargo.toml \
+  --bin rpc-inventory -- --map-defaults
+cargo test --locked --manifest-path bench/devloop/adoption/Cargo.toml \
+  --test map_defaults
+```
 
-| Entry | Extra native subfield | Bytes |
-|---|---|---:|
-| `counts["count-0000"] = 0` | sint64 value, field 2: `10 00` | 2 |
-| Entity at integer key `0` | int64 key, field 1: `08 00` | 2 |
+Read `fixtures` first. The [original corpus](../../bench/devloop/adoption/src/corpus.rs)
+uses `counts["count-0000"] = 0` and entity keys −4 through 3. The
+[current RPC fixture](../../bench/devloop/adoption/src/rpc.rs) changes that
+count to −1 and moves the entity at key 0 to key 4. All three read
+checksums change between the two fixtures. Within each fixture both
+implementations agree on all values and reads, including clones.
 
-The lengths of the surrounding entry payloads also increase by two. Those
-length varints remain the same width for these fixtures, so the total gap is
-four bytes. Both representations are legal protobuf and decode to the same
-map values. This is a serialized-wire compatibility decision, rather than
-evidence of lost values or a reason to remove the fixtures.
+| Entries | Original Prost bytes | Original pbrs bytes | Current bytes per codec |
+| ---: | ---: | ---: | ---: |
+| 8 | 4,678 | 4,682 | 4,682 |
+| 64 | 6,831 | 6,835 | 6,835 |
+| 512 | 24,647 | 24,651 | 24,651 |
+
+The pbrs lengths stay the same across the two workloads. Use the read
+checksum and fixture name to identify a row. The [original inventory](../../bench/devloop/adoption/evidence/rpc-inventory.json)
+still excludes three sizes × four profiles × two shapes from timing.
+The [current inventory](../../bench/devloop/adoption/evidence/rpc-inventory-equal-wire.json)
+covers different inputs. Its passing rows cannot replace those 24 results.
+
+## Which bytes differ?
+
+`wire_hex` isolates one map entry at a time, so iteration order cannot
+affect the comparison. The [tests](../../bench/devloop/adoption/tests/map_defaults.rs)
+check both bindings' exact output and use `protoc --decode` to compare the
+resulting entries. With Rust 1.100.0, Prost 0.14.4 and the pbrs sources at
+[5667310](https://github.com/mingley/pure-protobuf/commit/566731060e51a6bf6ddeca96962058353e47dbfd),
+`protoc` 35.1 also re-encoded all six examples to the pbrs bytes.
+
+| Single entry | Prost | pbrs and protoc 35.1 |
+| --- | --- | --- |
+| `counts["k"] = 0` | `0a030a016b` | `0a050a016b1000` |
+| `entities[0]` with revision 1 | `1a0412021001` | `1a06080012021001` |
+| `counts[""] = 0` | `0a00` | `0a040a001000` |
+| `entities[1]` with an empty message | `1a020801` | `1a0408011200` |
+| `values["k"]` with no oneof selected | `12030a016b` | `12050a016b1200` |
+| `values["k"]` with boolean `false` selected | `12070a016b12020800` | `12070a016b12020800` |
+
+The [generated writer](../../src/codegen/encode.rs) emits both subfields.
+The extra `10 00` encodes the zero `sint64` value. The extra `08 00` encodes
+the zero `int64` key. Together they explain all four bytes in each original
+fixture. The entry lengths grow by two without changing varint width.
+The [runtime writer](../../src/runtime/encode.rs) also emits the default key.
+
+A zero-length map entry (`0a00`) still represents one key/value pair.
+The last two rows show why an explicitly selected oneof needs separate
+handling. [Protobuf's map guide](https://protobuf.dev/programming-guides/proto3/#maps)
+explains the language-dependent behavior for omitted values. [Map wire
+format](https://protobuf.dev/programming-guides/encoding/#maps) explains why
+whole-message byte equality would also depend on entry order.
+
+With protoc 35.1 and Python 3, repeat the independent re-encoding check
+from the repository root. The integration test above checks decoded
+equivalence. This extra step also checks the bytes emitted by protoc.
+
+```sh
+python3 - <<'PY'
+import json, os, pathlib, subprocess
+root = pathlib.Path("bench/devloop/adoption")
+cli = ["cargo", "run", "--locked", "--manifest-path", root / "Cargo.toml",
+       "--bin", "rpc-inventory", "--", "--map-defaults"]
+examples = json.loads(subprocess.check_output(cli))["wire_hex"]
+protoc = [os.environ.get("PROTOC", "protoc"), "-I", root / "proto"]
+wkt = pathlib.Path("third_party/protobuf/src")
+if (wkt / "google/protobuf/any.proto").exists():
+    protoc.extend(["-I", wkt])
+for name, encodings in examples.items():
+    raw = bytes.fromhex(encodings["prost"])
+    text = subprocess.check_output([*protoc, "--decode=adoption.MapHeavy", "adoption.proto"], input=raw)
+    wire = subprocess.check_output([*protoc, "--encode=adoption.MapHeavy", "adoption.proto"], input=text)
+    assert wire.hex() == encodings["pbrs"], name
+    print(name, wire.hex())
+PY
+```
 
 ## Proposed implementation boundary
 
-To satisfy the existing equal-wire adoption contract, omit default scalar
-key/value subfields while retaining every outer map entry. Keep map iteration
-and overall field ordering out of this change; PK-28 owns field order.
-Synchronize generated size/write paths and the runtime encoder. Preserve
-unknown values and the established closed-enum behavior. In particular,
-proto2 enum defaults need their declared first value, not a hard-coded zero;
-message-valued entries and explicit oneof defaults need separate coverage.
+The proposal would omit default scalar keys and values while retaining
+each outer entry. That would match the original Prost lengths and change
+the pbrs bytes that matched protoc above. An empty message value needs
+its own policy. Keep iteration and field ordering under PK-28. Cover both
+generated sizing and writing and the runtime encoder. Preserve unknowns
+and the established closed-enum behavior.
+
+For proto2 enum-valued maps, test a legal zero-first enum and keep
+[the nonzero-first schema](../evidence/kernel-map-defaults-20261207/nonzero.proto)
+as a compiler rejection control. Pinned protoc 35.1 rejects it even when
+a later enumerator is zero. Keep the separate [Google-generated kernel
+checks](../evidence/kernel-map-message-defaults-20261207/README.md) for
+message defaults and required fields.
 
 The compatibility cost is changed serialized bytes for default-valued map
 entries, which can affect byte-keyed caches, hashes and golden files. The

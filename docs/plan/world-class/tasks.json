@@ -102,6 +102,7 @@
   "rpc-wake-check": "cargo test --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench --features copy-counts native_prost::wakes:: -- --nocapture",
   "rpc-wait-check": "bash docs/evidence/rx-10c/run.sh",
   "tonic-bench-tests": "PURE_PROTOBUF_CHECKED_V4=1 cargo test --locked --manifest-path tonic-bench/Cargo.toml --bin tonic-bench",
+  "adoption-maps": "cargo test --locked --manifest-path bench/devloop/adoption/Cargo.toml --test map_defaults",
   "codegen-harness": "python3 -B -m unittest discover -s bench/codegen -p 'test_run.py' -q",
   "clippy": "cargo clippy --all-targets --all-features -- -D warnings",
   "fuzz-build": "(cd fuzz && cargo build)",
@@ -13838,7 +13839,62 @@
    ],
    "notes": "Filed from SB-26d qualification at ad0025e4. All 64 specimens have equal full decoded values and read checksums, but maps with 8/64/512 entries encode four extra pbrs bytes even after parsing common prost wire. This is a legal-wire compatibility decision, not evidence of lost values. Preserve the frozen corpus and default-valued entries; no silent byte padding or relaxed timing gate. The proposal identifies explicit zero sint64 value bytes 10 00 and zero int64 key bytes 08 00, and records scalar/enum/message/default-entry compatibility requirements. Maintainer review and the scoped implementation leaf remain open; this proposal does not approve a serializer change.",
    "evidence": [
-    "docs/decisions/map-entry-wire-parity.md"
+    "docs/decisions/map-entry-wire-parity.md",
+    "PK-30a at d514ac6 compares both inventories and six minimal cases through rpc-inventory --map-defaults. Google protoc 35.1 emitted the pbrs representation for these examples. Preserve the separate workload identities and keep SB-26d's original 24 cells blocked pending maintainer policy review and implementation."
+   ]
+  },
+  {
+   "id": "PK-30a",
+   "title": "Compare original default-valued map entries with the current RPC fixtures",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P0",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "SB-26a"
+   ],
+   "read": [
+    "docs/decisions/map-entry-wire-parity.md",
+    "bench/devloop/adoption/src/corpus.rs",
+    "bench/devloop/adoption/evidence/rpc-inventory.json",
+    "bench/devloop/adoption/evidence/rpc-inventory-equal-wire.json"
+   ],
+   "write": [
+    "bench/devloop/adoption/src/lib.rs",
+    "bench/devloop/adoption/src/rpc.rs",
+    "bench/devloop/adoption/src/rpc/defaults.rs",
+    "bench/devloop/adoption/src/bin/rpc-inventory.rs",
+    "bench/devloop/adoption/tests/map_defaults.rs",
+    "bench/devloop/adoption/README.md",
+    "docs/decisions/map-entry-wire-parity.md",
+    "docs/evidence/sb-26.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Provide a reproducible comparison of generated pbrs and Prost map-entry bytes through rpc-inventory. Preserve the ordinary 64-specimen output, both saved inventories, the timing gate and the shipping encoding policy.",
+   "accept": [
+    "Verify the original and current fixtures at 8, 64 and 512 entries against their separate inventories, including full decoded equality, read checksums and byte counts. Keep all 24 original timing blocks visible.",
+    "Show exact bytes for scalar and message maps, including empty messages, a retained outer default entry and an explicit false oneof. Keep PK-30 open for maintainer review and a separately scoped implementation."
+   ],
+   "checks": [
+    "adoption-maps",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "PK-30",
+    "SB-26d"
+   ],
+   "evidence": [
+    "At d514ac68eb2a44c8b4f0aafde44cb709b52bc0fd, cargo run --locked --manifest-path bench/devloop/adoption/Cargo.toml --bin rpc-inventory -- --map-defaults reproduces both sets of frozen map rows. The ordinary 64-specimen output is byte-identical. Full values, reads and clones agree within each fixture. Read checksums change between fixtures at every size. The original pbrs lengths exceed Prost by four bytes. The current fixture replaces two defaults. All 24 original timing exclusions remain.",
+    "The CLI tests failed on the base 5667310 and passed after implementation. Google protoc 35.1 decoded both bindings identically and independently re-encoded the six single-entry probes to the pbrs bytes. See docs/decisions/map-entry-wire-parity.md for the byte table and replay. The nonzero-first proto2 enum map is rejected by protoc. No change to either shipping writer, no timing claim and no approval of PK-30.",
+    "Passed 23 default and 30 all-feature standalone tests, strict Clippy on both configurations, formatting, generation checks and 28 documentation tests. The codec audit verified 512 cells and 256 ratios. The RPC audit verified 488 measured, 24 blocked and 366 comparisons against historical source."
    ]
   },
   {
