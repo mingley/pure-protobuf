@@ -1581,6 +1581,83 @@ fn reflected_child_size_crosses_a_length_prefix_boundary() {
 }
 
 #[test]
+fn reflected_scalar_siblings_use_separate_prefixes_and_multibyte_tags() {
+    use std::sync::Arc;
+
+    let field = |name, number, kind| {
+        let mut field = FieldDescriptor::new(
+            name,
+            number,
+            FieldType::Message,
+            Cardinality::Optional,
+            Presence::Explicit,
+        );
+        field.message = Some(Arc::new(
+            MessageDescriptor::builder(name)
+                .field(FieldDescriptor::new(
+                    "data",
+                    20,
+                    kind,
+                    Cardinality::Optional,
+                    Presence::Explicit,
+                ))
+                .build(),
+        ));
+        field
+    };
+    let parent = MessageDescriptor::builder("nested.Wrappers")
+        .field(field("Blob", 16, FieldType::Bytes))
+        .field(field("Label", 17, FieldType::String))
+        .build();
+
+    // The child tag takes two bytes and the data length takes one.
+    // The outer length changes width between the two siblings.
+    let mut wire = vec![0x82, 1, 127, 0xa2, 1, 124];
+    wire.extend([0xff; 124]);
+    wire.extend([0x8a, 1, 128, 1, 0xa2, 1, 125]);
+    wire.extend([b'x'; 125]);
+    let message = DynamicMessage::parse_with(Arc::new(parent), &wire).unwrap();
+    assert_reflected_output(&message, &wire);
+}
+
+#[test]
+fn reflected_scalar_child_respects_presence_and_unknowns() {
+    use std::sync::Arc;
+
+    let mut item = FieldDescriptor::new(
+        "item",
+        1,
+        FieldType::Message,
+        Cardinality::Optional,
+        Presence::Explicit,
+    );
+    item.message = Some(person_desc());
+    let mut parent = DynamicMessage::new(Arc::new(
+        MessageDescriptor::builder("nested.Envelope")
+            .field(item)
+            .build(),
+    ));
+
+    // An implicit zero disappears but the child remains present.
+    let mut child = DynamicMessage::new(person_desc());
+    child.set(1, Value::Int32(0));
+    parent.set(1, Value::Message(child));
+    assert_reflected_output(&parent, &[10, 0]);
+
+    // Explicit empty string, negative int32, and a scalar with unknowns.
+    let mut negative = vec![8];
+    negative.extend([0xff; 9]);
+    negative.push(1);
+    for payload in [vec![26, 0], negative, vec![8, 42, 80, 1]] {
+        let child = DynamicMessage::parse_with(person_desc(), &payload).unwrap();
+        parent.set(1, Value::Message(child));
+        let mut expected = vec![10, u8::try_from(payload.len()).unwrap()];
+        expected.extend(payload);
+        assert_reflected_output(&parent, &expected);
+    }
+}
+
+#[test]
 fn reflected_preflight_keeps_child_lengths_with_their_values() {
     use std::sync::Arc;
 

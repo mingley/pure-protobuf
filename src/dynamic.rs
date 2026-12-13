@@ -1641,14 +1641,16 @@ impl DynamicMessage {
     // Owned vectors can reserve the header and payload together. Passing
     // the reservation here keeps WireOut unchanged for caller-provided sinks.
     fn write_to<W: wire::WireOut>(&self, out: &mut W, reserve: impl Fn(&mut W, usize) + Copy) {
-        self.write_with(out, reserve, |_| None);
+        self.write_with(out, reserve, |_, _, _| false);
     }
 
+    // The callback returns true only after writing the entire field.
+    // Fallback and recursive writes stay on the ordinary buffered path.
     fn write_with<W: wire::WireOut>(
         &self,
         out: &mut W,
         reserve: impl Fn(&mut W, usize) + Copy,
-        size: impl Fn(&DynamicMessage) -> Option<u64> + Copy,
+        try_write_child: impl Fn(&DynamicMessage, &mut W, &FieldDescriptor) -> bool + Copy,
     ) {
         // Skip the descriptor and map walk for empty and unknown-only messages.
         if self.fields.is_empty() {
@@ -1662,12 +1664,40 @@ impl DynamicMessage {
         }
         for (number, val) in &self.fields {
             if let Some(field) = self.desc.field(*number) {
-                write_field_value(field, val, out, reserve, size);
+                write_field_value(field, val, out, reserve, try_write_child);
             } else {
                 write_untyped(*number, val, out);
             }
         }
         self.unknown.encode(out);
+    }
+
+    // On fresh output, look through a single scalar field while its
+    // value is in hand. Never walk another subtree to compute a prefix.
+    fn try_write_scalar_child(&self, out: &mut Vec<u8>, parent: &FieldDescriptor) -> bool {
+        if self.fields.len() != 1 || uses_group_encoding(parent) {
+            return false;
+        }
+        let Some((&number, FieldValue::Singular(value))) = self.fields.first_key_value() else {
+            return false;
+        };
+        if matches!(value, Value::Message(_))
+            || !self.unknown.fields.is_empty()
+            || self.desc.message_set_wire_format
+        {
+            return false;
+        }
+        let Some(field) = self.desc.field(number) else {
+            return false;
+        };
+        if field.presence == Presence::Implicit && value.is_implicit_default() {
+            return false;
+        }
+        let len = scalar_size(field, value);
+        out.reserve(key_len_value_len(parent.number, len) as usize);
+        wire::encode_len_header(out, parent.number, len);
+        write_scalar(field, value, out);
+        true
     }
 
     fn write_prefixed(&self, out: &mut impl wire::WireOut, number: u32, len: u64) {
@@ -1855,7 +1885,7 @@ fn write_field_value<W: wire::WireOut>(
     val: &FieldValue,
     out: &mut W,
     reserve: impl FnOnce(&mut W, usize),
-    size: impl Fn(&DynamicMessage) -> Option<u64> + Copy,
+    try_write_child: impl Fn(&DynamicMessage, &mut W, &FieldDescriptor) -> bool + Copy,
 ) {
     match val {
         FieldValue::Singular(v) => {
@@ -1863,8 +1893,7 @@ fn write_field_value<W: wire::WireOut>(
                 return;
             }
             if let Value::Message(m) = v {
-                if let Some(len) = size(m) {
-                    m.write_prefixed(out, field.number, len);
+                if try_write_child(m, out, field) {
                     return;
                 }
             }
@@ -2215,7 +2244,11 @@ impl<'msg> IntoMut<'msg> for DynamicMessageMut<'msg> {
 impl Serialize for DynamicMessage {
     fn serialize(&self) -> Result<Vec<u8>, SerializeError> {
         let mut out = Vec::new();
-        self.write_to(&mut out, Vec::reserve);
+        self.write_with(
+            &mut out,
+            Vec::reserve,
+            DynamicMessage::try_write_scalar_child,
+        );
         wire::check_size(out.len() as u64)?;
         Ok(out)
     }
@@ -2232,7 +2265,13 @@ impl Serialize for DynamicMessage {
         self.write_with(
             out,
             |_, _| {},
-            |m| last.and_then(|(child, len)| std::ptr::eq(child, m).then_some(len)),
+            |m, out, field| {
+                let Some((_, len)) = last.filter(|(child, _)| std::ptr::eq(*child, m)) else {
+                    return false;
+                };
+                m.write_prefixed(out, field.number, len);
+                true
+            },
         );
         Ok(())
     }
