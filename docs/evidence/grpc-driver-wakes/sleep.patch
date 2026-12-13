@@ -1,0 +1,20 @@
+--- a/rpc-bench/src/load.rs
++++ b/rpc-bench/src/load.rs
+@@ -858,14 +858,10 @@ impl LoadGenerator {
+             if driver_wait && t_sched > now {
+                 // Yield for cancellation before waiting. Sleep
+-                // toward the original deadline, then spin for at most 60 us.
++                // to the original deadline without a final spin.
+                 tokio::task::yield_now().await;
+                 let remaining = t_sched.saturating_duration_since(Instant::now());
+-                let coarse = remaining.saturating_sub(Duration::from_micros(60));
+-                if !coarse.is_zero() {
+-                    std::thread::sleep(coarse);
+-                }
+-                while Instant::now() < t_sched {
+-                    std::hint::spin_loop();
++                if !remaining.is_zero() {
++                    std::thread::sleep(remaining);
+                 }
+             } else if t_sched > now {
+                 tokio::time::sleep(t_sched - now).await;
