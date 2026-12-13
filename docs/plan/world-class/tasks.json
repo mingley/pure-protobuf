@@ -5497,6 +5497,60 @@
    ]
   },
   {
+   "id": "PK-19i",
+   "title": "Measure generated merge overhead when unknown-field capture moves out of line",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-19h"
+   ],
+   "read": [
+    "src/wire.rs",
+    "src/codegen/parse.rs",
+    "src/gen_support.rs",
+    "tests/proof/codec_benchmark/",
+    "docs/evidence/varint-merge-20261213/splits/",
+    "docs/evidence/scalar-merge-20261213/"
+   ],
+   "write": [
+    "docs/evidence/varint-merge-20261213/unknown/",
+    "docs/evidence/varint-merge-20261213/splits/README.md",
+    "docs/gap-audit.md",
+    "tests/runtime.rs"
+   ],
+   "deliverable": "Measure an isolated generator edit which keeps unknown capture, allocation and insertion together in a non-inlined helper. Ship a focused compatibility regression and evidence. Gate any generator rollout separately.",
+   "accept": [
+    "Profile and save counters before editing. Target at least 2% fewer instructions on split1 and split2. No primary control may regress over 1%. Compare generated size, CPU on both links and complete reads. Preserve the previous public API.",
+    "Verify order, unknowns with known numbers but different wire types, truncation, groups, cached sizes and complete reads. Keep differential, conformance, regeneration and compatibility checks mandatory before changing production code."
+   ],
+   "checks": [
+    "core-lib",
+    "devloop-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A6",
+    "A13",
+    "B8",
+    "F1"
+   ],
+   "relates": [
+    "PK-19",
+    "BM-03"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop on d41a388529593e995d17430dbd58fb899bfd27ad. Run python3 -B docs/evidence/varint-merge-20261213/unknown/replay.py. Both links added 80 simulated instructions per 80 fields with the isolated unknown-field helper. The stock comparator rejected 11 of 14 cases. Allocations stayed flat. Executable text shrank by 80 and 191 bytes. No generator or runtime change.",
+    "One known varint used 7.72–9.43% less CPU in the trial but unknown groups lost 62/64 pairs. The helper lost 194/384 pairs across six split sizes. Baseline reached 1.04–1.40× on known fields against the faster of two Prost 0.14.4 readings. No cross-peer performance claim for unknown retention.",
+    "5ba7ae0b48a1fbf955c24ce15847db32f1412e0b. Run cargo test --locked -p pbrs --test runtime failed_merge_keeps_complete_unknowns. Both borrowed and shared byte inputs retain complete unknowns after three interrupted merges. Google pure Python and upb 7.35.1 matched. Stable, 1.85 and Clippy passed for the test. Full conformance and regeneration remain required for a production generator edit.",
+    "PK-19 / BM-03. Try matching common one-byte scalar tags as whole keys before the generic decoder. Keep nonminimal, multi-byte, unknown, wrong-wire, empty and interrupted controls. Measure generated size and complete reads across small and large schemas on both links."
+   ]
+  },
+  {
    "id": "GN-01",
    "title": "Attribute downstream compile-time costs",
    "lane": "GN",

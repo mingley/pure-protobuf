@@ -61,11 +61,9 @@ the trial out of the runtime. The size of its CPU effect is uncertain.
 
 The baseline adds 42 simulated instructions per extra call, including
 the caller loop. The slow varint reader accounts for 39% of instructions
-with 80 calls and 58% with one call. **Next test** the cost of entering
-[generated merge code](../../../../src/codegen/parse.rs). Try moving
-unknown-field capture and insertion together out of the common path.
-Measure both known and unknown fields, wrong wire types, empty input,
-error recovery, binary size and complete-message CPU before adopting it.
+with 80 calls and 58% with one call. [Moving unknown-field handling out
+of line](../unknown/README.md) left the additional cost per call
+unchanged and raised the instruction count by 80 in every split case.
 
 ## What survives an error?
 

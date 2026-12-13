@@ -1,0 +1,76 @@
+{
+  "sha256": {
+    "trial.time": "a4d9172c2534793f66b511ad6168289fadb534465fd281a79b7b3659cdd8ed3e",
+    "trial.alloc": "5f3f2684fdc36726fd3dbe669ff8f1c81b1eeb9f86982eaf7115f02473789615"
+  },
+  "split1": {
+    "ir": 10401.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "split2": {
+    "ir": 8721.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "split4": {
+    "ir": 7881.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "split8": {
+    "ir": 7461.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "split16": {
+    "ir": 7251.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "split80": {
+    "ir": 7083.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "empty1": {
+    "ir": 31.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "one1": {
+    "ir": 96.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "unknown1": {
+    "ir": 519.0,
+    "calls": 2.0,
+    "bytes": 152.0
+  },
+  "wrong1": {
+    "ir": 699.0,
+    "calls": 3.0,
+    "bytes": 154.0
+  },
+  "group1": {
+    "ir": 976.0,
+    "calls": 4.0,
+    "bytes": 304.0
+  },
+  "mixed1": {
+    "ir": 796.0,
+    "calls": 2.0,
+    "bytes": 152.0
+  },
+  "truncated1": {
+    "ir": 653.0,
+    "calls": 2.0,
+    "bytes": 152.0
+  },
+  "mismatch1": {
+    "ir": 622.0,
+    "calls": 2.0,
+    "bytes": 152.0
+  }
+}
