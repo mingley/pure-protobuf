@@ -241,6 +241,39 @@ fn fixed_appends_replace_cached_bytes_only_after_validation() {
 }
 
 #[test]
+fn lazy_packed_runs_apply_the_root_frame_sharing_policy() {
+    for (root_len, len, share) in [
+        (1024, 1, true),
+        (1025, 1, false),
+        (4096, 1023, false),
+        (4096, 1024, true),
+        (65536, 4095, false),
+        (65536, 4096, true),
+    ] {
+        let root = Wire::from_bytes(crate::rt::Bytes::from(vec![1; root_len]));
+        // The intermediate window must not hide the enclosing frame size.
+        let nested = root.window(1, len + 3);
+        let mut ids = PackedI64::new();
+        ids.append_wire(nested.window(1, len + 1)).unwrap();
+        let inner = ids.inner.as_ref().unwrap();
+        assert!(inner.decoded.get().is_none());
+        let retained = inner.wire.as_ref().unwrap();
+        assert_eq!(retained.is_shared(), share, "root={root_len}, len={len}");
+        assert_eq!(retained.as_slice(), &root.as_slice()[2..len + 2]);
+        assert!(ids.iter().copied().eq(std::iter::repeat_n(1, len)));
+    }
+
+    let private = Wire::from_slice(&[1; 4096]);
+    let mut ids = PackedI64::new();
+    ids.append_wire(private.window(5, 6)).unwrap();
+    let retained = ids.inner.as_ref().unwrap().wire.as_ref().unwrap();
+    assert_eq!(
+        retained.as_slice().as_ptr(),
+        private.as_slice()[5..].as_ptr()
+    );
+}
+
+#[test]
 fn varint_runs_keep_the_first_payload_lazy_and_reuse_shared_input() {
     let data = [0x0a, 2, 0x81, 0];
     let mut root = None;
@@ -498,6 +531,21 @@ fn check_append_recovery(
     append(&mut packed, &[2]).expect("new valid run");
     assert_eq!(packed.packed_bytes(), Some([0].as_slice()));
     assert_eq!(packed.iter().copied().collect::<Vec<_>>(), [0]);
+}
+
+#[test]
+fn recovered_packed_field_detaches_a_short_shared_run() {
+    let mut packed = Packed::<Custom>::new();
+    packed.push(7);
+    ERROR_DECODE.with(|flag| flag.set(true));
+    assert!(packed.append_wire(Wire::from_slice(&[3])).is_err());
+
+    let root = Wire::from_bytes(crate::rt::Bytes::from(vec![1; 4096]));
+    packed.append_wire(root.window(5, 6)).unwrap();
+    let inner = packed.inner.as_ref().unwrap();
+    assert!(inner.decoded.get().is_none());
+    assert!(!inner.wire.as_ref().unwrap().is_shared());
+    assert_eq!(packed.as_slice(), &[1]);
 }
 
 #[test]

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `pbrs` now copies a small packed payload when keeping it would hold
+  a disproportionately large shared `Bytes` input alive. This costs one
+  extra allocation for that payload. Other fields can still retain the input.
+
 - `pbrs-grpc` now returns `Ok(None)` on a delayed first read when a
   server-streaming or bidirectional response [ended in the initial headers](docs/service-config.md#can-i-read-trailers-after-the-deadline)
   with OK before the deadline. Read custom fields on `Response::metadata()`.

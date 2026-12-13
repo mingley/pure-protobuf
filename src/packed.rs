@@ -349,6 +349,17 @@ pub type PackedF32 = Packed<Ieee32>;
 pub type PackedF64 = Packed<Ieee64>;
 pub type PackedBool = Packed<Bools>;
 
+// Keep the first run lazy without pinning a large shared frame for a
+// small payload. Later runs decode immediately and need no private copy.
+fn retain_packed_run(wire: Wire) -> Wire {
+    let payload = wire.as_slice();
+    if wire.should_window_span(payload.len()) {
+        wire
+    } else {
+        Wire::from_slice(payload)
+    }
+}
+
 struct PackedInner<C: PackedCodec> {
     wire: Option<Wire>,
     decoded: OnceLock<Vec<C::Elem>>,
@@ -529,6 +540,9 @@ impl<C: PackedCodec> Packed<C> {
 
     /// Append a packed payload, keeping the first run for lazy decoding.
     ///
+    /// Small runs in a large shared frame copy just their payload according
+    /// to [`Wire::should_window_span`]. Private windows keep their backing.
+    ///
     /// As with [`Self::append_bytes`], a validation error preserves the field.
     /// Merging runs may decode the earlier payload. A decode error in
     /// either run clears the field and returns that error.
@@ -540,13 +554,13 @@ impl<C: PackedCodec> Packed<C> {
         match self.inner.as_mut() {
             None => {
                 self.inner = Some(Box::new(PackedInner {
-                    wire: Some(w),
+                    wire: Some(retain_packed_run(w)),
                     decoded: OnceLock::new(),
                     encoded: OnceLock::new(),
                 }));
             }
             Some(i) if i.decoded.get().is_none() && i.wire.is_none() => {
-                i.wire = Some(w);
+                i.wire = Some(retain_packed_run(w));
             }
             Some(_) => {
                 let mut items = self.take_vec()?;

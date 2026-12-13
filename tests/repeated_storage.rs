@@ -374,6 +374,33 @@ fn empty_packed_runs_need_no_backing_on_shared_input() -> Result<(), pbrs::Parse
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
+fn small_packed_field_releases_large_shared_input() -> Result<(), pbrs::ParseError> {
+    use pbrs::gencode::TestAllTypesProto3;
+    use pbrs::rt::Bytes;
+    use pbrs::{Parse, Serialize};
+    use std::sync::Arc;
+
+    // Repeated writes of optional_int32 grow the input without retaining
+    // other fields. Field 76 has a single packed value.
+    let mut input = [8, 1].repeat(32_766);
+    input.extend([0xe2, 4, 1, 7]);
+    let owner: Arc<[u8]> = input.into();
+    let original = Arc::downgrade(&owner);
+    let mut message = TestAllTypesProto3::parse_bytes(Bytes::from_owner(owner))?;
+    assert!(
+        original.upgrade().is_none(),
+        "packed field kept 64 KiB alive"
+    );
+    assert_eq!(message.optional_int32(), 1);
+    assert!(message.packed_int64().iter().eq([7]));
+    assert_eq!(message.serialize().unwrap(), [8, 1, 0xe2, 4, 1, 7]);
+    message.packed_int64_mut().push(8);
+    assert_eq!(message.serialize().unwrap(), [8, 1, 0xe2, 4, 2, 7, 8]);
+    Ok(())
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
 fn packed_varint_parse_reuses_an_existing_shared_input() -> Result<(), Box<dyn std::error::Error>> {
     use pbrs::gencode::TestAllTypesProto3;
     use pbrs::rt::Bytes;
