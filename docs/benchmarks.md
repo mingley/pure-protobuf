@@ -220,6 +220,24 @@ For example, it can write 32 sensor readings at a time. Each group has
 its own tag and byte length. Assemble the complete message before calling
 `Parse::parse`. The generated accessor returns the readings in wire order.
 
+**How many slots should I reserve?** For `int64`, three payload bytes
+can hold two values (`07 80 01` encodes 7 and 128) or three (`01 02 03`
+encodes 1, 2 and 3). Sending those two runs produces five values. If
+you have the count from your application, use it when
+[appending payloads](#append-a-packed-payload). If all you have is the
+message, let the generated parser size the buffer.
+
+In the [five-value example](evidence/packed-split-growth-20261213/README.md),
+calling `reserve(5)` on an empty `PackedI64` before `append_bytes` reduced
+allocation requests from four to two, including setup and the first read.
+This is an existing low-level API. [Compare generated reads with Prost](evidence/packed-split-growth-20261213/README.md#generated-reads-against-prost)
+or run the example and see the counts on your machine.
+
+```sh
+cargo test --locked -p pbrs --doc 'Packed<C>::reserve'
+cargo test --locked -p pbrs --test repeated_storage packed_split_growth -- --nocapture
+```
+
 For packed `fixed32`, `sfixed32`, `float`, `fixed64`, `sfixed64` and `double`,
 the parser keeps the first payload for lazy decoding. When a second
 nonempty run arrives, the parser knows how many values fit in both and

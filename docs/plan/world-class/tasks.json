@@ -3640,6 +3640,61 @@
    ]
   },
   {
+   "id": "PK-04af",
+   "title": "Measure first growth when two short packed runs already contain five values",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04ae"
+   ],
+   "read": [
+    "docs/evidence/packed-merge-20261213/",
+    "docs/evidence/packed-empty-20261213/",
+    "docs/evidence/packed-mask-20261213/",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-split-growth-20261213/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Trace vector growth when the first two validated payloads can prove more than four int64 values. Check if one bounded reservation can help without sizing from payload length or assuming a third occurrence.",
+   "accept": [
+    "Compare actual generated reads of two short runs with 4, 6 and 8 total IDs, three and eight runs, and longer input against Prost. Keep the one-run, cached read, frame, wide and allocation controls, p50 and p99, CPU, elapsed and instructions. Apply the dev-loop gates.",
+    "Test four and five values, overlong and truncated payloads, cache and owner release, and caller storage. Run both Google peers and the applicable stable, MSRV, docs and conformance checks. Retain evidence of any held experiment."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "PK-04af measured b8403d82f9dd4d6f44a28b8ee01bf90da65088f6. Tests and reserve guide at 98e07e0a1468cd3e29207c7ce71347f31fa0a864. Keep automatic growth unchanged. Run python3 -B docs/evidence/packed-split-growth-20261213/generated.py for the captures and read docs/evidence/packed-split-growth-20261213/README.md for the three trials.",
+    "Dev-loop only. Two validated runs of five, six or eight mixed int64 values used one fewer request and 19–23% fewer instructions with the bounded trial. Even so, nine of 32 full generated reads slowed by over 1% on both CPUs. The baseline and trial both lost all 24 short reads to Prost 0.14.4. Neither reached 3× on any full read. The six 256-ID trial reads reached 1.16–1.50×.",
+    "Run cargo test --locked -p pbrs --test repeated_storage packed_split_growth -- --nocapture. With a known count, reserving five on an empty PackedI64 took two requests for 144 bytes instead of four for 224 through setup, two slice appends and the first read. This existing API requires an application-supplied count.",
+    "Both generated Rust parsers, protoc 35.1 and Python upb 7.35.1 merged an overlong 2 and rejected a split varint. Stable 382, Rust 1.85 320, upstream 248 tests passed. The Google runner passed 6,540 cases on each of three passes. Next isolate a fixed four-slot start without inspecting payload bytes. Check all 32 reads including four IDs, eight pairs and padded frames before considering another estimator."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
