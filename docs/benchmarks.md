@@ -310,9 +310,11 @@ If all you need to do is forward a message, you can skip iterating over
 the IDs. The parser checks the packed bytes immediately. It can defer
 decoding a single run until you read it. When benchmarking an application
 that uses the IDs, include that first read. In a
-[local comparison with Prost](evidence/packed-validate-20261212/README.md#comparison-with-prost),
-parsing and dropping 256 mixed IDs ran about 6.3× as fast. Including a sum
-over the IDs brought the ratio to 1.1×. Small split fields still lost.
+[local comparison with Prost 0.14.4](evidence/packed-first-allocation-20261213/README.md#why-count-the-first-read),
+parsing and summing 256 mixed IDs from a slice ran 1.56× as fast as
+Prost with a single packed run and 1.26× with eight runs. With just
+one one-byte ID, Prost was about three times as fast. Include small
+messages in your workload even if the largest batches look promising.
 
 Preserve the order of values from your application when building a
 benchmark. In a [generated full-read comparison](evidence/packed-runs-20261213/README.md),
@@ -336,6 +338,14 @@ Compare values when checking interoperability. A nested message can keep its
 original split encoding until edited. Re-encoding its fields can combine
 the runs into one. A truncated varint must still fail at the end of its
 run, even when a valid field follows.
+
+**Why would another reader accept a value that pbrs rejects?** An
+`int64` can take ten bytes. Only one bit is left for the tenth byte,
+so it must be `00` or `01`. Nine `80` bytes followed by `02` overflow.
+Both pbrs and Prost reject that value. In the [same example](evidence/packed-first-allocation-20261213/README.md#the-tenth-byte),
+protoc 35.1 and Python upb 7.35.1 return zero. If the ninth byte
+ended the integer, `02` starts a new value and is valid. Try both
+cases with `cargo test --locked -p pbrs --test runtime short_packed_varints`.
 
 For IDs of different widths, check the [first read and the byte boundaries](evidence/packed-widths-20261213/README.md).
 Run `cargo test --locked -p pbrs --test runtime packed_uint64_pairs` to

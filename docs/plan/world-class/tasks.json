@@ -3695,6 +3695,64 @@
    ]
   },
   {
+   "id": "PK-04ag",
+   "title": "Isolate first allocation and validation costs in short packed runs",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04af"
+   ],
+   "read": [
+    "docs/evidence/packed-split-growth-20261213/",
+    "docs/evidence/packed-merge-20261213/",
+    "src/packed.rs",
+    "src/wire.rs",
+    "tests/repeated_storage.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-first-allocation-20261213/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "CHANGELOG.md",
+    "src/wire.rs",
+    "tests/runtime.rs"
+   ],
+   "deliverable": "Test the initial four-slot allocation independently of any byte-count estimate when two short validated runs meet. Keep the current runtime if the change misses the development thresholds. After ruling out growth alone, independently test final-byte validation strictly below ten bytes on the same base. Never combine the two estimates.",
+   "accept": [
+    "Repeat the 32 generated reads against matched Prost. Target both ownership modes at four, five, six and eight IDs in two runs. Include CPU, elapsed time, instructions, allocation requests and bytes, tail samples and the earlier one-run, cached, frame, owner and wide controls. Keep the 1% guard on primary cases.",
+    "Keep bulk and caller storage behavior, failed or truncated appends, canonicalization and the existing four- and five-value limits. Check the public entry points, both Google peers, stable Rust, MSRV and relevant gates. Publish any negative result with the next experiment.",
+    "For validation, compare every continuation mask through ten bytes and the three classes of terminators with the scalar oracle. Check both Rust parsers and the Google peers. Target the four- and nine-byte single-run reads and the eight bytes of four two-byte values. Keep the 32 original cases and add one-byte, tenth-byte and bulk controls. Preserve range and truncation errors."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "PK-04ag measured 7182f5597e9c19cdf710610a3eb0cdcd76ab544e. Tests at b23ee28ed2835a0a48506fc51274c081475e8008. The parser and storage policy are unchanged. Run python3 -B docs/evidence/packed-first-allocation-20261213/validation.py and python3 -B docs/evidence/packed-first-allocation-20261213/controls.py. See the same directory’s README for the 32-case comparison, 40-case expansion and exact build commands.",
+    "Dev-loop only. Four initial slots cut 2.97–4.77% of instructions on eight targets with unchanged request counts. Four of 32 full reads regressed by over 1% on both CPUs. Whole-payload validation saved 2.09–4.23% on four targets but slowed the 16-ID shared split again in a longer repeat. Both builds trailed Prost 0.14.4 on 31/40 and reached 3× on 0/40. A separate last-nine-byte trial missed the instruction target and stopped before timing.",
+    "Run cargo test --locked -p pbrs --lib short_varint_validation and cargo test --locked -p pbrs --test runtime short_packed_varints. All 262,140 comparisons matched the scalar result. Both generated Rust parsers, Prost, protoc 35.1 and Python upb 7.35.1 agreed on ten valid reads and nine truncations. The Rust readers reject a tenth byte of 02 after nine continuation bytes. The two Google readers returned zero.",
+    "Stable 384, Rust 1.85 322, upstream 248 tests passed. All three Google conformance passes completed 6,540 cases each. Next trace storage through parse, first read, second read and drop for zero, one and four IDs. On one ID, pbrs made three requests for 160 bytes and Prost one for 32. Keep sparse messages, frame and owner controls."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
