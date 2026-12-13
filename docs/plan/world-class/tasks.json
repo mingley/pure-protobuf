@@ -16594,6 +16594,57 @@
    ]
   },
   {
+   "id": "GF-07z",
+   "title": "Count a returned server refusal on a direct single-request call during cancellation",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07y"
+   ],
+   "read": [
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/binlog/logger.rs",
+    "docs/retry-contract.md",
+    "pbrs-grpc/src/service_config.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/retry.rs",
+    "pbrs-grpc/tests/telemetry/peer_expiry/throttle.rs",
+    "docs/service-config.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Resolve the two direct calls that returned a negative pushback but permitted an extra retry after cancellation during logging. Keep policy attempts distinct from single sends.",
+   "accept": [
+    "Check unary and server-streaming requests with direct refusal, an unlisted status and a final retained attempt under a real method policy. Verify which outcomes spend tokens at both sides of the next retry threshold.",
+    "Preserve caller cancellation, transport, replay overflow and foreign error controls. A late refusal cannot start a new send. Validate the shared budget by checking the peer's actual request and previous-attempt headers."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "At dbd89804f3feac2eede2561a710d8b0a72d36919 direct unary and server-streaming calls returned UNAVAILABLE and negative pushback when the caller cancelled inside ServerTrailer. Both allowed an extra probe retry at four tokens. At dda99e85c756340c8f3e8fb877c655dcf991df46 each refusal costs one token, with no new attempt on the cancelled call. A configured policy still accounts before delivering its selected trailer.",
+    "Run cargo test --locked -p pbrs-grpc --test telemetry peer_expiry::throttle. The generated clients passed 80 immediate and delayed cases, 24 cancelled uploads, 16 cancellation cases with a single request and four controls after a real retry. With two UNAVAILABLE attempts and one failed probe, six tokens suppress the next retry and eight permit it. The peer checks the method, message, request end and previous-attempt headers. The 124 cases passed three additional stable runs. See docs/service-config.md#what-if-i-cancel-while-the-client-logs-a-trailer.",
+    "Run cargo test --locked -p pbrs-grpc --lib client::retry:: for direct, forwarded, cancelled policy, hedge and replay overflow controls. On dda99e85c756340c8f3e8fb877c655dcf991df46, Rust 1.100 passed 1296 tests across 17 suites including native RPC, gaps, hostile, message size, retry policy, deadlines, telemetry and streaming final status. Rust 1.85 passed 1087 tests across five suites. Focused Clippy and all 27 documentation tests passed.",
+    "scripts/grpc-interop.sh passed 18 native cases and 14 per direction against grpc-go dd51b1c90aaf in plaintext and over TLS. Four unsupported compression cases per direction remain skipped. All 18 mTLS cases were native only. The controlled cancellation race uses a scripted HTTP/2 peer. Next isolate a ServerMessage callback, including cancellation before the next read. No throughput, fleet load or SDK parity claim."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "GF-04",
+    "FL-09"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

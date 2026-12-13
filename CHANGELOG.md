@@ -4,10 +4,10 @@
 
 - `pbrs-grpc` now counts a qualifying peer failure once toward the
   [shared retry budget](docs/service-config.md#does-a-slow-logger-change-the-retry-budget)
-  even when binary logging runs past the deadline. This also applies
-  when you [cancel an upload during trailer logging](docs/service-config.md#what-if-i-cancel-while-the-client-logs-a-trailer)
-  and the call returns the peer error. This prevents an extra retry on
-  the next call. Local cancellation still costs no token.
+  even when binary logging runs past the deadline or you
+  [cancel during trailer logging](docs/service-config.md#what-if-i-cancel-while-the-client-logs-a-trailer).
+  This prevents an extra retry on the next call for all four native
+  RPC shapes. A returned local cancellation still costs no token.
 
 - `pbrs-grpc` now preserves a peer's `CANCELLED` or `UNAVAILABLE`
   trailer when a binary log callback crosses the deadline during a

@@ -677,25 +677,24 @@ cargo test --locked -p pbrs-grpc --test telemetry peer_expiry::throttle
 
 ### What if I cancel while the client logs a trailer?
 
-Check the result returned to your code. A native upload can log both
-`ServerTrailer` and `Cancel` if you call `CallHandle::cancel()` while
-the sink is handling the trailer. The [cancellation event](https://github.com/grpc/proposal/blob/master/A16-binary-logging.md#L78-L84)
+Check the result returned to your code. All four native call shapes can
+log both `ServerTrailer` and `Cancel` if you call `CallHandle::cancel()`
+while the sink handles the trailer. The [cancellation event](https://github.com/grpc/proposal/blob/master/A16-binary-logging.md#L78-L84)
 records your request. It does not tell you which result won.
 
-- If a client-streaming call or a bidi call awaiting headers returns
-  the server's refusal to retry, it costs one token. The same applies
-  to a client-streaming call that receives a reply and then returns a
-  [qualifying peer error](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#L161-L167).
-  Cancelling during logging cannot give the next RPC an extra retry.
-- Once you have a bidi response stream, `Streaming::message()` checks
-  for cancellation again after polling the wire. If that read returns
-  a local `CANCELLED`, it costs no token, even when the logged trailer
-  contains a retryable error.
+| What the native client returns | Effect on the shared retry budget |
+| --- | --- |
+| A peer error with `grpc-retry-pushback-ms: -1` on a method without a retry policy | One token spent. The refusal counts even if this method cannot retry. |
+| A retryable error on the last attempt of a unary or server-streaming call | One token spent per qualifying attempt. Only the final trailer reaches the sink. |
+| A client-streaming reply followed by a qualifying peer error | One token spent for that failure. |
+| A local `CANCELLED` from `Streaming::message()` | No token spent for the cancelled read. This includes a server-streaming or bidi read that observes cancellation just after polling the wire. |
 
-The [upload test](../pbrs-grpc/tests/telemetry/peer_expiry/throttle.rs)
-waits for a complete request message with the sender still open.
-It cancels from another thread while the callback waits, then checks
-the next call's attempt headers at both balances in the table above.
+The [generated client tests](../pbrs-grpc/tests/telemetry/peer_expiry/throttle.rs)
+cancel from another thread while the sink waits. They check the next
+call's attempt headers against [A6 throttling](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#L161-L167).
+For example, after two failed attempts and one failure on the next call,
+a six-token bucket has three left and retries stop. An eight-token bucket
+has five left and the next retry can proceed.
 
 ```sh
 cargo test --locked -p pbrs-grpc --test telemetry cancelling_during_a_trailer
