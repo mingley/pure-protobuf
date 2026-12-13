@@ -58,12 +58,26 @@ fn trailer_code(record: &LogRecord) -> Option<u32> {
 struct TrailerSink {
     captured: VecSink,
     delayed: bool,
+    cancel: std::sync::Mutex<Option<pbrs_grpc::CallHandle>>,
 }
 
 impl Sink for TrailerSink {
     fn emit(&self, record: &LogRecord) {
         self.captured.emit(record);
-        if self.delayed && trailer_code(record).is_some() {
+        if trailer_code(record).is_none() {
+            return;
+        }
+        // Cancel may itself emit a log entry. Release the lock before waiting.
+        let handle = self.cancel.lock().unwrap().take();
+        if let Some(handle) = handle {
+            let (done, wait) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                handle.cancel();
+                done.send(()).unwrap();
+            });
+            wait.recv_timeout(Duration::from_secs(5)).unwrap();
+        }
+        if self.delayed {
             // The synchronous callback runs after the client has the peer status.
             // Advance the paused clock before returning, without a wall-clock race.
             let mut advance = std::pin::pin!(tokio::time::advance(Duration::from_secs(6)));
@@ -81,6 +95,7 @@ async fn observed_channel(
     let sink = Arc::new(TrailerSink {
         captured: VecSink::new(),
         delayed,
+        cancel: Default::default(),
     });
     let channel = Channel::from_io(client_io, "localhost")
         .await

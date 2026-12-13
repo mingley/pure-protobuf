@@ -1,6 +1,6 @@
 //! Infer the shared retry balance from requests seen by the next unary handler.
 
-use super::{Rpc, observed_channel, req};
+use super::{EventType, Rpc, observed_channel, req};
 use bytes::Bytes;
 use pbrs_grpc::hello::{GreeterClient, HelloReply};
 use pbrs_grpc::{Code, Pushback, Request};
@@ -31,7 +31,15 @@ impl Outcome {
     }
 }
 
-async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, delayed: bool) -> bool {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Callback {
+    Immediate,
+    Expire,
+    Cancel,
+}
+
+async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, callback: Callback) -> bool {
+    let delayed = callback == Callback::Expire;
     let code = if matches!(outcome, Outcome::StreamUnlisted) {
         Code::InvalidArgument
     } else {
@@ -49,6 +57,22 @@ async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, delayed: bool) -> bool
             Rpc::Bidi => "/helloworld.Greeter/StreamHello",
         };
         assert_eq!(request.uri().path(), path);
+        // Make cancellation race the selected trailer on a live upload, not
+        // connection setup, admission or a queued first send.
+        if callback == Callback::Cancel {
+            let expected = b"\0\0\0\0\x09\x0a\x07request";
+            let mut body = request.into_body();
+            let mut data = Vec::new();
+            while data.len() < expected.len() {
+                let chunk = tokio::select! {
+                    chunk = body.data() => chunk.unwrap().unwrap(),
+                    _ = conn.accept() => panic!("unexpected second request"),
+                };
+                data.extend_from_slice(&chunk);
+            }
+            assert_eq!(data, expected);
+            assert!(!body.is_end_stream());
+        }
         let head = http::Response::builder().header("content-type", "application/grpc");
         let mut end = http::HeaderMap::new();
         end.insert("grpc-status", (code as u32).into());
@@ -119,12 +143,18 @@ async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, delayed: bool) -> bool
         Rpc::ServerStream => client.server_hello(single).await,
         Rpc::ClientStream => {
             let (tx, call) = client.client_hello(upload);
+            if callback == Callback::Cancel {
+                *sink.cancel.lock().unwrap() = Some(call.handle());
+            }
             tx.send(req("request")).await.unwrap();
             keep = Some(tx);
             Err(call.await.unwrap_err())
         }
         Rpc::Bidi => {
             let (tx, call) = client.stream_hello(upload);
+            if callback == Callback::Cancel {
+                *sink.cancel.lock().unwrap() = Some(call.handle());
+            }
             tx.send(req("request")).await.unwrap();
             keep = Some(tx);
             call.await
@@ -139,12 +169,21 @@ async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, delayed: bool) -> bool
     } else {
         result.unwrap_err()
     };
-    assert_eq!(status.code(), code);
-    assert_eq!(status.message(), "peer");
-    assert_eq!(
-        status.retry_pushback(),
-        outcome.refused().then_some(Pushback::DoNotRetry)
-    );
+    // An open bidi reader checks cancellation again after polling the wire.
+    // Its selected result is local, even though the logger saw a trailer.
+    let cancelled_read =
+        callback == Callback::Cancel && matches!(rpc, Rpc::Bidi) && outcome.committed();
+    if cancelled_read {
+        assert_eq!(status.code(), Code::Cancelled);
+        assert_eq!(status.retry_pushback(), None);
+    } else {
+        assert_eq!(status.code(), code);
+        assert_eq!(status.message(), "peer");
+        assert_eq!(
+            status.retry_pushback(),
+            outcome.refused().then_some(Pushback::DoNotRetry)
+        );
+    }
     assert_eq!(start.elapsed() >= timeout, delayed);
     assert_eq!(
         sink.captured
@@ -154,6 +193,16 @@ async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, delayed: bool) -> bool
             .collect::<Vec<_>>(),
         [code as u32]
     );
+    if callback == Callback::Cancel {
+        let events = sink
+            .captured
+            .records()
+            .iter()
+            .map(|r| r.entry.event)
+            .filter(|e| matches!(e, EventType::ServerTrailer | EventType::Cancel))
+            .collect::<Vec<_>>();
+        assert_eq!(events, [EventType::ServerTrailer, EventType::Cancel]);
+    }
     drop(keep);
 
     let result = channel
@@ -175,7 +224,22 @@ async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, delayed: bool) -> bool
 
 #[tokio::test(start_paused = true)]
 async fn logging_across_expiry_charges_the_peer_result_once() {
+    for callback in [Callback::Immediate, Callback::Expire] {
+        check_balance(callback).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancelling_during_a_trailer_charges_the_returned_upload_error_once() {
+    check_balance(Callback::Cancel).await;
+}
+
+async fn check_balance(callback: Callback) {
+    let mut failures = Vec::new();
     for rpc in [Rpc::Unary, Rpc::ServerStream, Rpc::ClientStream, Rpc::Bidi] {
+        if callback == Callback::Cancel && !matches!(rpc, Rpc::ClientStream | Rpc::Bidi) {
+            continue;
+        }
         for outcome in [
             Outcome::Refusal,
             Outcome::Unlisted,
@@ -190,21 +254,25 @@ async fn logging_across_expiry_charges_the_peer_result_once() {
             // At 4 a missed debit allows an extra send. At 6 a duplicate
             // blocks the send that should have been allowed.
             for capacity in [4, 6] {
-                for delayed in [false, true] {
-                    let retry = tokio::time::timeout(
-                        Duration::from_secs(30),
-                        check(rpc, outcome, capacity, delayed),
-                    )
-                    .await
-                    .unwrap();
-                    let expected = matches!(outcome, Outcome::Unlisted | Outcome::StreamUnlisted)
-                        || capacity == 6;
-                    assert_eq!(
-                        retry, expected,
-                        "{rpc:?} {outcome:?}, capacity={capacity}, delayed={delayed}"
-                    );
+                let retry = tokio::time::timeout(
+                    Duration::from_secs(30),
+                    check(rpc, outcome, capacity, callback),
+                )
+                .await
+                .unwrap();
+                let cancelled_read =
+                    callback == Callback::Cancel && matches!(rpc, Rpc::Bidi) && outcome.committed();
+                let expected = cancelled_read
+                    || matches!(outcome, Outcome::Unlisted | Outcome::StreamUnlisted)
+                    || capacity == 6;
+                if retry != expected {
+                    failures.push((rpc, outcome, capacity, retry));
                 }
             }
         }
     }
+    assert!(
+        failures.is_empty(),
+        "{callback:?}, unexpected probe retries {failures:?}"
+    );
 }

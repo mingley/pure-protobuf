@@ -60,8 +60,12 @@ pub(super) fn charge_upload_failure(
     deadline: Option<tokio::time::Instant>,
 ) {
     if let Some(bucket) = throttle {
+        // Once the upload returns a peer error, cancellation during its
+        // trailer callback cannot undo that result. A transport failure
+        // can come from the cancellation itself, so only count it while live.
         if status.is_peer_or_transport_error()
-            && RetryWindow::current(cancel, deadline).may_charge(status)
+            && (status.is_peer_error()
+                || RetryWindow::current(cancel, deadline) == RetryWindow::Open)
         {
             bucket.failure_allows_retry(status);
         }
@@ -1235,6 +1239,26 @@ fn retry_fixture() -> (crate::service_config::RetryThrottler, RetryPolicy, Statu
     let mut peer = Status::unavailable("scripted");
     peer.set_peer_metadata(crate::metadata::Metadata::default());
     (bucket, policy, peer)
+}
+
+#[tokio::test]
+async fn cancelled_upload_charges_only_a_returned_error_from_its_peer() {
+    let (bucket, policy, peer) = retry_fixture();
+    let bucket = Arc::new(bucket);
+    let throttle = CallRetryThrottle::new(&bucket, Some(&policy.retryable_status_codes));
+    let cancel = crate::rpc_cancel::RpcCancel::new();
+    cancel.signal();
+    for status in [
+        Status::cancelled(),
+        Status::unavailable("local"),
+        Status::stream_closed(),
+        peer.clone().into_application_error(),
+    ] {
+        charge_upload_failure(Some(&throttle), &status, &cancel, None);
+        assert_eq!(bucket.tokens().await, 6.0);
+    }
+    charge_upload_failure(Some(&throttle), &peer, &cancel, None);
+    assert_eq!(bucket.tokens().await, 5.0);
 }
 
 #[tokio::test]
