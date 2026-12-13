@@ -327,7 +327,17 @@ fn split_varint_runs_reuse_the_field_after_the_first_payload() -> Result<(), pbr
     assert_eq!(message.serialize().unwrap(), expected);
 
     input.extend([0xe2, 4, 0]);
-    let shared = TestAllTypesProto3::parse_bytes(pbrs::rt::Bytes::copy_from_slice(&input))?;
+    let bytes = pbrs::rt::Bytes::copy_from_slice(&input);
+    let handle = bytes.clone();
+    let (shared, parse_calls) =
+        measure(|| TestAllTypesProto3::parse_bytes(black_box(&handle).clone()));
+    let shared = shared?;
+    let (correct, read_calls) = measure(|| shared.packed_int64().iter().eq(0..16));
+    assert!(correct);
+    assert!(
+        parse_calls + read_calls <= 5,
+        "shared split field used {parse_calls} parse and {read_calls} read allocations"
+    );
     assert_eq!(shared.serialize().unwrap(), expected);
     input.extend([0xe2, 4, 1, 0x80]);
     assert!(TestAllTypesProto3::parse(&input).is_err());
@@ -401,6 +411,40 @@ fn small_packed_field_releases_large_shared_input() -> Result<(), pbrs::ParseErr
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
+fn final_packed_field_leaves_caller_wire_reusable() {
+    use pbrs::gencode::TestAllTypesProto3;
+    use pbrs::rt::{Bytes, Wire};
+
+    // Field 76 at EOF. A complete field can still be inside a truncated
+    // group. The caller may need the input again after either result.
+    for (data, until, expected) in [
+        (&[0xe2, 4, 1, 7][..], None, Some(&[7_i64][..])),
+        (&[0xe2, 4, 0], None, Some(&[])),
+        (&[0xe2, 4, 1, 0x80], None, None),
+        (&[0xe2, 4, 1, 7], Some(5), None),
+    ] {
+        let input = Bytes::copy_from_slice(data);
+        let mut slot = Some(Wire::from_bytes(input.clone()));
+        for _ in 0..2 {
+            let mut message = TestAllTypesProto3::default();
+            let mut pos = 0;
+            let result = message.merge_inner(&input, &mut slot, &mut pos, 0, true, until);
+            match expected {
+                Some(ids) => {
+                    result.unwrap();
+                    assert!(message.packed_int64().iter().eq(ids.iter().copied()));
+                }
+                None => assert!(result.is_err()),
+            }
+            let retained = slot.as_ref().expect("caller still owns its wire");
+            assert_eq!(retained.as_slice().as_ptr(), input.as_ptr());
+            assert_eq!(retained.as_slice(), data);
+        }
+    }
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
 fn packed_varint_parse_reuses_an_existing_shared_input() -> Result<(), Box<dyn std::error::Error>> {
     use pbrs::gencode::TestAllTypesProto3;
     use pbrs::rt::Bytes;
@@ -412,7 +456,8 @@ fn packed_varint_parse_reuses_an_existing_shared_input() -> Result<(), Box<dyn s
     let input = Bytes::from(encoded);
     let shared = input.clone();
     let (plain, slice_calls) = measure(|| TestAllTypesProto3::parse(black_box(&input)));
-    let (parsed, shared_calls) = measure(|| TestAllTypesProto3::parse_bytes(black_box(shared)));
+    let (parsed, shared_calls) =
+        measure(|| TestAllTypesProto3::parse_bytes(black_box(&shared).clone()));
     let (plain, parsed) = (plain?, parsed?);
     eprintln!("allocation requests for parse={slice_calls}, parse_bytes={shared_calls}");
     assert!(shared_calls <= slice_calls);
@@ -422,7 +467,14 @@ fn packed_varint_parse_reuses_an_existing_shared_input() -> Result<(), Box<dyn s
     let expected = plain.serialize()?;
     assert_eq!(expected, input);
     drop(input);
-    assert!(parsed.packed_int64().iter().eq(0..16));
+    drop(shared);
+    // These 16 one-byte values fit in one bulk decode into a fresh vector.
+    let (correct, read_calls) = measure(|| parsed.packed_int64().iter().eq(0..16));
+    assert!(correct);
+    assert!(
+        shared_calls + read_calls <= 3,
+        "shared field used {shared_calls} parse and {read_calls} read allocations"
+    );
     assert_eq!(parsed.serialize()?, expected);
     Ok(())
 }
