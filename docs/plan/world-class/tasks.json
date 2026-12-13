@@ -17754,6 +17754,63 @@
    ]
   },
   {
+   "id": "GF-07af",
+   "title": "Distinguish bidi sender failure during response logging from a peer error",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07aa"
+   ],
+   "read": [
+    "docs/retry-contract.md",
+    "docs/evidence/grpc-message-cancel/",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/rpc_cancel.rs",
+    "pbrs-grpc/tests/binlog_stream_sender.rs",
+    "pbrs-grpc/tests/telemetry/peer_expiry/throttle.rs",
+    "pbrs-grpc/tests/streaming_final_status/live_upload.rs"
+   ],
+   "write": [
+    "pbrs-grpc/tests/streaming_final_status.rs",
+    "pbrs-grpc/tests/streaming_final_status/sender_logging.rs",
+    "pbrs-grpc/src/stream.rs",
+    "docs/service-config.md",
+    "docs/grfc.md",
+    "docs/evidence/grpc-message-cancel/README.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Exercise a local request encoding failure while a bidirectional RPC logs a response. Check which result the reader selects and whether the next RPC can retry.",
+   "accept": [
+    "Use a coordinated HTTP/2 peer. Verify current and next reads, reset, sender closure and binary log sequence when a failure reaches the upload loop during ServerMessage. Contrast explicit sender failure with a codec error, handle cancellation and a completed response. Avoid sleeps in the ordering checks.",
+    "Distinguish enqueueing from selecting a local failure. Inspect the next RPC's retry attempt headers at the throttle boundary. Preserve the existing peer and explicit cancellation controls and document remaining scope."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "Dev-loop at e2f13a4e83441b9f9e7331b6a78332232b38ea0f over a2f2add932d84e4b9515c8b8f7c51ca2e99594d7. Run cargo test --locked -p pbrs-grpc --test streaming_final_status sender_logging. The peer withheld trailers until an HTTP/2 CANCEL reset. Across 12 cases the current reply survived a request codec failure and a reached StreamSender::fail, with CANCELLED on the next read. Only the latter logged Cancel. CallHandle::cancel instead returned CANCELLED on the current read and logged Cancel. No local action changed the next call's retry allowance or replayed the committed upload.",
+    "The initial one-slot probe got RESOURCE_EXHAUSTED while the terminated response object was alive. Channel::max_concurrent_rpcs promises this until drop. The clean EOF test uses the generated GreeterClient and checks both local rejection and recovery after drop. Separate probes check previous-attempt headers on the wire from full and half-full balances. The queued failure and peer cancellation controls are in docs/evidence/grpc-message-cancel/README.md.",
+    "Rust 1.100.0 passed 935 library tests, 235 integration tests across eleven suites, ten repeats of the new filter, strict Clippy and Rustdoc, and both stream doctests. Rust 1.85.0 passed all 49 streaming_final_status tests. No runtime or dependency change.",
+    "scripts/grpc-interop.sh passed 18 native cases and 14 in each direction against grpc-go dd51b1c90aaf in both plaintext and TLS. Four compression cases per direction remain unsupported by this Go harness. Native mTLS passed 18. These are general compatibility controls. Offline cargo deny passed with duplicate hashbrown and syn warnings.",
+    "Next exercise already queued OK and error trailers before the same callback. Compare terminal log order with the current and next reads and check the next unary request's retry headers. This native fixture does not establish another SDK's callback order or performance."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "GF-04",
+    "FL-09"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

@@ -357,7 +357,13 @@ when finished. The response side stays open.
   where to resume if the call ultimately fails.
 - Once ordinary response headers arrive, the client cannot retry. Keep
   reading `stream.message().await` to the end. An error can arrive before
-  the first reply or after earlier replies.
+  the first reply or after earlier replies. [What if the upload fails
+  while a reply is being logged?](#what-if-my-upload-fails-during-a-reply)
+- **Release the RPC slot.** With `max_concurrent_rpcs(1)`, the next call
+  can return `RESOURCE_EXHAUSTED` while you still hold the previous
+  `Streaming` response, even after a clean end or an error. Read any
+  trailers you need and call `drop(stream)` or let it go out of scope.
+  [Check the one-slot example](../pbrs-grpc/tests/streaming_final_status/sender_logging.rs).
 
 ## 8. Throttling
 
@@ -731,6 +737,34 @@ to four and a retry is allowed.
 
 ```sh
 cargo test --locked -p pbrs-grpc --test telemetry cancelling_during_a_message
+```
+
+### What if my upload fails during a reply?
+
+On a bidirectional call, keep reading after `sender.fail(status).await`.
+The writer might still be processing earlier messages. If the server
+finishes first, its response can win.
+
+Here the server sends a valid reply and keeps trailers open. The client
+is logging that reply when the upload stops. The peer observes the reset
+before the log callback returns.
+
+| What stops the upload | Current `message()` | Next `message()` | Client log after `ServerMessage` |
+| --- | --- | --- | --- |
+| The writer reaches `sender.fail(status)` | The reply | `CANCELLED` | One `Cancel` |
+| The request encoder returns an error | The reply | `CANCELLED` | No further entry |
+| The caller uses `handle.cancel()` | `CANCELLED` | `Ok(None)` | One `Cancel` |
+
+Only the last case sets `handle.is_cancelled()`. In all three, the sender
+closes and the shared retry budget stays unchanged. Keep the original
+sender error if you need it for diagnostics. After headers, the reset
+doesn't carry that error back to the reader.
+
+[Check all three outcomes](evidence/grpc-message-cancel/README.md#when-the-upload-stops-during-a-reply)
+with and without a retry policy on the bidi method.
+
+```sh
+cargo test --locked -p pbrs-grpc --test streaming_final_status sender_logging
 ```
 
 ### What if I cancel during response decoding?

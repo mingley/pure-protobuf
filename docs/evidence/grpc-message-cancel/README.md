@@ -9,6 +9,9 @@ For cancellation in a custom response decoder, see [the separate decoder
 tests and call sizes](decoder.md). That change also lets the message logger
 and the reader use the same cancellation flag.
 
+For failures on the request side of a bidirectional stream, see
+[when the upload stops during a reply](#when-the-upload-stops-during-a-reply).
+
 ## Check the next call
 
 ```sh
@@ -70,3 +73,55 @@ client-streaming. The final change records the caller's signal on the
 existing log state and checks it immediately after the message callback.
 These counts exclude polling, callbacks, network traffic and server work.
 They cannot establish RPC latency, throughput or performance against Tonic.
+
+## When the upload stops during a reply
+
+**GF-07af · native HTTP/2 client · dev-loop.** The [caller guide](../../service-config.md#what-if-my-upload-fails-during-a-reply)
+shows which read returns `CANCELLED`. Reproduce on [e2f13a4](https://github.com/mingley/pure-protobuf/commit/e2f13a4e83441b9f9e7331b6a78332232b38ea0f)
+with the independent `h2` 0.4.19 peer, using an in-memory connection.
+
+```sh
+cargo test --locked -p pbrs-grpc --test streaming_final_status sender_logging
+cargo test --locked -p pbrs-grpc --test binlog_stream_sender accepted_failure_can_lose_to_terminal_response
+cargo test --locked -p pbrs-grpc --test telemetry cancelling_during_a_message
+```
+
+The [new tests](../../../pbrs-grpc/tests/streaming_final_status/sender_logging.rs)
+let the peer read the first request, send one valid reply and withhold
+trailers. A test sink pauses inside `ServerMessage` until the upload
+queue closes and the [peer](../../../pbrs-grpc/tests/streaming_final_status/live_upload.rs)
+observes HTTP/2 `CANCEL`. This makes the order reproducible without a
+sleep. Keep production sinks nonblocking.
+
+Three actions run with and without a retry policy on the upload, each
+from a full or half-full bucket. All twelve cases check the log's call
+ID and sequence numbers, sender closure, caller-visible reads and a new
+unary call on the same channel.
+
+- `StreamSender::fail` forwards another call's `INVALID_ARGUMENT` with
+  negative pushback. After the reply, the reader gets `CANCELLED` without
+  pushback. The client logs one `Cancel` and records no refusal for this call.
+- An encoder fails once with `INTERNAL` after `send` accepts the item.
+  Both sender failures let the current reply through. In the encoder
+  case the log ends at `ServerMessage`.
+- Only `CallHandle::cancel` interrupts the current read. It logs one
+  `Cancel` and sets the handle flag.
+
+The [probe](../../../pbrs-grpc/tests/streaming_final_status.rs) first
+receives `UNAVAILABLE`. With four tokens it spends one, stays above two
+and retries once with `grpc-previous-rpc-attempts: 1`. Starting at two,
+it stops after one attempt. An extra debit would suppress the first
+retry. A success credit of four would enable the second. The peer checks
+that original requests carry no previous-attempt header.
+
+A separate generated client reads a successful bidi response to EOF.
+With one RPC slot, the channel rejects an overlapping call locally until
+the application drops the response object. The peer sees exactly two
+requests across the successful stream and the subsequent unary call.
+
+These results cover local request failures with trailers withheld.
+A [queued failure](../../../pbrs-grpc/tests/binlog_stream_sender.rs)
+can still lose to a completed response. When peer
+trailers are already buffered during the callback, check the selected
+status and retry balance separately. [A16](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A16-binary-logging.md#L70-L84)
+allows races between cancellation and trailers.

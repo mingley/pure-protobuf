@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The `pbrs-grpc` [bidirectional streaming guide](docs/service-config.md#what-if-my-upload-fails-during-a-reply)
+  explains which read returns `CANCELLED` after an upload failure and
+  when to drop the response to release a channel slot.
+
 - `pbrs` now copies a small packed payload when keeping it would hold
   a disproportionately large shared `Bytes` input alive. This costs one
   extra allocation for that payload. Other fields can still retain the input.
