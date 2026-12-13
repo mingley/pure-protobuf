@@ -14,12 +14,16 @@ enum Outcome {
     Refusal,
     Unlisted,
     StreamError,
+    StreamUnlisted,
     StreamRefusal,
 }
 
 impl Outcome {
     fn committed(self) -> bool {
-        matches!(self, Self::StreamError | Self::StreamRefusal)
+        matches!(
+            self,
+            Self::StreamError | Self::StreamUnlisted | Self::StreamRefusal
+        )
     }
 
     fn refused(self) -> bool {
@@ -28,6 +32,11 @@ impl Outcome {
 }
 
 async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, delayed: bool) -> bool {
+    let code = if matches!(outcome, Outcome::StreamUnlisted) {
+        Code::InvalidArgument
+    } else {
+        Code::Unavailable
+    };
     let (client, server) = tokio::io::duplex(64 * 1024);
     let (sent, mut attempts) = tokio::sync::mpsc::unbounded_channel();
     let task = tokio::spawn(async move {
@@ -42,7 +51,7 @@ async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, delayed: bool) -> bool
         assert_eq!(request.uri().path(), path);
         let head = http::Response::builder().header("content-type", "application/grpc");
         let mut end = http::HeaderMap::new();
-        end.insert("grpc-status", "14".parse().unwrap());
+        end.insert("grpc-status", (code as u32).into());
         end.insert("grpc-message", "peer".parse().unwrap());
         if outcome.refused() {
             end.insert("grpc-retry-pushback-ms", "-1".parse().unwrap());
@@ -130,7 +139,7 @@ async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, delayed: bool) -> bool
     } else {
         result.unwrap_err()
     };
-    assert_eq!(status.code(), Code::Unavailable);
+    assert_eq!(status.code(), code);
     assert_eq!(status.message(), "peer");
     assert_eq!(
         status.retry_pushback(),
@@ -143,7 +152,7 @@ async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, delayed: bool) -> bool
             .iter()
             .filter_map(super::trailer_code)
             .collect::<Vec<_>>(),
-        [14]
+        [code as u32]
     );
     drop(keep);
 
@@ -171,6 +180,7 @@ async fn logging_across_expiry_charges_the_peer_result_once() {
             Outcome::Refusal,
             Outcome::Unlisted,
             Outcome::StreamError,
+            Outcome::StreamUnlisted,
             Outcome::StreamRefusal,
         ] {
             if outcome.committed() && matches!(rpc, Rpc::Unary) {
@@ -187,7 +197,8 @@ async fn logging_across_expiry_charges_the_peer_result_once() {
                     )
                     .await
                     .unwrap();
-                    let expected = matches!(outcome, Outcome::Unlisted) || capacity == 6;
+                    let expected = matches!(outcome, Outcome::Unlisted | Outcome::StreamUnlisted)
+                        || capacity == 6;
                     assert_eq!(
                         retry, expected,
                         "{rpc:?} {outcome:?}, capacity={capacity}, delayed={delayed}"
