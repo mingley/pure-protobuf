@@ -1580,7 +1580,10 @@ impl DynamicMessage {
                 n += untyped_size(*number, val);
             }
         }
-        n + self.unknown.encoded_len()
+        if !self.unknown.fields.is_empty() {
+            n += self.unknown.encoded_len();
+        }
+        n
     }
 
     // Owned vectors can reserve the header and payload together. Passing
@@ -1735,7 +1738,9 @@ fn field_value_size(field: &FieldDescriptor, val: &FieldValue) -> u64 {
         }
         FieldValue::Repeated(items) => {
             if field.packed && field.field_type.is_packable() {
-                let payload = packed_payload_len(field.field_type, items);
+                // Only the length is needed. Naming a sink type here does
+                // not construct a vector or call the returned writer.
+                let (payload, _) = packed_payload::<Vec<u8>>(field.field_type, items);
                 if payload == 0 {
                     0
                 } else {
@@ -1767,11 +1772,11 @@ fn write_field_value<W: wire::WireOut>(
         }
         FieldValue::Repeated(items) => {
             if field.packed && field.field_type.is_packable() {
-                let payload = packed_payload_len(field.field_type, items);
+                let (payload, write) = packed_payload::<W>(field.field_type, items);
                 if payload != 0 {
                     reserve(out, key_len_value_len(field.number, payload) as usize);
                     wire::encode_len_header(out, field.number, payload);
-                    write_packed_payload(field.field_type, items, out);
+                    write(items, out);
                 }
             } else {
                 write_scalars(field, items, out);
@@ -1853,38 +1858,38 @@ fn scalar_size(field: &FieldDescriptor, v: &Value) -> u64 {
     }
 }
 
-// Select the field type outside each loop so the scalar helpers see a
-// constant type. DynamicMessage::push accepts any Value, so both loops
-// still check the variant even for fixed-width fields.
-macro_rules! packed_loops {
-    ($($kind:ident),+ $(,)?) => {
-        #[inline(always)]
-        fn packed_payload_len(ty: FieldType, items: &[Value]) -> u64 {
-            match ty {
-                $(FieldType::$kind => items.iter()
-                    .map(|v| packed_scalar_len(FieldType::$kind, v))
-                    .sum(),)+
-                FieldType::String | FieldType::Bytes | FieldType::Message | FieldType::Group => 0,
-            }
-        }
+type PackedWriter<W> = fn(&[Value], &mut W);
 
-        fn write_packed_payload(ty: FieldType, items: &[Value], out: &mut impl wire::WireOut) {
+// Select a length loop and its writer together. Both scalar helpers see
+// the same constant field type. DynamicMessage::push accepts any Value,
+// so each loop must still check the variant even on fixed-width fields.
+// Inlining lets size-only callers discard the writer.
+#[inline(always)]
+fn packed_payload<W: wire::WireOut>(ty: FieldType, items: &[Value]) -> (u64, PackedWriter<W>) {
+    macro_rules! codecs {
+        ($($kind:ident),+ $(,)?) => {
             match ty {
-                $(FieldType::$kind => {
-                    for v in items {
-                        write_packed_scalar(FieldType::$kind, v, out);
-                    }
-                },)+
-                FieldType::String | FieldType::Bytes | FieldType::Message | FieldType::Group => {}
+                $(FieldType::$kind => (
+                    items.iter()
+                        .map(|v| packed_scalar_len(FieldType::$kind, v))
+                        .sum(),
+                    |values, out| {
+                        for v in values {
+                            write_packed_scalar(FieldType::$kind, v, out);
+                        }
+                    },
+                ),)+
+                FieldType::String | FieldType::Bytes | FieldType::Message | FieldType::Group => {
+                    (0, |_, _| {})
+                }
             }
-        }
-    };
+        };
+    }
+    codecs!(
+        Double, Float, Fixed32, Sfixed32, Fixed64, Sfixed64, Bool, Int32, Int64, Uint32, Uint64,
+        Sint32, Sint64, Enum,
+    )
 }
-
-packed_loops!(
-    Double, Float, Fixed32, Sfixed32, Fixed64, Sfixed64, Bool, Int32, Int64, Uint32, Uint64,
-    Sint32, Sint64, Enum,
-);
 
 // Keep both scalar matches visible to the packed loops. Out-of-line calls
 // per element cost more than the temporary buffer this path avoids.
