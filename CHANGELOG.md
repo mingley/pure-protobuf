@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `pbrs-grpc` now returns local `CANCELLED` if `CallHandle::cancel()`
+  returns while the binary logger handles a valid [response message](docs/service-config.md#what-if-i-cancel-while-the-client-logs-a-response-message),
+  even if a unary or client-streaming reply already has a queued OK trailer.
+  The cancelled call leaves the shared retry budget unchanged. A qualifying
+  peer error after unary response headers costs one token, even with logging
+  disabled. The client never replays that committed call.
+
 - `pbrs` now writes packed fields in `DynamicMessage` directly into
   the output buffer and selects each scalar encoder outside the loop
   over values. When eight consecutive fixed-width values match the

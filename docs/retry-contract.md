@@ -80,6 +80,11 @@ uppercase name even when the selected gRFC permits either form.
 - Sequential unary and server-streaming calls debit `retryThrottling`
   for a qualifying trailers-only failure even on the last attempt or when
   [the request exceeds replay storage](service-config.md#63-replay-byte-budget-rt-06).
+  After ordinary response headers, a sequential unary call cannot replay.
+  A qualifying error returned by its peer still costs one token. If the
+  client instead returns a local cancellation while [logging a response
+  message](service-config.md#what-if-i-cancel-while-the-client-logs-a-response-message),
+  the balance stays unchanged. Local decoding errors earn no credit or debit.
   Ordinary fatal application statuses leave the bucket alone.
   An explicit refusal to retry costs one token. A retry requires more
   than half the capacity after this debit. Unary success refunds the

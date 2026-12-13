@@ -17114,6 +17114,69 @@
    ]
   },
   {
+   "id": "GF-07aa",
+   "title": "Check cancellation inside the client response message logger",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07z"
+   ],
+   "read": [
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/binlog/logger.rs",
+    "docs/retry-contract.md",
+    "pbrs-grpc/src/service_config.rs",
+    "pbrs-grpc/src/rpc_cancel.rs",
+    "pbrs-grpc/tests/binlog_stream_sender.rs"
+   ],
+   "write": [
+    "docs/evidence/grpc-message-cancel/",
+    "pbrs-grpc/src/client/retry.rs",
+    "pbrs-grpc/tests/telemetry/peer_expiry/throttle.rs",
+    "docs/service-config.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "pbrs-grpc/tests/telemetry/peer_expiry.rs",
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/src/client/unary.rs",
+    "docs/retry-contract.md",
+    "docs/grfc.md",
+    "pbrs-grpc/src/rpc_cancel.rs",
+    "pbrs-grpc/src/binlog/logger.rs"
+   ],
+   "deliverable": "Cancel a call from another thread during a ServerMessage callback. Check the caller's selected status, binary log and shared retry budget using generated clients and a controlled HTTP/2 peer.",
+   "accept": [
+    "Check a queued peer error and an open response with cancellation during a logged message. For server-streaming and bidi inspect the current and next read, event order and upload closure. Contrast with cancellation during ServerTrailer and with a single reply.",
+    "Detect incorrect debits at the next call's retry boundary using observed HTTP/2 attempts and previous-attempt headers. Preserve the status seen by the caller. No timing sleeps or claims about other clients' callback ordering.",
+    "For a committed unary response, distinguish the returned peer error from local errors. Check token balance without a logger and with immediate, delayed and cancelling callbacks. A debit must never authorize replay of a committed call."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "Source c7b6ecadbec1e5a72b754a2aacdbf1c243fe7d49 vs 74cf20d98a0b73cc6e908e2cca68d00e6cb09f8e. Applying only the two telemetry test files to the previous checkout failed four of the five tests. A single reply could accept queued OK after local cancellation inside ServerMessage. A unary error after headers could leave a four-token bucket high enough for an extra probe retry even without logging.",
+    "cargo test --locked -p pbrs-grpc --test telemetry peer_expiry::throttle passed 202 scenarios and three additional runs. The generated clients cover 42 message cancellations, 52 trailer cancellations, 96 immediate or delayed cases and 12 with no logger. The HTTP/2 peer checks actual follow-up sends and grpc-previous-rpc-attempts. A cancelled read spends and restores zero tokens. Once the client selects a qualifying unary peer failure after response headers, it debits once without replay.",
+    "Rust 1.100 passed 1300 tests in 17 suites including rpc, gaps, hostile, message_size, streaming_final_status, binlog_stream_sender, policy_retry and telemetry. Rust 1.85 passed 1091 across --lib and those last four integration suites. Focused Clippy with -D warnings, offline Cargo Deny and 28 documentation tests passed.",
+    "scripts/grpc-interop.sh passed 18 native cases and 14 per direction against grpc-go dd51b1c90aaf in plaintext and TLS. Four compression cases per direction remain unsupported in the Go matrix. All 18 mTLS cases were native only. docs/service-config.md#what-if-i-cancel-while-the-client-logs-a-response-message covers valid replies. Next separate decoder errors and simultaneous sender failures. The callback race uses a scripted HTTP/2 peer. No cross-SDK callback order, throughput or latency claim.",
+    "bash docs/evidence/grpc-message-cancel/replay.sh built both source archives independently. Constructing and dropping unpolled generated client calls with logging disabled requested identical counts and bytes on both revisions. See docs/evidence/grpc-message-cancel/README.md for all four shapes, the discarded larger future and measurement limits."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "GF-04",
+    "FL-09"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

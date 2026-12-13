@@ -675,6 +675,30 @@ sink. It also checks errors after the first response message.
 cargo test --locked -p pbrs-grpc --test telemetry peer_expiry::throttle
 ```
 
+### What if I cancel while the client logs a response message?
+
+A `ServerMessage` entry means the client saw a frame. Wait for the call
+or read to finish before using the result. If `CallHandle::cancel()`
+returns while your binary log sink is still handling a valid response
+message, the client returns `CANCELLED` even with an `OK` trailer queued.
+
+| Native client call | What you see |
+| --- | --- |
+| Unary or client-streaming | The call returns local `CANCELLED`. An open upload sender closes. |
+| Server-streaming or bidirectional | The current `message()` returns local `CANCELLED`. The next read returns `Ok(None)`. A live bidi sender closes. |
+
+The [generated client test](../pbrs-grpc/tests/telemetry/peer_expiry/throttle.rs)
+starts one token below full and cancels from a second thread while the
+sink waits. It checks the sequence of log entries and the next call's
+actual HTTP/2 attempts. Neither a queued success nor a queued failure
+changes the balance. With a four-token limit, the next failure takes the
+balance from three to two and stops retries. With six, it goes from five
+to four and a retry is allowed.
+
+```sh
+cargo test --locked -p pbrs-grpc --test telemetry cancelling_during_a_message
+```
+
 ### What if I cancel while the client logs a trailer?
 
 Check the result returned to your code. All four native call shapes can
@@ -686,7 +710,7 @@ records your request. It does not tell you which result won.
 | --- | --- |
 | A peer error with `grpc-retry-pushback-ms: -1` on a method without a retry policy | One token spent. The refusal counts even if this method cannot retry. |
 | A retryable error on the last attempt of a unary or server-streaming call | One token spent per qualifying attempt. Only the final trailer reaches the sink. |
-| A client-streaming reply followed by a qualifying peer error | One token spent for that failure. |
+| A unary or client-streaming reply followed by a qualifying peer error | One token spent for the selected failure. Ordinary response headers already prevent replay. |
 | A local `CANCELLED` from `Streaming::message()` | No token spent for the cancelled read. This includes a server-streaming or bidi read that observes cancellation just after polling the wire. |
 
 The [generated client tests](../pbrs-grpc/tests/telemetry/peer_expiry/throttle.rs)
