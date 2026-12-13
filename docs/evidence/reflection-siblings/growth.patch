@@ -1,0 +1,56 @@
+diff --git a/src/dynamic.rs b/src/dynamic.rs
+index aee128e..584b848 100644
+--- a/src/dynamic.rs
++++ b/src/dynamic.rs
+@@ -1690,25 +1690,25 @@ impl DynamicMessage {
+         let Some(field) = self.desc.field(number) else {
+             return false;
+         };
++        let prefix = |out: &mut Vec<u8>, len| {
++            out.reserve(key_len_value_len(parent.number, len) as usize);
++            wire::encode_len_header(out, parent.number, len);
++        };
+         match value {
+             FieldValue::Singular(value) => {
+                 if field.presence == Presence::Implicit && value.is_implicit_default() {
+                     return false;
+                 }
+-                let len = scalar_size(field, value);
+-                out.reserve(key_len_value_len(parent.number, len) as usize);
+-                wire::encode_len_header(out, parent.number, len);
++                prefix(out, scalar_size(field, value));
+                 write_scalar(field, value, out);
+             }
+             FieldValue::Repeated(items) if field.packed && field.field_type.is_packable() => {
+                 let (payload, write) = packed_payload::<Vec<u8>>(field.field_type, items);
+                 if payload == 0 {
+                     // An omitted packed field still leaves a present child.
+-                    wire::encode_len_header(out, parent.number, 0);
++                    prefix(out, 0);
+                 } else {
+-                    let len = key_len_value_len(field.number, payload);
+-                    wire::encode_len_header(out, parent.number, len);
+-                    out.reserve(len as usize);
++                    prefix(out, key_len_value_len(field.number, payload));
+                     wire::encode_len_header(out, field.number, payload);
+                     write(items, out);
+                 }
+@@ -2264,7 +2264,17 @@ impl Serialize for DynamicMessage {
+         let mut out = Vec::new();
+         self.write_with(
+             &mut out,
+-            Vec::reserve,
++            |out, len| {
++                // When a packed append outgrows an existing buffer, doubling
++                // can leave no space for later fields. Limit spare capacity
++                // to half the previous allocation or 64 bytes.
++                let capacity = out.capacity();
++                if capacity != 0 && len > capacity {
++                    out.reserve(len.saturating_add((capacity / 2).min(64)));
++                } else {
++                    out.reserve(len);
++                }
++            },
+             DynamicMessage::try_write_single_field_child,
+         );
+         wire::check_size(out.len() as u64)?;

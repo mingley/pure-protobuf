@@ -1,0 +1,141 @@
+diff --git a/src/dynamic.rs b/src/dynamic.rs
+index aee128e..8e9664e 100644
+--- a/src/dynamic.rs
++++ b/src/dynamic.rs
+@@ -1641,7 +1641,7 @@ impl DynamicMessage {
+     // Owned vectors can reserve the header and payload together. Passing
+     // the reservation here keeps WireOut unchanged for caller-provided sinks.
+     fn write_to<W: wire::WireOut>(&self, out: &mut W, reserve: impl Fn(&mut W, usize) + Copy) {
+-        self.write_with(out, reserve, |_, _, _| false);
++        self.write_with(out, |out, len, _| reserve(out, len), |_, _, _| false);
+     }
+
+     // The callback returns true only after writing the entire field.
+@@ -1649,7 +1649,7 @@ impl DynamicMessage {
+     fn write_with<W: wire::WireOut>(
+         &self,
+         out: &mut W,
+-        reserve: impl Fn(&mut W, usize) + Copy,
++        reserve: impl Fn(&mut W, usize, &std::collections::btree_map::Iter<'_, u32, FieldValue>) + Copy,
+         try_write_child: impl Fn(&DynamicMessage, &mut W, &FieldDescriptor) -> bool + Copy,
+     ) {
+         // Skip the descriptor and map walk for empty and unknown-only messages.
+@@ -1662,9 +1662,16 @@ impl DynamicMessage {
+             self.unknown.encode(out);
+             return;
+         }
+-        for (number, val) in &self.fields {
++        let mut fields = self.fields.iter();
++        while let Some((number, val)) = fields.next() {
+             if let Some(field) = self.desc.field(*number) {
+-                write_field_value(field, val, out, reserve, try_write_child);
++                write_field_value(
++                    field,
++                    val,
++                    out,
++                    |out, len| reserve(out, len, &fields),
++                    try_write_child,
++                );
+             } else {
+                 write_untyped(*number, val, out);
+             }
+@@ -1672,6 +1679,42 @@ impl DynamicMessage {
+         self.unknown.encode(out);
+     }
+
++    // Only look ahead when one packed append exceeds the buffer. Include
++    // a small tail if its size can be bounded without scanning its elements
++    // or walking child messages. Hints never set the encoded length.
++    #[cold]
++    fn reserve_packed_tail(
++        &self,
++        out: &mut Vec<u8>,
++        len: usize,
++        fields: &std::collections::btree_map::Iter<'_, u32, FieldValue>,
++    ) {
++        let mut extra = 0;
++        for (&number, val) in fields.clone() {
++            let Some(field) = self.desc.field(number) else {
++                return out.reserve(len);
++            };
++            extra += match val {
++                FieldValue::Singular(Value::Message(_)) => return out.reserve(len),
++                FieldValue::Singular(value) => scalar_size(field, value),
++                FieldValue::Repeated(items) if field.packed => {
++                    let width = match field.field_type.default_wire() {
++                        WIRE_I32 => 4,
++                        WIRE_I64 => 8,
++                        _ if field.field_type == FieldType::Bool => 1,
++                        _ => return out.reserve(len),
++                    };
++                    key_len_value_len(number, items.len() as u64 * width)
++                }
++                _ => return out.reserve(len),
++            };
++            if extra > 64 {
++                return out.reserve(len);
++            }
++        }
++        out.reserve(len.saturating_add(extra as usize));
++    }
++
+     // Look through just one field of an immediate child. Reuse the
+     // packed length for both prefixes without sizing any descendants.
+     fn try_write_single_field_child(&self, out: &mut Vec<u8>, parent: &FieldDescriptor) -> bool {
+@@ -1690,25 +1733,25 @@ impl DynamicMessage {
+         let Some(field) = self.desc.field(number) else {
+             return false;
+         };
++        let prefix = |out: &mut Vec<u8>, len| {
++            out.reserve(key_len_value_len(parent.number, len) as usize);
++            wire::encode_len_header(out, parent.number, len);
++        };
+         match value {
+             FieldValue::Singular(value) => {
+                 if field.presence == Presence::Implicit && value.is_implicit_default() {
+                     return false;
+                 }
+-                let len = scalar_size(field, value);
+-                out.reserve(key_len_value_len(parent.number, len) as usize);
+-                wire::encode_len_header(out, parent.number, len);
++                prefix(out, scalar_size(field, value));
+                 write_scalar(field, value, out);
+             }
+             FieldValue::Repeated(items) if field.packed && field.field_type.is_packable() => {
+                 let (payload, write) = packed_payload::<Vec<u8>>(field.field_type, items);
+                 if payload == 0 {
+                     // An omitted packed field still leaves a present child.
+-                    wire::encode_len_header(out, parent.number, 0);
++                    prefix(out, 0);
+                 } else {
+-                    let len = key_len_value_len(field.number, payload);
+-                    wire::encode_len_header(out, parent.number, len);
+-                    out.reserve(len as usize);
++                    prefix(out, key_len_value_len(field.number, payload));
+                     wire::encode_len_header(out, field.number, payload);
+                     write(items, out);
+                 }
+@@ -2264,7 +2307,13 @@ impl Serialize for DynamicMessage {
+         let mut out = Vec::new();
+         self.write_with(
+             &mut out,
+-            Vec::reserve,
++            |out, len, fields| {
++                if out.capacity() != 0 && len > out.capacity() {
++                    self.reserve_packed_tail(out, len, fields);
++                } else {
++                    out.reserve(len);
++                }
++            },
+             DynamicMessage::try_write_single_field_child,
+         );
+         wire::check_size(out.len() as u64)?;
+@@ -2282,7 +2331,7 @@ impl Serialize for DynamicMessage {
+         wire::check_size(total)?;
+         self.write_with(
+             out,
+-            |_, _| {},
++            |_, _, _| {},
+             |m, out, field| {
+                 let Some((_, len)) = last.filter(|(child, _)| std::ptr::eq(*child, m)) else {
+                     return false;

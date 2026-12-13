@@ -5340,7 +5340,62 @@
    "relates": [
     "PK-18"
    ],
-   "notes": "At 1d73b97 fresh mixed writes with 15 and 16 words plus doubles request 684 and 727 bytes across four allocations vs one request for 206 or 219 bytes on the peer. PK-18j's direct.patch reduces a packed child to one request but those mixed inputs regressed under realloc in original order."
+   "notes": "At 1d73b97 fresh mixed writes with 15 and 16 words plus doubles request 684 and 727 bytes across four allocations vs one request for 206 or 219 bytes on the peer. PK-18j's direct.patch reduces a packed child to one request but those mixed inputs regressed under realloc in original order.",
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "No runtime change. On a10ef1c72d0e424b73fe5f43d663a417681cfac6 (runtime 1d73b97), fresh 15/16-word and double messages made four requests totaling 684/727 bytes. The last eight bytes doubled the buffers. Reproduce via docs/evidence/reflection-siblings/README.md. Run python3 -B docs/evidence/reflection-siblings/check.py and bash docs/evidence/reflection-siblings/study.sh to inspect the archive.",
+    "The growth trial made three requests totaling 336/355 bytes and used 11.15%/12.49% fewer instructions. Allocator savings varied across original, child-last and first-in-process controls. All 156 costs in both orders and 52 extra fresh writes passed. Reject the trial because seven of eight additional layouts requested more bytes. A 64-byte hint raised total requests by 192 bytes for 126 IDs, 64 words and ten doubles. Full planning regressed small scalar records by up to 50%. Looking ahead exceeded 1% on 31 operations.",
+    "Both release builds with prost-reflect 0.16.5 and Prost 0.14.4. Current cleared 3x across CPU, elapsed, p50 and p99 in all six blocks on 32/52 fresh, 41/52 reused and 20/52 lengths. The growth trial cleared 35/41/21. It still missed 3x on the 256-word and 16 KiB children. See orders.json, raw samples, traces, profiles and frames.json for allocation, CPU and stack detail. No generated, kernel or RPC claim.",
+    "The extra wrong-value and unknown-field test passed with and without growth. The scratch growth patch passed 427 focused tests, strict Clippy and 220 reflection-only tests on each of Rust 1.85 and 1.100. Google v35.1 through Edition 2023 passed 5,631 binary/JSON and 909 text cases per pass. The trial conformance JSON records dirty_source=true. PK-18l keeps the extra layouts ahead of implementation."
+   ]
+  },
+  {
+   "id": "PK-18l",
+   "title": "Test an exact reservation for two adjacent reflected fields",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18k"
+   ],
+   "read": [
+    "docs/evidence/reflection-siblings/README.md",
+    "docs/evidence/reflection-packed-child/README.md",
+    "src/dynamic.rs",
+    "src/wire.rs",
+    "tests/dynamic.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-pair/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Try delaying one already-sized packed field until the next field is known. Reserve the pair exactly, without a second payload sizing pass or temporary vector. Flush before unsupported shapes and unknowns. Keep only evidence if the checks fail.",
+   "accept": [
+    "Keep the 156 operations, two builds, both orders, fresh processes, 52 extra short records and eight trailing controls from PK-18k. Require lower instruction or allocation costs on the 15/16-word targets with no instruction regression over 1% or increase in requested bytes or calls. Check CPU, elapsed, tails, stack, code size, writes and the peer in the same runs.",
+    "Keep mismatched variants, packed lengths, scalar presence, siblings, unknowns, groups, maps, MessageSet, mixed and split writes. Preserve the 256-word and 16 KiB child results and avoid speculative growth and recursive size walks."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
+   ],
+   "notes": "The user-facing writer remains at 1d73b97. PK-18k ruled out flexible spare capacity, upfront flat planning and looking through all later siblings. A child-only reservation also increased allocator work in later writes. Test the pair independently of the child change."
   },
   {
    "id": "PK-19",
