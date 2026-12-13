@@ -12486,7 +12486,8 @@
     "RX-10d on 9126b32 compared the same producer strategies on native and Tonic servers at 8,000 offers/s. See docs/evidence/rx-10d/README.md. Admission and tails varied with generator lag. Keep spawned producers, queue depth and validation equal. Establish generator headroom and matched admission on isolated cores, then time first send to first drain and check worker migration. Other shapes, cross-thread work and endpoint instruction reconciliation within 5% remain open.",
     "SB-27g on 3105cc6 fixes silently omitted arrivals in duration-limited runs. Reconcile offer counts before comparing endpoints. Generator saturation and scheduling attribution remain open. docs/evidence/grpc-schedule-window-20261213/README.md",
     "SB-27h at e283f11 links offers to their actual finishes in docs/evidence/grpc-offer-completion/README.md. At 8,000/s the p50 scheduling lag reached 59–78% of p50 completion across all eight traced runs. Of 207 completions over 5 ms, 65 had already missed at task start. Compare the same schedule and permit path with a trivial future on isolated cores, then require untraced headroom and matched admissions before ranking endpoints.",
-    "SB-27i at 299ea67 runs a ready task through the load generator. At 8,000/s on one client CPU the median scheduling lag was 552–592 µs without any RPCs. Even untraced RPC runs missed the generator limit in 8/8 cells. See docs/evidence/grpc-generator-control/README.md. Test bounded driver pacing in SB-27j before transport attribution. Host isolation, CPU by endpoint, allocations and the full per-shape scheduler budget remain open."
+    "SB-27i at 299ea67 runs a ready task through the load generator. At 8,000/s on one client CPU the median scheduling lag was 552–592 µs without any RPCs. Even untraced RPC runs missed the generator limit in 8/8 cells. See docs/evidence/grpc-generator-control/README.md. Test bounded driver pacing in SB-27j before transport attribution. Host isolation, CPU by endpoint, allocations and the full per-shape scheduler budget remain open.",
+    "SB-27j at 69bfdc6 tested a bounded wait on the calling thread. See docs/evidence/grpc-driver-pacing/README.md. All 16 paired RPC runs reduced median scheduling lag, but client CPU rose 33–96% and completion p99 regressed in four pairs. No run met both the median lag screen and the admission and tail budget. Keep the timer unchanged. SB-27k separates spin cost from more frequent wakes. Per-endpoint attribution and isolated headroom remain open."
    ]
   },
   {
@@ -17621,7 +17622,8 @@
   {
    "id": "SB-27j",
    "title": "Test absolute deadline pacing on the load driver with a fixed CPU budget",
-   "status": "pending",
+   "status": "done",
+   "implementer": "Codex",
    "lane": "SB",
    "milestone": "M0",
    "priority": "P0",
@@ -17646,6 +17648,53 @@
    "accept": [
     "Repeat matched untraced fixed schedules at 2,000 and 8,000/s, generator only and with real four-reply RPCs. Reverse the order and count all pacing CPU. Check p50, p99, delivered rate, rejections and the existing 10% lag rule before proposing a default change.",
     "Preserve the original offsets, permit checks, cancellation, late-work cap, cleanup and failure reporting. Keep a slow-peer or overload control and an explicit negative result if the CPU or tail tradeoff fails. No endpoint ranking without headroom and isolated qualification."
+   ],
+   "checks": [
+    "rpc-bench-tests",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C2",
+    "C3",
+    "D2"
+   ],
+   "relates": [
+    "RX-10",
+    "SB-21",
+    "SB-22"
+   ],
+   "evidence": [
+    "Dev-loop at 69bfdc618ecc3d244db9b863f011975604465076 with the scratch patch in docs/evidence/grpc-driver-pacing/driver.patch. Run python3 -B docs/evidence/grpc-driver-pacing/replay.py for all 44 reports. Both orders at 2,000 and 8,000 offers/s used a single client CPU with two Tokio workers and the same unmodified server binary. At 8,000/s, ready-task median lag fell from 572–594 µs to 3.6–3.8 µs, with CPU rising from 22–24 ms to 82–83 ms per 4,096 tasks.",
+    "The 16 untraced native and Tonic four-reply comparisons all reduced median lag but used 33–96% more client CPU. Completion p99 rose in four pairs. At 2,000/s rejections increased from 15 to 106 of 32,768 offers. At 8,000/s they fell from 1,057 to 382. The only trial below 10% median lag rejected 51 of 4,096 offers. All four slow-peer runs retained 128 rejections of 256 offers and exited 1. Keep defaults and WorkerService unchanged. No endpoint ranking.",
+    "The schedule probe passed with both release builds. The Rust benchmark, load, worker and fairness suites passed on the base (226 tests) and the scratch build (232). Repeated the three driver tests three times. After the test-only channel correction in test-samples.patch, both builds passed strict benchmark Clippy and formatting. Verified both patches against a fresh checkout. Passed four replay, 41 load and campaign, 28 documentation and 35 planner and release-context tests. Next SB-27k compares the same wait without spinning."
+   ]
+  },
+  {
+   "id": "SB-27k",
+   "title": "Separate wake frequency from spin cost in the load driver",
+   "status": "pending",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "SB-27j"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/grpc-driver-pacing/README.md",
+    "docs/evidence/grpc-driver-pacing/sweep.py",
+    "rpc-bench/src/load.rs"
+   ],
+   "write": [
+    "docs/evidence/grpc-driver-wakes/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Use scratch builds to compare the unchanged timer, the SB-27j wait and a sleep-only wait on the driver. Hold the client CPU allowance, worker count, server binary, validation and schedules fixed. Keep shipping and worker paths unchanged.",
+   "accept": [
+    "Repeat ready tasks and all four endpoint pairings at 2,000 and 8,000/s in balanced order. Record CPU, voluntary and involuntary context switches for each process. Context switches alone cannot count timer or executor wakes.",
+    "Compare per-run CPU at equal admissions. Keep unmatched runs visible with rejections, successful rate, lag and completion p50 and p99. Retain slow-peer, offset, cancellation and late-budget controls. Require generator headroom and isolated confirmation for any endpoint ranking."
    ],
    "checks": [
     "rpc-bench-tests",

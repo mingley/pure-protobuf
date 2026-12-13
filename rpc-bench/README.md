@@ -482,6 +482,13 @@ generator timing before changing your server.
   one run's percentiles from another's. Only the RPC run can establish
   endpoint throughput or latency. See the [matched control and four-reply runs](../docs/evidence/grpc-generator-control/README.md).
 
+For a four-reply run, compare `scheduling_lag_nanos.p50` with
+`e2e_latency_nanos.p50_nanos` from that same RPC report. If the first is
+over a tenth of the second, [the generator is already saturated at the median](../docs/benchmark-contract.md#41-coordinated-omission-prevention).
+Check lag p99 and rejected offers too. A good median alone cannot qualify
+a transport comparison. The [paired pacing experiment](../docs/evidence/grpc-driver-pacing/README.md)
+shows how to check the CPU cost of reducing lag.
+
 ### Diagnose rejected offers
 
 Add `--trace-offers=N` to a constant-rate `load` client with `--output` or
