@@ -618,9 +618,18 @@ the deadline passes. The native client keeps both text and binary
 metadata. You can also call `trailers()` again after it succeeds. Those
 lookups leave the retry budget unchanged.
 
-**Using `pbrs-grpc 0.1.3`?** Fetch the trailers before the deadline and
-keep the returned `Metadata` if you need it later. Even after a clean end,
-that version rechecks the deadline on each lookup.
+**What if the server sends no replies?** It can end the call in the
+initial headers. Check `response.metadata()` for custom fields before
+calling `response.into_inner()`. If the client accepted OK in those
+headers before expiry, the first `message()` still returns `Ok(None)`
+after expiry. There are no separate trailers, so `trailers()` returns
+empty metadata. This applies to server streaming and bidirectional calls.
+If you cancel before the first read, it still reports `CANCELLED` while
+the deadline is live or `DEADLINE_EXCEEDED` once time has run out.
+
+**Using `pbrs-grpc 0.1.3`?** Read through the end and fetch trailers
+before the deadline. Keep the metadata you need. On that version even a
+completed empty response can time out on its first read.
 
 Receiving one last message is different. The server can still finish with
 an error. If you need every reply, keep reading until you see the final
@@ -628,7 +637,7 @@ status. If you only need the trailers, `trailers()` discards unread messages
 and waits for that status. Both reads can time out while the status is
 still unread.
 
-[Compare both clients against grpcio](evidence/grpc-message-cancel/deadline.md)
+[Compare the native client, Tonic and Python gRPC](evidence/grpc-message-cancel/deadline.md)
 or run the native checks with a paused clock.
 
 ```sh

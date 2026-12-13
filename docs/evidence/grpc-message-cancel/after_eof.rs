@@ -1,4 +1,4 @@
-//! Read the first copy of the trailers after a previously observed clean end.
+//! Delay a read until after the deadline, with a completed body or trailers-only OK.
 use pbrs_grpc::hello::{GreeterClient, HelloReply, HelloRequest};
 use pbrs_grpc::{Channel, Request};
 use protobuf_tonic::ProtobufCodec;
@@ -7,9 +7,11 @@ use tokio::time::Instant;
 
 const LIMIT: Duration = Duration::from_secs(1);
 
-async fn completed(start: Instant, reply: HelloReply) {
-    assert_eq!(reply.message().to_str().unwrap(), "reply");
-    assert!(start.elapsed() < LIMIT, "did not observe EOF before expiry");
+async fn delay(start: Instant) {
+    assert!(
+        start.elapsed() < LIMIT,
+        "did not observe a response before expiry"
+    );
     tokio::time::sleep(LIMIT + Duration::from_millis(50)).await;
 }
 
@@ -20,6 +22,7 @@ async fn main() {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let client = args.next().unwrap();
     let method = args.next().unwrap();
+    let empty = args.next().as_deref() == Some("--empty");
     let mut input = HelloRequest::new();
     input.set_name("request");
 
@@ -37,10 +40,24 @@ async fn main() {
             }
             _ => panic!("unexpected method"),
         };
-        let mut stream = response.unwrap().into_inner();
+        let response = response.unwrap();
+        if empty {
+            assert_eq!(response.metadata().get("x-terminal"), Some("kept"));
+            assert_eq!(
+                response.metadata().get_bin("x-terminal-bin").unwrap(),
+                [0, 1, 255]
+            );
+            delay(start).await;
+            let mut stream = response.into_inner();
+            assert!(stream.message().await.unwrap().is_none());
+            assert!(stream.trailers().await.unwrap().is_empty());
+            return;
+        }
+        let mut stream = response.into_inner();
         let reply = stream.message().await.unwrap().unwrap();
+        assert_eq!(reply.message().to_str().unwrap(), "reply");
         assert!(stream.message().await.unwrap().is_none());
-        completed(start, reply).await;
+        delay(start).await;
         let trailers = stream.trailers().await.unwrap();
         assert_eq!(trailers.get("x-terminal"), Some("kept"));
         assert_eq!(trailers.get_bin("x-terminal-bin").unwrap(), [0, 1, 255]);
@@ -66,20 +83,34 @@ async fn main() {
             }
             _ => panic!("unexpected method"),
         };
-        let mut stream = response.unwrap().into_inner();
+        let response = response.unwrap();
+        if empty {
+            check_tonic_metadata(response.metadata());
+            delay(start).await;
+            let mut stream = response.into_inner();
+            assert!(stream.message().await.unwrap().is_none());
+            assert!(stream.trailers().await.unwrap().is_none());
+            return;
+        }
+        let mut stream = response.into_inner();
         let reply = stream.message().await.unwrap().unwrap();
+        assert_eq!(reply.message().to_str().unwrap(), "reply");
         assert!(stream.message().await.unwrap().is_none());
-        completed(start, reply).await;
+        delay(start).await;
         let trailers = stream.trailers().await.unwrap().unwrap();
-        assert_eq!(trailers.get("x-terminal").unwrap(), "kept");
-        assert_eq!(
-            trailers
-                .get_bin("x-terminal-bin")
-                .unwrap()
-                .to_bytes()
-                .unwrap()
-                .as_ref(),
-            &[0, 1, 255]
-        );
+        check_tonic_metadata(&trailers);
     }
+}
+
+fn check_tonic_metadata(trailers: &tonic::metadata::MetadataMap) {
+    assert_eq!(trailers.get("x-terminal").unwrap(), "kept");
+    assert_eq!(
+        trailers
+            .get_bin("x-terminal-bin")
+            .unwrap()
+            .to_bytes()
+            .unwrap()
+            .as_ref(),
+        &[0, 1, 255]
+    );
 }

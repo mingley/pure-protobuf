@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs-grpc` now returns `Ok(None)` on a delayed first read when a
+  server-streaming or bidirectional response [ended in the initial headers](docs/service-config.md#can-i-read-trailers-after-the-deadline)
+  with OK before the deadline. Read custom fields on `Response::metadata()`.
+  Unfinished responses still time out.
+
 - `pbrs-grpc` keeps [response trailers](docs/service-config.md#can-i-read-trailers-after-the-deadline)
   available after a server-streaming or bidirectional call ends successfully.
   In `0.1.3`, calling `trailers()` after the deadline could return

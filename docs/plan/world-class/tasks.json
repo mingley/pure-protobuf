@@ -17418,6 +17418,69 @@
    ]
   },
   {
+   "id": "GF-07ae",
+   "title": "Keep a validated trailers-only OK across a delayed first read",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07ad"
+   ],
+   "read": [
+    "docs/evidence/grpc-message-cancel/deadline.md",
+    "docs/retry-contract.md",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/wire/send.rs",
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/src/stream.rs",
+    "pbrs-grpc/tests/serving.rs",
+    "pbrs-grpc/tests/streaming_final_status.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/src/stream.rs",
+    "pbrs-grpc/tests/streaming_final_status.rs",
+    "pbrs-grpc/tests/streaming_final_status/deadline.rs",
+    "docs/evidence/grpc-message-cancel/deadline.md",
+    "docs/evidence/grpc-message-cancel/after_eof.rs",
+    "docs/evidence/grpc-message-cancel/after_eof.py",
+    "docs/evidence/grpc-message-cancel/read_allocations.rs",
+    "docs/gap-audit.md",
+    "docs/service-config.md",
+    "docs/grfc.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Preserve OK when the response has already ended in the initial headers and the first read happens after the deadline. Keep deadlines on unfinished responses, explicit cancellation and request-side cleanup.",
+   "accept": [
+    "Reproduce through Channel, the native generated client and a Tonic control against grpcio. Check server streaming and bidirectional reads, metadata and exactly one success credit across delayed message() and trailers().",
+    "Check an open producer and expiry before the response. Keep missing status, unread body and explicit cancellation controls. Record peer differences and remaining gaps.",
+    "Make the cost of the removed response timer reproducible on the same client and peer, with a one-message response and untimed controls."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "Tested f980f456a3e228e9853b955142d2d1541cf21c77 against 7cfefabcc02d29fe03a4e02146f5b647e2c69b38. With the new streaming_final_status tests overlaid on the old runtime, seven of ten failed. Select trailers-only OK against the clock before logging, preserve it through a late first read or an upload reset and skip the redundant timer. An explicit cancel or unread body keeps the usual deadline checks. A queued OK first selected after expiry times out.",
+    "cargo test --locked -p pbrs-grpc --test streaming_final_status deadline::empty covers 48 success cases including both first reads and single-credit probes plus 15 cancellation, timing, upload and body controls. All ten tests passed, including three repeats. The five serving expiry transports passed.",
+    "docs/evidence/grpc-message-cancel/deadline.md replays the generated client, Tonic 0.14.6 and grpcio 1.84.0 against one Python peer. Both native shapes timed out at 065dea4 (0.1.3 source) and 7cfefab. All three clients passed at f980f45. Both Rust clients expose custom fields on the response, Python on the trailers. Dev-loop, three runs of 128 after 32 warmups per cell. Timed empty reads requested one fewer allocation and 112 fewer bytes per RPC at the median. Six control medians held. No throughput or latency comparison.",
+    "Rust 1.100.0 passed 935 library, 269 integration (ten suites including rpc, gaps, hostile and message_size), six telemetry and five regress_metadata tests. Rust 1.85.0 passed 47 streaming_final_status tests. Strict Clippy and rustdoc, offline Cargo Deny, the 28 documentation tests, guide replays and planner checks passed.",
+    "scripts/grpc-interop.sh passed 18 native and 14 per direction with grpc-go dd51b1c90aaf in plaintext and TLS. Four compression cases per direction remain unsupported by the Go harness. Native mTLS passed 18. Next hold or release final trailers during a slow decoder against one peer and compare reads and retry credit across native, grpc-go and grpcio."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "GF-04",
+    "FL-09"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",
