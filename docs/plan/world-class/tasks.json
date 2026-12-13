@@ -4689,8 +4689,58 @@
     "A13",
     "F1"
    ],
-   "status": "pending",
-   "evidence": [],
+   "status": "done",
+   "evidence": [
+    "5a5ccbecf0d93ff9681fe27def02e65bdf547c62 (writer cdc5a79) vs 3464bb2. For DynamicMessage::encode, group eight matching fixed-width values in a local array. Fall back at an incomplete or mixed group. Exact bytes and lengths passed on all six types, both sides of a mismatch, signed zero, NaN payloads and all split points. Keep size preflight and unknown-field coverage.",
+    "Local dev-loop only. bash docs/evidence/reflection-sinks/replay.sh checks all 52 cases. Long fixed32 and double fields took 34 vs 258 put_slice calls. For 256 values instructions fell 27–29% on a slice, 69–71% across two and 35–43% on vectors. Counts and bytes allocated were unchanged. No instruction increase above 0.27%.",
+    "Against prost-reflect 0.16.5, 10/16 slice, 14/28 vector and 6/8 shorter vector cases reached 3× on CPU, elapsed, p50 and p99 together in both captures. Long slices reached 1.55–2.89× on CPU. Reusing a vector for several fields took 1.2–3.4% more CPU than the previous writer on two builds. See PK-18f. No generated, kernel or transport claim.",
+    "docs/evidence/reflection-sinks/README.md includes commands, raw results, profiles, limits and paired controls. Rust 1.100 passed 307 focused tests, strict Clippy, Cortex-M alloc-only and offline Cargo Deny. Rust 1.85 and 1.100 each passed 204 reflect-only tests, rustdoc and the repeated-extension example. Python upb matched all eight protoc inputs. Google v35.1 conformance passed through Edition 2023."
+   ],
+   "relates": [
+    "PK-18"
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-18f",
+   "title": "Check mixed-field overhead around eight-value packed groups",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P2",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18e"
+   ],
+   "read": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-sinks/README.md"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-short/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Identify why reusing a vector for several fields took more CPU in PK-18e. Separate preflight, payload sizing and emission costs before changing the fixed-width writer.",
+   "accept": [
+    "Compare the PK-18e several-field fixture and 7, 8, 9, 15, 16 and 17 values on fresh and reused output against 5a5ccbe and prost-reflect. Keep scalar, nested and expanded controls, alternate process order and compare release builds with and without debug info.",
+    "Repeat the PK-18e cost checks before retaining any change. Preserve exact bytes across splits, first mismatches, unknown fields and preflight checks. Record CPU losses separately from the instruction verdict and keep only evidence if the cause is unclear."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "F1"
+   ],
    "relates": [
     "PK-18"
    ]

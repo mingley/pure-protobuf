@@ -4,7 +4,10 @@
 
 - `pbrs` now writes packed fields in `DynamicMessage` directly into
   the output buffer and selects each scalar encoder outside the loop
-  over values. For fixed-width fields, [choose the matching `Value`](docs/guides/codegen.md#which-value-should-i-push).
+  over values. When eight consecutive fixed-width values match the
+  field type, the writer can send 32 or 64 bytes to your buffer in
+  one call. Custom sinks should accept a write across segment boundaries.
+  For fixed-width fields, [choose the matching `Value`](docs/guides/codegen.md#which-value-should-i-push).
   `serialized_len` also agrees with the writer when
   `push` receives a value of the wrong type for a packed fixed-width field.
   See [how to append a repeated extension](docs/guides/codegen.md#read-and-append-a-repeated-extension).
