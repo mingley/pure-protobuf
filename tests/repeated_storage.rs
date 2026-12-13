@@ -313,13 +313,15 @@ fn split_varint_runs_reuse_the_field_after_the_first_payload() -> Result<(), pbr
     for n in (0..16_u8).step_by(2) {
         input.extend([0xe2, 4, 2, n, n + 1]);
     }
-    let (parsed, requests) = measure(|| TestAllTypesProto3::parse(black_box(&input)));
+    let (parsed, parse_calls) = measure(|| TestAllTypesProto3::parse(black_box(&input)));
     let message = parsed?;
+    // Count through the first read so deferring work cannot hide an allocation.
+    let (correct, read_calls) = measure(|| message.packed_int64().iter().eq(0..16));
+    assert!(correct);
     assert!(
-        requests <= 6,
-        "cold storage, wire, field and values: {requests}"
+        parse_calls + read_calls <= 6,
+        "cold storage, wire, field and values: parse={parse_calls}, read={read_calls}"
     );
-    assert!(message.packed_int64().iter().eq(0..16));
     let mut expected = vec![0xe2, 4, 16];
     expected.extend(0..16_u8);
     assert_eq!(message.serialize().unwrap(), expected);
@@ -328,6 +330,43 @@ fn split_varint_runs_reuse_the_field_after_the_first_payload() -> Result<(), pbr
     let shared = TestAllTypesProto3::parse_bytes(pbrs::rt::Bytes::copy_from_slice(&input))?;
     assert_eq!(shared.serialize().unwrap(), expected);
     input.extend([0xe2, 4, 1, 0x80]);
+    assert!(TestAllTypesProto3::parse(&input).is_err());
+    assert!(TestAllTypesProto3::parse_bytes(input.into()).is_err());
+    Ok(())
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
+fn empty_packed_runs_need_no_backing_on_shared_input() -> Result<(), pbrs::ParseError> {
+    use pbrs::gencode::TestAllTypesProto3;
+    use pbrs::rt::Bytes;
+    use pbrs::{Parse, Serialize};
+
+    // Field 76, packed_int64. Share the input before counting so the first
+    // Bytes clone is separate from the generated cold field storage.
+    let empty = [0xe2, 4, 0];
+    for runs in [1, 8] {
+        let input = Bytes::from(empty.repeat(runs));
+        let shared = input.clone();
+        let (parsed, requests) = measure(|| TestAllTypesProto3::parse_bytes(black_box(shared)));
+        assert!(
+            requests <= 1,
+            "{runs} empty runs used {requests} allocations"
+        );
+        assert!(parsed?.serialize().unwrap().is_empty());
+        assert!(TestAllTypesProto3::parse(&input)?.packed_int64().is_empty());
+    }
+    let mut input = empty.repeat(8);
+    let canonical = [0xe2, 4, 1, 7];
+    input.extend(canonical);
+    for message in [
+        TestAllTypesProto3::parse(&input)?,
+        TestAllTypesProto3::parse_bytes(Bytes::copy_from_slice(&input))?,
+    ] {
+        assert!(message.packed_int64().iter().eq([7]));
+        assert_eq!(message.serialize().unwrap(), canonical);
+    }
+    *input.last_mut().unwrap() = 0x80;
     assert!(TestAllTypesProto3::parse(&input).is_err());
     assert!(TestAllTypesProto3::parse_bytes(input.into()).is_err());
     Ok(())
