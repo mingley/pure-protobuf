@@ -393,9 +393,11 @@ successes. Java and C-core truncate that ratio to `0.500`.
 - A successful sequential unary call credits `tokenRatio` up to the
   capacity, including on a method without a retry policy. A server refusal
   also applies on an unconfigured method. Other fatal statuses, local
-  admission failures, caller cancellation and expiration of the overall
-  deadline leave the balance alone. An in-flight sequential call keeps the
-  bucket it selected with its method policy.
+  admission failures, caller cancellation and a local deadline that wins
+  before a reply leave the balance alone. [A deadline during trailer
+  logging](#does-a-slow-logger-change-the-retry-budget) can still leave
+  a completed failure to account for. An in-flight sequential call keeps
+  the bucket it selected with its method policy.
 - A sequential server-streaming call credits the bucket once when it observes
   a successful end of stream, including on methods without a retry policy.
   A valid trailers-only OK earns credit immediately. For a response with a
@@ -646,6 +648,31 @@ negative pushback and a silent peer.
 
 ```sh
 cargo test --locked -p pbrs-grpc --test telemetry logging_a_peer_trailer
+```
+
+### Does a slow logger change the retry budget?
+
+No. Once the native client has selected a qualifying peer error, it
+charges the shared bucket **once**. If the deadline passes while the
+sink logs that trailer, the call ends with the peer error and cannot
+send again. The charge still matters to other calls on the channel.
+
+Suppose a method without a retry policy receives `UNAVAILABLE` with
+`grpc-retry-pushback-ms: -1`. That refusal costs one token. The next
+method allows two attempts and its first attempt returns `UNAVAILABLE`.
+
+| Starting tokens | After the refusal | After the next failure | Can the second call retry? |
+| --- | --- | --- | --- |
+| 4 | 3 | 2 | No, the balance is exactly half. |
+| 6 | 5 | 4 | Yes, the balance is above half. |
+
+Without the refusal, the first method's `UNAVAILABLE` costs nothing
+and the second call can retry at both capacities. The [client test](../pbrs-grpc/tests/telemetry/peer_expiry/throttle.rs)
+checks the attempts seen by an HTTP/2 server with and without a delayed
+sink. It also checks errors after the first response message.
+
+```sh
+cargo test --locked -p pbrs-grpc --test telemetry peer_expiry::throttle
 ```
 
 ### Did the upload time out on this client?

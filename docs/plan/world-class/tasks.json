@@ -16381,6 +16381,62 @@
    ]
   },
   {
+   "id": "GF-07x",
+   "title": "Keep the shared retry debit when a selected peer trailer crosses expiry",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07w"
+   ],
+   "read": [
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/src/service_config.rs",
+    "pbrs-grpc/tests/streaming_final_status.rs",
+    "docs/retry-contract.md",
+    "pbrs-grpc/src/binlog/logger.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/retry.rs",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/client/streaming/upload_retry.rs",
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/tests/telemetry/peer_expiry.rs",
+    "pbrs-grpc/tests/telemetry/peer_expiry/",
+    "docs/service-config.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure the next unary call on a shared channel after a peer error. Keep one charge on an eligible response even if the logging callback crosses expiry. Distinguish a missed charge from a duplicate and preserve genuine local timeouts.",
+   "accept": [
+    "Use generated clients and an HTTP/2 peer, with immediate and delayed synchronous log sinks. After a committed server-streaming or bidirectional response, compare qualifying errors and nonqualifying controls. Include trailers-only refusals before response headers.",
+    "With 4 and 6 starting tokens, verify the actual follow-up attempts and previous-attempt headers. No extra retry may start on an expired call. Preserve the selected peer result and keep local failures separate."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "At 81a39dd the next RPC incorrectly retried in 6 of 56 cases. A delayed binary log callback crossed the deadline after the peer result was selected. Failures covered a refusal on all four RPC shapes and two client uploads with a response body. At a60791c84a7288d4de19b8691704a9e07bff809c all 56 passed. Only a peer error may still qualify on expiry, and no retry can start.",
+    "Run cargo test --locked -p pbrs-grpc --test telemetry peer_expiry::throttle. Generated clients use a paused clock and one HTTP/2 connection. With four tokens a missed charge allows an extra send. With six a duplicate charge stops an expected send. The probe checks the actual previous-attempt header. At d14ccbebbc874663c68192eb7c8683925d26ae0f twelve more controls with an unlisted code after a reply bring the stable matrix to 68 cases. See docs/service-config.md#does-a-slow-logger-change-the-retry-budget.",
+    "Run cargo test --locked -p pbrs-grpc --lib expired_peer_error_charges_without_scheduling_another_attempt. Local timeouts, expired transport errors, forwarded statuses and caller cancellation cost zero. A peer failure leaves five of six tokens without changing backoff. Independently running hedges retain their deadline check.",
+    "At a60791c Rust 1.100 passed 1279 tests across 15 gRPC suites including RPC, gaps, hostile, policy retry, retry safety and deadline cases. Rust 1.85 passed 1083 tests across the library, telemetry, sender logging, policy retry and final status. Focused Clippy, 27 documentation tests and the expanded stable telemetry suite passed.",
+    "scripts/grpc-interop.sh passed 18 native cases and 14 each way with grpc-go dd51b1c90aaf over plaintext and TLS. Four compression cases per direction were skipped on each transport. All 18 mTLS cases were native only. The delayed callback test uses a scripted peer. Next cover explicit cancellation during a blocked ServerTrailer callback. FL-09 concurrency, SDK parity and performance remain open."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "GF-04",
+    "FL-09"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

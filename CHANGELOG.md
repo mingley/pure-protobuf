@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs-grpc` now counts a qualifying peer failure once toward the
+  [shared retry budget](docs/service-config.md#does-a-slow-logger-change-the-retry-budget)
+  even when binary logging runs past the deadline. This prevents an
+  extra retry on the next call.
+
 - `pbrs-grpc` now preserves a peer's `CANCELLED` or `UNAVAILABLE`
   trailer when a binary log callback crosses the deadline during a
   server-streaming or bidi read. The caller keeps the message, binary
