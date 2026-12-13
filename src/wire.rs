@@ -1641,6 +1641,35 @@ mod tests {
         );
     }
 
+    #[test]
+    fn packed_u64_matches_scalar_for_every_continuation_mask() {
+        use crate::packed::VarintU64;
+
+        // Vary the payload groups so that shifting bits across a value
+        // boundary changes the result. With a single terminator in byte
+        // nine, the suffix completes the next value in exactly ten bytes.
+        let step = if cfg!(miri) { 257 } else { 1 };
+        let mut bytes = [0u8; 28];
+        bytes[..9].copy_from_slice(&[0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 9]);
+        bytes[25..].copy_from_slice(&[0xf1, 0xf2, 1]);
+        for mask in (0..=u16::MAX).step_by(step) {
+            for (i, byte) in bytes[9..25].iter_mut().enumerate() {
+                let payload = 1 + 7 * i as u8;
+                *byte = if mask & (1 << i) == 0 {
+                    payload
+                } else {
+                    payload | 0x80
+                };
+            }
+            // Start at the window or reach it after a nine-byte value.
+            // Even on failure, the decoded prefix must match exactly.
+            for input in [&bytes[9..25], &bytes[..25], &bytes[..]] {
+                let (values, result) = ref_decode_all(input);
+                check_codec::<VarintU64, _>(input, &values, result.is_ok(), |v| v);
+            }
+        }
+    }
+
     /// Full differential check of one input: single varint/tag (status,
     /// position, value), packed validation (status), and every varint
     /// codec decode (status plus the full value vector, including the
