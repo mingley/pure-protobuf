@@ -844,6 +844,9 @@ impl<T> WireStream<T> {
         match result {
             Ok(Some(_)) => {}
             Ok(None) => {
+                // The reader accepted a clean end after checking cancellation.
+                // A later trailers() call only retrieves the saved metadata.
+                self.deadline = None;
                 if let Some(throttle) = self.retry_throttle.take() {
                     throttle.success();
                 }

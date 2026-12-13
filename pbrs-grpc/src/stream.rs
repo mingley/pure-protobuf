@@ -634,7 +634,10 @@ impl<T> Streaming<T> {
     /// On a received stream this waits for end-of-stream, discarding any
     /// unread messages, then returns the trailers that followed the last
     /// DATA frame. Call it before [`Self::message`] when you only need
-    /// trailers; call it after a drain and it is cheap. A non-OK trailing
+    /// trailers. Once [`Self::message`] returns `Ok(None)` on a clean end or
+    /// this method succeeds, the saved trailers remain available even after
+    /// the deadline passes. Reading the last message alone does not establish
+    /// a clean end. A non-OK trailing
     /// `grpc-status` is `Err`, with the custom trailers on
     /// [`Status::metadata`](crate::Status::metadata) and
     /// `grpc-status-details-bin` on [`Status::error_details`](crate::Status::error_details)

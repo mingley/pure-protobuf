@@ -21,6 +21,8 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::task::{JoinHandle, JoinSet};
 
+#[path = "streaming_final_status/deadline.rs"]
+mod deadline;
 #[path = "streaming_final_status/live_upload.rs"]
 mod live_upload;
 
@@ -1157,6 +1159,15 @@ enum RetryScope {
 }
 
 async fn budget_peer(target: Reply, at_threshold: bool, scope: RetryScope) -> (Channel, Peer) {
+    budget_peer_with_credit(target, at_threshold, scope, 4).await
+}
+
+async fn budget_peer_with_credit(
+    target: Reply,
+    at_threshold: bool,
+    scope: RetryScope,
+    credit: u32,
+) -> (Channel, Peer) {
     let unavailable = || Reply {
         terminal: Terminal::HeadersOnlyUnavailable,
         ..Reply::missing(UNARY)
@@ -1178,7 +1189,7 @@ async fn budget_peer(target: Reply, at_threshold: bool, scope: RetryScope) -> (C
             "maxAttempts": 2, "initialBackoff": "0s", "maxBackoff": "0s", "backoffMultiplier": 1,
             "retryableStatusCodes": ["UNAVAILABLE","DEADLINE_EXCEEDED","INTERNAL"]
         }}],
-        "retryThrottling": {"maxTokens": 4, "tokenRatio": 4}
+        "retryThrottling": {"maxTokens": 4, "tokenRatio": credit}
     });
     let channel = channel
         .service_config(&config.to_string())
@@ -1438,9 +1449,7 @@ async fn streaming_decode_preserves_deadline_for_a_forwarded_peer_status() {
     let reject = move || {
         // The decoder crosses the deadline and returns a real status from
         // another call. This stream has not read its own trailers yet.
-        let mut advance = std::pin::pin!(tokio::time::advance(Duration::from_secs(6)));
-        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-        let _advanced = advance.as_mut().poll(&mut cx);
+        deadline::advance_in_decoder(Duration::from_secs(6));
         Err(foreign.clone())
     };
     DECODE_REPLY
