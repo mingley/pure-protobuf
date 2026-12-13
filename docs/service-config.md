@@ -714,10 +714,29 @@ error nor cancellation changes the target's retry budget. If the client
 already selected a peer trailer, see [trailer logging](#what-if-i-cancel-while-the-client-logs-a-trailer).
 
 [Check the next RPC's retry count](evidence/grpc-message-cancel/decoder.md)
-on all four native call shapes. The upload cases close the sender first.
+on all four native call shapes. Those tests close upload senders before
+polling.
+For an open sender, see [blocked writes](#why-did-a-blocked-send-return-cancelled).
 
 ```sh
 cargo test --locked -p pbrs-grpc --test streaming_final_status decoder_cancel
+```
+
+### Why did a blocked send return CANCELLED?
+
+Keep the RPC running while you write. If a response decoder rejects
+a reply, the client closes the upload queue. A waiting `send()` then
+returns `CANCELLED` even when nobody called `cancel()`.
+
+To find the cause, await the client-streaming call or check the current
+`message()` read on a bidirectional stream. In the [live upload tests](evidence/grpc-message-cancel/decoder.md#when-a-write-is-still-pending),
+a decoder forwards another call's `INVALID_ARGUMENT` and negative retry
+pushback. The caller sees both, while the blocked writer sees `CANCELLED`.
+If the decoder cancels before returning, both see `CANCELLED` and the
+caller gets no pushback. Neither case changes the target's retry budget.
+
+```sh
+cargo test --locked -p pbrs-grpc --test streaming_final_status live_upload::
 ```
 
 ### What if I cancel while the client logs a trailer?

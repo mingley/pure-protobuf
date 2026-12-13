@@ -17302,6 +17302,62 @@
    ]
   },
   {
+   "id": "GF-07ac",
+   "title": "Check cancellation during decoding with an open, flow-controlled request stream",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07ab"
+   ],
+   "read": [
+    "docs/evidence/grpc-message-cancel/decoder.md",
+    "docs/retry-contract.md",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/client/streaming/upload_retry.rs",
+    "pbrs-grpc/src/stream.rs",
+    "pbrs-grpc/tests/policy_retry.rs",
+    "pbrs-grpc/tests/streaming_final_status.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/stream.rs",
+    "pbrs-grpc/tests/streaming_final_status.rs",
+    "pbrs-grpc/tests/streaming_final_status/live_upload.rs",
+    "docs/gap-audit.md",
+    "docs/evidence/grpc-message-cancel/decoder.md",
+    "docs/service-config.md",
+    "docs/grfc.md"
+   ],
+   "deliverable": "Exercise a live client-streaming or bidi call through Channel while the independent HTTP/2 peer withholds upload credit and sends a response before half-close. Verify cancellation, resource release and the next RPC on the same connection.",
+   "accept": [
+    "Check an open sender and outstanding send budget during response decoding, with and without a retry policy on the upload. Cancel and return a value or a different call’s error. Check the local status, pushback, remote CANCEL reset and sender closure before dropping the bidi response.",
+    "Show byte budget quiescence, no replay of the target and correct retries on the next call at both starting balances. Record any uncovered case. Change the runtime only for a demonstrated failure."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "Tests and StreamSender::send rustdoc at 3c60db6c0eda54777822c06526b2ce9591c9278f on ef574653b93b203b4485e78cc2ba3009b7bf335b. No runtime edits. The guide's archive recipe overlays the two test files on 93061992adec57f6695346632d82168f22e95f65. Both client-streaming paths then return another RPC's INVALID_ARGUMENT after caller cancellation. Both bidi controls pass.",
+    "cargo test --locked -p pbrs-grpc --test streaming_final_status live_upload:: passed four tests covering 48 cases, then five more runs. With the third write pending, the decoder sees an open sender and charged bytes. A local decoder error and caller cancellation both close the writer and reset the stream with CANCEL. The call or read distinguishes them. Bidi cleanup precedes response drop.",
+    "With and without an upload retry policy, charged bytes and active byte permits return to zero. The peer sees one target attempt. The next RPC retries once with four starting tokens and stops at two. The client's retry and pushback counters stay unchanged during the target. See docs/evidence/grpc-message-cancel/decoder.md#when-a-write-is-still-pending.",
+    "Rust 1.100.0 passed 254 tests across streaming_final_status, rpc, gaps, hostile, message_size, policy_retry, bidi_completion, early_upload_response, binlog_stream_sender and interop_assertions. Rust 1.85.0 passed the 32 final status tests. Strict Clippy on that suite, rustdoc with -D warnings, rendered links, offline Cargo Deny, both guide commands and 28 documentation tests checked.",
+    "scripts/grpc-interop.sh passed 18 native and 14 per direction with grpc-go dd51b1c90aaf in both plaintext and TLS, including cancel_after_first_response. Four compression cases per direction remain unsupported by the Go harness. Native mTLS passed 18. The custom decoder test uses a local h2 peer. No performance or parity claim. Next check expiry during successful decoding with a queued OK trailer."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "GF-04",
+    "FL-09"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

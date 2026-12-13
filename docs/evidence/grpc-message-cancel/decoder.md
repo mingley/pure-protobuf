@@ -1,6 +1,6 @@
 # Cancelling a call inside a response decoder
 
-**GF-07ab · native Rust client · dev-loop.** See [what callers can rely
+**GF-07ab and GF-07ac · native Rust client · dev-loop.** See [what callers can rely
 on](../../service-config.md#what-if-i-cancel-during-response-decoding)
 and the [test through `Channel`](../../../pbrs-grpc/tests/streaming_final_status.rs).
 
@@ -49,18 +49,73 @@ count. See [A6 retry throttling](https://github.com/grpc/proposal/blob/6342be729
 
 Eight direct cases also check the two single-response call shapes
 without a retry policy, with and without a deadline, and with both
-decoder outcomes after cancellation. All uploads close the sender
-before the first poll. Open uploads during custom decoding remain
-untested. The scripted peer tests specify client behavior. Standard
-gRPC interop tests do not invoke this custom Rust decoder.
+decoder outcomes after cancellation. These initial tests close the sender
+before the first poll. Standard gRPC interop tests do not invoke this
+custom Rust decoder.
+
+## When a write is still pending
+
+**GF-07ac · native Rust client · dev-loop.** [What to do when a send fails](../../service-config.md#why-did-a-blocked-send-return-cancelled)
+and [the live upload tests](../../../pbrs-grpc/tests/streaming_final_status/live_upload.rs)
+cover client-streaming and bidi calls.
+
+```sh
+cargo test --locked -p pbrs-grpc --test streaming_final_status live_upload::
+```
+
+The peer reads part of a request with a 128 KiB name and withholds
+receive credit. The client fills its one-slot queue, then polls a third
+write and checks that it is pending. Only then does the peer reply.
+It keeps trailers open. The decoder checks that the sender is open and
+that outbound bytes are still charged.
+
+Each shape runs with and without a retry policy on the upload. The probe
+always has a retry policy. Two starting balances, two payload paths and
+the three decoder actions above give **48 cases**. The tests check
+`CallHandle::is_cancelled()` independently of the write error.
+
+| Observation | Forward another RPC's error | Cancel, then return an error or a message |
+| --- | --- | --- |
+| Call or current read | `INVALID_ARGUMENT` with pushback | `CANCELLED` without pushback |
+| Waiting write | `CANCELLED` | `CANCELLED` |
+| HTTP/2 reset observed by the peer | `CANCEL` | `CANCEL` |
+
+The tests keep the bidi response alive until the sender closes, the
+peer sees the reset and the client's byte charges and live permit count
+reach zero. A second read returns `Ok(None)`. Dropping the response then
+releases the one RPC slot for the [retry probe](#what-the-next-call-proves).
+No target was replayed. The probe retried once from a full budget and
+stopped after its first failure from a half-full budget.
+
+With the [same test files](https://github.com/mingley/pure-protobuf/commit/3c60db6c0eda54777822c06526b2ce9591c9278f)
+on `9306199`, both client-streaming tests returned `INVALID_ARGUMENT`
+after cancellation and both bidi controls passed. All four passed on
+the runtime from `d5914f3`. This comparison uses the independent Rust
+`h2` peer in memory. It checks cleanup and retry accounting. End-to-end
+speed and cross-SDK parity require separate tests.
+
+To reproduce the two expected failures without changing your checkout,
+run the following from the repository root. The last command should
+fail on `CancelThenForwardError` in both client-streaming tests.
+
+```sh
+old=$(mktemp -d)
+git archive 93061992adec57f6695346632d82168f22e95f65 \
+  Cargo.toml Cargo.lock README.md build.rs src examples protobuf-tonic \
+  pbrs-grpc vendor/google/conformance_fds.bin | tar -x -C "$old"
+git archive 3c60db6c0eda54777822c06526b2ce9591c9278f \
+  pbrs-grpc/tests/streaming_final_status.rs \
+  pbrs-grpc/tests/streaming_final_status/live_upload.rs | tar -x -C "$old"
+(cd "$old" && cargo test --locked -p pbrs-grpc --test streaming_final_status live_upload::)
+```
 
 ## Replay both source revisions
 
-From a checkout with both commits available, run the following command.
-It prints its temporary directory, builds the revisions separately and
-runs the same five decoder tests on each. The earlier build must fail
-the unary, client-streaming and direct tests. The fixed build must pass
-all five.
+For the original GF-07ab tests, use a checkout containing `9306199`
+and `d5914f3`. The script prints its temporary directory, builds the
+revisions separately and runs the same five decoder tests on each. The
+earlier build must fail the unary, client-streaming and direct tests.
+The fixed build must pass all five.
 
 ```sh
 bash docs/evidence/grpc-message-cancel/replay.sh decoder
