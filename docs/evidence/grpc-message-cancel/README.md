@@ -121,7 +121,63 @@ requests across the successful stream and the subsequent unary call.
 
 These results cover local request failures with trailers withheld.
 A [queued failure](../../../pbrs-grpc/tests/binlog_stream_sender.rs)
-can still lose to a completed response. When peer
-trailers are already buffered during the callback, check the selected
-status and retry balance separately. [A16](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A16-binary-logging.md#L70-L84)
+can still lose to a completed response. Compare
+[already received trailers](#when-final-trailers-arrive-before-the-first-read)
+below. [A16](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A16-binary-logging.md#L70-L84)
 allows races between cancellation and trailers.
+
+## When final trailers arrive before the first read
+
+**GF-07ag · native HTTP/2 client · dev-loop.** At [63b552e](https://github.com/mingley/pure-protobuf/commit/63b552e3254ade0b342173c39dd6d100983f1d5b)
+the same 12 open-response controls run alongside 72 cases with trailers
+already received. See [the caller guide](../../service-config.md#why-did-servertrailer-follow-cancel)
+for the difference between `sender.fail` and `handle.cancel`.
+
+```sh
+cargo test --locked -p pbrs-grpc --test streaming_final_status sender_logging
+cargo test --locked -p pbrs-grpc --test streaming_final_status trailer_witness
+cargo test --locked -p pbrs-grpc --test closed_upload_precedence
+```
+
+### How the test proves the order
+
+1. The [peer](../../../pbrs-grpc/tests/streaming_final_status/live_upload.rs)
+   reads request DATA, sends a reply and writes one final HEADERS frame.
+   The [write observer](../../../pbrs-grpc/tests/common/peer_write.rs)
+   matches the actual stream ID and waits for the entire frame with both
+   `END_STREAM` and `END_HEADERS`. A separate test splits the write inside
+   the frame header and again inside the payload.
+2. Only then does the peer issue an HTTP/2 PING. The test waits for the
+   peer to receive the client's ACK before reading the reply. Starting the PING
+   at `send_trailers` could let it overtake the queued frame.
+3. While `ServerMessage` is paused, the test stops the upload. It waits
+   for sender closure and a peer-observed `CANCEL` reset before letting
+   the read finish. No timing delay determines which side wins.
+
+### What changes the retry budget?
+
+The [test](../../../pbrs-grpc/tests/streaming_final_status/sender_logging.rs)
+crosses three ways to stop an upload with two policy scopes, four peer
+statuses and three budget checks per status. The original call never
+replays. The next unary call fails once with `UNAVAILABLE`. The peer
+checks the attempt count and `grpc-previous-rpc-attempts` on the wire.
+
+| Starting tokens / limit | What a retry tells you |
+| --- | --- |
+| 4 / 4 | No qualifying error was charged. One debit plus the unary failure would stop the retry at two. |
+| 2 / 4, four tokens per success | The call earned a success credit. With no credit the unary failure takes the balance to one. |
+| 2 / 4, one token per success, OK cases | A retry here would reveal a duplicate credit. No retry occurred. |
+| 6 / 6, error cases | A single debit still permits a retry. Two debits plus the unary failure would block it at three. |
+
+When the writer reached `sender.fail` or the encoder failed, the reader
+still got the reply and the buffered peer outcome. OK earned one credit.
+`UNAVAILABLE` and `CANCELLED` each cost one token only when listed by the
+bidi method's policy. The peer's `INVALID_ARGUMENT` with negative pushback
+cost one even without a method policy. The sender forwarded the same code
+and pushback from another RPC, so the test also checks for `x-source: peer`.
+Explicit handle cancellation interrupted the first read and left the
+balance unchanged across all four peer statuses.
+
+This experiment uses the independent `h2` 0.4.19 peer in memory. It leaves
+other clients' callback order and the case where trailers arrive during
+the callback open.

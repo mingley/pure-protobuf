@@ -17811,6 +17811,66 @@
    ]
   },
   {
+   "id": "GF-07ag",
+   "title": "Check the winning bidi status after trailers reach the client before a local upload failure",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07af"
+   ],
+   "read": [
+    "docs/retry-contract.md",
+    "docs/evidence/grpc-message-cancel/",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/rpc_cancel.rs",
+    "pbrs-grpc/tests/binlog_stream_sender.rs",
+    "pbrs-grpc/tests/telemetry/peer_expiry/throttle.rs",
+    "pbrs-grpc/tests/streaming_final_status/live_upload.rs",
+    "pbrs-grpc/src/h2_backend/proto/streams/recv.rs",
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/src/client/streaming.rs"
+   ],
+   "write": [
+    "pbrs-grpc/tests/common/peer_write.rs",
+    "pbrs-grpc/tests/closed_upload_precedence.rs",
+    "pbrs-grpc/tests/streaming_final_status.rs",
+    "pbrs-grpc/tests/streaming_final_status/sender_logging.rs",
+    "pbrs-grpc/tests/streaming_final_status/live_upload.rs",
+    "docs/grfc.md",
+    "docs/service-config.md",
+    "docs/gap-audit.md",
+    "docs/evidence/grpc-message-cancel/README.md"
+   ],
+   "deliverable": "Prove receipt of final trailers before stopping a live bidi upload during ServerMessage. Verify which result reaches the caller and retry ledger.",
+   "accept": [
+    "Verify final HEADERS for the target stream followed by a PING acknowledgement before the first read. Compare OK and qualifying peer errors with the open response baseline, with request failure, encoding error and caller cancellation.",
+    "Check the ordered binary log, immediate and next reads, wire reset and follow-up retry headers at the credit and debit boundaries. Keep the original queued sender and explicit cancellation controls. Document the native scope and any remaining gap."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "Dev-loop at 63b552e3254ade0b342173c39dd6d100983f1d5b over 3b036276fad89cc6deef148a3bd48a8f7cde39e1. Run cargo test --locked -p pbrs-grpc --test streaming_final_status sender_logging and the trailer_witness filter. The independent h2 0.4.19 peer waits for a complete final HEADERS write on the target stream and then a PING acknowledgement before the reader starts. The callback waits for queue closure and peer-observed CANCEL before returning.",
+    "With buffered trailers, 72 cases cover explicit sender failure, encoder error and handle cancellation with two retry scopes, four statuses and three budget checks. The first two actions preserve the reply and the peer result. The handle interrupts the current read. Probe counts and headers detect missing or duplicate credits and qualifying debits. See docs/evidence/grpc-message-cancel/README.md for the open controls, matching refusal and scope.",
+    "Rust 1.100 passed 192 integration tests across eleven suites, including rpc, gaps, hostile, message_size, binlog_stream_sender and hedge_binlog_order. The sender_logging filter passed eight repeats. Both changed targets passed strict Clippy and all 53 tests on Rust 1.85. No runtime, manifest or CI changes.",
+    "Next isolate final trailers arriving during the callback on both sides of reset. Preserve the open and already buffered controls. The result is specific to the native client and single-frame final headers."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "GF-04",
+    "FL-09"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

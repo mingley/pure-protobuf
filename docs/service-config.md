@@ -761,11 +761,37 @@ sender error if you need it for diagnostics. After headers, the reset
 doesn't carry that error back to the reader.
 
 [Check all three outcomes](evidence/grpc-message-cancel/README.md#when-the-upload-stops-during-a-reply)
-with and without a retry policy on the bidi method.
+with and without a retry policy on the bidi method. The result changes if
+[the final trailers have already arrived](#why-did-servertrailer-follow-cancel).
 
 ```sh
 cargo test --locked -p pbrs-grpc --test streaming_final_status sender_logging
 ```
+
+### Why did `ServerTrailer` follow `Cancel`?
+
+Keep reading the response. On a native bidirectional call, the client can
+receive the final status before your code reads the first reply. If the
+upload writer reaches `sender.fail(status)` while the client logs that
+reply, you can see this sequence for a single call ID.
+
+```text
+ServerMessage → Cancel → ServerTrailer
+```
+
+In this case the current `message()` still returns the reply. The next
+read returns `Ok(None)` for a peer success or the server's error with its
+trailing metadata. An encoder error gives the same reads without the
+`Cancel` event. Calling `handle.cancel()` during the message callback
+instead interrupts the current read and leaves the retry balance unchanged.
+
+For example, if both sides report `CANCELLED`, check the returned
+`Status::metadata()` for a value you know the server sent. An error from
+the peer can spend retry credit. A local cancellation cannot. Ordinary
+response headers already prevent replay of this call.
+
+[Reproduce the buffered response and check the next RPC](evidence/grpc-message-cancel/README.md#when-final-trailers-arrive-before-the-first-read).
+For the opposite order, see [cancellation while logging a trailer](#what-if-i-cancel-while-the-client-logs-a-trailer).
 
 ### What if I cancel during response decoding?
 
