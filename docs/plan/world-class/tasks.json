@@ -16534,6 +16534,66 @@
    ]
   },
   {
+   "id": "GF-07y",
+   "title": "Check upload cancellation during a peer trailer callback against the next RPC",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07x"
+   ],
+   "read": [
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/src/service_config.rs",
+    "pbrs-grpc/tests/streaming_final_status.rs",
+    "docs/retry-contract.md",
+    "pbrs-grpc/src/binlog/logger.rs",
+    "pbrs-grpc/src/rpc_cancel.rs",
+    "pbrs-grpc/tests/binlog_stream_sender.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/retry.rs",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/client/streaming/upload_retry.rs",
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/tests/telemetry/peer_expiry.rs",
+    "pbrs-grpc/tests/telemetry/peer_expiry/",
+    "docs/service-config.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "pbrs-grpc/src/binlog/logger.rs",
+    "pbrs-grpc/src/rpc_cancel.rs"
+   ],
+   "deliverable": "Use the generated upload clients to distinguish a returned peer refusal from an upload cancelled locally while a synchronous trailer sink is blocked. Preserve the terminal result and the corresponding retry balance without authorizing a new send.",
+   "accept": [
+    "Start with an open client or bidi upload and a controlled HTTP/2 response. Issue cancellation while the ServerTrailer callback is active. Check the status, terminal log and actual follow-up attempts on the same channel at 4 and 6 tokens.",
+    "Keep genuine caller cancellation and local errors separate from qualifying peer errors. Compare against a status outside the retry list, immediate and delayed callbacks and a response after headers. Keep hedges separate."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "At f1390655e6594555d3ef32672706deb504931d75 a qualifying upload failure followed by cancellation during ServerTrailer left six tokens instead of five. Four of the first 20 cancellation cases allowed a second probe attempt at four tokens. Both direct uploads missed negative pushback. Client streaming also missed UNAVAILABLE after a reply with and without pushback. At 5d09ee9da66abed741636feae0bd948fd1cd5505 those 20 and all 68 immediate and delayed controls passed.",
+    "Run cargo test --locked -p pbrs-grpc --lib cancelled_upload_charges_only_a_returned_error_from_its_peer and cargo test --locked -p pbrs-grpc --test telemetry peer_expiry::throttle. The HTTP/2 peer receives a full message while the upload is open. Another thread cancels inside the synchronous logging callback. Check one trailer and one cancellation, the returned outcome and the following unary probe at 4 and 6 tokens including grpc-previous-rpc-attempts. See docs/service-config.md#what-if-i-cancel-while-the-client-logs-a-trailer.",
+    "At 1fa2bd277b46c339c7c4e52d28755e15d544b9a3 both Rust 1.100 and 1.85 passed the expanded 104 cases including a retryable CANCELLED from the peer. A committed bidi read returning local cancellation still costs zero. All 24 cancellation cases passed five extra runs on stable. No change to hedge or retry admission.",
+    "At 5d09ee9da66abed741636feae0bd948fd1cd5505 Rust 1.100 passed 1294 tests across 17 suites including native RPC, gaps, hostile, message size, retry policy, streaming final status and closed upload precedence. Rust 1.85 passed 1085 tests across five suites. Focused Clippy and 27 documentation tests passed. scripts/grpc-interop.sh passed 18 native cases and 14 per direction with grpc-go dd51b1c90aaf on both plaintext and TLS. The four unsupported compression cases per direction remain skipped. All 18 mTLS cases were native only.",
+    "Only the scripted HTTP/2 peer drives this callback race. Next compare cancellation during unary and server-streaming trailers with and without a retained retry. Keep cancellation during backoff separate. Broader FL-09 load, SDK parity and performance remain open."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "GF-04",
+    "FL-09"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",
