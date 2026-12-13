@@ -1046,6 +1046,48 @@ fn packed_eight_byte_values_still_require_a_complete_tail() {
 }
 
 #[test]
+fn short_packed_varints_end_at_their_own_payload_boundary() {
+    // Field 76, packed_int64. A final 2 fits through byte nine.
+    for width in 1..=9_u8 {
+        let mut bytes = vec![0xe2, 4, width];
+        bytes.extend(std::iter::repeat_n(0x80, usize::from(width - 1)));
+        bytes.push(2);
+        for message in [
+            TestAllTypesProto3::parse(&bytes).unwrap(),
+            TestAllTypesProto3::parse_bytes(bytes.clone().into()).unwrap(),
+        ] {
+            assert!(
+                message
+                    .packed_int64()
+                    .iter()
+                    .eq([2_i64 << (7 * (width - 1))])
+            );
+            assert_eq!(Serialize::serialize(&message).unwrap(), bytes);
+        }
+
+        // A valid following occurrence cannot finish this integer.
+        *bytes.last_mut().unwrap() = 0x80;
+        bytes.extend([0xe2, 4, 1, 1]);
+        assert!(TestAllTypesProto3::parse(&bytes).is_err());
+        assert!(TestAllTypesProto3::parse_bytes(bytes.into()).is_err());
+    }
+
+    // A final 2 at byte ten is only valid as part of another integer.
+    let mut ten = vec![0xe2, 4, 10];
+    ten.extend([0x80; 8]);
+    ten.extend([1, 2]);
+    for message in [
+        TestAllTypesProto3::parse(&ten).unwrap(),
+        TestAllTypesProto3::parse_bytes(ten.clone().into()).unwrap(),
+    ] {
+        assert!(message.packed_int64().iter().eq([1_i64 << 56, 2]));
+    }
+    ten[11] = 0x80;
+    assert!(TestAllTypesProto3::parse(&ten).is_err());
+    assert!(TestAllTypesProto3::parse_bytes(ten.into()).is_err());
+}
+
+#[test]
 fn packed_tenth_byte_is_checked_before_generated_getters_run() {
     // Two ten-byte values on field 76. The first is an overlong zero.
     let mut bytes = vec![0xe2, 4, 20];

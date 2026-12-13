@@ -1201,6 +1201,31 @@ mod tests {
     }
 
     #[test]
+    fn short_varint_validation_matches_scalar_for_every_length_and_mask() {
+        // The tenth byte can overflow. A 2 at that offset is also legal
+        // when an earlier terminator started another value.
+        for len in 0..=15 {
+            let step = if cfg!(miri) && len > 9 { 257 } else { 1 };
+            for mask in (0..(1_u16 << len)).step_by(step) {
+                for terminator in [0, 1, 2, 0x7f] {
+                    let mut bytes = [terminator; 15];
+                    let input = &mut bytes[..len];
+                    for (i, byte) in input.iter_mut().enumerate() {
+                        if mask & (1 << i) != 0 {
+                            *byte = 0xff;
+                        }
+                    }
+                    assert_eq!(
+                        validate_varints(input),
+                        validate_varints_reference(input),
+                        "mask {mask:#05x}, input {input:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn varint_validation_matches_scalar_for_every_continuation_mask() {
         // 1 is a legal tenth byte. 2 overflows at that position. Appending
         // either byte also exercises values that cross the chunk boundary.
