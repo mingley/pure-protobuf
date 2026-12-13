@@ -75,11 +75,10 @@ cover two CPUs, three seeds and two link layouts.
 | Freshly encoded bytes | 1.006–1.028× | 1.004–1.036× |
 | Freshly copied bytes | 1.021–1.131× | 1.032–1.077× |
 
-**Next test.** Keep one fixed byte sequence and vary how many calls
-consume it. Split only at field boundaries, preserving order and the
-destination. Compare 1, 2, 4, 8, 16 and 80 fields per call. Verify the
-state at each split, including a truncated last field. This separates
-work per call from work per field without changing the values or order.
+**Follow-up.** [Splitting one fixed message](../splits/README.md)
+kept the 80 values, their order and the destination constant.
+XOR lost even with one field per call. The number of fields per
+call alone does not explain why the two drivers differed.
 
 ## Reproduce
 

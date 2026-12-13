@@ -5447,6 +5447,56 @@
    ]
   },
   {
+   "id": "PK-19h",
+   "title": "Isolate the cost of splitting one mixed varint message across merges",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-19g"
+   ],
+   "read": [
+    "src/codegen/parse.rs",
+    "src/wire.rs",
+    "tests/proof/codec_benchmark/",
+    "docs/evidence/varint-merge-20261213/",
+    "docs/evidence/scalar-merge-20261213/"
+   ],
+   "write": [
+    "docs/evidence/varint-merge-20261213/splits/",
+    "docs/evidence/varint-merge-20261213/continuations/README.md",
+    "docs/gap-audit.md",
+    "docs/guides/performance.md"
+   ],
+   "deliverable": "Compare generated pbrs and Prost on one fixed sequence of 80 fields. Separate the effect of fields per call from changes in value order and test the previously held XOR decoder in isolation.",
+   "accept": [
+    "For groups of 1, 2, 4, 8, 16 and 80, verify both peers retain every complete value, report truncation, preserve earlier updates and can resume. Check sizes and serialized bytes.",
+    "Use the same input, validation and destination lifetime in both peers. Record paired CPU and elapsed time, p50/p99, allocation and instruction counts. Repeat on a second CPU and report counterexamples. Keep the trial out of the runtime."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A6",
+    "A13"
+   ],
+   "relates": [
+    "PK-19",
+    "BM-03"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop on 4a1bb821a4780b491e5f95dcff39a1334ff842fd. Run bash docs/evidence/varint-merge-20261213/splits/replay.sh. Six group sizes, two CPUs, normal and shuffled links. Splitting 520 contiguous bytes into 80 merges took 1.52–1.56× pbrs CPU. All measured loops allocated zero times.",
+    "Prost 0.14.4 CPU divided by pbrs CPU reached 1.11–1.43× using the faster Prost link per paired block. Three of 24 baseline p99 comparisons lost. The held XOR trial lost 376/384 CPU pairs. Varying fields per call alone did not reproduce its earlier gain on separate IDs.",
+    "Run docs/evidence/varint-merge-20261213/splits/build.sh via bash in an empty directory and peers.py with Google protobuf 7.35.1 using python and upb. Verified 156 complete calls, 860 truncated inputs and recovery. Upb left the partial payload value, differing from the other three in 815 cases. Both performance guide examples ran in a Cargo consumer. Its direct-merge control changed 42 to 7 on error.",
+    "PK-19 / BM-03. Test whether moving unknown-field capture and insertion off the common generated path reduces the 42 extra simulated instructions per additional call. Compare empty, malformed, wrong-wire and unknown inputs, binary size and whole-message costs on both links."
+   ]
+  },
+  {
    "id": "GN-01",
    "title": "Attribute downstream compile-time costs",
    "lane": "GN",

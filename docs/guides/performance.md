@@ -54,18 +54,57 @@ copying each payload into a second reusable buffer before merging took
 2.16–2.37× as much pbrs CPU as reading the original. Neither path
 allocated during the measured loop.
 
+If a complete message is already in one slice, pass it in one call.
+In a [520-byte ID test](../evidence/varint-merge-20261213/splits/README.md),
+splitting that slice into 80 single-field merges used 52–56% more pbrs
+CPU. The test starts with one contiguous message. It excludes any cost
+to join separate buffers. Preserve RPC message boundaries.
+
 A missing field leaves the current value alone. An explicitly encoded
 zero can overwrite it. For example, `[8, 0]` sets `Timestamp.seconds`
 to zero. A typed `Timestamp` with zero seconds omits the field because
 it has [implicit presence](migration.md#how-do-i-merge-two-messages).
-Use the original bytes when that distinction matters. A failed byte
-merge may already have applied earlier fields. If a failed update must
-leave the original intact, merge into a clone and keep it only on success.
+Use the original bytes when that distinction matters.
+
+## Keep the original on a failed merge
+
+A byte merge can apply earlier fields before it reports an error.
+Even decoders that reject the same input can leave [different values
+behind](../evidence/varint-merge-20261213/splits/README.md#what-survives-an-error).
+If an update must succeed as a whole, merge into a clone and replace
+the original only on success.
+
+```rust
+use pbrs::{ClearAndParse, ParseError, wkt::Timestamp};
+
+fn apply_update(current: &mut Timestamp, bytes: &[u8]) -> Result<(), ParseError> {
+    let mut next = current.clone();
+    next.merge_from_bytes(bytes)?;
+    *current = next;
+    Ok(())
+}
+
+fn main() -> Result<(), ParseError> {
+    let mut current = Timestamp::new();
+    current.set_seconds(42);
+
+    // A complete seconds field followed by an incomplete nanos field.
+    assert!(apply_update(&mut current, &[8, 7, 16, 0x80]).is_err());
+    assert_eq!(current.seconds(), 42);
+
+    apply_update(&mut current, &[8, 7, 16, 1])?;
+    assert_eq!((current.seconds(), current.nanos()), (7, 1));
+    Ok(())
+}
+```
+
+Cloning can cost time and memory. When the destination is disposable,
+merge into it directly and discard it on error.
 
 ## What happens with runtime descriptors?
 
 On `main`, [`DynamicMessage`](codegen.md#read-and-edit-a-message-with-runtime-descriptors)
-uses the same rule when you call `current.merge_from(update.as_view())`.
+also respects field presence in `current.merge_from(update.as_view())`.
 For [`Person`](../../proto/person.proto), start each row with `id = 150`
 and `email = "old"`.
 
