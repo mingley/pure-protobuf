@@ -1,0 +1,38 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -496,4 +496,28 @@
+ }
+
++/// Read a prefix of nine-byte values in groups of three. Two overlapping
++/// masks cover all 27 bytes. Stop before the first group with a different
++/// width so the general decoder performs any tenth-byte range checks.
++#[inline(never)]
++fn decode_nine_run<T, F: Fn(u64) -> T>(buf: &[u8], out: &mut Vec<T>, conv: &F) -> usize {
++    let mut remaining = buf;
++    while let Some((block, tail)) = remaining.split_first_chunk::<27>() {
++        let first = block.first_chunk::<16>().unwrap();
++        let last = block.last_chunk::<16>().unwrap();
++        // Terminators at offsets 8, 17 and 26. The last window starts at 11.
++        if !cont_mask16(first) != 1 << 8 || !cont_mask16(last) != (1 << 6) | (1 << 15) {
++            break;
++        }
++        let middle = block[9..].first_chunk::<16>().unwrap();
++        out.extend([
++            conv(packed_payload(u128::from_le_bytes(*first), 9)),
++            conv(packed_payload(u128::from_le_bytes(*middle), 9)),
++            conv(packed_payload(u128::from_le_bytes(*last) >> 56, 9)),
++        ]);
++        remaining = tail;
++    }
++    buf.len() - remaining.len()
++}
++
+ /// Decode complete packed varints until fewer than 16 bytes remain.
+ /// Only consume a known width if the mask proves the value ends there.
+@@ -520,4 +544,6 @@
+         let minimum = (n - i).div_ceil(10);
+         out.reserve(minimum.min(128).next_power_of_two());
++        // Check once per long field, outside the mixed-width loop.
++        i += decode_nine_run(&buf[i..], out, &conv);
+     }
+     while n - i >= 16 {

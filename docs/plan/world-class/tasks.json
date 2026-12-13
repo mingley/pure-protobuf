@@ -2925,6 +2925,58 @@
    ]
   },
   {
+   "id": "PK-04t",
+   "title": "Check for long nine-byte prefixes once per packed field",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04s"
+   ],
+   "read": [
+    "docs/evidence/packed-nine-20261213/",
+    "tests/proof/codec_benchmark/",
+    "src/packed.rs"
+   ],
+   "write": [
+    "docs/evidence/packed-prefix-20261213/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/wire.rs",
+    "tests/runtime.rs",
+    "CHANGELOG.md",
+    "docs/evidence/packed-nine-20261213/summary.py",
+    "docs/evidence/packed-nine-20261213/tails.py"
+   ],
+   "deliverable": "Measure a field-level check for leading groups of nine-byte IDs. Keep mixed-width and short reads on the general decoder. Compare both orders of a field changing width midway.",
+   "accept": [
+    "Profile the unchanged runtime, then compare generated reads of nine-, six- and mixed-width IDs. Include a width change halfway through and the reverse order, and exercise truncation and malformed handoffs through the generated parser.",
+    "Repeat paired independent builds, both clocks, allocations, tails, 47 controls and grouped reads. Require the 2% improvement and 1% regression limits for a runtime change. Record the source, attempted change, remaining losses and next decision.",
+    "Reuse the previous scoring and tail checks. Its default archived replay must remain byte-for-byte identical."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "Hold both experiments. Run bash docs/evidence/packed-prefix-20261213/replay.sh to score the dev-loop profiles, CPU, elapsed time, allocation and latency samples at bb1f81e. In the 23-case driver a trial for leading triples of nine-byte IDs lowered simulated instructions from 37,881 to 9,808 and reached 2.220× and 2.236× Prost for readnine256. The same mixed IDs reached 1.05–1.07× Prost with nine-byte values first and 0.67× in reverse. Both pbrs builds requested 5,112 bytes for either order.",
+    "Both builds reached median 3× Prost on both clocks and CPUs in 6/47 cases. Current pbrs lost 27 and the trial lost 26. The trial repeatedly exceeded the 1% limit in 15/47 cases and 3/12 grouped reads. Changing the loop bound still lost four of six width checks twice. Of 297 extra simulated instructions on readsix256, 263 fell outside the helper. Next isolate the ordinary loop on a suffix starting at offset zero. Compare short and split fields and the six inputs before another full matrix.",
+    "At 841845df1c71c91b3a6850261ba41c9169b76f35 cargo test --locked -p pbrs --test runtime packed_int64_keeps_each_value_when_a_long_field_changes_width checks 126, 127 and 128 leading wide values and reverse order. Run python3 -B docs/evidence/packed-prefix-20261213/peers.py for a temporary Cargo consumer against protoc 35.1 and Python upb 7.35.1. Both Rust parse APIs passed six reads, six edits and six rejections. Stable and Rust 1.85 each passed 297 library, runtime and repeated storage tests. All 27 documentation tests passed. PK-04s replay is byte-identical. Runtime source and existing edition 2023 conformance evidence at 4e2305f are unchanged. No new kernel, gRPC or isolated hardware measurements."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

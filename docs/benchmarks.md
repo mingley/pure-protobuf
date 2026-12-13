@@ -302,6 +302,12 @@ p50 and p99 samples locally without building the benchmark.
 bash docs/evidence/packed-nine-20261213/replay.sh
 ```
 
+Keep a copy of a representative batch and rotate it by half its length
+in the benchmark. That preserves every ID and changes which widths the
+decoder sees first. In the [two-order test](evidence/packed-prefix-20261213/README.md),
+a proposed optimization helped one order and slowed the other.
+Run `bash docs/evidence/packed-prefix-20261213/replay.sh` to see both.
+
 [Check nested messages against protoc](evidence/packed-varint-merge-20261212/README.md#nested-messages)
 and [compare parsing with reading all the IDs](evidence/packed-varint-merge-20261212/README.md#generated-ids).
 

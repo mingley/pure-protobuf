@@ -1,0 +1,66 @@
+{
+  "sha256": {
+    "base.time": "3ef1402d9a9cf31a1f2cbdaac9207bfdd032d4584e13d30c5f84dc80d408a84d",
+    "trial.time": "47bbb8720d8b2a59ffd9c4648a78f26b4700dfde4ad3b41ec693f7edfd0c3cb9"
+  },
+  "readnine": {
+    "base": {
+      "instructions_in_window": 37881022,
+      "wide_calls": 255000,
+      "nine_run_calls": 0
+    },
+    "trial": {
+      "instructions_in_window": 9807022,
+      "wide_calls": 0,
+      "nine_run_calls": 1000
+    }
+  },
+  "readrange": {
+    "base": {
+      "instructions_in_window": 23710022,
+      "wide_calls": 83000,
+      "nine_run_calls": 0
+    },
+    "trial": {
+      "instructions_in_window": 24027022,
+      "wide_calls": 83000,
+      "nine_run_calls": 1000
+    }
+  },
+  "readmixed": {
+    "base": {
+      "instructions_in_window": 10154022,
+      "wide_calls": 0,
+      "nine_run_calls": 0
+    },
+    "trial": {
+      "instructions_in_window": 10286022,
+      "wide_calls": 0,
+      "nine_run_calls": 1000
+    }
+  },
+  "readlarge": {
+    "base": {
+      "instructions_in_window": 26819022,
+      "wide_calls": 132000,
+      "nine_run_calls": 0
+    },
+    "trial": {
+      "instructions_in_window": 27126022,
+      "wide_calls": 132000,
+      "nine_run_calls": 1000
+    }
+  },
+  "readpairs": {
+    "base": {
+      "instructions_in_window": 4794022,
+      "wide_calls": 0,
+      "nine_run_calls": 0
+    },
+    "trial": {
+      "instructions_in_window": 4842022,
+      "wide_calls": 0,
+      "nine_run_calls": 1000
+    }
+  }
+}

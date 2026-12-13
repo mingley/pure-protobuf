@@ -1,0 +1,68 @@
+{
+  "base": {
+    "sha256": "3ef1402d9a9cf31a1f2cbdaac9207bfdd032d4584e13d30c5f84dc80d408a84d",
+    "readnine": {
+      "total": 37881022,
+      "calls": 0,
+      "inside_helper": 0
+    },
+    "readsix": {
+      "total": 26440022,
+      "calls": 0,
+      "inside_helper": 0
+    },
+    "readlarge": {
+      "total": 26819022,
+      "calls": 0,
+      "inside_helper": 0
+    },
+    "readrange": {
+      "total": 23710022,
+      "calls": 0,
+      "inside_helper": 0
+    },
+    "readmixed": {
+      "total": 10154022,
+      "calls": 0,
+      "inside_helper": 0
+    },
+    "readpairs": {
+      "total": 4794022,
+      "calls": 0,
+      "inside_helper": 0
+    }
+  },
+  "trial": {
+    "sha256": "6130b069603df6b522bb85a546790320f77b43d53bf38fab4a65127481457ded",
+    "readnine": {
+      "total": 9808022,
+      "calls": 1000,
+      "inside_helper": 6353000
+    },
+    "readsix": {
+      "total": 26737022,
+      "calls": 1000,
+      "inside_helper": 34000
+    },
+    "readlarge": {
+      "total": 27126022,
+      "calls": 1000,
+      "inside_helper": 34000
+    },
+    "readrange": {
+      "total": 23997022,
+      "calls": 1000,
+      "inside_helper": 34000
+    },
+    "readmixed": {
+      "total": 10326022,
+      "calls": 1000,
+      "inside_helper": 34000
+    },
+    "readpairs": {
+      "total": 4840022,
+      "calls": 1000,
+      "inside_helper": 34000
+    }
+  }
+}

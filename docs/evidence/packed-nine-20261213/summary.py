@@ -65,22 +65,27 @@ def summarize(folders):
           *[sum(any(abs(t - 1) > 0.02 for t in v[3]) for v in d.values()) for d in data])
 
 
-for variant in map(Path, ("inline", "loop", "after", ".")):
-    trace = load(variant / "trace.json")
-    if load(variant / "linked.json")["sha256"]["controls/joint.time"] != trace["sha256"]:
-        raise ValueError(f"profile mismatch in {variant}")
-    print("Joint profile", variant, trace)
-for folder in map(Path, ("controls", "segments", "groups")):
-    first, second = (load(folder / (run + ".json")) for run in ("paired", "long"))
-    if first["sha256"] != second["sha256"] or first["cpu"] == second["cpu"]:
-        raise ValueError(f"expected the same binaries on two CPUs in {folder}")
-counts = load("separate.json")
-linked = load("controls/paired.json")["sha256"]
-if counts["sha256"] != {k: v for k, v in linked.items() if k.endswith(".time")}:
-    raise ValueError("profile mismatch in separate consumers")
-print("Separate profiles", counts)
-tails = [load(f"controls/{run}-tails.json.gz") for run in ("paired", "long")]
-if tails[0]["sha256"] != tails[1]["sha256"] or tails[0]["cpu"] == tails[1]["cpu"]:
-    raise ValueError("expected the same latency binaries on two CPUs")
-summarize(("controls", "segments"))
-summarize(("groups",))
+def main():
+    for variant in map(Path, ("inline", "loop", "after", ".")):
+        trace = load(variant / "trace.json")
+        if load(variant / "linked.json")["sha256"]["controls/joint.time"] != trace["sha256"]:
+            raise ValueError(f"profile mismatch in {variant}")
+        print("Joint profile", variant, trace)
+    for folder in map(Path, ("controls", "segments", "groups")):
+        first, second = (load(folder / (run + ".json")) for run in ("paired", "long"))
+        if first["sha256"] != second["sha256"] or first["cpu"] == second["cpu"]:
+            raise ValueError(f"expected the same binaries on two CPUs in {folder}")
+    counts = load("separate.json")
+    linked = load("controls/paired.json")["sha256"]
+    if counts["sha256"] != {k: v for k, v in linked.items() if k.endswith(".time")}:
+        raise ValueError("profile mismatch in separate consumers")
+    print("Separate profiles", counts)
+    tails = [load(f"controls/{run}-tails.json.gz") for run in ("paired", "long")]
+    if tails[0]["sha256"] != tails[1]["sha256"] or tails[0]["cpu"] == tails[1]["cpu"]:
+        raise ValueError("expected the same latency binaries on two CPUs")
+    summarize(("controls", "segments"))
+    summarize(("groups",))
+
+
+if __name__ == "__main__":
+    main()

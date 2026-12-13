@@ -14,27 +14,27 @@ PEERS = ("pbrs", "prost")
 BUILDS = ("base", "trial")
 
 
-def capture():
+def capture(inputs, suffix):
     cpu = max(os.sched_getaffinity(0))
     os.sched_setaffinity(0, {cpu})
-    hashes = {b: hashlib.sha256(Path(b + ".latency").read_bytes()).hexdigest() for b in BUILDS}
+    hashes = {b: hashlib.sha256(Path(b + suffix).read_bytes()).hexdigest() for b in BUILDS}
     rows = []
     for block in range(BLOCKS):
-        cases = list(CASES)
+        cases = list(inputs)
         random.Random(972 + block // 2).shuffle(cases)
         for i, case in enumerate(cases):
             peers = PEERS if i else PEERS + ("clock",)
             for peer in peers[::1 if (block + i) % 2 else -1]:
                 for rev in BUILDS[::1 if (block + i + peers.index(peer)) % 2 else -1]:
                     output = subprocess.check_output(
-                        ["./" + rev + ".latency", peer, case, "256", str(N), "tails"])
+                        ["./" + rev + suffix, peer, case, "256", str(N), "tails"])
                     rows.append([block, "clock" if peer == "clock" else case, peer, rev,
                                  list(map(int, output.splitlines()))])
     return dict(cpu=cpu, sha256=hashes, rows=rows)
 
 
-def report(result):
-    expected = {(case, peer) for case in CASES for peer in PEERS} | {("clock", "clock")}
+def report(result, inputs):
+    expected = {(case, peer) for case in inputs for peer in PEERS} | {("clock", "clock")}
     missing = {(block, c, p, b) for block in range(BLOCKS) for c, p in expected for b in BUILDS}
     samples = {(c, p, b): [] for c, p in expected for b in BUILDS}
     for block, case, peer, rev, ns in result["rows"]:
@@ -52,17 +52,22 @@ def report(result):
         print(f"{case:10} {peer:6} {rev:7} {p50:7} {p99:7}")
 
 
-parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("path", type=Path)
-parser.add_argument("--capture", action="store_true")
-args = parser.parse_args()
-if args.capture:
-    if args.path.exists():
-        parser.error("choose a new file")
-    data = capture()
-    report(data)
-    with gzip.open(args.path, "xt", encoding="utf8") as output:
-        json.dump(data, output, separators=(",", ":"))
-else:
-    with gzip.open(args.path, "rt", encoding="utf8") as source:
-        report(json.load(source))
+def main(inputs=CASES, suffix=".latency"):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("path", type=Path)
+    parser.add_argument("--capture", action="store_true")
+    args = parser.parse_args()
+    if args.capture:
+        if args.path.exists():
+            parser.error("choose a new file")
+        data = capture(inputs, suffix)
+        report(data, inputs)
+        with gzip.open(args.path, "xt", encoding="utf8") as output:
+            json.dump(data, output, separators=(",", ":"))
+    else:
+        with gzip.open(args.path, "rt", encoding="utf8") as source:
+            report(json.load(source), inputs)
+
+
+if __name__ == "__main__":
+    main()
