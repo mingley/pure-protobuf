@@ -1,0 +1,138 @@
+{
+  "base": {
+    "inputsingle16": {
+      "1000": {
+        "clone": {
+          "handles::measure::<i64, handles::diagnose::{closure#2}>::{closure#0}": 1000
+        },
+        "drop": {
+          "handles::measure::<i64, handles::diagnose::{closure#2}>::{closure#0}": 1000
+        }
+      },
+      "500": {
+        "clone": {
+          "handles::measure::<i64, handles::diagnose::{closure#2}>::{closure#0}": 500
+        },
+        "drop": {
+          "handles::measure::<i64, handles::diagnose::{closure#2}>::{closure#0}": 500
+        }
+      }
+    },
+    "sha256": "3ff375e1417226ac266d3b754a8d7aad1c4710be918488d9304067b656b205d1",
+    "shareeight16": {
+      "1000": {
+        "clone": {
+          "<handles::p::__gen_codec_cases_proto::Ids as pbrs::message::ClearAndParse>::merge_from_bytes_shared": 1000,
+          "<pbrs::lazy::Wire>::window": 1000,
+          "handles::main::{closure#9}": 1000
+        },
+        "drop": {
+          "<handles::p::__gen_codec_cases_proto::Ids as pbrs::message::ClearAndParse>::merge_from_bytes_shared": 2000,
+          "<pbrs::packed::Packed<pbrs::packed::VarintI64>>::take_vec": 1000
+        }
+      },
+      "500": {
+        "clone": {
+          "<handles::p::__gen_codec_cases_proto::Ids as pbrs::message::ClearAndParse>::merge_from_bytes_shared": 500,
+          "<pbrs::lazy::Wire>::window": 500,
+          "handles::main::{closure#9}": 500
+        },
+        "drop": {
+          "<handles::p::__gen_codec_cases_proto::Ids as pbrs::message::ClearAndParse>::merge_from_bytes_shared": 1000,
+          "<pbrs::packed::Packed<pbrs::packed::VarintI64>>::take_vec": 500
+        }
+      }
+    },
+    "sharesingle16": {
+      "1000": {
+        "clone": {
+          "<handles::p::__gen_codec_cases_proto::Ids as pbrs::message::ClearAndParse>::merge_from_bytes_shared": 1000,
+          "<pbrs::lazy::Wire>::window": 1000,
+          "handles::main::{closure#9}": 1000
+        },
+        "drop": {
+          "<handles::p::__gen_codec_cases_proto::Ids as pbrs::message::ClearAndParse>::merge_from_bytes_shared": 2000,
+          "core::ptr::drop_glue::<pbrs::packed::PackedInner<pbrs::packed::VarintI64>>": 1000
+        }
+      },
+      "500": {
+        "clone": {
+          "<handles::p::__gen_codec_cases_proto::Ids as pbrs::message::ClearAndParse>::merge_from_bytes_shared": 500,
+          "<pbrs::lazy::Wire>::window": 500,
+          "handles::main::{closure#9}": 500
+        },
+        "drop": {
+          "<handles::p::__gen_codec_cases_proto::Ids as pbrs::message::ClearAndParse>::merge_from_bytes_shared": 1000,
+          "core::ptr::drop_glue::<pbrs::packed::PackedInner<pbrs::packed::VarintI64>>": 500
+        }
+      }
+    }
+  },
+  "trial": {
+    "inputsingle16": {
+      "1000": {
+        "clone": {
+          "handles::measure::<i64, handles::diagnose::{closure#2}>::{closure#0}": 1000
+        },
+        "drop": {
+          "handles::measure::<i64, handles::diagnose::{closure#2}>::{closure#0}": 1000
+        }
+      },
+      "500": {
+        "clone": {
+          "handles::measure::<i64, handles::diagnose::{closure#2}>::{closure#0}": 500
+        },
+        "drop": {
+          "handles::measure::<i64, handles::diagnose::{closure#2}>::{closure#0}": 500
+        }
+      }
+    },
+    "sha256": "bbaf8c13c1db353a7daee57f62ab4d53661dacfb20ffecf4be6bd32b0636446c",
+    "shareeight16": {
+      "1000": {
+        "clone": {
+          "<handles::p::__gen_codec_cases_proto::Ids as pbrs::message::ClearAndParse>::merge_from_bytes_shared": 1000,
+          "<pbrs::lazy::Wire>::window": 1000,
+          "handles::main::{closure#9}": 1000
+        },
+        "drop": {
+          "<handles::p::__gen_codec_cases_proto::Ids as pbrs::message::ClearAndParse>::merge_from_bytes_shared": 2000,
+          "<pbrs::packed::Packed<pbrs::packed::VarintI64>>::take_vec": 1000
+        }
+      },
+      "500": {
+        "clone": {
+          "<handles::p::__gen_codec_cases_proto::Ids as pbrs::message::ClearAndParse>::merge_from_bytes_shared": 500,
+          "<pbrs::lazy::Wire>::window": 500,
+          "handles::main::{closure#9}": 500
+        },
+        "drop": {
+          "<handles::p::__gen_codec_cases_proto::Ids as pbrs::message::ClearAndParse>::merge_from_bytes_shared": 1000,
+          "<pbrs::packed::Packed<pbrs::packed::VarintI64>>::take_vec": 500
+        }
+      }
+    },
+    "sharesingle16": {
+      "1000": {
+        "clone": {
+          "<handles::p::__gen_codec_cases_proto::Ids as pbrs::message::ClearAndParse>::merge_from_bytes_shared": 1000,
+          "handles::main::{closure#9}": 1000
+        },
+        "drop": {
+          "<handles::p::__gen_codec_cases_proto::Ids as pbrs::message::ClearAndParse>::merge_from_bytes_shared": 1000,
+          "core::ptr::drop_glue::<pbrs::packed::PackedInner<pbrs::packed::VarintI64>>": 1000
+        }
+      },
+      "500": {
+        "clone": {
+          "<handles::p::__gen_codec_cases_proto::Ids as pbrs::message::ClearAndParse>::merge_from_bytes_shared": 500,
+          "handles::main::{closure#9}": 500
+        },
+        "drop": {
+          "<handles::p::__gen_codec_cases_proto::Ids as pbrs::message::ClearAndParse>::merge_from_bytes_shared": 500,
+          "core::ptr::drop_glue::<pbrs::packed::PackedInner<pbrs::packed::VarintI64>>": 500
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,153 @@
+--- a/src/gen_support.rs
++++ b/src/gen_support.rs
+@@ -858,9 +858,9 @@
+                 enforce: bool,
+                 until: ::core::option::Option<u32>,
+             ) -> ::core::result::Result<(), $crate::ParseError> {
+                 let data = wire.as_slice();
+-                let mut w = ::core::option::Option::Some(wire.clone());
++                let mut w = ::core::option::Option::Some(wire.clone_for_merge());
+                 $Owned::merge_inner(self, data, &mut w, pos, depth, enforce, until)
+             }
+             $(
+                 fn merge_prevalidated(
+@@ -871,9 +871,9 @@
+                     enforce: bool,
+                     until: ::core::option::Option<u32>,
+                 ) -> ::core::result::Result<(), $crate::ParseError> {
+                     let data = wire.as_slice();
+-                    let mut w = ::core::option::Option::Some(wire.clone());
++                    let mut w = ::core::option::Option::Some(wire.clone_for_merge());
+                     $Owned::$prevalidated(self, data, &mut w, pos, depth, enforce, until)
+                 }
+             )?
+         }
+--- a/src/lazy.rs
++++ b/src/lazy.rs
+@@ -44,8 +44,9 @@
+     },
+     Shared {
+         bytes: Bytes,
+         root_len: u32,
++        temporary: bool,
+     },
+ }
+
+ /// Private-window offset as `u32`, fail-closed above `u32::MAX` (PB07-F4:
+@@ -61,8 +62,9 @@
+         Self {
+             inner: WireInner::Shared {
+                 bytes: Bytes::new(),
+                 root_len: 0,
++                temporary: false,
+             },
+         }
+     }
+
+@@ -89,8 +91,9 @@
+         Self {
+             inner: WireInner::Shared {
+                 bytes: data,
+                 root_len,
++                temporary: false,
+             },
+         }
+     }
+
+@@ -159,12 +162,13 @@
+     /// The caller's Bytes can itself borrow a larger backing allocation.
+     #[inline]
+     pub(crate) fn shared_for_encode(&self) -> Option<&Bytes> {
+         match &self.inner {
+-            WireInner::Shared { bytes, root_len }
+-                if bytes.len() >= crate::wire::SHARED_SEND_THRESHOLD
+-                    && *root_len != u32::MAX
+-                    && bytes.len().saturating_mul(4) >= *root_len as usize =>
++            WireInner::Shared {
++                bytes, root_len, ..
++            } if bytes.len() >= crate::wire::SHARED_SEND_THRESHOLD
++                && *root_len != u32::MAX
++                && bytes.len().saturating_mul(4) >= *root_len as usize =>
+             {
+                 Some(bytes)
+             }
+             _ => None,
+@@ -177,8 +181,45 @@
+     pub fn ensure<'a>(slot: &'a mut Option<Wire>, data: &[u8]) -> &'a Wire {
+         slot.get_or_insert_with(|| Wire::from_slice(data))
+     }
+
++    /// Generated merge loops own a disposable input slot. Callers of
++    /// `merge_inner` that supply their own slots can reuse them.
++    #[doc(hidden)]
++    #[inline]
++    pub fn clone_for_merge(&self) -> Self {
++        let mut wire = self.clone();
++        if let WireInner::Shared { temporary, .. } = &mut wire.inner {
++            *temporary = true;
++        }
++        wire
++    }
++
++    pub(crate) fn packed_window(
++        slot: &mut Option<Self>,
++        data: &[u8],
++        start: usize,
++        end: usize,
++    ) -> Self {
++        if start < end && end == data.len() {
++            // The loop owns this handle and has no more input to parse.
++            // The caller still owns the original wire, even on errors.
++            if let Some(tail) = slot.take_if(|wire| match &mut wire.inner {
++                WireInner::Shared {
++                    bytes, temporary, ..
++                } if *temporary && bytes.len() == end => {
++                    bytes::Buf::advance(bytes, start);
++                    *temporary = false;
++                    true
++                }
++                _ => false,
++            }) {
++                return tail;
++            }
++        }
++        Self::ensure(slot, data).window(start, end)
++    }
++
+     /// `rel_start..rel_end` are indices into [`Self::as_slice`].
+     pub fn window(&self, rel_start: usize, rel_end: usize) -> Self {
+         if rel_start == rel_end {
+             return Self::empty();
+@@ -195,15 +236,18 @@
+                         end: u32_offset(base, rel_end),
+                     },
+                 }
+             }
+-            WireInner::Shared { bytes, root_len } => {
++            WireInner::Shared {
++                bytes, root_len, ..
++            } => {
+                 debug_assert!(rel_end <= bytes.len());
+                 debug_assert!(rel_start <= rel_end);
+                 Self {
+                     inner: WireInner::Shared {
+                         bytes: bytes.slice(rel_start..rel_end),
+                         root_len: *root_len,
++                        temporary: false,
+                     },
+                 }
+             }
+         }
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -483,9 +483,9 @@
+             && (self.inner.is_some() || (end == data.len() && wire.is_none()))
+         {
+             self.append_bytes(&data[start..end])
+         } else {
+-            self.append_wire(Wire::ensure(wire, data).window(start, end))
++            self.append_wire(Wire::packed_window(wire, data, start, end))
+         }
+     }
+
+     /// Append a packed payload without its field tag or length.

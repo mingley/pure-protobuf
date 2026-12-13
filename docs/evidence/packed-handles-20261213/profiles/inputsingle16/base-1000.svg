@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="540"><text x="10" y="18">Callgrind Ir, inputsingle 16, 1000 iterations, base-1000.cg, up to 32 callers visible</text>
+<g><title>packed_window 37025</title><rect x="0" y="516" width="1200.0" height="21" fill="rgb(255,195,80)" stroke="white"/><text font-size="11" x="2" y="530">packed_window</text></g>
+<g><title>handles::measure::&lt;i64, handles::diagnose::{closure#2}&gt;::{closure#0} 37018</title><rect x="0" y="494" width="1199.7731262660366" height="21" fill="rgb(255,188,80)" stroke="white"/><text font-size="11" x="2" y="508">handles::measure::&lt;i64, handles::diagnose::{closure#2}&gt;::{closure#0}</text></g>
+<g><title>bytes::bytes::shared_clone 10000</title><rect x="0" y="472" width="324.1053342336259" height="21" fill="rgb(255,230,80)" stroke="white"/><text font-size="11" x="2" y="486">bytes::bytes::shared_clone</text></g>
+<g><title>bytes::bytes::shared_drop 9000</title><rect x="324.1053342336259" y="472" width="291.69480081026336" height="21" fill="rgb(255,220,80)" stroke="white"/><text font-size="11" x="326.1053342336259" y="486">bytes::bytes::shared_drop</text></g>
+</svg>

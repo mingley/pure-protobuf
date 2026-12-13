@@ -325,6 +325,14 @@ or check the archived counts locally.
 python3 -B docs/evidence/packed-empty-20261213/compare.py --paths
 ```
 
+**Does your service read the IDs?** Include the first getter and
+drop the message inside the timer. In a [16-ID comparison](evidence/packed-handles-20261213/README.md),
+pbrs parsed and dropped one shared field faster than Prost. Reading the
+values made Prost faster overall. The first getter made three allocation
+requests, while cloning and dropping the shared input made none.
+[Replay the comparison](evidence/packed-handles-20261213/README.md#verify-or-rerun)
+to see how splitting the field moves work into parsing.
+
 **Should I convert a slice to `Bytes`?** Start with the input you already
 have. In a [full read of 16 IDs](evidence/packed-share-20261213/README.md),
 `parse_bytes` with a pre-shared buffer saved one allocation, but a borrowed

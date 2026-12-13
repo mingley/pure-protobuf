@@ -3140,6 +3140,61 @@
    ]
   },
   {
+   "id": "PK-04x",
+   "title": "Separate shared handle costs from generated packed reads",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04w"
+   ],
+   "read": [
+    "docs/evidence/packed-share-20261213/",
+    "src/gen_support.rs",
+    "src/packed.rs",
+    "src/lazy.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-handles-20261213/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "src/lazy.rs",
+    "tests/repeated_storage.rs",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure input, parsing and first read on 16 IDs. Test whether the last generated packed field can reuse a parser handle without an additional clone.",
+   "accept": [
+    "Match one clone per operation across generated peers. Capture both 16-ID field layouts, parse and full reads, independent input control, tails, CPU and allocations. Keep 256 IDs and sharing boundaries as controls.",
+    "Check slot semantics and validation. Reject a change that sacrifices caller compatibility or slows controls. If changing the runtime, verify conformance and generated behavior. Record limitations and next experiments."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "At 9a0e0cc7f6b8a4b48bbcfb5cc5f05fdcf5b328be run bash docs/evidence/packed-handles-20261213/replay.sh in the evidence checkout. One shared input clone and drop took 3.9 ns of CPU. For 16 IDs in one field the parse-only baseline took 87–88 ns, full read 184–185 ns and Prost 0.14.4 full read 120–123 ns. The three value-buffer requests moved from first getter to parse for eight fields. See paired.json, long.json, individual latency captures and profiles/calls.json in that directory.",
+    "Reject the trial. Transferring a disposable handle cut one clone/drop pair and 2.06% of simulated instructions on sharesingle16. Parse alone lost all 32 CPU pairs. Full reads slowed by more than 1% twice in slicesplit16, sharesplit16 and sharesplit256. The unchanged Prost links moved over 2% in 7/14 and 8/14 cases. Both builds have six losses and 0/14 repeat 3× results. These dev-loop cases overlap PK-04w.",
+    "At 1bebfebeea80c365b9f31ef5b428524713155c5d run cargo test --locked -p pbrs --lib --test runtime --test repeated_storage. 302 passed. The direct merge caller test fails if a scratch parser consumes the caller's slot. Both guarded scratch and unchanged runtime passed all 21 storage tests in separate targets. Rust 1.85 storage, no-default storage and focused Clippy passed. No runtime change. Reuse PK-04w conformance evidence for the unchanged source, with no new release qualification.",
+    "Next target first-read vector growth on the 57-byte mixed-width payload. Check 40/41 and 80/81 bytes before changing the fresh getter. Keep the one-byte single-field allocation ceiling, two and eight fields, edits, 256 IDs and both width orders as controls."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
