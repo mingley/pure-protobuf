@@ -1,0 +1,33 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -493,2 +493,5 @@
+         *pos += first as usize;
++        if ends == 1 << 8 {
++            return Ok(decode_nine_run(buf, pos, out, conv, a));
++        }
+         Ok(a)
+@@ -496,3 +499,24 @@
+ }
++
++/// A nine-byte ID was the only complete value in the previous window.
++/// Keep one value in hand for the caller, as in the ordinary pair path.
++#[inline(never)]
++fn decode_nine_run<T, F: Fn(u64) -> T>(
++    buf: &[u8],
++    pos: &mut usize,
++    out: &mut Vec<T>,
++    conv: &F,
++    mut last: u64,
++) -> u64 {
++    while let Some(chunk) = buf[*pos..].first_chunk::<16>() {
++        if !cont_mask16(chunk) != 1 << 8 {
++            break;
++        }
++        out.push(conv(last));
++        last = packed_payload(u128::from_le_bytes(*chunk), 9);
++        *pos += 9;
++    }
++    last
++}
+
+ /// Decode complete packed varints until fewer than 16 bytes remain.

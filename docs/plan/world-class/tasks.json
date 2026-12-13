@@ -2875,6 +2875,56 @@
    ]
   },
   {
+   "id": "PK-04s",
+   "title": "Avoid wide pair calls when only one nine-byte ID can fit",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04r"
+   ],
+   "read": [
+    "docs/evidence/packed-widths-20261213/",
+    "docs/evidence/packed-wide-payload-20261212/",
+    "tests/proof/codec_benchmark/",
+    "src/packed.rs"
+   ],
+   "write": [
+    "docs/evidence/packed-nine-20261213/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/wire.rs",
+    "tests/runtime.rs",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure the first read of 256 nine-byte IDs and the cost of entering the wide pair decoder when the second value extends beyond this window. Compare a portable single-value path, mixed widths and the independent regression matrix.",
+   "accept": [
+    "Start with a profile on the current main runtime. Exercise the generated parser on the exact boundary, including edits and malformed tails. Keep both consumers' validation, ownership and reads matched. Include a one-executable diagnostic and separately linked measurements.",
+    "Require at least 2% fewer instructions or allocations and the existing 1% regression guard on controls before shipping. Keep the 47-case comparison, grouped inputs, shared suites and pinned conformance for runtime changes. Report any held patch and the next decision."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "Hold the runtime patch. Run bash docs/evidence/packed-nine-20261213/replay.sh for the dev-loop profiles, both clocks, allocations, p50 and p99. At ea0aed9 the first read of 256 nine-byte IDs called decode_wide_pair 255 times. A trial replacing those with one run call reduced simulated instructions from 37,881 to 13,740 and reached 1.730× and 1.720× Prost CPU speed against 0.716× and 0.717× before. Both pbrs versions allocated 5,496 bytes.",
+    "With two independent builds on CPUs 4 and 2, both versions reached median 3× on both clocks in 6/47 cases. Current pbrs lost 27, the trial 26. Six cases and five of 12 grouped checks repeatedly exceeded the 1% slowdown limit. Mixed-width p50 rose from 1,322 to 1,442 and 1,433 ns. Next try dispatch once per long field. Check constant and changing widths, tails and the full matrix. Isolated hardware, Arm and kernel comparisons remain open.",
+    "At 4e2305f6754f00fcf5569a8dddf51fdbcb4d1547 cargo test --locked -p pbrs --lib packed_u64_matches_scalar_for_every_continuation_mask checked 196,608 inputs and partial results. Both Rust parse APIs, protoc 35.1 and Python upb 7.35.1 agreed on 50 pairs, 50 edits and 45 invalid tails. Stable passed 357 cases, Rust 1.85 passed 296, shared suites passed 248 with five file and two scoped exclusions, and 13 generated outputs matched. Pinned conformance through edition 2023 passed 5,631 binary/JSON and 909 text cases in all three runs. All 27 documentation tests passed."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

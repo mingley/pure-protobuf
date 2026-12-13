@@ -1,0 +1,10 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -559,2 +559,7 @@
+             packed_value::<4>(chunk)
++        } else if mask == 0xfeff {
++            // Only byte nine terminates. Leave the seven continuation
++            // bytes for the next window or the scalar tail.
++            i += 9;
++            packed_payload(u128::from_le_bytes(*chunk), 9)
+         } else {

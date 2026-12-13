@@ -291,6 +291,17 @@ For IDs of different widths, check the [first read and the byte boundaries](evid
 Run `cargo test --locked -p pbrs --test runtime packed_uint64_pairs` to
 exercise reads and edits where the next ID crosses a 16-byte window.
 
+If your IDs usually take nine bytes, include a batch with shorter and
+longer values too. Two nine-byte IDs cannot fit in a 16-byte window,
+but a nine-byte ID and a seven-byte ID can. The
+[read latency comparison](evidence/packed-nine-20261213/README.md)
+shows how that difference changes the result. Replay the CPU, allocation,
+p50 and p99 samples locally without building the benchmark.
+
+```sh
+bash docs/evidence/packed-nine-20261213/replay.sh
+```
+
 [Check nested messages against protoc](evidence/packed-varint-merge-20261212/README.md#nested-messages)
 and [compare parsing with reading all the IDs](evidence/packed-varint-merge-20261212/README.md#generated-ids).
 

@@ -1,0 +1,33 @@
+{
+  "sha256": "055919b926cfc1a2dfb1f16c89b41cfea39097d12c6f7da151db9184a48f1649",
+  "readnine": {
+    "base": {
+      "instructions_in_window": 37887022,
+      "wide_calls": 255000
+    },
+    "trial": {
+      "instructions_in_window": 13546022,
+      "wide_calls": 1000
+    }
+  },
+  "readrange": {
+    "base": {
+      "instructions_in_window": 23716022,
+      "wide_calls": 83000
+    },
+    "trial": {
+      "instructions_in_window": 24267022,
+      "wide_calls": 83000
+    }
+  },
+  "readmixed": {
+    "base": {
+      "instructions_in_window": 10160022,
+      "wide_calls": 0
+    },
+    "trial": {
+      "instructions_in_window": 10159022,
+      "wide_calls": 0
+    }
+  }
+}

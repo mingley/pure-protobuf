@@ -1,0 +1,37 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -497,2 +497,29 @@
+
++// Only the ninth byte ends a value. The next seven bytes continue.
++const NINE_ONLY: u16 = !(1 << 8);
++
++/// Consume consecutive windows with the same single complete ID.
++/// Leave a partial value and any change of width to the ordinary decoder.
++#[inline(never)]
++fn decode_nine_run<T, F: Fn(u64) -> T>(
++    buf: &[u8],
++    pos: &mut usize,
++    out: &mut Vec<T>,
++    conv: &F,
++) -> u64 {
++    let mut chunk = buf[*pos..].first_chunk::<16>().unwrap();
++    loop {
++        let value = packed_payload(u128::from_le_bytes(*chunk), 9);
++        *pos += 9;
++        let Some(next) = buf[*pos..].first_chunk::<16>() else {
++            return value;
++        };
++        if cont_mask16(next) != NINE_ONLY {
++            return value;
++        }
++        out.push(conv(value));
++        chunk = next;
++    }
++}
++
+ /// Decode complete packed varints until fewer than 16 bytes remain.
+@@ -559,2 +586,4 @@
+             packed_value::<4>(chunk)
++        } else if mask == NINE_ONLY {
++            decode_nine_run(buf, &mut i, out, &conv)
+         } else {
