@@ -12492,7 +12492,8 @@
     "SB-27i at 299ea67 runs a ready task through the load generator. At 8,000/s on one client CPU the median scheduling lag was 552–592 µs without any RPCs. Even untraced RPC runs missed the generator limit in 8/8 cells. See docs/evidence/grpc-generator-control/README.md. Test bounded driver pacing in SB-27j before transport attribution. Host isolation, CPU by endpoint, allocations and the full per-shape scheduler budget remain open.",
     "SB-27j at 69bfdc6 tested a bounded wait on the calling thread. See docs/evidence/grpc-driver-pacing/README.md. All 16 paired RPC runs reduced median scheduling lag, but client CPU rose 33–96% and completion p99 regressed in four pairs. No run met both the median lag screen and the admission and tail budget. Keep the timer unchanged. SB-27k separates spin cost from more frequent wakes. Per-endpoint attribution and isolated headroom remain open.",
     "SB-27k on 5a3e543 kept the same server for the current timer, sleep plus spin and sleep alone. Of 72 RPC runs none cleared both the lag screen and workload checks. Removing the spin gave no consistent CPU savings across the four equal-admission RPC pairs. Keep the timer and see docs/evidence/grpc-driver-wakes/README.md for the no-peer controls. SB-27l separates time before the permit decision from time waiting for the task. The transport comparison still needs isolated headroom.",
-    "SB-27l on 18bf31c found 531 rejections in 102,400 untraced ready tasks. At 385 of 435 individually recorded rejections, 32 earlier admissions still awaited first poll. See docs/evidence/grpc-ready-admission/README.md. Another 434 rejections had no timestamps. Keep the current driver and producer. Verify scheduling lag, CPU headroom and isolation separately before attributing misses to a peer."
+    "SB-27l on 18bf31c found 531 rejections in 102,400 untraced ready tasks. At 385 of 435 individually recorded rejections, 32 earlier admissions still awaited first poll. See docs/evidence/grpc-ready-admission/README.md. Another 434 rejections had no timestamps. Keep the current driver and producer. Verify scheduling lag, CPU headroom and isolation separately before attributing misses to a peer.",
+    "SB-27m on b76ab85 adds independent per-probe lag verdicts to the extended runner. See bench/stack-matrix/scenarios/README.md. The native and Tonic/Prost smoke probes each completed all 27 offers. Only one met the lag limit and neither passed the separate CPU check. These debug runs verify reporting only. Keep isolated generator headroom, matched admission and endpoint instruction attribution open."
    ]
   },
   {
@@ -18079,7 +18080,7 @@
   {
    "id": "SB-27m",
    "title": "Show when extended server scenarios lack usable scheduling measurements",
-   "status": "pending",
+   "status": "done",
    "lane": "SB",
    "milestone": "M0",
    "priority": "P1",
@@ -18121,7 +18122,13 @@
     "SB-21",
     "SB-22"
    ],
-   "evidence": []
+   "evidence": [
+    "Base b76ab8525f95083c44810241e01562ce6de6a0e7, Python 3.12.14. Replayed the 72 archived SB-27k RPC reports with the CPU flag clear per docs/evidence/grpc-ready-admission/README.md. Before the change, missing lag appeared as zero and a synthetic 10^16 + 1 ns lag against 10^17 ns completion rounded to the limit. The runner now uses original u64 nanoseconds and records unverified samples explicitly.",
+    "The replay in bench/stack-matrix/scenarios/README.md preserves every existing step field and workload verdict on the 72 reports. Of 71 excessive-lag steps, 42 also had rejections and 29 had no CPU or rejection cap. The remaining step had rejections. No earlier measurements were reclassified as qualified.",
+    "python3 -B bench/stack-matrix/scenarios/extended_cells.py --self-test passed 67 checks including integer boundaries, missing measurements, warmup and RTT exclusions, capped attempts, baseline retries and recovery. All 42 tests/interop/test_stack_matrix.py checks passed with the pinned grpc-go module and C++ CA fixture.",
+    "Rust 1.100.0, protoc 35.1. cargo build --locked --offline --manifest-path rpc-bench/Cargo.toml --bin rpc-bench then ./scripts/stack-matrix.sh --scenario extended-shapes --smoke --server-peers native,tonic-prost --out-dir <scratch> --skip-build with the debug binary. Both measured probes completed 27/27. The CLI counts and JSON matched each raw file. One verdict was excessive and one within_limit. Both client-streaming cells remained CPU-capped and invalid. Pipelined bidi remained unsupported. No throughput or endpoint comparison."
+   ],
+   "implementer": "Codex"
   },
   {
    "id": "PK-32i",

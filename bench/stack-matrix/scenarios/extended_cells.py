@@ -10,9 +10,8 @@ file order):
   bidi (frozen definition; ``load`` bidi is lockstep-only at this
   base, so the runner reports ``unsupported`` with the exact missing
   capability instead of mislabeling a lockstep run).
-* extended-gzip: gzip on/off pairs; identity cells run, gzip-on cells
-  are frozen definitions reported ``unsupported`` (``load`` has no
-  compression flag at this base).
+* extended-gzip compares identity and gzip for native and Tonic
+  peers. Configured gzip responses remain unsupported on other peers.
 * extended-rtt: emulated 1 ms / 10 ms RTT profiles via the bench-only
   loopback proxy (``--latency-rtt-ms``). Settings are recorded and the
   emulation is verified by a measured ping probe before each run.
@@ -27,11 +26,10 @@ Accept contract (SB-19):
   (2) RTT emulation settings are recorded and verified by measured
       ping before each run.
 
-Statuses: pass | invalid (precondition unmet: RTT unverified,
-saturation unreached, accounting mismatch, generator saturated) |
-unsupported (gzip-on, pipelined bidi: frozen, needs load flags outside
-this card's write set) | not_run (optional peer unrunnable) | fail
-(real failure). Exit code is nonzero only when a cell failed.
+Check each cell's workload status and scheduling lag independently.
+A pass confirms the workload ran. A timing comparison also needs
+verified scheduling lag within 10% of completion p50, CPU headroom
+and isolation. Only a failed cell makes the runner exit nonzero.
 
 Usage:
   python3 extended_cells.py --scenario extended-rtt --out-dir DIR
@@ -75,10 +73,6 @@ SERVER_TIMEOUT_SECS = 1800.0
 # rpc-bench/src/main.rs LoadShape). Anything else in a frozen cell
 # definition is reported unsupported, never guessed.
 LOAD_SHAPES = {"unary", "server_stream", "bidi", "client_stream"}
-
-# Contract 4.1: scheduling lag over 10% of p50 saturates the generator.
-GEN_SAT_LAG_FRACTION = 0.10
-
 
 class CellError(Exception):
     """A real cell failure (peer died, probe crashed, metrics unreadable)."""
@@ -260,8 +254,9 @@ def effective_params(scenario: Dict[str, Any], smoke: bool) -> Dict[str, Any]:
     return params
 
 
-def median(values: List[float]) -> Optional[float]:
-    if not values:
+def median(values: List[Optional[float]]) -> Optional[float]:
+    # Never compute a tail summary over a silently shortened set of repeats.
+    if not values or None in values:
         return None
     return float(statistics.median(values))
 
@@ -359,11 +354,8 @@ def generator_cap(step: Dict[str, Any]) -> Optional[str]:
     """Pure gating verdict for one step: "cpu", "rejected", or None.
 
     Gating follows the SB-11 signal: the resource monitor's client-CPU
-    saturation, plus queue-overflow rejections (offered load that never
-    reached the server). The contract 4.1 lag rule (`gen_saturated`) is
-    recorded on every step for auditors but does not gate: on shared
-    hosts dispatch lag is dominated by noisy neighbors, while the
-    per-process CPU signal matches SB-11 SLO semantics.
+    saturation, plus queue-overflow rejections. Scheduling lag limits
+    timing comparisons independently of this workload diagnostic.
     """
     if step.get("cpu_saturated"):
         return "cpu"
@@ -372,14 +364,27 @@ def generator_cap(step: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+def sample_nanos(distribution: Any, field: str) -> Optional[int]:
+    """Only unsigned integer samples from the Rust report are measurements."""
+    value = distribution.get(field) if isinstance(distribution, dict) else None
+    return value if type(value) is int and 0 <= value < 2**64 else None
+
+
 def step_from_metrics(rate: float, metrics: Dict[str, Any]) -> Dict[str, Any]:
     """Flatten one load metrics file into a step record (pure).
 
     `cpu_saturated` is merged by Prober.run from the resource monitor;
     steps built elsewhere default it to False via generator_cap.
     """
-    e2e = metrics.get("e2e_latency_nanos") or {}
-    lag = metrics.get("scheduling_lag_nanos") or {}
+    e2e = metrics.get("e2e_latency_nanos")
+    p50 = sample_nanos(e2e, "p50_nanos")
+    p99 = sample_nanos(e2e, "p99_nanos")
+    lag = sample_nanos(metrics.get("scheduling_lag_nanos"), "p50")
+    # Contract 4.1. Compare the original integers before converting to seconds.
+    if lag is None or p50 is None or p50 == 0:
+        lag_status = "unverified"
+    else:
+        lag_status = "excessive" if lag * 10 > p50 else "within_limit"
     offered = int(metrics.get("offered_rpcs") or 0)
     successful = int(metrics.get("successful_rpcs") or 0)
     failed = int(metrics.get("failed_rpcs") or 0)
@@ -389,10 +394,6 @@ def step_from_metrics(rate: float, metrics: Dict[str, Any]) -> Dict[str, Any]:
     if qps is None:
         dur_s = (metrics.get("duration_nanos") or 0) / 1e9
         qps = successful / dur_s if dur_s > 0 else 0.0
-    p50_s = (e2e.get("p50_nanos") or 0) / 1e9 if e2e else float("inf")
-    p99_s = (e2e.get("p99_nanos") or 0) / 1e9 if e2e else float("inf")
-    lag_p50_s = (lag.get("p50") or 0) / 1e9 if lag else 0.0
-    gen_saturated = bool(e2e) and lag_p50_s > GEN_SAT_LAG_FRACTION * p50_s
     accounted = successful + failed + rejected
     return {
         "offered_rate": rate,
@@ -403,10 +404,13 @@ def step_from_metrics(rate: float, metrics: Dict[str, Any]) -> Dict[str, Any]:
         "rejected": rejected,
         "accounting_ok": accounted == offered and offered > 0,
         "success_qps": float(qps),
-        "p50_s": p50_s,
-        "p99_s": p99_s,
-        "lag_p50_s": lag_p50_s,
-        "gen_saturated": gen_saturated,
+        "p50_s": p50 / 1e9 if p50 is not None else None,
+        "p99_s": p99 / 1e9 if p99 is not None else None,
+        "lag_p50_s": lag / 1e9 if lag is not None else None,
+        "p50_nanos": p50,
+        "lag_p50_nanos": lag,
+        "schedule_lag_status": lag_status,
+        "gen_saturated": lag_status == "excessive",
         "status_errors": metrics.get("status_errors") or {},
     }
 
@@ -462,6 +466,27 @@ class Prober:
         self.log_dir = log_dir
         self.cpus = cpus
         self.verbose = verbose
+        self.lag_probes: List[Dict[str, Any]] = []
+
+    def measure(
+        self, cell: ExtendedCell, addr: str, rate: float, duration_s: float, seed: int,
+        tag: str, max_in_flight: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Record every measured attempt before a retry can replace it."""
+        step, _ = self.run(cell, addr, rate, duration_s, seed, tag, max_in_flight=max_in_flight)
+        self.lag_probes.append({
+            "tag": tag,
+            "status": step["schedule_lag_status"],
+            "lag_p50_nanos": step["lag_p50_nanos"],
+            "p50_nanos": step["p50_nanos"],
+        })
+        return step
+
+    def lag_report(self) -> Dict[str, Any]:
+        counts = dict.fromkeys(("within_limit", "excessive", "unverified"), 0)
+        for probe in self.lag_probes:
+            counts[probe["status"]] += 1
+        return {"counts": counts, "probes": self.lag_probes}
 
     def run(
         self,
@@ -581,11 +606,13 @@ def tcp_ping_ms(host: str, port: int, samples: int = 20, timeout_s: float = 5.0)
 
 def rtt_verify_verdict(
     configured_rtt_ms: float,
-    measured_p50_s: float,
+    measured_p50_s: Optional[float],
     min_ratio: float,
     max_slack_s: float,
 ) -> Tuple[bool, str]:
     """Pure verdict: does the measured ping evidence the configured delay?"""
+    if measured_p50_s is None:
+        return False, "unverified: missing ping p50"
     measured_ms = measured_p50_s * 1000.0
     if measured_p50_s < min_ratio * configured_rtt_ms / 1000.0:
         return False, (
@@ -692,7 +719,7 @@ def run_fixed_rate_cell(
     repeats: int,
     seed: int,
 ) -> Dict[str, Any]:
-    """Validation-stage fixed-rate cell (shapes, gzip-identity).
+    """Validation-stage fixed-rate cell (shapes and compression).
 
     One discarded warmup probe, then `repeats` measured probes at the
     frozen offered rate. Pass = ran + every repeat reconciles; the
@@ -704,7 +731,7 @@ def run_fixed_rate_cell(
     check_server_alive(prober.server_proc, cell.id)
     rep_rows: List[Dict[str, Any]] = []
     for rep in range(repeats):
-        step, _res = prober.run(cell, addr, cell.rate, duration_s, seed + rep, f"rep{rep + 1}")
+        step = prober.measure(cell, addr, cell.rate, duration_s, seed + rep, f"rep{rep + 1}")
         check_server_alive(prober.server_proc, cell.id)
         if not step["accounting_ok"]:
             return {
@@ -769,7 +796,7 @@ def run_rtt_cell(
                 "repeats": rep_rows,
                 "rtt_setup": verify,
             }
-        step, _res = prober.run(cell, addr, cell.rate, duration_s, seed + rep, f"rep{rep + 1}")
+        step = prober.measure(cell, addr, cell.rate, duration_s, seed + rep, f"rep{rep + 1}")
         check_server_alive(prober.server_proc, cell.id)
         if not step["accounting_ok"]:
             return {
@@ -836,7 +863,7 @@ def run_overload_cell(
         tag = f"rep{rep + 1}"
 
         def search_probe(probe_rate: float, probe_tag: str, cap: int) -> Dict[str, Any]:
-            step, _ = prober.run(
+            step = prober.measure(
                 cell, addr, probe_rate, search_dur, seed + rep, probe_tag, max_in_flight=cap
             )
             check_server_alive(prober.server_proc, cell.id)
@@ -972,7 +999,7 @@ def run_overload_cell(
             down_tag = f"{tag}-baseline" + (
                 f"-down{baseline_step_downs}" if baseline_step_downs else ""
             )
-            candidate, _ = prober.run(
+            candidate = prober.measure(
                 cell, addr, normal_rate, baseline_dur, seed + rep, down_tag
             )
             check_server_alive(prober.server_proc, cell.id)
@@ -1003,7 +1030,7 @@ def run_overload_cell(
         # -- overload phase at factor x saturation.
         overload_rate = factor * saturation_rate
         overload_start = time.monotonic()
-        overload, _ = prober.run(
+        overload = prober.measure(
             cell, addr, overload_rate, overload_dur, seed + rep, f"{tag}-overload",
             max_in_flight=overload_cap,
         )
@@ -1047,7 +1074,7 @@ def run_overload_cell(
         recovery_time_s: Optional[float] = None
         all_capped = True
         for i in range(max_rec):
-            probe, _ = prober.run(
+            probe = prober.measure(
                 cell, addr, normal_rate, rec_probe_s, seed + rep, f"{tag}-recover{i + 1}"
             )
             check_server_alive(prober.server_proc, cell.id)
@@ -1065,6 +1092,8 @@ def run_overload_cell(
             clean = (
                 probe["failed"] + probe["timed_out"] == 0
                 and capped is None
+                and probe["p99_s"] is not None
+                and baseline["p99_s"] is not None
                 and probe["p99_s"] <= rec_p99_factor * baseline["p99_s"]
             )
             rec_probes.append({**probe, "clean": clean})
@@ -1265,6 +1294,7 @@ def run_scenario(
             print(f"[SB-19] {cell.id}: unsupported ({unsupported[:120]})")
             continue
         proc = None
+        prober = None
         try:
             proc, addr, binary, codec, pin_state, out_path, err_path = spawn_server(
                 registry, cell.server_peer, cell.cpus, log_dir, f"{cell.id}-server", verbose,
@@ -1299,8 +1329,11 @@ def run_scenario(
                 terminate(proc)
         if full["status"] == "fail":
             failures += 1
-        cells_out.append(full)
         one_line = f"[SB-19] {cell.id}: {full['status']}"
+        if prober is not None and prober.lag_probes:
+            full["schedule_lag"] = prober.lag_report()
+            one_line += f" schedule_lag={json.dumps(full['schedule_lag']['counts'])}"
+        cells_out.append(full)
         if full.get("summary"):
             one_line += f" {json.dumps(full['summary'], default=str)[:220]}"
         if full.get("reason"):
@@ -1462,6 +1495,41 @@ def self_test() -> int:
     check("step-accounting-gap", not step_from_metrics(500.0, bad_metrics)["accounting_ok"])
     sat_metrics = _synthetic_metrics(1000, 1000, 0, 0, 0, 1_000_000, 2_000_000, lag_p50=500_000)
     check("step-gen-saturated", step_from_metrics(500.0, sat_metrics)["gen_saturated"])
+    # Zero lag is a measurement. Missing lag or a nonpositive completion p50
+    # leaves the comparison unverified even when CPU and admissions are clean.
+    for name, lag, end, status in (
+        ("zero", 0, 1000, "within_limit"),
+        ("boundary", 100, 1000, "within_limit"),
+        ("over", 101, 1000, "excessive"),
+        ("rounding", 10**16 + 1, 10**17, "excessive"),
+        ("missing", None, 1000, "unverified"),
+        ("no-completion", 0, None, "unverified"),
+        ("zero-completion", 0, 0, "unverified"),
+        ("negative", -1, 1000, "unverified"),
+        ("boolean", True, 1000, "unverified"),
+        ("fraction", 0.5, 1000, "unverified"),
+        ("out-of-range", 0, 2**64, "unverified"),
+    ):
+        metrics = _synthetic_metrics(10, 10, 0, 0, 0, end, 10**18, lag_p50=lag)
+        if lag is None:
+            del metrics["scheduling_lag_nanos"]
+        if end is None:
+            del metrics["e2e_latency_nanos"]["p50_nanos"]
+        step = step_from_metrics(500.0, metrics)
+        check(
+            f"schedule-{name}",
+            step.get("schedule_lag_status") == status
+            and step["gen_saturated"] == (status == "excessive")
+            and generator_cap(step) is None
+            and (lag is not None or step["lag_p50_s"] is None),
+        )
+    missing = step_from_metrics(500.0, {**ok_metrics, "e2e_latency_nanos": None})
+    check(
+        "schedule-missing-distribution",
+        missing["schedule_lag_status"] == "unverified"
+        and missing["p50_s"] is None and missing["p99_s"] is None
+        and summarize_repeats([ok_step, missing])["median_p99_s"] is None,
+    )
     # Gating verdict: cpu saturation wins, then rejections, else clean.
     # The lag rule stays recorded (gen_saturated above) but never gates.
     check("cap-clean", generator_cap(ok_step) is None)
@@ -1482,31 +1550,20 @@ def self_test() -> int:
     # search 500 clean, 1000 rejected at base cap and still rejected
     # escalated (knee found), baseline, 2x overload, dirty then clean
     # recovery probe.
-    def canned(offered, successful, failed, timed_out, rejected, p99_s, cpu=False):
-        return {
-            "offered": offered,
-            "successful": successful,
-            "failed": failed,
-            "timed_out": timed_out,
-            "rejected": rejected,
-            "accounting_ok": successful + failed + rejected == offered and offered > 0,
-            "success_qps": float(successful),
-            "p50_s": p99_s / 2.0,
-            "p99_s": p99_s,
-            "lag_p50_s": 0.0,
-            "gen_saturated": False,
-            "cpu_saturated": cpu,
-            "cpu_spare_pct": 50.0,
-            "status_errors": {},
-        }
+    def canned(offered, successful, failed, timed_out, rejected, p99_s, cpu=False, lag=0):
+        metrics = _synthetic_metrics(
+            offered, successful, failed, timed_out, rejected,
+            round(p99_s * 5e8), round(p99_s * 1e9), lag_p50=lag,
+        )
+        return dict(step_from_metrics(0.0, metrics), cpu_saturated=cpu, cpu_spare_pct=50.0)
 
     class FakeProc:
         def poll(self):
             return None
 
-    class FakeProber:
+    class FakeProber(Prober):
         def __init__(self, script):
-            self.server_proc = FakeProc()
+            super().__init__("fake", FakeProc(), Path("."), 1)
             self._script = list(script)
             self.calls = []
 
@@ -1519,6 +1576,13 @@ def self_test() -> int:
             step["offered_rate"] = rate
             return step, {}
 
+    fixed = FakeProber([ok_step, step_from_metrics(500.0, sat_metrics)])
+    result = run_fixed_rate_cell(fixed, uni, "127.0.0.1:9", {}, 1, 11)
+    check(
+        "schedule-fixed-excludes-warmup",
+        result["status"] == "pass" and result["repeats"][0]["schedule_lag_status"] == "excessive"
+        and fixed.lag_report()["counts"] == {"within_limit": 0, "excessive": 1, "unverified": 0},
+    )
     ov_params = {
         "search_start_rate": 500.0,
         "search_growth": 2.0,
@@ -1537,7 +1601,7 @@ def self_test() -> int:
     }
     script = [
         canned(500, 500, 0, 0, 0, 0.002),          # search 500: clean
-        canned(1000, 900, 0, 0, 100, 0.010),       # search 1000: rejected
+        canned(1000, 900, 0, 0, 100, 0.010, lag=500_001),       # search 1000: rejected
         canned(1000, 950, 0, 0, 50, 0.010),        # esc 10000: still rejected
         canned(500, 500, 0, 0, 0, 0.002),          # baseline at 500
         canned(4000, 3000, 800, 200, 200, 5.0),    # overload at 2000
@@ -1583,6 +1647,12 @@ def self_test() -> int:
         and len(rec0.get("probes", [])) == 2,
         str({k: rec0.get(k) for k in ("recovered", "recovery_time_s")}),
     )
+    check(
+        "schedule-counts-escalated-search-and-recovery",
+        fake.lag_report()["counts"] == {"within_limit": 6, "excessive": 1, "unverified": 0}
+        and fake.lag_report()["probes"][1]["tag"] == "rep1-search1000qps"
+        and fake.lag_report()["probes"][1]["status"] == "excessive",
+    )
     # Same script with cooked overload accounting invalidates the run.
     bad_script = list(script)
     bad_script[4] = canned(4000, 3000, 0, 0, 0, 5.0)
@@ -1597,12 +1667,13 @@ def self_test() -> int:
     script3 = [
         canned(500, 500, 0, 0, 0, 0.002),          # search 500: clean
         canned(1000, 900, 100, 0, 0, 1.000),       # search 1000: errors
-        canned(500, 400, 0, 0, 100, 0.010),        # baseline 500: rejects
+        canned(500, 400, 0, 0, 100, 0.010, lag=None),        # baseline 500: rejects
         canned(250, 250, 0, 0, 0, 0.001),          # baseline 250: clean
         canned(4000, 3000, 800, 200, 200, 5.0),    # overload at 2000
         canned(250, 250, 0, 0, 0, 0.001),          # recover: clean
     ]
-    ov3 = run_overload_cell(FakeProber(script3), uni, "127.0.0.1:9", ov_params, 1, 11)
+    retry = FakeProber(script3)
+    ov3 = run_overload_cell(retry, uni, "127.0.0.1:9", ov_params, 1, 11)
     rep3 = (ov3.get("repeats") or [{}])[0]
     check(
         "overload-script-stepdown",
@@ -1613,6 +1684,16 @@ def self_test() -> int:
         f"normal={rep3.get('normal_rate')} downs={rep3.get('baseline_step_downs')} sig={rep3.get('saturation_signal')}",
     )
 
+    check(
+        "schedule-counts-baseline-retry",
+        retry.lag_report()["counts"] == {"within_limit": 5, "excessive": 0, "unverified": 1},
+    )
+    partial = script[:6] + [{**script[6], "p99_s": None}, script[6]]
+    tested = run_overload_cell(FakeProber(partial), uni, "127.0.0.1:9", ov_params, 1, 11)
+    check(
+        "recovery-needs-measured-tail",
+        [p["clean"] for p in tested["repeats"][0]["recovery"]["probes"]] == [False, False, True],
+    )
     # RTT verdict: evidencing p50 verifies; loopback-fast p50 does not.
     ok, _ = rtt_verify_verdict(1.0, 0.0011, 0.5, 0.05)
     check("rtt-verdict-pass", ok)
@@ -1620,6 +1701,7 @@ def self_test() -> int:
     check("rtt-verdict-unverified", not ok2, detail2[:80])
     ok3, _ = rtt_verify_verdict(1.0, 0.500, 0.5, 0.05)
     check("rtt-verdict-slack", not ok3)
+    check("rtt-verdict-missing", not rtt_verify_verdict(1.0, None, 0.5, 0.05)[0])
 
     # TCP ping against a stub listener returns a finite RTT.
     listener, ping_port = _stub_tcp_server()
@@ -1641,6 +1723,19 @@ def self_test() -> int:
         thread = threading.Thread(target=serve, daemon=True)
         thread.start()
         ping = tcp_ping_ms("127.0.0.1", ping_port, samples=5)
+        rtt_cell = ExtendedCell("extended-rtt", "native", "native", "unary",
+                                "1kib", 0, "identity", 1.0, False, 100.0, 1000, 1)
+        setup = canned(10, 10, 0, 0, 0, 0.002, lag=None)
+        rtt = FakeProber([setup, setup, setup, ok_step])
+        measured = run_rtt_cell(
+            rtt, rtt_cell, f"127.0.0.1:{ping_port}", "127.0.0.1", ping_port,
+            {"baseline_ping_samples": 1}, 1, 11,
+        )
+        check(
+            "schedule-excludes-rtt-setup",
+            measured["status"] == "pass" and len(rtt.calls) == 4
+            and rtt.lag_report()["counts"] == {"within_limit": 1, "excessive": 0, "unverified": 0},
+        )
         stop.set()
         thread.join(timeout=5.0)
         check(

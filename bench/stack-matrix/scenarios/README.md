@@ -13,7 +13,8 @@ They are local validation tools, with explicit gaps before a claim campaign.
 Only `fail` makes the scenario runners exit nonzero. A zero exit can therefore
 contain `invalid`, `unsupported`, or `not_run` cells. Read those statuses before
 calling a requested matrix complete. No scenario here is a leadership result
-merely because its smoke command passed.
+merely because its smoke command passed. For extended scenarios,
+[check scheduling lag](#check-scheduling-lag-before-comparing-timings) on each cell.
 
 ## SB-12 connection scale
 
@@ -124,6 +125,59 @@ the cell ran and every offered call reconciles, never a leadership
 gate; claim-grade statistics (5+ paired runs, contract section 6) are
 SB-22's job, which re-freezes rates after a pilot.
 
+### Check scheduling lag before comparing timings
+
+A `pass` means the workload ran and its counts reconciled. Check
+`schedule_lag` on the same cell in `report.json` before using its timings.
+The terminal prints the same counts on the `[SB-19]` line. Each count
+represents **measured probes**. A probe can include many RPCs.
+
+| Probe status | What it means | How to use the result |
+| --- | --- | --- |
+| `within_limit` | Median scheduling lag is at most 10% of median end-to-end latency. Measured zero lag is valid. | Check CPU headroom, isolation, admissions and the workload budget separately. |
+| `excessive` | The generator ran more than 10% late relative to median completion time. | Exclude this timing from endpoint comparisons. |
+| `unverified` | Lag or completion p50 is missing or invalid, or completion p50 is zero. | Check the raw metrics. Missing samples are `null`. |
+
+The [scheduling rule](../../../docs/benchmark-contract.md#41-coordinated-omission-prevention)
+uses integer nanoseconds. A probe with 100,000 ns of lag and a 1,000,000 ns
+completion p50 is within the limit. Another nanosecond of lag puts it over.
+
+`schedule_lag.counts` covers every measured probe that returned metrics,
+including retries, discarded baseline attempts and recovery probes.
+Warmups and RTT setup checks are excluded. `schedule_lag.probes` gives
+the tag, status, `lag_p50_nanos` and `p50_nanos` for each one. To inspect
+a probe, open `logs/<cell-id>-<tag>.json`. A cell with no measured probes
+has no scheduling report. Treat older reports without this field as
+unverified.
+
+Retained steps also carry `schedule_lag_status`. The existing
+`gen_saturated` flag only indicates measured excess lag. A false value
+alone cannot confirm that lag was measured. A probe can meet the lag
+limit and still fail the CPU check. Missing p99 samples leave the
+corresponding median unavailable and cannot establish recovery.
+
+Run these checks from the repository root. The self-test uses scripted
+probes and a local ping listener. The second command replays the
+[archived RPC metrics](../../../docs/evidence/grpc-ready-admission/README.md#next-check-for-the-matrix)
+with the CPU flag held clear. It shows why the two checks matter. Of
+72 reports, 29 exceeded the lag limit without triggering the rejection
+check. Neither command requires a benchmark build.
+
+```sh
+python3 -B bench/stack-matrix/scenarios/extended_cells.py --self-test
+python3 -B - <<'PY'
+from collections import Counter
+import gzip, json, sys
+sys.path.insert(0, "bench/stack-matrix/scenarios")
+import extended_cells as runner
+with gzip.open("docs/evidence/grpc-driver-wakes/cells.json.gz") as f:
+    cells = json.load(f)["cells"]
+steps = [runner.step_from_metrics(c["job"]["rate"], c["metrics"]) for c in cells
+         if "control" not in c["job"] and not c["job"].get("gap_ms")]
+print(Counter((s["schedule_lag_status"], runner.generator_cap(s)) for s in steps))
+PY
+```
+
 ## Method in one paragraph
 
 One fresh server per cell, spawned with the exact SB-11 argv and pinning.
@@ -173,16 +227,16 @@ unsupported and block any claim covering those cells.
 
 ## Statuses
 
-`pass` | `invalid` (RTT unverified, saturation unreached, accounting
-mismatch, generator saturated: precondition unmet, never a peer loss)
-| `unsupported` (gzip-on, pipelined bidi) | `not_run` (optional peer
-unrunnable) | `fail` (peer died, probe crashed). Missing *required*
-peer binaries fail the run before any cell, matching SB-11. Only
-`fail` exits nonzero.
+A `pass` confirms workload validation. An `invalid` cell missed a
+precondition such as RTT verification, accounting, CPU headroom or a
+reproducible saturation point. `unsupported` covers pipelined bidi and
+configured gzip responses on official peers. `not_run` means an optional
+peer was unavailable. A `fail` indicates a failed probe or peer.
+Missing required binaries stop the run before the first cell.
 
 ## Claim hosts
 
 Linux, pinned CPUs; loopback-proxy RTT stays bench-only emulation
 everywhere (authoritative RTT needs separate hosts, contract 3.6/8).
-`load` payloads are zero bytes, so future gzip-on cells measure
-near-maximum compressibility -- any gzip claim must name that pattern.
+These scenarios use the [default zero-filled payload](../../../rpc-bench/src/payload.rs).
+It compresses very well. Include the payload pattern when reporting gzip results.
