@@ -762,7 +762,7 @@ pub fn extended_usage() -> String {
            --payload-pattern <P>   zero (default) or noise; noise requires Prost and explicit sizes on both peers\n  \
            --payload-seed <SEED>   Deterministic noise seed, independent of arrival scheduling\n  \
            --max-in-flight <CAP>    Maximum in-flight calls before queue overflow (default: 1000)\n  \
-           --duration-secs <SECS>   Stop scheduling new calls after SECS. Throughput includes drain time.\n  \
+           --duration-secs <SECS>   Schedule arrivals before SECS. Throughput includes late offers and drain.\n  \
            --benchmark-service      Target BenchmarkService.UnaryCall instead of TestService.UnaryCall\n  \
            --shape <SHAPE>          Load call shape: unary, server_stream, bidi, client_stream (default: unary)\n  \
            --req-bytes <N>          Unary request payload bytes (default: 0)\n  \
@@ -2488,7 +2488,7 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
         resp_bytes,
     )?;
     println!(
-        "running load benchmark: distribution={distribution}, rate={rate:?}, duration={duration:.1}s, max_in_flight={}, shape={shape}, transport={transport}, codec={codec}, req_bytes={req_bytes}, resp_bytes={resp_bytes}, stream_msgs={stream_msgs}, tls={} window_mode={} latency_rtt_ms={}",
+        "running load benchmark: distribution={distribution}, rate={rate:?}, duration={duration}s, max_in_flight={}, shape={shape}, transport={transport}, codec={codec}, req_bytes={req_bytes}, resp_bytes={resp_bytes}, stream_msgs={stream_msgs}, tls={} window_mode={} latency_rtt_ms={}",
         cfg.max_in_flight,
         opts.tls_ca.is_some(),
         opts.window_mode,

@@ -106,6 +106,8 @@ def verified_build(path, binary, source_checkout=None, *, require_allocation_cou
 
 
 def validate_metrics(metrics):
+    if "first_unoffered_ns" in metrics:
+        raise ValueError("incomplete open-loop schedule")
     names = ["offered_rpcs", "dispatched_rpcs", "completed_rpcs", "successful_rpcs",
              "failed_rpcs", "timeouts", "queue_overflows", "unstarted_rpcs", "unfinished_rpcs"]
     if any(type(metrics.get(name)) is not int or metrics[name] < 0 for name in names):

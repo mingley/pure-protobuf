@@ -646,6 +646,9 @@ struct ClassResult {
 }
 
 fn small_result(record: LoadRecord, pool_wait: &[u64]) -> Result<ClassResult, String> {
+    if let Some(due) = record.first_unoffered_ns {
+        return Err(format!("small RPC schedule incomplete at {due} ns"));
+    }
     let error_count: u64 = record.status_errors.values().sum();
     if record.offered_calls != record.dispatched_calls + record.rejected_calls
         || record.unstarted_calls != record.rejected_calls
@@ -1308,6 +1311,7 @@ mod tests {
             service_latencies_nanos: vec![10, 40],
             e2e_latencies_nanos: vec![11, 42],
             duration: Duration::from_secs(1),
+            first_unoffered_ns: None,
             offer_trace: None,
             status_errors: BTreeMap::from([
                 ("RESOURCE_EXHAUSTED".into(), 1),
@@ -1337,6 +1341,10 @@ mod tests {
             result.queue_delay_nanos.is_none(),
             "pool wait is not full queue delay"
         );
+
+        let mut truncated = record.clone();
+        truncated.first_unoffered_ns = Some(3);
+        assert!(small_result(truncated, &[5, 7]).is_err());
 
         let mut early_status = record.clone();
         early_status.offered_calls = 2;

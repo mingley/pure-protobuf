@@ -264,6 +264,9 @@ pub struct RpcMetrics {
     /// Total number of RPC calls scheduled / offered by the load generator.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offered_rpcs: Option<u64>,
+    /// First scheduled offset missing from a truncated load run, in nanoseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_unoffered_ns: Option<u64>,
     /// Total number of RPC calls actually dispatched into the transport pipeline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dispatched_rpcs: Option<u64>,
@@ -324,6 +327,7 @@ impl RpcMetrics {
             bytes_received: None,
             scheduling_lag_nanos: None,
             offered_rpcs: None,
+            first_unoffered_ns: None,
             dispatched_rpcs: None,
             completed_rpcs: None,
             unstarted_rpcs: None,
@@ -721,6 +725,11 @@ impl BenchmarkRun {
         }
 
         // Validate open-loop / scheduling lag metrics if present
+        if let Some(due) = self.metrics.first_unoffered_ns {
+            return Err(ValidationError::InconsistentCounts(format!(
+                "incomplete open-loop schedule at {due} ns"
+            )));
+        }
         if let (Some(offered), Some(dispatched)) =
             (self.metrics.offered_rpcs, self.metrics.dispatched_rpcs)
             && dispatched > offered
@@ -1392,6 +1401,14 @@ mod tests {
         let deserialized = BenchmarkRun::from_json(&json).unwrap();
         assert_eq!(run, deserialized);
         assert!(deserialized.validate().is_ok());
+
+        assert!(!json.contains("first_unoffered_ns"));
+        let mut partial = run.clone();
+        partial.metrics.first_unoffered_ns = Some(125_000);
+        assert!(matches!(
+            partial.validate(),
+            Err(ValidationError::InconsistentCounts(_))
+        ));
 
         // Validate rejection if dispatched > offered
         let mut invalid_run = run.clone();

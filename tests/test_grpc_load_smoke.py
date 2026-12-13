@@ -39,6 +39,10 @@ class AccountingTests(unittest.TestCase):
             with self.subTest(count=count), self.assertRaises(ValueError):
                 SMOKE.validate_metrics({**self.metrics, "successful_rpcs": count})
 
+    def test_truncated_schedule_with_an_otherwise_successful_prefix_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "incomplete open-loop schedule"):
+            SMOKE.validate_metrics({**self.metrics, "first_unoffered_ns": 125_000})
+
     def test_every_failure_category_is_rejected(self):
         for name in ["failed_rpcs", "timeouts", "queue_overflows", "unstarted_rpcs", "unfinished_rpcs"]:
             with self.subTest(name=name), self.assertRaises(ValueError):

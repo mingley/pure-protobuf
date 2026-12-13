@@ -432,6 +432,30 @@ fn load_native_prost_and_pipelined_cells() {
 }
 
 #[test]
+fn open_loop_counts_arrivals_by_due_time() {
+    for transport in ["--transport=native", "--transport=tonic"] {
+        for (distribution, rate, duration, expected) in [
+            ("constant", "8000", "0.004", 32),
+            // With this seed arrivals 11 and 12 fall at 2,316,648 and 2,529,998 ns.
+            ("poisson", "5000", "0.0025", 11),
+        ] {
+            let (code, text) = run_load(&[
+                transport,
+                "--codec=prost",
+                "--warmup-rpcs=1",
+                &format!("--distribution={distribution}"),
+                &format!("--rate={rate}"),
+                &format!("--duration-secs={duration}"),
+                "--seed=104372539623704",
+            ]);
+            assert_eq!(code, 0, "{text}");
+            assert!(text.contains(&format!("duration={duration}s,")), "{text}");
+            assert_eq!(counters(&text), (expected, 0, 0, 0), "{text}");
+        }
+    }
+}
+
+#[test]
 fn fixed_rpc_count_is_exact_and_cannot_pass_on_partial_work() {
     for transport in ["--transport=native", "--transport=tonic"] {
         for codec in ["--codec=pbrs", "--codec=prost"] {

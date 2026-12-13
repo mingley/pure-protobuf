@@ -44,6 +44,10 @@ use crate::report::{LatencyDistribution, RpcMetrics, SchedulingLagNanos};
 mod offers;
 pub(crate) const MAX_TRACE_OFFERS: usize = 4096;
 
+// Allow an ordinary late timer wake to finish the schedule. Bound the extra
+// work after the window even for an overloaded generator at nanosecond rates.
+const MAX_LATE_OFFERS: usize = 4096;
+
 /// Seedable 64-bit SplitMix64 pseudo-random number generator for deterministic Poisson arrivals.
 #[derive(Debug, Clone)]
 pub struct SeededRng {
@@ -309,6 +313,9 @@ pub struct LoadRecord {
     pub e2e_latencies_nanos: Vec<u64>,
     /// Wall-clock time from the start of the measured schedule through bounded drain.
     pub duration: Duration,
+    /// First due offset skipped when the generator exhausted its late offer budget.
+    /// In this case counters describe a prefix and the run cannot be scored.
+    pub(crate) first_unoffered_ns: Option<u64>,
     /// Optional prefix of the constant-rate schedule, excluded from comparison metrics.
     pub(crate) offer_trace: Option<Box<offers::OfferTrace>>,
     /// Breakdown of error status codes.
@@ -324,6 +331,7 @@ impl LoadRecord {
             self.failed_calls,
             self.duration.as_nanos().min(u64::MAX as u128) as u64,
         );
+        m.first_unoffered_ns = self.first_unoffered_ns;
         m.offered_rpcs = Some(self.offered_calls);
         m.dispatched_rpcs = Some(self.dispatched_calls);
         m.completed_rpcs = Some(self.completed_calls);
@@ -341,6 +349,11 @@ impl LoadRecord {
     /// Require a nonempty run in which every offered call completed successfully.
     /// Failed runs still have useful diagnostics; callers should save them first.
     pub fn require_success(&self) -> Result<(), String> {
+        if let Some(due) = self.first_unoffered_ns {
+            return Err(format!(
+                "incomplete open-loop schedule: first omitted arrival at {due} ns after {MAX_LATE_OFFERS} late offers"
+            ));
+        }
         if self.successful_calls > 0
             && self.offered_calls == self.dispatched_calls
             && self.dispatched_calls == self.completed_calls
@@ -660,7 +673,7 @@ impl LoadGenerator {
             LoadDistribution::Constant if self.trace_offers > 0 => {
                 let mut trace = offers::Recorder::new(self.trace_offers, self.cfg.max_in_flight);
                 let mut record = self
-                    .run_open_loop_constant(invoke, &on_rejection, |start, due, gate| {
+                    .run_open_loop(invoke, &on_rejection, |start, due, gate| {
                         trace.admit(start, due, gate)
                     })
                     .await;
@@ -669,13 +682,12 @@ impl LoadGenerator {
             }
             // Select once per run. The ordinary path has no extra clock reads,
             // semaphore queries, allocations or task state for diagnostics.
-            LoadDistribution::Constant => {
-                self.run_open_loop_constant(invoke, &on_rejection, |_, _, gate| {
+            LoadDistribution::Constant | LoadDistribution::Poisson => {
+                self.run_open_loop(invoke, &on_rejection, |_, _, gate| {
                     (gate.clone().try_acquire_owned(), |_| {})
                 })
                 .await
             }
-            LoadDistribution::Poisson => self.run_open_loop_poisson(invoke, &on_rejection).await,
         }
     }
 
@@ -765,7 +777,7 @@ impl LoadGenerator {
             .await
     }
 
-    async fn run_open_loop_constant<F, Fut, R, A, S>(
+    async fn run_open_loop<F, Fut, R, A, S>(
         &self,
         invoke: F,
         on_rejection: &R,
@@ -782,45 +794,56 @@ impl LoadGenerator {
         ) -> (Result<OwnedSemaphorePermit, TryAcquireError>, S),
         S: FnOnce(Instant) + Send + 'static,
     {
-        let rate_qps = self
+        let rate = self
             .cfg
             .rate_qps
-            .expect("rate_qps is required for open-loop constant load");
-        assert!(rate_qps > 0.0, "rate_qps must be strictly positive");
-
+            .expect("rate_qps is required for open-loop load");
+        assert!(rate > 0.0, "rate_qps must be strictly positive");
+        let period = ((1_000_000_000.0 / rate).round() as u64).max(1);
+        let mut rng = SeededRng::new(self.cfg.seed);
         let state = Arc::new(GeneratorState::new(self.cfg.collect_samples));
         let semaphore = Arc::new(Semaphore::new(self.cfg.max_in_flight));
         let mut handles = JoinSet::new();
         let start_time = Instant::now();
         let end_time = start_time + self.cfg.duration;
-        let interval_nanos = (1_000_000_000.0 / rate_qps).round() as u64;
 
         let mut scheduled_offset_nanos = 0u64;
-        let mut count = 0u64;
+        let mut late_offers = 0;
+        let mut first_unoffered_ns = None;
+        for index in 0..self.cfg.max_calls.unwrap_or(u64::MAX) {
+            // Arrival times determine membership in [start, end). A late wake
+            // must not silently erase the remaining calls from the denominator.
+            let gap = match self.cfg.distribution {
+                LoadDistribution::Constant if index == 0 => 0,
+                LoadDistribution::Constant => period,
+                LoadDistribution::Poisson => rng.next_exponential_nanos(rate),
+                LoadDistribution::Closed => unreachable!(),
+            };
+            let Some(due) = scheduled_offset_nanos.checked_add(gap) else {
+                break;
+            };
+            scheduled_offset_nanos = due;
+            let offset = Duration::from_nanos(due);
+            if offset >= self.cfg.duration {
+                break;
+            }
 
-        while Instant::now() < end_time {
             reap_finished_calls(&mut handles);
-            if let Some(max) = self.cfg.max_calls
-                && count >= max
-            {
-                break;
-            }
-
-            let t_sched = start_time + Duration::from_nanos(scheduled_offset_nanos);
-            if t_sched >= end_time {
-                break;
-            }
-
-            state.offered_calls.fetch_add(1, Ordering::Relaxed);
-            count += 1;
-
-            // Sleep until scheduled arrival time
+            let t_sched = start_time + offset;
             let now = Instant::now();
             if t_sched > now {
                 tokio::time::sleep(t_sched - now).await;
             }
+            if Instant::now() >= end_time {
+                if late_offers == MAX_LATE_OFFERS {
+                    first_unoffered_ns = Some(due);
+                    break;
+                }
+                late_offers += 1;
+            }
 
-            let (permit, started) = admit(start_time, scheduled_offset_nanos, &semaphore);
+            state.offered_calls.fetch_add(1, Ordering::Relaxed);
+            let (permit, started) = admit(start_time, due, &semaphore);
             match permit {
                 Ok(permit) => {
                     state.dispatched_calls.fetch_add(1, Ordering::Relaxed);
@@ -855,99 +878,13 @@ impl LoadGenerator {
                     state.record_status_error("QUEUE_OVERFLOW", 1);
                 }
             }
-
-            scheduled_offset_nanos = scheduled_offset_nanos.saturating_add(interval_nanos);
         }
 
-        self.drain_and_finalize(state, start_time, &mut handles)
-            .await
-    }
-
-    async fn run_open_loop_poisson<F, Fut, R>(&self, invoke: F, on_rejection: &R) -> LoadRecord
-    where
-        F: Fn(Instant) -> Fut + Send + Sync + 'static + Clone,
-        Fut: Future<Output = Result<(), RpcCallError>> + Send + 'static,
-        R: Fn(Instant),
-    {
-        let rate_qps = self
-            .cfg
-            .rate_qps
-            .expect("rate_qps is required for open-loop Poisson load");
-        assert!(rate_qps > 0.0, "rate_qps must be strictly positive");
-
-        let mut rng = SeededRng::new(self.cfg.seed);
-        let state = Arc::new(GeneratorState::new(self.cfg.collect_samples));
-        let semaphore = Arc::new(Semaphore::new(self.cfg.max_in_flight));
-        let mut handles = JoinSet::new();
-        let start_time = Instant::now();
-        let end_time = start_time + self.cfg.duration;
-
-        let mut scheduled_offset_nanos = 0u64;
-        let mut count = 0u64;
-
-        while Instant::now() < end_time {
-            reap_finished_calls(&mut handles);
-            if let Some(max) = self.cfg.max_calls
-                && count >= max
-            {
-                break;
-            }
-
-            let interval_nanos = rng.next_exponential_nanos(rate_qps);
-            scheduled_offset_nanos = scheduled_offset_nanos.saturating_add(interval_nanos);
-
-            let t_sched = start_time + Duration::from_nanos(scheduled_offset_nanos);
-            if t_sched >= end_time {
-                break;
-            }
-
-            state.offered_calls.fetch_add(1, Ordering::Relaxed);
-            count += 1;
-
-            // Sleep until scheduled arrival time
-            let now = Instant::now();
-            if t_sched > now {
-                tokio::time::sleep(t_sched - now).await;
-            }
-
-            // Bounded in-flight queue: verify permit availability
-            match semaphore.clone().try_acquire_owned() {
-                Ok(permit) => {
-                    state.dispatched_calls.fetch_add(1, Ordering::Relaxed);
-                    state.active_in_flight.fetch_add(1, Ordering::SeqCst);
-
-                    let fut = invoke(t_sched);
-                    let state = state.clone();
-                    let timeout = self.cfg.timeout;
-
-                    handles.spawn(async move {
-                        let _permit = permit;
-                        let t_actual = state.record_scheduling_lag(t_sched);
-                        let (res, timed_out) = if let Some(t) = timeout {
-                            match tokio::time::timeout(t, fut).await {
-                                Ok(r) => (r, false),
-                                Err(_) => (Err(RpcCallError::Timeout), true),
-                            }
-                        } else {
-                            (fut.await, false)
-                        };
-
-                        state.record_call_outcome(t_sched, t_actual, res, timed_out, timeout);
-                    });
-                }
-                Err(_) => {
-                    // Queue overflow! Do not spawn unbounded tasks
-                    on_rejection(t_sched);
-                    state.record_scheduling_lag(t_sched);
-                    state.rejected_calls.fetch_add(1, Ordering::Relaxed);
-                    state.unstarted_calls.fetch_add(1, Ordering::Relaxed);
-                    state.record_status_error("QUEUE_OVERFLOW", 1);
-                }
-            }
-        }
-
-        self.drain_and_finalize(state, start_time, &mut handles)
-            .await
+        let mut record = self
+            .drain_and_finalize(state, start_time, &mut handles)
+            .await;
+        record.first_unoffered_ns = first_unoffered_ns;
+        record
     }
 
     async fn drain_and_finalize(
@@ -1012,6 +949,7 @@ impl LoadGenerator {
             service_latencies_nanos: state.service_latencies.lock().unwrap().clone(),
             e2e_latencies_nanos: state.e2e_latencies.lock().unwrap().clone(),
             duration,
+            first_unoffered_ns: None,
             offer_trace: None,
             status_errors: state.status_errors.lock().unwrap().clone(),
         }
@@ -1388,6 +1326,100 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn delayed_open_loops_keep_the_last_scheduled_arrivals() {
+        // The end is exclusive, including when a seeded arrival falls exactly on it.
+        // These Poisson offsets are the cumulative reference vector above.
+        let poisson =
+            LoadConfig::open_poisson(5_000.0, 0x5eed_2026_0918, Duration::from_nanos(1_072_866));
+        for (config, due) in [
+            (
+                LoadConfig::open_constant(1_000.0, Duration::from_millis(4)),
+                vec![0, 1_000_000, 2_000_000, 3_000_000],
+            ),
+            (poisson.clone(), vec![258_292, 382_793, 513_985, 726_633]),
+            (
+                poisson.without_raw_samples().with_max_calls(2),
+                vec![258_292, 382_793],
+            ),
+        ] {
+            let collect = config.collect_samples;
+            let (observed, samples) = std::sync::mpsc::sync_channel(due.len());
+            let first = observed.clone();
+            let record = LoadGenerator::new(config.with_max_in_flight(1))
+                .run_scheduled_with_rejections(
+                    move |scheduled| {
+                        first.try_send(scheduled).unwrap();
+                        // Hold the sole permit through the end of the window.
+                        std::thread::sleep(Duration::from_millis(5));
+                        async { Ok(()) }
+                    },
+                    |scheduled| observed.try_send(scheduled).unwrap(),
+                )
+                .await;
+            let stamps: Vec<_> = samples.try_iter().collect();
+            assert_eq!(stamps.len(), due.len());
+            for (stamp, &offset) in stamps.iter().zip(&due) {
+                assert_eq!(*stamp - stamps[0], Duration::from_nanos(offset - due[0]));
+            }
+            assert_eq!(record.offered_calls, due.len() as u64);
+            assert_eq!(record.successful_calls, 1);
+            assert_eq!(record.rejected_calls, record.offered_calls - 1);
+            assert_eq!(record.unstarted_calls, record.rejected_calls);
+            assert_eq!(
+                record.status_errors["QUEUE_OVERFLOW"],
+                record.rejected_calls
+            );
+            assert_eq!(
+                record.scheduling_lags_nanos.len(),
+                if collect { due.len() } else { 0 }
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn exhausted_late_budget_marks_only_an_incomplete_schedule() {
+        for count in [MAX_LATE_OFFERS, 2 * MAX_LATE_OFFERS] {
+            let mut generator = LoadGenerator::new(
+                LoadConfig::open_constant(1e9, Duration::from_nanos(count as u64))
+                    .with_max_in_flight(1),
+            );
+            generator.trace_offers = 2;
+            let record = generator
+                .run(|| {
+                    // By the second decision the entire schedule is overdue.
+                    std::thread::sleep(Duration::from_millis(1));
+                    async { Ok(()) }
+                })
+                .await;
+            let offered = record.offered_calls;
+            assert_eq!(
+                record.to_rpc_metrics().first_unoffered_ns,
+                record.first_unoffered_ns
+            );
+            let trace = record.offer_trace.as_ref().unwrap();
+            assert_eq!(trace.omitted + 2, offered);
+            assert_eq!(record.successful_calls, 1);
+            assert_eq!(record.rejected_calls, offered - 1);
+            assert_eq!(record.status_errors["QUEUE_OVERFLOW"], offered - 1);
+            assert_eq!(record.scheduling_lags_nanos.len() as u64, offered);
+            if count == MAX_LATE_OFFERS {
+                assert_eq!(offered, count as u64);
+                assert_eq!(record.first_unoffered_ns, None);
+            } else {
+                // Only the first call could have been on time. Each gap is 1 ns.
+                assert!((MAX_LATE_OFFERS..=MAX_LATE_OFFERS + 1).contains(&(offered as usize)));
+                assert_eq!(record.first_unoffered_ns, Some(offered));
+                assert!(
+                    record
+                        .require_success()
+                        .unwrap_err()
+                        .contains("incomplete open-loop schedule")
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn delayed_generator_catches_up_before_the_first_task_can_start() {
         let generator = LoadGenerator::new(
             LoadConfig::open_constant(1_000.0, Duration::from_secs(5))
@@ -1396,7 +1428,7 @@ mod tests {
         );
         let mut trace = offers::Recorder::new(8, 1);
         let record = generator
-            .run_open_loop_constant(
+            .run_open_loop(
                 |_| async { Ok(()) },
                 &|_| {},
                 |start, due, gate| {
