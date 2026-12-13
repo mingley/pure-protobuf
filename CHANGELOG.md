@@ -3,7 +3,9 @@
 ## Unreleased
 
 - `pbrs` now writes packed fields in `DynamicMessage` directly into
-  the output buffer. `serialized_len` also agrees with the writer when
+  the output buffer and selects each scalar encoder outside the loop
+  over values. For fixed-width fields, [choose the matching `Value`](docs/guides/codegen.md#which-value-should-i-push).
+  `serialized_len` also agrees with the writer when
   `push` receives a value of the wrong type for a packed fixed-width field.
   See [how to append a repeated extension](docs/guides/codegen.md#read-and-append-a-repeated-extension).
 

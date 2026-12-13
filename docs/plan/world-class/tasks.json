@@ -4596,6 +4596,106 @@
    ]
   },
   {
+   "id": "PK-18d",
+   "title": "Measure and reduce fixed-width reflection write costs",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18c"
+   ],
+   "read": [
+    "docs/evidence/reflection-packed-20261213/README.md",
+    "src/dynamic.rs",
+    "src/wire.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-fixed-20261213/",
+    "docs/guides/codegen.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Separate size and write costs in the fixed32 and double reflection losses. Test whether choosing the scalar encoding once per field reduces CPU and instructions while preserving exact length and output.",
+   "accept": [
+    "Run the same 28 write comparisons against prost-reflect with the same output ownership. Record before and after instruction profiles, allocation controls, CPU and p50/p99, including counterexamples. Do not merge a trial that misses the dev-loop gate.",
+    "Check all six fixed-width types, mixed Value variants and custom sinks. Verify exact lengths and bytes around length prefixes. Document the remaining per-case gaps."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A2",
+    "A7",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "0af591cbf0c2678ea7d1c0de6715095bccc5965c vs ed00088. Select the length loop and its writer together. Tests cover all six fixed-width kinds, mixed Value variants, unknown-only input, segmented output and length prefixes. The first trial efff1db failed the extra one-element cost controls. The follow-up passes all 36.",
+    "Local dev-loop, reflected writes only. bash docs/evidence/reflection-fixed-20261213/replay.sh and python3 -B docs/evidence/reflection-fixed-20261213/sizes.py. On two clean builds 28/28 original writes beat prost-reflect on paired CPU. 14/28 reached 3× on CPU, wall time, p50 and p99 together, including 6/18 single packed cases. Separate size controls reached 5/8 on one build. No generated or transport claim.",
+    "256 fixed32 and double writes used 42.2–49.4% fewer instructions. Peer CPU time divided by pbrs CPU time ranged from 1.12 to 1.58. Reused scalar output still used up to 3.5% more CPU than the previous pbrs. Compare put_slice calls and copied bytes for contiguous and segmented output before grouping small writes. Retain unknown fields, mixed values, preflight checks and both scalar controls.",
+    "docs/evidence/reflection-fixed-20261213/README.md links profiles, raw results, commands and scope. Rust 1.100 passed 306 focused tests, Clippy, Cortex-M alloc-only and offline Cargo Deny. Rust 1.85 and 1.100 each passed 203 reflect-only tests, rustdoc and the repeated-extension guide exchange. Google v35.1 conformance passed through Edition 2023. The Edition 2024 fixture is separate."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-18"
+   ]
+  },
+  {
+   "id": "PK-18e",
+   "title": "Measure the cost of small writes to reflected packed output",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18d"
+   ],
+   "read": [
+    "src/dynamic.rs",
+    "src/wire.rs",
+    "docs/evidence/reflection-fixed-20261213/README.md"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-sinks/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Establish how much per-value output calls cost for fixed32 and double. Test whether grouping small writes pays for the extra copy on contiguous or segmented output.",
+   "accept": [
+    "Compare 1, 16, 32 and 256 values through public DynamicMessage::encode with equivalent preallocated and segmented sinks. Count calls, copied bytes, allocations and instructions separately from CPU and p50/p99. Keep the prost-reflect comparison on equivalent sinks.",
+    "Verify mismatched values, unknown fields, NaN bits and signed zero. Preserve the size check before writing. Repeat PK-18d including both scalar controls and all eight smaller cases. Keep only evidence if the change misses the dev-loop gate."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "F1"
+   ],
+   "status": "pending",
+   "evidence": [],
+   "relates": [
+    "PK-18"
+   ]
+  },
+  {
    "id": "PK-19",
    "title": "Speed merge, clone and size, and publish PGO guidance",
    "lane": "PK",

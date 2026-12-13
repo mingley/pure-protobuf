@@ -859,6 +859,27 @@ matches your schema. `push` accepts any variant.
 [Run the example against C++ and Python upb](../evidence/reflection-packed-20261213/README.md#check-the-repeated-extension).
 Generated `typed_extension` selections still require singular fields.
 
+### Which Value should I push?
+
+Use the protobuf type from the descriptor, even when two types have the
+same width. For example, append a `fixed32` with
+`message.push(field.number, Value::Uint32(42))`.
+
+| Protobuf field | Rust value |
+| --- | --- |
+| `fixed32`, `uint32` | `Value::Uint32(u32)` |
+| `fixed64`, `uint64` | `Value::Uint64(u64)` |
+| `sfixed32`, `int32`, `sint32` | `Value::Int32(i32)` |
+| `sfixed64`, `int64`, `sint64` | `Value::Int64(i64)` |
+| `float`, `double` | `Value::Float(f32)`, `Value::Double(f64)` |
+| `bool` | `Value::Bool(bool)` |
+| `enum` | `Value::Enum(i32)` with the numeric value |
+
+For a packed field, `push` can store a mismatched value in the list.
+The writer skips it when sizing and encoding the payload. If no value
+matches, the whole packed field is omitted. Check the descriptor before
+appending values from an untyped source.
+
 ### Find the source of a field
 
 For an editor, schema browser or documentation generator, ask `protoc` to
