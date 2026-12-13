@@ -12484,7 +12484,8 @@
     "RX-10a and RX-10b cover named spawn expressions and three wake sites in isolation. See docs/evidence/rx-10b/README.md for the queue-depth control on 1fa75bf.",
     "RX-10c on 72886fb traced the default four-reply burst to one initial wait for the response queue. There were no deliberate yields or HTTP/2 capacity waits on this path in the fixture.",
     "RX-10d on 9126b32 compared the same producer strategies on native and Tonic servers at 8,000 offers/s. See docs/evidence/rx-10d/README.md. Admission and tails varied with generator lag. Keep spawned producers, queue depth and validation equal. Establish generator headroom and matched admission on isolated cores, then time first send to first drain and check worker migration. Other shapes, cross-thread work and endpoint instruction reconciliation within 5% remain open.",
-    "SB-27g on 3105cc6 fixes silently omitted arrivals in duration-limited runs. Reconcile offer counts before comparing endpoints. Generator saturation and scheduling attribution remain open. docs/evidence/grpc-schedule-window-20261213/README.md"
+    "SB-27g on 3105cc6 fixes silently omitted arrivals in duration-limited runs. Reconcile offer counts before comparing endpoints. Generator saturation and scheduling attribution remain open. docs/evidence/grpc-schedule-window-20261213/README.md",
+    "SB-27h at e283f11 links offers to their actual finishes in docs/evidence/grpc-offer-completion/README.md. At 8,000/s the p50 scheduling lag reached 59–78% of p50 completion across all eight traced runs. Of 207 completions over 5 ms, 65 had already missed at task start. Compare the same schedule and permit path with a trivial future on isolated cores, then require untraced headroom and matched admissions before ranking endpoints."
    ]
   },
   {
@@ -17510,6 +17511,58 @@
     "On 20a8d14 a forced delay left one callback of four. A separate Tonic server and Prost clients reproduced normal exits with 24/32 constant arrivals on native and 9/11 Poisson on Tonic. See docs/evidence/grpc-schedule-window-20261213/README.md for the complete control table, source pins and commands.",
     "On 3105cc6c08ca55860511793ad5b69af23c29b724 three probe runs retained all 32 constant, 11 Poisson and four fixed-count calls for both clients. Each slow stream control had one completion and 31 rejections. After 4,096 late attempts an excessive backlog saved first_unoffered_ns and failed. CLI, typed, fairness and smoke checks reject partial schedules. No change to production client or server.",
     "Passed 106 benchmark binary tests, 97 worker, 14 load shapes, both fairness suites, strict benchmark Clippy and 41 Python smoke and campaign tests. Next establish generator headroom on isolated cores under RX-10. These are accounting checks. They give no speed or capacity ratio."
+   ]
+  },
+  {
+   "id": "SB-27h",
+   "title": "Connect each traced offer to its actual completion and outcome",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P0",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "SB-27g"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/rx-10d/README.md",
+    "docs/evidence/grpc-offer-trace-20261211/README.md",
+    "rpc-bench/src/report.rs"
+   ],
+   "write": [
+    "rpc-bench/src/load.rs",
+    "rpc-bench/src/load/offers.rs",
+    "rpc-bench/tests/load_shapes.rs",
+    "rpc-bench/README.md",
+    "docs/gap-audit.md",
+    "docs/evidence/grpc-offer-completion/"
+   ],
+   "deliverable": "Separate late offers, waits for the first task poll and time after dispatch on the same RPC. Preserve the bounded constant-rate trace, aggregate accounting and untraced path.",
+   "accept": [
+    "Use rpc-bench load on native and Tonic clients with the same Prost peer. Reconcile completed, rejected, failed and unfinished calls with their own timestamps, including out-of-order completions. Verify trace limits and untouched defaults.",
+    "Force delay on each side of dispatch and check timeout and cancellation controls. Explain the diagnostic limits and how to repeat the comparison without adding percentiles or attributing client measurements to server CPU."
+   ],
+   "checks": [
+    "rpc-bench-tests",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C2",
+    "C3",
+    "D2"
+   ],
+   "relates": [
+    "RX-10",
+    "SB-21",
+    "SB-22"
+   ],
+   "evidence": [
+    "On 7d58f27, rpc-bench load returned 32 successes with no way to identify the task at the end-to-end p99 rank. The new load_shapes test failed on the missing outcome. Source e283f110f0e41d6c1879c6d9a635e9de2795e1b3 records each sampled task's finish and outcome on the existing constant-rate trace. The documented unary command and both streaming clients passed.",
+    "Dev-loop at docs/evidence/grpc-offer-completion/README.md. Both orders of all four native and Tonic pairings with Prost. Of 32,768 offers at 8,000/s, 647 were rejected and 207 completions exceeded 5 ms. 53 missed before admission, another 12 by task start, 42 started within budget and spent more than 5 ms after dispatch, and 100 combined shorter delays. All eight runs exceeded the 10% median lag screen. A delayed Tonic peer put all 256 admitted controls over budget after dispatch. No endpoint ranking.",
+    "With stricter timeout coverage at 912d74b0c1921c6be7c41e5f58e31d5347cf8fa5, 108 binary, 99 worker, 14 load shape and both fairness tests passed. Strict Clippy, formatting, 41 Python smoke and campaign tests, 28 documentation tests and three replay tests passed. Run python3 -B docs/evidence/grpc-offer-completion/replay.py. Untraced generator headroom, CPU, allocation and transport attribution remain under RX-10 and SB-22."
    ]
   },
   {

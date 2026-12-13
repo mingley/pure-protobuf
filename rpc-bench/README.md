@@ -450,27 +450,52 @@ and allocation runs.
 
 ### Diagnose rejected offers
 
-Use `--trace-offers=N` with `load` at a constant rate and `--output` or
-`--json`. This local example schedules 32 calls and saves the first eight
-admission decisions. The client uses a five-second per-RPC timeout.
+Add `--trace-offers=N` to a constant-rate `load` client with `--output` or
+`--json`. This example saves all 32 decisions. Each RPC has a five-second
+timeout. The analysis uses a separate 5 ms diagnostic threshold.
 
 ```sh
 cargo run --locked --release --manifest-path rpc-bench/Cargo.toml --bin rpc-bench -- \
   load --transport=native --codec=prost --rate=100 --max-in-flight=32 \
-  --rpc-count=32 --warmup-rpcs=2 --trace-offers=8 --output=offers.json
+  --rpc-count=32 --warmup-rpcs=2 --trace-offers=32 --output=offers.json
+python3 -B docs/evidence/grpc-offer-completion/replay.py --report offers.json
 ```
 
-The JSON field `offer_trace.offers` contains up to N measured offers
-(1–4,096). `omitted` counts later offers. Every offer still contributes to
-the normal counters. Timestamps are nanoseconds since the measured schedule
-started. Subtract adjacent `offered_ns` values to see the actual intervals,
-then compare them with the differences between `scheduled_ns` values.
+Look at `offer_trace.offers`. A `rejected` offer never started an RPC.
+Use `admitted` for the decision. A permit can become available after the
+`permits_before` snapshot. An `unfinished` call was admitted but did not
+finish before cleanup. Its start can be null if it was never polled.
+Neither outcome has a finish timestamp.
 
-`permits_before` is a snapshot. A concurrent task can release a permit
-before acquisition, so use `admitted` for the outcome. A null `task_start_ns`
-can mean rejection or cancellation before the first poll. Tracing changes
-the work performed by the generator. Leave it off for timing comparisons.
-[Worked example with overload and a slow service](../docs/evidence/grpc-offer-trace-20261211/README.md)
+### Was a slow call already late at dispatch?
+
+The last three columns split **the same call** at the p99 rank. Add them
+to recover `end_p99_ns`. All timestamps use nanoseconds from the start
+of the measured schedule.
+
+| Interval | Subtract these fields in one offer |
+| --- | --- |
+| Delay before the permit check | `offered_ns - scheduled_ns` |
+| Admission, task creation and waiting for the first poll | `task_start_ns - offered_ns` |
+| Client, network, peer and response validation after dispatch | `task_finish_ns - task_start_ns` |
+
+`success`, `error` and `timeout` record the actual observed finish, even
+when a client timer records the configured timeout in the histogram.
+For a run with RPC failures, inspect the individual outcomes and
+`status_errors`. The analysis above requires every admitted RPC to succeed,
+a trace of every recorded offer and no `first_unoffered_ns` marker. It counts
+queue rejections separately. [Check the intended count](#check-that-both-clients-had-the-same-work)
+against your command as well. The report alone cannot establish that count.
+
+Read `lag_p50_pct` before comparing clients. It divides median scheduling
+lag across all offers by median completion latency. Above 10%, even the
+median fails the [generator check](../docs/benchmark-contract.md#41-coordinated-omission-prevention).
+A lower value alone cannot qualify a run.
+
+The trace stores the first 1–4,096 decisions. `omitted` counts later offers,
+which still contribute to normal totals. Leave tracing off for performance
+comparisons because observation adds work. See the [four-reply example](../docs/evidence/grpc-offer-completion/README.md)
+and [overload controls](../docs/evidence/grpc-offer-trace-20261211/README.md).
 
 ### Where does a streaming call wait?
 
