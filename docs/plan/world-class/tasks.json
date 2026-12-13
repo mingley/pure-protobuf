@@ -3356,6 +3356,62 @@
    ]
   },
   {
+   "id": "PK-04aa",
+   "title": "Test a one-time capacity hint for wide packed reads",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04z"
+   ],
+   "read": [
+    "docs/evidence/packed-mask-20261213/",
+    "docs/evidence/packed-reserve-20261211/",
+    "src/packed.rs",
+    "src/wire.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-initial-20261213/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "src/wire.rs",
+    "tests/repeated_storage.rs",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Test whether counting terminators outside the decode loop can save the first allocation while preserving the growth behavior of single and paired batches.",
+   "accept": [
+    "Use the same generated int64 read and append consumer on both sides. Compare against Prost on CPU, elapsed, allocations, instructions and target tails. Include 48-byte width orders, the 46-byte pair control, 256 negatives and one-byte inputs.",
+    "Check the reservation condition against valid prefixes and caller storage. Reject extra bytes and repeatable regressions. Preserve malformed-prefix behavior, conformance and ownership. Keep the loss table, commands and next step."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "Dev-loop on cb211504ce0fba0ac5b98188fb05da76bbd8c32f, retained decoder with a public regression and PackedCodec::decode example at a52a5f8049ddb72b49a058b3a601da6b3916458e. Run python3 -B docs/evidence/packed-mask-20261213/check.py --results docs/evidence/packed-initial-20261213 for the two CPU captures, tails, instructions, allocation sweep and owner checks. See docs/evidence/packed-initial-20261213/README.md for the method and rebuild.",
+    "Rejected the one-time terminator count. It saved one allocation and 32 requested bytes on 108/168 valid cases and added none. On 256 negatives it added four instructions, down from 766 in PK-04z. It improved all 32 CPU pairs on readrear48 but slowed 16/44 reads and 4/12 edits by over 1% twice. Both builds reached 3× Prost on both clocks and both CPUs for 2/44 complete reads and 0/12 edits. The retained build lost 27 reads and nine edits.",
+    "Run cargo test --locked -p pbrs --test repeated_storage packed_wide. The two 48-byte layouts and the 46-byte pair control preserve the allocation limits. The new public overflow test rejects a 64-byte speculative allocation by the trial. Both decoders correctly preserve the caller and valid prefix. Run cargo test --locked -p pbrs --doc PackedCodec to see rollback with truncate.",
+    "Rust 1.100 passed 373 tests across the library, runtime, repeated_storage, google_shared, differential_binary and codegen_compat. The no-default storage suite, Rust 1.85 library, runtime and storage tests, strict Clippy, rustdoc and offline cargo-deny passed. Google conformance v35.1 through Edition 2023 recorded 5,631 binary/JSON and 909 text successes in each required pass and the recommended pass with zero failures.",
+    "Next try the first allocation after the first valid scalar only on a growth path. Compare readrear48 and readrear49. Check the malformed first ID, unchanged caller storage, readtwo48, the pair control, 256 negatives and edits before expanding."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

@@ -341,6 +341,19 @@ Measure each stage separately. The [packed ID comparison](evidence/packed-mask-2
 includes the inputs, CPU time, latency and a test that catches both
 allocation regressions.
 
+**Can I reuse the output vector after a failed decode?** Yes.
+When you call `pbrs::rt::VarintI64::decode` directly, a malformed ID
+can leave earlier IDs from the same payload in your vector. Use
+`let start = out.len()` before the call. If it fails, use `out.truncate(start)`
+to discard just those additions. The [runnable example](../src/packed.rs)
+shows how to keep the previous values for the next call.
+
+Include this error path when testing buffer reuse. A
+[one-time capacity check](evidence/packed-initial-20261213/README.md)
+saved a request on 108 of 168 valid input cases. It also allocated
+before rejecting a bad first ID and slowed 16 of 44 complete reads.
+The current decoder keeps the original growth policy.
+
 Also split the IDs across several packed fields. A field with fewer
 than 16 payload bytes skips bulk decoding, even in a large message.
 For example, [16 IDs across eight fields](evidence/packed-suffix-20261213/README.md)

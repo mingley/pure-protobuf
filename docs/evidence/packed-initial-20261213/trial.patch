@@ -1,0 +1,41 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -495,6 +495,25 @@
+     }
+ }
+
++// Predict the first growth only. A fresh Vec of eight-byte values
++// normally grows from four to eight. A run of singles or pairs can
++// jump over either capacity. Count terminators to rule out those runs.
++#[inline]
++fn starts_with_wide_values(buf: &[u8]) -> bool {
++    let lo = cont_mask16(buf[..16].try_into().unwrap());
++    let hi = cont_mask16(buf[16..32].try_into().unwrap());
++    let ends = (u32::from(lo) | (u32::from(hi) << 16)).count_zeros();
++    if buf.len() <= 48 {
++        // The fourth value ends past byte 32. Only the scalar tail remains.
++        ends == 3
++    } else {
++        // The fifth value starts by offset 40. A batch of five singles
++        // or eight pairs starting at any of the first five values would
++        // leave at least eight terminators in the first 48 bytes.
++        ends + cont_mask16(buf[32..48].try_into().unwrap()).count_zeros() < 8
++    }
++}
++
+ /// Decode complete packed varints until fewer than 16 bytes remain.
+ /// Only consume a known width if the mask proves the value ends there.
+ /// Reject overflow before pushing the value, preserving the partial
+@@ -519,6 +538,12 @@
+     if n - i > 16 * 10 && out.capacity() == 0 {
+         let minimum = (n - i).div_ceil(10);
+         out.reserve(minimum.min(128).next_power_of_two());
++    } else if core::mem::size_of::<T>() == 8
++        && n - i > 4 * 10
++        && out.capacity() == 0
++        && starts_with_wide_values(&buf[i..])
++    {
++        out.reserve(8);
+     }
+     while n - i >= 16 {
+         let chunk = buf[i..].first_chunk::<16>().unwrap();
