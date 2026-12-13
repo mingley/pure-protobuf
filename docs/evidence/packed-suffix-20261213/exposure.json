@@ -1,0 +1,89 @@
+{
+  "segments/base.time": {
+    "sha256": "5a13ea06ad64cab207fe2bb57d78b3f1835c5aae42708481cec4fa4a2621b995",
+    "cases": {
+      "readsingle16": {
+        "ir": 2669022,
+        "calls": 1000
+      },
+      "readsingle256": {
+        "ir": 15554022,
+        "calls": 1000
+      },
+      "readsplit16": {
+        "ir": 3007022,
+        "calls": 2000
+      },
+      "readsplit256": {
+        "ir": 16275022,
+        "calls": 2000
+      },
+      "readeight16": {
+        "ir": 4118022,
+        "calls": 0
+      },
+      "readeight256": {
+        "ir": 20047022,
+        "calls": 8000
+      }
+    }
+  },
+  "segments/trial.time": {
+    "sha256": "e8df730371a63fc7e6be4c9a978cb71ee462768bd6c743ba086fe53dcc8f1f65",
+    "cases": {
+      "readsingle16": {
+        "ir": 2677022,
+        "calls": 1000
+      },
+      "readsingle256": {
+        "ir": 15572022,
+        "calls": 1000
+      },
+      "readsplit16": {
+        "ir": 3023022,
+        "calls": 2000
+      },
+      "readsplit256": {
+        "ir": 16301022,
+        "calls": 2000
+      },
+      "readeight16": {
+        "ir": 4118022,
+        "calls": 0
+      },
+      "readeight256": {
+        "ir": 20111022,
+        "calls": 8000
+      }
+    }
+  },
+  "direct/segments/trial.time": {
+    "sha256": "e93b7d6ca861b704a9a2dc000e7509ff4e4a5261861f2653e35f3de3f06ff9ef",
+    "cases": {
+      "readsingle16": {
+        "ir": 2669022,
+        "calls": 1000
+      },
+      "readsingle256": {
+        "ir": 15570022,
+        "calls": 1000
+      },
+      "readsplit16": {
+        "ir": 3007022,
+        "calls": 2000
+      },
+      "readsplit256": {
+        "ir": 16291022,
+        "calls": 2000
+      },
+      "readeight16": {
+        "ir": 4118022,
+        "calls": 0
+      },
+      "readeight256": {
+        "ir": 20047022,
+        "calls": 8000
+      }
+    }
+  }
+}

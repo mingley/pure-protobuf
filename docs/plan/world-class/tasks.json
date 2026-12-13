@@ -2982,6 +2982,57 @@
    ]
   },
   {
+   "id": "PK-04u",
+   "title": "Isolate the packed varint loop on the remaining input",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04t"
+   ],
+   "read": [
+    "docs/evidence/packed-prefix-20261213/",
+    "src/packed.rs",
+    "src/wire.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-suffix-20261213/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/wire.rs",
+    "tests/runtime.rs",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure the general packed varint loop starting at zero on a suffix, first without run detection. Reuse the generated mixed-width and order controls. Keep the shipped decoder unless the change passes the performance and correctness gates.",
+   "accept": [
+    "Compare the base and scratch change on six-byte and mixed reads, single-byte, short and split fields, and the same values in both width orders. Record CPU and elapsed time, allocations, tails and instructions. Verify the exact output prefix, overflow and truncation through generated and scalar controls.",
+    "Test a prefix path only if the ordinary loop screen warrants it. Require both clocks on a repeat and the existing 2% improvement and 1% regression limits across the broader suite before changing the runtime. Keep losses, source hashes, replay commands and the next decision accessible."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "At cc3858be71d8af98245026924eeee5b222252453 run bash docs/evidence/packed-suffix-20261213/replay.sh from the evidence checkout. The dev-loop screen compares a separate zero-based loop and a direct return with the original generated consumer. It verifies paired CPU and elapsed samples, executable hashes, instruction and allocation counts, split-field call paths and six p50/p99 distributions per build and CPU.",
+    "Keep the current decoder. All three builds reached median 3× Prost 0.14.4 in 1/18 cases on both clocks in both captures, with 13/18 below parity on at least one clock twice. Neither trial saved instructions or allocations. The caller addition exceeded 1% slowdown twice on three split reads, the direct return on readsingle256. No run detection or 47-case repeat after these misses.",
+    "cargo test --locked -p pbrs --lib --test runtime --test repeated_storage passed 297 tests. With offset-test.patch the base and both scratch changes passed 298 each, focused Clippy and python3 -B docs/evidence/packed-prefix-20261213/peers.py with protoc 35.1 and Python upb 7.35.1. The runtime is unchanged. Full conformance and other architectures were not rerun.",
+    "readeight16 had zero bulk calls in all three builds. Its timing shifted even so, and unchanged Prost drifted over 2% on up to 9/18 inputs. Compare parseeight16 and readeight16 at the first and second packed fields. Account for 5 allocation requests and 424 bytes against Prost's 3 and 224, then check one and two fields and parsesingle256 before changing storage."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

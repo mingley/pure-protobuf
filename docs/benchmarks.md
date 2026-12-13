@@ -308,6 +308,13 @@ decoder sees first. In the [two-order test](evidence/packed-prefix-20261213/READ
 a proposed optimization helped one order and slowed the other.
 Run `bash docs/evidence/packed-prefix-20261213/replay.sh` to see both.
 
+Also split the IDs across several packed fields. A field with fewer
+than 16 payload bytes skips bulk decoding, even in a large message.
+For example, [16 IDs across eight fields](evidence/packed-suffix-20261213/README.md)
+made zero bulk calls. Run `bash docs/evidence/packed-suffix-20261213/replay.sh`
+to check which cases exercise the loop and compare time, instructions
+and allocation counts without rebuilding.
+
 [Check nested messages against protoc](evidence/packed-varint-merge-20261212/README.md#nested-messages)
 and [compare parsing with reading all the IDs](evidence/packed-varint-merge-20261212/README.md#generated-ids).
 
