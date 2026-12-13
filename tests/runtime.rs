@@ -34,6 +34,41 @@ fn tat_default_is_empty_and_zeroed() {
 }
 
 #[test]
+fn generated_integer_encode_and_merge_reuse_storage_across_widths() {
+    use pbrs::gencode::Int64Value;
+
+    let mut src = Int64Value::new();
+    let mut dst = Int64Value::new();
+    let mut buf = Vec::with_capacity(11);
+    for width in [4, 10, 1, 8, 3, 9, 2, 6, 5, 7] {
+        // Use the smallest unsigned payload of each width. At
+        // width ten this sets the sign bit and encodes i64::MIN.
+        let value = 1_i64 << (7 * (width - 1));
+        let mut expected = vec![8];
+        expected.extend(std::iter::repeat_n(0x80, width - 1));
+        expected.push(1);
+        src.set_value(value);
+        assert_eq!(src.serialized_len(), expected.len());
+        buf.clear();
+        src.encode(&mut buf).unwrap();
+        assert_eq!(buf, expected);
+        dst.merge_from_bytes(&buf).unwrap();
+        assert_eq!(dst.value(), value);
+        assert_eq!(dst.serialized_len(), expected.len());
+
+        // An omitted proto3 default must leave the last value and its size intact.
+        src.set_value(0);
+        buf.clear();
+        src.encode(&mut buf).unwrap();
+        assert!(buf.is_empty());
+        dst.merge_from_bytes(&buf).unwrap();
+        assert_eq!(dst.value(), value);
+        assert_eq!(dst.serialized_len(), expected.len());
+        assert_eq!(dst.serialize().unwrap(), expected);
+    }
+}
+
+#[test]
 fn scalar_varint_merge_retains_completed_fields_on_truncated_and_overflowing_values() {
     // A nonminimal 300 followed by a duplicate. Only a complete second
     // value replaces the first, even when it encodes the default value.
@@ -287,6 +322,15 @@ fn varint_output_matches_base_128_digits_and_fits_exact_sinks() {
         check(boundary);
         check(boundary + 1);
         check(!boundary);
+    }
+    // Exercise every digit with nonzero neighbors on both sides of the
+    // three- and four-byte boundary, including digits that shorten the value.
+    for shift in [0, 7, 14, 21] {
+        for digit in 0..128 {
+            let value = (0x0aaa_aaaa & !(0x7f << shift)) | (digit << shift);
+            check(value);
+            check(value & 0x1f_ffff);
+        }
     }
     let mut bits = 0x61f8_32b9_40dc_e7a5u64;
     for _ in 0..4096 {
