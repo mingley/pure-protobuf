@@ -12488,7 +12488,8 @@
     "SB-27g on 3105cc6 fixes silently omitted arrivals in duration-limited runs. Reconcile offer counts before comparing endpoints. Generator saturation and scheduling attribution remain open. docs/evidence/grpc-schedule-window-20261213/README.md",
     "SB-27h at e283f11 links offers to their actual finishes in docs/evidence/grpc-offer-completion/README.md. At 8,000/s the p50 scheduling lag reached 59–78% of p50 completion across all eight traced runs. Of 207 completions over 5 ms, 65 had already missed at task start. Compare the same schedule and permit path with a trivial future on isolated cores, then require untraced headroom and matched admissions before ranking endpoints.",
     "SB-27i at 299ea67 runs a ready task through the load generator. At 8,000/s on one client CPU the median scheduling lag was 552–592 µs without any RPCs. Even untraced RPC runs missed the generator limit in 8/8 cells. See docs/evidence/grpc-generator-control/README.md. Test bounded driver pacing in SB-27j before transport attribution. Host isolation, CPU by endpoint, allocations and the full per-shape scheduler budget remain open.",
-    "SB-27j at 69bfdc6 tested a bounded wait on the calling thread. See docs/evidence/grpc-driver-pacing/README.md. All 16 paired RPC runs reduced median scheduling lag, but client CPU rose 33–96% and completion p99 regressed in four pairs. No run met both the median lag screen and the admission and tail budget. Keep the timer unchanged. SB-27k separates spin cost from more frequent wakes. Per-endpoint attribution and isolated headroom remain open."
+    "SB-27j at 69bfdc6 tested a bounded wait on the calling thread. See docs/evidence/grpc-driver-pacing/README.md. All 16 paired RPC runs reduced median scheduling lag, but client CPU rose 33–96% and completion p99 regressed in four pairs. No run met both the median lag screen and the admission and tail budget. Keep the timer unchanged. SB-27k separates spin cost from more frequent wakes. Per-endpoint attribution and isolated headroom remain open.",
+    "SB-27k on 5a3e543 kept the same server for the current timer, sleep plus spin and sleep alone. Of 72 RPC runs none cleared both the lag screen and workload checks. Removing the spin gave no consistent CPU savings across the four equal-admission RPC pairs. Keep the timer and see docs/evidence/grpc-driver-wakes/README.md for the no-peer controls. SB-27l separates time before the permit decision from time waiting for the task. The transport comparison still needs isolated headroom."
    ]
   },
   {
@@ -17973,7 +17974,7 @@
   {
    "id": "SB-27k",
    "title": "Separate wake frequency from spin cost in the load driver",
-   "status": "pending",
+   "status": "done",
    "lane": "SB",
    "milestone": "M0",
    "priority": "P1",
@@ -17996,6 +17997,59 @@
    "accept": [
     "Repeat ready tasks and all four endpoint pairings at 2,000 and 8,000/s in balanced order. Record CPU, voluntary and involuntary context switches for each process. Context switches alone cannot count timer or executor wakes.",
     "Compare per-run CPU at equal admissions. Keep unmatched runs visible with rejections, successful rate, lag and completion p50 and p99. Retain slow-peer, offset, cancellation and late-budget controls. Require generator headroom and isolated confirmation for any endpoint ranking."
+   ],
+   "checks": [
+    "rpc-bench-tests",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C2",
+    "C3",
+    "D2"
+   ],
+   "relates": [
+    "RX-10",
+    "SB-21",
+    "SB-22"
+   ],
+   "evidence": [
+    "Dev-loop on 5a3e54319af0f93b12c2785544e30ed358b71598 with Rust 1.100.0 and protoc 35.1. docs/evidence/grpc-driver-wakes/README.md pins the builds, patches and replay. All three builds used an unchanged base server, Prost, full validation, the original offers and two workers per process. No repository runtime, worker or benchmark default changed.",
+    "python3 -B docs/evidence/grpc-driver-wakes/results.py replays 18 controls, 72 RPC runs and six slow-peer checks including rejections, successful rate, lag, completion p50 and p99, both processes’ CPU and context switches. Each slow-peer client completed 128 offers and rejected 128 locally. No ordinary RPC run met both the median lag screen and the workload budget. Context switches do not count timer wakes.",
+    "With --matched, sleep alone cost 68.97% more client CPU at the median versus the current timer (7/12 matched at 8,000/s) and 0.81% less versus spinning (4/12). Only one triplet fully matched. No 2,000/s RPC comparison with sleep matched admissions. These results cannot establish endpoint speed or attribute the CPU difference to spinning.",
+    "The 16 base-only windows.py controls crossed 512 ms and 2,048 ms with 2,000/s and 8,000/s in balanced order. Of 102,400 ready tasks, 440 were rejected and 409 came from one 512 ms run. Both intervals and both rates had misses, with no additional cgroup throttling. See the raw windows.json.gz.",
+    "cargo test --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench --test worker --test fairness --test tonic_fairness --test load_shapes passed on all builds. Both driver patches kept the offset, cancellation and late-offer checks. Strict Clippy, schedule probes, archived-result tests, documentation and plan checks passed."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "SB-27l",
+   "title": "Locate missed offers before and after ready-task admission",
+   "status": "pending",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "SB-27k"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/grpc-driver-wakes/README.md",
+    "docs/evidence/grpc-offer-completion/README.md",
+    "rpc-bench/src/load_control.rs",
+    "rpc-bench/src/load.rs",
+    "rpc-bench/src/load/offers.rs",
+    "rpc-bench/tests/load_shapes.rs"
+   ],
+   "write": [
+    "docs/evidence/grpc-ready-admission/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Use a scratch build of load-control to reuse the bounded constant-rate offer recorder for immediately ready tasks. Separate delay before permit acquisition, rejection at the permit check and time until first poll. Keep the shipped CLI, permits, deadlines and worker policy unchanged.",
+   "accept": [
+    "Cross 2,000/s and 8,000/s with the same short and long schedules as windows.py. Reconcile requested, offered, admitted and completed totals, cancellation and every observed rejection. Mark any untraced suffix explicitly. Keep controls distinct from RPC results.",
+    "Force a known stall before and after admission in local tests. Compare traced and untraced runs in both orders, record CPU and context switches and check perturbation. Report whether misses coincide with catch-up or a saturated permit pool. Keep isolation and headroom as independent gates."
    ],
    "checks": [
     "rpc-bench-tests",
