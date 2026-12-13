@@ -19,6 +19,8 @@
 #[path = "policy_retry/binlog.rs"]
 mod binlog;
 mod common;
+#[path = "policy_retry/credit.rs"]
+mod credit;
 
 use common::{name_of, name_of_request, req, serve};
 use pbrs_grpc::codec::CodecMessage;

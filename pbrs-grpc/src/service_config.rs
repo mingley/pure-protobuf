@@ -307,8 +307,8 @@ pub struct RetryThrottling {
 #[derive(Debug)]
 pub struct RetryThrottler {
     initial: TokenUnits,
-    // Async admission and public operations share this gate. Synchronous
-    // response-stream settlement cannot wait for it.
+    // Async admission and public operations share this gate. A selected
+    // response must be able to finish without awaiting it.
     gate: Mutex<()>,
     tokens: AtomicU64,
     // Serializes resolver changes and stores balances with finer precision.
@@ -604,6 +604,12 @@ impl RetryThrottler {
         self.update_tokens(TokenChange::Credit)
     }
 
+    /// Credit an accepted response before returning it to the caller.
+    /// Awaiting admission here could yield after the response hooks ran.
+    pub(crate) fn success(&self) {
+        self.credit_units();
+    }
+
     /// Record a qualifying failure. Returns the remaining tokens.
     pub async fn on_failure(&self) -> f64 {
         let _guard = self.gate.lock().await;
@@ -662,7 +668,7 @@ impl CallRetryThrottle {
     }
 
     pub(crate) fn success(&self) {
-        self.bucket.credit_units();
+        self.bucket.success();
     }
 
     pub(crate) async fn retry_allowed(&self) -> bool {

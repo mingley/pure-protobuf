@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs-grpc` now returns a successful unary reply and restores its retry
+  credit in the same poll after response hooks accept it. Previously,
+  dropping a call that yielded at this point could suppress a retry on the
+  next call. A rejected reply still earns no credit.
+
 - `DynamicMessage::serialize()` now writes an immediate child with one
   scalar or one packed field directly into the returned vector. This
   avoids a temporary vector and a second copy for wrappers around large

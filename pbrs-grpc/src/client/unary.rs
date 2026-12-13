@@ -1040,7 +1040,7 @@ impl super::Channel {
                                         obs.on_bytes_received(&labels(), 0);
                                     }
                                     if let Some(bucket) = throttler {
-                                        bucket.on_success().await;
+                                        bucket.success();
                                     }
                                     finish_attempt(&mut attempt_guard, &Status::ok());
                                     call_guard.finish(&Status::ok());
