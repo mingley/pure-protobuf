@@ -1,0 +1,48 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index 1af93fa..9b40f86 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -573,8 +573,23 @@ impl<C: PackedCodec> Packed<C> {
+     ///
+     /// As with [`Self::append_bytes`], a validation error preserves the field.
+     /// Merging runs may decode the earlier payload. A decode error in
+     /// either run clears the field and returns that error.
++    ///
++    /// Later runs reuse the field allocation. If you know how many values
++    /// to expect and plan to read them all, [reserve](Self::reserve) room
++    /// up front. This makes even the first run decode immediately.
++    ///
++    /// ```
++    /// use pbrs::rt::{PackedI64, Wire};
++    ///
++    /// let mut ids = PackedI64::new();
++    /// ids.reserve(3);
++    /// ids.append_wire(Wire::from_slice(&[7, 0x80, 1]))?;
++    /// ids.append_wire(Wire::from_slice(&[42]))?;
++    /// assert!(ids.iter().copied().eq([7, 128, 42]));
++    /// # Ok::<(), pbrs::ParseError>(())
++    /// ```
+     pub fn append_wire(&mut self, w: Wire) -> Result<(), ParseError> {
+         C::validate(w.as_slice())?;
+         if w.as_slice().is_empty() {
+             return Ok(());
+@@ -592,15 +607,12 @@ impl<C: PackedCodec> Packed<C> {
+             }
+             Some(_) => {
+                 let mut items = self.take_vec()?;
+                 C::decode(w.as_slice(), &mut items)?;
+-                let d = OnceLock::new();
+-                let _ = d.set(items);
+-                self.inner = Some(Box::new(PackedInner {
+-                    wire: None,
+-                    decoded: d,
+-                    encoded: OnceLock::new(),
+-                }));
++                // take_vec clears both caches but keeps the field allocation.
++                // Publish only after the full run has decoded successfully.
++                let inner = self.inner.as_mut().expect("existing packed field");
++                inner.decoded = OnceLock::from(items);
+             }
+         }
+         Ok(())
+     }

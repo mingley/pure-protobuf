@@ -192,7 +192,24 @@ fn collect_ids() -> Result<(), pbrs::ParseError> {
 
 The first varint run is copied for lazy decoding. Later calls decode
 straight from the slice and reuse the field’s storage. If you already
-own a `Wire` window, `append_wire` can keep it for the first run.
+own a `Wire` window, pass it to `append_wire`. That keeps the first
+run lazy on a new field and reuses the field allocation on later runs.
+
+**When should I reserve space?** If you plan to read every value,
+pass the number of values to `ids.reserve(count)` on an empty field.
+The first payload will decode immediately. Skip the reservation if
+you might only forward the payload.
+
+For a [measured example](evidence/packed-merge-20261213/README.md),
+eight two-value `append_wire` calls after `reserve(16)` took two
+allocation requests including the reservation. Starting from an empty
+field without a reservation took four. To run the example and check
+older generated parsers from a checkout, use
+
+```sh
+cargo test --locked -p pbrs --doc append_wire
+cargo test --locked -p pbrs --test codegen_compat frozen_parsers_merge
+```
 
 [Compare the two paths and the cost of sending a batch](evidence/packed-loop-20261212/README.md).
 

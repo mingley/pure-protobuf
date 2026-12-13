@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `pbrs` now reuses the field allocation when
+  [appending packed wire payloads](docs/benchmarks.md#append-a-packed-payload).
+  Repeated calls to `Packed::append_wire` can reuse the decoded values
+  buffer too. Existing generated code that calls this method benefits
+  from a runtime update alone.
+
 - `pbrs-grpc` now records a qualifying server refusal without yielding
   during the retry budget update. Dropping a unary or server-streaming
   call just after its trailer was logged could previously allow an extra

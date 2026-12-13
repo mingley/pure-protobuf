@@ -3582,6 +3582,64 @@
    ]
   },
   {
+   "id": "PK-04ae",
+   "title": "Reuse packed storage when merging more wire runs",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04ad"
+   ],
+   "read": [
+    "docs/evidence/packed-caller-20261213/",
+    "docs/evidence/packed-varint-merge-20261212/",
+    "src/packed.rs",
+    "src/wire.rs",
+    "tests/repeated_storage.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-merge-20261213/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "src/wire.rs",
+    "tests/codegen_compat.rs",
+    "tests/repeated_storage.rs",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure the second, third and eighth packed merges through append_wire and append_bytes. Reuse the packed field allocation after a successful wire merge while keeping the failure, owner and cache semantics.",
+   "accept": [
+    "Check allocation and instruction costs on the public merge paths. Contrast with complete reads of 16 and 256 IDs in one, two or eight fields against matched Prost. Keep the per-case CPU, elapsed time, latency and drift controls. Only keep a change meeting the dev-loop gates.",
+    "Test validated and malformed merges, cached reads and writes, custom decoder failures and panics, and owner release. Run both Google peers and conformance, stable and MSRV, documentation and applicable allocation checks."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "PK-04ae from c3bcc6b8ac1ddc29d751bc4b2995d6d7915aeb25 to ff28e47de603eb13f76355d742d2ce30730f18a5. Reuse PackedInner and publish decoded values after both runs succeed. See docs/evidence/packed-merge-20261213/README.md. Run python3 -B docs/evidence/packed-merge-20261213/direct.py and python3 -B docs/evidence/packed-merge-20261213/generated.py.",
+    "Direct int64 wire merges used 22–45% fewer instructions in the seven target cases. Eight preallocated runs fell from ten requests to two and 1,064 requested bytes to 232. Paired CPU ratios were 2.317× and 2.305× against the old runtime. Fresh eight-run fields went from eleven requests to four. Slice appends share the merge logic.",
+    "On this host the 12 generated reads of 16 and 256 mixed IDs reached 3× Prost 0.14.4 in zero cases. All six short reads lost. Eight runs of 16 shared IDs improved about 1.11–1.12× against pbrs and reached 0.70× Prost. Requests were unchanged on 168 read/edit controls.",
+    "Keep the losses visible. In the default linked consumer both scalar-padded frames took 5–6% longer and cached sums over 256 IDs took 23–26% longer. With aligned loops these differences shrank to within 2% on both CPUs. Single fixed32 wire reads slowed 2–2.3% on longer repeats. The single int64 read stayed within 0.2%. No change to compiler settings. Investigate vector growth in short split fields and separate code placement from runtime effects.",
+    "Run cargo test --locked -p pbrs --test repeated_storage wire_append_reuses and cargo test --locked -p pbrs --test codegen_compat frozen_parsers_merge. Frozen v1 and v2, protoc 35.1 and Python upb 7.35.1 agree on merge and truncation. Stable 379 and Rust 1.85 317 passed. Google v35.1 conformance through Edition 2023 and 248 shared-suite tests passed. Formatting, targeted Clippy, no-default tests, bare-metal alloc-only, rustdoc and offline cargo-deny passed."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
