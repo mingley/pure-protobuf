@@ -12,6 +12,7 @@ const EMPTY: &[u8] = b"\0\0\0\0\0";
 #[derive(Clone, Copy, Debug)]
 enum Outcome {
     Refusal,
+    LastAttempt,
     Unlisted,
     StreamError,
     StreamCancelled,
@@ -46,11 +47,12 @@ async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, callback: Callback) ->
         Outcome::StreamCancelled => Code::Cancelled,
         _ => Code::Unavailable,
     };
+    let retry_first = matches!(outcome, Outcome::LastAttempt);
     let (client, server) = tokio::io::duplex(64 * 1024);
     let (sent, mut attempts) = tokio::sync::mpsc::unbounded_channel();
     let task = tokio::spawn(async move {
         let mut conn = h2::server::handshake(server).await.unwrap();
-        let (request, mut respond) = conn.accept().await.unwrap().unwrap();
+        let (mut request, mut respond) = conn.accept().await.unwrap().unwrap();
         let path = match rpc {
             Rpc::Unary => "/helloworld.Greeter/SayHello",
             Rpc::ServerStream => "/helloworld.Greeter/ServerHello",
@@ -58,8 +60,20 @@ async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, callback: Callback) ->
             Rpc::Bidi => "/helloworld.Greeter/StreamHello",
         };
         assert_eq!(request.uri().path(), path);
-        // Make cancellation race the selected trailer on a live upload, not
-        // connection setup, admission or a queued first send.
+        assert!(!request.headers().contains_key("grpc-previous-rpc-attempts"));
+        if retry_first {
+            // Only the selected second trailer should reach the callback.
+            let rejected = http::Response::builder()
+                .header("content-type", "application/grpc")
+                .header("grpc-status", "14")
+                .body(())
+                .unwrap();
+            respond.send_response(rejected, true).unwrap();
+            (request, respond) = conn.accept().await.unwrap().unwrap();
+            assert_eq!(request.uri().path(), path);
+            assert_eq!(request.headers()["grpc-previous-rpc-attempts"], "1");
+        }
+        // Cancel during logging after the selected attempt delivered a message.
         if callback == Callback::Cancel {
             let expected = b"\0\0\0\0\x09\x0a\x07request";
             let mut body = request.into_body();
@@ -72,7 +86,10 @@ async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, callback: Callback) ->
                 data.extend_from_slice(&chunk);
             }
             assert_eq!(data, expected);
-            assert!(!body.is_end_stream());
+            assert_eq!(
+                body.is_end_stream(),
+                matches!(rpc, Rpc::Unary | Rpc::ServerStream)
+            );
         }
         let head = http::Response::builder().header("content-type", "application/grpc");
         let mut end = http::HeaderMap::new();
@@ -119,7 +136,7 @@ async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, callback: Callback) ->
     let (channel, _, sink) = observed_channel(client, delayed).await;
     // Direct calls have no method policy. A peer refusal alone qualifies.
     // Committed streams use the probe's retryable status list.
-    let methods = if outcome.committed() {
+    let methods = if outcome.committed() || retry_first {
         "{}"
     } else {
         r#"{"service":"budget.Probe","method":"Check"}"#
@@ -141,23 +158,32 @@ async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, callback: Callback) ->
     upload.set_timeout(timeout);
     let start = tokio::time::Instant::now();
     let mut keep = None;
+    let arm = |handle| {
+        if callback == Callback::Cancel {
+            *sink.cancel.lock().unwrap() = Some(handle);
+        }
+    };
     let result = match rpc {
-        Rpc::Unary => Err(client.say_hello(single).await.unwrap_err()),
-        Rpc::ServerStream => client.server_hello(single).await,
+        Rpc::Unary => {
+            let call = client.say_hello(single);
+            arm(call.handle());
+            Err(call.await.unwrap_err())
+        }
+        Rpc::ServerStream => {
+            let call = client.server_hello(single);
+            arm(call.handle());
+            call.await
+        }
         Rpc::ClientStream => {
             let (tx, call) = client.client_hello(upload);
-            if callback == Callback::Cancel {
-                *sink.cancel.lock().unwrap() = Some(call.handle());
-            }
+            arm(call.handle());
             tx.send(req("request")).await.unwrap();
             keep = Some(tx);
             Err(call.await.unwrap_err())
         }
         Rpc::Bidi => {
             let (tx, call) = client.stream_hello(upload);
-            if callback == Callback::Cancel {
-                *sink.cancel.lock().unwrap() = Some(call.handle());
-            }
+            arm(call.handle());
             tx.send(req("request")).await.unwrap();
             keep = Some(tx);
             call.await
@@ -172,10 +198,11 @@ async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, callback: Callback) ->
     } else {
         result.unwrap_err()
     };
-    // An open bidi reader checks cancellation again after polling the wire.
+    // An open response reader checks cancellation again after polling the wire.
     // Its selected result is local, even though the logger saw a trailer.
-    let cancelled_read =
-        callback == Callback::Cancel && matches!(rpc, Rpc::Bidi) && outcome.committed();
+    let cancelled_read = callback == Callback::Cancel
+        && matches!(rpc, Rpc::Bidi | Rpc::ServerStream)
+        && outcome.committed();
     if cancelled_read {
         assert_eq!(status.code(), Code::Cancelled);
         assert_ne!(status.message(), "peer");
@@ -221,7 +248,10 @@ async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, callback: Callback) ->
         assert_eq!(attempts.try_recv().unwrap().unwrap(), "1");
     }
     assert!(attempts.try_recv().is_err());
-    assert_eq!(channel.retry_stats().policy_retries, u64::from(retry));
+    assert_eq!(
+        channel.retry_stats().policy_retries,
+        u64::from(retry_first) + u64::from(retry)
+    );
     task.abort();
     retry
 }
@@ -229,21 +259,40 @@ async fn check(rpc: Rpc, outcome: Outcome, capacity: u32, callback: Callback) ->
 #[tokio::test(start_paused = true)]
 async fn logging_across_expiry_charges_the_peer_result_once() {
     for callback in [Callback::Immediate, Callback::Expire] {
-        check_balance(callback).await;
+        check_balance(
+            callback,
+            &[Rpc::Unary, Rpc::ServerStream, Rpc::ClientStream, Rpc::Bidi],
+        )
+        .await;
     }
 }
 
 #[tokio::test(start_paused = true)]
 async fn cancelling_during_a_trailer_charges_the_returned_upload_error_once() {
-    check_balance(Callback::Cancel).await;
+    check_balance(Callback::Cancel, &[Rpc::ClientStream, Rpc::Bidi]).await;
 }
 
-async fn check_balance(callback: Callback) {
-    let mut failures = Vec::new();
-    for rpc in [Rpc::Unary, Rpc::ServerStream, Rpc::ClientStream, Rpc::Bidi] {
-        if callback == Callback::Cancel && !matches!(rpc, Rpc::ClientStream | Rpc::Bidi) {
-            continue;
+#[tokio::test(start_paused = true)]
+async fn cancelling_during_a_trailer_charges_a_single_request_refusal_once() {
+    let single = [Rpc::Unary, Rpc::ServerStream];
+    // Two qualifying attempts before the probe move the boundary to six.
+    for rpc in single {
+        for capacity in [6, 8] {
+            let retry = tokio::time::timeout(
+                Duration::from_secs(30),
+                check(rpc, Outcome::LastAttempt, capacity, Callback::Cancel),
+            )
+            .await
+            .unwrap();
+            assert_eq!(retry, capacity == 8, "{rpc:?} {capacity}");
         }
+    }
+    check_balance(Callback::Cancel, &single).await;
+}
+
+async fn check_balance(callback: Callback, rpcs: &[Rpc]) {
+    let mut failures = Vec::new();
+    for &rpc in rpcs {
         for outcome in [
             Outcome::Refusal,
             Outcome::Unlisted,
@@ -265,8 +314,9 @@ async fn check_balance(callback: Callback) {
                 )
                 .await
                 .unwrap();
-                let cancelled_read =
-                    callback == Callback::Cancel && matches!(rpc, Rpc::Bidi) && outcome.committed();
+                let cancelled_read = callback == Callback::Cancel
+                    && matches!(rpc, Rpc::Bidi | Rpc::ServerStream)
+                    && outcome.committed();
                 let expected = cancelled_read
                     || matches!(outcome, Outcome::Unlisted | Outcome::StreamUnlisted)
                     || capacity == 6;

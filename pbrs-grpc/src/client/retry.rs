@@ -42,11 +42,14 @@ impl RetryWindow {
         }
     }
 
-    fn may_charge(self, status: &Status) -> bool {
+    fn may_charge(self, status: &Status, policy: Option<&RetryPolicy>) -> bool {
         match self {
             Self::Open => true,
             Self::Expired => status.is_peer_error(),
-            Self::Cancelled => false,
+            // Direct calls log their final refusal before reaching this
+            // decision. Cancellation inside the callback cannot undo it.
+            // Policy attempts defer logging until after this decision.
+            Self::Cancelled => policy.is_none() && status.is_peer_error(),
         }
     }
 }
@@ -369,7 +372,7 @@ pub(super) async fn policy_retry_delay(
     );
     let retryable = policy
         .is_some_and(|p| per_attempt_timeout || p.retryable_status_codes.contains(&status.code()));
-    if !(refused || retryable) || !window.may_charge(status) {
+    if !(refused || retryable) || !window.may_charge(status, policy) {
         return PolicyDecision::Declined;
     }
     // A trailers-only rejection still counts against the shared throttle if
@@ -1285,6 +1288,35 @@ async fn expired_peer_error_charges_without_scheduling_another_attempt() {
             &mut backoff,
             false,
             window,
+        )
+        .await;
+        assert!(matches!(decision, PolicyDecision::Declined));
+        assert_eq!(bucket.tokens().await, tokens);
+        assert_eq!(backoff, 0);
+    }
+}
+
+#[tokio::test]
+async fn cancellation_preserves_only_a_direct_peer_refusal() {
+    let (bucket, policy, peer) = retry_fixture();
+    let refusal = peer
+        .clone()
+        .with_retry_pushback(crate::Pushback::DoNotRetry);
+    for (policy, status, tokens) in [
+        (None, peer, 6.0),
+        (None, refusal.clone().into_application_error(), 6.0),
+        (Some(&policy), refusal.clone(), 6.0),
+        (None, refusal, 5.0),
+    ] {
+        let mut backoff = 0;
+        let decision = policy_retry_delay(
+            Some(&bucket),
+            policy,
+            &status,
+            PolicyAttempt::Retained(1),
+            &mut backoff,
+            false,
+            RetryWindow::Cancelled,
         )
         .await;
         assert!(matches!(decision, PolicyDecision::Declined));
