@@ -58,12 +58,71 @@ enum Stop {
     Handle,
 }
 
-async fn check(stop: Stop, scope: RetryScope, at_threshold: bool, foreign: &Status) {
+fn check_log(sink: &VecSink, stop: Stop, selected: Option<Code>) {
+    let mut expected = vec![
+        EventType::ClientHeader,
+        EventType::ClientMessage,
+        EventType::ServerHeader,
+        EventType::ServerMessage,
+    ];
+    if stop != Stop::Encoder {
+        expected.push(EventType::Cancel);
+    }
+    if selected.is_some() {
+        expected.push(EventType::ServerTrailer);
+    }
+    let records = sink.records();
+    assert_eq!(
+        records.len(),
+        expected.len(),
+        "{stop:?} {selected:?}: {records:?}"
+    );
+    let call_id = records.first().expect("logged call").entry.call_id;
+    for (i, (record, event)) in records.iter().zip(expected).enumerate() {
+        assert_eq!(record.entry.call_id, call_id);
+        assert_eq!(record.entry.sequence_id_within_call, i as u64 + 1);
+        assert_eq!(record.entry.event, event);
+        if event == EventType::ServerTrailer {
+            let Some(Payload::Trailer(trailer)) = &record.entry.payload else {
+                panic!("expected peer trailer");
+            };
+            assert_eq!(trailer.status_code, selected.expect("selected peer") as u32);
+            assert_eq!(
+                trailer.metadata,
+                [("x-source".to_owned(), b"peer".to_vec())]
+            );
+        }
+    }
+}
+
+// The probe spends one token before deciding whether it may retry.
+// Test both sides of that decision for each possible accounting error.
+#[derive(Clone, Copy, Debug)]
+enum Budget {
+    Full,
+    Half,
+    SingleCredit,
+    SingleDebit,
+}
+
+async fn check(
+    stop: Stop,
+    scope: RetryScope,
+    budget: Budget,
+    foreign: &Status,
+    queued: Option<Code>,
+) {
     let reply = Reply {
-        terminal: Terminal::ReplyDuringUpload,
+        terminal: queued.map_or(Terminal::ReplyDuringUpload, Terminal::QueuedDuringUpload),
         ..Reply::ok(BIDI)
     };
-    let (channel, peer) = budget_peer(reply, at_threshold, scope).await;
+    let (at_threshold, credit, limit) = match budget {
+        Budget::Full => (false, 4, 4),
+        Budget::Half => (true, 4, 4),
+        Budget::SingleCredit => (true, 1, 4),
+        Budget::SingleDebit => (false, 4, 6),
+    };
+    let (channel, peer) = budget_peer_with_limit(reply, at_threshold, scope, credit, limit).await;
     let sink = Arc::new(MessageGate::default());
     let channel = channel
         .max_concurrent_rpcs(1)
@@ -77,6 +136,9 @@ async fn check(stop: Stop, scope: RetryScope, at_threshold: bool, foreign: &Stat
     sender.send(Upload::Empty).await.expect("first request");
     peer.observed.release_headers.notify_one();
     let mut stream = call.await.expect("response headers").into_inner();
+    if queued.is_some() {
+        peer.observed.queued.acknowledged.notified().await;
+    }
     let read = tokio::spawn(async move {
         let first = stream.message().await;
         (first, stream)
@@ -97,14 +159,30 @@ async fn check(stop: Stop, scope: RetryScope, at_threshold: bool, foreign: &Stat
     peer.observed.reset_after_reply.notified().await;
     sink.release.notify_one();
     let (first, mut stream) = read.await.expect("reader task");
-    let error = if stop == Stop::Handle {
-        first.expect_err("handle cancellation preempts the logged message")
+    let selected = queued.filter(|_| stop != Stop::Handle);
+    if stop == Stop::Handle {
+        let error = first.expect_err("handle cancellation preempts the logged message");
+        assert_eq!(error.code(), Code::Cancelled);
+        assert_eq!(error.metadata().get("x-source"), None);
+        assert_eq!(error.retry_pushback(), None);
     } else {
         assert_reply(first.expect("read").expect("first reply"), "reply");
-        stream.message().await.expect_err("reset after headers")
-    };
-    assert_eq!(error.code(), Code::Cancelled);
-    assert_eq!(error.retry_pushback(), None);
+        let end = stream.message().await;
+        if selected == Some(Code::Ok) {
+            assert!(end.expect("peer OK").is_none());
+            assert_eq!(
+                stream.trailers().await.expect("trailers").get("x-source"),
+                Some("peer")
+            );
+        } else {
+            let error = end.expect_err("reset or peer rejection after headers");
+            assert_eq!(error.code(), selected.unwrap_or(Code::Cancelled));
+            assert_eq!(error.metadata().get("x-source"), selected.map(|_| "peer"));
+            let refusal = (selected == Some(Code::InvalidArgument))
+                .then_some(pbrs_grpc::Pushback::DoNotRetry);
+            assert_eq!(error.retry_pushback(), refusal);
+        }
+    }
     assert!(stream.message().await.expect("fused").is_none());
     assert_eq!(handle.is_cancelled(), stop == Stop::Handle);
     assert_eq!(
@@ -117,32 +195,25 @@ async fn check(stop: Stop, scope: RetryScope, at_threshold: bool, foreign: &Stat
     // Release the RPC slot before probing the retry budget. Retain the
     // sender and handle so neither can account for the observed reset.
     drop(stream);
-    let mut expected = vec![
-        EventType::ClientHeader,
-        EventType::ClientMessage,
-        EventType::ServerHeader,
-        EventType::ServerMessage,
-    ];
-    if stop != Stop::Encoder {
-        expected.push(EventType::Cancel);
-    }
-    let records = sink.captured.records();
-    assert_eq!(
-        records.len(),
-        expected.len(),
-        "{stop:?} {scope:?}: {records:?}"
-    );
-    let call_id = records.first().expect("logged call").entry.call_id;
-    for (i, (record, event)) in records.iter().zip(expected).enumerate() {
-        assert_eq!(record.entry.call_id, call_id);
-        assert_eq!(record.entry.sequence_id_within_call, i as u64 + 1);
-        assert_eq!(record.entry.event, event);
-    }
+    check_log(&sink.captured, stop, selected);
     let after = channel.retry_stats();
     assert_eq!(after.pushback_refusals, before.pushback_refusals);
     assert_eq!(after.policy_retries, before.policy_retries);
-    assert_upload_probe(&channel, &peer, at_threshold, !at_threshold).await;
-    let attempts = if at_threshold { 4 } else { 3 };
+    let retries = match budget {
+        // A qualifying peer error or refusal takes 4 -> 3 before the probe.
+        Budget::Full => match selected {
+            None | Some(Code::Ok) => true,
+            Some(Code::InvalidArgument) => false,
+            Some(_) => matches!(scope, RetryScope::ProbeOnly),
+        },
+        Budget::Half => selected == Some(Code::Ok),
+        // Two credits from half would allow an extra attempt.
+        Budget::SingleCredit => false,
+        // Two debits from six would block the extra attempt.
+        Budget::SingleDebit => true,
+    };
+    assert_upload_probe(&channel, &peer, at_threshold, retries).await;
+    let attempts = 2 + 2 * usize::from(at_threshold) + usize::from(retries);
     peer.finish_counts(attempts, attempts - 1).await;
 }
 
@@ -151,8 +222,33 @@ async fn bidi_upload_during_response_logging() {
     let foreign = foreign_refusal().await;
     for stop in [Stop::Sender, Stop::Encoder, Stop::Handle] {
         for scope in [RetryScope::All, RetryScope::ProbeOnly] {
-            for at_threshold in [false, true] {
-                bounded(check(stop, scope, at_threshold, &foreign)).await;
+            for budget in [Budget::Full, Budget::Half] {
+                bounded(check(stop, scope, budget, &foreign, None)).await;
+            }
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn buffered_trailers_during_response_logging() {
+    let foreign = foreign_refusal().await;
+    for stop in [Stop::Sender, Stop::Encoder, Stop::Handle] {
+        for scope in [RetryScope::All, RetryScope::ProbeOnly] {
+            for code in [
+                Code::Ok,
+                Code::Unavailable,
+                Code::Cancelled,
+                Code::InvalidArgument,
+            ] {
+                let boundary = if code == Code::Ok {
+                    Budget::SingleCredit
+                } else {
+                    Budget::SingleDebit
+                };
+                for budget in [Budget::Full, Budget::Half, boundary] {
+                    eprintln!("{stop:?} {scope:?} {code:?} {budget:?}");
+                    bounded(check(stop, scope, budget, &foreign, Some(code))).await;
+                }
             }
         }
     }

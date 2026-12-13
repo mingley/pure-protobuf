@@ -1,21 +1,68 @@
-//! Cancel in a response decoder while an HTTP/2 upload still needs credit.
+//! Keep an HTTP/2 upload open through a response callback or decoder.
 use super::*;
 use pbrs_grpc::StreamSender;
 
 const UPLOAD_BYTES: usize = 128 * 1024;
+
+#[derive(Default)]
+pub(super) struct QueuedTrailers {
+    stream: std::sync::atomic::AtomicU32,
+    written: Notify,
+    pub(super) acknowledged: Notify,
+}
+
+pub(super) fn watch_trailers(state: Arc<Observed>) -> impl FnMut(peer_write::Frame) -> bool {
+    move |frame| {
+        // END_HEADERS and END_STREAM on one HEADERS frame. Seed calls can
+        // send trailers-only responses on earlier streams.
+        if frame.kind == 1
+            && frame.flags & 5 == 5
+            && frame.stream == state.queued.stream.load(Ordering::Acquire)
+        {
+            state.queued.written.notify_one();
+            return true;
+        }
+        false
+    }
+}
+
+#[tokio::test]
+async fn trailer_witness_waits_for_the_complete_target_frame() {
+    use tokio::io::AsyncWriteExt;
+
+    let state = Arc::new(Observed::default());
+    state.queued.stream.store(5, Ordering::Release);
+    let (server, _client) = tokio::io::duplex(128);
+    let mut peer = peer_write::PeerWriteWitness::new(server, Some(watch_trailers(state.clone())));
+    let mut written = std::pin::pin!(state.queued.written.notified());
+    // A seed call's final HEADERS, the target's initial HEADERS, and then
+    // the target's final frame split across both its header and payload.
+    for part in [
+        &[
+            0, 0, 0, 1, 5, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 0, 0, 5, 0, 0, 2, 1, 5,
+        ][..],
+        &[0, 0, 0, 5, 0x80],
+    ] {
+        peer.write_all(part).await.expect("partial frames");
+        assert!(futures_util::poll!(&mut written).is_pending());
+    }
+    peer.write_all(&[0x81]).await.expect("last payload byte");
+    bounded(written).await;
+}
 
 pub(super) async fn reply(
     request: http::Request<h2::RecvStream>,
     mut respond: h2::server::SendResponse<Bytes>,
     reply: Reply,
     state: &Observed,
+    ping: Option<h2::PingPong>,
 ) {
     assert!(!request.headers().contains_key("grpc-previous-rpc-attempts"));
     let mut recv = request.into_body();
     let chunk = recv.data().await.expect("upload body").expect("first DATA");
     assert!(!chunk.is_empty() && chunk.len() < UPLOAD_BYTES);
     assert!(!recv.is_end_stream());
-    // Withhold receive credit for the partial request and leave response trailers open.
+    // Leave the sender live and withhold receive credit for the first DATA.
     state.waiting_headers.notify_one();
     state.release_headers.notified().await;
     let headers = HttpResponse::builder()
@@ -25,6 +72,28 @@ pub(super) async fn reply(
     let mut send = respond.send_response(headers, false).expect("headers");
     for chunk in reply.chunks {
         send.send_data(chunk, false).expect("reply DATA");
+    }
+    if let Terminal::QueuedDuringUpload(code) = reply.terminal {
+        state
+            .queued
+            .stream
+            .store(send.stream_id().as_u32(), Ordering::Release);
+        let mut trailers = HeaderMap::new();
+        trailers.insert("grpc-status", (code as u32).into());
+        trailers.insert("x-source", "peer".parse().expect("marker"));
+        if code == Code::InvalidArgument {
+            // Match the status and refusal forwarded by the sender on purpose.
+            trailers.insert("grpc-retry-pushback-ms", "-1".parse().expect("refusal"));
+        }
+        send.send_trailers(trailers).expect("final status");
+        // A PING initiated at send_trailers can overtake queued HEADERS.
+        // Wait for the actual write before asking the client to acknowledge.
+        state.queued.written.notified().await;
+        ping.expect("PING handle")
+            .ping(h2::Ping::opaque())
+            .await
+            .expect("PING acknowledgement");
+        state.queued.acknowledged.notify_one();
     }
     state.responses.fetch_add(1, Ordering::SeqCst);
     let reset = std::future::poll_fn(|cx| send.poll_reset(cx))

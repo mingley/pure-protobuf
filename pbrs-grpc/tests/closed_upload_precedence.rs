@@ -18,10 +18,11 @@ use pbrs_grpc::{Channel, ChannelConfig, Code, Request, Status, StreamSender};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Condvar, Mutex};
-use std::task::{Context, Poll};
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf};
 use tokio::sync::oneshot;
+
+#[path = "common/peer_write.rs"]
+mod peer_write;
 
 const WAIT: Duration = Duration::from_secs(15);
 
@@ -115,80 +116,6 @@ impl CodecMessage for GateMessage {
     }
 }
 
-/// Observe complete HEADERS and RST_STREAM frames written by the peer.
-struct PeerWriteWitness {
-    io: DuplexStream,
-    pending: Vec<u8>,
-    headers: Option<oneshot::Sender<()>>,
-    reset: Option<oneshot::Sender<()>>,
-}
-
-impl PeerWriteWitness {
-    fn record(&mut self, bytes: &[u8]) {
-        if self.headers.is_none() && self.reset.is_none() {
-            return;
-        }
-        self.pending.extend_from_slice(bytes);
-        while self.pending.len() >= 9 {
-            let len = (usize::from(self.pending[0]) << 16)
-                | (usize::from(self.pending[1]) << 8)
-                | usize::from(self.pending[2]);
-            if self.pending.len() < 9 + len {
-                break;
-            }
-            let stream = u32::from_be_bytes(self.pending[5..9].try_into().unwrap()) & 0x7fff_ffff;
-            if stream == 1 && self.pending[3] == 1 && self.pending[4] & 4 != 0 {
-                if let Some(headers) = self.headers.take() {
-                    let _headers_result = headers.send(());
-                }
-            }
-            if stream == 1 && self.pending[3] == 3 {
-                if let Some(reset) = self.reset.take() {
-                    let _reset_result = reset.send(());
-                }
-            }
-            if self.headers.is_none() && self.reset.is_none() {
-                self.pending.clear();
-                return;
-            }
-            self.pending.drain(..9 + len);
-        }
-        assert!(self.pending.len() < 64 * 1024, "unexpected peer frame size");
-    }
-}
-
-impl AsyncRead for PeerWriteWitness {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.io).poll_read(cx, buf)
-    }
-}
-
-impl AsyncWrite for PeerWriteWitness {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        bytes: &[u8],
-    ) -> Poll<std::io::Result<usize>> {
-        let result = Pin::new(&mut self.io).poll_write(cx, bytes);
-        if let Poll::Ready(Ok(count)) = result {
-            self.record(&bytes[..count]);
-        }
-        result
-    }
-
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.io).poll_flush(cx)
-    }
-
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.io).poll_shutdown(cx)
-    }
-}
-
 #[derive(Clone, Copy, Debug)]
 enum Case {
     HttpError,
@@ -235,16 +162,25 @@ async fn exercise_closed_upload(bidi: bool, case: Case, sink: Option<Arc<VecSink
     let (prepared_tx, prepared_rx) = oneshot::channel();
     let gate = Arc::new(EncodeGate::new(entered_tx));
     let _release_on_drop = ReleaseOnDrop(gate.clone());
-    let peer_io = PeerWriteWitness {
-        io: peer_io,
-        pending: Vec::new(),
-        headers: if case.no_headers() {
-            None
-        } else {
-            Some(headers_tx)
-        },
-        reset: Some(reset_tx),
-    };
+    let mut headers = (!case.no_headers()).then_some(headers_tx);
+    let mut reset = Some(reset_tx);
+    let peer_io = peer_write::PeerWriteWitness::new(
+        peer_io,
+        Some(move |frame: peer_write::Frame| {
+            if frame.stream == 1 {
+                if frame.kind == 1 && frame.flags & 4 != 0 {
+                    if let Some(tx) = headers.take() {
+                        let _sent = tx.send(());
+                    }
+                } else if frame.kind == 3 {
+                    if let Some(tx) = reset.take() {
+                        let _sent = tx.send(());
+                    }
+                }
+            }
+            headers.is_none() && reset.is_none()
+        }),
+    );
 
     let peer = tokio::spawn(async move {
         tokio::time::timeout(WAIT, async {

@@ -25,6 +25,8 @@ use tokio::task::{JoinHandle, JoinSet};
 mod deadline;
 #[path = "streaming_final_status/live_upload.rs"]
 mod live_upload;
+#[path = "common/peer_write.rs"]
+mod peer_write;
 #[path = "streaming_final_status/sender_logging.rs"]
 mod sender_logging;
 
@@ -78,6 +80,7 @@ enum Terminal {
     RefusedStream,
     AwaitProducerReset,
     ReplyDuringUpload,
+    QueuedDuringUpload(Code),
     EmptyDuringUpload,
 }
 
@@ -125,6 +128,7 @@ struct Observed {
     release_headers: Notify,
     cancelled_before_headers: Notify,
     reset_after_reply: Notify,
+    queued: live_upload::QueuedTrailers,
 }
 
 struct Peer {
@@ -148,6 +152,11 @@ impl Peer {
         let observed = Arc::new(Observed::default());
         let state = observed.clone();
         let task = tokio::spawn(async move {
+            let watch = replies
+                .iter()
+                .any(|r| matches!(r.terminal, Terminal::QueuedDuringUpload(_)))
+                .then(|| live_upload::watch_trailers(state.clone()));
+            let server = peer_write::PeerWriteWitness::new(server, watch);
             let mut connection = h2::server::handshake(server).await.expect("raw handshake");
             let mut replies = replies.into_iter();
             let mut handlers = JoinSet::new();
@@ -173,10 +182,12 @@ impl Peer {
                             assert!(previous.next().is_none(), "unexpected retry header");
                         }
                         state.calls.fetch_add(1, Ordering::SeqCst);
+                        let ping = matches!(reply.terminal, Terminal::QueuedDuringUpload(_))
+                            .then(|| connection.ping_pong().expect("one PING handle per peer"));
                         let state = state.clone();
                         handlers.spawn(async move {
-                            if matches!(reply.terminal, Terminal::ReplyDuringUpload) {
-                                live_upload::reply(request, respond, reply, &state).await;
+                            if matches!(reply.terminal, Terminal::ReplyDuringUpload | Terminal::QueuedDuringUpload(_)) {
+                                live_upload::reply(request, respond, reply, &state, ping).await;
                                 return;
                             }
                             let mut recv = request.into_body();
@@ -1189,6 +1200,16 @@ async fn budget_peer_with_credit(
     scope: RetryScope,
     credit: u32,
 ) -> (Channel, Peer) {
+    budget_peer_with_limit(target, at_threshold, scope, credit, 4).await
+}
+
+async fn budget_peer_with_limit(
+    target: Reply,
+    at_threshold: bool,
+    scope: RetryScope,
+    credit: u32,
+    limit: u32,
+) -> (Channel, Peer) {
     let unavailable = |attempt| Reply {
         terminal: Terminal::HeadersOnlyUnavailable,
         expected_attempt: Some(attempt),
@@ -1196,6 +1217,7 @@ async fn budget_peer_with_credit(
     };
     let mut replies = Vec::new();
     if at_threshold {
+        assert_eq!(limit, 4, "two seed failures must drain the bucket to half");
         replies.extend([unavailable(0), unavailable(1)]);
     }
     let retry = Reply {
@@ -1217,7 +1239,7 @@ async fn budget_peer_with_credit(
             "maxAttempts": 2, "initialBackoff": "0s", "maxBackoff": "0s", "backoffMultiplier": 1,
             "retryableStatusCodes": ["UNAVAILABLE","DEADLINE_EXCEEDED","INTERNAL","CANCELLED"]
         }}],
-        "retryThrottling": {"maxTokens": 4, "tokenRatio": credit}
+        "retryThrottling": {"maxTokens": limit, "tokenRatio": credit}
     });
     let channel = channel
         .service_config(&config.to_string())
