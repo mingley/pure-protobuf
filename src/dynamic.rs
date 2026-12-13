@@ -1586,6 +1586,11 @@ impl DynamicMessage {
     // Owned vectors can reserve the header and payload together. Passing
     // the reservation here keeps WireOut unchanged for caller-provided sinks.
     fn write_to<W: wire::WireOut>(&self, out: &mut W, reserve: impl Fn(&mut W, usize) + Copy) {
+        // Skip the descriptor and map walk for empty and unknown-only messages.
+        if self.fields.is_empty() {
+            self.unknown.encode(out);
+            return;
+        }
         if self.desc.message_set_wire_format {
             self.write_message_set(out);
             self.unknown.encode(out);
@@ -1766,9 +1771,7 @@ fn write_field_value<W: wire::WireOut>(
                 if payload != 0 {
                     reserve(out, key_len_value_len(field.number, payload) as usize);
                     wire::encode_len_header(out, field.number, payload);
-                    for v in items {
-                        write_packed_scalar(field.field_type, v, out);
-                    }
+                    write_packed_payload(field.field_type, items, out);
                 }
             } else {
                 write_scalars(field, items, out);
@@ -1850,11 +1853,38 @@ fn scalar_size(field: &FieldDescriptor, v: &Value) -> u64 {
     }
 }
 
-// DynamicMessage::push accepts any Value. Count only the variants
-// write_packed_scalar will emit, including for fixed-width descriptors.
-fn packed_payload_len(ty: FieldType, items: &[Value]) -> u64 {
-    items.iter().map(|value| packed_scalar_len(ty, value)).sum()
+// Select the field type outside each loop so the scalar helpers see a
+// constant type. DynamicMessage::push accepts any Value, so both loops
+// still check the variant even for fixed-width fields.
+macro_rules! packed_loops {
+    ($($kind:ident),+ $(,)?) => {
+        #[inline(always)]
+        fn packed_payload_len(ty: FieldType, items: &[Value]) -> u64 {
+            match ty {
+                $(FieldType::$kind => items.iter()
+                    .map(|v| packed_scalar_len(FieldType::$kind, v))
+                    .sum(),)+
+                FieldType::String | FieldType::Bytes | FieldType::Message | FieldType::Group => 0,
+            }
+        }
+
+        fn write_packed_payload(ty: FieldType, items: &[Value], out: &mut impl wire::WireOut) {
+            match ty {
+                $(FieldType::$kind => {
+                    for v in items {
+                        write_packed_scalar(FieldType::$kind, v, out);
+                    }
+                },)+
+                FieldType::String | FieldType::Bytes | FieldType::Message | FieldType::Group => {}
+            }
+        }
+    };
 }
+
+packed_loops!(
+    Double, Float, Fixed32, Sfixed32, Fixed64, Sfixed64, Bool, Int32, Int64, Uint32, Uint64,
+    Sint32, Sint64, Enum,
+);
 
 // Keep both scalar matches visible to the packed loops. Out-of-line calls
 // per element cost more than the temporary buffer this path avoids.

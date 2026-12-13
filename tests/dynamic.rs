@@ -1436,6 +1436,84 @@ fn pk18_packed_size_matches_written_values() {
 }
 
 #[test]
+fn pk18_fixed_width_packed_output_matches_a_segmented_sink() {
+    #[derive(Default)]
+    struct Segments(Vec<Vec<u8>>);
+
+    impl pbrs::WireOut for Segments {
+        fn put_u8(&mut self, byte: u8) {
+            self.0.push(vec![byte]);
+        }
+        fn put_slice(&mut self, bytes: &[u8]) {
+            self.0.push(bytes.to_vec());
+        }
+    }
+
+    let fields = [
+        (
+            FieldType::Double,
+            Value::Double(f64::from_bits(0x7ff8_0000_0000_00ad)),
+            0x7ff8_0000_0000_00ad_u64,
+            8,
+        ),
+        (FieldType::Float, Value::Float(-0.0), 0x8000_0000, 4),
+        (
+            FieldType::Fixed32,
+            Value::Uint32(0x80ff_0134),
+            0x80ff_0134,
+            4,
+        ),
+        (
+            FieldType::Fixed64,
+            Value::Uint64(0x0102_0304_0506_0708),
+            0x0102_0304_0506_0708,
+            8,
+        ),
+        (FieldType::Sfixed32, Value::Int32(-2), 0xffff_fffe, 4),
+        (FieldType::Sfixed64, Value::Int64(i64::MIN), 1 << 63, 8),
+    ];
+    let mut schema = MessageDescriptor::builder("pk18.Fixed");
+    for (i, (kind, ..)) in fields.iter().enumerate() {
+        schema = schema.field(FieldDescriptor::new(
+            format!("v{i}"),
+            16 + i as u32,
+            *kind,
+            Cardinality::Repeated,
+            Presence::Explicit,
+        ));
+    }
+    let desc = std::sync::Arc::new(schema.build());
+    let unknown = [0x08, 0x7f];
+    let original = DynamicMessage::parse_with(desc, &unknown).unwrap();
+    let mut sink = Segments::default();
+    original.encode(&mut sink).unwrap();
+    assert_eq!(sink.0.concat(), unknown);
+
+    // The payload length crosses 127 bytes at 16 doubles or 32 floats.
+    for n in [1, 15, 16, 17, 31, 32, 33, 256] {
+        let mut message = original.clone();
+        let mut expected = Vec::new();
+        for (i, (_, value, bits, width)) in fields.iter().enumerate() {
+            let number = 16 + i as u32;
+            encode_tag_for_test(&mut expected, number, 2);
+            encode_varint_for_test(&mut expected, (n * width) as u64);
+            message.push(number, Value::Bool(true));
+            for _ in 0..n {
+                message.push(number, value.clone());
+                message.push(number, Value::Bool(false));
+                expected.extend_from_slice(&bits.to_le_bytes()[..*width]);
+            }
+        }
+        expected.extend_from_slice(&unknown);
+        assert_eq!(message.serialized_len(), expected.len());
+        assert_eq!(message.serialize().unwrap(), expected);
+        let mut out = Segments::default();
+        message.encode(&mut out).unwrap();
+        assert_eq!(out.0.concat(), expected);
+    }
+}
+
+#[test]
 fn pk18_packed_headers_follow_the_wire_length() {
     for (kind, value, byte) in [
         (FieldType::Int32, Value::Int32(1), 1),
