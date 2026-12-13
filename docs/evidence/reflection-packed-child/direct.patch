@@ -1,0 +1,26 @@
+--- a/src/dynamic.rs
++++ b/src/dynamic.rs
+@@ -1692,2 +1692,6 @@
+         };
++        let prefix = |out: &mut Vec<u8>, len| {
++            out.reserve(key_len_value_len(parent.number, len) as usize);
++            wire::encode_len_header(out, parent.number, len);
++        };
+         match value {
+@@ -1697,5 +1701,3 @@
+                 }
+-                let len = scalar_size(field, value);
+-                out.reserve(key_len_value_len(parent.number, len) as usize);
+-                wire::encode_len_header(out, parent.number, len);
++                prefix(out, scalar_size(field, value));
+                 write_scalar(field, value, out);
+@@ -1706,7 +1708,5 @@
+                     // An omitted packed field still leaves a present child.
+-                    wire::encode_len_header(out, parent.number, 0);
++                    prefix(out, 0);
+                 } else {
+-                    let len = key_len_value_len(field.number, payload);
+-                    wire::encode_len_header(out, parent.number, len);
+-                    out.reserve(len as usize);
++                    prefix(out, key_len_value_len(field.number, payload));
+                     wire::encode_len_header(out, field.number, payload);

@@ -5284,7 +5284,63 @@
    "relates": [
     "PK-18"
    ],
-   "notes": "At 938a017 the 256-word child took three requests totaling 2,065 bytes on fresh output and reached 2.10–2.18x on CPU. The existing packed length routine checks every variant. Never assume width times count on dynamic input."
+   "notes": "At 938a017 the 256-word child took three requests totaling 2,065 bytes on fresh output and reached 2.10–2.18x on CPU. The existing packed length routine checks every variant. Never assume width times count on dynamic input.",
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "1d73b974ecde1148bf1405a9c0e146001198bc26 uses the validated packed size for both prefixes on fresh output. It emits the outer header before reserving the field. Commands and all 156 measurements are in docs/evidence/reflection-packed-child/README.md. The 01f973a baseline reproduced the 938a017 runtime costs.",
+    "Dev-loop on 256 fixed32 values in one child. Removing a 1,027-byte copy cut requests from three / 2,065 bytes to two / 1,038 bytes and instructions by 6.57%. Across two builds CPU time fell 9–11%. The peer took 2.344–2.375x as much CPU and 2.25–2.36x as long at p99. A one-request control saved more but increased instructions 9.49% and 8.57% on later mixed inputs under realloc. See order.sh and realloc.json.",
+    "python3 -B docs/evidence/reflection-packed-child/check.py verifies both orders and emitted slices. No request or byte growth and no instruction increase above 0.85% for the selected writer. bash docs/evidence/reflection-packed-child/study.sh reports 36/52 fresh, 38/52 reuse and 19/52 length cases at 3x across all measures and blocks. Four-level reuse took about 6% more CPU, with equal instruction counts. Consumer text grew 3,640 bytes. The 16 KiB scalar child retained one request and 2.06–2.09x CPU speed.",
+    "Clean-source tests through serialize, serialized_len and encode include mixed variants, exact double bits, empty and unknown fields, siblings and split outputs. Checks passed on 426 focused tests and 219 reflect-only tests per toolchain (1.85 and 1.100), strict Clippy and formatting. Google v35.1 through Edition 2023 passed 5,631 binary/JSON and 909 text tests on each required and recommended pass. packed.sh covers all 14 types and both length transitions against C++ protoc, Google upb, pure Python and prost-reflect."
+   ]
+  },
+  {
+   "id": "PK-18k",
+   "title": "Reduce fresh output growth across reflected packed siblings",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18j"
+   ],
+   "read": [
+    "docs/evidence/reflection-packed-child/README.md",
+    "docs/evidence/reflection-short/README.md",
+    "docs/evidence/reflection-child/README.md",
+    "src/dynamic.rs",
+    "src/wire.rs",
+    "tests/dynamic.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-siblings/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Trace each allocation on mixed packed fields before revisiting upfront reservation for a child. Test one bounded way to reduce vector growth across adjacent fields. Keep the single sizing pass on packed values and avoid extra descendant walks. Retain only evidence on failure.",
+   "accept": [
+    "Compare several-15/fresh and several-16/fresh against 1d73b97 and prost-reflect in fresh processes, PK-18j order and child-last order. Attribute allocator and writer instructions separately. Preserve the 256-word and 16 KiB child wins and the unknown, mixed, empty and split-output controls.",
+    "Repeat all 156 operations on both release builds. Keep the existing instruction and allocation limits. Report copies, stack and text, CPU, elapsed, p50 and p99, including the depth-4 reuse and empty length losses. No case-specific cutoffs."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
+   ],
+   "notes": "At 1d73b97 fresh mixed writes with 15 and 16 words plus doubles request 684 and 727 bytes across four allocations vs one request for 206 or 219 bytes on the peer. PK-18j's direct.patch reduces a packed child to one request but those mixed inputs regressed under realloc in original order."
   },
   {
    "id": "PK-19",

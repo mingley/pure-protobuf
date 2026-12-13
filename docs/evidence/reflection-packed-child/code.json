@@ -1,0 +1,50 @@
+{
+  "encode": {
+    "current.1": {
+      "start": "0x5c170",
+      "bytes": 16078,
+      "instructions": 3785
+    },
+    "growth.1": {
+      "start": "0x5c270",
+      "bytes": 16078,
+      "instructions": 3785
+    },
+    "same_after_normalization.1": true,
+    "current.0": {
+      "start": "0x5c150",
+      "bytes": 16078,
+      "instructions": 3785
+    },
+    "growth.0": {
+      "start": "0x5c250",
+      "bytes": 16078,
+      "instructions": 3785
+    },
+    "same_after_normalization.0": true
+  },
+  "compute_size": {
+    "current.1": {
+      "start": "0x11d980",
+      "bytes": 4887,
+      "instructions": 1205
+    },
+    "growth.1": {
+      "start": "0x11dda0",
+      "bytes": 4887,
+      "instructions": 1205
+    },
+    "same_after_normalization.1": true,
+    "current.0": {
+      "start": "0x11d960",
+      "bytes": 4887,
+      "instructions": 1205
+    },
+    "growth.0": {
+      "start": "0x11dd80",
+      "bytes": 4887,
+      "instructions": 1205
+    },
+    "same_after_normalization.0": true
+  }
+}
