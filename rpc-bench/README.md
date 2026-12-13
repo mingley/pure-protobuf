@@ -10,8 +10,10 @@ It implements parts of the
 [benchmark contract](../docs/benchmark-contract.md):
 
 - **Tracks offered load.** Open-loop Poisson and constant-paced arrivals track
-  scheduling lag; saturated generators are flagged. `load` reports
-  schedule-relative end-to-end latency. The WorkerService histogram still
+  scheduling lag. [Run `load-control` without a peer](#is-the-generator-late-before-doing-any-rpc-work)
+  to check the scheduler. `load` reports schedule-relative end-to-end
+  latency. A successful exit alone cannot rule out generator saturation.
+  The WorkerService histogram still
   reports dispatch-relative service time for upstream compatibility. Native
   `QPS_ACCOUNTING` log records separately export schedule-relative latency and
   atomic offered/dispatched/completed/rejected/timed-out/unfinished counters.
@@ -447,6 +449,38 @@ Rebuild both peers and rerun when comparing rates, especially for short runs.
 See the [four-reply client comparison](../docs/evidence/grpc-client-four-reply-20261211/README.md)
 for a worked example with rejected offers, scheduled latency and separate CPU
 and allocation runs.
+
+### Is the generator late before doing any RPC work?
+
+Run `load-control` on the same client host as `load`. Keep the release
+binary, worker count, CPU placement, rate, task count, time window and
+in-flight limit the same. This Linux example uses two Tokio workers on
+CPU 1. Pick a CPU available on your machine.
+
+```sh
+cargo build --locked --release --manifest-path rpc-bench/Cargo.toml --bin rpc-bench
+bin="${CARGO_TARGET_DIR:-rpc-bench/target}/release/rpc-bench"
+TOKIO_WORKER_THREADS=2 taskset -c 1 "$bin" load-control \
+  --rate=8000 --rpc-count=4096 --max-in-flight=32 --duration-secs=15
+```
+
+The control schedules immediately ready tasks. It uses the normal timer,
+permit checks, task spawning and cleanup without connecting to a peer.
+Read `scheduling_lag_nanos` in the JSON on stdout. At 8,000/s each slot is
+125,000 ns apart. If the median lag spans several slots here, inspect
+generator timing before changing your server.
+
+- Supply `--rate` and `--rpc-count` (1–1,000,000 tasks). Constant arrivals
+  start at zero. For Poisson arrivals add `--distribution=poisson` and
+  use the same `--seed` as the client. Defaults are 1,000 slots in flight
+  and a two-second schedule.
+- Check `offered_tasks` against `requested_tasks`. A non-null
+  `first_unoffered_ns` marks an incomplete schedule. A short count,
+  rejection or unfinished task saves the observed counts on stdout and
+  exits with status 1. Invalid options exit with status 2.
+- Compare the control with a separate untraced RPC run. Do not subtract
+  one run's percentiles from another's. Only the RPC run can establish
+  endpoint throughput or latency. See the [matched control and four-reply runs](../docs/evidence/grpc-generator-control/README.md).
 
 ### Diagnose rejected offers
 

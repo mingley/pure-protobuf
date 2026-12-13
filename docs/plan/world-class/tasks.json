@@ -12485,7 +12485,8 @@
     "RX-10c on 72886fb traced the default four-reply burst to one initial wait for the response queue. There were no deliberate yields or HTTP/2 capacity waits on this path in the fixture.",
     "RX-10d on 9126b32 compared the same producer strategies on native and Tonic servers at 8,000 offers/s. See docs/evidence/rx-10d/README.md. Admission and tails varied with generator lag. Keep spawned producers, queue depth and validation equal. Establish generator headroom and matched admission on isolated cores, then time first send to first drain and check worker migration. Other shapes, cross-thread work and endpoint instruction reconciliation within 5% remain open.",
     "SB-27g on 3105cc6 fixes silently omitted arrivals in duration-limited runs. Reconcile offer counts before comparing endpoints. Generator saturation and scheduling attribution remain open. docs/evidence/grpc-schedule-window-20261213/README.md",
-    "SB-27h at e283f11 links offers to their actual finishes in docs/evidence/grpc-offer-completion/README.md. At 8,000/s the p50 scheduling lag reached 59–78% of p50 completion across all eight traced runs. Of 207 completions over 5 ms, 65 had already missed at task start. Compare the same schedule and permit path with a trivial future on isolated cores, then require untraced headroom and matched admissions before ranking endpoints."
+    "SB-27h at e283f11 links offers to their actual finishes in docs/evidence/grpc-offer-completion/README.md. At 8,000/s the p50 scheduling lag reached 59–78% of p50 completion across all eight traced runs. Of 207 completions over 5 ms, 65 had already missed at task start. Compare the same schedule and permit path with a trivial future on isolated cores, then require untraced headroom and matched admissions before ranking endpoints.",
+    "SB-27i at 299ea67 runs a ready task through the load generator. At 8,000/s on one client CPU the median scheduling lag was 552–592 µs without any RPCs. Even untraced RPC runs missed the generator limit in 8/8 cells. See docs/evidence/grpc-generator-control/README.md. Test bounded driver pacing in SB-27j before transport attribution. Host isolation, CPU by endpoint, allocations and the full per-shape scheduler budget remain open."
    ]
   },
   {
@@ -17564,6 +17565,103 @@
     "Dev-loop at docs/evidence/grpc-offer-completion/README.md. Both orders of all four native and Tonic pairings with Prost. Of 32,768 offers at 8,000/s, 647 were rejected and 207 completions exceeded 5 ms. 53 missed before admission, another 12 by task start, 42 started within budget and spent more than 5 ms after dispatch, and 100 combined shorter delays. All eight runs exceeded the 10% median lag screen. A delayed Tonic peer put all 256 admitted controls over budget after dispatch. No endpoint ranking.",
     "With stricter timeout coverage at 912d74b0c1921c6be7c41e5f58e31d5347cf8fa5, 108 binary, 99 worker, 14 load shape and both fairness tests passed. Strict Clippy, formatting, 41 Python smoke and campaign tests, 28 documentation tests and three replay tests passed. Run python3 -B docs/evidence/grpc-offer-completion/replay.py. Untraced generator headroom, CPU, allocation and transport attribution remain under RX-10 and SB-22."
    ]
+  },
+  {
+   "id": "SB-27i",
+   "title": "Measure scheduling lag through the normal load generator without sending RPCs",
+   "status": "done",
+   "implementer": "Codex",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P0",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "SB-27h"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/grpc-offer-completion/README.md",
+    "rpc-bench/src/load.rs",
+    "rpc-bench/src/report.rs"
+   ],
+   "write": [
+    "rpc-bench/src/main.rs",
+    "rpc-bench/src/load_control.rs",
+    "rpc-bench/tests/load_shapes.rs",
+    "rpc-bench/README.md",
+    "docs/gap-audit.md",
+    "docs/evidence/grpc-generator-control/"
+   ],
+   "deliverable": "Run immediately ready tasks through the untraced rpc-bench scheduler, permit checks and cleanup. Provide a repeatable control for the four-reply transport screen without creating a fake endpoint result.",
+   "accept": [
+    "Exercise the binary with constant and seeded Poisson arrivals. Require bounded counts, explicit invalid-option errors, nonzero exits and diagnostic output for partial runs and overload. Report task counts separately from RPC or throughput metrics.",
+    "Use the same binary and arrival settings for a control and separate untraced server streams with the same codec and payload validation on both transports. Show lag, rejection and tail evidence. Distinguish pinned shared CPUs from isolated hosts and keep RX-10 open."
+   ],
+   "checks": [
+    "rpc-bench-tests",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C2",
+    "C3",
+    "D2"
+   ],
+   "relates": [
+    "RX-10",
+    "SB-21",
+    "SB-22"
+   ],
+   "evidence": [
+    "On 27facb5 the CLI test failed to find load-control. At 299ea6771f9081de6f4063a5b92cbcc3fcd4674b, rpc-bench load-control --rate=8000 --rpc-count=4096 --max-in-flight=32 --duration-secs=15 completed all 4,096 tasks in the guide run. The same binary preserved the 11-arrival Poisson window. The overloaded one-nanosecond schedule recorded its first missing offer and returned exit code 1. No RPC metrics or network peer in the control.",
+    "Dev-loop at docs/evidence/grpc-generator-control/README.md. On one CPU at 8,000/s the generator had 552–592 µs median lag for immediately ready tasks, or over four arrival intervals. All eight untraced four-reply runs had median lag above 10% of completion p50. 229 of 32,768 RPC offers were rejected. Every dispatched RPC succeeded. Pinning processes on this shared host did not establish isolated headroom. No speed or endpoint ranking claim.",
+    "Run python3 -B docs/evidence/grpc-generator-control/replay.py. All 16 reports and three replay tests passed. Passed 108 binary, 99 worker, 17 load shape, both fairness suites, 41 Python load and campaign tests, 28 documentation tests, strict benchmark Clippy and formatting. Next SB-27j tests a pacing change against these controls."
+   ]
+  },
+  {
+   "id": "SB-27j",
+   "title": "Test absolute deadline pacing on the load driver with a fixed CPU budget",
+   "status": "pending",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P0",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "SB-27i"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/grpc-generator-control/README.md",
+    "docs/evidence/grpc-constant-pacing-20261211/README.md",
+    "rpc-bench/src/load.rs",
+    "rpc-bench/src/load_control.rs"
+   ],
+   "write": [
+    "docs/evidence/grpc-driver-pacing/",
+    "docs/gap-audit.md",
+    "rpc-bench/README.md"
+   ],
+   "deliverable": "Evaluate a bounded wait against the absolute due time on the load driver in a scratch build. Keep the default and WorkerService semantics intact. Use immediately ready tasks and separate native and Tonic client/server pairs.",
+   "accept": [
+    "Repeat matched untraced fixed schedules at 2,000 and 8,000/s, generator only and with real four-reply RPCs. Reverse the order and count all pacing CPU. Check p50, p99, delivered rate, rejections and the existing 10% lag rule before proposing a default change.",
+    "Preserve the original offsets, permit checks, cancellation, late-work cap, cleanup and failure reporting. Keep a slow-peer or overload control and an explicit negative result if the CPU or tail tradeoff fails. No endpoint ranking without headroom and isolated qualification."
+   ],
+   "checks": [
+    "rpc-bench-tests",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C2",
+    "C3",
+    "D2"
+   ],
+   "relates": [
+    "RX-10",
+    "SB-21",
+    "SB-22"
+   ],
+   "evidence": []
   },
   {
    "id": "PK-32i",
