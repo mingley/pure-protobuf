@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `pbrs` skips redundant continuation checks when
+  [decoding integers that use three or more bytes](docs/evidence/varint-merge-20261213/README.md).
+  Truncated and overflowing values still stop at the same byte.
+
 - Regenerated `pbrs` bindings now [merge implicit scalars](docs/guides/migration.md#how-do-i-merge-two-messages)
   without a temporary byte buffer for messages such as `Timestamp` and
   `Duration`. Sources with unknown fields keep the existing wire merge.

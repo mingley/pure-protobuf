@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="540"><text x="10" y="18">Callgrind Ir, wire merge of a four-byte int64, reused destination, 1000 iterations, trial.cg, up to 32 callers visible</text>
+<g><title>packed_window 118025</title><rect x="0" y="516" width="1200.0" height="21" fill="rgb(255,235,80)" stroke="white"/><text font-size="11" x="2" y="530">packed_window</text></g>
+<g><title>merge::measure::&lt;(), merge::main::{closure#7}&gt;::{closure#0} 118018</title><rect x="0" y="494" width="1199.9288286380004" height="21" fill="rgb(255,228,80)" stroke="white"/><text font-size="11" x="2" y="508">merge::measure::&lt;(), merge::main::{closure#7}&gt;::{closure#0}</text></g>
+<g><title>&lt;merge::p::__gen_codec_cases_proto::Id&gt;::merge_bytes 103000</title><rect x="0" y="472" width="1047.2357551366235" height="21" fill="rgb(255,170,80)" stroke="white"/><text font-size="11" x="2" y="486">&lt;merge::p::__gen_codec_cases_proto::Id&gt;::merge_bytes</text></g>
+<g><title>pbrs::wire::decode_varint_slow 32000</title><rect x="0" y="450" width="325.35479771234907" height="21" fill="rgb(255,230,80)" stroke="white"/><text font-size="11" x="2" y="464">pbrs::wire::decode_varint_slow</text></g>
+</svg>

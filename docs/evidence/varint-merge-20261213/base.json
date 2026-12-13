@@ -1,0 +1,121 @@
+{
+  "sha256": {
+    "base.time": "6bf6ea5237bd865af92e2a370d5b7d62056d7b5eb42b48ed419b7468bac62965",
+    "base.alloc": "9a30c2352320bf24f1d6f3d23309fd4b097360112cf55e7a4c9fc8f51c160aed"
+  },
+  "typed1": {
+    "ir": 17.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "typed6": {
+    "ir": 51.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "typed2": {
+    "ir": 46.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "typed0": {
+    "ir": 44.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "reuse1": {
+    "ir": 241.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "reuse6": {
+    "ir": 493.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "reuse2": {
+    "ir": 207.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "reuse0": {
+    "ir": 50.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "wire1": {
+    "ir": 135.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "wire6": {
+    "ir": 311.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "wire2": {
+    "ir": 126.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "wire0": {
+    "ir": 10.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "width1": {
+    "ir": 78.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "width2": {
+    "ir": 87.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "width3": {
+    "ir": 124.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "width4": {
+    "ir": 135.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "width5": {
+    "ir": 146.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "width6": {
+    "ir": 157.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "width7": {
+    "ir": 168.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "width8": {
+    "ir": 179.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "width9": {
+    "ir": 191.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "width10": {
+    "ir": 200.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "mixed1": {
+    "ir": 7928.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  }
+}

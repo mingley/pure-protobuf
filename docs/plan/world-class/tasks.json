@@ -5116,6 +5116,60 @@
    ]
   },
   {
+   "id": "PK-19b",
+   "title": "Measure and reduce validation work when merging multi-byte scalar varints",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-19a"
+   ],
+   "read": [
+    "src/wire.rs",
+    "src/codegen/parse.rs",
+    "tests/runtime.rs",
+    "proto/codec_cases.proto",
+    "docs/evidence/scalar-merge-20261213/"
+   ],
+   "write": [
+    "src/wire.rs",
+    "tests/runtime.rs",
+    "docs/gap-audit.md",
+    "docs/evidence/varint-merge-20261213/",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Profile single-ID wire merge across all widths with the same build path. Test whether the shared decoder can skip work already done in the inline prefix.",
+   "accept": [
+    "Compare all ten widths, an 80-value mixed input and the prior scalar merge controls. Retain typed input and reusable buffer distinctions. Check the dev-loop win rule and publish losses.",
+    "Keep cursor offsets, truncation and tenth-byte overflow, duplicate and nonminimal encodings, partial updates and cached sizes. Run differential checks and conformance before shipping any runtime change."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "devloop-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A6",
+    "F1"
+   ],
+   "relates": [
+    "PK-19",
+    "PK-14",
+    "BM-03"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop on 8a8681824f7bc4dd8e7021816c5833776933ca3d over 2b9ccd49ee899978186e6a52f40a85a5168f22da. Run bash docs/evidence/varint-merge-20261213/replay.sh. Holding the consumer path fixed, a sliced-input trial slowed one- and two-byte IDs by 3.85% and 2.30% in instructions. Reject it. Keeping the inline caller unchanged held short widths flat, dropped 8.8–9.5% of instructions on three- to ten-byte values and 11.8% on 80 mixed occurrences. The stock comparator passed on 23 exported measurements.",
+    "Median paired process CPU on CPUs 4 and 2. All 10 ID widths led the faster linked Prost 0.14.4 in this run, none reached 3×. The previous four-byte loss became 1.04–1.07×. Reusing a buffer and merging a typed ID still lost at 0.88×. The default Scalars buffer control slowed 5.8–7.5% with flat counters. PK-19 and BM-03 remain open. Separate encoding and decoding with varying inputs and independent links.",
+    "Run peer.sh and google.sh in docs/evidence/varint-merge-20261213 with separate scratch directories. Both pbrs revisions agreed with Prost on all 572 inputs. Google Rust/upb 4.35.1-release, Python upb 7.35.1 and C++ protoc 35.1 accepted 252 terminal overflows rejected by pbrs and Prost. Preserve the existing rejection policy. See docs/evidence/varint-merge-20261213/README.md for the exact inputs, profiles, losses and reproduction commands.",
+    "Checked 315,793 differential inputs, cursor offsets, partial and duplicate generated merges, all 13 bundled outputs, stable and Rust 1.85, thumb alloc-only, 248 shared Rust tests and v35.1 conformance through Edition 2023 with 5,631 binary/JSON and 909 text successes per pass."
+   ]
+  },
+  {
    "id": "GN-01",
    "title": "Attribute downstream compile-time costs",
    "lane": "GN",

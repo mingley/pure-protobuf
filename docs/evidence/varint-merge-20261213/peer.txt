@@ -1,0 +1,5 @@
+2b9ccd49ee899978186e6a52f40a85a5168f22da
+libprotoc 35.1 python upb 7.35.1 572 cases {'canonical': 20, 'zero': 20, 'truncated': 20, 'terminal': 4, 'overflow': 252, 'unterminated': 256}
+8a8681824f7bc4dd8e7021816c5833776933ca3d
+libprotoc 35.1 python upb 7.35.1 572 cases {'canonical': 20, 'zero': 20, 'truncated': 20, 'terminal': 4, 'overflow': 252, 'unterminated': 256}
+572 cases matched across Google Rust/upb and protoc 35.1
