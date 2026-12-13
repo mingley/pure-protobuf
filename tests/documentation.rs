@@ -1606,9 +1606,11 @@ pub fn find_crate_requirements(content: &str, crate_name: &str) -> Vec<(usize, S
             let req = value.and_then(|value| {
                 if let Some(rest) = value.strip_prefix('"') {
                     rest.find('"').map(|end| rest[..end].to_string())
-                } else if value.starts_with('{') {
-                    let pos = value.find("version")?;
-                    let rest = value[pos + "version".len()..].trim_start();
+                } else if let Some(table) = value.strip_prefix('{') {
+                    // A path-only table has no version. Stop before the next dependency.
+                    let (table, _) = table.split_once('}')?;
+                    let pos = table.find("version")?;
+                    let rest = table[pos + "version".len()..].trim_start();
                     let quoted = rest.strip_prefix('=')?.trim_start();
                     let inner = quoted.strip_prefix('"')?;
                     inner.find('"').map(|end| inner[..end].to_string())
@@ -2180,6 +2182,25 @@ fn test_published_prose_has_no_unqualified_superlatives() {
         let hits = find_unqualified_superlatives(&strip_markdown_code(prose));
         assert!(hits.is_empty(), "unexpected hits in {prose:?}: {hits:?}");
     }
+}
+
+#[test]
+fn path_only_dependencies_do_not_borrow_versions_from_later_tables() {
+    let doc = r#"pbrs = { path = "../pure-protobuf" }
+tonic = { version = "0.14" }
+pbrs = { version = "0.1" }"#;
+    assert_eq!(
+        find_crate_requirements(doc, "pbrs"),
+        [(3, "0.1".to_owned())]
+    );
+    assert_eq!(
+        find_crate_requirements(doc, "tonic"),
+        [(2, "0.14".to_owned())]
+    );
+    assert_eq!(
+        check_pbrs_requirements("doc.md", doc, "0.2", "0.2.4").len(),
+        1
+    );
 }
 
 #[test]
