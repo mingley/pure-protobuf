@@ -463,8 +463,8 @@ pub mod pb {
 ### Read and write typed extensions
 
 **On main, unreleased.** Version 0.2.4 supports `int32` here. Main also
-accepts `int64`, `uint32`, `uint64` and `bool`. Use `protoc` 35.1 for this
-example and the same `pbrs` checkout for generation and runtime.
+accepts `int64`, `uint32`, `uint64`, `bool`, `float` and `double`. Use
+`protoc` 35.1 and the same `pbrs` checkout for generation and runtime.
 
 Start with a binary crate next to your `pure-protobuf` checkout. Add these
 entries to its `Cargo.toml`.
@@ -478,9 +478,9 @@ pbrs = { path = "../pure-protobuf" }
 ```
 
 Save [request.proto](typed-extensions/request.proto) as `proto/request.proto`.
-It extends `demo.Request` with a `uint64` request ID and a `bool` tracing
-flag that defaults to `true`. Checking presence distinguishes a missing
-flag from an explicit choice by the sender.
+It extends `demo.Request` with a request ID, a tracing flag, a sample
+rate and a latency measurement. The sample rate defaults to `0.25`.
+Use `has_extension` to tell whether the sender supplied it.
 
 In `build.rs`, select each extension by its full protobuf name.
 
@@ -489,6 +489,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     pbrs::codegen::Config::new()
         .typed_extension("demo.request_id")
         .typed_extension("demo.trace_enabled")
+        .typed_extension("demo.sample_rate")
+        .typed_extension("demo.latency_ms")
         .compile_protos(&["proto/request.proto"], &["proto"])?;
     Ok(())
 }
@@ -501,18 +503,23 @@ mod pb {
     include!(concat!(env!("OUT_DIR"), "/request.rs"));
 }
 
-use pb::extensions::{REQUEST_ID, TRACE_ENABLED};
+use pb::extensions::{LATENCY_MS, REQUEST_ID, SAMPLE_RATE, TRACE_ENABLED};
 use pbrs::{Parse, Serialize};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut request = pb::Request::new();
-    assert!(!request.has_extension(&TRACE_ENABLED));
-    assert!(request.get_extension(&TRACE_ENABLED));
+    assert!(!request.has_extension(&SAMPLE_RATE));
+    assert_eq!(request.get_extension(&SAMPLE_RATE), 0.25_f32);
+    assert!(request.get_extension(&LATENCY_MS).is_nan());
 
     request.set_extension(&REQUEST_ID, u64::MAX);
     request.set_extension(&TRACE_ENABLED, false);
+    request.set_extension(&SAMPLE_RATE, 0.25);
+    request.set_extension(&LATENCY_MS, 1.5);
     let mut received = pb::Request::parse(&request.serialize()?)?;
     assert_eq!(received.get_extension(&REQUEST_ID), u64::MAX);
+    assert!(received.has_extension(&SAMPLE_RATE));
+    assert_eq!(received.get_extension(&LATENCY_MS), 1.5_f64);
     assert!(received.has_extension(&TRACE_ENABLED));
     assert!(!received.get_extension(&TRACE_ENABLED));
 
@@ -523,14 +530,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Run `cargo run`. The assertions check that `false` survives serialization
-and that clearing the field restores the default. For the plugin, pass
-`--pbrs_opt=typed_extension=demo.request_id,typed_extension=demo.trace_enabled`.
+Run `cargo run`. An explicitly set default is present after parsing.
+Clearing the flag restores `true`. A sender can explicitly send NaN.
+Use `has_extension` to check presence and `is_nan()` to test the value.
+Use `to_bits()` to distinguish negative zero from positive zero.
 
-Select singular extensions declared in the same Edition 2024 file as
-their owned host. Reads scan stored unknown fields, so the last matching
-varint wins. Unselected fields pass through as unknowns. Selecting an
-unsupported type or a cross-file host fails generation. See the
+With the plugin, pass `--pbrs_opt=typed_extension=demo.request_id` and
+repeat the option for each additional name. Select singular extensions
+declared in the same Edition 2024 file as their owned message. Reads
+scan stored unknown fields. The last record with the right field number
+and wire type wins. Unselected fields pass through as unknowns. Selecting
+an unsupported type or a cross-file host fails generation. See the
 [Edition 2024 limits](../edition-2024.md#53-generated-code-extension-status).
 
 ### Generating from a checked descriptor set

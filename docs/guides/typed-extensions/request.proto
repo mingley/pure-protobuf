@@ -8,4 +8,6 @@ message Request {
 extend Request {
   uint64 request_id = 100;
   bool trace_enabled = 101 [default = true];
+  float sample_rate = 102 [default = 0.25];
+  double latency_ms = 103 [default = nan];
 }

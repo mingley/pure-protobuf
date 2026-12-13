@@ -3,9 +3,10 @@
 ## Unreleased
 
 - `pbrs` now generates [typed Edition 2024 extensions](docs/guides/codegen.md#read-and-write-typed-extensions)
-  for singular `int64`, `uint32`, `uint64` and `bool` alongside `int32`.
-  Use the matching generator and runtime and select each extension by
-  name. The extension and its message must share a file.
+  for singular `int64`, `uint32`, `uint64`, `bool`, `float` and `double`
+  alongside `int32`. Floating-point reads and writes preserve signed zero
+  and NaN payloads. Use the matching generator and runtime and select each
+  extension by name. The extension and its message must share a file.
 
 - `pbrs-grpc` now counts a qualifying peer failure once toward the
   [shared retry budget](docs/service-config.md#does-a-slow-logger-change-the-retry-budget)

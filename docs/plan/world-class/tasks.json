@@ -352,7 +352,8 @@
    "by": [
     "UK-08",
     "GN-15",
-    "GN-15a"
+    "GN-15a",
+    "GN-15b"
    ],
    "gate": []
   },
@@ -14796,9 +14797,68 @@
     "CG-14b",
     "UK-08"
    ],
-   "notes": "2026-12-13. Plugin at bccbc87 rejected all four selections. Source 5c586a6 passed generated consumers on Rust 1.85 and 1.100, C++ and Python upb exchanges, shared tests and conformance through Edition 2023. Default and int32-only outputs matched the baseline. The guide exposed a path-only dependency check fixed in be493f9. Next test f32_extension and f64_extension under CG-14b. UK-08 remains separate. No throughput or latency measurements.",
+   "notes": "2026-12-13. Plugin at bccbc87 rejected all four selections. Source 5c586a6 passed generated consumers on Rust 1.85 and 1.100, C++ and Python upb exchanges, shared tests and conformance through Edition 2023. Default and int32-only outputs matched the baseline. The guide exposed a path-only dependency check fixed in be493f9. GN-15b follows up on f32_extension and f64_extension under CG-14b. UK-08 remains separate. No throughput or latency measurements.",
    "evidence": [
     "docs/evidence/typed-varint-extensions-20261213/README.md"
+   ]
+  },
+  {
+   "id": "GN-15b",
+   "title": "Generate singular float and double extension identifiers",
+   "lane": "GN",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "status": "done",
+   "implementer": "Codex",
+   "depends_on": [
+    "GN-15a"
+   ],
+   "read": [
+    "docs/evidence/typed-varint-extensions-20261213/README.md",
+    "vendor/google/rust/test/extensions.proto",
+    "src/wire.rs",
+    "tests/fixtures/edition2024/fds/"
+   ],
+   "write": [
+    "src/extension.rs",
+    "src/codegen/extensions.rs",
+    "src/codegen/config.rs",
+    "tests/extensions.rs",
+    "tests/plugin.rs",
+    "tests/fixtures/edition2024/typed_int32_consumer.rs",
+    "docs/edition-2024.md",
+    "docs/guides/codegen.md",
+    "docs/guides/typed-extensions/request.proto",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "docs/evidence/typed-float-extensions-20261213/"
+   ],
+   "deliverable": "Extend native typed_extension to the two floating-point fields in the Google Edition 2024 schema. Use the existing fixed-width unknown records and check defaults before generating code.",
+   "accept": [
+    "Show both baseline rejections and unchanged output for unselected and existing integer/boolean selections. Compile and run the real plugin and generated consumer on stable and Rust 1.85.",
+    "Check signed zero, noncanonical NaN payloads, finite and infinite values, explicit presence, invalid defaults, duplicate records, wrong wire types and cache invalidation. Compare with pinned C++ and Python upb and record exclusions."
+   ],
+   "checks": [
+    "core-lib",
+    "codegen",
+    "shared",
+    "shared-out",
+    "conformance",
+    "clippy",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F1"
+   ],
+   "relates": [
+    "CG-14b",
+    "UK-08"
+   ],
+   "notes": "2026-12-13. Plugin at 63452e1 rejected both selections. Source 811104e added native singular float and double using the existing fixed-width unknown records. Rust 1.85 and 1.100 passed the generated consumer and nine C++ and Python upb exchanges. Unselected and seven-identifier output stayed identical. The evidence records raw descriptor rounding and overflow differences. The official runner stops at Edition 2023. Next check mixed packed and expanded repeated_i32_extension under CG-14b. UK-08 remains separate. No relative performance measurement.",
+   "evidence": [
+    "docs/evidence/typed-float-extensions-20261213/README.md"
    ]
   },
   {
