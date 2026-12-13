@@ -172,13 +172,24 @@ impl LeastRequest {
             };
         }
         let mut rng = super::SplitMix64::seed();
+        self.choose_ready(&state, ready_count, usable, || rng.next())
+    }
+
+    // Draw with replacement from the same ready set counted under the lock.
+    fn choose_ready(
+        &self,
+        state: &State,
+        ready_count: usize,
+        usable: impl Fn(&ResolvedAddress) -> bool,
+        mut draw: impl FnMut() -> u64,
+    ) -> Pick {
         let mut best: Option<(ResolvedAddress, u64)> = None;
         for _ in 0..self.config.choice_count.max(1) {
             // Uniform over the ready set without collecting it: walk
             // to the r-th ready address (same distribution as
             // indexing a collected Vec; choice counts are tiny).
             let span = u64::try_from(ready_count).unwrap_or(u64::MAX);
-            let want = usize::try_from(rng.next() % span).unwrap_or(0);
+            let want = usize::try_from(draw() % span).unwrap_or(0);
             let mut addr: Option<&ResolvedAddress> = None;
             let mut seen_ready = 0usize;
             for candidate in &state.addresses {
@@ -391,32 +402,32 @@ mod tests {
     async fn avoids_loaded_backend() {
         let lr = LeastRequest::with_config(LeastRequestConfig { choice_count: 2 });
         lr.update(vec![tcp(1), tcp(2)]).await;
-        // Saturate endpoint 1: picks land on 2 unless both
-        // samples draw 1 (p=1/4 per pick with choice_count 2).
-        let _held = lr.track_start(&tcp(1)).await;
-        let mut idle_wins = 0u32;
-        for _ in 0..40 {
-            match lr.pick().await {
-                Pick::Use(a) if a == tcp(2) => idle_wins += 1,
-                Pick::Use(a) if a == tcp(1) => {}
-                other => panic!("unexpected pick: {other:?}"),
-            }
+        // With replacement the idle backend wins three of the four ordered
+        // pairs. Once the guard drops, equal loads must keep the first draw.
+        let pairs = [[0, 0], [0, 1], [1, 0], [1, 1]];
+        for (busy, winners) in [(1, [1, 2, 2, 2]), (2, [1, 1, 1, 2])] {
+            let held = lr.track_start(&tcp(busy)).await;
+            let state = lr.state.lock().await;
+            let check = |expected: [u8; 4]| {
+                for (pair, winner) in pairs.into_iter().zip(expected) {
+                    let mut draws = pair.into_iter();
+                    let pick = lr.choose_ready(
+                        &state,
+                        state.addresses.len(),
+                        |_| true,
+                        || draws.next().expect("two draws"),
+                    );
+                    assert!(draws.next().is_none(), "both choices must be sampled");
+                    assert!(
+                        matches!(&pick, Pick::Use(addr) if *addr == tcp(winner)),
+                        "draws {pair:?}, expected endpoint {winner}, got {pick:?}"
+                    );
+                }
+            };
+            check(winners);
+            drop(held);
+            check([1, 1, 2, 2]);
         }
-        assert!(
-            (20..=38).contains(&idle_wins),
-            "idle wins out of band: {idle_wins}/40"
-        );
-        // Released: both backends win samples again.
-        drop(_held);
-        let mut seen = [false; 2];
-        for _ in 0..40 {
-            match lr.pick().await {
-                Pick::Use(a) if a == tcp(1) => seen[0] = true,
-                Pick::Use(a) if a == tcp(2) => seen[1] = true,
-                other => panic!("unexpected pick: {other:?}"),
-            }
-        }
-        assert!(seen[0] && seen[1], "both backends picked when idle");
     }
 
     #[tokio::test]
