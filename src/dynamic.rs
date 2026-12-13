@@ -1858,6 +1858,54 @@ fn scalar_size(field: &FieldDescriptor, v: &Value) -> u64 {
     }
 }
 
+// A fixed-width group uses at most 64 stack bytes and crosses the
+// sink boundary once. After a mismatch or a partial group, let the
+// scalar writer check every remaining value, including the first one.
+#[inline(always)]
+fn write_packed_values(ty: FieldType, mut items: &[Value], out: &mut impl wire::WireOut) {
+    macro_rules! groups {
+        ($variant:ident) => {
+            while let [
+                Value::$variant(a),
+                Value::$variant(b),
+                Value::$variant(c),
+                Value::$variant(d),
+                Value::$variant(e),
+                Value::$variant(f),
+                Value::$variant(g),
+                Value::$variant(h),
+                rest @ ..,
+            ] = items
+            {
+                let block = [
+                    a.to_le_bytes(),
+                    b.to_le_bytes(),
+                    c.to_le_bytes(),
+                    d.to_le_bytes(),
+                    e.to_le_bytes(),
+                    f.to_le_bytes(),
+                    g.to_le_bytes(),
+                    h.to_le_bytes(),
+                ];
+                out.extend_from_slice(block.as_flattened());
+                items = rest;
+            }
+        };
+    }
+    match ty {
+        FieldType::Fixed32 => groups!(Uint32),
+        FieldType::Fixed64 => groups!(Uint64),
+        FieldType::Sfixed32 => groups!(Int32),
+        FieldType::Sfixed64 => groups!(Int64),
+        FieldType::Float => groups!(Float),
+        FieldType::Double => groups!(Double),
+        _ => {}
+    }
+    for v in items {
+        write_packed_scalar(ty, v, out);
+    }
+}
+
 type PackedWriter<W> = fn(&[Value], &mut W);
 
 // Select a length loop and its writer together. Both scalar helpers see
@@ -1870,14 +1918,14 @@ fn packed_payload<W: wire::WireOut>(ty: FieldType, items: &[Value]) -> (u64, Pac
         ($($kind:ident),+ $(,)?) => {
             match ty {
                 $(FieldType::$kind => (
-                    items.iter()
-                        .map(|v| packed_scalar_len(FieldType::$kind, v))
-                        .sum(),
-                    |values, out| {
-                        for v in values {
-                            write_packed_scalar(FieldType::$kind, v, out);
+                    // Avoid loop setup for a single fixed-width value.
+                    match items {
+                        [only] if matches!(FieldType::$kind.default_wire(), WIRE_I32 | WIRE_I64) => {
+                            packed_scalar_len(FieldType::$kind, only)
                         }
+                        _ => items.iter().map(|v| packed_scalar_len(FieldType::$kind, v)).sum(),
                     },
+                    |values, out| write_packed_values(FieldType::$kind, values, out),
                 ),)+
                 FieldType::String | FieldType::Bytes | FieldType::Message | FieldType::Group => {
                     (0, |_, _| {})

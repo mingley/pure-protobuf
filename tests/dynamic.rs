@@ -1514,6 +1514,78 @@ fn pk18_fixed_width_packed_output_matches_a_segmented_sink() {
 }
 
 #[test]
+fn packed_fixed_width_groups_preserve_bits_order_and_mixed_tails() {
+    use bytes::BufMut;
+
+    for (kind, width) in [
+        (FieldType::Fixed32, 4),
+        (FieldType::Sfixed32, 4),
+        (FieldType::Float, 4),
+        (FieldType::Fixed64, 8),
+        (FieldType::Sfixed64, 8),
+        (FieldType::Double, 8),
+    ] {
+        let desc = MessageDescriptor::builder("pk18.Samples")
+            .field(FieldDescriptor::new(
+                "values",
+                1,
+                kind,
+                Cardinality::Repeated,
+                Presence::Explicit,
+            ))
+            .build();
+        let desc = std::sync::Arc::new(desc);
+        for (n, mismatch) in [
+            (7, None),
+            (8, None),
+            (9, None),
+            (16, None),
+            (17, None),
+            (17, Some(7)),
+            (17, Some(11)),
+        ] {
+            let mut message = DynamicMessage::new(desc.clone());
+            let mut expected = vec![0x0a];
+            encode_varint_for_test(&mut expected, (n * width) as u64);
+            for i in 0..n {
+                if Some(i) == mismatch {
+                    message.push(1, Value::Bool(false));
+                }
+                // Include a signed zero and a NaN payload in the first group.
+                let bits = match i {
+                    0 => 1u64 << (width * 8 - 1),
+                    1 if width == 4 => 0x7fc0_0123,
+                    1 => 0x7ff8_0000_0000_0123,
+                    _ => i as u64 * 0x0102_0304_0506_0708,
+                };
+                let value = match kind {
+                    FieldType::Fixed32 => Value::Uint32(bits as u32),
+                    FieldType::Sfixed32 => Value::Int32(bits as i32),
+                    FieldType::Float => Value::Float(f32::from_bits(bits as u32)),
+                    FieldType::Fixed64 => Value::Uint64(bits),
+                    FieldType::Sfixed64 => Value::Int64(bits as i64),
+                    FieldType::Double => Value::Double(f64::from_bits(bits)),
+                    _ => unreachable!(),
+                };
+                message.push(1, value);
+                expected.extend_from_slice(&bits.to_le_bytes()[..width]);
+            }
+            assert_eq!(message.serialized_len(), expected.len());
+            assert_eq!(message.serialize().unwrap(), expected);
+            let mut actual = vec![0; expected.len()];
+            for split in 0..=expected.len() {
+                actual.fill(0xff);
+                let (head, tail) = actual.split_at_mut(split);
+                let mut sink = head.chain_mut(tail);
+                message.encode(&mut sink).unwrap();
+                assert_eq!(sink.remaining_mut(), 0);
+                assert_eq!(actual, expected, "{kind:?} {n} {mismatch:?} {split}");
+            }
+        }
+    }
+}
+
+#[test]
 fn pk18_packed_headers_follow_the_wire_length() {
     for (kind, value, byte) in [
         (FieldType::Int32, Value::Int32(1), 1),
