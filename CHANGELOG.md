@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `pbrs` now [respects field presence](docs/guides/performance.md#what-happens-with-runtime-descriptors)
+  when merging a `DynamicMessage`. An implicit zero or empty string in
+  the source leaves the current value intact, including in nested
+  messages. Optional fields and values present in the original bytes
+  can still reset a field.
+
 - `pbrs` skips redundant continuation checks when
   [decoding integers that use three or more bytes](docs/evidence/varint-merge-20261213/README.md).
   Truncated and overflowing values still stop at the same byte.

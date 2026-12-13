@@ -5285,6 +5285,60 @@
    ]
   },
   {
+   "id": "PK-19e",
+   "title": "Respect implicit presence when merging reflected messages",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-19d"
+   ],
+   "read": [
+    "src/message.rs",
+    "src/table.rs",
+    "src/text.rs",
+    "tests/runtime.rs",
+    "docs/guides/migration.md"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/guides/performance.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Make borrowed DynamicMessage updates follow the same implicit scalar presence rules as generated messages while retaining explicitly supplied input fields.",
+   "accept": [
+    "Reproduce before fixing via public merge_from. Compare with generated bindings and Google upb. Cover the mutable view, nested updates, explicit presence and default values in collections.",
+    "Preserve explicitly encoded overwrites in parsing. Retain unknowns. Pass dynamic tests, conformance and documentation checks. Explain the distinction in the guide."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A6",
+    "A12",
+    "F1"
+   ],
+   "relates": [
+    "PK-19",
+    "PK-18"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Reproduced at 270ad68e94d7f76657ce226f597e9f19309e83c8. The standalone wrapper consumer kept 150 for generated Int64Value but got zero from the same DynamicMessage update. Both encoded an empty source. Three regressions failed before the fix. A fourth caught implicit fields retained inside copied map and list values.",
+    "Tested revision 56592dc023c690e5ff18af7f1d7d1b760fe583f6. Run cargo test --locked -p pbrs --test dynamic --test dynamic_required_merge. All 66 passed. Typed updates omit implicit defaults. Actual occurrences in the byte and text parsers still overwrite values. This includes duplicate message values in a single binary map entry.",
+    "Compared wrappers, Person, nested updates, signed zero, a oneof, and list and map messages with Google Python upb 7.35.1. Generated proto/person.proto using protoc 35.1. An external reflect-only consumer matched the three docs/guides/performance.md examples on stable and Rust 1.85.",
+    "bash scripts/regen-generated.sh --check, bash scripts/test-rust-out-shared.sh --offline and ./scripts/conformance.sh passed. All 20 shared suites passed (248 tests). Both required passes and the recommended pass each passed 5,631 binary/JSON and 909 text cases through Edition 2023. PK-18 and BM-03 remain open for cost comparisons against prost-reflect. Measure fresh and existing destinations with equivalent validation, including collection copies."
+   ]
+  },
+  {
    "id": "GN-01",
    "title": "Attribute downstream compile-time costs",
    "lane": "GN",

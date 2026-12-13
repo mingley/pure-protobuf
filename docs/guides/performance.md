@@ -54,6 +54,24 @@ Use the original bytes when that distinction matters. A failed byte
 merge may already have applied earlier fields. If a failed update must
 leave the original intact, merge into a clone and keep it only on success.
 
+## What happens with runtime descriptors?
+
+On `main`, [`DynamicMessage`](codegen.md#read-and-edit-a-message-with-runtime-descriptors)
+uses the same rule when you call `current.merge_from(update.as_view())`.
+For [`Person`](../../proto/person.proto), start each row with `id = 150`
+and `email = "old"`.
+
+| Update | Result | Why |
+| --- | --- | --- |
+| `update.set(1, Value::Int32(0))`, then merge | `id` stays 150 | A typed update omits the implicit default. |
+| `update.set(3, Value::String("".into()))`, then merge | `email` becomes an empty string | The schema marks `email` as `optional`. |
+| `current.merge_from_bytes(&[8, 0])?` | `id` becomes 0 | The input explicitly supplies field 1. |
+
+To set the local ID to zero directly, use `current.set(1, Value::Int32(0))`.
+If other processes must distinguish an omitted value from a reset,
+use [explicit presence](https://protobuf.dev/programming-guides/field_presence/)
+in your schema.
+
 ## What gets faster
 
 With bindings generated on `main`, simple scalar messages like
