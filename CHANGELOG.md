@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs` now writes packed fields in `DynamicMessage` directly into
+  the output buffer. `serialized_len` also agrees with the writer when
+  `push` receives a value of the wrong type for a packed fixed-width field.
+  See [how to append a repeated extension](docs/guides/codegen.md#read-and-append-a-repeated-extension).
+
 - `pbrs` now generates [typed Edition 2024 extensions](docs/guides/codegen.md#read-and-write-typed-extensions)
   for singular `int64`, `uint32`, `uint64`, `bool`, `float` and `double`
   alongside `int32`. Floating-point reads and writes preserve signed zero

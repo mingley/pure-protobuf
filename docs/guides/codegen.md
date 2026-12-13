@@ -543,6 +543,8 @@ and wire type wins. Unselected fields pass through as unknowns. Selecting
 an unsupported type or a cross-file host fails generation. See the
 [Edition 2024 limits](../edition-2024.md#53-generated-code-extension-status).
 
+For repeated values, [read and append a repeated extension](#read-and-append-a-repeated-extension) with the runtime descriptor pool.
+
 ### Generating from a checked descriptor set
 
 Use a descriptor set when another build step already compiled the `.proto`
@@ -806,6 +808,56 @@ An [independent Rust consumer](../../tests/proof/prost_parity/tests/reflection.r
 loads one descriptor set into pbrs and `prost-reflect`, edits a string in
 both directions, clears an explicitly present zero and checks that an unknown
 varint retains its number and value across both serializers.
+
+### Read and append a repeated extension
+
+For repeated fields, use `DynamicMessage::get_repeated`. The singular
+`get_extension` method on a message returns no value for a list. You can
+look up the host and field together with `DescriptorPool::get_extension`.
+
+For example, [Google’s Edition 2024 test schema](../../vendor/google/rust/test/extensions.proto)
+defines a repeated `int32` extension at tag 801. Create the descriptor set
+with `protoc` 35.1 from the repository root.
+
+```sh
+protoc -Ivendor/google --descriptor_set_out=extensions.fds rust/test/extensions.proto
+```
+
+This example appends a reading after all the values on the wire, including
+when the sender mixed packed and expanded records. Pass an empty slice as
+`wire` to start a new message.
+
+```rust
+use pbrs::{DescriptorPool, DynamicMessage, Serialize, Value};
+use std::sync::Arc;
+
+fn append_reading(
+    pool: &Arc<DescriptorPool>,
+    wire: &[u8],
+    reading: i32,
+    output: &mut Vec<u8>,
+) -> Result<usize, Box<dyn std::error::Error>> {
+    let (host, field) = pool
+        .get_extension("third_party_protobuf_rust_test.repeated_i32_extension")
+        .ok_or("missing repeated_i32_extension")?;
+    let mut message = DynamicMessage::parse_with_pool(host, Some(pool.clone()), wire)?;
+    let previous = message.get_repeated(field.number).unwrap_or_default().len();
+    message.push(field.number, Value::Int32(reading));
+    output.clear();
+    message.encode(output)?;
+    Ok(previous)
+}
+```
+
+Load `extensions.fds` once with `DescriptorPool::from_file_descriptor_set`
+and wrap the pool in `Arc::new` as in the previous example. Keep the output
+vector across calls. `encode` appends to the buffer, so `clear` starts a
+new message while retaining capacity. To remove all readings, use
+`message.clear_extension(field.number)`. Choose the `Value` variant that
+matches your schema. `push` accepts any variant.
+
+[Run the example against C++ and Python upb](../evidence/reflection-packed-20261213/README.md#check-the-repeated-extension).
+Generated `typed_extension` selections still require singular fields.
 
 ### Find the source of a field
 

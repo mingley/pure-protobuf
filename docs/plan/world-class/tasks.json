@@ -4542,6 +4542,60 @@
    ]
   },
   {
+   "id": "PK-18c",
+   "title": "Match reflected packed sizes to emitted values and measure scratch allocations",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18b"
+   ],
+   "read": [
+    "src/dynamic.rs",
+    "src/wire.rs",
+    "vendor/google/rust/test/extensions.proto",
+    "docs/evidence/typed-float-extensions-20261213/README.md"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/guides/codegen.md",
+    "docs/edition-2024.md",
+    "docs/evidence/reflection-packed-20261213/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Check packed field sizes and write costs through DynamicMessage. Preserve the existing emitted bytes. Test reflected repeated extensions separately from selected generated access.",
+   "accept": [
+    "Reproduce mismatched fixed-width sizes through push, verify serialized_len, serialize and encode into a reused buffer. Preserve omitted empty fields. Exercise mixed packed and expanded int32 on the Google extension fixture with C++ and Python upb.",
+    "Record dev-loop CPU, tails, instructions and allocations with matched prost-reflect controls. Keep a scratch removal only if it passes the measured controls. Document the limits and remaining generated API work."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A12",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "2026-12-13. On a94fb1b a mismatched packed fixed32 reported six bytes and emitted zero. On 411e2936eabade84ce85106332051341cee42f2c all six fixed-width cases agreed with actual output. C++ and Python upb matched the guide on six tag 801 cases. Python upb also confirmed same-number unknown retention on clear. Selected generated repeated access is still open under CG-14b.",
+    "Dev-loop, write only. bash docs/evidence/reflection-packed-20261213/replay.sh reproduces both summaries and accepts a fresh directory to rebuild. The 18 single packed field writes used 10.7–53.7% fewer instructions vs a94fb1b. Across 28 cases, 14 reached 3× prost-reflect on CPU in both captures, 12 also on wall time and both tails. Four fixed32 and double cases lost. Profile the two size scans separately from fixed-width emission next. Empty control CPU direction varied. No parse, generated binding or transport claims.",
+    "Rust 1.100 passed 302 focused tests and strict Clippy. Both Rust 1.85 and 1.100 passed 202 reflection-only tests, strict reflection rustdoc and the compiled guide. Pinned binary/JSON and text conformance passed through Edition 2023. See docs/evidence/reflection-packed-20261213/README.md for commands, guide controls, limits and raw results."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-18",
+    "CG-14b"
+   ]
+  },
+  {
    "id": "PK-19",
    "title": "Speed merge, clone and size, and publish PGO guidance",
    "lane": "PK",

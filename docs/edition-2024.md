@@ -310,6 +310,13 @@ extend ExtendableMessage {
   - `file_for_extension(containing_type: &str, number: u32) -> Option<&str>`
 - Unknown extension wire fields round-trip losslessly in `unknown_fields`.
 
+For a repeated extension, resolve the host and field with
+`DescriptorPool::get_extension`. Use `get_repeated`, `push` and
+`clear_extension` on the dynamic message.
+[Read and append a repeated extension](guides/codegen.md#read-and-append-a-repeated-extension)
+uses Google's tag 801 with mixed packed and expanded input. This works
+through reflection. Generated typed selection still rejects that field.
+
 ### 5.3 Generated Code Extension Status
 
 Google's official `rust_upb` implementation has an empty typed extension test stub in `third_party/protobuf/rust/test/shared/extensions_test.rs`; see [docs/upb.md](upb.md).

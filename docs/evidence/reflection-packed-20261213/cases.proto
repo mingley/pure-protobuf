@@ -1,0 +1,14 @@
+syntax = "proto3";
+package study;
+
+message Samples {
+  repeated int32 ids = 1;
+  repeated fixed32 words = 2;
+  repeated double readings = 3;
+  repeated sint64 deltas = 4;
+  repeated bool flags = 5;
+  repeated int32 expanded = 6 [packed = false];
+  int32 code = 7;
+  string label = 8;
+  Samples child = 9;
+}
