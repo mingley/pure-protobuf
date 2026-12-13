@@ -406,6 +406,43 @@ fn packed_first_read_and_two_edits_limit_growth() -> Result<(), Box<dyn std::err
     Ok(())
 }
 
+#[test]
+fn packed_wide_decode_preserves_caller_storage_on_overflow() {
+    use pbrs::rt::{PackedCodec, VarintI64};
+
+    let ids = [-1, -1, -1, -1, 7, 7, 7, 7, 7, 7, 7, 7];
+    let mut encoded = Vec::new();
+    VarintI64::encode(&ids, &mut encoded);
+    let mut wire: [u8; 48] = encoded.try_into().expect("four wide and eight short IDs");
+
+    let mut out = Vec::with_capacity(1 + ids.len());
+    out.push(99);
+    let (status, calls) = measure(|| VarintI64::decode(black_box(&wire), &mut out));
+    assert!(status.is_ok());
+    assert_eq!(out, [99, -1, -1, -1, -1, 7, 7, 7, 7, 7, 7, 7, 7]);
+    assert_eq!(calls, 0);
+
+    // A tenth byte of 2 overflows without changing any continuation bit.
+    // Keep both the caller's value and the valid part of the incoming run.
+    out.truncate(1);
+    wire[29] = 2;
+    let (status, calls) = measure(|| VarintI64::decode(black_box(&wire), &mut out));
+    assert!(status.is_err());
+    assert_eq!(out, [99, -1, -1]);
+    assert_eq!(calls, 0);
+
+    // On this same short input, reject an invalid first value before
+    // allocating a new output buffer.
+    wire[29] = 1;
+    wire[9] = 2;
+    let mut empty = Vec::new();
+    let (status, calls, bytes) =
+        measure_storage(|| VarintI64::decode(black_box(&wire), &mut empty));
+    assert!(status.is_err());
+    assert!(empty.is_empty());
+    assert_eq!((calls, bytes), (0, 0));
+}
+
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
 fn packed_wide_prefix_bounds_read_and_edit_storage() -> Result<(), Box<dyn std::error::Error>> {

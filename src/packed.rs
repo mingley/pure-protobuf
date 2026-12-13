@@ -30,6 +30,27 @@ pub trait PackedCodec: Sized {
     #[doc(hidden)]
     const REUSE_CANONICAL_VARINTS: bool = false;
     fn validate(buf: &[u8]) -> Result<(), ParseError>;
+
+    /// Appends values from one packed payload, without its field tag or length.
+    ///
+    /// The built-in varint codecs can append a valid prefix before reporting
+    /// an error. To discard that prefix and keep earlier values, save the
+    /// length before decoding and truncate the vector on failure.
+    ///
+    /// ```
+    /// use pbrs::rt::{PackedCodec, VarintI64};
+    ///
+    /// let mut ids = vec![42];
+    /// let start = ids.len();
+    /// // The second integer is missing its final byte.
+    /// if VarintI64::decode(&[7, 0x80], &mut ids).is_err() {
+    ///     assert_eq!(ids, [42, 7]);
+    ///     ids.truncate(start);
+    /// }
+    /// VarintI64::decode(&[8], &mut ids)?;
+    /// assert_eq!(ids, [42, 8]);
+    /// # Ok::<(), pbrs::ParseError>(())
+    /// ```
     fn decode(buf: &[u8], out: &mut Vec<Self::Elem>) -> Result<(), ParseError>;
     fn encode(elems: &[Self::Elem], out: &mut Vec<u8>);
 }
