@@ -354,6 +354,11 @@ separates those cases. Measure your generated bindings before applying
 a TestAllTypes result to your schema. Google's generated Rust API uses
 a separate kernel.
 
+Include empty messages in a layout comparison. A [dev-loop trial on
+gRPC's `ScenarioResult`](evidence/field-names-20261213/first-child/README.md)
+saved an allocation on populated inputs but increased the cost of dropping
+an empty result. All 13 bundled bindings stayed byte-identical.
+
 ## Already matching rust_upb
 
 - Recommended conformance passes without rust_upb's skip list.

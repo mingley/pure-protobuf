@@ -1,0 +1,71 @@
+{
+  "sha256": {
+    "base.time": "32c6d628110a2be6206c0d5c9c056f255c4212b08afe54f5e8aad57e54e69301",
+    "base.alloc": "124e88b62b98199f0ef781efb5f438b025040f7ba3b5da1629204d36ff56d24c"
+  },
+  "named5": {
+    "ir": 3713.0,
+    "calls": 3.0,
+    "bytes": 816.0
+  },
+  "named6": {
+    "ir": 3686.0,
+    "calls": 3.0,
+    "bytes": 816.0
+  },
+  "renamed0": {
+    "ir": 3654.0,
+    "calls": 3.0,
+    "bytes": 816.0
+  },
+  "renamed5": {
+    "ir": 3874.0,
+    "calls": 4.0,
+    "bytes": 864.0
+  },
+  "renamed6": {
+    "ir": 3878.0,
+    "calls": 4.0,
+    "bytes": 872.0
+  },
+  "otherrenamed5": {
+    "ir": 1233.0,
+    "calls": 4.0,
+    "bytes": 208.0
+  },
+  "otherrenamed6": {
+    "ir": 1237.0,
+    "calls": 4.0,
+    "bytes": 216.0
+  },
+  "bothrenamed5": {
+    "ir": 4804.0,
+    "calls": 7.0,
+    "bytes": 1096.0
+  },
+  "bothrenamed6": {
+    "ir": 4808.0,
+    "calls": 7.0,
+    "bytes": 1104.0
+  },
+  "empty0": {
+    "ir": 51.0,
+    "calls": 0.0,
+    "bytes": 0.0
+  },
+  "client1": {
+    "ir": 835.0,
+    "calls": 3.0,
+    "bytes": 328.0
+  },
+  "server1": {
+    "ir": 837.0,
+    "calls": 3.0,
+    "bytes": 328.0
+  },
+  "workers2": {
+    "ir": 1422.0,
+    "calls": 5.0,
+    "bytes": 608.0
+  }
+}

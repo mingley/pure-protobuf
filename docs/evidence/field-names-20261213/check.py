@@ -110,7 +110,7 @@ def paired(path):
     with gzip.open(path, "rt") as f:
         cpu = {(r["case"], r["peer"], r["variant"], int(r["block"])): int(r["cpu_ns"])
                for r in csv.DictReader(f) if r["mode"] == "cpu"}
-    print("case        CPU change after rename (%) pbrs / Prost    Prost/pbrs CPU base / renamed")
+    print("case        CPU change (%) pbrs / Prost    Prost/pbrs CPU base / trial")
     for c in CASES:
         def ratio(left, right):
             return median(cpu[(c, *left, i)] / cpu[(c, *right, i)] for i in range(measure.MODES["cpu"]))
@@ -124,7 +124,7 @@ def replay(data):
     hashes = layout["sha256"]
     if set(layout["cases"]) != set(CASES) or len(set(hashes.values())) != 8:
         raise ValueError("missing cases or distinct builds")
-    print("case        inline bytes, pbrs / Prost before and after rename")
+    print("case        inline bytes, pbrs / Prost base and trial")
     for c, row in layout["cases"].items():
         print(f'{c:14}', row["base"], row["trial"])
     for link in LINKS:

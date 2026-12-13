@@ -87,11 +87,11 @@ solely to field placement. The samples cover valid messages, one host
 and one workload per row. They do not qualify the kernel, RPCs,
 unread fields, unknowns or general codec performance.
 
-**Next test.** Try a placement rule based on field type and count alone.
-Check both spellings, TestAllTypes and unrelated application schemas.
-Keep sparse and mixed reads, unknown-field round trips, generated size,
-retained memory, allocation counts and tails in the comparison. A smaller
-inline value by itself is insufficient to select a default.
+**Follow-up.** The [first-child trial](first-child/README.md) used
+tag order to choose a repeated child. It saved one allocation on both
+renamed child-only reads but made an empty `ScenarioResult` more
+expensive. Include empty and sibling-only messages in the next
+comparison. Packed-field placement remains open.
 
 ## Replay
 

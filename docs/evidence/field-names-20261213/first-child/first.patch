@@ -1,0 +1,32 @@
+--- a/src/codegen/naming.rs
++++ b/src/codegen/naming.rs
+@@ -806 +806 @@
+-pub(crate) fn is_hot_repeated_nested(f: &FieldDescriptor) -> bool {
++fn is_repeated_child(f: &FieldDescriptor) -> bool {
+@@ -811 +810,0 @@
+-        && f.name == "repeated_nested_message"
+@@ -824,4 +823,2 @@
+-pub(crate) fn is_cold_field(f: &FieldDescriptor) -> bool {
+-    // Maps and repeated string/bytes stay hot (map_64 / strings).
+-    // packed_fixed32/64, packed_float, and repeated_nested_message stay hot.
+-    if f.is_map || is_hot_packed_memcpy(f) || is_hot_repeated_nested(f) {
++fn is_cold_field(f: &FieldDescriptor, inline_child: Option<u32>) -> bool {
++    if f.is_map || is_hot_packed_memcpy(f) || Some(f.number) == inline_child {
+@@ -844,0 +842 @@
++    inline_child: Option<u32>,
+@@ -851,0 +850 @@
++        let mut inline_child = None;
+@@ -853,0 +853,5 @@
++            // Fields are ordered by tag. Reserve one inline slot for the
++            // lowest-numbered repeated child, regardless of its spelling.
++            if inline_child.is_none() && is_repeated_child(f) {
++                inline_child = Some(f.number);
++            }
+@@ -857 +861 @@
+-            if is_cold_field(f) {
++            if is_cold_field(f, inline_child) {
+@@ -865,0 +870 @@
++            inline_child,
+@@ -877 +882 @@
+-            self.cold_storage && is_cold_field(f)
++            self.cold_storage && is_cold_field(f, self.inline_child)
