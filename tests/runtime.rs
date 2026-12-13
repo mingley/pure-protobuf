@@ -835,6 +835,56 @@ fn packed_tenth_byte_is_checked_before_generated_getters_run() {
 }
 
 #[test]
+fn packed_uint64_pairs_preserve_values_across_window_boundaries() {
+    // Field 78. Fill every seven-bit group with distinct payload bits.
+    // A dense suffix catches bits leaking into the second value, and keeps
+    // even the shortest pair in the 16-byte bulk decoder.
+    fn append(bytes: &mut Vec<u8>, first: u8, width: u8) -> u64 {
+        let mut value = 0;
+        for i in 0..width {
+            let bits = if i == 9 { 1 } else { first + i };
+            value |= u64::from(bits) << (7 * i);
+            bytes.push(if i + 1 == width { bits } else { bits | 0x80 });
+        }
+        value
+    }
+
+    for a in 5..=9 {
+        for b in 1..=10 {
+            let mut wire = vec![0xf2, 4, a + b + 10];
+            let mut values = [127; 12];
+            values[0] = append(&mut wire, 1, a);
+            values[1] = append(&mut wire, 33, b);
+            wire.extend_from_slice(&[127; 10]);
+
+            for mut msg in [
+                TestAllTypesProto3::parse(&wire).unwrap(),
+                TestAllTypesProto3::parse_bytes(wire.clone().into()).unwrap(),
+            ] {
+                assert!(msg.packed_uint64().iter().eq(values), "widths {a}, {b}");
+                assert_eq!(msg.serialize().unwrap(), wire);
+                let mut edited = wire[..3 + usize::from(a)].to_vec();
+                let replacement = if b == 10 { 1 } else { 10 };
+                edited[2] = a + replacement + 10;
+                msg.packed_uint64_mut()
+                    .set(1, append(&mut edited, 49, replacement));
+                edited.extend_from_slice(&[127; 10]);
+                assert_eq!(msg.serialize().unwrap(), edited);
+            }
+
+            if b > 1 {
+                // The next field's tag must not terminate a truncated varint.
+                wire[2] = a + b - 1;
+                wire.truncate(3 + usize::from(wire[2]));
+                wire.extend_from_slice(&[8, 1]);
+                assert!(TestAllTypesProto3::parse(&wire).is_err());
+                assert!(TestAllTypesProto3::parse_bytes(wire.into()).is_err());
+            }
+        }
+    }
+}
+
+#[test]
 fn packed_uint64_tenth_byte_changes_only_the_top_bit() {
     // Field 78. Each nine-byte prefix has distinct payload groups.
     // Six trailing values keep both ten-byte reads in the bulk loop.
