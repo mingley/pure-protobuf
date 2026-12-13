@@ -1,0 +1,3 @@
+codec.pbrs.merge.reuse1 instructions: improved 2.29e2 -> 2.2e2 (-3.93%)
+codec.pbrs.merge.encode3 instructions: improved 9.7e1 -> 8.6e1 (-11.34%)
+codec.pbrs.merge.encode4 instructions: improved 9.7e1 -> 8.8e1 (-9.28%)

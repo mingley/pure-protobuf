@@ -5170,6 +5170,66 @@
    ]
   },
   {
+   "id": "PK-19c",
+   "title": "Separate ID encoding from merge costs and test shorter integer writes",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-19b",
+    "PK-32h"
+   ],
+   "read": [
+    "src/wire.rs",
+    "tests/runtime.rs",
+    "proto/codec_cases.proto",
+    "docs/evidence/varint-merge-20261213/",
+    "docs/evidence/varint-writes-20261212/"
+   ],
+   "write": [
+    "src/wire.rs",
+    "tests/runtime.rs",
+    "docs/gap-audit.md",
+    "docs/evidence/reused-id-20261213/",
+    "CHANGELOG.md",
+    "docs/scoreboard.md"
+   ],
+   "deliverable": "Measure encoding an ID into a reusable vector separately and with the merge. Test whether writing three and four bytes can avoid preparing groups for a full-width value.",
+   "accept": [
+    "Compare a generated consumer across ten widths, changing values, empty inputs and separate links. Require a 2% instruction win on three- and four-byte encoding and the four-byte reusable round trip, no primary counter regression over 1% and no extra allocation. Retain evidence for any rejected change.",
+    "Preserve exact sink boundaries, single-slice writes, all-width encodings and merged values. Check generated and packed controls, stable, MSRV, shared tests and native conformance before shipping runtime changes."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "devloop-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A6",
+    "A13",
+    "A15",
+    "F1"
+   ],
+   "relates": [
+    "PK-19",
+    "PK-32",
+    "BM-03"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop at f12856d45376b6e1ac79e25a8bb8e6f2b8a1d00e. Run bash docs/evidence/reused-id-20261213/replay.sh for 35 paired generated cases, CPU, p50/p99, allocation counts and two links. Encoding one fixed ID into reused storage took 0.48–0.86× Prost speed across ten widths. The four-byte ID reached 0.85–0.88× with merge. No 3× result for these paths.",
+    "Both trial trees are reproducible from the archived patches. The first (94f3bf19ac23b032223f065a90c0e0c725dd6524) saved 8 of 229 instructions on the four-byte round trip. The second (a3efc12b67f8cc6adccca892b26396da89fbe473) saved 9. Each passed the 35-case counter gate. The first also passed 94 additional controls. Keep both patches out of the runtime. Encoding and merging shuffled IDs used 1.1–2.0% and 2.7–3.3% more CPU respectively across three captures per trial.",
+    "Test revision 1be948db74d66da64ead4d0bd601e3e03d7ae532 retains the baseline runtime. cargo test --locked -p pbrs --test runtime exercises ten widths, omitted defaults and exact sink boundaries. Stable, Rust 1.85, thumb alloc-only, 13 generated bindings, the 20 shared suites and v35.1 conformance through Edition 2023 passed.",
+    "PK-19 and BM-03 remain open. Compare a rotating set of pre-encoded IDs against immediate merge after encoding in the same order, including multiple seeds and links. Keep the output observation, indexing and validation equivalent."
+   ]
+  },
+  {
    "id": "GN-01",
    "title": "Attribute downstream compile-time costs",
    "lane": "GN",
