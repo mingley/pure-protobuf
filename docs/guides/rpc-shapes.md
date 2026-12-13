@@ -397,10 +397,11 @@ full-duplex content, drains to EOF (a non-OK trailer would surface as
 - **Client-streaming half-close**: Calling `tx.close()` or dropping
   `StreamSender` sends HTTP/2 `END_STREAM` on the client half. The server read
   loop yields `None`, so the server can return its final `Response`.
-- **Server-streaming EOF**: The client reads with
-  `while let Some(msg) = stream.message().await?`. When the server drops its
-  `StreamSender` or calls `tx.close()`, `stream.message().await?` returns
-  `Ok(None)`.
+- **Read the final status** on both server-streaming and
+  bidirectional calls. Keep reading until `stream.message().await` returns
+  `Ok(None)`. An error can still follow the last reply. After a clean end,
+  `stream.trailers().await?` returns the trailing metadata. See
+  [how the deadline affects trailers](../service-config.md#can-i-read-trailers-after-the-deadline).
 - **Bidirectional coordination**: Both halves share one HTTP/2 stream but
   coordinate independently. The client can half-close its write half
   (`tx.close()`) and continue reading until the server completes and

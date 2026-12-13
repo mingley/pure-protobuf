@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs-grpc` keeps [response trailers](docs/service-config.md#can-i-read-trailers-after-the-deadline)
+  available after a server-streaming or bidirectional call ends successfully.
+  In `0.1.3`, calling `trailers()` after the deadline could return
+  `DEADLINE_EXCEEDED` despite an earlier clean end.
+
 - `pbrs-grpc` now honors [cancellation during response decoding](docs/service-config.md#what-if-i-cancel-during-response-decoding).
   Unary and client-streaming calls return local `CANCELLED` even if a custom
   decoder returns a valid reply or forwards an error from another RPC.

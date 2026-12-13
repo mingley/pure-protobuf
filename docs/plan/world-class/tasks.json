@@ -17358,6 +17358,66 @@
    ]
   },
   {
+   "id": "GF-07ad",
+   "title": "Preserve completed response trailers across deadline expiry",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07ac"
+   ],
+   "read": [
+    "docs/evidence/grpc-message-cancel/decoder.md",
+    "docs/retry-contract.md",
+    "pbrs-grpc/src/stream.rs",
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/tests/serving.rs",
+    "pbrs-grpc/tests/streaming_final_status.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/src/stream.rs",
+    "pbrs-grpc/tests/streaming_final_status.rs",
+    "pbrs-grpc/tests/streaming_final_status/deadline.rs",
+    "docs/gap-audit.md",
+    "docs/evidence/grpc-message-cancel/deadline.md",
+    "docs/evidence/grpc-message-cancel/after_eof.rs",
+    "docs/evidence/grpc-message-cancel/after_eof.py",
+    "docs/guides/rpc-shapes.md",
+    "docs/service-config.md",
+    "docs/grfc.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Distinguish an OK trailer queued during decoding from a clean end already observed by the caller. Check what the next read and the next RPC see at both starting balances.",
+   "accept": [
+    "Advance paused time during successful decoding and after clean completion through Channel. Check both response streams, message() and trailers(), ASCII and binary metadata and a second read. Keep cancellation and unread deadline precedence intact.",
+    "Compare single-response calls and pinned peer behavior where practical. Verify the same-channel retry probe and record the limits of any parity conclusion. Change runtime behavior only for a demonstrated failure."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "Fixed and tested at 889de4461331bb476cea37496fd1ce871ec072a8 on 22f9f375a94453f95db43fd97ba4b9c82f1c0996. After clean EOF or a successful drain via trailers(), the old native client returned DEADLINE_EXCEEDED for saved metadata after expiry. All four regressions failed on the old runtime and passed after retiring the deadline on accepted EOF. The successful decoder control passed on both.",
+    "cargo test --locked -p pbrs-grpc --test streaming_final_status deadline:: covers 24 completion cases and 48 decoder cases. Rereading text and binary trailers preserved a single success credit. An unread status after a slow decoder still timed out for server streaming and bidi. The next RPC retried from four tokens and stopped from two. Single-response calls succeeded in this fixture.",
+    "docs/evidence/grpc-message-cancel/deadline.md replays a grpcio 1.84.0 peer with the generated native client and Tonic 0.14.6 using the same pbrs messages. Both native lookups failed on the 0.1.3 release source at 065dea4 and on 22f9f37. Both clients passed on 889de44 over loopback TCP. This measures the first lookup after EOF. Matching SDK timing for an unread OK trailer remains open.",
+    "Rust 1.100.0 passed 935 library tests, 259 tests across ten integration suites including rpc, gaps, hostile and message_size, five expiry transports, six selected-trailer telemetry controls and five regress_metadata tests. Rust 1.85.0 passed all 37 streaming_final_status tests. Strict focused Clippy, rustdoc with -D warnings, offline Cargo Deny, 28 documentation tests, three tutorial commands and planner checks passed.",
+    "scripts/grpc-interop.sh passed 18 native and 14 per direction against grpc-go dd51b1c90aaf in plaintext and TLS. Four compression cases per direction remain unsupported in that harness. Native mTLS passed 18. No performance claim. Next check first reads delayed past expiry on a trailers-only OK validated at open, including metadata and retry credit."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "GF-04",
+    "FL-09"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

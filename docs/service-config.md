@@ -610,6 +610,31 @@ holds the encoder until the client has processed the peer's headers
 and reset. Run it with
 `cargo test --locked -p pbrs-grpc --test closed_upload_precedence`.
 
+### Can I read trailers after the deadline?
+
+On `main`, once `message().await` returns `Ok(None)` on a clean end, you
+can finish processing your replies and call `trailers().await` even after
+the deadline passes. The native client keeps both text and binary
+metadata. You can also call `trailers()` again after it succeeds. Those
+lookups leave the retry budget unchanged.
+
+**Using `pbrs-grpc 0.1.3`?** Fetch the trailers before the deadline and
+keep the returned `Metadata` if you need it later. Even after a clean end,
+that version rechecks the deadline on each lookup.
+
+Receiving one last message is different. The server can still finish with
+an error. If you need every reply, keep reading until you see the final
+status. If you only need the trailers, `trailers()` discards unread messages
+and waits for that status. Both reads can time out while the status is
+still unread.
+
+[Compare both clients against grpcio](evidence/grpc-message-cancel/deadline.md)
+or run the native checks with a paused clock.
+
+```sh
+cargo test --locked -p pbrs-grpc --test streaming_final_status deadline::
+```
+
 ### Can logging change a peer error into a timeout?
 
 On a direct call, the client keeps the error it has already received
