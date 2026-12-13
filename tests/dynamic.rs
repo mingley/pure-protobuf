@@ -1657,6 +1657,111 @@ fn reflected_scalar_child_respects_presence_and_unknowns() {
     }
 }
 
+fn packed_envelope() -> std::sync::Arc<MessageDescriptor> {
+    use std::sync::Arc;
+
+    let values = Arc::new(
+        MessageDescriptor::builder("nested.Values")
+            .field(FieldDescriptor::new(
+                "readings",
+                20,
+                FieldType::Double,
+                Cardinality::Repeated,
+                Presence::Implicit,
+            ))
+            .field(FieldDescriptor::new(
+                "ids",
+                21,
+                FieldType::Uint32,
+                Cardinality::Repeated,
+                Presence::Implicit,
+            ))
+            .build(),
+    );
+    let child = |name, number| {
+        let mut field = FieldDescriptor::new(
+            name,
+            number,
+            FieldType::Message,
+            Cardinality::Optional,
+            Presence::Explicit,
+        );
+        field.message = Some(values.clone());
+        field
+    };
+    Arc::new(
+        MessageDescriptor::builder("nested.Pair")
+            .field(child("first", 16))
+            .field(child("second", 17))
+            .build(),
+    )
+}
+
+#[test]
+fn reflected_packed_child_uses_only_matching_values_in_both_lengths() {
+    let desc = packed_envelope();
+    let values = desc.field(16).unwrap().message.clone().unwrap();
+    let mut parent = DynamicMessage::new(desc);
+    let mut first = DynamicMessage::new(values.clone());
+    first.push(20, Value::Uint64(1));
+    parent.set(16, Value::Message(first));
+    // The first packed field disappears. Its parent remains present.
+    assert_reflected_output(&parent, &[0x82, 1, 0]);
+
+    let mut second = DynamicMessage::new(values);
+    let mut expected = vec![0x82, 1, 0, 0x8a, 1, 75, 0xa2, 1, 72];
+    for value in [
+        0.0,
+        -0.0,
+        1.0,
+        -2.5,
+        3.25,
+        4.0,
+        f64::INFINITY,
+        f64::from_bits(0x7ff8_0000_0000_0123),
+    ] {
+        second.push(20, Value::Double(value));
+        expected.extend(value.to_le_bytes());
+    }
+    // After a full group, skip a mismatched value and encode the tail.
+    second.push(20, Value::Float(1.0));
+    second.push(20, Value::Double(-1.0));
+    expected.extend((-1.0_f64).to_le_bytes());
+    parent.set(17, Value::Message(second));
+    assert_reflected_output(&parent, &expected);
+}
+
+#[test]
+fn reflected_packed_siblings_cross_each_length_boundary_independently() {
+    // Both the parent and the packed field have two-byte tags.
+    for (header, first, next, second) in [
+        (
+            vec![0x82, 1, 127, 0xaa, 1, 124],
+            124,
+            vec![0x8a, 1, 128, 1, 0xaa, 1, 125],
+            125,
+        ),
+        (
+            vec![0x82, 1, 130, 1, 0xaa, 1, 127],
+            127,
+            vec![0x8a, 1, 132, 1, 0xaa, 1, 128, 1],
+            128,
+        ),
+    ] {
+        let mut wire = header;
+        wire.extend(std::iter::repeat_n(42, first));
+        wire.extend(next);
+        wire.extend(std::iter::repeat_n(7, second));
+        let message = DynamicMessage::parse_with(packed_envelope(), &wire).unwrap();
+        assert_reflected_output(&message, &wire);
+    }
+
+    // An empty child followed by a packed field and unknown child field 1.
+    let wire = [0x82, 1, 0, 0x8a, 1, 6, 0xaa, 1, 1, 7, 8, 1];
+    let message = DynamicMessage::parse_with(packed_envelope(), &wire).unwrap();
+    assert_reflected_output(&message, &wire);
+}
+
 #[test]
 fn reflected_preflight_keeps_child_lengths_with_their_values() {
     use std::sync::Arc;

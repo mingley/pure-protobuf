@@ -2,11 +2,12 @@
 
 ## Unreleased
 
-- `pbrs` now writes an immediate child with a single scalar directly
-  into the fresh vector returned by `DynamicMessage::serialize()`. This
+- `DynamicMessage::serialize()` now writes an immediate child with one
+  scalar or one packed field directly into the returned vector. This
   avoids a temporary vector and a second copy for wrappers around large
-  strings or bytes. Groups, unknown fields and deeper nesting retain
-  their existing encoding.
+  strings, bytes or packed numbers. Empty children stay present. Groups,
+  children with unknown fields and deeper nesting keep their existing
+  encoding.
 
 - `pbrs` now reuses the length of one immediate child when
   `DynamicMessage::encode` writes to a caller-provided buffer. This

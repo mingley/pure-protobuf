@@ -1672,16 +1672,16 @@ impl DynamicMessage {
         self.unknown.encode(out);
     }
 
-    // On fresh output, look through a single scalar field while its
-    // value is in hand. Never walk another subtree to compute a prefix.
-    fn try_write_scalar_child(&self, out: &mut Vec<u8>, parent: &FieldDescriptor) -> bool {
+    // Look through just one field of an immediate child. Reuse the
+    // packed length for both prefixes without sizing any descendants.
+    fn try_write_single_field_child(&self, out: &mut Vec<u8>, parent: &FieldDescriptor) -> bool {
         if self.fields.len() != 1 || uses_group_encoding(parent) {
             return false;
         }
-        let Some((&number, FieldValue::Singular(value))) = self.fields.first_key_value() else {
+        let Some((&number, value)) = self.fields.first_key_value() else {
             return false;
         };
-        if matches!(value, Value::Message(_))
+        if matches!(value, FieldValue::Singular(Value::Message(_)))
             || !self.unknown.fields.is_empty()
             || self.desc.message_set_wire_format
         {
@@ -1690,13 +1690,31 @@ impl DynamicMessage {
         let Some(field) = self.desc.field(number) else {
             return false;
         };
-        if field.presence == Presence::Implicit && value.is_implicit_default() {
-            return false;
+        match value {
+            FieldValue::Singular(value) => {
+                if field.presence == Presence::Implicit && value.is_implicit_default() {
+                    return false;
+                }
+                let len = scalar_size(field, value);
+                out.reserve(key_len_value_len(parent.number, len) as usize);
+                wire::encode_len_header(out, parent.number, len);
+                write_scalar(field, value, out);
+            }
+            FieldValue::Repeated(items) if field.packed && field.field_type.is_packable() => {
+                let (payload, write) = packed_payload::<Vec<u8>>(field.field_type, items);
+                if payload == 0 {
+                    // An omitted packed field still leaves a present child.
+                    wire::encode_len_header(out, parent.number, 0);
+                } else {
+                    let len = key_len_value_len(field.number, payload);
+                    wire::encode_len_header(out, parent.number, len);
+                    out.reserve(len as usize);
+                    wire::encode_len_header(out, field.number, payload);
+                    write(items, out);
+                }
+            }
+            _ => return false,
         }
-        let len = scalar_size(field, value);
-        out.reserve(key_len_value_len(parent.number, len) as usize);
-        wire::encode_len_header(out, parent.number, len);
-        write_scalar(field, value, out);
         true
     }
 
@@ -2247,7 +2265,7 @@ impl Serialize for DynamicMessage {
         self.write_with(
             &mut out,
             Vec::reserve,
-            DynamicMessage::try_write_scalar_child,
+            DynamicMessage::try_write_single_field_child,
         );
         wire::check_size(out.len() as u64)?;
         Ok(out)
