@@ -5118,7 +5118,62 @@
    "relates": [
     "PK-18"
    ],
-   "notes": "On ddafbf0 nested/reuse took two requests totaling 24 bytes. The peer allocated nothing. See docs/evidence/reflection-short/README.md. This is separate from the Google MiniTable writer."
+   "notes": "On ddafbf0 nested/reuse took two requests totaling 24 bytes. The peer allocated nothing. See docs/evidence/reflection-short/README.md. This is separate from the Google MiniTable writer.",
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "ab3c266535efe557da6972f60b65be840eabd791 corrects reflected MessageSet and map sizing. Confirmed the 12-byte nested extension via protoc 35.1, upb, Python and an external Rust descriptor consumer. All 53 dynamic tests, including split sinks, also passed with the diagnostic patch.",
+    "docs/evidence/reflection-child/README.md and report.py cover 52 messages x 3 operations. The 13-byte example grows a child vector from 8 to 16 bytes. Recursive direct output saved both requests but took 6.66x the instructions at depth 64 on reuse and failed the 1% guard on 19 operations. Rejected. PK-18h tests preflight reuse.",
+    "Against prost-reflect 0.16.5 on CPU, elapsed, p50 and p99 in three local blocks, 35/52 fresh, 38/52 reused and 21/52 length cases met 3x. Both writes lost CPU at 16,383 and 16,384 child bytes. No overall speed claim.",
+    "420 focused tests and strict Clippy passed on Rust 1.100. Rust 1.85 and 1.100 each passed 213 reflect-only tests. Pinned Google conformance passed twice required and once recommended through Edition 2023, each with 5,631 binary/JSON and 909 text successes."
+   ]
+  },
+  {
+   "id": "PK-18h",
+   "title": "Reuse child lengths from the reflected encode size check",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18g"
+   ],
+   "read": [
+    "docs/evidence/reflection-child/README.md",
+    "src/dynamic.rs",
+    "src/wire.rs",
+    "tests/dynamic.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-preflight/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Test a bounded way to reuse child lengths already computed by DynamicMessage::encode. Keep the buffered fallback. Report stack, allocation and traversal costs, including the effect on flat messages. Leave serialize's single pass intact.",
+   "accept": [
+    "Reduce the two allocation requests on nested/reuse without repeated subtree scans. Check allocation and instruction changes across all 156 PK-18g operations. Keep only evidence if the dev-loop guard fails.",
+    "Verify exact lengths and bytes on siblings with different lengths, repeated children, MessageSet, maps, groups, unknowns and split sinks. Cover fallback at and beyond the bound and keep size checking before output.",
+    "Compare with ab3c266 and prost-reflect. Report fresh and reused writes separately with instructions, CPU, elapsed, p50, p99, requests and bytes. Include depths 2 through 64 and the 256-word child."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
+   ],
+   "notes": "PK-18g found 6.66x the instructions on depth-64/reuse and seven fresh requests for the 256-word child with recursive compute_size. Do not repeat that approach."
   },
   {
    "id": "PK-19",

@@ -1,0 +1,16 @@
+syntax = "proto2";
+package nested;
+
+message Payload {
+  optional int32 id = 1;
+}
+message Set {
+  option message_set_wire_format = true;
+  extensions 4 to max;
+}
+extend Set {
+  optional Payload payload = 100;
+}
+message Parent {
+  repeated Set items = 1;
+}

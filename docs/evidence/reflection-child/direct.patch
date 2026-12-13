@@ -1,0 +1,14 @@
+--- a/src/dynamic.rs
++++ b/src/dynamic.rs
+@@ -2044,9 +2044,8 @@
+                 encode_tag(out, field.number, WIRE_EGROUP);
+             }
+             Value::Message(m) => {
+-                let mut inner = Vec::new();
+-                m.write_to(&mut inner, Vec::reserve);
+-                encode_len_field(out, field.number, &inner);
++                wire::encode_len_header(out, field.number, m.compute_size());
++                m.write_to(out, |_, _| {});
+             }
+             Value::String(s) => encode_len_field(out, field.number, s.as_bytes()),
+             Value::Bytes(b) => encode_len_field(out, field.number, b.as_bytes()),
