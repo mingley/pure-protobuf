@@ -348,6 +348,13 @@ can leave earlier IDs from the same payload in your vector. Use
 to discard just those additions. The [runnable example](../src/packed.rs)
 shows how to keep the previous values for the next call.
 
+**Can I combine packed payloads before decoding?** Keep their boundaries.
+For `int64`, `80 01` is 128 in one payload. If the first payload ends in
+`80` and the next starts with `01`, joining the bytes hides an error.
+Pass each payload to `decode` separately and reuse the same output
+vector. The [two-field example](evidence/packed-caller-20261213/README.md#where-does-one-packed-field-end)
+shows what both Rust parsers, protoc and Python upb do at 15, 16 and 17 bytes.
+
 Include this error path when testing buffer reuse. A
 [one-time capacity check](evidence/packed-initial-20261213/README.md)
 saved a request on 108 of 168 valid input cases. It also allocated

@@ -1,0 +1,68 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -492,8 +492,39 @@
+     } else {
+         *pos += first as usize;
+         Ok(a)
+     }
++}
++
++// Keep the tail out of the bulk loop. Only take it when every remaining
++// byte is a complete value. The scalar caller handles any continuation.
++#[inline(never)]
++pub(crate) fn append_single_byte_tail<T, F: Fn(u64) -> T>(
++    buf: &[u8],
++    i: usize,
++    out: &mut Vec<T>,
++    conv: F,
++) -> usize {
++    let tail = buf.len() - i;
++    let Some(end) = buf.last_chunk::<16>() else {
++        return i;
++    };
++    if (cont_mask16(end).leading_zeros() as usize) < tail {
++        return i;
++    }
++    // A direct batch can skip a doubling and fill the vector exactly.
++    // Keep the room that scalar pushes would leave for a subsequent edit.
++    // Only a tail longer than capacity can require multiple doublings.
++    if tail > out.capacity() {
++        let minimum = if core::mem::size_of::<T>() == 1 { 8 } else { 4 };
++        let mut target = (out.capacity() * 2).max(minimum);
++        while target < out.len() + tail {
++            target *= 2;
++        }
++        out.reserve(target - out.len());
++    }
++    out.extend(buf[i..].iter().map(|&b| conv(u64::from(b))));
++    buf.len()
+ }
+
+ /// Decode complete packed varints until fewer than 16 bytes remain.
+ /// Only consume a known width if the mask proves the value ends there.
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -112,8 +112,11 @@
+                 // small so callers inline it exactly as before.
+                 let mut i = 0;
+                 if buf.len() >= 16 {
+                     i = bulk_decode_varints(buf, 0, out, $from)?;
++                    if buf.len() - i >= 4 && buf[i] < 0x80 {
++                        i = crate::wire::append_single_byte_tail(buf, i, out, $from);
++                    }
+                 }
+                 while i < buf.len() {
+                     out.push($from(decode_varint(buf, &mut i)?));
+                 }
+@@ -198,8 +201,11 @@
+     fn decode(buf: &[u8], out: &mut Vec<bool>) -> Result<(), ParseError> {
+         let mut i = 0;
+         if buf.len() >= 16 {
+             i = bulk_decode_varints(buf, 0, out, |v| v != 0)?;
++            if buf.len() - i >= 4 && buf[i] < 0x80 {
++                i = crate::wire::append_single_byte_tail(buf, i, out, |v| v != 0);
++            }
+         }
+         while i < buf.len() {
+             out.push(decode_varint(buf, &mut i)? != 0);
+         }

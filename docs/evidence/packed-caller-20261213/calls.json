@@ -1,0 +1,70 @@
+{
+  "sha256": "1911101bbcebb61255f611ef41e7a613ee4316caffb92bac1aa93a7a27c31ff8",
+  "reads": {
+    "sharesingle16": {
+      "ir": 2714022,
+      "bulk": 1000,
+      "tail": 0
+    },
+    "sharesingle256": {
+      "ir": 15485022,
+      "bulk": 1000,
+      "tail": 0
+    },
+    "sharesplit16": {
+      "ir": 3010022,
+      "bulk": 2000,
+      "tail": 1000
+    },
+    "sharesplit256": {
+      "ir": 16133022,
+      "bulk": 2000,
+      "tail": 0
+    },
+    "shareeight16": {
+      "ir": 4173022,
+      "bulk": 0,
+      "tail": 0
+    },
+    "shareeight256": {
+      "ir": 20111022,
+      "bulk": 8000,
+      "tail": 4000
+    },
+    "slicesplit16": {
+      "ir": 3098022,
+      "bulk": 2000,
+      "tail": 1000
+    },
+    "slicesplit256": {
+      "ir": 16334022,
+      "bulk": 2000,
+      "tail": 0
+    },
+    "readrear45": {
+      "ir": 2272022,
+      "bulk": 1000,
+      "tail": 0
+    },
+    "readrear46": {
+      "ir": 2051022,
+      "bulk": 1000,
+      "tail": 1000
+    },
+    "readrear48": {
+      "ir": 2054022,
+      "bulk": 1000,
+      "tail": 1000
+    },
+    "readrear55": {
+      "ir": 2367022,
+      "bulk": 1000,
+      "tail": 0
+    },
+    "readrear56": {
+      "ir": 2350022,
+      "bulk": 1000,
+      "tail": 1000
+    }
+  }
+}
