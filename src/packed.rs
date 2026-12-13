@@ -33,6 +33,11 @@ pub trait PackedCodec: Sized {
 
     /// Appends values from one packed payload, without its field tag or length.
     ///
+    /// For multiple packed occurrences of a field, pass each complete
+    /// payload separately and reuse the vector. With [`VarintI64`],
+    /// `[0x80, 1]` encodes 128 in one payload. A varint ending in `0x80`
+    /// is incomplete even when the next payload starts with `1`.
+    ///
     /// The built-in varint codecs can append a valid prefix before reporting
     /// an error. To discard that prefix and keep earlier values, save the
     /// length before decoding and truncate the vector on failure.
@@ -47,8 +52,10 @@ pub trait PackedCodec: Sized {
     ///     assert_eq!(ids, [42, 7]);
     ///     ids.truncate(start);
     /// }
-    /// VarintI64::decode(&[8], &mut ids)?;
-    /// assert_eq!(ids, [42, 8]);
+    /// // Decode an independent payload, then append another occurrence.
+    /// VarintI64::decode(&[1], &mut ids)?;
+    /// VarintI64::decode(&[0x80, 1], &mut ids)?;
+    /// assert_eq!(ids, [42, 1, 128]);
     /// # Ok::<(), pbrs::ParseError>(())
     /// ```
     fn decode(buf: &[u8], out: &mut Vec<Self::Elem>) -> Result<(), ParseError>;

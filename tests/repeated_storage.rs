@@ -453,6 +453,80 @@ fn packed_wide_tail_keeps_room_for_an_edit_in_caller_storage() {
     }
 }
 
+fn mixed_varint_payload() -> Vec<u8> {
+    // A ten-byte -1, an overlong 4 and a final 128 that straddles byte 16.
+    let mut bytes = vec![0xff; 9];
+    bytes.extend_from_slice(&[1, 2, 3, 0x84, 0, 5, 0x80, 1]);
+    bytes
+}
+
+#[cfg(feature = "conformance")]
+#[test]
+fn packed_wide_mixed_tail_cannot_continue_in_another_field() {
+    use pbrs::gencode::TestAllTypesProto3;
+    use pbrs::{Parse, Serialize};
+
+    // Field 76 occurs twice. The second payload always contains just 1.
+    let payload = mixed_varint_payload();
+    for end in [15, 16, 17] {
+        let mut wire = vec![0xe2, 4, end];
+        wire.extend_from_slice(&payload[..usize::from(end)]);
+        wire.extend_from_slice(&[0xe2, 4, 1, 1]);
+        for parsed in [
+            TestAllTypesProto3::parse(&wire),
+            TestAllTypesProto3::parse_bytes(wire.clone().into()),
+        ] {
+            if end == 16 {
+                assert!(parsed.is_err());
+                continue;
+            }
+            let msg = parsed.unwrap();
+            let expected: &[i64] = if end == 15 {
+                &[-1, 2, 3, 4, 5, 1]
+            } else {
+                &[-1, 2, 3, 4, 5, 128, 1]
+            };
+            assert!(msg.packed_int64().iter().eq(expected.iter().copied()));
+            // Shortening the overlong 4 makes room for the final 1.
+            let mut canonical = vec![0xe2, 4, end];
+            canonical.extend_from_slice(&payload[..12]);
+            canonical.extend_from_slice(&[4, 5]);
+            if end == 17 {
+                canonical.extend_from_slice(&[0x80, 1]);
+            }
+            canonical.push(1);
+            assert_eq!(msg.serialize().unwrap(), canonical);
+        }
+    }
+}
+
+#[test]
+fn packed_wide_mixed_tail_stops_at_the_payload_boundary() {
+    use pbrs::rt::{PackedCodec, VarintI64};
+
+    let wire = mixed_varint_payload();
+    let mut out = Vec::with_capacity(7);
+    out.push(42);
+    for end in [15, 16, 17] {
+        out.truncate(1);
+        let (status, calls) = measure(|| VarintI64::decode(black_box(&wire[..end]), &mut out));
+        assert_eq!(calls, 0);
+        assert_eq!(status.is_err(), end == 16);
+        if end == 17 {
+            assert_eq!(out, [42, -1, 2, 3, 4, 5, 128]);
+        } else {
+            assert_eq!(out, [42, -1, 2, 3, 4, 5]);
+        }
+        if end == 16 {
+            // A new packed field starts a new value, even after a failed read.
+            let (status, calls) = measure(|| VarintI64::decode(&wire[end..], &mut out));
+            assert!(status.is_ok());
+            assert_eq!(calls, 0);
+            assert_eq!(out, [42, -1, 2, 3, 4, 5, 1]);
+        }
+    }
+}
+
 #[test]
 fn packed_wide_growth_uses_only_the_valid_prefix() {
     use pbrs::rt::{PackedCodec, VarintI64};
