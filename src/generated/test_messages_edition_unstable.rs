@@ -1970,24 +1970,51 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                 },
                 14 => match w {
                     ::pbrs::rt::WIRE_LEN => {
-                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                        let rest = data.len().saturating_sub(e);
-                        if rest > 2 && data[e..].starts_with(&[114]) {
-                            self.cold_mut()
-                                .repeated_bytes
-                                .reserve(1 + rest / (e - s + 2).max(1));
+                        let (mut s, mut e) = ::pbrs::rt::read_len_span(data, pos)?;
+                        let mut rest = &data[e..];
+                        let mut count = 1;
+                        while let [114, first, tail @ ..] = rest {
+                            if *first < 128 {
+                                let ::core::option::Option::Some(next) =
+                                    tail.get(*first as usize..)
+                                else {
+                                    break;
+                                };
+                                rest = next;
+                            } else {
+                                let mut start = 1;
+                                let ::core::result::Result::Ok(len) =
+                                    ::pbrs::rt::decode_varint(rest, &mut start)
+                                else {
+                                    break;
+                                };
+                                if len > (rest.len() - start) as u64 {
+                                    break;
+                                }
+                                rest = &rest[start + len as usize..];
+                            }
+                            count += 1;
                         }
-                        self.cold_mut()
-                            .repeated_bytes
-                            .push(::pbrs::rt::LazyBytes::from_parse_span(wire, data, s, e));
-                        while *pos < data.len()
-                            && data[*pos] == ((14 << 3) | ::pbrs::rt::WIRE_LEN) as u8
-                        {
-                            *pos += 1;
-                            let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+                        let run_end = data.len() - rest.len();
+                        if count > 1 {
+                            self.cold_mut().repeated_bytes.reserve(count);
+                        }
+                        loop {
                             self.cold_mut()
                                 .repeated_bytes
                                 .push(::pbrs::rt::LazyBytes::from_parse_span(wire, data, s, e));
+                            if e == run_end {
+                                break;
+                            }
+                            let first = data[e + 1];
+                            if first < 128 {
+                                s = e + 2;
+                                e = s + first as usize;
+                                *pos = e;
+                            } else {
+                                *pos = e + 1;
+                                (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+                            }
                         }
                     }
                     _ => self

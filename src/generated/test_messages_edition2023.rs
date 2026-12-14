@@ -5379,31 +5379,49 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     },
                     44 => match w {
                         ::pbrs::rt::WIRE_LEN => {
-                            let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            let rest = data.len().saturating_sub(e);
-                            if rest > 2 && data[e..].starts_with(&[226, 2]) {
-                                self.repeated_string.reserve(1 + rest / (e - s + 2).max(1));
-                            }
-                            self.repeated_string
-                                .push(::pbrs::rt::LazyStr::from_parse_span(wire, data, s, e)?);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 44 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        self.repeated_string.push(
-                                            ::pbrs::rt::LazyStr::from_parse_span(wire, data, s, e)?,
-                                        );
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
+                            let (mut s, mut e) = ::pbrs::rt::read_len_span(data, pos)?;
+                            let mut rest = &data[e..];
+                            let mut count = 1;
+                            while let [226, 2, first, tail @ ..] = rest {
+                                if *first < 128 {
+                                    let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    else {
+                                        break;
+                                    };
+                                    rest = next;
+                                } else {
+                                    let mut start = 2;
+                                    let ::core::result::Result::Ok(len) =
+                                        ::pbrs::rt::decode_varint(rest, &mut start)
+                                    else {
+                                        break;
+                                    };
+                                    if len > (rest.len() - start) as u64 {
                                         break;
                                     }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
+                                    rest = &rest[start + len as usize..];
+                                }
+                                count += 1;
+                            }
+                            let run_end = data.len() - rest.len();
+                            if count > 1 {
+                                self.repeated_string.reserve(count);
+                            }
+                            loop {
+                                self.repeated_string
+                                    .push(::pbrs::rt::LazyStr::from_parse_span(wire, data, s, e)?);
+                                if e == run_end {
+                                    break;
+                                }
+                                let first = data[e + 2];
+                                if first < 128 {
+                                    s = e + 3;
+                                    e = s + first as usize;
+                                    *pos = e;
+                                } else {
+                                    *pos = e + 2;
+                                    (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                                 }
                             }
                         }
@@ -5416,33 +5434,49 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     },
                     45 => match w {
                         ::pbrs::rt::WIRE_LEN => {
-                            let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            let rest = data.len().saturating_sub(e);
-                            if rest > 2 && data[e..].starts_with(&[234, 2]) {
-                                self.repeated_bytes.reserve(1 + rest / (e - s + 2).max(1));
-                            }
-                            self.repeated_bytes
-                                .push(::pbrs::rt::LazyBytes::from_parse_span(wire, data, s, e));
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 45 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        self.repeated_bytes.push(
-                                            ::pbrs::rt::LazyBytes::from_parse_span(
-                                                wire, data, s, e,
-                                            ),
-                                        );
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
+                            let (mut s, mut e) = ::pbrs::rt::read_len_span(data, pos)?;
+                            let mut rest = &data[e..];
+                            let mut count = 1;
+                            while let [234, 2, first, tail @ ..] = rest {
+                                if *first < 128 {
+                                    let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    else {
+                                        break;
+                                    };
+                                    rest = next;
+                                } else {
+                                    let mut start = 2;
+                                    let ::core::result::Result::Ok(len) =
+                                        ::pbrs::rt::decode_varint(rest, &mut start)
+                                    else {
+                                        break;
+                                    };
+                                    if len > (rest.len() - start) as u64 {
                                         break;
                                     }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
+                                    rest = &rest[start + len as usize..];
+                                }
+                                count += 1;
+                            }
+                            let run_end = data.len() - rest.len();
+                            if count > 1 {
+                                self.repeated_bytes.reserve(count);
+                            }
+                            loop {
+                                self.repeated_bytes
+                                    .push(::pbrs::rt::LazyBytes::from_parse_span(wire, data, s, e));
+                                if e == run_end {
+                                    break;
+                                }
+                                let first = data[e + 2];
+                                if first < 128 {
+                                    s = e + 3;
+                                    e = s + first as usize;
+                                    *pos = e;
+                                } else {
+                                    *pos = e + 2;
+                                    (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                                 }
                             }
                         }
@@ -5658,32 +5692,49 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     },
                     54 => match w {
                         ::pbrs::rt::WIRE_LEN => {
-                            let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            let rest = data.len().saturating_sub(e);
-                            if rest > 2 && data[e..].starts_with(&[178, 3]) {
-                                self.repeated_string_piece
-                                    .reserve(1 + rest / (e - s + 2).max(1));
-                            }
-                            self.repeated_string_piece
-                                .push(::pbrs::rt::LazyStr::from_parse_span(wire, data, s, e)?);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 54 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        self.repeated_string_piece.push(
-                                            ::pbrs::rt::LazyStr::from_parse_span(wire, data, s, e)?,
-                                        );
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
+                            let (mut s, mut e) = ::pbrs::rt::read_len_span(data, pos)?;
+                            let mut rest = &data[e..];
+                            let mut count = 1;
+                            while let [178, 3, first, tail @ ..] = rest {
+                                if *first < 128 {
+                                    let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    else {
+                                        break;
+                                    };
+                                    rest = next;
+                                } else {
+                                    let mut start = 2;
+                                    let ::core::result::Result::Ok(len) =
+                                        ::pbrs::rt::decode_varint(rest, &mut start)
+                                    else {
+                                        break;
+                                    };
+                                    if len > (rest.len() - start) as u64 {
                                         break;
                                     }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
+                                    rest = &rest[start + len as usize..];
+                                }
+                                count += 1;
+                            }
+                            let run_end = data.len() - rest.len();
+                            if count > 1 {
+                                self.repeated_string_piece.reserve(count);
+                            }
+                            loop {
+                                self.repeated_string_piece
+                                    .push(::pbrs::rt::LazyStr::from_parse_span(wire, data, s, e)?);
+                                if e == run_end {
+                                    break;
+                                }
+                                let first = data[e + 2];
+                                if first < 128 {
+                                    s = e + 3;
+                                    e = s + first as usize;
+                                    *pos = e;
+                                } else {
+                                    *pos = e + 2;
+                                    (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                                 }
                             }
                         }
@@ -5696,31 +5747,49 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     },
                     55 => match w {
                         ::pbrs::rt::WIRE_LEN => {
-                            let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            let rest = data.len().saturating_sub(e);
-                            if rest > 2 && data[e..].starts_with(&[186, 3]) {
-                                self.repeated_cord.reserve(1 + rest / (e - s + 2).max(1));
-                            }
-                            self.repeated_cord
-                                .push(::pbrs::rt::LazyStr::from_parse_span(wire, data, s, e)?);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 55 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        self.repeated_cord.push(
-                                            ::pbrs::rt::LazyStr::from_parse_span(wire, data, s, e)?,
-                                        );
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
+                            let (mut s, mut e) = ::pbrs::rt::read_len_span(data, pos)?;
+                            let mut rest = &data[e..];
+                            let mut count = 1;
+                            while let [186, 3, first, tail @ ..] = rest {
+                                if *first < 128 {
+                                    let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    else {
+                                        break;
+                                    };
+                                    rest = next;
+                                } else {
+                                    let mut start = 2;
+                                    let ::core::result::Result::Ok(len) =
+                                        ::pbrs::rt::decode_varint(rest, &mut start)
+                                    else {
+                                        break;
+                                    };
+                                    if len > (rest.len() - start) as u64 {
                                         break;
                                     }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
+                                    rest = &rest[start + len as usize..];
+                                }
+                                count += 1;
+                            }
+                            let run_end = data.len() - rest.len();
+                            if count > 1 {
+                                self.repeated_cord.reserve(count);
+                            }
+                            loop {
+                                self.repeated_cord
+                                    .push(::pbrs::rt::LazyStr::from_parse_span(wire, data, s, e)?);
+                                if e == run_end {
+                                    break;
+                                }
+                                let first = data[e + 2];
+                                if first < 128 {
+                                    s = e + 3;
+                                    e = s + first as usize;
+                                    *pos = e;
+                                } else {
+                                    *pos = e + 2;
+                                    (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                                 }
                             }
                         }

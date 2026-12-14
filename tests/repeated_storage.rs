@@ -2160,37 +2160,44 @@ fn packed_fixed32_refill_reuses_storage_after_writing() {
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
-fn isolated_repeated_items_ignore_unrelated_payload_size() {
+fn repeated_runs_ignore_unrelated_payload_size() {
     use pbrs::gencode::{FieldMask, TestAllTypesProto3};
     use pbrs::rt::{Bytes, encode_len_field};
     use pbrs::{Parse, Serialize};
 
     fn check<M: Parse + Serialize>(field: u32, sibling: u32) {
-        let mut item = Vec::new();
-        encode_len_field(&mut item, field, b"a");
         let mut other = Vec::new();
         encode_len_field(&mut other, sibling, &[7; 4096]);
         for shared in [false, true] {
             let parse = |wire: Vec<u8>| {
                 let wire = Bytes::from(wire);
-                let (message, _, bytes) = measure_storage(|| {
+                let (message, calls, bytes) = measure_storage(|| {
                     if shared {
                         M::parse_bytes(wire.clone())
                     } else {
                         M::parse(&wire)
                     }
                 });
-                (message.unwrap().serialize().unwrap(), bytes)
+                (message.unwrap().serialize().unwrap(), calls, bytes)
             };
-            // Both orders contain one repeated item. Moving a different field
-            // behind it must not increase the repeated buffer's reservation.
-            let (before, before_bytes) = parse([other.as_slice(), &item].concat());
-            let (after, after_bytes) = parse([item.as_slice(), &other].concat());
-            assert_eq!(before, after);
-            assert!(
-                after_bytes <= before_bytes,
-                "field {field}, shared={shared}: {before_bytes} -> {after_bytes} requested bytes"
-            );
+            // Same message in both orders. Moving the large field behind
+            // the run must not inflate its initial reservation.
+            for n in [1, 2, 4, 32] {
+                for lengths in [[1; 4], [0, 3, 1, 128]] {
+                    let mut run = Vec::new();
+                    for i in 0..n {
+                        encode_len_field(&mut run, field, &[b'a'; 128][..lengths[i % 4]]);
+                    }
+                    let (before, calls, bytes) = parse([other.as_slice(), &run].concat());
+                    let (after, next_calls, next_bytes) = parse([run.as_slice(), &other].concat());
+                    assert_eq!(before, after);
+                    assert!(
+                        next_bytes <= bytes && next_calls <= calls,
+                        "field {field}, shared={shared}, n={n}, lengths={lengths:?}: \
+                         {calls} calls / {bytes} bytes -> {next_calls} calls / {next_bytes} bytes"
+                    );
+                }
+            }
         }
     }
 
@@ -2206,17 +2213,61 @@ fn repeated_string_reservation_is_only_a_hint() {
     use pbrs::{Parse, Serialize};
 
     // Equal-sized adjacent entries still get one initial reservation.
-    let wire = [0x0a, 1, b'a'].repeat(32);
+    let wire = [0x0a, 1, b'a'].repeat(256);
     let (_, few) = measure(|| FieldMask::parse(&wire[..12]).unwrap());
-    let (many, calls) = measure(|| FieldMask::parse(&wire).unwrap());
-    assert_eq!(many.paths().len(), 32);
-    assert!(
-        calls <= few,
-        "{calls} allocations for 32 paths vs {few} for four"
-    );
+    for n in [32, 33, 256] {
+        let (many, calls) = measure(|| FieldMask::parse(&wire[..3 * n]).unwrap());
+        assert_eq!(many.paths().len(), n);
+        assert!(
+            calls <= few,
+            "{calls} allocations for {n} paths vs {few} for four"
+        );
+    }
 
     // A non-minimal tag misses the reservation check but still adds a path.
     let parsed = FieldMask::parse(b"\x0a\x01a\x8a\x00\x01b").unwrap();
     assert_eq!(parsed.serialize().unwrap(), b"\x0a\x01a\x0a\x01b");
     assert!(FieldMask::parse(b"\x0a\x01a\x0a\x04b").is_err());
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
+fn repeated_length_lookahead_preserves_merge_order_and_errors() {
+    use pbrs::gencode::FieldMask;
+    use pbrs::rt::{Bytes, encode_len_field};
+    use pbrs::{ClearAndParse, Parse, Serialize};
+
+    let mut run = Vec::new();
+    for n in [0, 1, 127, 128, 16_383, 16_384, 0] {
+        encode_len_field(&mut run, 1, &vec![b'z'; n]);
+    }
+    let mut expected = b"\x0a\x01p".to_vec();
+    expected.extend_from_slice(&run);
+    // Non-minimal length for "x", followed by another canonical item.
+    run.extend_from_slice(b"\x0a\x81\x00x\x0a\x01y");
+    expected.extend_from_slice(b"\x0a\x01x\x0a\x01y");
+    for shared in [false, true] {
+        let mut paths = FieldMask::parse(b"\x0a\x01p").unwrap();
+        if shared {
+            paths
+                .merge_from_bytes_shared(Bytes::copy_from_slice(&run))
+                .unwrap();
+        } else {
+            paths.merge_from_bytes(&run).unwrap();
+        }
+        assert_eq!(paths.serialize().unwrap(), expected);
+    }
+
+    // Lookahead can stop early. The caller must still see the first bad item.
+    for bad in [
+        b"\x0a\x80".as_slice(),
+        b"\x0a\x03a",
+        b"\x0a\x01\xff",
+        b"\x0a\x80\x01a",
+    ] {
+        let mut paths = FieldMask::new();
+        let input = [b"\x0a\x01a\x0a\x01b".as_slice(), bad].concat();
+        assert!(paths.merge_from_bytes(&input).is_err());
+        assert_eq!(paths.serialize().unwrap(), b"\x0a\x01a\x0a\x01b");
+    }
 }

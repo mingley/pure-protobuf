@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- A single repeated string or bytes value followed by a different field
-  no longer reserves space based on that field’s size. Regenerate your
-  Rust bindings with the updated `pbrs` generator to pick up this change.
-  The bundled bindings, including `FieldMask`, already include it.
+- Generated `pbrs` parsers now count consecutive strings or bytes values
+  before reserving storage. A large field after the run no longer inflates
+  that reservation. Regenerate your Rust bindings with the updated generator
+  to pick up this change. The bundled `FieldMask` already includes it.
 
 - `pbrs` can [forward unread packed `int32` IDs](docs/evidence/packed-borrow-int32-20261214/README.md)
   without decoding the values when a single retained byte range

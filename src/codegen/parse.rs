@@ -802,23 +802,54 @@ fn repeated_tag_run(num: u32, wire: &str, body: &str) -> String {
     }
 }
 
-/// Same-tag run for repeated length-delimited items (strings/bytes).
-/// Estimate capacity only when another item with this tag follows.
+/// Count complete, adjacent length-delimited items before reserving storage.
+/// The cursor only skips payloads. It never validates strings or consumes input.
+/// Stop at a different tag, a noncanonical tag or a truncated item and leave
+/// the outer loop to decode it, preserving merge order and error reporting.
 pub(crate) fn emit_repeated_len_run(src: &mut String, num: u32, st: &str, push: &str) {
     let runtime = runtime_crate_path();
-    // A large sibling says nothing about the number of repeated items.
-    // Only the reservation needs a canonical tag. The parser below still
-    // handles equivalent longer encodings and reports malformed input.
     let mut tag = Vec::new();
     crate::wire::encode_tag(&mut tag, num, crate::wire::WIRE_LEN);
-    let run = repeated_tag_run(
-        num,
-        &runtime_path("::pbrs::rt::WIRE_LEN"),
-        &format!("let (s, e) = {runtime}::rt::read_len_span(data, pos)?; {st}.push({push});"),
-    );
+    let pattern = tag.iter().map(u8::to_string).collect::<Vec<_>>().join(", ");
+    // Up to run_end the scan proved every tag and payload boundary. For
+    // one-byte lengths the second pass can advance directly on the same
+    // immutable input. Longer lengths go through the usual span reader.
     let _ = writeln!(
         src,
-        "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; let rest = data.len().saturating_sub(e); if rest > 2 && data[e..].starts_with(&{tag:?}) {{ {st}.reserve(1 + rest / (e - s + 2).max(1)); }} {st}.push({push}); {run} }}"
+        "                {runtime}::rt::WIRE_LEN => {{
+            let (mut s, mut e) = {runtime}::rt::read_len_span(data, pos)?;
+            let mut rest = &data[e..];
+            let mut count = 1;
+            while let [{pattern}, first, tail @ ..] = rest {{
+                if *first < 128 {{
+                    let ::core::option::Option::Some(next) = tail.get(*first as usize..) else {{ break; }};
+                    rest = next;
+                }} else {{
+                    let mut start = {width};
+                    let ::core::result::Result::Ok(len) = {runtime}::rt::decode_varint(rest, &mut start) else {{ break; }};
+                    if len > (rest.len() - start) as u64 {{ break; }}
+                    rest = &rest[start + len as usize..];
+                }}
+                count += 1;
+            }}
+            let run_end = data.len() - rest.len();
+            if count > 1 {{ {st}.reserve(count); }}
+            loop {{
+                {st}.push({push});
+                if e == run_end {{ break; }}
+                let first = data[e + {width}];
+                if first < 128 {{
+                    s = e + {header};
+                    e = s + first as usize;
+                    *pos = e;
+                }} else {{
+                    *pos = e + {width};
+                    (s, e) = {runtime}::rt::read_len_span(data, pos)?;
+                }}
+            }}
+        }}",
+        width = tag.len(),
+        header = tag.len() + 1,
     );
 }
 
