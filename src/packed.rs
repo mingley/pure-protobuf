@@ -144,16 +144,25 @@ fn encode_i32_prefix<'a>(elems: &'a [i32], out: &mut Vec<u8>) -> &'a [i32] {
     if elems.len() <= 8 || elems[..8].iter().fold(0, |bits, &v| bits | v) as u32 >= 128 {
         return elems;
     }
-    let count = elems[8..]
-        .iter()
-        .position(|&v| v as u32 >= 128)
-        .map_or(elems.len(), |n| n + 8);
-    let (prefix, rest) = elems.split_at(count);
-    if !rest.is_empty() {
-        // With a suffix, keep the capacity the scalar loop would have
-        // reached. Growing from an exact prefix could use more memory.
-        out.reserve(count.next_power_of_two());
+    let mut count = elems.len();
+    for (index, &next) in elems.iter().enumerate().skip(8) {
+        if (next as u32) < 128 {
+            continue;
+        }
+        count = index;
+        // Match scalar growth through the first wider ID. Only a
+        // ten-byte negative after eight singles can exceed twice
+        // the prefix capacity. Vec grows straight to 18 in that case.
+        let needed = count + crate::wire::varint_len(next as u64) as usize;
+        let capacity = if count == 8 && next < 0 {
+            needed
+        } else {
+            needed.next_power_of_two()
+        };
+        out.reserve(capacity);
+        break;
     }
+    let (prefix, rest) = elems.split_at(count);
     out.extend(prefix.iter().map(|&v| v as u8));
     rest
 }

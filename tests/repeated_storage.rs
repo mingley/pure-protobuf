@@ -617,15 +617,14 @@ fn packed_int32_forwarding_allocates_the_payload_once() -> Result<(), Box<dyn st
     mixed.extend(1..=8);
     mixed.extend([0x80, 1]); // 128
     // One request each for decoded IDs, encoded IDs and output.
-    // The encoded buffer still grows once for the final two-byte ID.
-    for (input, limit) in [(short, 3), (small, 3), (negative, 3), (mixed, 4)] {
+    for input in [short, small, negative, mixed] {
         for message in [
             Message::parse(&input)?,
             Message::parse_bytes(Bytes::copy_from_slice(&input))?,
         ] {
             let (first, requests) = measure(|| black_box(&message).serialize());
             assert_eq!(first?, input);
-            assert!(requests <= limit, "first write made {requests} requests");
+            assert!(requests <= 3, "first write made {requests} requests");
             let (second, requests) = measure(|| black_box(&message).serialize());
             assert_eq!(second?, input);
             assert_eq!(requests, 1, "the second write only needs the output");
@@ -661,6 +660,52 @@ fn packed_int32_negative_values_allocate_one_payload() {
             "encoding {len} negative IDs requested {bytes} bytes"
         );
         assert_eq!(bytes, 10 * len);
+    }
+}
+
+#[test]
+fn packed_int32_first_wider_id_bounds_growth_through_an_append() {
+    use pbrs::rt::{PackedCodec, VarintI32, encode_varint};
+
+    for count in [7, 8, 9, 12, 14, 15, 16, 17, 31, 32, 33, 63, 64, 65] {
+        for wide in [128, 16384, 1 << 21, i32::MAX, -1, i32::MIN] {
+            let mut ids = vec![7; count];
+            ids.push(wide);
+            for capacity in [0, 5, 17] {
+                let mut expected = Vec::with_capacity(capacity);
+                let mut out = Vec::with_capacity(capacity);
+                if capacity != 0 {
+                    expected.push(42);
+                    out.push(42);
+                }
+                let ((), scalar_calls, scalar_bytes) = measure_storage(|| {
+                    for &value in &ids {
+                        let bits = u64::from_ne_bytes(i64::from(value).to_ne_bytes());
+                        encode_varint(&mut expected, bits);
+                    }
+                });
+                let ((), calls, bytes) = measure_storage(|| VarintI32::encode(&ids, &mut out));
+                assert_eq!(out, expected);
+                assert!(calls <= scalar_calls && bytes <= scalar_bytes);
+                if capacity == 0 && count >= 8 {
+                    assert_eq!(
+                        calls, 1,
+                        "first wider ID {wide} after {count} requested {bytes} bytes"
+                    );
+                }
+
+                // An exact fit for this field can cost more on the next append.
+                let ((), more_calls, more_bytes) = measure_storage(|| {
+                    encode_varint(&mut expected, u64::MAX);
+                    encode_varint(&mut expected, 99);
+                });
+                let ((), edits, growth) =
+                    measure_storage(|| VarintI32::encode(&[-1, 99], &mut out));
+                assert_eq!(out, expected);
+                assert!(calls + edits <= scalar_calls + more_calls);
+                assert!(bytes + growth <= scalar_bytes + more_bytes);
+            }
+        }
     }
 }
 
