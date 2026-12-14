@@ -599,7 +599,7 @@ fn packed_int32_first_write_sizes_one_byte_values_once() {
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
-fn packed_int32_forwarding_allocates_the_payload_once() -> Result<(), Box<dyn std::error::Error>> {
+fn packed_int32_forwarding_reuses_short_shared_runs() -> Result<(), Box<dyn std::error::Error>> {
     use pbrs::gencode::TestAllTypesProto3 as Message;
     use pbrs::rt::Bytes;
     use pbrs::{Parse, Serialize};
@@ -616,21 +616,88 @@ fn packed_int32_forwarding_allocates_the_payload_once() -> Result<(), Box<dyn st
     let mut mixed = vec![0xda, 4, 10];
     mixed.extend(1..=8);
     mixed.extend([0x80, 1]); // 128
-    // One request each for decoded IDs, encoded IDs and output.
-    for input in [short, small, negative, mixed] {
-        for message in [
-            Message::parse(&input)?,
-            Message::parse_bytes(Bytes::copy_from_slice(&input))?,
+    let mut signed = vec![0xda, 4, 10];
+    signed.extend([0xff; 9]);
+    signed.push(1); // -1, with its canonical sign extension
+    // The same storage backs open enum values, including unknown numbers.
+    let enumeration = vec![0xc2, 5, 4, 1, 0x80, 1, 0]; // packed_nested_enum
+    for (input, shared_limit) in [
+        (mixed, 1),
+        (short, 1),
+        (small, 1),
+        (signed, 1),
+        (negative, 3),
+        (enumeration, 1),
+    ] {
+        for (message, limit) in [
+            (Message::parse(&input)?, 3),
+            (
+                Message::parse_bytes(Bytes::copy_from_slice(&input))?,
+                shared_limit,
+            ),
         ] {
             let (first, requests) = measure(|| black_box(&message).serialize());
             assert_eq!(first?, input);
-            assert!(requests <= 3, "first write made {requests} requests");
+            assert!(
+                requests <= limit,
+                "first write made {requests} requests, limit {limit}"
+            );
             let (second, requests) = measure(|| black_box(&message).serialize());
             assert_eq!(second?, input);
             assert_eq!(requests, 1, "the second write only needs the output");
         }
     }
     Ok(())
+}
+
+#[test]
+fn packed_int32_normalizes_narrowed_values_before_forwarding() {
+    use pbrs::rt::{Bytes, PackedI32, Wire};
+
+    // Unsigned 0xffff_ffff is minimally encoded but int32 -1 needs ten bytes.
+    let mut negative = vec![0xff; 9];
+    negative.push(1);
+    let mixed = [7, 0x81, 0, 0x80, 1, 0xff, 0xff, 0xff, 0xff, 0x0f, 0];
+    let mut expected = vec![7, 1, 0x80, 1];
+    expected.extend_from_slice(&negative);
+    expected.push(0);
+    for (wire, canonical) in [
+        (&[0xff, 0xff, 0xff, 0xff, 0x0f][..], negative),
+        (&[0x81, 0], vec![1]),
+        (&mixed, expected),
+    ] {
+        let mut ids = PackedI32::new();
+        ids.append_wire(Wire::from_bytes(Bytes::copy_from_slice(wire)))
+            .unwrap();
+        assert_eq!(ids.packed_bytes().unwrap(), canonical);
+        assert!(ids.append_bytes(&[0x80]).is_err());
+        assert_eq!(ids.packed_bytes().unwrap(), canonical);
+    }
+}
+
+#[test]
+fn packed_int32_shared_run_edits_after_forwarding() {
+    use pbrs::rt::{Bytes, PackedI32, Wire};
+
+    for n in [15, 16, 17] {
+        let mut wire: Vec<u8> = (1..=n).collect();
+        let mut ids = PackedI32::new();
+        ids.append_wire(Wire::from_bytes(Bytes::copy_from_slice(&wire)))
+            .unwrap();
+        let (first, requests) = measure(|| ids.packed_bytes());
+        assert_eq!(first.unwrap(), wire);
+        if n <= 16 {
+            assert_eq!(requests, 0);
+        }
+        assert!(ids.append_bytes(&[0x80]).is_err());
+        assert_eq!(ids.packed_bytes().unwrap(), wire);
+        let mut copy = ids.clone();
+        copy.append_wire(Wire::from_slice(&[0x80, 1])).unwrap();
+        assert!(ids.iter().copied().eq((1..=n).map(i32::from)));
+        assert_eq!(ids.packed_bytes().unwrap(), wire);
+        wire.extend([0x80, 1]);
+        assert_eq!(copy.packed_bytes().unwrap(), wire);
+    }
 }
 
 #[test]

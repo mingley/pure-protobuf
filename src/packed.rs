@@ -29,6 +29,10 @@ pub trait PackedCodec: Sized {
     /// produce nonempty output for all nonempty input accepted by validation.
     #[doc(hidden)]
     const REUSE_CANONICAL_VARINTS: bool = false;
+    /// Validated int32 runs can be reused after checking minimal encoding
+    /// and sign extension. Other codecs may normalize the same bytes differently.
+    #[doc(hidden)]
+    const REUSE_CANONICAL_INT32: bool = false;
     fn validate(buf: &[u8]) -> Result<(), ParseError>;
 
     /// Appends values from one packed payload, without its field tag or length.
@@ -194,13 +198,14 @@ fn decode_short_i32(buf: &[u8], out: &mut Vec<i32>) -> usize {
 
 macro_rules! varint_codec {
     ($name:ident, $elem:ty, $from:expr_2021, $to:expr_2021, $reuse:literal
-        $(, reserve = $reserve:ident)? $(, prefix = $prefix:ident)? $(, short = $short:ident)?
+        $(, reserve = $reserve:ident)? $(, prefix = $prefix:ident)? $(, short = $short:ident)? $(, int32 = $int32:literal)?
     ) => {
         #[derive(Clone, Copy, Debug)]
         pub enum $name {}
         impl PackedCodec for $name {
             type Elem = $elem;
             const REUSE_CANONICAL_VARINTS: bool = $reuse;
+            $(const REUSE_CANONICAL_INT32: bool = $int32;)?
             fn validate(buf: &[u8]) -> Result<(), ParseError> {
                 crate::wire::validate_varints(buf)
             }
@@ -237,7 +242,8 @@ varint_codec!(
     |e: i32| e as u64,
     false,
     prefix = encode_i32_prefix,
-    short = decode_short_i32
+    short = decode_short_i32,
+    int32 = true
 );
 varint_codec!(VarintU32, u32, |v| v as u32, |e: u32| e as u64, false);
 varint_codec!(
@@ -251,6 +257,23 @@ varint_codec!(
 varint_codec!(VarintU64, u64, |v| v, |e: u64| e, false);
 varint_codec!(ZigZag32, i32, decode_zigzag32, encode_zigzag32, false);
 varint_codec!(ZigZag64, i64, decode_zigzag64, encode_zigzag64, false);
+
+/// Check a validated run before forwarding it. Even a minimal unsigned
+/// varint may need sign extension or truncation when read as an int32.
+fn canonical_i32_varints(buf: &[u8]) -> bool {
+    if buf.is_ascii() {
+        return true;
+    }
+    let mut pos = 0;
+    while pos < buf.len() {
+        let start = pos;
+        let raw = decode_varint(buf, &mut pos).expect("validated packed varint");
+        if raw != raw as i32 as u64 || (pos > start + 1 && buf[pos - 1] == 0) {
+            return false;
+        }
+    }
+    true
+}
 
 /// Find the first redundant terminal byte in an already validated varint run.
 fn first_overlong_terminator(buf: &[u8]) -> Option<usize> {
@@ -574,6 +597,31 @@ impl<C: PackedCodec> Packed<C> {
     }
 
     pub fn packed_bytes(&self) -> Option<&[u8]> {
+        if C::REUSE_CANONICAL_INT32 {
+            let inner = self.inner.as_ref()?;
+            let encoded = inner.encoded.get_or_init(|| {
+                let mut out = Vec::new();
+                // Bound the extra scan to one bulk decode window. A prior
+                // read already supplied values, and private windows have
+                // to recheck their offsets on each subsequent write.
+                if let Some(PackedRun::Window(wire)) = &inner.wire {
+                    if wire.is_shared() && inner.decoded.get().is_none() {
+                        let bytes = wire.as_slice();
+                        if bytes.len() <= 16 && canonical_i32_varints(bytes) {
+                            return out;
+                        }
+                    }
+                }
+                C::encode(self.as_slice(), &mut out);
+                out
+            });
+            // An empty encoding means either a reusable run or an empty field.
+            return if encoded.is_empty() {
+                inner.wire.as_ref().map(PackedRun::as_slice)
+            } else {
+                Some(encoded)
+            };
+        }
         if C::REUSE_CANONICAL_VARINTS {
             return self.packed_wide_varint_bytes();
         }
