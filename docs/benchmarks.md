@@ -822,6 +822,36 @@ python3 -B "$study/bytes.py" --case sharebytesafter32
 python3 -B "$study/bytes.py" --case sharebytespairafter32
 ```
 
+#### Choose storage for repeated byte values
+
+**If you already receive `Bytes` and finish with the whole message at
+once**, try selecting the repeated field in your build script. For a
+field named `chunks` on `cases.Batch`, add
+`.bytes([".cases.Batch.chunks"])` to `pbrs::codegen::Config::new()`
+before `compile_protos`. Regenerate the bindings and pass the input to
+`Batch::parse_bytes`. The selected field now has a `chunks_shared(index)`
+getter. [Selection rules and API differences](../tests/proof/codegen_parity/bytes.md)
+include map fields and oneofs.
+
+**If you keep one small value for a long time**, consider the default
+or copy that value before dropping the message. In a local
+[dev-loop comparison](evidence/detached-byte-runs-20261214/README.md)
+of 32 two-byte values followed by a 4 KiB field, the selection parsed
+2.18–2.25× as fast as Prost on shared input. Keeping one value retained
+the input. Replacing that last value freed 4,304 bytes, versus two
+with the default. With four values, parse speed was close to Prost.
+
+**For `parse(&slice)`**, measure your workload separately. In the
+32-item case the selection made 35 allocation requests versus three
+by default, yet parsed 1.30–1.33× as fast. These commands compare
+the existing option with default pbrs and Prost.
+
+```sh
+study=docs/evidence/detached-byte-runs-20261214
+python3 -B "$study/runs.py" --selected --summary
+python3 -B "$study/runs.py" --selected --case slicebytespairafter32
+```
+
 ### Forward fixed-width numbers
 
 On little-endian targets, regenerated bindings can size and write the

@@ -5306,6 +5306,57 @@
    ]
   },
   {
+   "id": "PK-04bj",
+   "title": "Measure the cost of sharing a detached buffer for repeated bytes",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04bi"
+   ],
+   "read": [
+    "src/lazy.rs",
+    "src/codegen/parse.rs",
+    "src/repeated.rs",
+    "tests/proof/codec_benchmark/",
+    "docs/evidence/shared-byte-values-20261214/"
+   ],
+   "write": [
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "docs/evidence/detached-byte-runs-20261214/"
+   ],
+   "deliverable": "Test one bounded, payload-only copy for consecutive small shared byte values in a disposable generated consumer. Quantify retained storage when only one value survives. Report the decision before any production change.",
+   "accept": [
+    "Use the public generated parser and matched Prost controls. Record the baseline, then check homogeneous and mixed runs, private input, empty and one-byte values, the sharing boundary, edits, truncation and frame release.",
+    "Measure allocation calls, requested bytes, retained storage after dropping the input and message, instructions and paired CPU and elapsed time with selected read and write tails. Include short lists and a 4 KiB sibling.",
+    "Treat growth above the dev-loop work budget or broken compatibility as a reason to withhold the trial. Record concrete next steps and reproducible commands without changing shipping code."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A4",
+    "A5",
+    "A13"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "Unshipped experiment on b0796d3396bc2a59c73a87e767397de6c6b795fe. See docs/evidence/detached-byte-runs-20261214/README.md. Run python3 -B docs/evidence/detached-byte-runs-20261214/runs.py --summary and repeat with --selected. The generated consumers use Prost 0.14.4 and compare decoded summaries and exact re-encoding. The separate retention consumer checks frame release, edits after clone, round trips and a truncated last value.",
+    "Reject the trial. With 32 two-byte entries and a 4 KiB sibling, grouping cut requests from 34 to four but added 40 requested bytes. Instructions increased by 4.14% for empty items and 3.16% for one-byte items. A two-byte survivor with 4095 payload bytes retained 4135 bytes. The current default released its frame and kept two bytes in the same no-clone control.",
+    "Existing Config::bytes on shared input reached 2.176–2.247× Prost parse speed for 32 two-byte entries, near parity for four. On borrowed input it used 35 vs three requests but took less time than default pbrs for 32. Isolate short-run reservations and subsequent growth. Dev-loop only. No shipping code, transport, kernel, reflection or release changes."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
