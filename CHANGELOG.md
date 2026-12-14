@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- When a reflected message has just one known field and it is packed,
+  `pbrs` now reuses the payload length while
+  [writing to a caller's buffer](docs/evidence/reflection-preflight/README.md).
+  `DynamicMessage::encode` still checks the total size, including unknown
+  fields, before writing. Updating the runtime is sufficient.
+
 - Generated `pbrs` parsers now avoid reserving room for hundreds of
   children when one to four repeated messages precede a large field.
   Regenerate your Rust bindings to get the change. The bundled

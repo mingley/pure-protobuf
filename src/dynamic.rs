@@ -1672,6 +1672,77 @@ impl DynamicMessage {
         self.unknown.encode(out);
     }
 
+    // Keep the single-field writer out of the general path. Resolving the
+    // field once saves a second descriptor lookup even for nonpacked values.
+    #[inline(never)]
+    fn encode_one<W: wire::WireOut>(&self, out: &mut W) -> Result<(), SerializeError> {
+        let Some((&number, value)) = self.fields.first_key_value() else {
+            return self.encode_fields(out);
+        };
+        if self.desc.message_set_wire_format {
+            return self.encode_fields(out);
+        }
+        let Some(field) = self.desc.field(number) else {
+            return self.encode_fields(out);
+        };
+
+        let unknown = self.unknown.encoded_len();
+        match value {
+            FieldValue::Repeated(items) if field.packed && field.field_type.is_packable() => {
+                // The length and writer skip the same mismatched variants.
+                // A zero-length payload contributes no tag or length prefix.
+                let (len, write) = packed_payload::<W>(field.field_type, items);
+                let size = if len == 0 {
+                    0
+                } else {
+                    key_len_value_len(field.number, len)
+                };
+                wire::check_size(size + unknown)?;
+                if len != 0 {
+                    wire::encode_len_header(out, field.number, len);
+                    write(items, out);
+                }
+            }
+            _ => {
+                let mut child = None;
+                let size = field_value_size(field, value, &mut |m, len| child = Some((m, len)));
+                wire::check_size(size + unknown)?;
+                // Only a singular, length-prefixed child can be remembered
+                // here. Writing it directly keeps the general writer free
+                // to inline its own child path for short mixed records.
+                if let Some((m, len)) = child {
+                    wire::encode_len_header(out, field.number, len);
+                    m.write_to(out, |_, _| {});
+                } else {
+                    write_field_value(field, value, out, |_, _| {}, |_, _, _| false);
+                }
+            }
+        }
+        self.unknown.encode(out);
+        Ok(())
+    }
+
+    fn encode_fields(&self, out: &mut impl wire::WireOut) -> Result<(), SerializeError> {
+        // Keep the last singular child's length from preflight. Match by
+        // identity so siblings cannot swap prefixes. Descendants stay on
+        // the original writer, with no further size walks.
+        let mut last = None;
+        let total = self.size_with(|m, len| last = Some((m, len)));
+        wire::check_size(total)?;
+        self.write_with(
+            out,
+            |_, _| {},
+            |m, out, field| {
+                let Some((_, len)) = last.filter(|(child, _)| std::ptr::eq(*child, m)) else {
+                    return false;
+                };
+                m.write_prefixed(out, field.number, len);
+                true
+            },
+        );
+        Ok(())
+    }
+
     // Look through just one field of an immediate child. Reuse the
     // packed length for both prefixes without sizing any descendants.
     fn try_write_single_field_child(&self, out: &mut Vec<u8>, parent: &FieldDescriptor) -> bool {
@@ -2274,24 +2345,11 @@ impl Serialize for DynamicMessage {
         self.compute_size() as usize
     }
     fn encode(&self, out: &mut impl crate::wire::WireOut) -> Result<(), SerializeError> {
-        // Keep the last singular child's length from preflight. Match by
-        // identity so siblings cannot swap prefixes. Descendants stay on
-        // the original writer, with no further size walks.
-        let mut last = None;
-        let total = self.size_with(|m, len| last = Some((m, len)));
-        wire::check_size(total)?;
-        self.write_with(
-            out,
-            |_, _| {},
-            |m, out, field| {
-                let Some((_, len)) = last.filter(|(child, _)| std::ptr::eq(*child, m)) else {
-                    return false;
-                };
-                m.write_prefixed(out, field.number, len);
-                true
-            },
-        );
-        Ok(())
+        match self.fields.len() {
+            0 if self.unknown.fields.is_empty() => Ok(()),
+            1 => self.encode_one(out),
+            _ => self.encode_fields(out),
+        }
     }
 }
 

@@ -1763,6 +1763,40 @@ fn reflected_packed_siblings_cross_each_length_boundary_independently() {
 }
 
 #[test]
+fn reflected_packed_preflight_counts_only_matching_values_before_unknowns() {
+    let desc = std::sync::Arc::new(
+        MessageDescriptor::builder("packed.Samples")
+            .field(FieldDescriptor::new(
+                "deltas",
+                801,
+                FieldType::Sint64,
+                Cardinality::Repeated,
+                Presence::Explicit,
+            ))
+            .build(),
+    );
+    let unknown = [0x08, 0x7f];
+    let mut message = DynamicMessage::parse_with(desc, &unknown).unwrap();
+    message.push(801, Value::Bool(true));
+    assert_reflected_output(&message, &unknown);
+
+    // ZigZag maps 64 to 128 and -1 to 1. The payload grows from 127
+    // to 128 bytes while the mismatched values stay out of both lengths.
+    for _ in 0..63 {
+        message.push(801, Value::Int64(64));
+    }
+    message.push(801, Value::Bool(false));
+    for (header, extra) in [(vec![0x8a, 0x32, 127], 1), (vec![0x8a, 0x32, 128, 1], 2)] {
+        message.push(801, Value::Int64(-1));
+        let mut expected = header;
+        expected.extend([0x80, 1].repeat(63));
+        expected.extend(std::iter::repeat_n(1, extra));
+        expected.extend(unknown);
+        assert_reflected_output(&message, &expected);
+    }
+}
+
+#[test]
 fn reflected_preflight_keeps_child_lengths_with_their_values() {
     use std::sync::Arc;
 
@@ -1785,8 +1819,12 @@ fn reflected_preflight_keeps_child_lengths_with_their_values() {
     // The last child contains a map entry and unknown field 10.
     let last = [26, 12, 8, 2, 42, 5, 10, 1, b'a', 16, 7, 80, 150, 1];
     let suffix = [35, 8, 3, 36, 48, 7];
+    let parent = Arc::new(parent);
+    let group = DynamicMessage::parse_with(parent.clone(), &suffix).unwrap();
+    assert_reflected_output(&group, &suffix);
+
     let wire = [&prefix[..], &last, &suffix].concat();
-    let mut message = DynamicMessage::parse_with(Arc::new(parent), &wire).unwrap();
+    let mut message = DynamicMessage::parse_with(parent, &wire).unwrap();
     assert_reflected_output(&message, &wire);
 
     message.clear_field(3);
@@ -1818,6 +1856,10 @@ fn reflected_preflight_rejects_oversized_child_before_writing() {
     for _ in 0..4096 {
         child.push(7, chunk.clone());
     }
+    let mut out = [0xaa; 2];
+    assert!(child.encode(&mut &mut out[..]).is_err());
+    assert_eq!(out, [0xaa; 2]);
+
     let mut field = FieldDescriptor::new(
         "child",
         6,
@@ -1833,7 +1875,6 @@ fn reflected_preflight_rejects_oversized_child_before_writing() {
     ));
     parent.set(1, Value::Int32(42));
     parent.set(6, Value::Message(child));
-    let mut out = [0xaa; 2];
     assert!(parent.encode(&mut &mut out[..]).is_err());
     assert_eq!(out, [0xaa; 2]);
 }
@@ -1963,6 +2004,7 @@ fn pk18_untyped_occurrences_keep_explicit_defaults_and_individual_tags() {
     let desc = std::sync::Arc::new(MessageDescriptor::builder("pk18.Untyped").build());
     let mut child = DynamicMessage::new(desc.clone());
     child.set(1, Value::Int32(7));
+    assert_reflected_output(&child, &[8, 7]);
     let mut message = DynamicMessage::new(desc);
     message.set(1, Value::Bool(false));
     message.push(2, Value::Int32(0));
