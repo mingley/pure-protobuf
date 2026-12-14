@@ -7995,7 +7995,55 @@
    "relates": [
     "PK-18"
    ],
-   "notes": "PK-18s measured 5,405 instructions per fresh write and 5,254 per reused write. The slice counter saw two length bytes in one slice and excludes scalar byte writes. Size-only changes left both counts unchanged."
+   "notes": "PK-18s measured 5,405 instructions per fresh write and 5,254 per reused write. The slice counter saw two length bytes in one slice and excludes scalar byte writes. Size-only changes left both counts unchanged.",
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop against 00ebee46724efb9e3dc01c644c25468ba55d6a82. See docs/evidence/reflection-bool-write/README.md for the reusable buffer guide and commands. review.py checks profiles, slice and allocation traces, the 2,536 timing rows and every protected CPU comparison. trials.py recovers all four patches and their preliminary measurements.",
+    "The 256-flag chunk writer cut fresh instructions from 5,405 to 3,734 and reused instructions from 5,254 to 3,583, with unchanged allocations. Minimum block ratios vs prost-reflect 0.16.5 were 3.28× fresh and 3.42× reused across CPU, elapsed, p50 and p99. Rejected after consistent losses on reordered empty sizing and reused writes of 256 doubles and one integer. The unchanged runtime met 3× on 25/52 fresh, 42/52 reused and 18/52 size cases across both baseline invocations, builds and orders.",
+    "At 9cf0895b90d379f4fcfdfdf5c0e6fb6cb53792b7 one true flag moves through two groups and a tail with every output split. Matched 36 protoc inputs plus mixed and unknown controls. Passed 467 focused tests, a standalone descriptor consumer and 230 reflect-only tests each on Rust 1.85.0 and 1.100.0. Google v35.1 passed two required runs and one recommended run through Edition 2023. No runtime, API or workflow change. PK-18u covers pooled reads."
+   ]
+  },
+  {
+   "id": "PK-18u",
+   "title": "Compare pooled decoding of packed fields with prost-reflect",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18t"
+   ],
+   "read": [
+    "docs/evidence/reflection-bool-write/README.md",
+    "docs/evidence/reflection-packed-20261213/",
+    "docs/evidence/reflection-person-20261207/pool-reuse/",
+    "src/dynamic.rs",
+    "src/table.rs"
+   ],
+   "write": [
+    "docs/evidence/reflection-packed-read/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Give readers a tested descriptor reuse example and establish a decode baseline on the existing study.Samples wire inputs. Profile pooled DynamicMessage::parse_with_pool and prost_reflect::DynamicMessage::decode before changing the reader.",
+   "accept": [
+    "Load each pool once and warm both descriptors. Feed identical borrowed byte slices, return owned messages and include drop on both sides. Check every value, full consumption and re-encoding outside timing. Separate standalone parse_with and whole-pool construction from the comparison.",
+    "Start with empty, one, ids, bool, words, double and nested. Add mixed packed and unpacked encodings, multiple runs and a truncated tail as correctness controls. Confirm the successful controls with protoc or Google upb, retaining any differentials.",
+    "Report per-case CPU, elapsed, p50, p99, instructions, allocation requests and bytes. Keep paired baselines and losses. Identify the largest measured bottleneck in table lookup, field dispatch or repeated storage and scope the next change from the profile."
+   ],
+   "checks": [
+    "descriptors",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13"
+   ],
+   "relates": [
+    "PK-18"
+   ],
+   "notes": "PK-18t times writes on already constructed messages. The existing pooled Person comparison leaves the cost of decoding repeated numeric fields open. Keep the OTLP and Envoy requirements of PK-18 separate."
   },
   {
    "id": "PK-19",

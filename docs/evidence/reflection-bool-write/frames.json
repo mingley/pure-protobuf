@@ -1,0 +1,214 @@
+{
+  "current.1": {
+    "text": 1864943,
+    "encode_one": {
+      "symbol_bytes": 15306,
+      "max_cfa_offset": 176
+    },
+    "encode_fields": {
+      "symbol_bytes": 16280,
+      "max_cfa_offset": 240
+    },
+    "fixed_0": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_2": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_3": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_4": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_5": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_1": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "compute_size": {
+      "symbol_bytes": 4980,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 9094,
+      "max_cfa_offset": 528
+    },
+    "bool_writer_0": {
+      "symbol_bytes": 129,
+      "max_cfa_offset": 48
+    },
+    "bool_writer_1": {
+      "symbol_bytes": 129,
+      "max_cfa_offset": 48
+    }
+  },
+  "current.0": {
+    "text": 1864913,
+    "encode_one": {
+      "symbol_bytes": 15306,
+      "max_cfa_offset": 176
+    },
+    "encode_fields": {
+      "symbol_bytes": 16280,
+      "max_cfa_offset": 240
+    },
+    "fixed_0": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_2": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_3": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_4": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_5": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_1": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "compute_size": {
+      "symbol_bytes": 4980,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 9094,
+      "max_cfa_offset": 528
+    },
+    "bool_writer_0": {
+      "symbol_bytes": 129,
+      "max_cfa_offset": 48
+    },
+    "bool_writer_1": {
+      "symbol_bytes": 129,
+      "max_cfa_offset": 48
+    }
+  },
+  "checked.1": {
+    "text": 1866299,
+    "encode_one": {
+      "symbol_bytes": 15306,
+      "max_cfa_offset": 176
+    },
+    "encode_fields": {
+      "symbol_bytes": 16280,
+      "max_cfa_offset": 240
+    },
+    "fixed_0": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_2": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_3": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_4": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_5": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_1": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "write_grouped_bools": {
+      "symbol_bytes": 378,
+      "max_cfa_offset": 96
+    },
+    "compute_size": {
+      "symbol_bytes": 4980,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 9094,
+      "max_cfa_offset": 528
+    },
+    "bool_writer_0": {
+      "symbol_bytes": 139,
+      "max_cfa_offset": 48
+    },
+    "bool_writer_1": {
+      "symbol_bytes": 139,
+      "max_cfa_offset": 48
+    }
+  },
+  "checked.0": {
+    "text": 1866269,
+    "encode_one": {
+      "symbol_bytes": 15306,
+      "max_cfa_offset": 176
+    },
+    "encode_fields": {
+      "symbol_bytes": 16280,
+      "max_cfa_offset": 240
+    },
+    "fixed_0": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_2": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_3": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_4": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_5": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_1": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "write_grouped_bools": {
+      "symbol_bytes": 378,
+      "max_cfa_offset": 96
+    },
+    "compute_size": {
+      "symbol_bytes": 4980,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 9094,
+      "max_cfa_offset": 528
+    },
+    "bool_writer_0": {
+      "symbol_bytes": 139,
+      "max_cfa_offset": 48
+    },
+    "bool_writer_1": {
+      "symbol_bytes": 139,
+      "max_cfa_offset": 48
+    }
+  }
+}
