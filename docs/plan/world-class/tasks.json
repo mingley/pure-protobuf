@@ -7941,7 +7941,61 @@
    "relates": [
     "PK-18"
    ],
-   "notes": "PK-18r measured 1,800 instructions for bool/length versus 1,680 with prost-reflect. Baseline paired CPU ratios of 1.13–1.19× and p50 of 1.004× in the original order leave a measurable gap. Keep the seven rejected fresh writer patches out."
+   "notes": "PK-18r measured 1,800 instructions for bool/length versus 1,680 with prost-reflect. Baseline paired CPU ratios of 1.13–1.19× and p50 of 1.004× in the original order leave a measurable gap. Keep the seven rejected fresh writer patches out.",
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop against 319e561e325bad0710ee900233b2bfcbfa4898de. See docs/evidence/reflection-bool-length/README.md for a runnable size-limit guide, test commands, perf check, flamegraphs, traces and frame sizes. review.py reads samples.json.gz and exports 2,536 timing rows. trials.py reads trials.json.gz for all five source patches, preliminary screens and an independent full run of the count variant.",
+    "The short trial took 841 instructions instead of 1,800 on 256 flags and zero allocations. Original-order CPU fell from 98.52–98.75 ns to 51.17–52.62 ns, reaching 2.16–2.21× prost-reflect 0.16.5. Rejected after consistent CPU losses for fresh flag output, empty size queries and short numeric sizes in specific configurations. The unchanged runtime reached 3× on 33/52 fresh, 42/52 reused and 21/52 size cases across both orders and builds. PK-18t targets the payload writer separately.",
+    "At d3b88356b9711313203635b272580cb068919e94 a regression test covers mixed and mismatched bool lists, correct lengths through the 127/128 boundary, unknown data and every output split. Passed 467 focused checks and a standalone descriptor consumer. Both Rust 1.85.0 and 1.100.0 passed 230 reflect-only tests. Google v35.1 passed two required runs and a recommended run through Edition 2023. No runtime, dependency, API or workflow changes."
+   ]
+  },
+  {
+   "id": "PK-18t",
+   "title": "Write packed booleans to a reflected message in groups",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18s"
+   ],
+   "read": [
+    "docs/evidence/reflection-bool-length/README.md",
+    "docs/evidence/reflection-fixed-write/README.md",
+    "src/dynamic.rs",
+    "tests/dynamic.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-bool-write/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Profile the payload writer for 256 alternating bool values through DynamicMessage::serialize and encode. Try emitting eight valid booleans per slice in write_packed_values. Keep header sizing separate and fall back at the first partial or mixed group.",
+   "accept": [
+    "Compare against the unmodified runtime and locked prost-reflect with matched validation and ownership. Report CPU, elapsed, p50, p99, instruction counts, allocation requests and bytes, slice writes, text and frames. Require at least 2% fewer instructions on both writes and consistent CPU wins on both full builds and orders. Keep one exact allocation on fresh output and zero on reused output.",
+    "Keep PK-18s controls, additional flag counts, short and suffix inputs and the two baseline invocations. Reject more than 1% extra instructions or any extra allocation cost. Reject consistent CPU losses on sizing flags, empty messages, either nine-value size query, the packed integer write or the long fixed32 and double writes. Retain every loss.",
+    "Compare output with protoc, including all-false and all-true inputs. Check mixed groups, partial tails, unknown fields, segmented output and the 127/128 boundary. Run stable, MSRV, locked and packaged consumers, conformance and docs."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
+   ],
+   "notes": "PK-18s measured 5,405 instructions per fresh write and 5,254 per reused write. The slice counter saw two length bytes in one slice and excludes scalar byte writes. Size-only changes left both counts unchanged."
   },
   {
    "id": "PK-19",
