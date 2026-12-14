@@ -22568,6 +22568,66 @@
    "implementer": "Codex"
   },
   {
+   "id": "SB-27o",
+   "title": "Capture final load CPU counters and explain invalid stack comparisons",
+   "status": "done",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "SB-27m",
+    "SB-27n"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "scripts/rpc-bench-matrix.py",
+    "docs/evidence/grpc-endpoints-20261214/README.md",
+    "bench/stack-matrix/scenarios/extended_cells.py"
+   ],
+   "write": [
+    "bench/stack-matrix/scenarios/extended_cells.py",
+    "bench/stack-matrix/scenarios/README.md",
+    "docs/gap-audit.md",
+    "bench/stack-matrix/run.py",
+    "tests/interop/test_stack_matrix.py",
+    "bench/stack-matrix/slo.py",
+    "scripts/rpc-bench-matrix.py",
+    "tests/interop/test_bench_matrix.py"
+   ],
+   "deliverable": "Report generator CPU headroom and observed admissions independently of scheduling lag for each returned measurement. Preserve failed loads and the conservative workload gates.",
+   "accept": [
+    "Reproduce the misleading CPU cap diagnosis on an unverified host. Distinguish unknown headroom, measured saturation and verified spare CPU. Keep both unknown and saturated probes out of timing comparisons.",
+    "Retain rate, concurrency cap and actual admission counts through discarded attempts. Test fixed rate, overload, RTT and retries. Run the stack-matrix entry point against native and Tonic. Keep endpoint and performance claims open.",
+    "Reproduce the missing final CPU snapshot with a file-backed load. Collect counters before reaping on Linux with pidfds in both stack runners. Check exit and timeout cleanup. Preserve all quota and counter guards.",
+    "Use a Linux zombie snapshot only for counters. Require multiple stable live capacity observations. Test a missing, changed or unknown live budget and preserve the missing final counter guard."
+   ],
+   "checks": [
+    "extended-cell-tests",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D7",
+    "E4",
+    "E5"
+   ],
+   "relates": [
+    "RX-10",
+    "SB-21",
+    "SB-22"
+   ],
+   "evidence": [
+    "Dev-loop. Base ad4d38d41c10e536ebe0da9bd00f7f8761c9fa5b labeled unverified CPU as capped and reaped the client before sampling its terminal counters. On 2cc53700b5d4e113c983910afe50dab7bb95eccf the file-backed stack runners use Linux process descriptors when available. An exited client contributes counters only. A live CPU budget must be observed at least twice, stable and verified. Legacy waits keep missing counters unverified.",
+    "Python 3.12.14. python3 -B -m unittest tests.interop.test_stack_matrix tests.interop.test_bench_matrix -v passed 87 tests with the grpc-go module and C++ test CA present. python3 -B bench/stack-matrix/scenarios/extended_cells.py --self-test passed 79 checks. The 72-report replay in the scenario guide retained 42 excessive-lag reports with rejections, 29 without and one within the limit with rejections.",
+    "Used the SB-27n timing binary from 240cf1a2f92ee13e307026f3062cf1b0da598f28 (SHA-256 42436d087264781145f0cacafe6c2fc6379ab627c1b099ad038fd78b3b504bce). From the repository root run ./scripts/stack-matrix.sh --scenario extended-shapes --smoke --server-peers native,tonic-prost --skip-build --out-dir <scratch>/shapes and repeat with extended-overload and a fresh directory. Each peer completed 27 client-streaming calls and 489 unary search calls. Pipelined bidi remains unsupported.",
+    "Run ./scripts/stack-matrix.sh --stage smoke --server-peers native --client-peers native --skip-build --out-dir <scratch>/stage. Plain and TLS server probes completed 996 calls each and the matched client completed 1,978. Compared the raw logs against all seven reported probes. All had complete CPU counter windows, excessive scheduling lag and unverified headroom because the host hides ancestor quotas. No endpoint rankings or throughput qualification.",
+    "Separate Prober control on native unary 1 KiB, seed 150019004, Poisson, 1 second. At 100 offers/s, 80 calls completed and the previously missing terminal counter was present. At 8,000 offers/s with max_in_flight=1 the load wrote 800 successes and 7,300 overflows, exited 1 and failed the probe. Search escalation after rejection remains scripted only. Qualify on an isolated host with visible CPU quotas before comparing endpoints."
+   ],
+   "implementer": "Codex"
+  },
+  {
    "id": "PK-32i",
    "title": "Stabilize generated size calculations across code placements",
    "status": "done",

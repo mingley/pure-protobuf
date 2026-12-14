@@ -142,19 +142,28 @@ The [scheduling rule](../../../docs/benchmark-contract.md#41-coordinated-omissio
 uses integer nanoseconds. A probe with 100,000 ns of lag and a 1,000,000 ns
 completion p50 is within the limit. Another nanosecond of lag puts it over.
 
-`schedule_lag.counts` covers every measured probe that returned metrics,
-including retries, discarded baseline attempts and recovery probes.
-Warmups and RTT setup checks are excluded. `schedule_lag.probes` gives
-the tag, status, `lag_p50_nanos` and `p50_nanos` for each one. To inspect
-a probe, open `logs/<cell-id>-<tag>.json`. A cell with no measured probes
-has no scheduling report. Treat older reports without this field as
-unverified.
+Open `schedule_lag.probes` to see why a timing was excluded. Each entry
+covers one returned measurement, including discarded attempts and retries.
+Warmup and RTT setup are separate. Find the raw RPC metrics in
+`logs/<cell-id>-<tag>.json`.
 
-Retained steps also carry `schedule_lag_status`. The existing
-`gen_saturated` flag only indicates measured excess lag. A false value
-alone cannot confirm that lag was measured. A probe can meet the lag
-limit and still fail the CPU check. Missing p99 samples leave the
-corresponding median unavailable and cannot establish recovery.
+| Check | What to read |
+| --- | --- |
+| Timing | `status` compares `lag_p50_nanos` with `p50_nanos`. Missing p99 also prevents a recovery verdict. |
+| Generator CPU | `cpu_status` is `spare`, `saturated` or `unverified`. Read `cpu_note` when the quota or counters could not be verified. Both `saturated` and `unverified` block a comparison. |
+| Admissions | Compare `offered_rate` and `max_in_flight`, then compare `admission` across peers. Look for the same offered, dispatched and successful counts with zero queue overflows. Missing counts are `null`. |
+
+All 27 calls in a smoke test can succeed while `cpu_status` stays
+`unverified`. On Linux with process descriptors the runner reads the final
+counters before reaping the client. Even with a complete `cpu_counter_window`,
+headroom requires at least two stable live observations of quota and affinity.
+The legacy `cpu_saturated` flag blocks both missing evidence and measured
+saturation. Treat older reports without these checks as unverified.
+
+A nonzero `load` exit fails the cell even if it wrote a metrics file.
+Check the logs for that attempt. Only returned measurements appear in
+`schedule_lag.counts`. The separate `--stage` runner records CPU and lag
+under `probe_resources[].saturation`.
 
 Run these checks from the repository root. The self-test uses scripted
 probes and a local ping listener. The second command replays the
@@ -180,23 +189,17 @@ PY
 
 ## Method in one paragraph
 
-One fresh server per cell, spawned with the exact SB-11 argv and pinning.
-Fixed-rate cells run one discarded warmup probe then 3 measured probes
-at the frozen offered rate. RTT cells add a recorded setting plus a
-measured ping probe (short constant-rate unary-empty `load` through the
-same `--latency-rtt-ms` loopback-proxy path) before the warmup and
-before every repeat; a repeat whose measured p50 does not evidence the
-configured delay is `invalid`. Overload cells search geometrically for the first rate the server
-cannot sustain -- server errors/timeouts, or rejections persisting at
-the escalated cap (a bounded generator sheds load before a slowing
-server errors, so rejection persistence within a fixed concurrency
-budget is the observable knee; the firing signal is recorded per
-repeat). Rejected steps escalate `--max-in-flight` once, CPU-saturated
-steps invalidate as inconclusive; then a baseline at the last clean
-rate, one overload phase at 2x saturation, and probes back at normal
-until clean or the budget exhausts. The report carries goodput
-(application bytes, framing excluded), error/timeout/rejection rates,
-p99 with retained failures, and recovery time (or `recovered: false`).
+Each cell starts a fresh server with the SB-11 command and CPU pinning.
+Fixed-rate cells discard one warmup and measure three repeats. RTT cells
+check the configured delay with an empty unary ping through the same
+proxy before warmup and each repeat. A failed ping check invalidates the
+cell. Overload cells increase the offered rate until the server stops
+keeping up. The scripted search retries rejections once with a higher
+`--max-in-flight` cap. A live `load` exits on rejection, so the cell fails
+before that retry. Missing CPU evidence or saturation also stops the
+search. With a verified saturation rate, the protocol measures a baseline,
+twice that rate and recovery at the baseline rate. Results include
+goodput, error, timeout and rejection rates, p99 and time to recover.
 
 ## Frozen-but-unrunnable cells
 
