@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `pbrs` now [decodes short packed `int32` runs in one allocation](docs/evidence/packed-short-read-20261214/README.md)
+  when 8 to 15 values each fit in one byte. For nine IDs, the first
+  write saves two reallocations. Updating the runtime is enough.
+
 - `pbrs` now [reserves space when reading packed varints](docs/evidence/packed-decode-capacity-20261214/README.md)
   that start with nine ten-byte values in a 90–160 byte payload.
   This saves two reallocations on the first read or first write of

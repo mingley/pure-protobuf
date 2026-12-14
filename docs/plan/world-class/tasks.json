@@ -4529,6 +4529,63 @@
    ]
   },
   {
+   "id": "PK-04av",
+   "title": "Read short packed ID runs without growing the decoded vector repeatedly",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04au"
+   ],
+   "read": [
+    "docs/evidence/packed-decode-capacity-20261214/",
+    "docs/evidence/packed-int32-write-20261214/",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-short-read-20261214/",
+    "src/wire.rs",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure and reduce the first write cost for nine one-byte IDs with a short decoder change. Preserve scalar output, packed validation, caller buffers and all public contracts.",
+   "accept": [
+    "Profile the generated consumer before editing. Measure reads, first writes, forwarding and edits for nine short IDs. Include short length boundaries, mixed values, the negative first-write tail and both borrowed and shared input.",
+    "Keep the valid prefix on error and reuse supplied capacity. Check the public generated entry point and reference bytes against Google. Run the runtime, documentation, conformance and compatibility gates.",
+    "Check instructions, allocation requests and bytes against the dev-loop limits. Include CPU, elapsed time, p50 and p99, failures, reproduction steps and the next open measurement."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "PK-04av at 1a92258eba9aba39078d343044a2596010f3db76 vs 6a68fdab7192fdc2b795b5925e5f3b06c98342d7. Dev-loop captures and commands in docs/evidence/packed-short-read-20261214/README.md. Run python3 -B docs/evidence/packed-short-read-20261214/short.py report shareshortfirst9, report --all, recheck, controls report --work and operations.py in the same directory.",
+    "Check the first and last eight bytes to detect one-byte IDs in fresh 8–15 byte packed int32 runs. Leave capacity for edits. For nine copies of 127, the first write fell from five requests for 132 bytes to three for 84 and used 29% fewer instructions. All 161 primary, 254 boundary and four original checks passed the 1% work limits.",
+    "Nine one-byte IDs, base / new CPU. First write reached 1.21–1.24×, parse and sum 1.55× and forwarding 1.37–1.41×. Against Prost the first write reached 0.44–0.46×, parse and sum about 1×, and full-message forwarding 1.14–1.15×. Field-only first-write p99 rose on both CPUs. The 26-ID mixed edit stayed slower in longer repeats and moving allocation out of line did not recover it. 6/161 at 3× on both revisions, 69 behind vs 84. First writes trail in 31/35.",
+    "Storage tests cover every continuation position in 7–17 bytes, prefixes on error, caller buffers and edits after split runs. 952 upb rows, 336 C++ protoc controls, 13 bundled bindings, three Google conformance passes through Edition 2023, shared Rust tests, stable, MSRV 1.85, runtime-only storage, embedded alloc-only check, Clippy, rustdoc, Cargo Deny and the isolated consumer passed.",
+    "Next profile sharelatefirst9. With a final 128, the first write takes six requests for 148 bytes vs one for 12 with Prost. Separate decoder and writer growth and retain mixed, truncated, split and edited controls. The prepared first sum, kernel, reflection, gRPC and release qualification remain open."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
