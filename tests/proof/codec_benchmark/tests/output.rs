@@ -96,3 +96,75 @@ fn reused_output_preserves_all_headers_across_insert_and_replace() {
         }
     }
 }
+
+#[test]
+fn default_map_keeps_duplicate_wire_entries_with_last_value_visible() {
+    // Headers.h stays on the default map even when Rpc.headers is ordered.
+    // The last "k" has an empty value. Counting unique keys would see one
+    // entry, but the writer needs both stored pairs in their original order.
+    let wire = b"\x0a\x06\x0a\x01k\x12\x01x\x0a\x05\x0a\x01k\x12\x00";
+    let expected = peer::Headers::decode(wire.as_slice()).unwrap();
+    assert_eq!(expected.h["k"], "");
+    for message in [
+        native::Headers::parse(wire).unwrap(),
+        native::Headers::parse_bytes(wire.as_slice().into()).unwrap(),
+    ] {
+        assert_eq!(message.h().len(), 1);
+        assert_eq!(message.h().get("k").unwrap(), "");
+        assert_eq!(message.serialized_len(), wire.len());
+        assert_eq!(message.serialize().unwrap(), wire);
+        let mut out = vec![0xa5];
+        message.encode(&mut out).unwrap();
+        assert_eq!(out[0], 0xa5);
+        assert_eq!(&out[1..], wire);
+        assert_eq!(peer::Headers::decode(&out[1..]).unwrap(), expected);
+    }
+}
+
+#[test]
+fn empty_entry_and_explicit_defaults_write_the_same_pair() {
+    // Rpc.headers is field 8. An empty entry still adds the empty key.
+    let explicit = b"\x42\x04\x0a\x00\x12\x00";
+    for wire in [b"\x42\x00".as_slice(), explicit.as_slice()] {
+        let expected = peer::Rpc::decode(wire).unwrap();
+        assert_eq!(expected.headers[""], "");
+        for message in [
+            native::Rpc::parse(wire).unwrap(),
+            native::Rpc::parse_bytes(wire.into()).unwrap(),
+        ] {
+            assert_eq!(message.serialized_len(), explicit.len());
+            let out = message.serialize().unwrap();
+            assert_eq!(out, explicit);
+            assert_eq!(peer::Rpc::decode(out.as_slice()).unwrap(), expected);
+        }
+    }
+}
+
+#[test]
+fn key_and_value_lengths_cross_varint_boundaries_independently() {
+    for len in [127, 128, 16_383, 16_384] {
+        for (key, value) in [("k".repeat(len), "v".into()), ("k".into(), "v".repeat(len))] {
+            let mut wire = Vec::new();
+            // Append one entry at a time in sorted order so neither HashMap
+            // iteration nor the choice of ordered storage changes the input.
+            for pair in [(key, value), ("z".into(), "last".into())] {
+                peer::Rpc {
+                    headers: [pair].into(),
+                    ..Default::default()
+                }
+                .encode(&mut wire)
+                .unwrap();
+                for message in [
+                    native::Rpc::parse(&wire).unwrap(),
+                    native::Rpc::parse_bytes(wire.clone().into()).unwrap(),
+                ] {
+                    assert_eq!(message.serialized_len(), wire.len());
+                    assert_eq!(message.serialize().unwrap(), wire);
+                    let mut out = Vec::with_capacity(wire.len());
+                    message.encode(&mut out).unwrap();
+                    assert_eq!(out, wire);
+                }
+            }
+        }
+    }
+}
