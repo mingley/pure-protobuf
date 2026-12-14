@@ -2168,6 +2168,34 @@ fn pk18_packed_size_matches_written_values() {
 }
 
 #[test]
+fn unpacked_fixed32_keeps_each_tag_after_parsing_a_packed_group() {
+    let mut field = FieldDescriptor::new(
+        "words",
+        16,
+        FieldType::Fixed32,
+        Cardinality::Repeated,
+        Presence::Explicit,
+    );
+    field.packed = false;
+    let desc = MessageDescriptor::builder("expanded.Words")
+        .field(field)
+        .build();
+
+    // The parser accepts both encodings. The descriptor selects the output
+    // format for the full group of eight and the remaining value.
+    let mut packed = vec![0x82, 0x01, 9 * 4];
+    let mut expanded = Vec::new();
+    for n in 0..9u32 {
+        let word = (0x80ff_0000 | n).to_le_bytes();
+        packed.extend(word);
+        expanded.extend([0x85, 0x01]);
+        expanded.extend(word);
+    }
+    let message = DynamicMessage::parse_with(std::sync::Arc::new(desc), &packed).unwrap();
+    assert_reflected_output(&message, &expanded);
+}
+
+#[test]
 fn pk18_fixed_width_packed_output_matches_a_segmented_sink() {
     #[derive(Default)]
     struct Segments(Vec<Vec<u8>>);
