@@ -3808,6 +3808,60 @@
    ]
   },
   {
+   "id": "PK-04ai",
+   "title": "Trace packed field lifetime and reduce clone overhead after a read",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04ah"
+   ],
+   "read": [
+    "docs/evidence/packed-small-storage-20261213/",
+    "src/packed.rs",
+    "src/alloc_cell.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-lifetime-20261214/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Break down the nonempty packed field through parsing, reading, mutation, serialization and cloning. Check whether constructing the decoded cache directly can reduce work on warm clones without penalizing lazy copies or changing storage.",
+   "accept": [
+    "Use generated Ids and sparse Rpc against Prost on identical bytes. Separate per-stage requests and bytes from clone timing. Exercise slice and shared ownership, empty and unread controls, first and cached output and edits.",
+    "Capture profiles, paired CPU, elapsed time, tails and independent allocation counts. Follow the development limits on decoded clones and controls. Preserve wire ownership, lazy reads, canonical bytes and independent edits.",
+    "Check stable, MSRV, alloc-only, generated user entry points, conformance, official compatibility and docs. Record omissions and a next experiment."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "PK-19",
+    "BM-03"
+   ],
+   "evidence": [
+    "PK-04ai on c77f09448e04665fecdfa4f49fe514a62c1aeafe, implemented at d511c03b98f48e5c60c88f283d242a22fa31d962. Run python3 -B docs/evidence/packed-lifetime-20261214/clones.py and python3 -B docs/evidence/packed-lifetime-20261214/stages.py. See README.md in that directory for timings, tails, profile windows, source pins and rejected variations.",
+    "Dev-loop only. Keep the empty-field check inline and build a populated destination before initializing decoded values. Against prior pbrs, 10 decoded clones took 13–22% fewer instructions and ran 1.32–2.74× as fast by paired CPU on two logical CPUs. Empty clone dropped from 48 to 32 instructions. No repeated CPU or elapsed regression above 1% across 21 cases. Single-capture timing shifts remain. Both builds trailed Prost in 21/21 and reached 3× in 0/21.",
+    "416 stage measurements matched, with 13 clone cases checked against separate allocation batches. One decoded ID still needs two requests totaling 112 bytes in pbrs and one for eight in Prost. A normalized run can hold wire, decoded and encoded states simultaneously. Next check whether a decoded clone needs the wire owner and preserve forwarding, edits, canonicalization and sparse messages.",
+    "Run cargo test --locked -p pbrs --test repeated_storage packed_clones_keep and cargo test --locked -p pbrs --lib cloning_a_normalized_run -- --nocapture. Passed 414 focused stable tests, 352 on 1.85, 17 without defaults, fresh alloc-only ARM build, Google conformance through Edition 2023 with 6,540 cases per pass and 248 tests through the upstream entry point. Seven existing exclusions. No hardware run, Miri, dedicated timing or user study."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

@@ -18,6 +18,7 @@
 | Workload | Recorded results | Run it |
 | --- | --- | --- |
 | Fresh kernel message and arena, decode and drop | [Six typed scalar fields with pbrs and C upb](evidence/kernel-upb-lifecycle-20261207/README.md) · [Borrowed descriptors, six getters, oneofs and sparse fields](evidence/kernel-upb-lifecycle-20261207/borrowed-fields/README.md) · [Reusing resolved fields](evidence/kernel-upb-lifecycle-20261207/resolved-fields/README.md) · [Map finalization trial and unchanged allocation counts](evidence/kernel-upb-lifecycle-20261207/map-finalization/README.md) · [Strict and partial parsing with required-field controls](evidence/kernel-upb-lifecycle-20261207/required-validation/README.md) | [Direct kernel replay](evidence/kernel-upb-lifecycle-20261207/README.md#replay-locally) |
+| Clone a generated Rust message with packed IDs | [CPU, tails and allocations against Prost](evidence/packed-lifetime-20261214/README.md) · [When to clone](#clone-a-message-with-packed-fields) | `python3 -B docs/evidence/packed-lifetime-20261214/clones.py` |
 | Deep clone and drop with Google's generated API | [CPU and requested allocations for Rust, C upb and C++ on five shapes](evidence/kernel-clone-20261207/README.md) | [Rebuild the peers and repeat the comparison](evidence/kernel-clone-20261207/README.md#replay) |
 | Message encode, decode and full read | [Candidate ratios for 28 fixtures](evidence/codec-candidate-20261207/README.md) · [v0.2.2 comparison](benchmarks/release-v0.2.2.md#owned-message-codecs) | [Codec survey and slower fixtures](benchmarks/running.md#message-codecs) |
 | Recursive generated bindings and duplicate message fields | [Shared input and full reads against Prost](evidence/native-self-parse-20261207/README.md) · [Default vs. boxed child storage and Prost](evidence/native-self-parse-20261207/second-occurrence/boxed-profile/README.md) · [Duplicate singular children and allocations](evidence/native-self-parse-20261207/second-occurrence/README.md) | [Regenerate and measure the consumer](evidence/native-self-parse-20261207/README.md#replay) |
@@ -473,6 +474,27 @@ bash docs/evidence/packed-share-20261213/replay.sh
 
 [Check nested messages against protoc](evidence/packed-varint-merge-20261212/README.md#nested-messages)
 and [compare parsing with reading all the IDs](evidence/packed-varint-merge-20261212/README.md#generated-ids).
+
+### Clone a message with packed fields
+
+If you only need to inspect the IDs, borrow them with `message.ids()`.
+Clone the message when you need to edit one copy and keep the other.
+The order of those operations affects what gets copied.
+
+- **Clone before reading** if the copy may only be forwarded. A single
+  packed run can share the original bytes. Each copy that later reads
+  the IDs decodes them independently.
+- **Read before cloning** if both copies need the values. The clone
+  copies the decoded vector and its first read needs no allocation.
+  Editing either copy leaves the other unchanged.
+
+For [one ID](evidence/packed-lifetime-20261214/README.md#where-the-bytes-go),
+reading both messages requested **168 bytes** when cloning first
+(104 for the clone and 32 per read). Reading first requested **144
+bytes** (32 for the original read, 112 for the clone and zero for its
+first read). Both local dev-loop totals exclude parsing the original.
+Try `cargo test --locked -p pbrs --test repeated_storage packed_clones_keep`
+to check shared input, reads and edits through a generated message.
 
 ### Forward a packed field
 

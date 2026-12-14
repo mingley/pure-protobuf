@@ -1,0 +1,26 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index 8735b0f..aa77ba2 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -731,14 +731,16 @@ impl<C: PackedCodec> Clone for Packed<C> {
+         let Some(i) = self.inner.as_ref() else {
+             return Self::new();
+         };
+-        let d = OnceLock::new();
+-        if let Some(v) = i.decoded.get() {
+-            let _ = d.set(v.clone());
+-        }
++        // The destination is still private. Initialize its cache directly
++        // when values are available and keep unread runs lazy.
++        let decoded = match i.decoded.get() {
++            Some(values) => OnceLock::from(values.clone()),
++            None => OnceLock::new(),
++        };
+         Self {
+             inner: Some(Box::new(PackedInner {
+                 wire: i.wire.clone(),
+-                decoded: d,
++                decoded,
+                 encoded: OnceLock::new(),
+             })),
+         }

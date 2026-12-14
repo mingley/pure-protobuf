@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs` now [clones messages with packed fields](docs/benchmarks.md#clone-a-message-with-packed-fields)
+  more efficiently. Empty fields skip the allocation helper and decoded
+  fields initialize their new cache directly. Unread runs stay lazy.
+  Existing generated bindings benefit when you update the runtime.
+
 - `pbrs` now reuses the field allocation when
   [appending packed wire payloads](docs/benchmarks.md#append-a-packed-payload).
   Repeated calls to `Packed::append_wire` can reuse the decoded values
