@@ -7620,7 +7620,62 @@
    "relates": [
     "PK-18"
    ],
-   "notes": "The current 256 signed delta and fixed32 cases allocated nothing on reuse. CPU ratios against prost-reflect spanned 1.775–1.780× and 1.491–1.496× respectively. Avoid revisiting sibling reservation until the cost of a second size pass is isolated."
+   "notes": "The current 256 signed delta and fixed32 cases allocated nothing on reuse. CPU ratios against prost-reflect spanned 1.775–1.780× and 1.491–1.496× respectively. Avoid revisiting sibling reservation until the cost of a second size pass is isolated.",
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Writer 8adb79c8b4d9f3c37887f2b5cb5cfc922ae68cfd vs cd9567181cc4b7816611c26101da837e28d6b249. A single packed field reuses the measured length and matching writer. The total size still includes unknowns before the first write. No persistent state or public API change.",
+    "Local dev-loop only. python3 -B docs/evidence/reflection-packed-preflight/check.py and bash docs/evidence/reflection-packed-preflight/study.sh --csv. Reusing a vector took 29.05% fewer instructions on 256 sint64 values and 30.90% fewer on 256 fixed32. No new requests or bytes. Peak control increase 0.76% across both 156-operation orders, 52 extra short records and ten suffix controls. Both targets improved first in process. Consumer text grew 15,796 bytes.",
+    "Two release builds, prost-reflect 0.16.5. Across all CPU, elapsed, p50 and p99 blocks 38/52 fresh, 42/52 reused and 21/52 lengths reached 3×. Reuse CPU ratios for deltas and words were 2.578–2.595× and 2.182–2.233×. On one packed int32 every CPU block favored the old writer. PK-18n retains this control while targeting fixed-width lengths.",
+    "463 focused tests and the standalone descriptor consumer passed. Rust 1.85 and 1.100 passed 226 reflection-only tests each. Clippy, Cargo Deny, Google Python and upb fixtures passed. Google v35.1 passed two required runs and one recommended through Edition 2023 on clean 8adb79c with 5,631 binary/JSON and 909 text successes per run."
+   ]
+  },
+  {
+   "id": "PK-18n",
+   "title": "Reduce reflected fixed-width sizing work while checking mixed value types",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18m"
+   ],
+   "read": [
+    "docs/evidence/reflection-packed-preflight/README.md",
+    "docs/evidence/reflection-short/README.md",
+    "src/dynamic.rs",
+    "tests/dynamic.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-fixed-length/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Profile packed_payload for lengths of 256 fixed32 and double values. Compare counting matching variants in groups against the current scalar sum. Keep the single-element shortcut, count every valid value after a mismatch and never infer packed length from total elements alone.",
+   "accept": [
+    "Compare size, fresh and reused output on the PK-18m consumer against the same prost-reflect peer. Include CPU, elapsed, p50, p99, instructions, allocations, writes, text size and frames. Require lower sizing work for both targets, no control instruction increase over 1% and no additional allocation calls or bytes.",
+    "Keep both builds and fixture orders, first-in-process targets, 52 short records, ten suffix records and the single packed int32 CPU loss visible. Reject a further repeatable loss on the single value. Save the evidence even if the code stays unchanged.",
+    "Cover all six fixed-width types, mismatches in every lane and the tail, empty and omitted fields, crossed lengths, groups, maps, MessageSet, unknowns and split sinks. Check stable, MSRV, locked consumers, Google conformance and the docs."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
+   ],
+   "notes": "PK-18m removed one size pass on reuse. The remaining fixed32 length check ran at 1.32–1.36× peer speed on CPU. Changes to this shared loop also affect fresh output and nested fields."
   },
   {
    "id": "PK-19",
