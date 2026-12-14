@@ -643,8 +643,16 @@ fn packed_int32_forwarding_reuses_short_runs() -> Result<(), Box<dyn std::error:
                 "first write made {requests} requests, limit {limit}"
             );
             let (second, requests) = measure(|| black_box(&message).serialize());
-            assert_eq!(second?, input);
+            let mut output = second?;
+            assert_eq!(output, input);
             assert_eq!(requests, 1, "the second write only needs the output");
+
+            // A caller can keep the output capacity once the bytes are consumed.
+            output.clear();
+            let (result, requests) = measure(|| black_box(&message).encode(&mut output));
+            result?;
+            assert_eq!(output, input);
+            assert_eq!(requests, 0, "reuse the caller's output allocation");
         }
     }
 
@@ -750,6 +758,33 @@ fn packed_int32_shared_run_edits_after_forwarding() {
         wire.extend([0x80, 1]);
         assert_eq!(copy.packed_bytes().unwrap(), wire);
     }
+}
+
+#[test]
+fn packed_int32_reuses_a_shared_subrange_after_reading() {
+    use pbrs::rt::{Bytes, PackedI32, Wire};
+
+    // The surrounding frame bytes are outside the repeated field.
+    let frame = Bytes::from_static(&[99, 1, 0x80, 1, 3, 100]);
+    let payload = &frame[1..5];
+    let mut ids = PackedI32::new();
+    ids.append_wire(Wire::from_bytes(frame.clone()).window(1, 5))
+        .unwrap();
+    let first = ids.packed_bytes().unwrap();
+    assert!(std::ptr::eq(first, payload));
+    assert!(ids.iter().copied().eq([1, 128, 3]));
+    let (again, calls) = measure(|| black_box(&ids).packed_bytes().unwrap());
+    assert_eq!(calls, 0);
+    assert!(std::ptr::eq(again, payload));
+
+    let mut copy = ids.clone();
+    copy.push(4);
+    assert_eq!(copy.packed_bytes().unwrap(), &[1, 0x80, 1, 3, 4]);
+    assert!(std::ptr::eq(ids.packed_bytes().unwrap(), payload));
+    ids.clear();
+    assert_eq!(ids.packed_bytes(), None);
+    ids.push(5);
+    assert_eq!(ids.packed_bytes().unwrap(), &[5]);
 }
 
 #[test]
