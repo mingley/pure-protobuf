@@ -38,6 +38,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio::net::TcpListener;
+use tokio::sync::Barrier;
 
 /// Retry three attempts on UNAVAILABLE, for every method.
 const RETRY_DOC: &str = r#"{
@@ -404,81 +405,208 @@ async fn check_delayed_settlement(old_capacity: u32, capacity: u32, old_ratio: u
     }
 }
 
-// Let two old calls finish in either order after the resolver replaces the
-// policy. Do not rely on a sleep or a particular order of request arrival.
+// Hold only the first attempt of each old call. Separate gates force an
+// order, or a single shared gate releases all replies after the refresh.
 #[derive(Clone)]
-struct HeldPair {
-    attempts: Arc<AtomicUsize>,
-    started: Arc<tokio::sync::Barrier>,
-    succeed: Arc<tokio::sync::Notify>,
-    fail: Arc<tokio::sync::Notify>,
+struct HeldCalls {
+    starts: Arc<AtomicUsize>,
+    probes: Arc<AtomicUsize>,
+    unavailable: Arc<AtomicUsize>,
+    deadlines: Arc<AtomicUsize>,
+    started: Arc<Barrier>,
+    succeed: Arc<Barrier>,
+    fail: Arc<Barrier>,
 }
 
-impl Greeter for HeldPair {
+impl Greeter for HeldCalls {
     async fn say_hello(
         &self,
         request: Request<HelloRequest>,
     ) -> Result<Response<HelloReply>, Status> {
-        if request.get_ref().name().as_bytes() == b"credit" {
-            self.started.wait().await;
-            self.succeed.notified().await;
-            return Ok(Response::new(HelloReply::new()));
+        self.starts.fetch_add(1, Ordering::SeqCst);
+        let name = request.get_ref().name().as_bytes();
+        match name {
+            b"credit" => {
+                self.started.wait().await;
+                self.succeed.wait().await;
+                Ok(Response::new(HelloReply::new()))
+            }
+            b"recover" => Ok(Response::new(HelloReply::new())),
+            b"held deadline" | b"fresh deadline" => {
+                if self.deadlines.fetch_add(1, Ordering::SeqCst) == 0 && name == b"held deadline" {
+                    self.started.wait().await;
+                    self.fail.wait().await;
+                }
+                Err(Status::deadline_exceeded())
+            }
+            b"held" => {
+                if self.unavailable.fetch_add(1, Ordering::SeqCst) == 0 {
+                    self.started.wait().await;
+                    self.fail.wait().await;
+                }
+                Err(Status::unavailable("scripted"))
+            }
+            _ => {
+                self.probes.fetch_add(1, Ordering::SeqCst);
+                Err(Status::unavailable("scripted"))
+            }
         }
-        // Two priming failures precede the first attempt of the held call.
-        if self.attempts.fetch_add(1, Ordering::SeqCst) == 2 {
-            self.started.wait().await;
-            self.fail.notified().await;
-        }
-        Err(Status::unavailable("scripted"))
     }
 }
 
-async fn overlap_budget_update(credit_first: bool) {
-    let peer = HeldPair {
-        attempts: Arc::default(),
-        started: Arc::new(tokio::sync::Barrier::new(3)),
-        succeed: Arc::default(),
-        fail: Arc::default(),
+async fn check_deadline(client: &GreeterClient, name: &str) {
+    let status = client.say_hello(Request::new(req(name))).await.unwrap_err();
+    assert_eq!(status.code(), Code::DeadlineExceeded);
+}
+
+enum ReplyOrder {
+    CreditFirst,
+    CreditThenDeadline,
+    FailureFirst,
+    Together,
+    TogetherWithDeadline,
+}
+
+async fn overlap_budget_update(order: ReplyOrder) {
+    let with_deadline = matches!(order, ReplyOrder::TogetherWithDeadline);
+    let held = if with_deadline { 3 } else { 2 };
+    let gate = |n| Arc::new(Barrier::new(n));
+    let (succeed, fail) = match order {
+        ReplyOrder::CreditFirst | ReplyOrder::CreditThenDeadline | ReplyOrder::FailureFirst => {
+            (gate(2), gate(2))
+        }
+        ReplyOrder::Together | ReplyOrder::TogetherWithDeadline => {
+            let release = gate(held + 1);
+            (release.clone(), release)
+        }
+    };
+    let peer = HeldCalls {
+        starts: Arc::default(),
+        probes: Arc::default(),
+        unavailable: Arc::default(),
+        deadlines: Arc::default(),
+        started: gate(held + 1),
+        succeed,
+        fail,
     };
     let (addr, _guard) = common::serve(peer.clone(), ServerConfig::new())
         .await
         .unwrap();
     let (channel, txt, _) = budget_channel(addr, budget_doc(4, 1, 2)).await;
     let client = GreeterClient::new(channel.clone());
-    assert_eq!(probe_attempts(&client, &peer.attempts, "prime").await, 2);
+    assert_eq!(probe_attempts(&client, &peer.probes, "prime").await, 2);
 
     let caller = GreeterClient::new(channel.clone());
     let ok = tokio::spawn(async move { caller.say_hello(Request::new(req("credit"))).await });
     let caller = GreeterClient::new(channel.clone());
-    let attempts = peer.attempts.clone();
-    let error = tokio::spawn(async move { probe_attempts(&caller, &attempts, "held").await });
+    let deadline_only = matches!(order, ReplyOrder::CreditThenDeadline);
+    let error = tokio::spawn(async move {
+        if deadline_only {
+            check_deadline(&caller, "held deadline").await;
+        } else {
+            let status = caller
+                .say_hello(Request::new(req("held")))
+                .await
+                .unwrap_err();
+            assert_eq!(status.code(), Code::Unavailable);
+        }
+    });
+    let deadline = with_deadline.then(|| {
+        let caller = GreeterClient::new(channel.clone());
+        tokio::spawn(async move { check_deadline(&caller, "held deadline").await })
+    });
+
     peer.started.wait().await;
     // Two of four tokens become four of eight. Old calls retain their
     // two-attempt limit but now share a success credit of three.
     update_budget(&channel, &txt, 8).await;
-    if credit_first {
-        // 4 + 3 - 1 = 6 admits one retry. The next call starts at five.
-        peer.succeed.notify_one();
-        ok.await.unwrap().unwrap();
-        peer.fail.notify_one();
-        assert_eq!(error.await.unwrap(), 2);
-        assert_eq!(probe_attempts(&client, &peer.attempts, "next").await, 1);
-    } else {
-        // 4 - 1 = 3 denies the retry. Later credit only helps the next call.
-        peer.fail.notify_one();
-        assert_eq!(error.await.unwrap(), 1);
-        peer.succeed.notify_one();
-        ok.await.unwrap().unwrap();
-        assert_eq!(probe_attempts(&client, &peer.attempts, "next").await, 2);
+    match order {
+        ReplyOrder::CreditFirst | ReplyOrder::CreditThenDeadline => {
+            peer.succeed.wait().await;
+            ok.await.unwrap().unwrap();
+            peer.fail.wait().await;
+            error.await.unwrap();
+        }
+        ReplyOrder::FailureFirst => {
+            peer.fail.wait().await;
+            error.await.unwrap();
+            peer.succeed.wait().await;
+            ok.await.unwrap().unwrap();
+        }
+        ReplyOrder::Together | ReplyOrder::TogetherWithDeadline => {
+            peer.succeed.wait().await;
+            ok.await.unwrap().unwrap();
+            error.await.unwrap();
+        }
     }
+    if let Some(deadline) = deadline {
+        deadline.await.unwrap();
+    }
+    let unavailable = peer.unavailable.load(Ordering::SeqCst);
+    let deadlines = peer.deadlines.load(Ordering::SeqCst);
+    assert!(unavailable <= 2 && deadlines <= 2);
+
+    // A single credit and one charge per failed attempt leave 7 minus
+    // the held failures. The first probe always reaches or crosses four.
+    let failures = unavailable + deadlines;
+    let next = probe_attempts(&client, &peer.probes, "next").await;
+    match order {
+        ReplyOrder::CreditFirst => assert_eq!((unavailable, next), (2, 1)),
+        ReplyOrder::CreditThenDeadline => assert_eq!((deadlines, next), (2, 1)),
+        ReplyOrder::FailureFirst => assert_eq!((unavailable, next), (1, 2)),
+        ReplyOrder::Together => assert_eq!(unavailable + next, 3),
+        ReplyOrder::TogetherWithDeadline => assert_eq!(next, 1),
+    }
+    // Four tokens after the refresh plus two credits of three, minus
+    // the four left at the threshold after this probe, means six charges.
+    client
+        .say_hello(Request::new(req("recover")))
+        .await
+        .unwrap();
+    let recovered = probe_attempts(&client, &peer.probes, "after credit").await;
+    assert_eq!(failures + next + recovered, 6);
+
+    // Move from four to three, then six. With the new policy a deadline
+    // costs nothing. A final probe sees two attempts, strictly between
+    // the one and three it would get with a missing or extra token.
+    assert_eq!(probe_attempts(&client, &peer.probes, "debit").await, 1);
+    client
+        .say_hello(Request::new(req("recover")))
+        .await
+        .unwrap();
+    check_deadline(&client, "fresh deadline").await;
+    assert_eq!(peer.deadlines.load(Ordering::SeqCst), deadlines + 1);
+    assert_eq!(probe_attempts(&client, &peer.probes, "last").await, 2);
+
+    let stats = channel.retry_stats();
+    assert_eq!(stats.calls, held as u64 + 8);
+    assert_eq!(stats.committed_ok, 3);
+    assert_eq!(stats.committed_err, stats.calls - 3);
+    assert_eq!(
+        stats.calls + stats.policy_retries,
+        peer.starts.load(Ordering::SeqCst) as u64
+    );
 }
 
 #[tokio::test]
 async fn resolver_update_preserves_admission_order_across_overlapping_calls() {
-    for credit_first in [false, true] {
-        tokio::time::timeout(Duration::from_secs(10), overlap_budget_update(credit_first))
+    for order in [
+        ReplyOrder::FailureFirst,
+        ReplyOrder::CreditFirst,
+        ReplyOrder::CreditThenDeadline,
+    ] {
+        tokio::time::timeout(Duration::from_secs(10), overlap_budget_update(order))
             .await
             .expect("resolver and both callers completed");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resolver_update_conserves_retry_budget_for_simultaneous_replies() {
+    for order in [ReplyOrder::Together, ReplyOrder::TogetherWithDeadline] {
+        tokio::time::timeout(Duration::from_secs(10), overlap_budget_update(order))
+            .await
+            .expect("resolver and concurrent replies completed");
     }
 }
 
