@@ -158,9 +158,27 @@ fn encode_i32_prefix<'a>(elems: &'a [i32], out: &mut Vec<u8>) -> &'a [i32] {
     rest
 }
 
+// The caller sends runs of 16 bytes or more to the bulk decoder.
+// Two overlapping words cover every byte of an 8–15 byte run.
+#[inline]
+fn decode_short_i32(buf: &[u8], out: &mut Vec<i32>) -> bool {
+    let Some(first) = buf.first_chunk::<8>() else {
+        return false;
+    };
+    let last = buf.last_chunk::<8>().unwrap();
+    let bits = u64::from_ne_bytes(*first) | u64::from_ne_bytes(*last);
+    if bits & u64::from_ne_bytes([0x80; 8]) != 0 || out.capacity() != 0 {
+        return false;
+    }
+    // Leave the same room for edits as pushing each ID individually.
+    out.reserve(buf.len().next_power_of_two());
+    out.extend(buf.iter().copied().map(i32::from));
+    true
+}
+
 macro_rules! varint_codec {
     ($name:ident, $elem:ty, $from:expr_2021, $to:expr_2021, $reuse:literal
-        $(, reserve = $reserve:ident)? $(, prefix = $prefix:ident)?
+        $(, reserve = $reserve:ident)? $(, prefix = $prefix:ident)? $(, short = $short:ident)?
     ) => {
         #[derive(Clone, Copy, Debug)]
         pub enum $name {}
@@ -177,6 +195,9 @@ macro_rules! varint_codec {
                 if buf.len() >= 16 {
                     i = bulk_decode_varints(buf, 0, out, $from)?;
                 }
+                $(else if $short(buf, out) {
+                    return Ok(());
+                })?
                 while i < buf.len() {
                     out.push($from(decode_varint(buf, &mut i)?));
                 }
@@ -199,7 +220,8 @@ varint_codec!(
     |v| v as i32,
     |e: i32| e as u64,
     false,
-    prefix = encode_i32_prefix
+    prefix = encode_i32_prefix,
+    short = decode_short_i32
 );
 varint_codec!(VarintU32, u32, |v| v as u32, |e: u32| e as u64, false);
 varint_codec!(

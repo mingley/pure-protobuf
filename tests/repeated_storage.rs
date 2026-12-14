@@ -450,6 +450,81 @@ fn packed_split_growth_respects_payload_boundaries() -> Result<(), pbrs::ParseEr
 }
 
 #[test]
+fn packed_short_first_read_leaves_room_for_edits() {
+    use pbrs::rt::{PackedCodec, VarintI32};
+
+    let ids = [0, 1, 127, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+    for count in 8..=15 {
+        let mut out = Vec::new();
+        let (status, calls, bytes) =
+            measure_storage(|| VarintI32::decode(black_box(&ids[..count]), &mut out));
+        status.unwrap();
+        assert_eq!(
+            out,
+            ids[..count]
+                .iter()
+                .copied()
+                .map(i32::from)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(calls, 1, "{count} one-byte IDs requested {bytes} bytes");
+        assert!(bytes <= count.next_power_of_two() * size_of::<i32>());
+        if count > 8 {
+            let ((), edits) = measure(|| out.push(99));
+            assert_eq!(edits, 0);
+        }
+    }
+
+    // Match scalar growth even across field splits and a final edit.
+    // Reserving just nine slots could grow to 18 then 36, costing more.
+    for (first, second) in [(8, 9), (9, 9), (15, 0)] {
+        for capacity in [0, 5, 19] {
+            let mut expected = Vec::with_capacity(capacity);
+            let ((), pushes, push_bytes) = measure_storage(|| {
+                for &id in ids[..first].iter().chain(&ids[..second]) {
+                    expected.push(i32::from(id));
+                }
+                expected.push(99);
+            });
+            let mut out = Vec::with_capacity(capacity);
+            let ((), calls, bytes) = measure_storage(|| {
+                VarintI32::decode(black_box(&ids[..first]), &mut out).unwrap();
+                VarintI32::decode(black_box(&ids[..second]), &mut out).unwrap();
+                out.push(99);
+            });
+            assert_eq!(out, expected);
+            assert!(calls <= pushes && bytes <= push_bytes);
+        }
+    }
+}
+
+#[test]
+fn packed_short_read_checks_each_continuation_bit() {
+    use pbrs::rt::{PackedCodec, VarintI32};
+
+    for n in 7..=17 {
+        for pos in 0..n {
+            let mut wire = vec![1; n];
+            wire[pos] = 0x80;
+            let mut expected = vec![1; pos];
+            if pos + 1 < n {
+                expected.push(128);
+                expected.resize(n - 1, 1);
+            }
+            let mut out = Vec::new();
+            let status = VarintI32::decode(&wire, &mut out);
+            assert_eq!(status.is_err(), pos + 1 == n);
+            assert_eq!(out, expected);
+        }
+    }
+
+    let mut out = Vec::new();
+    let (status, calls) = measure(|| VarintI32::decode(black_box(&[0xff; 15]), &mut out));
+    assert!(status.is_err() && out.is_empty());
+    assert_eq!(calls, 0);
+}
+
+#[test]
 fn packed_int32_first_write_sizes_one_byte_values_once() {
     use pbrs::rt::{PackedCodec, PackedI32, VarintI32};
 
@@ -493,7 +568,9 @@ fn packed_int32_forwarding_allocates_the_payload_once() -> Result<(), Box<dyn st
         negative.push(1); // -1
     }
     // One request each for the decoded IDs, encoded IDs and output.
-    for input in [small, negative] {
+    let mut short = vec![0xda, 4, 9];
+    short.extend([127; 9]);
+    for input in [short, small, negative] {
         for message in [
             Message::parse(&input)?,
             Message::parse_bytes(Bytes::copy_from_slice(&input))?,
