@@ -4471,6 +4471,64 @@
    ]
   },
   {
+   "id": "PK-04au",
+   "title": "Reduce growth when decoding a packed run near 160 bytes",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04at"
+   ],
+   "read": [
+    "docs/evidence/packed-negative-int32-20261214/",
+    "docs/evidence/packed-initial-20261213/",
+    "docs/evidence/packed-growth-20261213/",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-decode-capacity-20261214/",
+    "src/wire.rs",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Test a bounded reservation after a valid prefix on wide values, preserving valid prefixes on failure, caller capacity, custom codecs and normal short reads.",
+   "accept": [
+    "Reproduce the growth difference across 159, 160 and 161 bytes. Measure generated first writes, forwarding, reads and edits against Prost, including mixed widths and negative and nonnegative controls. Capture instructions, allocations, both clocks and tails.",
+    "Keep the early overflow control from PK-04aa, late errors, scalar correctness and supplied buffers. Check generated output against an independent peer and conformance for a runtime change.",
+    "Enforce the dev-loop work limits. Give replay commands, profiles, remaining losses and the next test. Do not change public APIs, generated files or decoder validation."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "PK-04au at 594cb61478532af738f599fc4e189f565ee0dd50 vs ab6a6e33958646d1961d34e90fbae38c4605e61d. Dev-loop data and commands in docs/evidence/packed-decode-capacity-20261214/README.md. Run python3 -B docs/evidence/packed-decode-capacity-20261214/decode.py report sharenegativefullread16, report --all, recheck and controls report --work.",
+    "Reserve 16 slots in fresh storage only after proving nine ten-byte varints in a 90–160 byte run. On 15 negative IDs followed by 9, 10 or 11 short IDs, parse and sum requests fell from 6/6/3 to 4/4/3. Rejected two scans that added 4.24% on reversed inputs or 1.11% on alternating inputs. The new check passed the 1% limits on 122 comparisons, 124 boundary controls and four original cases.",
+    "First write on the full shared message with 16 negative IDs fell from five requests to three but reached only 0.621× / 0.576× Prost and p99 rose to 1,903 ns on both CPUs. Parse and sum reached 1.045× / 1.054×, forwarding 1.138× / 1.146×. 7/122 at 3× vs 6 on the base, 48 behind vs 57. The extra crossing was an unchanged cached write.",
+    "Preserved supplied storage and valid prefixes on errors. 872 upb rows, 256 protoc C++ controls, 13 bundled bindings, three Google conformance passes through Edition 2023, shared Rust tests, stable, MSRV 1.85, runtime-only storage, embedded alloc-only check, Clippy, rustdoc, Cargo Deny and 13 compatibility tests including the offline consumer passed. Release qualification remains separate.",
+    "Next profile shareshortfirst9. Nine one-byte IDs took five requests for 132 bytes vs one for 11 bytes on Prost. Check 7–17 byte payloads, caller storage, mixed widths and invalid tails. The first sum after parsing is still unmeasured. No kernel, reflection or gRPC speed claim."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

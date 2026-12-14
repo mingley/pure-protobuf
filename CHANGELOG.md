@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs` now [reserves space when reading packed varints](docs/evidence/packed-decode-capacity-20261214/README.md)
+  that start with nine ten-byte values in a 90–160 byte payload.
+  This saves two reallocations on the first read or first write of
+  16 negative `int32` IDs. Existing bindings benefit from a runtime update.
+
 - `pbrs` now [encodes small packed `int32` values together](docs/benchmarks.md#forward-a-packed-field).
   For 16 one-byte IDs this saves one allocation on the first write.
   For [16 negative IDs](docs/evidence/packed-negative-int32-20261214/README.md),
