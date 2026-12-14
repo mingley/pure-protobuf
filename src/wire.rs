@@ -495,6 +495,20 @@ fn decode_wide_pair<T, F: Fn(u64) -> T>(
     }
 }
 
+// Nine consecutive ten-byte values would each be pushed separately,
+// growing a fresh vector to 16 slots even if the next value is invalid.
+// Check both ends first so runs of short values at either end of
+// the prefix rule out the reservation without scanning the middle.
+#[inline(never)]
+fn starts_with_nine_wide_varints(prefix: &[u8; 90]) -> bool {
+    if prefix[0] & prefix[80] < 0x80 {
+        return false;
+    }
+    prefix
+        .rchunks_exact(10)
+        .all(|value| value[9] <= 1 && value[..9].iter().fold(0xff, |bits, &b| bits & b) >= 0x80)
+}
+
 /// Decode complete packed varints until fewer than 16 bytes remain.
 /// Only consume a known width if the mask proves the value ends there.
 /// Reject overflow before pushing the value, preserving the partial
@@ -516,9 +530,13 @@ where
     // minimum count exceeds one full chunk of single-byte values, skip
     // early Vec growth steps. Cap the initial request at 1 KiB for u64,
     // even on malformed input. Respect storage supplied by the caller.
-    if n - i > 16 * 10 && out.capacity() == 0 {
-        let minimum = (n - i).div_ceil(10);
-        out.reserve(minimum.min(128).next_power_of_two());
+    if n - i >= 9 * 10 && out.capacity() == 0 {
+        if n - i > 16 * 10 {
+            let minimum = (n - i).div_ceil(10);
+            out.reserve(minimum.min(128).next_power_of_two());
+        } else if starts_with_nine_wide_varints(buf[i..].first_chunk::<90>().unwrap()) {
+            out.reserve(16);
+        }
     }
     while n - i >= 16 {
         let chunk = buf[i..].first_chunk::<16>().unwrap();

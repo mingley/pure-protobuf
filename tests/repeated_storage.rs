@@ -492,16 +492,15 @@ fn packed_int32_forwarding_allocates_the_payload_once() -> Result<(), Box<dyn st
         negative.extend_from_slice(&[0xff; 9]);
         negative.push(1); // -1
     }
-    // One request each for encoded IDs and output. The decoded vector
-    // currently needs up to three requests for the negative values.
-    for (input, limit) in [(small, 3), (negative, 5)] {
+    // One request each for the decoded IDs, encoded IDs and output.
+    for input in [small, negative] {
         for message in [
             Message::parse(&input)?,
             Message::parse_bytes(Bytes::copy_from_slice(&input))?,
         ] {
             let (first, requests) = measure(|| black_box(&message).serialize());
             assert_eq!(first?, input);
-            assert!(requests <= limit, "first write made {requests} requests");
+            assert!(requests <= 3, "first write made {requests} requests");
             let (second, requests) = measure(|| black_box(&message).serialize());
             assert_eq!(second?, input);
             assert_eq!(requests, 1, "the second write only needs the output");
@@ -823,6 +822,93 @@ fn packed_wide_mixed_tail_stops_at_the_payload_boundary() {
             assert_eq!(calls, 0);
             assert_eq!(out, [42, -1, 2, 3, 4, 5, 1]);
         }
+    }
+}
+
+#[test]
+fn packed_wide_first_read_grows_once_after_nine_valid_values() {
+    use pbrs::rt::{PackedCodec, VarintI32};
+
+    let mut wire = Vec::new();
+    VarintI32::encode(&[-1; 16], &mut wire);
+    assert_eq!(wire.len(), 160);
+    for count in 9..=16 {
+        let mut out = Vec::new();
+        let (result, calls, bytes) =
+            measure_storage(|| VarintI32::decode(black_box(&wire[..count * 10]), &mut out));
+        result.unwrap();
+        assert_eq!(out, vec![-1; count]);
+        assert_eq!(calls, 1, "{count} negative IDs requested {bytes} bytes");
+        assert!(bytes <= 16 * size_of::<i32>());
+    }
+
+    // With only eight wide values, the block of singles grows directly
+    // from 8 to 24 slots. A speculative reservation could make that 32.
+    // A 1 looks like a valid tenth byte, but the prior bytes must continue.
+    for (wide, short, max_calls, max_slots) in [
+        (8, 16, 3, 4 + 8 + 24),
+        (9, 16, 2, 16 + 32),
+        (15, 9, 2, 16 + 32), // 159 payload bytes
+        (15, 10, 2, 16 + 32),
+        (15, 11, 1, 32),
+    ] {
+        let mut mixed = wire[..wide * 10].to_vec();
+        mixed.extend(std::iter::repeat_n(1, short));
+        let mut out = Vec::new();
+        let (result, calls, bytes) =
+            measure_storage(|| VarintI32::decode(black_box(&mixed), &mut out));
+        result.unwrap();
+        assert_eq!(out[..wide], vec![-1; wide]);
+        assert_eq!(out[wide..], vec![1; short]);
+        assert!(
+            calls <= max_calls && bytes <= max_slots * size_of::<i32>(),
+            "{wide} wide, {short} short requested {bytes} bytes in {calls} calls"
+        );
+    }
+}
+
+#[test]
+fn packed_wide_reservation_preserves_prefix_on_error() {
+    use pbrs::rt::{PackedCodec, VarintI32};
+
+    let ids = [i32::MIN; 16];
+    let mut wire = Vec::new();
+    VarintI32::encode(&ids, &mut wire);
+    let check = |input: &[u8], valid: usize| {
+        let mut out = Vec::new();
+        let (status, calls, bytes) =
+            measure_storage(|| VarintI32::decode(black_box(input), &mut out));
+        assert!(status.is_err());
+        assert_eq!(out, &ids[..valid]);
+        // Early failure must not pay for later, unverified values.
+        let max_slots = match valid {
+            0 => 0,
+            1..=4 => 4,
+            5..=8 => 4 + 8,
+            _ => 4 + 8 + 16,
+        };
+        assert!(
+            bytes <= max_slots * size_of::<i32>(),
+            "{valid} IDs requested {bytes} bytes in {calls} calls"
+        );
+
+        let mut supplied = Vec::with_capacity(1 + valid);
+        supplied.push(42);
+        let (status, calls) = measure(|| VarintI32::decode(black_box(input), &mut supplied));
+        assert!(status.is_err());
+        assert_eq!(calls, 0);
+        assert_eq!(supplied[0], 42);
+        assert_eq!(supplied[1..], ids[..valid]);
+    };
+
+    // Keep the same continuation bits, but make a tenth byte overflow.
+    for valid in 0..16 {
+        wire[valid * 10 + 9] = 2;
+        check(&wire, valid);
+        wire[valid * 10 + 9] = 1;
+    }
+    for end in 151..160 {
+        check(&wire[..end], 15);
     }
 }
 
