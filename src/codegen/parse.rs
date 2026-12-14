@@ -809,11 +809,13 @@ fn repeated_len_tag(num: u32) -> (String, usize) {
     (pattern, tag.len())
 }
 
-/// Typical child vectors start with four slots, leaving one for an append
-/// after three children. Look for a fourth tag before using a larger hint.
-/// Longer runs keep the existing growth policy. Only the merge loop consumes
-/// input, validates each child and adds it to the destination.
+/// Look ahead through at most four children. The first three normally fit in
+/// the initial vector with room for an append. If the run ends at four, bound
+/// the hint so that unrelated payloads cannot dictate the reservation. Only
+/// the merge loop consumes input, validates children and mutates their values.
 fn emit_repeated_message_run(src: &mut String, num: u32, st: &str, merge: &str) {
+    // Allow a second run up to twice the size, then an append and a merge.
+    const SPLIT_ROOM: usize = 4 + 8 + 2;
     let runtime = runtime_crate_path();
     let (pattern, width) = repeated_len_tag(num);
     let _ = writeln!(
@@ -826,7 +828,17 @@ fn emit_repeated_message_run(src: &mut String, num: u32, st: &str, merge: &str) 
                 let mut look = &data[e..];
                 let mut count = 1;
                 while let [{pattern}, first, tail @ ..] = look {{
-                    if count == 3 {{ {st}.reserve(hint); break; }}
+                    if count == 3 {{
+                        let ends_here = if *first < 128 {{
+                            tail.get(*first as usize..).is_some_and(|next| !next.starts_with(&[{pattern}]))
+                        }} else {{
+                            let mut end = {width};
+                            {runtime}::rt::read_len_span(look, &mut end).is_ok() && !look[end..].starts_with(&[{pattern}])
+                        }};
+                        let capacity = if ends_here {{ hint.min({SPLIT_ROOM}) }} else {{ hint }};
+                        {st}.reserve(capacity);
+                        break;
+                    }}
                     if *first >= 128 {{
                         let mut start = {width};
                         let ::core::result::Result::Ok((_, end)) = {runtime}::rt::read_len_span(look, &mut start) else {{ break; }};

@@ -4445,7 +4445,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [10, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.values.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[10]))
+                                        } else {
+                                            let mut end = 1;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[10])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.values.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -13369,7 +13378,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [130, 3, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.repeated_nested_message.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[130, 3]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[130, 3])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.repeated_nested_message.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -13442,7 +13460,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [138, 3, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_foreign_message.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[138, 3]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[138, 3])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_foreign_message.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -16068,7 +16095,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [154, 13, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_bool_wrapper.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[154, 13]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[154, 13])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_bool_wrapper.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -16141,7 +16177,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [162, 13, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_int32_wrapper.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[162, 13]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[162, 13])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_int32_wrapper.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -16214,7 +16259,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [170, 13, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_int64_wrapper.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[170, 13]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[170, 13])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_int64_wrapper.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -16287,7 +16341,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [178, 13, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_uint32_wrapper.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[178, 13]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[178, 13])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_uint32_wrapper.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -16360,7 +16423,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [186, 13, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_uint64_wrapper.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[186, 13]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[186, 13])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_uint64_wrapper.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -16433,7 +16505,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [194, 13, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_float_wrapper.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[194, 13]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[194, 13])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_float_wrapper.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -16506,7 +16587,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [202, 13, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_double_wrapper.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[202, 13]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[202, 13])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_double_wrapper.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -16579,7 +16669,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [210, 13, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_string_wrapper.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[210, 13]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[210, 13])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_string_wrapper.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -16652,7 +16751,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [218, 13, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_bytes_wrapper.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[218, 13]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[218, 13])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_bytes_wrapper.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -17035,7 +17143,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [186, 19, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_duration.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[186, 19]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[186, 19])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_duration.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -17108,7 +17225,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [194, 19, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_timestamp.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[194, 19]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[194, 19])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_timestamp.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -17181,7 +17307,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [202, 19, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_fieldmask.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[202, 19]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[202, 19])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_fieldmask.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -17254,7 +17389,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [218, 19, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_any.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[218, 19]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[218, 19])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_any.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -17327,7 +17471,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [226, 19, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_value.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[226, 19]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[226, 19])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_value.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -17400,7 +17553,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [234, 19, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_list_value.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[234, 19]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[234, 19])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_list_value.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -17473,7 +17635,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [242, 19, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_empty.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[242, 19]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[242, 19])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_empty.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -17546,7 +17717,16 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 let mut count = 1;
                                 while let [162, 20, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_struct.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[162, 20]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[162, 20])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_struct.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {

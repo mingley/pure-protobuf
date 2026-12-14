@@ -348,7 +348,16 @@ mod __gen_google_protobuf_struct_proto {
                                 let mut count = 1;
                                 while let [10, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.values.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[10]))
+                                        } else {
+                                            let mut end = 1;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[10])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.values.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {

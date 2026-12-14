@@ -5497,7 +5497,16 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                                 let mut count = 1;
                                 while let [130, 3, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.repeated_nested_message.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[130, 3]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[130, 3])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.repeated_nested_message.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -5570,7 +5579,16 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                                 let mut count = 1;
                                 while let [138, 3, first, tail @ ..] = look {
                                     if count == 3 {
-                                        self.cold_mut().repeated_foreign_message.reserve(hint);
+                                        let ends_here = if *first < 128 {
+                                            tail.get(*first as usize..)
+                                                .is_some_and(|next| !next.starts_with(&[138, 3]))
+                                        } else {
+                                            let mut end = 2;
+                                            ::pbrs::rt::read_len_span(look, &mut end).is_ok()
+                                                && !look[end..].starts_with(&[138, 3])
+                                        };
+                                        let capacity = if ends_here { hint.min(14) } else { hint };
+                                        self.cold_mut().repeated_foreign_message.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {

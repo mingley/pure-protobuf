@@ -2268,12 +2268,80 @@ fn repeated_runs_ignore_unrelated_payload_size() {
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
+fn repeated_child_growth_ignores_large_sibling_size() {
+    use pbrs::gencode::{NestedMessage, TestAllTypesProto3};
+    use pbrs::rt::{Bytes, encode_len_field};
+    use pbrs::{ClearAndParse, Parse};
+
+    let check = |extra: u8, wide: bool, size: usize| {
+        let mut data = Vec::new();
+        for v in 1..=3 {
+            encode_len_field(&mut data, 48, &[8, v]);
+        }
+        let mut fourth = vec![8, 4];
+        if wide {
+            // An unknown field takes the child length to 128.
+            encode_len_field(&mut fourth, 7, &[0; 124]);
+        }
+        encode_len_field(&mut data, 48, &fourth);
+        encode_len_field(&mut data, 15, &vec![7; size]);
+        for v in 5..=4 + extra {
+            encode_len_field(&mut data, 48, &[8, v]);
+        }
+        let input = Bytes::from_owner(data);
+        let (m, calls, bytes) = measure_storage(|| TestAllTypesProto3::parse_bytes(input.clone()));
+        let mut m = m.unwrap();
+        assert_eq!(m.optional_bytes().len(), size);
+        assert!(
+            m.repeated_nested_message()
+                .iter()
+                .map(|kid| kid.a())
+                .eq(1..=i32::from(4 + extra))
+        );
+        let (_, append_calls) =
+            measure(|| m.repeated_nested_message_mut().push(NestedMessage::new()));
+        let (result, merge_calls) = measure(|| m.merge_from_bytes(b"\x82\x03\x02\x08\x67"));
+        result.unwrap();
+        if extra <= 8 {
+            assert_eq!((append_calls, merge_calls), (0, 0));
+        }
+        let kids = m.repeated_nested_message();
+        assert_eq!(kids.len(), usize::from(extra) + 6);
+        assert_eq!(kids.get(kids.len() - 1).unwrap().a(), 103);
+        (calls, bytes)
+    };
+    for wide in [false, true] {
+        for extra in [0, 1, 4, 8, 16] {
+            assert_eq!(
+                check(extra, wide, 4096),
+                check(extra, wide, 65536),
+                "4 + {extra} children, wide={wide}"
+            );
+        }
+    }
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
 fn repeated_child_merge_keeps_completed_children_on_error() {
     use pbrs::gencode::TestAllTypesProto3;
     use pbrs::rt::Bytes;
     use pbrs::{ClearAndParse, Parse};
 
     for shared in [false, true] {
+        // The speculative length check for the fourth child must not
+        // reject a truncated field before merging its three predecessors.
+        let mut list = pbrs::gencode::ListValue::new();
+        let mut truncated = b"\x0a\x00\x0a\x00\x0a\x00\x0a\x80\x01".to_vec();
+        truncated.extend_from_slice(&[0; 32]);
+        let result = if shared {
+            list.merge_from_bytes_shared(Bytes::from_owner(truncated))
+        } else {
+            list.merge_from_bytes(&truncated)
+        };
+        assert!(result.is_err());
+        assert_eq!(list.values().len(), 3);
+
         let mut m = TestAllTypesProto3::parse(b"\x82\x03\x02\x08\x01").unwrap();
         // First a non-minimal length, then a non-minimal tag for field 48.
         // The last child's outer length is valid, but its varint is missing.
