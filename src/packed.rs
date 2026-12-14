@@ -104,18 +104,44 @@ fn reserve_packed_i64(elems: &[i64], out: &mut Vec<u8>) {
     }
 }
 
+// Negative int32 values sign-extend to ten bytes each. Check signs in
+// groups so a long run need not take a second scalar pass.
+fn reserve_negative_i32(elems: &[i32], out: &mut Vec<u8>) {
+    let mut rest = elems;
+    while let Some((chunk, tail)) = rest.split_first_chunk::<32>() {
+        // The sign bit survives AND only if every value is negative.
+        if chunk.iter().fold(-1, |bits, &v| bits & v) >= 0 {
+            break;
+        }
+        rest = tail;
+    }
+    // With a suffix, reserve just the capacity the scalar loop would
+    // reach by the first nonnegative value (10, 20, 40, ...).
+    let skipped = elems.len() - rest.len();
+    let slots = rest
+        .iter()
+        .position(|&v| v >= 0)
+        .map_or(elems.len(), |n| (skipped + n + 1).next_power_of_two());
+    // Rounding and multiplying can exceed Vec's limit on 32-bit.
+    if slots <= isize::MAX as usize / 10 {
+        out.reserve(slots * 10);
+    }
+}
+
 // Write the leading one-byte values together and leave the rest to
 // encode_varint, including sign extension for negative int32 values.
 #[inline(never)]
 fn encode_i32_prefix<'a>(elems: &'a [i32], out: &mut Vec<u8>) -> &'a [i32] {
-    // Up to eight bytes fit the initial allocation. Keep caller buffers
-    // on their usual append path too.
-    if elems.len() <= 8 || out.capacity() != 0 {
+    if elems.len() < 2 || out.capacity() != 0 {
         return elems;
     }
-    // Test the first eight together. Any sign or continuation bit rules
-    // out the block, without a scalar scan back to the start.
-    if elems[..8].iter().fold(0, |bits, &v| bits | v) as u32 >= 128 {
+    if elems[0] < 0 {
+        reserve_negative_i32(elems, out);
+        return elems;
+    }
+    // Up to eight one-byte values fit the initial allocation. Test
+    // the first eight together before looking for a longer run.
+    if elems.len() <= 8 || elems[..8].iter().fold(0, |bits, &v| bits | v) as u32 >= 128 {
         return elems;
     }
     let count = elems[8..]

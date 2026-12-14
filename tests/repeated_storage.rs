@@ -485,36 +485,75 @@ fn packed_int32_forwarding_allocates_the_payload_once() -> Result<(), Box<dyn st
     use pbrs::rt::Bytes;
     use pbrs::{Parse, Serialize};
 
-    let mut input = vec![0xda, 4, 16]; // packed_int32, 16 payload bytes
-    input.extend(1..=16);
-    for message in [
-        Message::parse(&input)?,
-        Message::parse_bytes(Bytes::copy_from_slice(&input))?,
-    ] {
-        let (first, requests) = measure(|| black_box(&message).serialize());
-        assert_eq!(first?, input);
-        // At most one request each for decoded IDs, encoded IDs and output.
-        assert!(requests <= 3, "first write made {requests} requests");
-        let (second, requests) = measure(|| black_box(&message).serialize());
-        assert_eq!(second?, input);
-        assert_eq!(requests, 1, "the second write only needs the output");
+    let mut small = vec![0xda, 4, 16]; // packed_int32, 16 payload bytes
+    small.extend(1..=16);
+    let mut negative = vec![0xda, 4, 0xa0, 1]; // 160 payload bytes
+    for _ in 0..16 {
+        negative.extend_from_slice(&[0xff; 9]);
+        negative.push(1); // -1
+    }
+    // One request each for encoded IDs and output. The decoded vector
+    // currently needs up to three requests for the negative values.
+    for (input, limit) in [(small, 3), (negative, 5)] {
+        for message in [
+            Message::parse(&input)?,
+            Message::parse_bytes(Bytes::copy_from_slice(&input))?,
+        ] {
+            let (first, requests) = measure(|| black_box(&message).serialize());
+            assert_eq!(first?, input);
+            assert!(requests <= limit, "first write made {requests} requests");
+            let (second, requests) = measure(|| black_box(&message).serialize());
+            assert_eq!(second?, input);
+            assert_eq!(requests, 1, "the second write only needs the output");
+        }
     }
     Ok(())
+}
+
+#[test]
+fn packed_int32_negative_values_allocate_one_payload() {
+    use pbrs::rt::{PackedCodec, VarintI32, encode_varint};
+
+    for len in [
+        1, 2, 3, 7, 8, 9, 10, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 513,
+    ] {
+        let ids: Vec<_> = [i32::MIN, -1, -128, -16384]
+            .into_iter()
+            .cycle()
+            .take(len)
+            .collect();
+        let mut expected = Vec::new();
+        for &id in &ids {
+            encode_varint(
+                &mut expected,
+                u64::from_ne_bytes(i64::from(id).to_ne_bytes()),
+            );
+        }
+        let mut out = Vec::new();
+        let ((), calls, bytes) = measure_storage(|| VarintI32::encode(black_box(&ids), &mut out));
+        assert_eq!(out, expected);
+        assert_eq!(
+            calls, 1,
+            "encoding {len} negative IDs requested {bytes} bytes"
+        );
+        assert_eq!(bytes, 10 * len);
+    }
 }
 
 #[test]
 fn packed_int32_writes_preserve_prefixes_and_sign_extension() {
     use pbrs::rt::{PackedCodec, VarintI32, encode_varint};
 
-    for len in [0, 1, 7, 8, 9, 10, 15, 16, 17, 33, 65] {
+    for len in [0, 1, 2, 3, 7, 8, 9, 10, 15, 16, 17, 31, 32, 33, 63, 64, 65] {
         for at in 0..=len {
-            for wide in [127, 128, 16384, i32::MAX, -1, i32::MIN] {
-                let mut ids = vec![7; len];
+            let short = [127, 128, 16384, i32::MAX, -1, i32::MIN].map(|v| (7, v));
+            for (fill, value) in short.into_iter().chain([(-1, 7), (i32::MIN, i32::MAX)]) {
+                let mut ids = vec![fill; len];
                 if at < len {
-                    ids[at] = wide;
+                    ids[at] = value;
                 }
-                // Compare to scalar appends. A wide value after a short
-                // prefix must not force a larger allocation sequence.
+                // Compare to scalar appends, including a single short
+                // value interrupting a run of negatives and vice versa.
                 let mut expected = Vec::new();
                 let ((), scalar_calls, scalar_bytes) = measure_storage(|| {
                     for &value in &ids {
@@ -527,7 +566,7 @@ fn packed_int32_writes_preserve_prefixes_and_sign_extension() {
                 assert_eq!(fresh, expected);
                 assert!(
                     calls <= scalar_calls && bytes <= scalar_bytes,
-                    "length {len}, index {at}, value {wide}, requested {calls}/{bytes} vs {scalar_calls}/{scalar_bytes}"
+                    "length {len}, fill {fill}, index {at}, value {value}, requested {calls}/{bytes} vs {scalar_calls}/{scalar_bytes}"
                 );
 
                 let mut out = Vec::with_capacity(3 + expected.len());
