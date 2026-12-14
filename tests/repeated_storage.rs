@@ -599,7 +599,7 @@ fn packed_int32_first_write_sizes_one_byte_values_once() {
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
-fn packed_int32_forwarding_reuses_short_shared_runs() -> Result<(), Box<dyn std::error::Error>> {
+fn packed_int32_forwarding_reuses_short_runs() -> Result<(), Box<dyn std::error::Error>> {
     use pbrs::gencode::TestAllTypesProto3 as Message;
     use pbrs::rt::Bytes;
     use pbrs::{Parse, Serialize};
@@ -621,19 +621,19 @@ fn packed_int32_forwarding_reuses_short_shared_runs() -> Result<(), Box<dyn std:
     signed.push(1); // -1, with its canonical sign extension
     // The same storage backs open enum values, including unknown numbers.
     let enumeration = vec![0xc2, 5, 4, 1, 0x80, 1, 0]; // packed_nested_enum
-    for (input, shared_limit) in [
-        (mixed, 1),
-        (short, 1),
-        (small, 1),
-        (signed, 1),
-        (negative, 3),
-        (enumeration, 1),
+    for (input, borrowed, shared) in [
+        (mixed, 2, 1),
+        (short, 2, 1),
+        (small, 2, 1),
+        (signed, 2, 1),
+        (negative, 3, 3),
+        (enumeration, 2, 1),
     ] {
         for (message, limit) in [
-            (Message::parse(&input)?, 3),
+            (Message::parse(&input)?, borrowed),
             (
                 Message::parse_bytes(Bytes::copy_from_slice(&input))?,
-                shared_limit,
+                shared,
             ),
         ] {
             let (first, requests) = measure(|| black_box(&message).serialize());
@@ -655,16 +655,43 @@ fn packed_int32_forwarding_reuses_short_shared_runs() -> Result<(), Box<dyn std:
         input.extend(1..=prefix);
         input.extend([0xff; 9]);
         input.push(1);
-        let msg = Message::parse_bytes(Bytes::copy_from_slice(&input))?;
-        let (first, requests) = measure(|| black_box(&msg).serialize());
-        assert_eq!(first?, input);
-        if prefix + 10 <= 32 {
-            assert_eq!(requests, 1, "prefix {prefix} before -1");
+        for (msg, limit) in [
+            (Message::parse(&input)?, 2),
+            (Message::parse_bytes(Bytes::copy_from_slice(&input))?, 1),
+        ] {
+            let (first, requests) = measure(|| black_box(&msg).serialize());
+            assert_eq!(first?, input);
+            if prefix + 10 <= 32 {
+                assert_eq!(requests, limit, "prefix {prefix} before -1");
+            }
+            assert_eq!(msg.packed_int32().get(usize::from(prefix)), Some(-1));
+            assert_eq!(msg.serialize()?, input);
         }
-        assert_eq!(msg.packed_int32().get(usize::from(prefix)), Some(-1));
-        assert_eq!(msg.serialize()?, input);
     }
     Ok(())
+}
+
+#[cfg(pbrs_std)]
+#[test]
+fn packed_int32_caches_only_the_private_window() {
+    use pbrs::rt::{PackedI32, Wire};
+
+    // Neither neighboring byte belongs to this run.
+    let frame = Wire::from_slice(&[99, 7, 0x80, 1, 9, 100]);
+    let expected = &frame.as_slice()[1..5];
+    let mut ids = PackedI32::new();
+    ids.append_wire(frame.window(1, 5)).unwrap();
+    let (first, calls, bytes) = measure_storage(|| black_box(&ids).packed_bytes().unwrap());
+    assert_eq!((calls, bytes), (1, expected.len()));
+    assert_eq!(first, expected);
+    let (second, calls) = measure(|| black_box(&ids).packed_bytes().unwrap());
+    assert_eq!(calls, 0);
+    assert!(std::ptr::eq(first, second));
+    let mut copy = ids.clone();
+    copy.push(42);
+    assert_eq!(copy.packed_bytes().unwrap(), &[7, 0x80, 1, 9, 42]);
+    assert!(ids.iter().copied().eq([7, 128, 9]));
+    assert_eq!(ids.packed_bytes().unwrap(), expected);
 }
 
 #[test]
@@ -683,12 +710,20 @@ fn packed_int32_normalizes_narrowed_values_before_forwarding() {
         (&[0x81, 0], vec![1]),
         (&mixed, expected),
     ] {
-        let mut ids = PackedI32::new();
-        ids.append_wire(Wire::from_bytes(Bytes::copy_from_slice(wire)))
-            .unwrap();
-        assert_eq!(ids.packed_bytes().unwrap(), canonical);
-        assert!(ids.append_bytes(&[0x80]).is_err());
-        assert_eq!(ids.packed_bytes().unwrap(), canonical);
+        for run in [
+            Wire::from_slice(wire),
+            Wire::from_bytes(Bytes::copy_from_slice(wire)),
+        ] {
+            let mut ids = PackedI32::new();
+            ids.append_wire(run).unwrap();
+            assert_eq!(ids.packed_bytes().unwrap(), canonical);
+            // Normalization has already decoded the IDs. Reading them
+            // afterwards should use those values, including narrowed -1.
+            let (_, requests) = measure(|| black_box(&ids).iter().len());
+            assert_eq!(requests, 0);
+            assert!(ids.append_bytes(&[0x80]).is_err());
+            assert_eq!(ids.packed_bytes().unwrap(), canonical);
+        }
     }
 }
 
@@ -724,7 +759,7 @@ fn packed_int32_readers_and_writers_agree_on_published_bytes() {
 
     let mut signed = vec![0xff; 9];
     signed.push(1);
-    for (input, values, mut canonical) in [
+    for (input, values, canonical) in [
         (vec![1; 15], vec![1; 15], vec![1; 15]),
         (vec![2; 16], vec![2; 16], vec![2; 16]),
         (vec![3; 17], vec![3; 17], vec![3; 17]),
@@ -734,9 +769,13 @@ fn packed_int32_readers_and_writers_agree_on_published_bytes() {
         (vec![0x81, 0], vec![1], vec![1]),
         (vec![0xff, 0xff, 0xff, 0xff, 15], vec![-1], signed),
     ] {
+        check(Wire::from_slice(&input), &values, canonical.clone());
+        check(Wire::from_bytes(Bytes::from(input)), &values, canonical);
+    }
+
+    fn check(input: Wire, values: &[i32], mut canonical: Vec<u8>) {
         let mut ids = PackedI32::new();
-        ids.append_wire(Wire::from_bytes(Bytes::from(input)))
-            .unwrap();
+        ids.append_wire(input).unwrap();
 
         // A reader can populate the values between two requests for the
         // encoding. Both writers must agree regardless of who finishes first.

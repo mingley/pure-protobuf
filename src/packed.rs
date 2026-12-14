@@ -266,9 +266,12 @@ fn canonical_i32_varints(buf: &[u8]) -> bool {
     }
     let mut pos = 0;
     while pos < buf.len() {
-        let start = pos;
+        if buf[pos] < 0x80 {
+            pos += 1;
+            continue;
+        }
         let raw = decode_varint(buf, &mut pos).expect("validated packed varint");
-        if raw != raw as i32 as u64 || (pos > start + 1 && buf[pos - 1] == 0) {
+        if raw != raw as i32 as u64 || buf[pos - 1] == 0 {
             return false;
         }
     }
@@ -641,10 +644,28 @@ impl<C: PackedCodec> Packed<C> {
     // Keep the two initializers out of each repeated size and write call.
     #[inline(never)]
     fn prepare_int32_bytes<'a>(&self, inner: &'a PackedInner<C>) -> &'a Vec<u8> {
-        if inner.can_forward_int32() {
-            return inner.encoded.get_or_init(Vec::new);
-        }
-        let values = self.as_slice();
+        let values = match (&inner.wire, inner.decoded.get()) {
+            (_, Some(values)) => values.as_slice(),
+            (Some(PackedRun::Window(wire)), None) => {
+                let bytes = wire.as_slice();
+                // Limit the extra scan to two decode windows.
+                if bytes.len() <= 32 && canonical_i32_varints(bytes) {
+                    if wire.is_shared() {
+                        return inner.encoded.get_or_init(Vec::new);
+                    }
+                    // Cache the private range once so repeated writes need no
+                    // offset checks. Decode values only on a later read or edit.
+                    return inner.encoded.get_or_init(|| bytes.to_vec());
+                }
+                // Reuse the checked range even when the payload needs decoding.
+                inner.decoded.get_or_init(|| {
+                    let mut out = Vec::new();
+                    let _ = C::decode(bytes, &mut out);
+                    out
+                })
+            }
+            _ => self.as_slice(),
+        };
         inner.encoded.get_or_init(|| {
             let mut out = Vec::new();
             C::encode(values, &mut out);
@@ -895,19 +916,6 @@ impl<C: PackedCodec> Packed<C> {
 }
 
 impl<C: PackedCodec> PackedInner<C> {
-    fn can_forward_int32(&self) -> bool {
-        let Some(PackedRun::Window(wire)) = &self.wire else {
-            return false;
-        };
-        // Private windows need offset checks on every write. A prior read
-        // already supplied values. Limit the extra scan to two decode windows.
-        if !wire.is_shared() || self.decoded.get().is_some() {
-            return false;
-        }
-        let bytes = wire.as_slice();
-        bytes.len() <= 32 && canonical_i32_varints(bytes)
-    }
-
     fn from_run(run: PackedRun) -> Box<Self> {
         Box::new(Self {
             wire: Some(run),
