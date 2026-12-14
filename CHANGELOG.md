@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `DynamicMessage::serialized_len()` now checks packed fixed-width values
+  in groups of eight. It still skips mismatched values and counts valid
+  ones after them. Update `pbrs` to use this with existing descriptors.
+
 - When a reflected message has just one known field and it is packed,
   `pbrs` now reuses the payload length while
   [writing to a caller's buffer](docs/evidence/reflection-preflight/README.md).

@@ -1950,14 +1950,7 @@ fn field_value_size<'a>(
         }
         FieldValue::Repeated(items) => {
             if field.packed && field.field_type.is_packable() {
-                // Only the length is needed. Naming a sink type here does
-                // not construct a vector or call the returned writer.
-                let (payload, _) = packed_payload::<Vec<u8>>(field.field_type, items);
-                if payload == 0 {
-                    0
-                } else {
-                    key_len_value_len(field.number, payload)
-                }
+                packed_field_size(field, items)
             } else {
                 items.iter().map(|v| scalar_size(field, v)).sum()
             }
@@ -2127,6 +2120,64 @@ fn write_packed_values(ty: FieldType, mut items: &[Value], out: &mut impl wire::
 }
 
 type PackedWriter<W> = fn(&[Value], &mut W);
+
+// Check a group before advancing. If a value has the wrong variant,
+// include the whole mixed group in the remaining scalar pass.
+#[inline(never)]
+fn grouped_fixed_len(items: &[Value], width: u64, len: impl Fn(&Value) -> u64 + Copy) -> u64 {
+    let mut rest = items;
+    while let Some((chunk, tail)) = rest.split_first_chunk::<8>() {
+        if !chunk.iter().all(|item| len(item) != 0) {
+            break;
+        }
+        rest = tail;
+    }
+    (items.len() - rest.len()) as u64 * width + rest.iter().map(len).sum::<u64>()
+}
+
+#[inline(always)]
+fn packed_field_size(field: &FieldDescriptor, items: &[Value]) -> u64 {
+    let number = field.number;
+    let ty = field.field_type;
+    macro_rules! fixed {
+        ($kind:ident) => {{
+            let width = if FieldType::$kind.default_wire() == WIRE_I32 {
+                4
+            } else {
+                8
+            };
+            let len = |v: &Value| packed_scalar_len(FieldType::$kind, v);
+            match items {
+                [only] => {
+                    return if len(only) == 0 {
+                        0
+                    } else {
+                        // A single fixed-width value has a one-byte length.
+                        tag_len(number, WIRE_LEN) + 1 + width
+                    };
+                }
+                _ if items.len() >= 8 => grouped_fixed_len(items, width, len),
+                _ => items.iter().map(len).sum(),
+            }
+        }};
+    }
+    let payload = match ty {
+        FieldType::Double => fixed!(Double),
+        FieldType::Float => fixed!(Float),
+        FieldType::Fixed64 => fixed!(Fixed64),
+        FieldType::Sfixed64 => fixed!(Sfixed64),
+        FieldType::Fixed32 => fixed!(Fixed32),
+        FieldType::Sfixed32 => fixed!(Sfixed32),
+        // The varint path reuses the writer's sizing loop. Naming a sink
+        // here does not construct a vector or call the returned writer.
+        _ => packed_payload::<Vec<u8>>(ty, items).0,
+    };
+    if payload == 0 {
+        0
+    } else {
+        key_len_value_len(number, payload)
+    }
+}
 
 // Select a length loop and its writer together. Both scalar helpers see
 // the same constant field type. DynamicMessage::push accepts any Value,

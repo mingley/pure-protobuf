@@ -2038,15 +2038,23 @@ fn pk18_packed_size_matches_written_values() {
                 Cardinality::Repeated,
                 Presence::Explicit,
             ))
+            .field(FieldDescriptor::new(
+                "flag",
+                2,
+                FieldType::Bool,
+                Cardinality::Optional,
+                Presence::Explicit,
+            ))
             .build();
-        let mut message = DynamicMessage::new(std::sync::Arc::new(desc));
+        let desc = std::sync::Arc::new(desc);
+        let mut message = DynamicMessage::new(desc.clone());
         message.push(1, Value::Bool(false));
         assert!(message.serialize().unwrap().is_empty());
         assert_eq!(message.serialized_len(), 0, "{kind:?}");
 
         message.push(1, valid.clone());
         message.push(1, Value::Bool(true));
-        message.push(1, valid);
+        message.push(1, valid.clone());
         let mut expected = vec![0x0a, 2 * width];
         for _ in 0..2 {
             expected.extend_from_slice(&1_u64.to_le_bytes()[..usize::from(width)]);
@@ -2058,6 +2066,42 @@ fn pk18_packed_size_matches_written_values() {
         message.encode(&mut output).unwrap();
         assert!(output.is_empty());
         assert_eq!(bytes, expected);
+
+        // Replace a value in every position, including the tail. Equal wire
+        // widths do not make different Value variants interchangeable.
+        let wrong = match kind {
+            FieldType::Fixed32 => Value::Int32(1),
+            FieldType::Fixed64 => Value::Int64(1),
+            _ if width == 4 => Value::Uint32(1),
+            _ => Value::Uint64(1),
+        };
+        let mut omitted = DynamicMessage::new(desc.clone());
+        for _ in 0..17 {
+            omitted.push(1, wrong.clone());
+        }
+        assert_reflected_output(&omitted, &[]);
+
+        let width = usize::from(width);
+        for n in [9, 128 / width, 128 / width + 1] {
+            let mut expected = vec![0x0a];
+            encode_varint_for_test(&mut expected, ((n - 1) * width) as u64);
+            expected.extend(1u64.to_le_bytes()[..width].repeat(n - 1));
+            for bad in 0..n {
+                let mut message = DynamicMessage::new(desc.clone());
+                for i in 0..n {
+                    let value = if i == bad { &wrong } else { &valid };
+                    message.push(1, value.clone());
+                }
+                assert_reflected_output(&message, &expected);
+                if bad == 8 {
+                    // Also size the mixed list during multi-field preflight.
+                    message.set(2, Value::Bool(true));
+                    let mut with_flag = expected.clone();
+                    with_flag.extend([0x10, 1]);
+                    assert_reflected_output(&message, &with_flag);
+                }
+            }
+        }
     }
 }
 
