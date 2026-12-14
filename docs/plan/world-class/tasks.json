@@ -21328,6 +21328,56 @@
    ]
   },
   {
+   "id": "GF-07am",
+   "title": "Compare retry admission after overlapping large and small requests",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07k"
+   ],
+   "read": [
+    "docs/retry-contract.md",
+    "pbrs-grpc/src/client/retry.rs",
+    "pbrs-grpc/tests/policy_retry.rs",
+    "docs/evidence/grpc-a6-stream-throttle-20261207/oracle.py",
+    "docs/evidence/grpc-a2-dns-20261208/go.mod"
+   ],
+   "write": [
+    "docs/grfc.md",
+    "docs/service-config.md",
+    "docs/gap-audit.md",
+    "docs/evidence/grpc-replay-throttle-20261212/"
+   ],
+   "deliverable": "Compare native, pinned grpc-go and grpcio on the same local server script with an explicit replay limit. Exercise a large unary or server-streaming request both alone and overlapping a small unary request.",
+   "accept": [
+    "Reproduce GF-07k and compare grpc-go at 4 MiB and 8 MiB. Check terminal status, handler starts and previous-attempt headers. Keep local admission distinct from replay refusal.",
+    "Require overlap at the server. Use a shared-channel retry probe and check recovery after successful calls. Count request payload bytes separately from transport overhead. Record how to reproduce the differences without treating this as a throughput test."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "Tested e09070d81f5204c2b5f36521ea173501e1f5bbde on 7c478c20a84578009c76d8b096874490660fcd7c. Replay commands and raw results in docs/evidence/grpc-replay-throttle-20261212/README.md#overlapping-a-large-and-a-small-call. With CPython 3.12, grpcio 1.84.0, Rust 1.100.0, protoc 35.1 and grpc-go dd51b1c90aaf on Go 1.27.4, all ten serial cases per client matched the saved native or grpcio results. A clean archive replay matched too.",
+    "Three identical overlap.py runs, each with 36 rows, 342 handler starts and 125,830,086 request payload bytes. A barrier required concurrent handlers for both RPC shapes. After a qualifying response above the replay limit, the next failing probe made two sends on native and three on each peer. All three saw two when the request fit, three for a fatal status or local rejection and two after recovery. A listed local send error reached zero large handlers.",
+    "Lowering maxTokens to four failed both native listed checks with one probe start as expected. cargo test --locked --offline -p pbrs-grpc --lib --test rpc --test gaps --test hostile --test message_size --test policy_retry passed 1,088 tests. Go vet and formatting passed.",
+    "The comparison preserves native A6 retry accounting. FL-09 still needs sustained outage traffic, admission failures, transport bytes and recovery timing. No throughput or latency claim."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "FL-09",
+    "GF-07"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

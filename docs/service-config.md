@@ -395,7 +395,12 @@ successes. Java and C-core truncate that ratio to `0.500`.
   rejected locally before dispatch costs zero. In the
   [same-channel comparison](evidence/grpc-replay-throttle-20261212/README.md),
   the next call made two attempts with the native client and three with
-  grpcio 1.84.0 after a qualifying response.
+  grpcio 1.84.0 and grpc-go `dd51b1c90aaf` after a qualifying response.
+  If you share a channel across request sizes, a large failure can
+  suppress a retry on a later small call. In the
+  [overlapping call test](evidence/grpc-replay-throttle-20261212/README.md#overlapping-a-large-and-a-small-call),
+  all three clients made two attempts when the large request fit the
+  replay buffer.
 - A successful sequential unary call credits `tokenRatio` up to the
   capacity, including on a method without a retry policy. A server refusal
   also applies on an unconfigured method. Other fatal statuses, local
