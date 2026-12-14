@@ -2323,6 +2323,73 @@ fn repeated_child_growth_ignores_large_sibling_size() {
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
+fn repeated_child_refill_preserves_siblings_and_merged_prefix() {
+    use pbrs::gencode::{NestedMessage, TestAllTypesProto3};
+    use pbrs::rt::{Bytes, encode_len_field};
+    use pbrs::{ClearAndParse, Parse, Serialize};
+
+    fn refill(m: &mut TestAllTypesProto3) -> (usize, usize) {
+        let mut child = NestedMessage::new();
+        child.set_a(101);
+        let (_, calls, bytes) = measure_storage(|| m.repeated_nested_message_mut().push(child));
+        let (result, merge_calls) = measure(|| m.merge_from_bytes(b"\x82\x03\x02\x08\x67"));
+        result.unwrap();
+        assert_eq!(merge_calls, 0);
+        (calls, bytes)
+    }
+
+    let fresh = refill(&mut TestAllTypesProto3::new());
+    let mut sibling = Vec::new();
+    encode_len_field(&mut sibling, 15, &[7; 4096]);
+    for (extra, wide) in [(0, false), (10, false), (16, false), (16, true)] {
+        let mut input = Vec::new();
+        for i in 1..=5 + extra {
+            let mut child = vec![8, i];
+            if wide && i == 5 {
+                encode_len_field(&mut child, 7, &[0; 124]);
+                assert_eq!(child.len(), 128);
+            }
+            encode_len_field(&mut input, 48, &child);
+            if i == 5 {
+                input.extend_from_slice(&sibling);
+            }
+        }
+        let input = Bytes::from_owner(input);
+        for reuse in [true, false] {
+            let mut m = TestAllTypesProto3::parse_bytes(input.clone()).unwrap();
+            assert!(
+                m.repeated_nested_message()
+                    .iter()
+                    .map(|v| v.a())
+                    .eq(1..=5 + i32::from(extra))
+            );
+            assert_eq!(m.serialized_len(), input.len());
+            if reuse {
+                m.repeated_nested_message_mut().clear();
+            } else {
+                m.set_repeated_nested_message([]);
+            }
+            assert_eq!(m.serialize().unwrap(), sibling);
+            // A replacement should have the same first insert cost as a fresh list.
+            assert_eq!(refill(&mut m), if reuse { (0, 0) } else { fresh });
+            // The next merge completes 105 before the truncated final child.
+            assert!(
+                m.merge_from_bytes(b"\x82\x03\x02\x08\x69\x82\x03\x80")
+                    .is_err()
+            );
+            assert!(
+                m.repeated_nested_message()
+                    .iter()
+                    .map(|v| v.a())
+                    .eq([101, 103, 105])
+            );
+            assert_eq!(m.optional_bytes(), &[7; 4096]);
+        }
+    }
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
 fn repeated_child_merge_keeps_completed_children_on_error() {
     use pbrs::gencode::TestAllTypesProto3;
     use pbrs::rt::Bytes;

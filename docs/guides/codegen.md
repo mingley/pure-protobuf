@@ -14,6 +14,7 @@ Tonic stubs and messages-only output are explicit options.
 | Read or mutate nested messages efficiently | [Lazy and owned storage](#owned-nested-message-fields), [selected fields](#box-selected-nested-fields) |
 | Check extension presence and defaults | [Typed Edition 2024 extensions](#read-and-write-typed-extensions) |
 | Append a batch to a repeated field | [Append repeated values](#append-repeated-values) |
+| Empty a list and manage its memory | [Reuse or release a list of messages](#reuse-or-release-a-list-of-messages) |
 | Check signed zero and NaN payloads | [Compare packed floats by their bits](#compare-packed-floats-by-their-bits) |
 | Replace a list with another message’s values | [Copy a repeated field](#copy-a-repeated-field) |
 | Retain selected byte payloads beyond a message | [Selected byte storage](bytes.md) |
@@ -162,6 +163,32 @@ Use `set_ids` to replace the field. If you already have a slice, passing
 You can also pass a filtered iterator directly. It may need to grow the
 buffer as it goes. See the [append comparison](../evidence/repeated-extend-20261212/README.md)
 for the cost of fresh and parsed messages.
+
+### Reuse or release a list of messages
+
+If you plan to refill a populated `repeated Child children` field soon,
+`batch.children_mut().clear()` keeps the space for the next batch.
+After an unusually large batch, use `batch.set_children([])` to return
+the list storage to the allocator. Both remove every child and leave
+the other fields alone.
+
+Try both with the bundled `ListValue` and the default `pbrs` features.
+
+```rust
+use pbrs::gencode::{ListValue, PbValue};
+
+let mut list = ListValue::new();
+list.values_mut().push(PbValue::new());
+list.values_mut().clear();
+assert!(list.values().is_empty());
+
+list.values_mut().push(PbValue::new());
+list.set_values([]);
+assert!(list.values().is_empty());
+```
+
+Even a short list can reserve extra space when a large field follows it
+on the wire. [See what each option keeps and what the next insert costs](../evidence/repeated-child-clear-20261214/README.md).
 
 ### Choose a type for negative numbers
 

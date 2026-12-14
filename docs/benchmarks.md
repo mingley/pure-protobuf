@@ -843,6 +843,14 @@ was close on this host. Reading every child favored Prost and writing to
 a reused buffer favored pbrs. [Compare both trials and see why they were
 held](evidence/repeated-child-limit-20261214/README.md).
 
+**Reusing the message?** After appending and merging one child each,
+`high_mut().clear()` kept 49,488 bytes for the next batch in pbrs.
+Prost's `high.clear()` kept 256. Refilling with two children made no
+allocation calls in either library. To give the storage back, use
+[`set_high([])`](guides/codegen.md#reuse-or-release-a-list-of-messages).
+The [refill comparison](evidence/repeated-child-clear-20261214/README.md)
+shows the cost of the next append.
+
 Read the saved measurements without building a benchmark. The first
 command checks four children before the payload and eight after it.
 The next two check five children and an append followed by a merge

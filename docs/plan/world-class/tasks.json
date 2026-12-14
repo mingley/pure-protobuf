@@ -5522,6 +5522,58 @@
    ]
   },
   {
+   "id": "PK-04bn",
+   "title": "Measure retained child storage across clear, replacement and refill",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04bm"
+   ],
+   "read": [
+    "src/repeated.rs",
+    "src/codegen/parse.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/repeated-child-limit-20261214/"
+   ],
+   "write": [
+    "tests/repeated_storage.rs",
+    "docs/guides/codegen.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "docs/evidence/repeated-child-clear-20261214/"
+   ],
+   "deliverable": "Measure storage kept after clearing or replacing a generated repeated message field and the next append and merge. Give users a tested way to release an oversized list without losing sibling fields.",
+   "accept": [
+    "Use the PK-04bm Batch with five children, 5 + 10, 5 + 16, a fifth length of 128 and 256 without a payload. Check equivalent edits, unchanged siblings, requests and retained storage for pbrs and Prost.",
+    "Exercise a public generated type with the default feature set, test wire order, first append, merge, replacement and a malformed suffix. Distinguish memory returned to the allocator from RSS. Keep the generator and runtime unchanged unless separate gates pass."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A4",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "Generated pbrs at a1d114b599831af7d52c72cc8fd7ccbf6c557cc4 and Prost 0.14.4, shared input on x86-64 Linux. After five small children, a 4 KiB sibling, an append and a merge, clearing retained 49,488 vs 256 layout bytes. With a 64 KiB sibling the counts were 786,768 vs 256. The first append and merge after clearing allocated nothing in either library.",
+    "Replacing the field returned the list storage in all seven cases. The next append requested 312 bytes in two calls vs 128 in one. Rebuilding the pinned consumer reproduced all 196 rows. See docs/evidence/repeated-child-clear-20261214/README.md for build.sh, saved results and counting scope. The initial parse still overreserves. Keep the next append and merge on split runs as controls. No runtime or speed change.",
+    "Run cargo test --locked -p pbrs --lib --test repeated_storage --test documentation. The repeated_child_refill test checks generated edits, cleared wire output, malformed suffixes and sibling preservation. The ListValue example in docs/guides/codegen.md ran in a standalone crate with default features."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
