@@ -28,26 +28,26 @@ Encoding excludes parsing and returns owned bytes. pbrs can reuse packed input.
 
 ### gRPC vs. Tonic 0.14.6
 
-**Dec 3, 2026 · [`bc4f20b`](docs/evidence/grpc-matched-endpoints-20261203/README.md).**
+**Dec 14, 2026 · [`240cf1a`](docs/evidence/grpc-endpoints-20261214/README.md).**
 All four pairings used Prost, one plaintext loopback connection, eight
 calls in flight and 1 KiB per message. These are medians across four runs.
 
 | Client → server | Unary RPC/s | Unary p99 | Four-reply RPC/s | Four-reply p99 |
 | --- | ---: | ---: | ---: | ---: |
-| Tonic → Tonic | 44,873 | 442 µs | 36,367 | 695 µs |
-| Tonic → pbrs-grpc | 54,592 | 426 µs | 36,902 | 727 µs |
-| pbrs-grpc → Tonic | 56,086 | 381 µs | 53,685 | 393 µs |
-| pbrs-grpc → pbrs-grpc | 83,690 | 264 µs | 43,372 | 755 µs |
+| Tonic → Tonic | 34,222 | 508 µs | 32,536 | 576 µs |
+| Tonic → pbrs-grpc | 37,937 | 506 µs | 30,512 | 692 µs |
+| pbrs-grpc → Tonic | 44,151 | 433 µs | 40,792 | 486 µs |
+| pbrs-grpc → pbrs-grpc | 57,691 | 320 µs | 40,674 | 580 µs |
 
-With a pbrs-grpc client, the native server delivered **1.50×** Tonic's unary
-throughput and **0.80×** its four-reply throughput (median paired ratios).
+Against a Tonic server, the native client reached **1.25×** Tonic's unary
+throughput. With the native client fixed, the native server reached **1.51×**
+on unary and **0.91×** on four replies. These are median paired ratios.
+[With TLS](docs/evidence/grpc-endpoints-20261214/README.md#tls), the native
+server took **1.50×** as long at p99 for four replies with the same client.
+These single-host runs measure fixed concurrency. [Scheduled load](docs/evidence/grpc-endpoints-20261214/README.md#scheduled-load)
+exceeded the generator lag limit.
 
-In a [Dec 11 client test at `7235370`](docs/evidence/grpc-client-four-reply-20261211/README.md),
-pbrs-grpc completed 99.19–99.68% of 16,000 four-reply offers/s against a
-Tonic server. Tonic's client completed 93.02–97.58%. Both missed the 99%
-target at 32,000/s. All results are from single-host tests.
-
-[All 140 comparisons](docs/evidence/readme-20261214/README.md#all-28-message-fixtures) · [CPU and allocations](docs/evidence/readme-20261214/README.md#grpc-with-the-same-codec) · [Reproduce the comparison](docs/evidence/readme-20261214/README.md#reproduce-the-comparison) · [Other workloads](docs/benchmarks.md)
+[All 140 protobuf comparisons](docs/evidence/readme-20261214/README.md#all-28-message-fixtures) · [gRPC CPU and allocations](docs/evidence/grpc-endpoints-20261214/README.md#plaintext) · [Reproduce both](docs/benchmarks/running.md) · [Other workloads](docs/benchmarks.md)
 
 <a id="quick-start-install-generate-use"></a>
 ## Quick start

@@ -17,7 +17,7 @@ For a shorter starting point, use the [documentation home](README.md).
 | Add authentication or metadata | [Interceptors guide](guides/interceptors.md) | [Greeter](../examples/greeter/src/lib.rs) |
 | Add health, reflection and useful errors | [Operations guide](guides/operations.md) | [Health tests](../pbrs-grpc/tests/health.rs), [reflection tests](../pbrs-grpc/tests/reflection.rs) |
 | Configure code generation | [Codegen guide](guides/codegen.md) | [Build integration tests](../tests/pbrs_build.rs) |
-| Compare performance with Prost and Tonic | [Latest results](benchmarks.md#prost-and-tonic-results) | [Replay the saved data](evidence/readme-20261214/README.md#reproduce-the-comparison) |
+| Compare performance with Prost and Tonic | [Latest results](benchmarks.md#prost-and-tonic-results) | [Replay both reports](benchmarks/running.md) |
 | Adopt pbrs from tonic/prost | [Migration guide](guides/migration.md) | [Tonic ports](../examples/tonic-ports/README.md) |
 | Share a server with axum | [Co-hosting example](../examples/axum-cohost/README.md) | [Example source](../examples/axum-cohost/src/main.rs) |
 | Keep tonic and use pbrs messages | [Adapter README](../protobuf-tonic/README.md) | [Adapter tests](../protobuf-tonic/tests/interop.rs) |

@@ -10,12 +10,14 @@ of 140 comparisons. Prost won 60, and 10 varied. Decoding and summing
 reading a generated Person took 325 ns and 256 ns respectively.
 [All five operations and 28 fixtures](evidence/readme-20261214/README.md#all-28-message-fixtures)
 
-**gRPC · December 3, 2026** · [Source `bc4f20b` and full matrix](evidence/grpc-matched-endpoints-20261203/README.md)
+**gRPC · December 14, 2026** · [Source `240cf1a` and full matrix](evidence/grpc-endpoints-20261214/README.md)
 
-With Prost at both ends and eight calls in flight over plaintext loopback,
-pbrs-grpc completed 83,690 unary RPC/s at 264 µs p99. Tonic 0.14.6 completed
-44,873 at 442 µs p99. With the native client fixed, Tonic's server was
-faster for four replies. [Compare one endpoint at a time and see newer streaming runs](evidence/readme-20261214/README.md#grpc-with-the-same-codec).
+With Prost at both ends and eight calls in flight on plaintext loopback,
+pbrs-grpc completed 57,691 unary RPC/s at 320 µs p99. Tonic 0.14.6 completed
+34,222 at 508 µs p99. With the native client fixed and TLS enabled, the
+Tonic server had lower four-reply p99 in all four blocks.
+[Compare endpoints, CPU and allocations](evidence/grpc-endpoints-20261214/README.md#plaintext)
+or [check scheduling lag before using the offered rates](evidence/grpc-endpoints-20261214/README.md#scheduled-load).
 
 Both comparisons are single-host observations. [Check qualification against
 the project targets](scoreboard.md#product-goals).
@@ -35,7 +37,7 @@ the project targets](scoreboard.md#product-goals).
 | Runtime descriptors and reflection | [Pool reuse, reloads and per-operation costs](evidence/reflection-person-20261207/pool-reuse/README.md) · [CPU and allocations against prost-reflect](evidence/reflection-person-20261207/parse-cost/README.md) · [Dense, sparse, unknown and empty messages](evidence/reflection-person-20261207/field-lookup-empty/README.md) | [Reflection replay](evidence/reflection-person-20261207/README.md#replay) |
 | Protoc code generation | [Generator CPU and output checks](benchmarks/scaling-20261119.md#generate-source-by-file) | [Codegen benchmarks](benchmarks/running.md#code-generation-and-consumer-builds) |
 | Payload sharing and gRPC-Web text | [Copy counts, buffer ownership and encoder timings](zero-copy.md) | [Per-operation copy and sharing counters](../bench/devloop/README.md) |
-| Native gRPC client | [Matched clients and servers](evidence/readme-20261214/README.md#grpc-with-the-same-codec) · [Queued and live uploads](benchmarks/scaling-20261119.md#fully-queued-client-uploads) | [RPC benchmarks](benchmarks/running.md#grpc-client-and-server) |
+| Native gRPC client | [Matched clients and servers](evidence/grpc-endpoints-20261214/README.md) · [Queued and live uploads](benchmarks/scaling-20261119.md#fully-queued-client-uploads) | [RPC benchmarks](benchmarks/running.md#grpc-client-and-server) |
 | Native gRPC server | [First-reply timing and CPU at matched load](evidence/grpc-first-reply-20261207/README.md) · [Short-stream throughput, both tails and CPU against Tonic](evidence/grpc-writer-availability-20261207/terminal-grant/README.md) · [Request memory and streaming throughput](benchmarks/scaling-20261119.md#native-rpc-storage) | [RPC benchmarks](benchmarks/running.md#grpc-client-and-server) |
 
 Each result applies to its dated source, workload and host. Follow the raw captures

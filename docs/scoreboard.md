@@ -28,7 +28,7 @@ requires matched operations and workloads. A broad ranking also needs an indepen
 | --- | --- | --- |
 | Pure-Rust wire kernel ≥1.5× Google upb and C++ | A dense late-field parse took 283 ns in Rust, 126 ns in C/upb and 139 ns in C++. | C++ decode allocations, generated extension handling and the per-operation CPU target. [Kernel results](#wire-kernel) |
 | Generated bindings ≥3× Prost | On `754d694`, pbrs won 70 of 140 comparisons in all three processes and reached 3× in seven. Prost won 60 and 10 varied. | Owned decode, full reads, map ownership, reflection and duplicate children still have losses. [Bindings results](#generated-bindings-and-reflection) |
-| Each gRPC endpoint ≥3× Tonic's successful throughput and at most one third of its p50 and p99 latency | On `bc4f20b` the native client reached 1.19× unary throughput with a fixed Tonic server. In separate one-host four-reply tests at 16,000 offers/s, the native client and server each met the admission and p99 budget twice. Both clients missed a 2,000/s block. | Compare sustained throughput at the same p99 and error budget and latency at equal offered load on independent hosts. [Transport results](#grpc-client-and-server) |
+| Each gRPC endpoint ≥3× Tonic's successful throughput and at most one third of its p50 and p99 latency | On `240cf1a` native unary throughput reached 1.25× for the client and 1.51× for the server in paired plaintext runs. All 32 constant-rate runs without reply delays exceeded the scheduling lag limit. | Compare sustained throughput at the same p99 and error budget and latency at equal offered load on independent hosts. [Transport results](#grpc-client-and-server) |
 
 ### Wire kernel
 
@@ -262,9 +262,15 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
 
 ### gRPC client and server
 
-[Compare the four endpoint pairings](evidence/readme-20261214/README.md#grpc-with-the-same-codec)
-on `bc4f20b` and the later single-endpoint streaming tests separately.
-The paired ratios below refer to the source and load named in each study.
+[December 14, `240cf1a`](evidence/grpc-endpoints-20261214/README.md) held the
+Tonic server fixed to compare clients and the native client fixed to compare
+servers. Median TLS unary throughput ratios were 1.18× and 1.28× respectively.
+With four replies over TLS the native server took 1.37–2.08× as long as
+Tonic at p99 with that client. These are fixed-concurrency observations.
+[Scheduled tests](evidence/grpc-endpoints-20261214/README.md#scheduled-load)
+exceeded the generator lag limit even at 2,000 offers/s. Applying the same
+check to the December 11 client runs below also excludes all 16 without
+added reply gaps from matched-rate latency comparisons.
 
 - With a fixed Tonic/Prost server, the native client served 99.19% and 99.68%
   of 16,000 four-reply offers/s. Tonic served 97.58% and 93.02%. Completion

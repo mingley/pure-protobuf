@@ -30,7 +30,7 @@ The two plan files are authoritative for live ownership. These rows order the wo
 | --- | --- | --- |
 | Google-generated protobuf wire kernel | At least 1.5× direct upb C **and** generated C++ for every applicable equivalent operation. | Simple known fields and five clone shapes miss the target. Some official API and field semantics still differ. |
 | Native Rust bindings | At least 3× Prost per generated operation, with native descriptors and reflection. Compare dynamic operations with `prost-reflect`. | At `754d694`, [7 of 140 comparisons](evidence/readme-20261214/README.md#protobuf-with-owned-output) reached 3× in all three processes. Prost won 60, including 23 construction cases. Several generated schema shapes and migration APIs are incomplete. |
-| Native gRPC client **and** server | Each endpoint sustains at least 3× Tonic's successful throughput at the same tail/error budget and at most one third of its p50 and p99 at the same offered load. | [Both endpoints have local throughput and latency measurements](evidence/readme-20261214/README.md#grpc-with-the-same-codec). The streaming server has measured losses. Production/parity and independent-host comparisons remain open. |
+| Native gRPC client **and** server | Each endpoint sustains at least 3× Tonic's successful throughput at the same tail/error budget and at most one third of its p50 and p99 at the same offered load. | [Both endpoints have local throughput and latency measurements](evidence/grpc-endpoints-20261214/README.md). The streaming server has measured losses. Production/parity and independent-host comparisons remain open. |
 
 In the tables, **tested** means a named consumer or peer passed the stated scope. **Partial** means a subset has evidence. **Missing** means there is a source-level absence or a concrete counterexample. **Unmeasured** covers a comparison without qualifying evidence. **Boundary** records an explicit product or upstream scope decision. A skipped case or absent artifact remains visible. The dated references distinguish an executed observation from source inspection.
 
@@ -82,6 +82,18 @@ The feature inventory covers every A/G filename at the inspected [upstream propo
 Production transport uses the [in-tree backend derived from `h2` 0.4.19](../pbrs-grpc/src/h2_backend/README.md). H2-01 found too little attributable cost to justify a replacement. H2-16 can revisit that decision with multi-core profiles, frame/wakeup costs and a measured bottleneck. [Backend decision and measurements](decisions/h2-engine.md) · [Pinned dependencies](../Cargo.lock)
 
 ### Endpoint performance
+
+[SB-27n at `240cf1a`](evidence/grpc-endpoints-20261214/README.md) completed
+1,048,576 timed RPCs across the four Prost pairings, with and without TLS.
+With the Tonic server fixed, native client unary throughput reached 1.25×
+on plaintext and 1.18× on TLS. With the native client fixed, the server
+reached 1.51× and 1.28× respectively. Four-reply TLS server p99 was
+1.37–2.08× Tonic's in every block. Keep the zero-filled comparison as a
+control. Repeat that pair with full payload checks, record first reply and
+completion separately and isolate each endpoint on its own core. All 32
+[constant-rate runs without reply delays](evidence/grpc-endpoints-20261214/README.md#scheduled-load)
+exceeded the scheduling lag limit. Resolve RX-10 before using those rates
+for capacity or tail claims. Earlier results follow at their original pins.
 
 | Experiment | Admission, timing and cost | Missing comparison |
 | --- | --- | --- |

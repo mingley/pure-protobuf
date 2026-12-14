@@ -22502,6 +22502,72 @@
    "implementer": "Codex"
   },
   {
+   "id": "SB-27n",
+   "title": "Refresh the four-way Prost endpoint comparison over plaintext and TLS",
+   "status": "done",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "SB-27a",
+    "SB-27b",
+    "SB-27g"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/grpc-matched-endpoints-20261203/",
+    "scripts/build-rpc-bench.py",
+    "scripts/grpc-load-smoke.py",
+    "docs/evidence/grpc-client-four-reply-20261211/"
+   ],
+   "write": [
+    "docs/evidence/grpc-endpoints-20261214/",
+    "README.md",
+    "docs/benchmarks.md",
+    "docs/scoreboard.md",
+    "docs/gap-audit.md",
+    "docs/benchmarks/running.md",
+    "docs/README.md",
+    "docs/documentation-map.md",
+    "docs/parity.md",
+    "docs/evidence/readme-20261214/README.md"
+   ],
+   "deliverable": "Show how the current native client and server each compare with Tonic on one connection. Keep codec, fixed concurrency and scheduled offers separate and retain losses.",
+   "accept": [
+    "Use a verified release build with identical Prost messages and all four client/server pairings. Record both RPC shapes, both security modes, completed calls, median and tail, CPU and separately instrumented allocations.",
+    "Retain sample files and a cheap replay with negative controls. Keep timing and allocation build identities distinct. Check scheduling lag before interpreting the separate fixed-rate test. Keep the public comparison tied to the measured revision."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C1",
+    "C2",
+    "C3",
+    "C5",
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "E3"
+   ],
+   "relates": [
+    "SB-27",
+    "RX-10",
+    "RX-12",
+    "SV-09"
+   ],
+   "evidence": [
+    "Dev-loop on 240cf1a2f92ee13e307026f3062cf1b0da598f28. See docs/evidence/grpc-endpoints-20261214/README.md for the exact release build commands, four paired blocks, raw results and limits. Both endpoints used Prost 0.14.4. The timing and counting builds used separate binaries and matched source locks.",
+    "1,048,576 timed calls across the four native/Tonic 0.14.6 pairings, split equally between plaintext and TLS. A separate 98,304 calls estimated allocation slopes. With a fixed native client, the native server took 1.37–2.08× Tonic p99 on four-reply TLS streams. Repeat with verified contents, isolated cores, first-reply and completion timing before attributing that cost.",
+    "The full-body schedule compared each endpoint at 2,000–32,000 offers/s. All 32 measured runs without reply delays exceeded the 10% generator lag limit. RX-10 and the per-endpoint capacity and matched-latency gates remain open. No release or hosted performance workflow.",
+    "Replay from the repository root with python3 -B docs/evidence/grpc-endpoints-20261214/report.py and python3 -B docs/evidence/grpc-endpoints-20261214/test_report.py. The controls cover wrong roles, TLS, populations, timing, binaries and incomplete schedules. Run cargo test --locked -p pbrs --test documentation and python3 -B scripts/plan-lint.py."
+   ],
+   "implementer": "Codex"
+  },
+  {
    "id": "PK-32i",
    "title": "Stabilize generated size calculations across code placements",
    "status": "done",

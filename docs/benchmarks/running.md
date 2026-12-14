@@ -2,10 +2,17 @@
 
 [Results](../benchmarks.md) · [Measurement rules](../benchmark-contract.md)
 
-To verify the [README comparison](../../README.md#benchmarks) without a build,
-run `python3 -B docs/evidence/readme-20261214/summary.py` from the repository
-root. [Rerun both comparisons](../evidence/readme-20261214/README.md#rerun-locally)
-to collect new results.
+To check the [README tables](../../README.md#benchmarks) without a Rust
+build, run these commands from the repository root with Python 3.12.
+
+```sh
+python3 -B docs/evidence/readme-20261214/summary.py --codec-only
+python3 -B docs/evidence/grpc-endpoints-20261214/report.py
+```
+
+To collect fresh results, use the [Prost survey](../evidence/readme-20261214/README.md#rerun-locally)
+and the [gRPC comparison with Tonic](../evidence/grpc-endpoints-20261214/README.md#run-the-clients-and-servers).
+Each has a separate source revision and build procedure.
 
 Run commands from the repository root with Rustup, Python 3 and `protoc`
 installed. Rustup selects Rust 1.100.0 for this checkout. When comparing

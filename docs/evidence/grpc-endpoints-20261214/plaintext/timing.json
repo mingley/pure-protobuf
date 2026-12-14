@@ -1,0 +1,103 @@
+{
+  "mode": "timing",
+  "source": {
+    "commit": "240cf1a2f92ee13e307026f3062cf1b0da598f28",
+    "tree": "3aff6ebb2a5aa7da6477b027118f22c562940256",
+    "locks": {
+      "Cargo.lock": "8cd050208e255f73f6fcc843861053b8dc31d4389856f98dcf0bb7da4d1ac6e1",
+      "rpc-bench/Cargo.lock": "1b13241d594059a6da5ba4263cb3b4d2d34a3e21db108848ebb2796e0cdd1b70"
+    }
+  },
+  "tools": {
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)"
+  },
+  "binary_sha256": "42436d087264781145f0cacafe6c2fc6379ab627c1b099ad038fd78b3b504bce",
+  "cargo_command": [
+    "cargo",
+    "build",
+    "--locked",
+    "--release",
+    "--manifest-path",
+    "rpc-bench/Cargo.toml",
+    "--no-default-features",
+    "--message-format=json"
+  ],
+  "kernel": "6.18.64",
+  "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+  "affinity": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "clock_ticks_per_second": 100,
+  "cpu_quota_period": "400000 100000",
+  "cgroup_start": {
+    "usage_usec": 224624934927,
+    "user_usec": 198593828281,
+    "system_usec": 26031106645,
+    "nice_usec": 0,
+    "nr_periods": 1792632,
+    "nr_throttled": 20858,
+    "throttled_usec": 970788839,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  },
+  "workload": {
+    "payload_bytes": 1024,
+    "compression": "identity",
+    "connections": 1,
+    "in_flight": 8,
+    "tls": false,
+    "codec": "prost",
+    "workers": 2,
+    "stream_messages": 4,
+    "response_channel_depth": 8
+  },
+  "cgroup_end": {
+    "usage_usec": 224695717332,
+    "user_usec": 198634405057,
+    "system_usec": 26061312274,
+    "nice_usec": 0,
+    "nr_periods": 1792955,
+    "nr_throttled": 20858,
+    "throttled_usec": 970788839,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  },
+  "cells": [
+    {"tls": false, "block": 1, "client": "native", "server": "native", "shape": "unary", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 74859.18748786433, "duration_ns": 218864251, "p50_ns": 91728, "p99_ns": 338022, "client_cpu_s": 0.28, "server_cpu_s": 0.11},
+    {"tls": false, "block": 1, "client": "native", "server": "tonic", "shape": "unary", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 46957.011944655525, "duration_ns": 348914876, "p50_ns": 156935, "p99_ns": 434512, "client_cpu_s": 0.28, "server_cpu_s": 0.33},
+    {"tls": false, "block": 1, "client": "tonic", "server": "tonic", "shape": "unary", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 33178.136847137794, "duration_ns": 493819170, "p50_ns": 213120, "p99_ns": 610275, "client_cpu_s": 0.62, "server_cpu_s": 0.61},
+    {"tls": false, "block": 1, "client": "tonic", "server": "native", "shape": "unary", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 31112.369388031602, "duration_ns": 526607273, "p50_ns": 247011, "p99_ns": 498388, "client_cpu_s": 0.78, "server_cpu_s": 0.19},
+    {"tls": false, "block": 1, "client": "native", "server": "native", "shape": "server_stream", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 25306.618200415087, "duration_ns": 647419575, "p50_ns": 231257, "p99_ns": 1695237, "client_cpu_s": 0.77, "server_cpu_s": 0.66},
+    {"tls": false, "block": 1, "client": "native", "server": "tonic", "shape": "server_stream", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 35453.161777191526, "duration_ns": 462130856, "p50_ns": 207992, "p99_ns": 508503, "client_cpu_s": 0.53, "server_cpu_s": 0.62},
+    {"tls": false, "block": 1, "client": "tonic", "server": "tonic", "shape": "server_stream", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 33803.50165200069, "duration_ns": 484683515, "p50_ns": 233640, "p99_ns": 449999, "client_cpu_s": 0.73, "server_cpu_s": 0.52},
+    {"tls": false, "block": 1, "client": "tonic", "server": "native", "shape": "server_stream", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 26879.968050637977, "duration_ns": 609524534, "p50_ns": 274872, "p99_ns": 746780, "client_cpu_s": 0.93, "server_cpu_s": 0.47},
+    {"tls": false, "block": 2, "client": "native", "server": "tonic", "shape": "server_stream", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 45889.68160873987, "duration_ns": 357030152, "p50_ns": 143514, "p99_ns": 589685, "client_cpu_s": 0.37, "server_cpu_s": 0.41},
+    {"tls": false, "block": 2, "client": "tonic", "server": "native", "shape": "server_stream", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 41817.03255515198, "duration_ns": 391802072, "p50_ns": 165453, "p99_ns": 528352, "client_cpu_s": 0.53, "server_cpu_s": 0.42},
+    {"tls": false, "block": 2, "client": "native", "server": "native", "shape": "server_stream", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 47472.9918401449, "duration_ns": 345122550, "p50_ns": 140185, "p99_ns": 538628, "client_cpu_s": 0.42, "server_cpu_s": 0.36},
+    {"tls": false, "block": 2, "client": "tonic", "server": "tonic", "shape": "server_stream", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 33235.99855511852, "duration_ns": 492959463, "p50_ns": 225819, "p99_ns": 501092, "client_cpu_s": 0.56, "server_cpu_s": 0.69},
+    {"tls": false, "block": 2, "client": "native", "server": "tonic", "shape": "unary", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 41345.849806860075, "duration_ns": 396267100, "p50_ns": 182008, "p99_ns": 431558, "client_cpu_s": 0.41, "server_cpu_s": 0.49},
+    {"tls": false, "block": 2, "client": "tonic", "server": "native", "shape": "unary", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 35399.794539022085, "duration_ns": 462827545, "p50_ns": 175964, "p99_ns": 614010, "client_cpu_s": 0.59, "server_cpu_s": 0.19},
+    {"tls": false, "block": 2, "client": "native", "server": "native", "shape": "unary", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 65649.43250324961, "duration_ns": 249568037, "p50_ns": 106870, "p99_ns": 299685, "client_cpu_s": 0.35, "server_cpu_s": 0.14},
+    {"tls": false, "block": 2, "client": "tonic", "server": "tonic", "shape": "unary", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 41298.212121148266, "duration_ns": 396724196, "p50_ns": 175092, "p99_ns": 477586, "client_cpu_s": 0.44, "server_cpu_s": 0.38},
+    {"tls": false, "block": 3, "client": "tonic", "server": "native", "shape": "unary", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 40474.36439258504, "duration_ns": 404799439, "p50_ns": 186079, "p99_ns": 513610, "client_cpu_s": 0.62, "server_cpu_s": 0.17},
+    {"tls": false, "block": 3, "client": "tonic", "server": "tonic", "shape": "unary", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 31301.98750445063, "duration_ns": 523417243, "p50_ns": 242224, "p99_ns": 491297, "client_cpu_s": 0.81, "server_cpu_s": 0.65},
+    {"tls": false, "block": 3, "client": "native", "server": "tonic", "shape": "unary", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 33917.63154106384, "duration_ns": 483052597, "p50_ns": 197201, "p99_ns": 602503, "client_cpu_s": 0.42, "server_cpu_s": 0.52},
+    {"tls": false, "block": 3, "client": "native", "server": "native", "shape": "unary", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 48269.12583092925, "duration_ns": 339430220, "p50_ns": 163125, "p99_ns": 307391, "client_cpu_s": 0.48, "server_cpu_s": 0.13},
+    {"tls": false, "block": 3, "client": "tonic", "server": "native", "shape": "server_stream", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 34144.65022197597, "duration_ns": 479840909, "p50_ns": 205098, "p99_ns": 642920, "client_cpu_s": 0.62, "server_cpu_s": 0.42},
+    {"tls": false, "block": 3, "client": "tonic", "server": "tonic", "shape": "server_stream", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 31836.451980080124, "duration_ns": 514630211, "p50_ns": 213791, "p99_ns": 651988, "client_cpu_s": 0.61, "server_cpu_s": 0.55},
+    {"tls": false, "block": 3, "client": "native", "server": "tonic", "shape": "server_stream", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 55377.15785525187, "duration_ns": 295862060, "p50_ns": 126364, "p99_ns": 369820, "client_cpu_s": 0.36, "server_cpu_s": 0.38},
+    {"tls": false, "block": 3, "client": "native", "server": "native", "shape": "server_stream", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 45654.003831336166, "duration_ns": 358873234, "p50_ns": 138652, "p99_ns": 621817, "client_cpu_s": 0.43, "server_cpu_s": 0.4},
+    {"tls": false, "block": 4, "client": "tonic", "server": "tonic", "shape": "server_stream", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 26667.41634051926, "duration_ns": 614382728, "p50_ns": 278838, "p99_ns": 651287, "client_cpu_s": 0.88, "server_cpu_s": 0.8},
+    {"tls": false, "block": 4, "client": "native", "server": "native", "shape": "server_stream", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 35693.33282724208, "duration_ns": 459021299, "p50_ns": 207111, "p99_ns": 485348, "client_cpu_s": 0.64, "server_cpu_s": 0.43},
+    {"tls": false, "block": 4, "client": "tonic", "server": "native", "shape": "server_stream", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 25719.810634063866, "duration_ns": 637018687, "p50_ns": 291417, "p99_ns": 740341, "client_cpu_s": 0.97, "server_cpu_s": 0.63},
+    {"tls": false, "block": 4, "client": "native", "server": "tonic", "shape": "server_stream", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 35694.018913769134, "duration_ns": 459012476, "p50_ns": 211037, "p99_ns": 463756, "client_cpu_s": 0.59, "server_cpu_s": 0.6},
+    {"tls": false, "block": 4, "client": "tonic", "server": "tonic", "shape": "unary", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 35266.0177234383, "duration_ns": 464583218, "p50_ns": 206754, "p99_ns": 524957, "client_cpu_s": 0.56, "server_cpu_s": 0.63},
+    {"tls": false, "block": 4, "client": "native", "server": "native", "shape": "unary", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 49732.26774502801, "duration_ns": 329444056, "p50_ns": 159369, "p99_ns": 332689, "client_cpu_s": 0.46, "server_cpu_s": 0.13},
+    {"tls": false, "block": 4, "client": "tonic", "server": "native", "shape": "unary", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 47996.01647124622, "duration_ns": 341361663, "p50_ns": 156104, "p99_ns": 350411, "client_cpu_s": 0.49, "server_cpu_s": 0.16},
+    {"tls": false, "block": 4, "client": "native", "server": "tonic", "shape": "unary", "rpc_count": 16384, "outcomes": {"attempted_rpcs": 16384, "completed_rpcs": 16384, "dispatched_rpcs": 16384, "failed_rpcs": 0, "offered_rpcs": 16384, "queue_overflows": 0, "status_errors": {}, "successful_rpcs": 16384, "timeouts": 0, "unfinished_rpcs": 0, "unstarted_rpcs": 0}, "samples": 16384, "client_tls": [], "server_tls": [], "qps": 51373.861348094026, "duration_ns": 318917044, "p50_ns": 149664, "p99_ns": 346505, "client_cpu_s": 0.39, "server_cpu_s": 0.35}
+  ]
+}

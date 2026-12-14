@@ -4,8 +4,9 @@
 
 The protobuf comparison ran on December 14, 2026 at [`754d694`](https://github.com/mingley/pure-protobuf/commit/754d694109c62f02c819677773a38f73bf65f70b)
 on Linux with an AMD EPYC 9V74. The gRPC table uses a separate December 3
-build and keeps Prost on both endpoints. The December 14 gRPC release build
-exceeded available memory, so there is no new endpoint result for that revision.
+build and keeps Prost on both endpoints. The first December 14 gRPC build exceeded available memory.
+[The follow-up on `240cf1a`](../grpc-endpoints-20261214/README.md) completed
+both plaintext and TLS using the same release profile.
 See the [benchmark contract](../../benchmark-contract.md) for qualification criteria.
 
 ## Protobuf with owned output
