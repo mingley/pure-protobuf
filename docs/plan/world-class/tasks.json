@@ -4025,6 +4025,62 @@
    ]
   },
   {
+   "id": "PK-04am",
+   "title": "Avoid copying an entire borrowed message for a small packed varint run",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04al"
+   ],
+   "read": [
+    "docs/evidence/packed-empty-wire-20261214/",
+    "src/codegen/parse.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-sparse-input-20261214/",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Bound copying on the first sparse packed varint before a large sibling on borrowed input, or document a measured counterexample and the next alternative.",
+   "accept": [
+    "Reproduce the previous 64 KiB order effect on TestAllTypesProto3. Keep both input owners, first reads, caller wire and validation. Include a case where subsequent fields benefit from a shared parent.",
+    "Compare generated consumers with the base and matched Prost. Check allocations, simulated instructions, CPU and elapsed time, tails, full forwarding, cloning, edits and split runs before accepting a change.",
+    "Test the public entry points and pinned compatibility gates for any runtime change. Record tradeoffs, reproducible commands and the next experiment in the audit."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "PK-19",
+    "BM-03"
+   ],
+   "evidence": [
+    "PK-04am at 5cb5db3fd3a12eb03af71936c88928141d308b2f vs 77e9d382842fa38d1ab3b7ffa34e52a71f0f5b3b. Run cargo test --locked -p pbrs --test repeated_storage one_byte_packed_run and python3 -B docs/evidence/packed-sparse-input-20261214/compare_runs.py. See adjacent README.md for field order, CPU, tails, allocations, controls.py and both rejected variants.",
+    "One byte before another field now stays in the packed field allocation if no backing wire exists yet. On TestAllTypesProto3, ID 7 before a 64 KiB sfixed32 batch took four requests for 66,352 bytes vs five for 131,920. Both shared orders and reversed slice stayed at 66,376. Slice and shared APIs matched pinned protoc and upb for all 256 one-byte inputs followed by a sibling and another ID.",
+    "Generated Batch full read at 64 KiB cut simulated instructions 27.75% and ran 1.23× as fast as base and 3.96–4.00× as fast as Prost by CPU. Dev-loop only. 18/35 reached 3× on paired CPU and elapsed time including deferred operations. Six trailed. The clone cycle missed 3× on individual p50 and its p99 worsened on one CPU. Populated Rpc32 forwarding took 1–1.4% more CPU in longer pairs. The static table increased clone instructions 3.19%. Extending to final and empty runs broke the 1% work limit on seven controls.",
+    "381 focused stable tests and 332 on Rust 1.85 passed. All 13 bundled bindings matched. Three v35.1 conformance runs through Edition 2023 each passed 5,631 binary/JSON and 909 text cases. 248 tests passed in 20 Rust suites with seven documented exclusions. See evidence for alloc-only, frozen consumers and lint checks.",
+    "Next isolate two-byte payloads with ID 300 and two one-byte IDs before fixed and bytes siblings. Keep each owner, the empty prefix case, split runs, full forwarding, clone cycles and ordinary reads in the comparison. Check 368 vs 16 requested bytes on a lone ID separately."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

@@ -226,6 +226,29 @@ cargo test --locked -p pbrs --test codegen_compat frozen_parsers_merge
 
 [Compare the two paths and the cost of sending a batch](evidence/packed-loop-20261212/README.md).
 
+### Parse a small ID before a large batch
+
+**Do I have to put the ID last?** No. Suppose your message has
+`repeated int32 ids = 1;` followed by `repeated sfixed32 samples = 2;`.
+When `ids` contains just 7, the first three bytes are `0a 01 07`.
+The last byte holds the whole ID.
+
+**On main, unreleased.** When parsing a borrowed slice, `pbrs` can
+keep that byte in the field and leave the values undecoded until you
+read them. In a [64 KiB example](evidence/packed-sparse-input-20261214/README.md),
+this avoids copying the entire input for the ID. The samples still
+require storage. An ID of 300 takes two bytes, and a later `bytes` field
+can still need a copy of the whole input.
+
+Generated parsers that call `append_varint_run` get this change when
+you update the runtime. For older code, [regenerate the bindings](../README.md#quick-start-install-generate-use).
+Run the [field order comparison](evidence/packed-sparse-input-20261214/README.md#replay)
+or try the regression test in a checkout.
+
+```sh
+cargo test --locked -p pbrs --test repeated_storage one_byte_packed_run
+```
+
 ### Parse a field sent in several runs
 
 A sender can write the same packed field more than once in a message.
