@@ -3753,6 +3753,61 @@
    ]
   },
   {
+   "id": "PK-04ah",
+   "title": "Measure and reduce small packed field storage through the first read",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04ag"
+   ],
+   "read": [
+    "docs/evidence/packed-first-allocation-20261213/",
+    "src/packed.rs",
+    "src/lazy.rs",
+    "tests/repeated_storage.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-small-storage-20261213/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Trace zero, one and four IDs through generated parse, reads and drop with both input ownership modes. Test holding short copied payloads in the existing boxed storage without growing empty fields. If a new representation slows unrelated reads, check a one-byte static backing on the original layout. Require the same controls before shipping.",
+   "accept": [
+    "Keep generated clients matched with Prost. Verify per-stage allocation requests and bytes on both sides, full-read CPU and elapsed time, instructions, tails and the prior 40 cases. Retain cached reads, edits, long messages, frame and owner controls.",
+    "Exercise first and second reads, cloning, canonicalization, failed appends, valid merges, first writes and the cutoff through public APIs. Keep shared windows, private backing and lazy validation behavior. Check empty message footprint and field size.",
+    "Apply the development limits to the small borrowed reads and other primary cases. Keep the prior implementation if a control regresses. Record a reproducible result and next step. Check stable, MSRV, documentation, peers and conformance."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "evidence": [
+    "PK-04ah from 9c51f10c76da58ccefb0a4bc96f80c92a0e7b95c. Tests at e1a8c9aec148231d3fa9005ce56d9c56de95c937. The production runtime is unchanged. Run python3 -B docs/evidence/packed-small-storage-20261213/check_stages.py and python3 -B docs/evidence/packed-small-storage-20261213/reads.py. See the same directory’s README for the patches, controls and repeat commands.",
+    "Dev-loop only. For one ID, the current parser needs two requests for 128 bytes on borrowed input and one for 104 on shared input. Both need another 32 bytes on first read. Neither needs a request on second read or drop. Prost 0.14.4 needs one request for 32 bytes in total. All three storage alternatives missed the 1% limit.",
+    "Keeping up to 16 bytes in the field box saved a request and 169 instructions on 11 targets. Six full reads slowed on both CPUs, including the longer repeats. Both builds trailed Prost on 38/48 and reached 3× on 0/48. Moving the copy into a separate function retained four slowdowns. The one-byte table regressed four one-byte IDs from 1,003 to 1,015 instructions. Neither follow-up went beyond profiles, stage counts and ten timing controls.",
+    "Run cargo test --locked -p pbrs --test repeated_storage small_packed_runs -- --nocapture and cargo test --locked -p pbrs --lib packed::wire_tests. Stable 387, Rust 1.85 325, Google conformance 6,540 per pass and 248 upstream-entry tests passed. Next trace the 104-byte box through mutation, serialization and clone. Check sparse messages, cold and cached writes and shared lifetimes before changing its layout."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03"
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

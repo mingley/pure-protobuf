@@ -301,10 +301,19 @@ fn check_ids() -> Result<(), pbrs::ParseError> {
 }
 ```
 
-If you already have a shared `Bytes` buffer, pass it to `parse_bytes`.
-In the [16-ID test](../tests/repeated_storage.rs) this cut allocation
-requests during parsing from three to two. Creating the buffer and
-reading the IDs are separate costs.
+**Should I use `parse` or `parse_bytes` for a few IDs?** Start with
+the buffer your application already has. If you need to keep a `Bytes`
+handle, compare `parse(input.as_ref())` with `parse_bytes(input.clone())`.
+The clone lets the parser share storage. It also adds work.
+
+For [one packed ID](evidence/packed-small-storage-20261213/README.md#choosing-an-input),
+the slice path used three allocation requests for 160 bytes through the
+first read. The shared path used two for 136 bytes. The slice path
+took 54–55 ns of CPU and the shared path took 84–85 ns on the two local
+runs. Both figures include dropping the message. If you can move the
+buffer into `parse_bytes`, measure that separately. To inspect the
+requests per stage without rebuilding, run
+`python3 -B docs/evidence/packed-small-storage-20261213/check_stages.py`.
 
 If all you need to do is forward a message, you can skip iterating over
 the IDs. The parser checks the packed bytes immediately. It can defer

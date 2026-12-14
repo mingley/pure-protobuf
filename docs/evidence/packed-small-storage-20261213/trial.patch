@@ -1,0 +1,103 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index 8735b0f..2890808 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -314,7 +314,7 @@ macro_rules! fixed_codec {
+                 let Some(inner) = self.inner.as_mut() else {
+                     let wire = Wire::from_slice(buf);
+                     self.inner = Some(Box::new(PackedInner {
+-                        wire: Some(wire),
++                        wire: Some(PackedRun::Window(wire)),
+                         decoded: OnceLock::new(),
+                         encoded: OnceLock::new(),
+                     }));
+@@ -328,7 +328,7 @@ macro_rules! fixed_codec {
+                     return $name::decode(buf, items);
+                 }
+                 let Some(first) = inner.wire.take() else {
+-                    inner.wire = Some(Wire::from_slice(buf));
++                    inner.wire = Some(PackedRun::Window(Wire::from_slice(buf)));
+                     return Ok(());
+                 };
+                 // Both inputs are valid fixed-width payloads. Divide before
+@@ -388,8 +388,46 @@ fn retain_packed_run(wire: Wire) -> Wire {
+     }
+ }
+
++// A borrowed payload needs an owned copy before parse returns. Keep short
++// copies in the space already reserved for a Wire, leaving shared windows,
++// fixed-width runs and the empty field representation alone.
++const SHORT_RUN: usize = 16;
++
++#[derive(Clone)]
++enum PackedRun {
++    Window(Wire),
++    Inline { bytes: [u8; SHORT_RUN], len: u8 },
++}
++
++impl PackedRun {
++    fn copy_from_slice(buf: &[u8]) -> Self {
++        if buf.len() > SHORT_RUN {
++            return Self::Window(Wire::from_slice(buf));
++        }
++        let mut bytes = [0; SHORT_RUN];
++        bytes[..buf.len()].copy_from_slice(buf);
++        Self::Inline {
++            bytes,
++            len: buf.len() as u8,
++        }
++    }
++
++    #[inline]
++    fn as_slice(&self) -> &[u8] {
++        match self {
++            Self::Window(w) => w.as_slice(),
++            Self::Inline { bytes, len } => &bytes[..usize::from(*len)],
++        }
++    }
++
++    #[cfg(test)]
++    fn is_shared(&self) -> bool {
++        matches!(self, Self::Window(w) if w.is_shared())
++    }
++}
++
+ struct PackedInner<C: PackedCodec> {
+-    wire: Option<Wire>,
++    wire: Option<PackedRun>,
+     decoded: OnceLock<Vec<C::Elem>>,
+     encoded: OnceLock<Vec<u8>>,
+ }
+@@ -533,14 +571,14 @@ impl<C: PackedCodec> Packed<C> {
+             match &mut self.inner {
+                 None => {
+                     self.inner = Some(Box::new(PackedInner {
+-                        wire: Some(Wire::from_slice(buf)),
++                        wire: Some(PackedRun::copy_from_slice(buf)),
+                         decoded: OnceLock::new(),
+                         encoded: OnceLock::new(),
+                     }));
+                     return Ok(());
+                 }
+                 Some(inner) if inner.wire.is_none() && inner.decoded.get().is_none() => {
+-                    inner.wire = Some(Wire::from_slice(buf));
++                    inner.wire = Some(PackedRun::copy_from_slice(buf));
+                     return Ok(());
+                 }
+                 // Keep Wire's length limit even when a merge skips the copy.
+@@ -592,13 +630,13 @@ impl<C: PackedCodec> Packed<C> {
+         match self.inner.as_mut() {
+             None => {
+                 self.inner = Some(Box::new(PackedInner {
+-                    wire: Some(retain_packed_run(w)),
++                    wire: Some(PackedRun::Window(retain_packed_run(w))),
+                     decoded: OnceLock::new(),
+                     encoded: OnceLock::new(),
+                 }));
+             }
+             Some(i) if i.decoded.get().is_none() && i.wire.is_none() => {
+-                i.wire = Some(retain_packed_run(w));
++                i.wire = Some(PackedRun::Window(retain_packed_run(w)));
+             }
+             Some(inner) => return inner.append_validated(w.as_slice()),
+         }
