@@ -230,23 +230,32 @@ cargo test --locked -p pbrs --test codegen_compat frozen_parsers_merge
 
 **Do I have to put the ID last?** No. Suppose your message has
 `repeated int32 ids = 1;` followed by `repeated sfixed32 samples = 2;`.
-When `ids` contains just 7, the first three bytes are `0a 01 07`.
-The last byte holds the whole ID.
+A two-byte packed payload might hold one ID or two. For example,
+the first byte below is the field tag and the second gives the payload
+length in bytes.
 
-**On main, unreleased.** When parsing a borrowed slice, `pbrs` can
-keep that byte in the field and leave the values undecoded until you
-read them. In a [64 KiB example](evidence/packed-sparse-input-20261214/README.md),
-this avoids copying the entire input for the ID. The samples still
-require storage. An ID of 300 takes two bytes, and a later `bytes` field
-can still need a copy of the whole input.
+| Wire bytes in hex | Decoded IDs |
+| --- | --- |
+| `0a 01 07` | `[7]` |
+| `0a 02 ac 02` | `[300]` |
+| `0a 02 07 00` | `[7, 0]` |
+| `0a 00  0a 02 ac 02` | `[300]` |
 
-Generated parsers that call `append_varint_run` get this change when
-you update the runtime. For older code, [regenerate the bindings](../README.md#quick-start-install-generate-use).
-Run the [field order comparison](evidence/packed-sparse-input-20261214/README.md#replay)
-or try the regression test in a checkout.
+**On main, unreleased.** For a borrowed slice, `pbrs` can keep the
+first [one-byte](evidence/packed-sparse-input-20261214/README.md)
+or [two-byte](evidence/packed-prefix-20261214/README.md) packed run
+in the field itself. It validates the bytes immediately and decodes
+the values on demand. An empty run before the ID also avoids a copy.
+The samples still require storage. Longer ID runs and a later `bytes`
+field can still require a copy of the entire input.
+
+Generated parsers that call `append_varint_run` benefit when you update
+the runtime. For older code, [regenerate the bindings](../README.md#quick-start-install-generate-use).
+[Compare both field orders with Prost](evidence/packed-prefix-20261214/README.md#replay)
+or try the regression tests in a checkout.
 
 ```sh
-cargo test --locked -p pbrs --test repeated_storage one_byte_packed_run
+cargo test --locked -p pbrs --test repeated_storage byte_packed_run
 ```
 
 ### Parse a field sent in several runs

@@ -4081,6 +4081,62 @@
    ]
   },
   {
+   "id": "PK-04an",
+   "title": "Limit parent copies for two-byte packed integer prefixes",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04am"
+   ],
+   "read": [
+    "docs/evidence/packed-sparse-input-20261214/",
+    "src/codegen/parse.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-prefix-20261214/",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Reduce copying when a two-byte packed run precedes a large sibling, or record why the alternative fails the work rule.",
+   "accept": [
+    "Reproduce ID 300 before 64 KiB of fixed samples and compare two one-byte values. Include a preceding empty run, a later bytes field, reordered fields, shared input, malformed runs and caller scratch.",
+    "Compare generated consumers with base and Prost across complete reads, clones, writes and ordinary controls with both clocks, tails and allocator and instruction costs.",
+    "Check public parsers, pinned peers and compatibility for changed code. Update the audit with tested revisions, replay and remaining losses."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "PK-19",
+    "BM-03"
+   ],
+   "evidence": [
+    "PK-04an at a554a82f721734ed6524dbc866c05289af5f71bd vs b8b3bbdbf15058640ccf831928f247ad5825691f. Run cargo test --locked -p pbrs --test repeated_storage byte_packed_run and python3 -B docs/evidence/packed-prefix-20261214/prefix.py. See the adjacent README.md for recheck.py, peer checks, allocation probes, profiles, latency distributions and six rejected layouts.",
+    "A first short borrowed varint payload stays in the field after validation. Empty runs can skip backing storage. ID 300 or two small IDs before 64 KiB of fixed samples request 66,352 vs 131,920 bytes in TestAllTypesProto3. Shared input and a bytes sibling still have their prior costs in Batch.",
+    "Dev-loop on two logical CPUs of one host, 16 pairs each. Full Batch read with ID 300 cut simulated instructions 27.75% and ran 1.25× as fast as base and 3.91–3.97× as fast as Prost 0.14.4 by CPU. No case exceeded the 1% work limit. Both revisions reached 3× on 31/53 paired CPU and elapsed medians including deferred reads. Six still trailed Prost. The ID 300 cycle missed 3× on individual p50.",
+    "Both generated Rust input APIs matched Python protobuf 7.35.1 upb on 65,536 two-byte payloads and protoc 35.1 on 121 combinations. All 13 bundled bindings matched. Google v35.1 conformance through Edition 2023, 248 shared Rust checks with seven exclusions, stable, Rust 1.85, no-default, embedded, offline consumers and cargo-deny passed. No Edition 2024, transport or direct kernel speed claim.",
+    "Next separate the lone ID's three requests for 344 bytes vs Prost's one for 16. Recheck populated forwarding and unread ID 7 batch cloning, 1.2–2.4% more CPU in longer checks. Keep mixed runs, field order, ownership and full cycles. A three-byte prefix can still copy the entire input."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

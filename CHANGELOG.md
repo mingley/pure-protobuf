@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- When a [one-byte packed ID precedes a large batch](docs/benchmarks.md#parse-a-small-id-before-a-large-batch),
-  `pbrs` can now keep the byte in the field without copying the entire
-  input. This applies to borrowed slices. Existing generated parsers
-  that call `append_varint_run` benefit with a runtime update.
+- When a [short packed ID run precedes a large batch](docs/benchmarks.md#parse-a-small-id-before-a-large-batch),
+  `pbrs` can now keep one or two payload bytes in the field without
+  copying the entire borrowed input. An empty run can also skip the
+  copy. Existing generated parsers that call `append_varint_run` benefit
+  with a runtime update.
 
 - Regenerated `pbrs` parsers now skip allocating field storage for
   [empty packed runs](docs/benchmarks.md#parse-a-field-sent-in-several-runs).
