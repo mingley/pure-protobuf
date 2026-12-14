@@ -274,6 +274,50 @@ fn lazy_packed_runs_apply_the_root_frame_sharing_policy() {
 }
 
 #[test]
+fn short_borrowed_runs_keep_lazy_storage_and_merge_only_after_validation() {
+    assert_eq!(size_of::<PackedI64>(), size_of::<usize>());
+    for len in [1, 2, 15, 16, 17] {
+        let mut data = vec![1; len];
+        let mut ids = PackedI64::new();
+        ids.append_bytes(&data).unwrap();
+        data.fill(0);
+        assert!(ids.append_bytes(&[0x80]).is_err());
+        let inner = ids.inner.as_deref().unwrap();
+        assert!(inner.decoded.get().is_none());
+        let snapshot = ids.clone();
+        ids.append_bytes(&[0x82, 0]).unwrap();
+        assert!(
+            ids.iter()
+                .copied()
+                .eq(std::iter::repeat_n(1, len).chain([2]))
+        );
+        assert!(snapshot.iter().copied().eq(std::iter::repeat_n(1, len)));
+    }
+}
+
+#[test]
+fn single_byte_storage_preserves_custom_payloads_and_checks_builtin_varints() {
+    for byte in u8::MIN..=u8::MAX {
+        let mut custom = Packed::<Custom>::new();
+        custom.append_bytes(&[byte]).unwrap();
+        let inner = custom.inner.as_deref().unwrap();
+        assert!(inner.decoded.get().is_none());
+        assert_eq!(inner.wire.as_ref().unwrap().as_slice(), &[byte]);
+        assert_eq!(custom.as_slice(), &[byte % 2]);
+
+        let mut ids = PackedI64::new();
+        if byte < 0x80 {
+            ids.append_bytes(&[byte]).unwrap();
+            assert_eq!(ids.packed_bytes(), Some([byte].as_slice()));
+            assert_eq!(ids.as_slice(), &[i64::from(byte)]);
+        } else {
+            assert!(ids.append_bytes(&[byte]).is_err());
+            assert!(ids.is_empty());
+        }
+    }
+}
+
+#[test]
 fn varint_runs_keep_the_first_payload_lazy_and_reuse_shared_input() {
     let data = [0x0a, 2, 0x81, 0];
     let mut root = None;

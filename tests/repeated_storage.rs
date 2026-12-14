@@ -876,6 +876,62 @@ fn final_packed_field_leaves_caller_wire_reusable() {
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
+fn small_packed_runs_outlive_their_input() -> Result<(), Box<dyn std::error::Error>> {
+    use pbrs::gencode::TestAllTypesProto3;
+    use pbrs::rt::Bytes;
+    use pbrs::{Parse, Serialize};
+
+    // Check a single byte and an overlong final 1 on field 76. The input
+    // may disappear before a clone or the original decodes its values.
+    for len in [1_u8, 2, 4, 15, 16, 17] {
+        let mut input = vec![0xe2, 4, len];
+        let count = if len == 1 {
+            input.push(1);
+            1
+        } else {
+            input.extend(std::iter::repeat_n(1, usize::from(len - 2)));
+            input.extend([0x81, 0]);
+            len - 1
+        };
+        let owner = Bytes::copy_from_slice(&input);
+        let shared = owner.clone();
+        let (a, slice) = measure(|| TestAllTypesProto3::parse(black_box(&input)));
+        let (b, share) = measure(|| TestAllTypesProto3::parse_bytes(black_box(shared)));
+        input.fill(0);
+        drop(input);
+        drop(owner);
+        eprintln!("{len} bytes: {slice} slice and {share} shared requests during parse");
+        assert!(share <= 2);
+        assert!(slice <= 3);
+        let mut canonical = vec![0xe2, 4, count];
+        let expected_sum = i64::from(count);
+        let count = usize::from(count);
+        canonical.extend(std::iter::repeat_n(1, count));
+        for original in [a?, b?] {
+            let mut edited = original.clone();
+            edited.packed_int64_mut().push(7);
+            assert!(
+                edited
+                    .packed_int64()
+                    .iter()
+                    .eq(std::iter::repeat_n(1, count).chain([7]))
+            );
+            assert_eq!(original.serialize()?, canonical);
+            assert!(
+                original
+                    .packed_int64()
+                    .iter()
+                    .eq(std::iter::repeat_n(1, count))
+            );
+            let (sum, calls) = measure(|| original.packed_int64().iter().sum::<i64>());
+            assert_eq!((sum, calls), (expected_sum, 0));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
 fn packed_varint_parse_reuses_an_existing_shared_input() -> Result<(), Box<dyn std::error::Error>> {
     use pbrs::gencode::TestAllTypesProto3;
     use pbrs::rt::Bytes;
