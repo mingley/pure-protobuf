@@ -3969,6 +3969,62 @@
    ]
   },
   {
+   "id": "PK-04al",
+   "title": "Avoid allocating storage on empty packed wire runs",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04ak"
+   ],
+   "read": [
+    "docs/evidence/packed-sparse-storage-20261214/",
+    "src/packed.rs",
+    "src/lazy.rs",
+    "src/codegen/naming.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-empty-wire-20261214/",
+    "src/codegen/parse.rs",
+    "src/generated/",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Avoid allocating a field group when the decoder sees an empty packed payload. Preserve length validation, varint offset handling, merge order and nonempty behavior.",
+   "accept": [
+    "Reproduce the TestAllTypesProto3 allocation through the public slice and Bytes APIs. Include varints, fixed width, non-minimal lengths, existing data, split and malformed inputs. Compare output and errors with independent implementations.",
+    "Measure work, CPU, elapsed time and tails against the base and matched Prost. Check sparse and populated reads, nonempty runs, shared ownership, forwarding, edits and complete cycles. Keep changes only within the development limits.",
+    "Check bundled regeneration, generated consumers, stable, MSRV, alloc-only, conformance, official compatibility and docs. Record losses and next steps."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "PK-19",
+    "BM-03"
+   ],
+   "evidence": [
+    "PK-04al at 23d33a7c95a9f4af3b5594c563d9def2e3cdc00c vs 05b96f55935335c1f71618b720117bdc0c48fbeb. Run cargo test --locked -p pbrs --test repeated_storage empty_packed_runs and python3 -B docs/evidence/packed-empty-wire-20261214/compare_runs.py. The adjacent README.md includes replay, profiles, tails, controls.py and the rejected alternative.",
+    "Regenerated parsers skip the mutable field lookup after validating a zero length. Both public input APIs used one 592-byte allocation on TestAllTypesProto3 before and zero after. Merging an empty run with a populated sibling no longer copies the whole borrowed input. Pinned protoc and Python upb agreed on eight outputs and four rejections.",
+    "Dev-loop only. One empty Rpc32 run took 194 vs 491 simulated instructions, no requests vs one for 224 bytes and 2.15–2.18× Prost by CPU. Three of 37 cases reached 3× including a deferred read. Thirteen still trailed Prost. Nonempty varint runs cost four extra instructions each. Populated forwarding took about 3% longer in the smaller consumer. Reject skipping the lookup only when storage is absent. It retained a 65,552-byte copy and raised work over 1% in three controls.",
+    "Stable passed 379 focused tests and Rust 1.85 passed 330. All 13 bundled files matched. Three conformance runs through Edition 2023 each passed 5,631 binary/JSON and 909 text cases. The official Rust consumer passed 248 tests across 20 suites with seven documented exclusions. See the evidence for alloc-only, generated consumers and docs.",
+    "Next use sibling.rs to compare one int32 ID before and after a 64 KiB packed sfixed32 batch. Isolate the first nonfinal borrowed varint copy without regressing populated forwarding, shared input retention, split runs, malformed values, first reads, clones or full cycles."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

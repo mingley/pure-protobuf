@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Regenerated `pbrs` parsers now skip allocating field storage for
+  [empty packed runs](docs/benchmarks.md#parse-a-field-sent-in-several-runs).
+  Merging an empty run preserves earlier values and still checks the length.
+
 - Regenerated `pbrs` bindings now [skip allocating storage](docs/benchmarks.md#replace-or-refill-a-packed-field)
   when you assign an empty batch to an absent packed field. The setter
   still clears existing values.

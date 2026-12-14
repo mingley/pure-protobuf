@@ -233,6 +233,20 @@ For example, it can write 32 sensor readings at a time. Each group has
 its own tag and byte length. Assemble the complete message before calling
 `Parse::parse`. The generated accessor returns the readings in wire order.
 
+**Can an empty run clear a list?** No. For `repeated int32 ids = 6;`,
+the hex bytes `32 01 07  32 00  32 01 09` contain three packed runs.
+The middle run has length zero. The result is `[7, 9]`. To clear a
+list in memory, [use `msg.set_ids([])`](#replace-or-refill-a-packed-field).
+
+**On main, unreleased.** The parser checks the length, then skips
+allocating a [separate field group](upb.md#layout-specialization) for
+an empty run. Inline fields keep their existing behavior. Regenerate
+with the same checkout for [your Cargo build](../README.md#quick-start-install-generate-use)
+and runtime, or rebuild the [standalone plugin](guides/codegen.md#installation)
+and rerun `protoc`. [Compare the costs](evidence/packed-empty-wire-20261214/README.md)
+or run
+`cargo test --locked -p pbrs --test repeated_storage empty_packed_runs`.
+
 **How many slots should I reserve?** For `int64`, three payload bytes
 can hold two values (`07 80 01` encodes 7 and 128) or three (`01 02 03`
 encodes 1, 2 and 3). Sending those two runs produces five values. If
