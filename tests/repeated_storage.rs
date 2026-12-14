@@ -525,6 +525,50 @@ fn packed_short_read_checks_each_continuation_bit() {
 }
 
 #[test]
+fn packed_mixed_short_read_matches_scalar_growth_through_an_edit() {
+    use pbrs::rt::{PackedCodec, VarintI32, decode_varint};
+
+    // Cover every continuation pattern after eight complete one-byte IDs.
+    for tail in 1..=7 {
+        for mask in 0..(1 << tail) {
+            let mut wire: Vec<u8> = (1..=8).collect();
+            wire.extend((0..tail).map(|i| if mask & (1 << i) != 0 { 0x81 } else { 1 }));
+            for capacity in [0, 5, 17] {
+                let mut expected = Vec::with_capacity(capacity);
+                let mut out = Vec::with_capacity(capacity);
+                if capacity != 0 {
+                    expected.push(-1);
+                    out.push(-1);
+                }
+                let (scalar, pushes, push_bytes) = measure_storage(|| {
+                    let mut pos = 0;
+                    while pos < wire.len() {
+                        #[expect(
+                            clippy::cast_possible_truncation,
+                            reason = "protobuf int32 keeps the low 32 bits of longer varints"
+                        )]
+                        let value = decode_varint(&wire, &mut pos)? as i32;
+                        expected.push(value);
+                    }
+                    Ok::<_, pbrs::ParseError>(())
+                });
+                let (status, calls, bytes) =
+                    measure_storage(|| VarintI32::decode(black_box(&wire), &mut out));
+                assert_eq!(status, scalar);
+                assert_eq!(out, expected);
+                assert!(calls <= pushes && bytes <= push_bytes);
+                if capacity == 0 && status.is_ok() {
+                    assert_eq!(calls, 1, "short run {wire:?} requested {bytes} bytes");
+                    assert!(bytes <= 16 * size_of::<i32>());
+                    let ((), edits) = measure(|| out.push(99));
+                    assert_eq!(edits, 0);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn packed_int32_first_write_sizes_one_byte_values_once() {
     use pbrs::rt::{PackedCodec, PackedI32, VarintI32};
 
@@ -567,17 +611,21 @@ fn packed_int32_forwarding_allocates_the_payload_once() -> Result<(), Box<dyn st
         negative.extend_from_slice(&[0xff; 9]);
         negative.push(1); // -1
     }
-    // One request each for the decoded IDs, encoded IDs and output.
     let mut short = vec![0xda, 4, 9];
     short.extend([127; 9]);
-    for input in [short, small, negative] {
+    let mut mixed = vec![0xda, 4, 10];
+    mixed.extend(1..=8);
+    mixed.extend([0x80, 1]); // 128
+    // One request each for decoded IDs, encoded IDs and output.
+    // The encoded buffer still grows once for the final two-byte ID.
+    for (input, limit) in [(short, 3), (small, 3), (negative, 3), (mixed, 4)] {
         for message in [
             Message::parse(&input)?,
             Message::parse_bytes(Bytes::copy_from_slice(&input))?,
         ] {
             let (first, requests) = measure(|| black_box(&message).serialize());
             assert_eq!(first?, input);
-            assert!(requests <= 3, "first write made {requests} requests");
+            assert!(requests <= limit, "first write made {requests} requests");
             let (second, requests) = measure(|| black_box(&message).serialize());
             assert_eq!(second?, input);
             assert_eq!(requests, 1, "the second write only needs the output");
