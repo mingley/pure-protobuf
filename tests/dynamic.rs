@@ -2168,6 +2168,57 @@ fn pk18_packed_size_matches_written_values() {
 }
 
 #[test]
+fn packed_bool_size_counts_false_and_skips_other_variants() {
+    let desc = MessageDescriptor::builder("example.Flags")
+        .field(FieldDescriptor::new(
+            "flags",
+            1,
+            FieldType::Bool,
+            Cardinality::Repeated,
+            Presence::Explicit,
+        ))
+        .build();
+    let desc = std::sync::Arc::new(desc);
+    let mut wrong = DynamicMessage::new(desc.clone());
+    assert_reflected_output(&wrong, &[]);
+    for _ in 0..16 {
+        wrong.push(1, Value::Int32(1));
+    }
+    assert_reflected_output(&wrong, &[]);
+
+    for flag in [false, true] {
+        let mut message = DynamicMessage::new(desc.clone());
+        for n in 1..=17 {
+            message.push(1, Value::Bool(flag));
+            let mut expected = vec![0x0a, n];
+            expected.extend(std::iter::repeat_n(u8::from(flag), usize::from(n)));
+            assert_reflected_output(&message, &expected);
+        }
+    }
+
+    // A non-bool inside the second group must not move the payload
+    // across the 127-byte prefix boundary. Preserve the unknown suffix.
+    let suffix = [0x10, 0x07];
+    let mut message = DynamicMessage::parse_with(desc, &suffix).unwrap();
+    for i in 0..127 {
+        if i == 11 {
+            message.push(1, Value::Int32(1));
+        }
+        message.push(1, Value::Bool(i % 2 == 0));
+    }
+    let mut expected = vec![0x0a, 127];
+    expected.extend((0..127).map(|i| u8::from(i % 2 == 0)));
+    expected.extend(suffix);
+    assert_reflected_output(&message, &expected);
+
+    message.push(1, Value::Bool(false));
+    let mut expected = vec![0x0a, 0x80, 1];
+    expected.extend((0..128).map(|i| u8::from(i % 2 == 0)));
+    expected.extend(suffix);
+    assert_reflected_output(&message, &expected);
+}
+
+#[test]
 fn unpacked_fixed32_keeps_each_tag_after_parsing_a_packed_group() {
     let mut field = FieldDescriptor::new(
         "words",
