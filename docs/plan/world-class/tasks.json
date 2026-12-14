@@ -5192,6 +5192,64 @@
    ]
   },
   {
+   "id": "PK-04bh",
+   "title": "Bound string and byte run reservations before a large sibling",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04bg"
+   ],
+   "read": [
+    "src/wire.rs",
+    "src/lazy.rs",
+    "scripts/regen-generated.sh",
+    "tests/proof/codec_benchmark/",
+    "docs/evidence/string-map-live-20261214/"
+   ],
+   "write": [
+    "src/codegen/parse.rs",
+    "src/repeated.rs",
+    "src/generated/",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "docs/evidence/repeated-reservation-20261214/",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure allocation inflation for short runs before another field. Bound the estimate if the controls permit it, preserving the public API and generated parser behavior.",
+   "accept": [
+    "Compare 2, 4 and 32 entries in both orders with a 4 KiB sibling, through shared and borrowed inputs. Include strings, bytes, a two-byte tag, and mixed lengths. Require a failing regression before a fix.",
+    "Measure a real generated consumer vs Prost and vs the pinned source for parsing, first access and warm writes. Check allocation requests, growth, instructions, CPU and elapsed time, plus tails on selected cases. Control for homogeneous runs longer than 32.",
+    "Run the affected runtime and proof tests, regeneration, official conformance, minimum Rust and documentation checks for any production change. Document tradeoffs, negative results and next steps."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A4",
+    "A5",
+    "A6",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "Base 9b8f7b734387e6934561d4e293a862382a5c888a failed the two-path FieldMask test when moving a 4 KiB sibling raised requests from 4464 to 69936 bytes. At be4351028a13a22db30849b8c34a3c92f49081c4 the generated parser counts complete adjacent items. cargo test --locked -p pbrs --test repeated_storage covers both orders and owners, mixed lengths, non-minimal encodings, errors and merge order.",
+    "Read docs/evidence/repeated-reservation-20261214/README.md and run python3 -B docs/evidence/repeated-reservation-20261214/measure.py with and without --swap. Six dev-loop targets used 97.6–99.7% fewer requested bytes at the same call counts. The largest instruction increase was 0.84% for mixed strings. 32 shared byte values still made 34 calls vs four for Prost. Previous / updated parse time was 0.959–0.963 for that case, a loss. Isolate per-item copies in LazyBytes next. Keep retention, type size, mutation and byte ownership controls.",
+    "On clean be43510 bash scripts/conformance.sh passed v35.1 through Edition 2023 with 5631 binary/JSON and 909 text successes per pass, no skips or failures. bash scripts/regen-generated.sh --check matched all 13 files. Stable passed the core, generated consumer, strict lint consumer, cross-version, bare-metal alloc-only, format, Clippy and offline cargo deny checks. Rust 1.85 passed the core, runtime, storage, alloc_cell, generated proof and separate one- to five-byte tag checks in docs/evidence/repeated-reservation-20261214/widths.sh."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

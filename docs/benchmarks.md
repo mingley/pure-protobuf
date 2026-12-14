@@ -777,20 +777,37 @@ two 127-byte header values](evidence/string-map-live-20261214/README.md),
 the earlier generator led Prost with 8,192 live messages and trailed
 with 10,240. Both runs measured 8,192 writes.
 
-**Regenerate your bindings** if a single repeated string or bytes value
-often comes before a large field. The new parser checks the next tag
-before reserving extra space. With those two headers, requested bytes
-per parse fell from 5,443 to 1,123. With 10,240 live messages, Prost
-time divided by pbrs time for the warmed write rose from 0.73–0.78 to
-2.75–2.80. Short inputs saw mixed parse times. Two adjacent repeated
-items can still trigger a large estimate.
-
-Inspect the saved comparisons without building Rust. The first compares
-with Prost. The second compares the two pbrs versions.
+In that comparison, checking the next field after a single tag cut
+allocation requests per parse from 5,443 to 1,123 bytes. With 10,240
+live messages, Prost time divided by pbrs time for the warmed write
+rose from 0.73–0.78 to 2.75–2.80. The first command compares with
+Prost and the second compares the two pbrs versions.
 
 ```sh
 python3 -B docs/evidence/string-map-live-20261214/live.py --case sharevalueedgereuse2
 python3 -B docs/evidence/string-map-live-20261214/paired.py
+```
+
+### Repeated strings or bytes next to a large payload
+
+Regenerate your Rust bindings to pick up the new reservation behavior.
+The parser counts adjacent entries before reserving space. You can
+leave the fields in their usual wire order.
+
+In a [local test with two one-byte strings](evidence/repeated-reservation-20261214/README.md)
+and a 4 KiB payload on shared input, moving the payload to the end used
+to raise requested bytes from 216 to 65,688. The updated generator
+requested 216 in both orders. Check your actual list sizes. Parsing
+32 tiny byte values used less memory but took about 4% more time.
+
+To compare allocations, CPU, elapsed time and sampled p50/p99 with
+Prost, run these commands from the root. `after32` means the payload
+comes after 32 entries. `--swap` shows the repeat with CPU assignments
+reversed.
+
+```sh
+python3 -B docs/evidence/repeated-reservation-20261214/measure.py --case sharestringafter32
+python3 -B docs/evidence/repeated-reservation-20261214/measure.py --case sharebytesafter32 --swap
 ```
 
 ### Forward fixed-width numbers
