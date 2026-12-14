@@ -6,6 +6,7 @@
   more efficiently. Empty fields skip the allocation helper and decoded
   fields initialize their new cache directly. Unread runs stay lazy.
   Existing generated bindings benefit when you update the runtime.
+  The guide shows how to [release shared input before caching a copy](docs/benchmarks.md#keep-the-values-without-keeping-the-input).
 
 - `pbrs` now reuses the field allocation when
   [appending packed wire payloads](docs/benchmarks.md#append-a-packed-payload).

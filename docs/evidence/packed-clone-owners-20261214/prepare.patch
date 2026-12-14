@@ -1,0 +1,53 @@
+--- a/owners.rs
++++ b/owners.rs
+@@ -448,2 +448,3 @@
+     read: impl Fn(&M) -> i64,
++    prepare: impl Fn(&mut M),
+     edit: impl Fn(&mut M),
+@@ -489,3 +490,18 @@
+     let mut msg = parse();
++    let prepare = |m: &mut M| {
++        if env!("PREPARE_COPY") == "yes" {
++            prepare(m);
++        }
++    };
+     match mode {
++        "cycle" => {
++            return run(iters, tails, || {
++                let mut original = parse();
++                black_box(read(&original));
++                prepare(&mut original);
++                let copy = black_box(original.clone());
++                drop(original);
++                read(&copy)
++            });
++        }
+         // Additional cases for the generated exercise in packed-lifetime.
+@@ -493,2 +509,3 @@
+             black_box(read(&msg));
++            prepare(&mut msg);
+             let source = black_box(&msg);
+@@ -508,2 +525,3 @@
+             black_box(read(&msg));
++            prepare(&mut msg);
+         }
+@@ -572,2 +590,3 @@
+                     |m| m.ids().iter().map(i64::from).sum(),
++                    |m| { let _ = m.ids_mut(); },
+                     |m| m.ids_mut().push(99),
+@@ -590,2 +609,3 @@
+                     |m| m.ids.iter().copied().map(i64::from).sum(),
++                    |m| { let _ = m.ids.as_mut_slice(); },
+                     |m| m.ids.push(99),
+@@ -645,3 +665,3 @@
+         let (bytes, owner) = source();
+-        let msg = p::Rpc32::parse_bytes(bytes).unwrap();
++        let mut msg = p::Rpc32::parse_bytes(bytes).unwrap();
+         let parsed = owner.upgrade().is_some();
+@@ -652,2 +672,6 @@
+         }
++        if state != "unread" && env!("PREPARE_COPY") == "yes" {
++            let _ = msg.ids_mut();
++            assert!(owner.upgrade().is_none());
++        }
+         let mut copy = msg.clone();

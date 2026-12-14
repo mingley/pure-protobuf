@@ -1,0 +1,182 @@
+{
+  "sha256": {
+    "base.time": "0acc0939f47923318fcdc87af45d2280647819203d4a188bbaf2ef9fc8b48a50",
+    "base.alloc": "582d63a8f39685f52abd488e818a3e0c5c61e4c43cec33d9f8a786ff08e06648",
+    "trial.time": "63224ce467460a87887cf1c7752dae06396073a6d0285a72b418661b0a4c59eb",
+    "trial.alloc": "8b64650e491a82322dfab5c73f811ad8594e5f1b3b43005aeb7824f16a70f166"
+  },
+  "live": {
+    "base": {
+      "frame 1024": [
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          true
+        ]
+      ],
+      "frame 1025": [
+        [
+          false,
+          false
+        ],
+        [
+          false,
+          false
+        ],
+        [
+          false,
+          false
+        ]
+      ],
+      "frame 65536": [
+        [
+          false,
+          false
+        ],
+        [
+          false,
+          false
+        ],
+        [
+          false,
+          false
+        ]
+      ],
+      "view 65536": [
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          true
+        ]
+      ],
+      "run 4095": [
+        [
+          false,
+          false
+        ],
+        [
+          false,
+          false
+        ],
+        [
+          false,
+          false
+        ]
+      ],
+      "run 4096": [
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          true
+        ]
+      ]
+    },
+    "trial": {
+      "frame 1024": [
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          false
+        ],
+        [
+          true,
+          false
+        ]
+      ],
+      "frame 1025": [
+        [
+          false,
+          false
+        ],
+        [
+          false,
+          false
+        ],
+        [
+          false,
+          false
+        ]
+      ],
+      "frame 65536": [
+        [
+          false,
+          false
+        ],
+        [
+          false,
+          false
+        ],
+        [
+          false,
+          false
+        ]
+      ],
+      "view 65536": [
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          false
+        ],
+        [
+          true,
+          false
+        ]
+      ],
+      "run 4095": [
+        [
+          false,
+          false
+        ],
+        [
+          false,
+          false
+        ],
+        [
+          false,
+          false
+        ]
+      ],
+      "run 4096": [
+        [
+          true,
+          true
+        ],
+        [
+          true,
+          false
+        ],
+        [
+          true,
+          false
+        ]
+      ]
+    }
+  }
+}

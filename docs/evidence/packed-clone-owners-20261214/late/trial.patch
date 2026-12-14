@@ -1,0 +1,27 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index 00553ce..190c32f 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -728,15 +728,19 @@ impl<C: PackedCodec> PackedInner<C> {
+     // Keep the work of cloning a populated field off the empty path.
+     #[inline(never)]
+     fn clone_boxed(&self) -> Box<Self> {
++        // Only codecs that can forward the original bytes still need
++        // the wire after decoding. Other clones need it only while lazy.
++        let forward = C::MEMCPY_SAFE || C::REUSE_CANONICAL_VARINTS;
+         let mut copy = Box::new(Self {
+-            wire: self.wire.clone(),
++            wire: if forward { self.wire.clone() } else { None },
+             decoded: OnceLock::new(),
+             encoded: OnceLock::new(),
+         });
+-        // An unread run stays lazy. The new cache is still private, so
+-        // existing values can initialize it directly.
++        // The new cache is still private, so initialize it directly.
+         if let Some(values) = self.decoded.get() {
+             copy.decoded = OnceLock::from(values.clone());
++        } else if !forward {
++            copy.wire = self.wire.clone();
+         }
+         copy
+     }

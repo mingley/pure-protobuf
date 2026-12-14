@@ -3862,6 +3862,58 @@
    ]
   },
   {
+   "id": "PK-04aj",
+   "title": "Measure packed clone ownership and document releasing shared input",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04ai"
+   ],
+   "read": [
+    "docs/evidence/packed-lifetime-20261214/",
+    "src/packed.rs",
+    "src/alloc_cell.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-clone-owners-20261214/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "tests/repeated_storage.rs",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Check when a decoded packed clone can release its wire owner. Preserve forwarding, laziness and clone isolation while avoiding unnecessary retention.",
+   "accept": [
+    "Compare generated int32 field and sparse message clones with Prost for identical inputs. Check live owners at frame boundaries separately from requested bytes, including reads, writes and edits after source drop.",
+    "Capture profiles, paired CPU, elapsed time, tails and independent allocation counts. Check primary clone and forwarding controls, overlong encodings, private and shared backing, custom codecs and fixed-width NaN bits.",
+    "Check stable, MSRV, alloc-only, generated APIs, conformance, official compatibility and docs. Report losses, limits and a next experiment."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "PK-19",
+    "BM-03"
+   ],
+   "evidence": [
+    "PK-04aj on 34ad218a2d2175c4f5671eb92f547198c5f36a7f, generated regression at 8d67a40a3c9d696dc0825bab271533890bfd2e24. Run python3 -B docs/evidence/packed-clone-owners-20261214/compare_owners.py and cargo test --locked -p pbrs --test repeated_storage packed_int32_mut. README.md in the evidence directory covers the guide, full cycles, CPU, tails, instruction and allocation counts, frame ownership and the five rejected versions.",
+    "Dev-loop only. Taking ids_mut() before cloning released the packed field’s shared input. A prepared one-ID clone used 28–29% less CPU than an ordinary clone on shared bytes. Including parse, read and preparation reduced the gain to 3–4% and tied at 16 IDs. Both caller strategies trailed Prost in 20/21 cases and reached 3× in 0/21. Automatic release hurt unread or edited controls, so the runtime stays unchanged.",
+    "Stable passed 222 library and 36 storage tests. Rust 1.85 passed 36 and no-default passed 17. Three conformance passes each covered 5631 binary/JSON and 909 text cases. The official Rust entry point passed 248 tests across 20 suites with seven exclusions.",
+    "Next isolate the extra 224-byte Rpc32Cold allocation versus Ids32 with one packed field set. Compare a direct field handle with generated cold storage. Keep parent size, scalar-only, fully populated, unread, forward, mutable and whole-cycle controls."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

@@ -1,0 +1,45 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index 00553ce..b82bd91 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -725,18 +725,35 @@ impl<C: PackedCodec> PackedInner<C> {
+         }
+     }
+-
++
++    // Isolate copying the values from retaining the input of a lazy field.
++    #[inline(never)]
++    fn clone_values(values: &[C::Elem]) -> Box<Self> {
++        Box::new(Self {
++            wire: None,
++            decoded: OnceLock::from(values.to_vec()),
++            encoded: OnceLock::new(),
++        })
++    }
++
+     // Keep the work of cloning a populated field off the empty path.
+     #[inline(never)]
+     fn clone_boxed(&self) -> Box<Self> {
++        // Only forwarding codecs need the wire after decoding.
++        let forward = C::MEMCPY_SAFE || C::REUSE_CANONICAL_VARINTS;
++        if !forward {
++            if let Some(values) = self.decoded.get() {
++                return Self::clone_values(values);
++            }
++        }
+         let mut copy = Box::new(Self {
+             wire: self.wire.clone(),
+             decoded: OnceLock::new(),
+             encoded: OnceLock::new(),
+         });
+-        // An unread run stays lazy. The new cache is still private, so
+-        // existing values can initialize it directly.
+-        if let Some(values) = self.decoded.get() {
+-            copy.decoded = OnceLock::from(values.clone());
++        if forward {
++            if let Some(values) = self.decoded.get() {
++                copy.decoded = OnceLock::from(values.clone());
++            }
+         }
+         copy
+     }
