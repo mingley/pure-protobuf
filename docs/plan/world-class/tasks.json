@@ -7778,7 +7778,62 @@
    "relates": [
     "PK-18"
    ],
-   "notes": "PK-18o saved 16 instructions on each target. One packed integer lost CPU in five of five release orders with debug info and one of five with the default profile. Do not tune the code for one executable layout."
+   "notes": "PK-18o saved 16 instructions on each target. One packed integer lost CPU in five of five release orders with debug info and one of five with the default profile. Do not tune the code for one executable layout.",
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Local dev-loop on 55ef5fadbdf1b21f77dda5eb299e56d6f781179f. Rebuilt the identical 4d8bc57 runtime and the rejected complete trial from PK-18o in three programs. Run python3 -B docs/evidence/reflection-one-control/report.py and repeat with --csv. Full commands and pins are in that directory's README.md.",
+    "In the original release build with debug info the trial lost one/reuse against both invocations of the unchanged executable in all three blocks (paired CPU ratios 0.962 and 0.943). The original default build favored the trial. Neither selecting just the integer nor the separate minimal program showed a consistent loss. Identical-binary ratios spanned 0.984–1.028. All eight native pairs had the same instruction stacks for one/reuse, 78,347 instructions for 256 writes and zero allocation requests or bytes. Link addresses differed. Cause unresolved.",
+    "The five operations match the original PK-18o instruction and allocation records in the original build with debug info. Google Python and upb checked 52 fixtures. Nine-value p50 and both 256-value CPU comparisons still miss 3× against prost-reflect 0.16.5. Keep the shortcut rejected. PK-18q targets long writes separately."
+   ]
+  },
+  {
+   "id": "PK-18q",
+   "title": "Reduce sizing work when writing one long reflected fixed-width field",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18p"
+   ],
+   "read": [
+    "docs/evidence/reflection-one-control/README.md",
+    "docs/evidence/reflection-fixed-length/README.md",
+    "docs/evidence/reflection-packed-preflight/README.md",
+    "src/dynamic.rs",
+    "tests/dynamic.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-fixed-write/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Profile DynamicMessage::encode into an existing vector for 256 fixed32 or double values. Test whether one packed field can reuse the existing grouped length check before writing. Keep size checks before output. Compare against the rejected shared-loop experiment in PK-18n. Keep the rejected PK-18o tail change out.",
+   "accept": [
+    "Compare CPU, elapsed, p50, p99, instructions, allocation requests, requested bytes, write counts, text size and frames for fresh output, reused output and length against the current runtime and the pinned prost-reflect peer. Require at least 2% fewer instructions on each target write.",
+    "Retain all 52 original records, 52 additional short records and ten suffix records. Use both release builds and the original and alternate orders. Include the one-integer control in the original and minimal consumers with identical-executable comparisons per PK-18p. Reject any extra allocation cost, control instruction increase over 1% or repeatable CPU loss on one packed integer or nine-value size queries. Preserve rejected results.",
+    "Cover empty and mixed lists for all six fixed-width types, length prefixes, split and reserved sinks, child and unknown data, oversized messages, maps, groups and MessageSet. Verify stable, MSRV, locked consumers, conformance and docs."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
+   ],
+   "notes": "The 256-value writes still need 3,021 and 3,026 instructions. The PK-18n shared-loop trial exceeded the control limit on 30 operations. PK-18p reproduced the PK-18o CPU loss for one integer only in the original release build with debug info. Do not tune code to a symbol address or relax the guardrail."
   },
   {
    "id": "PK-19",
