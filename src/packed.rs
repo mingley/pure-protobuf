@@ -377,19 +377,6 @@ pub type PackedF32 = Packed<Ieee32>;
 pub type PackedF64 = Packed<Ieee64>;
 pub type PackedBool = Packed<Bools>;
 
-// Keep the first run lazy without pinning a large shared frame for a
-// small payload. Later runs decode immediately and need no private copy.
-fn retain_packed_run(wire: Wire) -> Wire {
-    let payload = wire.as_slice();
-    if wire.should_window_span(payload.len()) {
-        wire
-    } else {
-        Wire::from_slice(payload)
-    }
-}
-
-// Short runs can stay lazy without pinning a borrowed parent or
-// adding an allocation when a later field needs that parent too.
 #[derive(Clone)]
 enum PackedRun {
     Window(Wire),
@@ -398,6 +385,17 @@ enum PackedRun {
 }
 
 impl PackedRun {
+    // Keep shared windows when the frame policy allows it. Otherwise
+    // detach just the payload, using the same short storage as a slice.
+    fn from_wire(wire: Wire) -> Self {
+        let payload = wire.as_slice();
+        if wire.should_window_span(payload.len()) {
+            Self::Window(wire)
+        } else {
+            Self::from_slice(payload)
+        }
+    }
+
     fn from_slice(payload: &[u8]) -> Self {
         // A second zero may be a separate value. Preserve the exact
         // length and leave normalization to the writer.
@@ -631,13 +629,13 @@ impl<C: PackedCodec> Packed<C> {
         match self.inner.as_mut() {
             None => {
                 self.inner = Some(Box::new(PackedInner {
-                    wire: Some(PackedRun::Window(retain_packed_run(w))),
+                    wire: Some(PackedRun::from_wire(w)),
                     decoded: OnceLock::new(),
                     encoded: OnceLock::new(),
                 }));
             }
             Some(i) if i.decoded.get().is_none() && i.wire.is_none() => {
-                i.wire = Some(PackedRun::Window(retain_packed_run(w)));
+                i.wire = Some(PackedRun::from_wire(w));
             }
             Some(inner) => return inner.append_validated(w.as_slice()),
         }

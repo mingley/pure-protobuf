@@ -937,6 +937,52 @@ fn small_packed_field_releases_large_shared_input() -> Result<(), pbrs::ParseErr
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
+fn detaching_short_packed_runs_reuses_field_storage() -> Result<(), Box<dyn std::error::Error>> {
+    use pbrs::gencode::TestAllTypesProto3 as Message;
+    use pbrs::rt::Bytes;
+    use pbrs::{Parse, Serialize};
+    use std::sync::Arc;
+
+    // Grow the frame with scalar writes. No other field needs its backing.
+    for (payload, values) in [
+        (&[7][..], &[7][..]),
+        (&[0xac, 2], &[300]),
+        (&[7, 0], &[7, 0]),
+        (&[0x81, 0], &[1]),
+    ] {
+        let mut wire = vec![0xda, 4, u8::try_from(payload.len())?];
+        wire.extend_from_slice(payload);
+        // Match owners so promoting a fresh Bytes buffer cannot hide a request.
+        let small = Bytes::from_owner(Arc::<[u8]>::from(wire.as_slice()));
+        let (expected, calls) = measure(|| Message::parse_bytes(small));
+        let expected = expected?;
+        wire.extend([8, 1].repeat(512));
+        let backing: Arc<[u8]> = wire.into();
+        let owner = Arc::downgrade(&backing);
+        let input = Bytes::from_owner(backing);
+        let (parsed, detached) = measure(|| Message::parse_bytes(input));
+        let parsed = parsed?;
+        assert!(owner.upgrade().is_none());
+        assert_eq!(parsed.optional_int32(), 1);
+        assert_eq!(detached, calls, "extra allocation for {payload:?}");
+
+        let mut copy = parsed.clone();
+        copy.packed_int32_mut().push(9);
+        assert!(
+            copy.packed_int32()
+                .iter()
+                .eq(values.iter().copied().chain([9]))
+        );
+        assert!(parsed.packed_int32().iter().eq(values.iter().copied()));
+        let mut canonical = vec![8, 1];
+        canonical.extend(expected.serialize()?);
+        assert_eq!(parsed.serialize()?, canonical);
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
 fn one_byte_packed_run_avoids_a_second_large_copy() -> Result<(), pbrs::ParseError> {
     use pbrs::gencode::TestAllTypesProto3 as Message;
     use pbrs::{Parse, Serialize};
