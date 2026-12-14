@@ -3,7 +3,20 @@
 Use `Config::bytes(paths)` (added in `pbrs` `0.2.1`) to store selected protobuf
 `bytes` fields as `ProtoBytes`, backed by immutable `bytes::Bytes`.
 
-For `proto/blob.proto`:
+[Choose when to share the input](#should-i-select-this-field) or
+try this example in a binary crate with `protoc` on your path.
+Add `pbrs` to both dependency sections in `Cargo.toml`.
+
+```toml
+[dependencies]
+pbrs = "0.2"
+bytes = "1"
+
+[build-dependencies]
+pbrs = "0.2"
+```
+
+Define a message in `proto/blob.proto`.
 
 ```proto
 syntax = "proto3";
@@ -11,7 +24,7 @@ package example;
 message Blob { bytes payload = 1; }
 ```
 
-Select the field in `build.rs`:
+Select the field in `build.rs`.
 
 ```rust
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -24,8 +37,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 The singular getter `payload()` still returns `&[u8]`, borrowing the message.
 `payload_shared()` returns an owned `ProtoBytes`; `as_shared()` returns an
-owned `bytes::Bytes`. Both shared handles can outlive the message. Add
-`bytes = "1"` to runtime dependencies for this example:
+owned `bytes::Bytes`. Both shared handles can outlive the message. Save
+the following as `src/main.rs` and run `cargo run`.
 
 ```rust
 use pbrs::Parse;
@@ -65,18 +78,39 @@ suffixes. Selected repeated/map storage uses `ProtoBytes` elements.
 option. Choose `safe_message_defaults(true)` separately when generated
 bindings must forbid unsafe code.
 
+## Should I select this field?
+
+For a singular `bytes` field on a message you generate, start with how
+long the value will live.
+
+| Your use case | What to do |
+| --- | --- |
+| Read a payload while handling a request | Borrow `message.payload()`. Both configurations support this. |
+| Forward a payload from `parse_bytes` without copying it | Select that field in `build.rs` and pass `message.payload_shared().as_shared()` to the next owner. |
+| Keep a small value after dropping a large input | Copy just the value with `message.payload().to_vec()`, then drop the message and any other shared handles. |
+
+For an ordinary singular field, `parse_bytes` shares payloads of 4,096
+bytes or more by default and copies shorter ones.
+Selecting the field shares even a one-byte payload. An empty field keeps
+no input. `parse(&[u8])` has to own the data it keeps in either mode.
+
+**Check the size of the original buffer.** A `Bytes` slice can be a
+small view of a larger allocation. In a [generated example](../evidence/packed-byte-sibling-20261214/README.md#what-stays-alive),
+a 1,025-byte message holds one packed ID and a 1,019-byte payload. With
+the default parser the original buffer can be released immediately.
+Selecting the payload keeps the entire buffer alive, even when the
+message was sliced from a 64 KiB allocation. Other fields can share the
+input independently, including [packed IDs](../benchmarks.md#when-does-a-packed-field-keep-the-input).
+
 ## Input lifetime and costs
 
-Unselected fields retain their existing lazy storage and small-field copy policy.
+Moving a `Vec<u8>` or `Bytes` into a setter transfers ownership. Passing a
+borrowed slice copies it. A shared getter clones the buffer handle. If
+you already have a `ProtoBytes`, `into_vec()` makes an independent copy.
 
-`parse_bytes(Bytes)` retains selected payload windows; `parse(&[u8])` copies
-them. Setters take ownership of moved `Vec<u8>` and `Bytes` buffers; borrowed
-slices copy. Shared getters clone the buffer owner, not its payload.
-
-A small selected slice can retain a whole input frame. Use `ProtoBytes::into_vec()` for an
-independent copy. Generate parents with matching selected-byte configuration:
-older or unconfigured eager repeated/map parents still copy child payloads.
-Regenerating only the child does not change that.
+Generate parent and child types with matching `bytes` selections. An
+older or unconfigured eager repeated or map parent can still copy child
+payloads when you regenerate only the child.
 
 Without reflection, complex nested/imported schemas outside the typed-format
 subset omit JSON/text methods. Map removal still reveals older parsed

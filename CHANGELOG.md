@@ -4,8 +4,12 @@
 
 - When a packed varint field [releases a large shared input](docs/benchmarks.md#when-does-a-packed-field-keep-the-input),
   `pbrs` now keeps one or two payload bytes in the field itself. This
-  saves one allocation on that path. Existing generated bindings benefit
-  when you update the runtime.
+  saves one allocation on that path. The parser also [skips creating a
+  temporary window](docs/evidence/packed-byte-sibling-20261214/README.md)
+  when the field must detach. Updating the runtime is enough for
+  generated parsers that use `append_varint_run`. The [byte storage
+  guide](docs/guides/bytes.md#should-i-select-this-field) shows when
+  another field can keep the same input alive.
 
 - When a [short packed ID run precedes a large batch](docs/benchmarks.md#parse-a-small-id-before-a-large-batch),
   `pbrs` can now keep one or two payload bytes in the field without

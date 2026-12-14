@@ -566,11 +566,24 @@ IDs of 7 and 0 (`07 00`) both fit. Count the payload bytes, excluding
 the field tag and length. If the parser can share the input, it still
 does. Another field can also keep the buffer alive.
 
-Try a [first read](evidence/packed-field-group-20261214/README.md) at
-1,025 bytes, then check the input lifetime in a generated message.
+**Is the input a slice of a larger buffer?** The parser sees the
+length passed to `parse_bytes`. Sharing any window can keep the
+original allocation alive. Check [which field keeps the input](evidence/packed-byte-sibling-20261214/README.md#what-stays-alive)
+before [selecting shared bytes](guides/bytes.md#should-i-select-this-field).
+
+Compare a first read at 1,024 bytes and 1,025 bytes. The reports
+read the recorded results without compiling anything.
 
 ```sh
-python3 -B docs/evidence/packed-field-group-20261214/report.py shareoverread1
+study=docs/evidence/packed-byte-sibling-20261214
+python3 -B "$study/study.py" report shareedgeread1
+python3 -B "$study/study.py" report shareoverread1
+```
+
+Check that the generated parser releases a large frame and replay
+the [earlier ownership comparison](evidence/packed-share-20261213/README.md).
+
+```sh
 cargo test --locked -p pbrs --test repeated_storage detaching_short_packed_runs
 bash docs/evidence/packed-share-20261213/replay.sh
 ```

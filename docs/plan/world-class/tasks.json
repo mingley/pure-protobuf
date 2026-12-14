@@ -4252,6 +4252,64 @@
    ]
   },
   {
+   "id": "PK-04aq",
+   "title": "Measure retained input across the packed and bytes boundaries and test skipping discarded windows",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04ap"
+   ],
+   "read": [
+    "docs/evidence/packed-field-group-20261214/",
+    "src/lazy.rs",
+    "src/codegen/parse.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-byte-sibling-20261214/",
+    "docs/guides/bytes.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure a packed ID beside a byte field at both retention boundaries. Test avoiding a temporary shared window for payloads that already have to detach, without changing the retention policy.",
+   "accept": [
+    "Account for input lifetime after dropping the caller, parsing and editing a clone at frame lengths 1,024 and 1,025 and byte field lengths 4,095 and 4,096. Include an explicit bytes selector and a matched Prost Bytes control.",
+    "Record CPU, elapsed time, p50, p99, allocation requests, requested bytes and instruction counts for generated parse and first access. Keep borrowed, clone, three-byte, edit, cached, populated and forwarding controls and recheck key cases with a second build.",
+    "Keep the change only if validation, lazy materialization, the retention policy and dev-loop work limits hold. Check conformance before landing a runtime change. Document losses and the next experiment."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "PK-04aq at fb28fb3f227ad609a14b0543e69ad55f04afed1b vs 5fbd98ff32b66c64c3a52660b8d5416ecbb9f835. See docs/evidence/packed-byte-sibling-20261214/README.md. Replay with python3 -B docs/evidence/packed-byte-sibling-20261214/study.py report shareoverread1, report --all or recheck.",
+    "At a logical root of 1,024 bytes a one-byte ID can keep a 64 KiB input alive. At 1,025 it detaches. Default singular bytes copy 4,095 bytes and share 4,096. Config::bytes and Prost Bytes keep both payloads. Checked clone, mutation, replacement, selected getter lifetime and detachment in a generated consumer.",
+    "Validate on the parent before taking a window. Direct append on a fresh Bytes needed two requests on the base and one after. Generated allocations did not change. Of 72 local cases, 34 saved at least 2% in instructions and the maximum increase was 0.61%. The rejected guard crossed 1% in 13 cases. An inline hint left machine code unchanged.",
+    "Only two empty controls reached 3× Prost 0.14.4 on both clocks and CPUs, and 63 trailed. CPU for the 64 KiB shared parse fell 10–11%, still 0.82× Prost. Populated shared forwarding used 3–4% more CPU on the independent builds. Separate parse, first write and prepared writes with and without the IDs. Follow up on the 16-ID drop from 1.30× on parse to 0.92× on read.",
+    "Run cargo test --locked -p pbrs --test repeated_storage detached_varint_run and the nested root test. Google upb 7.35.1 agreed on 67,072 inputs, protoc 35.1 on 151. Passed conformance through Edition 2023, 248 Rust shared tests with seven exclusions, stable, MSRV, offline codegen compatibility and documentation. No transport, direct kernel or reflection timing."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
