@@ -2196,6 +2196,19 @@ fn packed_bool_size_counts_false_and_skips_other_variants() {
         }
     }
 
+    // Move the only true flag through two full groups and the tail.
+    // Alternating flags alone cannot detect swaps between even positions.
+    for position in 0..17 {
+        let mut message = DynamicMessage::new(desc.clone());
+        for i in 0..17 {
+            message.push(1, Value::Bool(i == position));
+        }
+        let mut expected = [0; 19];
+        expected[..2].copy_from_slice(&[0x0a, 17]);
+        expected[2 + position] = 1;
+        assert_reflected_output(&message, &expected);
+    }
+
     // A non-bool inside the second group must not move the payload
     // across the 127-byte prefix boundary. Preserve the unknown suffix.
     let suffix = [0x10, 0x07];
