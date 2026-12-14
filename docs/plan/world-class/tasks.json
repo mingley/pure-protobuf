@@ -20551,6 +20551,68 @@
    ]
   },
   {
+   "id": "GF-07ak",
+   "title": "Verify native bidi status and retry credit with split HTTP/2 trailers",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07aj"
+   ],
+   "read": [
+    "docs/retry-contract.md",
+    "docs/evidence/grpc-message-cancel/",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/rpc_cancel.rs",
+    "pbrs-grpc/tests/binlog_stream_sender.rs",
+    "pbrs-grpc/tests/telemetry/peer_expiry/throttle.rs",
+    "pbrs-grpc/tests/streaming_final_status/live_upload.rs",
+    "pbrs-grpc/src/h2_backend/proto/streams/recv.rs",
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/tests/common/peer_write.rs",
+    "pbrs-grpc/tests/streaming_final_status/sender_logging.rs",
+    "pbrs-grpc/src/config.rs",
+    "pbrs-grpc/src/h2_backend/codec/framed_read.rs"
+   ],
+   "write": [
+    "pbrs-grpc/tests/streaming_final_status.rs",
+    "pbrs-grpc/tests/streaming_final_status/sender_logging.rs",
+    "pbrs-grpc/tests/streaming_final_status/live_upload.rs",
+    "docs/grfc.md",
+    "docs/service-config.md",
+    "docs/gap-audit.md",
+    "docs/evidence/grpc-message-cancel/README.md"
+   ],
+   "deliverable": "Require the complete final field block before the PING witness. Use real HEADERS and CONTINUATION frames with the independent h2 peer and the public channel builder.",
+   "accept": [
+    "Reproduce the missing witness for a split trailer. Track the target stream through END_HEADERS on the final CONTINUATION. Include partial writes, more than one continuation, earlier calls and the single-frame control.",
+    "Check sender and encoder failures and handle cancellation before reading, during the callback and with the final bytes in flight. Separate a fully held block from a client that already read HEADERS and is waiting for CONTINUATION. Compare complete caller metadata and the binary log, then verify the next RPC's attempts and headers under both policy scopes. State exactly which settings and peers were tested."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "Native HTTP/2 at 112b5fcf9af65724e707772091fb607315293a10 over dffa9854a7f0963a32e41dec3681d8fe72bac98d. Run cargo test --locked -p pbrs-grpc --test streaming_final_status split_trailers, then use the trailer_witness and sender_logging filters. See docs/evidence/grpc-message-cancel/README.md#when-the-reset-falls-between-trailer-frames.",
+    "The old test observer missed a split final block. The h2 0.4.19 peer now has to write the complete block through END_HEADERS on the same stream before PING. A 16 KiB max frame size and a 12,295-byte marker exercise the real path with the default header list limit. Separate controls cover two continuations, a withheld last byte and coalesced frames.",
+    "288 cases cover four schedules, three upload actions, two policy scopes, four peer results and three budget checks per result. A reset between HEADERS and CONTINUATION exposed no partial peer result or ServerTrailer and left the next RPC's retry budget unchanged. Sender and encoder failures preserved the reply. Only a selected peer status counted. Explicit handle cancellation interrupted the first read in all orders.",
+    "Rust 1.100.0 passed 335 tests in 13 suites including native-rpc and native-hostile. Six additional runs of sender_logging with four test threads passed. Rust 1.85.0 passed 61 tests across streaming_final_status and closed_upload_precedence. Focused Clippy with warnings denied and offline cargo deny passed.",
+    "Next compare the single and split orders with a pinned grpc-go client and the next call's retry headers. TCP, TLS and multiple CONTINUATION frames from a live peer remain open. This is in-memory native client evidence only."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "GF-04",
+    "FL-09"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

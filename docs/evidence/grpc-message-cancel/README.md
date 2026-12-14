@@ -241,6 +241,67 @@ even without that method policy. The upload itself never replayed.
 
 The [A16 event definition](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A16-binary-logging.md#L78-L84)
 allows an event after cancellation. The [A6 throttling rules](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A6-client-retries.md#L159-L167)
-define which failures count. This test covers small, single-frame
-trailers over in-memory HTTP/2. It leaves split header blocks,
-real network timing and other clients' callback ordering open.
+define which failures count. This test covers small, single-frame trailers. The following test
+checks the same result with a larger field block.
+
+## When the reset falls between trailer frames
+
+[GF-07ak at `112b5fc`](https://github.com/mingley/pure-protobuf/commit/112b5fcf9af65724e707772091fb607315293a10)
+ran 288 cases through the native `Channel::bidi` client. A reset
+**between** the first and last frame had the same effect as a reset
+before the client read any part of the trailers. The caller saw no
+partial metadata. [How to read the result](../../service-config.md#what-if-the-final-status-spans-several-frames).
+
+```sh
+cargo test --locked -p pbrs-grpc --test streaming_final_status split_trailers
+cargo test --locked -p pbrs-grpc --test streaming_final_status trailer_witness
+cargo test --locked -p pbrs-grpc --test streaming_final_status sender_logging
+```
+
+### What crossed the reset?
+
+The [test client](../../../pbrs-grpc/tests/streaming_final_status.rs)
+used `Channel::from_io_with` and `ChannelConfig::default().max_frame_size(16 * 1024)`.
+The decoded header list still fits the default 16 KiB limit. The
+independent `h2` 0.4.19 peer encoded a trailer named `x-source` with
+`peer`, 12,288 tildes and `end`. At [13 bits per tilde](https://www.rfc-editor.org/rfc/rfc7541.html#appendix-B)
+the tildes alone take 19,968 bytes on this peer.
+
+The [observer](../../../pbrs-grpc/tests/streaming_final_status/live_upload.rs)
+requires final [HEADERS with `END_STREAM`](https://www.rfc-editor.org/rfc/rfc9113.html#section-6.2)
+and without `END_HEADERS`. It then checks for consecutive
+[CONTINUATION frames on that stream](https://www.rfc-editor.org/rfc/rfc9113.html#section-6.10)
+through `END_HEADERS`. Only after the final byte is written can the
+peer start a PING. The single-frame control still requires both flags
+on HEADERS. A separate hand-built block tests two CONTINUATION frames
+and withholds the last byte.
+
+The table covers sender and encoder failures during the first
+`ServerMessage` callback. In each case the caller gets the first reply.
+
+| Client transport at upload reset | Next `message()` | Trailer log and retry budget |
+| --- | --- | --- |
+| Acknowledged the peer's PING before the first application read | Peer result with the full marker | One `ServerTrailer`, account for the peer result once |
+| Acknowledged the PING during the callback | Same peer result | Same log and accounting |
+| Received HEADERS and asked for more input, with all CONTINUATION bytes held | Local `CANCELLED` without peer metadata or pushback | No `ServerTrailer` or budget change |
+| All trailer bytes held | Same local `CANCELLED` | No `ServerTrailer` or budget change |
+
+In the last two rows the peer wrote the whole block and saw
+`RST_STREAM(CANCEL)` before reads resumed. The client could still
+write while reads were paused. The callback waited for a PING ACK
+after reads resumed. A control puts both frames in one write and
+checks that the reader can still stop at the boundary. These checks
+establish byte order, without assuming when HPACK decoding started.
+
+[Assertions](../../../pbrs-grpc/tests/streaming_final_status/sender_logging.rs)
+compare the complete marker in caller metadata and the untruncated
+binary log when a peer result wins. An explicit `handle.cancel()`
+interrupts the first read in every order, logs one `Cancel` and
+leaves the budget unchanged. Each order has 72 cases across three
+actions, two policy scopes, four peer codes and [three budget checks
+per code](#what-changes-the-retry-budget). A follow-up unary call
+checks the actual retry count and `grpc-previous-rpc-attempts` headers.
+
+The transport here is in-memory HTTP/2. TCP, TLS, other clients'
+callback ordering and a live peer sending multiple CONTINUATION
+frames still need separate checks.

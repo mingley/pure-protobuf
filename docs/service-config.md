@@ -897,6 +897,22 @@ reproducible.
 cargo test --locked -p pbrs-grpc --test streaming_final_status final_write_during_log
 ```
 
+### What if the final status spans several frames?
+
+Keep reading after the first reply. A server can finish writing
+trailers while your client is still waiting for part of them.
+
+In the [native bidirectional tests](evidence/grpc-message-cancel/README.md#when-the-reset-falls-between-trailer-frames),
+an upload failure reset the stream between HTTP/2 `HEADERS` and
+`CONTINUATION`. The next `message()` returned `CANCELLED`. The
+client exposed no partial trailers, logged no `ServerTrailer` and
+left the retry budget unchanged. When the client had already received
+the full block, the next read returned the server's result instead.
+
+```sh
+cargo test --locked -p pbrs-grpc --test streaming_final_status split_trailers
+```
+
 ### What if I cancel during response decoding?
 
 A custom `CodecMessage` decoder runs synchronously. If `CallHandle::cancel()`
