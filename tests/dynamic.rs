@@ -1732,6 +1732,35 @@ fn reflected_packed_child_uses_only_matching_values_in_both_lengths() {
 }
 
 #[test]
+fn reflected_packed_tail_can_change_the_child_length_prefix() {
+    let desc = packed_envelope();
+    let values = desc.field(16).unwrap().message.clone().unwrap();
+    // With this 53-byte unknown field, a ninth double grows the child
+    // from 120 to 128 bytes. A uint64 of the same width must be skipped.
+    let mut unknown = vec![10, 51];
+    unknown.extend([0xa5; 51]);
+    for (last, mut expected) in [
+        (Value::Uint64(1), vec![0x82, 1, 120, 0xa2, 1, 64]),
+        (Value::Double(-0.0), vec![0x82, 1, 128, 1, 0xa2, 1, 72]),
+    ] {
+        let mut child = DynamicMessage::parse_with(values.clone(), &unknown).unwrap();
+        for value in 0..8 {
+            let value = f64::from(value);
+            child.push(20, Value::Double(value));
+            expected.extend(value.to_le_bytes());
+        }
+        if let Value::Double(value) = last {
+            expected.extend(value.to_le_bytes());
+        }
+        child.push(20, last);
+        expected.extend(&unknown);
+        let mut parent = DynamicMessage::new(desc.clone());
+        parent.set(16, Value::Message(child));
+        assert_reflected_output(&parent, &expected);
+    }
+}
+
+#[test]
 fn reflected_packed_siblings_cross_each_length_boundary_independently() {
     // Both the parent and the packed field have two-byte tags.
     for (header, first, next, second) in [
@@ -2082,11 +2111,13 @@ fn pk18_packed_size_matches_written_values() {
         assert_reflected_output(&omitted, &[]);
 
         let width = usize::from(width);
-        for n in [9, 128 / width, 128 / width + 1] {
-            let mut expected = vec![0x0a];
-            encode_varint_for_test(&mut expected, ((n - 1) * width) as u64);
-            expected.extend(1u64.to_le_bytes()[..width].repeat(n - 1));
-            for bad in 0..n {
+        for n in (8..16).chain([128 / width, 128 / width + 1]) {
+            // When bad == n every value matches, including the whole tail.
+            for bad in 0..=n {
+                let count = if bad == n { n } else { n - 1 };
+                let mut expected = vec![0x0a];
+                encode_varint_for_test(&mut expected, (count * width) as u64);
+                expected.extend(1u64.to_le_bytes()[..width].repeat(count));
                 let mut message = DynamicMessage::new(desc.clone());
                 for i in 0..n {
                     let value = if i == bad { &wrong } else { &valid };
