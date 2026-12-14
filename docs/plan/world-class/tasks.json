@@ -5574,6 +5574,60 @@
    ]
   },
   {
+   "id": "PK-04bo",
+   "title": "Check whether excluding the payload helps split child lists",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04bn"
+   ],
+   "read": [
+    "src/repeated.rs",
+    "src/codegen/parse.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/repeated-child-limit-20261214/",
+    "docs/evidence/repeated-child-clear-20261214/"
+   ],
+   "write": [
+    "src/codegen/parse.rs",
+    "src/generated/",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "docs/evidence/repeated-child-sibling-20261214/"
+   ],
+   "deliverable": "Test whether the bytes remaining after the sibling can bound the initial reservation without adding growth on later edits.",
+   "accept": [
+    "Use generated pbrs and Prost and the same first parse, complete read, repeated output and subsequent append and merge. Include borrowed and shared input, short and wide lengths, 5 + 10, 5 + 16, longer lists and no payload. Measure instruction counts, calls, bytes and timing.",
+    "Keep trials with a reproducible loss out of shipping code. Require all generation and compatibility gates on any runtime change."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A4",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "Local dev-loop at 8a7e12c59a6ec8227a3cf340649517a4ec306bc5 with generated pbrs and Prost 0.14.4. Field 48 with five children and a 4 KiB payload requested 888 bytes with the payload first vs 49,488 last. Prost requested 384 each way. The trial excluding the sibling lowered the latter to 528 and requested fewer bytes in 59 of 151 cases with unchanged call counts. The two captures agree on every allocation and instruction count.",
+    "The trial took 1.035–1.124 times current parse time with 16 more children after the sibling. Borrowing the list once increased instructions. Inlining push saved 12% of instructions with 256 children and no payload, but elapsed time did not improve consistently. Keep all four trials out of shipping code. Test limiting the estimate only at a terminal sibling while preserving splits, wide lengths and later edits.",
+    "Replay with python3 -B docs/evidence/repeated-child-sibling-20261214/report.py and --case sharehighsixteen5 --repeat. The adjacent README describes build.sh and measure.py. Rust 1.100.0, protoc 35.1, Valgrind 3.24, two CPU assignments per run. No release qualification or production changes."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

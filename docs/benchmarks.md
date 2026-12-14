@@ -837,11 +837,13 @@ the latest change cuts requests from **49,416 to 1,032 bytes**. Prost
 requests 128 bytes. Parsing in pbrs was 5–14% faster than before and
 reached 65–69% of Prost's speed in this local comparison.
 
-**The fifth child changes the estimate.** Five children at field 48 before
-a 4 KiB payload requested 49,488 bytes in pbrs and 384 in Prost. Parsing
-was close on this host. Reading every child favored Prost and writing to
-a reused buffer favored pbrs. [Compare both trials and see why they were
-held](evidence/repeated-child-limit-20261214/README.md).
+**The fifth child changes the estimate.** With five children at field 48,
+pbrs requested 888 bytes if the payload came first and 49,488 if it came
+last. Prost requested 384 in either order. [Skipping the payload when
+estimating capacity](evidence/repeated-child-sibling-20261214/README.md)
+cut requests to 528 bytes in the second case, but slowed parsing when
+more children followed. The [earlier limits](evidence/repeated-child-limit-20261214/README.md)
+also had tradeoffs. The generator still uses the original estimate at five.
 
 **Reusing the message?** After appending and merging one child each,
 `high_mut().clear()` kept 49,488 bytes for the next batch in pbrs.
