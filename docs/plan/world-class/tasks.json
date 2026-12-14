@@ -4194,6 +4194,64 @@
    ]
   },
   {
+   "id": "PK-04ap",
+   "title": "Measure field 6 with matching messages and avoid a second allocation when detaching tiny runs",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04ao"
+   ],
+   "read": [
+    "docs/evidence/packed-one-read-20261214/",
+    "docs/evidence/packed-sparse-storage-20261214/",
+    "src/codegen/naming.rs",
+    "src/codegen/parse.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-field-group-20261214/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure the cost of the surrounding message on both sides of a generated comparison. Separate the 224-byte request from the rest of parsing and document the next change or falsified hypothesis.",
+   "accept": [
+    "Guarantee identical input bytes and field numbers for the two shapes. Test empty, one and four IDs through borrowed and shared APIs, including serialization after editing and cloning.",
+    "Record CPU, elapsed time, p50, p99, allocations and instruction evidence against Prost for both shapes. Separate parse, first and cached reads, read-edit, clone cycles and populated forward controls.",
+    "Report within-peer differences and layout or dispatch confounders. Give a replay command, account for losses and update the audit.",
+    "Only keep the existing short storage for detached payloads if shared-frame thresholds, invalid input and the prior work limits hold. Verify a generated parser with the input dropped and a clone edited. Check conformance for a runtime change."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "PK-04ap at 5f04fc691280af15cc3031f767c510c0d96578ea vs fadf9edbea8b6a7fc705a0d350c2ab9a80993f5c. Run python3 -B docs/evidence/packed-field-group-20261214/report.py read1 or use shareoverread1 and --all. See the recheck, build commands and raw captures in the same directory.",
+    "Same field 6 and bytes 32 01 01. Rpc32 took 1.13–1.14× the CPU time of Ids32 in pbrs and 2.14–2.16× in Prost 0.14.4. The pbrs instruction delta included 163 in merge and 109 in drop. Schema changes do not isolate allocator time. Kept the parent layout.",
+    "Reusing short field storage when detaching a packed run removes one 24-byte request. In the shared 1,025-byte one-ID read, old/new CPU was 1.10–1.11×. No case crossed the 1% work limit. A separate 64 KiB parse reached only 0.80–0.85× Prost with a shareable Bytes sibling. Exclude the Vec copy advantage. Of 92 local cases, six empty-message cases reached 3× and 71 trailed on both clocks and CPUs, unchanged. No transport, direct kernel or reflection comparison.",
+    "Run cargo test --locked -p pbrs --test repeated_storage detaching_short_packed_runs. The base needed three requests vs two. Both Rust inputs agreed with upb 7.35.1 on 67,072 padded inputs. Protoc 35.1 agreed on 151 boundary cases. Native conformance through Edition 2023, 248 Rust shared tests, stable, MSRV and offline code generation compatibility passed.",
+    "The original shareread1 slowdown repeated on both CPUs and disappeared after relinking. A 1,024-byte control still used about 1.2% more CPU after relinking. Keep both builds. Compare 1,024 and 1,025 byte frames and 4,095 and 4,096 byte siblings with Bytes on both sides. Track retained input as well as parse, first access, clone cycles and edits before changing sharing policy."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

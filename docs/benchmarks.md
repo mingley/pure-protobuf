@@ -18,6 +18,7 @@
 | Workload | Recorded results | Run it |
 | --- | --- | --- |
 | Fresh kernel message and arena, decode and drop | [Six typed scalar fields with pbrs and C upb](evidence/kernel-upb-lifecycle-20261207/README.md) · [Borrowed descriptors, six getters, oneofs and sparse fields](evidence/kernel-upb-lifecycle-20261207/borrowed-fields/README.md) · [Reusing resolved fields](evidence/kernel-upb-lifecycle-20261207/resolved-fields/README.md) · [Map finalization trial and unchanged allocation counts](evidence/kernel-upb-lifecycle-20261207/map-finalization/README.md) · [Strict and partial parsing with required-field controls](evidence/kernel-upb-lifecycle-20261207/required-validation/README.md) | [Direct kernel replay](evidence/kernel-upb-lifecycle-20261207/README.md#replay-locally) |
+| Small packed IDs in a large shared input | [When does the parser keep the buffer?](#when-does-a-packed-field-keep-the-input) · [Compare the same wire bytes](evidence/packed-field-group-20261214/README.md) | `python3 -B docs/evidence/packed-field-group-20261214/report.py shareoverread1` |
 | First and cached reads of packed IDs | [When does `ids()` allocate?](#when-does-ids-allocate) · [Compare 40 cases with Prost](evidence/packed-one-read-20261214/README.md) | `python3 -B docs/evidence/packed-one-read-20261214/case.py read1` |
 | Clone a generated message or release its shared input | [When to clone](#clone-a-message-with-packed-fields) · [Packed int32](evidence/packed-clone-owners-20261214/README.md) · [Packed int64](evidence/packed-lifetime-20261214/README.md) | `python3 -B docs/evidence/packed-clone-owners-20261214/compare_owners.py` |
 | Deep clone and drop with Google's generated API | [CPU and requested allocations for Rust, C upb and C++ on five shapes](evidence/kernel-clone-20261207/README.md) | [Rebuild the peers and repeat the comparison](evidence/kernel-clone-20261207/README.md#replay) |
@@ -275,8 +276,10 @@ another owned list.
 [allocation trace](evidence/packed-one-read-20261214/README.md#where-the-344-bytes-go),
 the message with only IDs requested 120 bytes through its first read.
 The larger message requested 344 bytes for the same ID. It keeps eight
-fields together in a separate allocation. These are measured requests
-on one build. Your layout and allocator can differ.
+fields together in a separate allocation. To see how much time the two
+shapes took with [identical wire bytes](evidence/packed-field-group-20261214/README.md#one-id-two-messages),
+run `python3 -B docs/evidence/packed-field-group-20261214/report.py read1`.
+The parser and the cost of dropping the message also differ.
 
 Compare a full read with a cached read on the saved data. Try
 `read4` or `shareread1` to change the number of IDs or input ownership.
@@ -550,12 +553,25 @@ have. In a [full read of 16 IDs](evidence/packed-share-20261213/README.md),
 slice was faster for a single packed field. The first `Bytes` clone can
 allocate. Include the same preparation in both measurements.
 
-A tiny packed ID can outlive its input. To avoid holding a large shared
-input for that ID alone, pbrs can [copy just the packed payload](evidence/packed-share-20261213/README.md#when-does-the-field-copy).
-Other fields may still hold the input. Check the owner lifetime, full
-reads and allocation costs with the saved data.
+### When does a packed field keep the input?
+
+A message parsed with `parse_bytes` can share the caller’s buffer.
+If you cache the message, a tiny field could keep the whole buffer
+alive. The [sharing policy](evidence/packed-share-20261213/README.md#when-does-the-field-copy)
+lets the parser copy just that field when the input is large.
+
+For a packed varint payload of one or two bytes, that copy now fits
+inside the field’s existing storage. One ID of 300 (`ac 02`) and two
+IDs of 7 and 0 (`07 00`) both fit. Count the payload bytes, excluding
+the field tag and length. If the parser can share the input, it still
+does. Another field can also keep the buffer alive.
+
+Try a [first read](evidence/packed-field-group-20261214/README.md) at
+1,025 bytes, then check the input lifetime in a generated message.
 
 ```sh
+python3 -B docs/evidence/packed-field-group-20261214/report.py shareoverread1
+cargo test --locked -p pbrs --test repeated_storage detaching_short_packed_runs
 bash docs/evidence/packed-share-20261213/replay.sh
 ```
 
