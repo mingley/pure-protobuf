@@ -4137,6 +4137,63 @@
    ]
   },
   {
+   "id": "PK-04ao",
+   "title": "Separate first access from parsing for a single packed int32",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04an"
+   ],
+   "read": [
+    "docs/evidence/packed-prefix-20261214/",
+    "docs/evidence/packed-sparse-storage-20261214/",
+    "src/codegen/naming.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-one-read-20261214/",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Explain the 344-byte read through the generated APIs. Measure whether the first decoded value can avoid a vector without expanding the field or slowing larger or cached operations. Record rejected designs.",
+   "accept": [
+    "Compare one and four IDs on borrowed and shared input. Attribute parse, first access, repeated access and clone or edit costs. Include a message without a cold group.",
+    "Compare Prost, current generated pbrs and a bounded candidate, with controls for empty input, full messages, split runs, edits and cycles. Apply the codec work rule before claiming a win.",
+    "Keep validation, normalization, wire bytes, mutation and custom codecs correct. Run affected gates before shipping. Update the audit and give a replay command."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "PK-19",
+    "BM-03"
+   ],
+   "evidence": [
+    "PK-04ao on c910c5389a97f533c8d4893877b2cc126265582a. Test commit de85097a7361b5803aa851b352b79209556c8fcc leaves runtime and generated code unchanged. Run python3 -B docs/evidence/packed-one-read-20261214/case.py read1 or replace read1 with cached256. See stages.py, compare.py, recheck.py and README.md alongside it.",
+    "Reading one int32 from a borrowed slice in Rpc32 requested 224 bytes for Rpc32Cold, 104 for PackedInner and 16 on first access. Later reads did not allocate. Ids32 requested 104 then 16. Prost 0.14.4 requested 16 at parse for both.",
+    "Dev-loop on two logical CPUs on one host. Across three comparisons the same base reached 3× consistently in six of 40 small, cached and batch controls. 21 trailed Prost. The typed lookup cut read1 instructions 31% but cached256 went from 640 to 1,304. Two vector experiments preserved work limits but failed to speed up borrowed read1 in longer pairs. The broader change cost 2.4–5.0% more CPU in fullforward16.",
+    "Run cargo test --locked -p pbrs --test repeated_storage single_byte_packed_integers. Both generated input APIs matched Python upb 7.35.1 and protoc 35.1 across 1,536 inputs for six codecs. Google v35.1 conformance through Edition 2023 passed. No Edition 2024, direct kernel or transport speed claim.",
+    "Next measure generated Ids32 time with the same field number and bytes as Rpc32 at zero, one and four IDs, both owners and cached sums. Do not equate a 224-byte allocation gap with a timing saving. Keep populated forwarding, edits and clone cycles. The 53-case prefix study uses a different mix."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

@@ -18,6 +18,7 @@
 | Workload | Recorded results | Run it |
 | --- | --- | --- |
 | Fresh kernel message and arena, decode and drop | [Six typed scalar fields with pbrs and C upb](evidence/kernel-upb-lifecycle-20261207/README.md) · [Borrowed descriptors, six getters, oneofs and sparse fields](evidence/kernel-upb-lifecycle-20261207/borrowed-fields/README.md) · [Reusing resolved fields](evidence/kernel-upb-lifecycle-20261207/resolved-fields/README.md) · [Map finalization trial and unchanged allocation counts](evidence/kernel-upb-lifecycle-20261207/map-finalization/README.md) · [Strict and partial parsing with required-field controls](evidence/kernel-upb-lifecycle-20261207/required-validation/README.md) | [Direct kernel replay](evidence/kernel-upb-lifecycle-20261207/README.md#replay-locally) |
+| First and cached reads of packed IDs | [When does `ids()` allocate?](#when-does-ids-allocate) · [Compare 40 cases with Prost](evidence/packed-one-read-20261214/README.md) | `python3 -B docs/evidence/packed-one-read-20261214/case.py read1` |
 | Clone a generated message or release its shared input | [When to clone](#clone-a-message-with-packed-fields) · [Packed int32](evidence/packed-clone-owners-20261214/README.md) · [Packed int64](evidence/packed-lifetime-20261214/README.md) | `python3 -B docs/evidence/packed-clone-owners-20261214/compare_owners.py` |
 | Deep clone and drop with Google's generated API | [CPU and requested allocations for Rust, C upb and C++ on five shapes](evidence/kernel-clone-20261207/README.md) | [Rebuild the peers and repeat the comparison](evidence/kernel-clone-20261207/README.md#replay) |
 | Message encode, decode and full read | [Candidate ratios for 28 fixtures](evidence/codec-candidate-20261207/README.md) · [v0.2.2 comparison](benchmarks/release-v0.2.2.md#owned-message-codecs) | [Codec survey and slower fixtures](benchmarks/running.md#message-codecs) |
@@ -256,6 +257,34 @@ or try the regression tests in a checkout.
 
 ```sh
 cargo test --locked -p pbrs --test repeated_storage byte_packed_run
+```
+
+### When does `ids()` allocate?
+
+For a single packed run of `repeated int32 ids`, the generated Rust
+parser checks the bytes and can delay building the list. The first
+`message.ids()` can build it, even if you only call `.len()` on the
+result. Later reads of the same unmodified field reuse those values.
+
+If you can route the message by a scalar field, check that field before
+accessing the IDs. When you do need them, iterate over `message.ids()`
+directly. Calling `message.ids().iter().collect::<Vec<_>>()` makes
+another owned list.
+
+**Why does a single ID cost more in one schema than another?** In the
+[allocation trace](evidence/packed-one-read-20261214/README.md#where-the-344-bytes-go),
+the message with only IDs requested 120 bytes through its first read.
+The larger message requested 344 bytes for the same ID. It keeps eight
+fields together in a separate allocation. These are measured requests
+on one build. Your layout and allocator can differ.
+
+Compare a full read with a cached read on the saved data. Try
+`read4` or `shareread1` to change the number of IDs or input ownership.
+
+```sh
+study=docs/evidence/packed-one-read-20261214
+python3 -B "$study/case.py" read1
+python3 -B "$study/case.py" cached1
 ```
 
 ### Parse a field sent in several runs
