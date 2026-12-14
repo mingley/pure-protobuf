@@ -645,10 +645,11 @@ to try the generated API.
 
 ### Forward a packed field
 
-**Do you usually pass messages through unchanged?** Parse the
-message and call `serialize()`. You can update another field without
-reading or rebuilding the IDs. Existing generated Rust bindings
-pick up the change when you update `pbrs`.
+**Do you usually pass messages through unchanged?** Use `serialize()`
+when the next consumer needs its own vector. If you can reuse the
+previous output, [clear it and call `encode`](#reuse-the-output-vector).
+You can update another field without reading or rebuilding the IDs.
+Existing generated Rust bindings pick up the change when you update `pbrs`.
 
 **On main, unreleased.** The writer checks an unread packed
 `int32` field if the parser kept it in a single byte range of at
@@ -683,8 +684,8 @@ starting the timer after that step excludes part of the work. The
 separate the first write, a repeat write and a complete forward.
 On the first write alone, the ten-byte example now requests
 22 bytes in two allocations, down from 92 bytes in three.
-Prost still led on first write alone. Repeated writes of nine
-shared IDs equal to `127` also got [slower than before](evidence/packed-borrow-int32-20261214/README.md#next-experiment).
+Prost still led on first write alone. Repeat writes into a fresh
+vector also [slowed down for two shared inputs](evidence/packed-repeat-int32-20261214/README.md#why-the-runtime-stayed-the-same).
 
 **What if I read or change the IDs?** Calling `ids()` for the first
 time after forwarding can still allocate the decoded values. Taking
@@ -716,10 +717,11 @@ python3 -B "$study/borrow.py" report sharelatethenread9
 python3 -B "$study/borrow.py" report sharelatethenedit9
 ```
 
-**Can I reuse the output vector?** Yes, if the consumer has finished
-with the previous bytes. The comparisons above use a fresh vector.
-To send the next message, clear the output buffer first. `encode`
-appends to it. Keep the buffer between calls to reuse its capacity.
+### Reuse the output vector
+
+Once the consumer has finished with the previous bytes, keep the vector
+and call `clear()`. It keeps the capacity. `encode` appends to the vector,
+so skipping `clear()` would leave the old message at the front.
 
 ```rust
 fn forward(
@@ -728,10 +730,27 @@ fn forward(
 ) -> Result<(), pbrs::SerializeError> {
     use pbrs::Serialize;
     out.clear();
-    out.reserve(msg.serialized_len());
     msg.encode(out)
 }
 ```
+
+A vector can grow. If the next message usually fits, you can skip
+calling `serialized_len()` before every write. For a fixed slice,
+check the size first. For a vector that often grows, measure whether
+reserving space up front helps.
+
+In [six local second-write examples](evidence/packed-repeat-int32-20261214/README.md),
+both pbrs and Prost made zero allocation requests with a warm vector.
+With nine copies of `127`, clearing and encoding took about two thirds
+of the time pbrs took to return a fresh vector. The gain was smaller
+for messages that also carried strings, metadata and headers.
+Parsing and the first write are outside this measurement.
+
+```sh
+python3 -B docs/evidence/packed-repeat-int32-20261214/reuse.py shareshortreuse9
+```
+
+### Forward fixed-width numbers
 
 On little-endian targets, regenerated bindings can size and write the
 six packed fixed-width types above directly from the parsed bytes or

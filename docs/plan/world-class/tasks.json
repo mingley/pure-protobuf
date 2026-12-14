@@ -4864,6 +4864,61 @@
    ]
   },
   {
+   "id": "PK-04bb",
+   "title": "Reduce the cost of repeat writes for shared packed int32 fields",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04ba"
+   ],
+   "read": [
+    "docs/evidence/packed-borrow-int32-20261214/",
+    "docs/evidence/packed-forward-int32-20261214/",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-repeat-int32-20261214/",
+    "src/packed.rs",
+    "src/lazy.rs",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Test whether the second write can use a published shared run with fewer branches while preserving first-write savings and normalization.",
+   "accept": [
+    "Start with the previous shared repeat-write losses on nine short and five wider IDs. Profile the same generated consumer before editing and compare both links, CPU, elapsed, tails, allocation counts and work against the base and Prost.",
+    "Protect private windows, overlong and narrowed values, offsets, late reads, cloning, edits and concurrent publication. Run compatibility and conformance for a runtime change.",
+    "Keep all 505 work controls, both full-message builds and the one percent work limit. Record held experiments, losses and remaining work."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "Profiled e149ba3d84318c38626c8dc6f9aef7669f4a2a7d and tested abab7f0b7ccb943803cd4094b38cb005f1a19c14. See docs/evidence/packed-repeat-int32-20261214/README.md for reproduction, JSON, before and after profiles, trial patches and the remaining gap. Fresh builds matched all 505 work controls. No candidate met the two percent rule on second writes. Shared repeat costs were 273 instructions at baseline and 275, 270 and 272 in the three trials. The first also lost the retained payload in an opt-in custom codec. No runtime change landed.",
+    "Local dev-loop on four logical CPUs, two links, Prost 0.14.4. With both peers clearing a warm vector, three of six second writes reached 3× on batch CPU and elapsed time. Nine shared copies of 127 gave 3.385–3.728×, five copies of 300 gave 2.419–2.538× and both full messages stayed below 3×. No fresh output case reached 3×. Both peers made zero allocation requests with a cleared vector. The clocks do not establish a 3× tail gain.",
+    "Run python3 -B docs/evidence/packed-repeat-int32-20261214/reuse.py sharewidereuse5 and compare.py. Measure identical-source links for the fresh-output slowdown before revisiting the cache. Separate sizing and writing on a full message, and keep output ownership matched.",
+    "Unit and integration checks passed on stable with 401 tests. All 58 storage tests passed on Rust 1.85 and 33 without default features on stable. Generated encode reused the caller allocation on both parse paths. A shared subrange survived a read and clone edit. The guide snippet ran against growing, shrinking and empty inputs. Formatting, strict Clippy and offline Cargo Deny passed. Conformance and compatibility results at 312f415 still cover the unchanged runtime."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

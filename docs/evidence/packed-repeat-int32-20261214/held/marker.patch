@@ -1,0 +1,46 @@
+diff --git a/src/lazy.rs b/src/lazy.rs
+index f6f2a0d..30f58a4 100644
+--- a/src/lazy.rs
++++ b/src/lazy.rs
+@@ -134,6 +134,15 @@ impl Wire {
+         matches!(self.inner, WireInner::Shared { .. })
+     }
+
++    /// Borrow a shared window without cloning it or retaining it in a sink.
++    #[inline]
++    pub(crate) fn shared_slice(&self) -> Option<&[u8]> {
++        match &self.inner {
++            WireInner::Shared { bytes, .. } => Some(bytes),
++            WireInner::Private { .. } => None,
++        }
++    }
++
+     /// Whether slicing a `span_len`-byte field out of this `Wire` is safe
+     /// without pinning a disproportionately large shared frame.
+     ///
+diff --git a/src/packed.rs b/src/packed.rs
+index aeee5e4..59c5a17 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -606,13 +606,14 @@ impl<C: PackedCodec> Packed<C> {
+                 .encoded
+                 .get()
+                 .unwrap_or_else(|| self.prepare_int32_bytes(inner));
+-            // Another reader may have populated decoded during the first write.
+-            // Always use the published encoding. An empty buffer with a retained
+-            // run means the original bytes can be forwarded.
+-            return if encoded.is_empty() {
+-                inner.wire.as_ref().map(PackedRun::as_slice)
+-            } else {
+-                Some(encoded)
++            if !encoded.is_empty() {
++                return Some(encoded);
++            }
++            // Only a shared window publishes an empty encoding for a
++            // nonempty field. A later read may also have decoded it.
++            return match &inner.wire {
++                Some(PackedRun::Window(wire)) => wire.shared_slice(),
++                _ => None,
+             };
+         }
+         if C::REUSE_CANONICAL_VARINTS {

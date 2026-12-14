@@ -8,6 +8,8 @@
   the payload for private input. With a shared slice it can copy
   directly into the output. This also covers packed open enums.
   Existing generated bindings only need a runtime update.
+  The [output buffer guide](docs/benchmarks.md#reuse-the-output-vector)
+  shows how to reuse capacity when the consumer has finished reading.
 
 - `pbrs` now [sizes the packed `int32` buffer through the first wider ID](docs/evidence/packed-mixed-write-20261214/README.md)
   after at least eight one-byte IDs. For IDs 1 through 8 followed by
