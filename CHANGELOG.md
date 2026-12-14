@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Regenerated `pbrs` bindings now [skip allocating storage](docs/benchmarks.md#replace-or-refill-a-packed-field)
+  when you assign an empty batch to an absent packed field. The setter
+  still clears existing values.
+
 - `pbrs` now [clones messages with packed fields](docs/benchmarks.md#clone-a-message-with-packed-fields)
   more efficiently. Empty fields skip the allocation helper and decoded
   fields initialize their new cache directly. Unread runs stay lazy.

@@ -3914,6 +3914,61 @@
    ]
   },
   {
+   "id": "PK-04ak",
+   "title": "Avoid allocating sparse storage for an empty packed setter",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04aj"
+   ],
+   "read": [
+    "docs/evidence/packed-clone-owners-20261214/",
+    "src/packed.rs",
+    "src/repeated.rs",
+    "src/codegen/naming.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-sparse-storage-20261214/",
+    "src/codegen/messages.rs",
+    "src/generated/",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Isolate the extra allocation on sparse generated messages. Test keeping the packed handle directly on the parent and a narrower alternative that skips the box when setting an absent field to empty.",
+   "accept": [
+    "Compare the same generated sparse message against Prost. Measure parent size, allocations, instructions, CPU, elapsed time and tails. Keep empty, scalar-only, IDs-only and populated controls including read, edit, clone, forward and full cycles.",
+    "Only land an optimization that meets development limits. Check empty iterators, replacement, unknown length, cached output and siblings. Preserve ordinary fields and wire semantics. Keep losing variants as evidence.",
+    "Check regenerated bindings, stable, MSRV, alloc-only, generated APIs, conformance, official compatibility and docs. Document limits and next steps."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "PK-19",
+    "BM-03"
+   ],
+   "evidence": [
+    "PK-04ak at a9910a80c8b6db1475397f8a4469879f10a643c3 vs 76b4f770b34bf562c91553a1250661431f17b5a6. Run python3 -B docs/evidence/packed-sparse-storage-20261214/sparse.py and cargo test --locked -p pbrs --test repeated_storage empty_packed_setters. See README.md beside sparse.py for the consumer, profiles, tails, independent clone check and rejected layouts.",
+    "Dev-loop only. Regenerated packed setters finish collection before allocating or invalidating a cached size. Building, assigning an empty slice to Rpc32 and dropping it saved one 224-byte request and went from 275 to 50 simulated instructions. Prost/pbrs CPU was 4.60–4.70× on this case. Only 4/25 cases reached 3×, 10 trailed. One-ID assignment still requested four allocations to Prost’s one. Direct field placement hurt empty reads and full shared cycles. Keep the unread clone and one-ID cycle timing flags visible.",
+    "The new test failed on the base with one allocation. Stable passed 378 tests and Rust 1.85 passed 329. Regeneration checked 13 bundled bindings. Three conformance runs each passed 5631 binary/JSON and 909 text cases. The official Rust consumer passed 248 tests across 20 suites with seven exclusions. See the evidence for alloc-only, generated compatibility and docs checks.",
+    "Next use wire.rs in the evidence directory to reproduce one 592-byte request when parsing an empty packed int32 field into TestAllTypesProto3. Try skipping the storage lookup after validating a zero length. Keep slices, shared inputs, mixed runs, truncated lengths, populated messages and nonempty control timings."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

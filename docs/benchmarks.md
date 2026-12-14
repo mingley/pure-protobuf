@@ -169,6 +169,18 @@ buffer too, see [Forward a packed field](#forward-a-packed-field).
   clearing the field. The [generated setter](../tests/runtime.rs) collects
   before replacing. Clearing then extending changes the original immediately.
 
+**What if the batch is empty?**
+
+For a packed `repeated int32 ids` field, use `msg.set_ids([])` to
+clear any old values. You can call it even if you have never set `ids`.
+If the generator groups `ids` with other fields in a separate allocation,
+an empty assignment leaves that storage unallocated until you need it.
+Taking `msg.ids_mut()` can allocate it immediately.
+
+[Regenerate your bindings](../README.md#quick-start-install-generate-use)
+to pick up the change. The [sparse message comparison](evidence/packed-sparse-storage-20261214/README.md)
+shows what happens when the next batch contains one or 16 IDs.
+
 Compare [copy, move and refill costs](evidence/packed-collect-20261212/README.md)
 with Prost for the same input ownership. Moving skips a value copy.
 If you often send the same message, compare [one, two and eight
