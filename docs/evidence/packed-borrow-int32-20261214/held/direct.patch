@@ -1,0 +1,17 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index 1b00916..f9717c4 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -899,9 +899,9 @@ impl<C: PackedCodec> PackedInner<C> {
+         let Some(PackedRun::Window(wire)) = &self.wire else {
+             return false;
+         };
+-        // Private windows need offset checks on every write. A prior read
+-        // already supplied values. Limit the extra scan to two decode windows.
+-        if !wire.is_shared() || self.decoded.get().is_some() {
++        // Both private and shared windows retain the validated bytes.
++        // Prefer the values after a read and scan at most two decode windows.
++        if self.decoded.get().is_some() {
+             return false;
+         }
+         let bytes = wire.as_slice();

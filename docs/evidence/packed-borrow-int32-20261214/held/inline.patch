@@ -1,0 +1,82 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index 1b00916..dbcb441 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -507,6 +507,8 @@ enum PackedRun {
+     Window(Wire),
+     // Keep bytes and length together in four bytes for cheap clones.
+     Short { bytes: [u8; 2], len: u16 },
++    // A detached, validated int32 run fits in the space of a Wire.
++    CanonicalI32 { bytes: [u8; 32], len: u8 },
+ }
+
+ impl PackedRun {
+@@ -521,6 +523,21 @@ impl PackedRun {
+         }
+     }
+
++    fn from_validated_slice<C: PackedCodec>(payload: &[u8]) -> Self {
++        if C::REUSE_CANONICAL_INT32
++            && (3..=32).contains(&payload.len())
++            && canonical_i32_varints(payload)
++        {
++            let mut bytes = [0; 32];
++            bytes[..payload.len()].copy_from_slice(payload);
++            return Self::CanonicalI32 {
++                bytes,
++                len: payload.len() as u8,
++            };
++        }
++        Self::from_slice(payload)
++    }
++
+     fn from_slice(payload: &[u8]) -> Self {
+         // A second zero may be a separate value. Preserve the exact
+         // length and leave normalization to the writer.
+@@ -542,6 +559,7 @@ impl PackedRun {
+         match self {
+             Self::Window(wire) => wire.as_slice(),
+             Self::Short { bytes, len } => &bytes[..usize::from(*len)],
++            Self::CanonicalI32 { bytes, len } => &bytes[..usize::from(*len)],
+         }
+     }
+
+@@ -599,6 +617,9 @@ impl<C: PackedCodec> Packed<C> {
+     pub fn packed_bytes(&self) -> Option<&[u8]> {
+         if C::REUSE_CANONICAL_INT32 {
+             let inner = self.inner.as_ref()?;
++            if let Some(PackedRun::CanonicalI32 { bytes, len }) = &inner.wire {
++                return Some(&bytes[..usize::from(*len)]);
++            }
+             let encoded = inner
+                 .encoded
+                 .get()
+@@ -745,11 +766,13 @@ impl<C: PackedCodec> Packed<C> {
+         if !C::MEMCPY_SAFE {
+             match &mut self.inner {
+                 None => {
+-                    self.inner = Some(PackedInner::from_run(PackedRun::from_slice(buf)));
++                    self.inner = Some(PackedInner::from_run(PackedRun::from_validated_slice::<C>(
++                        buf,
++                    )));
+                     return Ok(());
+                 }
+                 Some(inner) if inner.wire.is_none() && inner.decoded.get().is_none() => {
+-                    inner.wire = Some(PackedRun::from_slice(buf));
++                    inner.wire = Some(PackedRun::from_validated_slice::<C>(buf));
+                     return Ok(());
+                 }
+                 // Keep Wire's length limit even when a merge skips the copy.
+@@ -899,9 +922,9 @@ impl<C: PackedCodec> PackedInner<C> {
+         let Some(PackedRun::Window(wire)) = &self.wire else {
+             return false;
+         };
+-        // Private windows need offset checks on every write. A prior read
+-        // already supplied values. Limit the extra scan to two decode windows.
+-        if !wire.is_shared() || self.decoded.get().is_some() {
++        // Both private and shared windows retain the validated bytes.
++        // Prefer the values after a read and scan at most two decode windows.
++        if self.decoded.get().is_some() {
+             return false;
+         }
+         let bytes = wire.as_slice();

@@ -4809,6 +4809,61 @@
    ]
   },
   {
+   "id": "PK-04ba",
+   "title": "Avoid rebuilding short canonical packed int32 fields parsed from a slice",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04az"
+   ],
+   "read": [
+    "docs/evidence/packed-fallback-int32-20261214/",
+    "docs/evidence/packed-forward-int32-20261214/",
+    "src/lazy.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-borrow-int32-20261214/",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Test whether forwarding an unread, canonical private window directly on first write avoids two allocations without hurting warm writes and subsequent reads or edits.",
+   "accept": [
+    "Profile the borrowed first write before editing. Compare both links, CPU, elapsed time, tails, allocations and instructions with the same generated consumer and Prost. Keep the complete forwarding, later read and later edit separate.",
+    "Check private offsets, repeated writes, cloning, edits, canonicalization and concurrent access. Keep the 32-byte boundary, shared and full-message controls. Run conformance and compatibility gates for any runtime change.",
+    "Compare all 470 work cases and both full-message links. Do not land runtime changes that miss the dev-loop rule. Record losses, held candidates and next steps."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "Tested 312f4151cc44875b85ae14fbd730231a03411986 over a77de11dfdb5458ae3e6c65a495e42d880f02078. See docs/evidence/packed-borrow-int32-20261214/README.md for both profiles, build and replay commands, paired JSON and four rejected versions. Copying only a canonical private window of at most 32 bytes avoids decoding on first write. Direct forwarding added 6.44% instructions on repeat writes, so the private path keeps one payload copy.",
+    "Local dev-loop, generated Rust vs Prost 0.14.4. For IDs 1 through 8 then 128, first write fell from 1,389 to 806 instructions and 3 allocations requesting 92 bytes to 2 requesting 22. Base / updated CPU and elapsed ratios were 2.038–2.075× for first write and 1.338–1.346× including parsing. Prost / updated was 0.820–0.854× and 1.473–1.534× respectively. No 3× cases. All 505 work comparisons passed, including 35 extra private controls.",
+    "Recheck python3 -B docs/evidence/packed-borrow-int32-20261214/borrow.py report shareshortagain9 and repeat.py. Second writes for nine shared copies of 127 slowed across four CPUs despite unchanged work. Compare code and new links, then isolate first-write p99 and the copy. Keep later reads and edits, both full-message controls and the 32-byte boundary.",
+    "Two allocation checks failed on the base. Both generated input paths passed against Google upb and protoc. Google v35.1 conformance passed through Edition 2023, as did the 13 bundled bindings, 20 shared Rust suites, stable and MSRV tests, no-default features, Thumb alloc-only compilation, rustdoc, Clippy, offline Cargo Deny and the isolated compatibility consumer. This is local binding evidence only."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
