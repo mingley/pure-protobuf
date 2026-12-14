@@ -4698,6 +4698,61 @@
    ]
   },
   {
+   "id": "PK-04ay",
+   "title": "Reuse retained canonical short packed int32 values on first forward",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04ax"
+   ],
+   "read": [
+    "docs/evidence/packed-mixed-write-20261214/",
+    "docs/evidence/packed-forwarding-20261214/",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-forward-int32-20261214/",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Eliminate decoded and re-encoded payload allocations for retained canonical short packed int32 runs without changing normalization or subsequent reads and edits.",
+   "accept": [
+    "Compare first and repeated writes plus parse, forward, read after forwarding and edit after forwarding with the same generated ownership and validation as Prost.",
+    "Test normalization and narrowing, generated enums, split and invalid runs, clone edits and both generated parse entry points. Exercise Google peers, conformance, compatibility and docs.",
+    "Carry prior work controls forward. Guard later reads, negative and mixed widths. Report CPU, elapsed, tails and remaining losses. Hold changes over the dev-loop limits."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "PK-04ay at 822ca1fd1357eb13bfc14598c62db1897dc41471 vs 1ec3ec9573b93359e83872e145af91a36ce27bce. Dev-loop captures and commands in docs/evidence/packed-forward-int32-20261214/README.md. Run python3 -B docs/evidence/packed-forward-int32-20261214/forward32.py report sharelatefirst9, report --all, recheck, controls report --work and original report --all.",
+    "One unread, canonical, shared int32 or open enum run up to 16 bytes can use its retained bytes. For shared IDs 1 through 8 then 128, first write fell from 1,384 to 686 instructions and from 3 requests / 92 bytes to 1 / 12. Forwarding saved 2 requests. Across 34 timed, 432 additional and 4 original work cases, 80 cut instructions at least 2% and 78 saved requests. No case increased instructions, requests or requested bytes.",
+    "CPU on two logical CPUs of one host. First write reached 1.05–1.06× Prost and shared forwarding 1.14–1.18×, with p99 211 and 210 ns. Forward and edit reached 0.91× with mixed tails. 22 of 34 beat Prost on both clocks and CPUs, 10 trailed, two mixed, zero at 3×. Borrowed first write, forward, forward then sum and shared first write ending in -1 consistently lost to the previous runtime. Shared forwarding still requested 340 bytes vs 124 for Prost.",
+    "Checked first and repeated writes, follow-up reads and edits, open enums, normalization, split appends and copy independence. Passed 1,488 upb rows, 872 C++ protoc controls, 13 bundled bindings, three conformance passes through Edition 2023, shared Rust tests, stable, MSRV 1.85, runtime-only storage, alloc-only cross-check, Clippy, rustdoc, Cargo Deny and the isolated consumer.",
+    "Compare preparing decoded values before initializing the encoded cache on fallback. Recheck the four consistent timing losses across both links and guard shared first and second writes, post-forward reads and edits, 15–17 bytes, negative suffixes and the full work panel. Do not extend reuse without evidence. The broader binding, kernel and gRPC goals remain open."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

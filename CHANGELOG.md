@@ -2,24 +2,29 @@
 
 ## Unreleased
 
+- `pbrs` can [forward an unread packed `int32` field](docs/evidence/packed-forward-int32-20261214/README.md)
+  from a single shared payload of up to 16 bytes. For canonical
+  input, the first write skips allocating both the decoded values
+  and an intermediate payload. Packed open enums benefit too.
+  Existing generated bindings only need a runtime update.
+
 - `pbrs` now [sizes the packed `int32` buffer through the first wider ID](docs/evidence/packed-mixed-write-20261214/README.md)
   after at least eight one-byte IDs. For IDs 1 through 8 followed by
-  `128` or `-1`, the first write saves one allocation. Existing generated
-  code benefits with a runtime update.
+  `128` or `-1`, encoding decoded values saves one allocation.
 
 - `pbrs` now [decodes short packed `int32` runs in one allocation](docs/evidence/packed-short-read-20261214/README.md)
   when 8 to 15 values each fit in one byte. For nine IDs, the first
-  write saves two reallocations. This also works for [mixed widths](docs/evidence/packed-mixed-read-20261214/README.md)
+  read saves two reallocations. This also works for [mixed widths](docs/evidence/packed-mixed-read-20261214/README.md)
   in a 10–15 byte payload that starts with eight one-byte IDs.
   Updating the runtime is enough.
 
 - `pbrs` now [reserves space when reading packed varints](docs/evidence/packed-decode-capacity-20261214/README.md)
   that start with nine ten-byte values in a 90–160 byte payload.
-  This saves two reallocations on the first read or first write of
+  This saves two reallocations on the first read of
   16 negative `int32` IDs. Existing bindings benefit from a runtime update.
 
 - `pbrs` now [encodes small packed `int32` values together](docs/benchmarks.md#forward-a-packed-field).
-  For 16 one-byte IDs this saves one allocation on the first write.
+  For 16 decoded one-byte IDs this saves one allocation on the first write.
   For [16 negative IDs](docs/evidence/packed-negative-int32-20261214/README.md),
   the writer now reserves the payload once, saving four reallocations.
   Existing generated bindings benefit from a runtime update.
