@@ -5086,6 +5086,112 @@
    ]
   },
   {
+   "id": "PK-04bf",
+   "title": "Isolate live-message count in generated string map output",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04be"
+   ],
+   "read": [
+    "docs/evidence/string-map-single-20261214/",
+    "src/map.rs",
+    "src/lazy.rs",
+    "src/wire.rs",
+    "tests/proof/codec_benchmark/src/"
+   ],
+   "write": [
+    "docs/evidence/string-map-live-20261214/",
+    "tests/proof/codec_benchmark/tests/output.rs",
+    "tests/proof/codec_benchmark/README.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/map.rs",
+    "src/lazy.rs"
+   ],
+   "deliverable": "Hold write count fixed, isolate the observed crossover and test a bounded storage change against working sets that differ in string size and tag width.",
+   "accept": [
+    "Compare 8192 generated checked writes per block cycling through 1, 512, 2048 and 8192 live messages. Match access order, ownership, content and validation. Include field numbers 8 and 16, short entries and 127/128-byte controls.",
+    "Separate parse allocations and time from warmed output. Include 23/24 byte controls, two links, CPU and elapsed results, and enough per-case evidence for another agent to reproduce the bottleneck.",
+    "Only consider shipping a change after the work, timing and compatibility gates pass. Document adverse cases and remaining tests in the audit."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "At 6179781db16cd10036a5fbd4038fd3ea88e51856, the generated Rpc32 consumer requested 1507 bytes per parse with two 5-byte values and 5443 with two 127-byte values, both in eight calls. Holding measured writes at 8192, Prost time / pbrs time on the longer values fell from 2.734–2.757 for one repeatedly written message to 1.166–1.322 at 8192 live messages. Keeping the 2048 warm-ups alive too reproduced the earlier loss at 0.729–0.781.",
+    "Inspect docs/evidence/string-map-live-20261214/README.md and run python3 -B docs/evidence/string-map-live-20261214/live.py. PK-04bg follows the repeated-field reservation identified in the generated consumer. Map storage changes deferred."
+   ]
+  },
+  {
+   "id": "PK-04bg",
+   "title": "Check the following tag before estimating repeated string and byte storage",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04bf"
+   ],
+   "read": [
+    "src/repeated.rs",
+    "scripts/regen-generated.sh",
+    "src/wire.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "src/codegen/parse.rs",
+    "src/generated/",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "docs/evidence/string-map-live-20261214/",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Avoid sizing a single repeated string or bytes field from an unrelated following payload. Use the pinned generator for bundled bindings.",
+   "accept": [
+    "Show the allocation difference on identical generated messages in two wire orders, including single- and multi-byte tags. Require a failing regression before the change.",
+    "Recheck generated consumers on actual runs, mixed fields, both ownership modes, instructions, allocations and time. Keep noncanonical forms and errors on the normal parser path.",
+    "Verify regeneration, official conformance, stable and minimum Rust, documentation and affected proof tests before shipping. Record the remaining limitations."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "At 6dce6efe8a9af918dd17ab72b25241353506e1af a generated parser checks the next tag before estimating extra repeated string or bytes capacity. cargo test --locked -p pbrs --test repeated_storage covers single- and multi-byte tags, both input APIs, non-minimal tags, errors and real runs. On the previous generator a 4 KiB unknown sibling raised FieldMask requests from 4464 to 69888 bytes. Both orders now request 4464.",
+    "Run python3 -B docs/evidence/string-map-live-20261214/live.py --case sharevalueedgereuse2 and python3 -B docs/evidence/string-map-live-20261214/paired.py. Requested bytes fell from 5443 to 1123 vs 730 for Prost, with 8 vs 14 calls. At 10240 live messages the warmed write reached 2.748–2.804 times Prost, below the 3x goal. Four short headers took longer to parse. Next isolate 2, 4 and 32 consecutive items before a large sibling and measure first access.",
+    "bash scripts/regen-generated.sh --check matched all 13 bundled files. bash scripts/conformance.sh passed clean at 6dce6ef with v35.1 through Edition 2023, 5631 binary/JSON plus 909 text successes per pass, zero skips or failures. See docs/evidence/string-map-live-20261214/conformance.json. Stable passed core, generated, plugin and output checks, Clippy, formatting, the bare-metal alloc-only build and offline cargo deny. Rust 1.85.0 passed core, runtime, repeated storage, alloc_cell and generated proof tests."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

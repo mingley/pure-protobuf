@@ -770,16 +770,27 @@ out of the generator. Run
 `python3 -B docs/evidence/string-map-output-20261214/maps.py` to see
 the instruction counts, allocation requests and executable code sizes.
 
-**How many distinct messages do you write?** A short run can miss
-a loss. With two 127-byte header values, the current generator led
-Prost at 4,096 prepared messages and trailed at 6,144 in a [local
-batch comparison](evidence/string-map-single-20261214/README.md).
-The short-header case still led at 8,192. Each message was encoded
-once before measurement and once into a reused vector during measurement.
-Inspect the saved results without a Rust build.
+**How many messages do you keep alive?** If you write a large batch,
+try the same number of writes with different numbers of prepared messages.
+Keep the warm-up objects in your count. In a [local comparison with
+two 127-byte header values](evidence/string-map-live-20261214/README.md),
+the earlier generator led Prost with 8,192 live messages and trailed
+with 10,240. Both runs measured 8,192 writes.
+
+**Regenerate your bindings** if a single repeated string or bytes value
+often comes before a large field. The new parser checks the next tag
+before reserving extra space. With those two headers, requested bytes
+per parse fell from 5,443 to 1,123. With 10,240 live messages, Prost
+time divided by pbrs time for the warmed write rose from 0.73–0.78 to
+2.75–2.80. Short inputs saw mixed parse times. Two adjacent repeated
+items can still trigger a large estimate.
+
+Inspect the saved comparisons without building Rust. The first compares
+with Prost. The second compares the two pbrs versions.
 
 ```sh
-python3 -B docs/evidence/string-map-single-20261214/batch.py
+python3 -B docs/evidence/string-map-live-20261214/live.py --case sharevalueedgereuse2
+python3 -B docs/evidence/string-map-live-20261214/paired.py
 ```
 
 ### Forward fixed-width numbers
