@@ -770,6 +770,18 @@ out of the generator. Run
 `python3 -B docs/evidence/string-map-output-20261214/maps.py` to see
 the instruction counts, allocation requests and executable code sizes.
 
+**How many distinct messages do you write?** A short run can miss
+a loss. With two 127-byte header values, the current generator led
+Prost at 4,096 prepared messages and trailed at 6,144 in a [local
+batch comparison](evidence/string-map-single-20261214/README.md).
+The short-header case still led at 8,192. Each message was encoded
+once before measurement and once into a reused vector during measurement.
+Inspect the saved results without a Rust build.
+
+```sh
+python3 -B docs/evidence/string-map-single-20261214/batch.py
+```
+
 ### Forward fixed-width numbers
 
 On little-endian targets, regenerated bindings can size and write the

@@ -4898,9 +4898,7 @@
     "conformance"
    ],
    "scoreboard": [
-    "A3",
-    "A5",
-    "A8",
+    "A2",
     "A13",
     "F1"
    ],
@@ -4953,9 +4951,8 @@
     "docs-contract"
    ],
    "scoreboard": [
-    "A3",
-    "A5",
-    "A8",
+    "A2",
+    "A7",
     "A13",
     "F1"
    ],
@@ -5010,10 +5007,10 @@
     "docs-contract"
    ],
    "scoreboard": [
-    "A3",
-    "A5",
-    "A8",
+    "A2",
     "A13",
+    "B3",
+    "B8",
     "F1"
    ],
    "status": "done",
@@ -5029,6 +5026,63 @@
     "PK-04bd, A2/A13 and B3/B8. The shared loop saved 1664 bytes of executable code. The short-length variant saved 960 bytes and 8.14–8.24% of instructions with sixteen short headers on field 8. One short header cost 1.04–1.95% more on fields 8 and 16. Allocation requests and bytes matched across all cases. Both proposals failed the work check and stay out of production. No speedup claim, paired timing or full conformance run.",
     "Rust 1.100.0 passed 401 codec checks, both proof profiles, focused Clippy with warnings denied, formatting and offline cargo deny. Rust 1.85.0 passed 352 codec checks and both output tests. Both experimental writers passed the output tests with default maps and the ordered-map checks.",
     "Next test an inline single entry and a shared loop for larger maps. Include two entries, lengths of 127 and 128 bytes for the strings themselves, both tag widths and code size. Time the public calls only if the counters pass."
+   ]
+  },
+  {
+   "id": "PK-04be",
+   "title": "Compare a single stored string entry with a shared multi-entry writer",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04bd"
+   ],
+   "read": [
+    "docs/evidence/string-map-output-20261214/",
+    "src/map.rs",
+    "src/tree_map.rs",
+    "src/wire.rs",
+    "tests/proof/codec_benchmark/src/"
+   ],
+   "write": [
+    "docs/evidence/string-map-single-20261214/",
+    "tests/proof/codec_benchmark/tests/output.rs",
+    "tests/proof/codec_benchmark/README.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "src/codegen/encode.rs",
+    "src/rt.rs"
+   ],
+   "deliverable": "Check whether specializing one stored pair saves work without regressing empty maps, multi-entry maps or length boundaries. Retain baseline wire semantics, including duplicate keys.",
+   "accept": [
+    "Check public output with duplicate keys through borrowed and shared inputs and compare default and ordered maps with Prost semantics.",
+    "Use both tag widths, zero, one, two, four and sixteen entries, 127/128 byte keys and values and wide packed IDs. Record instructions, allocations and code size for two links.",
+    "Require 2% fewer instructions on all six original short targets and no case above 1% regression. Require paired timing and compatibility gates for production changes."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "B3",
+    "B8",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "Test a91fff0d4a45d96d6edad116d4d12edb03d4ea40 over 6381e11cbf7cf61a876e7aace970b5d20b91925b. Run cargo test --locked --manifest-path tests/proof/codec_benchmark/Cargo.toml --test output, then repeat with --features owned-messages. The five tests cover duplicate wire keys and last-value lookup, explicit defaults, length changes at 128 and 16384 bytes and prefixed output. Run bash docs/evidence/string-map-output-20261214/ordered.sh for ordered Rpc.headers.",
+    "See docs/evidence/string-map-single-20261214/README.md. Run python3 -B docs/evidence/string-map-single-20261214/batch.py, maps.py, timing.py and timing.py --swap sharevalueedgereuse2. Two links, 46 work checks per peer, 20 paired timing cases and ten with swapped CPU assignments and 10240 latency samples per cell on each of four CPUs. Rust 1.100.0, Prost 0.14.4, protoc 35.1 and Valgrind 3.24.0. Both trials are held.",
+    "The single-entry trial increased instructions by up to 2.59% with two entries. A unified loop saved 2.30–5.05% on all six instruction targets and matched allocations but increased executable code by 1808 bytes, changed copy attribution and regressed on some longer batches. No production timing claim.",
+    "Current generator, local development measurement. Two 127-byte values crossed from 1.818–1.840× Prost at 4096 prepared messages to 0.900–0.978× at 6144. At 8192 messages short values led at 1.787–1.820×, while 127-byte keys and 127- and 128-byte values trailed. Next fix the operation count at 8192 and vary the number of live messages independently.",
+    "At a91fff0d4a45d96d6edad116d4d12edb03d4ea40 the clean current generator passed bash scripts/conformance.sh with v35.1 through Edition 2023. Each pass had 5631 binary/JSON and 909 text successes, no skips or failures. See docs/evidence/string-map-single-20261214/conformance.json. bash scripts/regen-generated.sh --check matched 13 bindings. Stable passed 401 focused codec checks, generated proof tests, focused Clippy, formatting and offline cargo deny. Rust 1.85.0 passed 352 codec checks and the five output tests."
    ]
   },
   {

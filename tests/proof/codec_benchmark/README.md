@@ -89,3 +89,19 @@ to repeat both profiles with `Config::btree_map` on both generators.
 ```sh
 bash docs/evidence/string-map-output-20261214/ordered.sh
 ```
+
+### When should you compare exact map bytes?
+
+Use decoded equality when entry order is free to change. To test a
+wire guarantee, also check the bytes. The generated output tests above
+cover three cases that a decoded comparison alone can miss.
+
+- In the default `Headers.h` map, two entries can share a key.
+  Lookup returns the last value and `len()` reports one key, while
+  the writer keeps both stored pairs in order.
+- An empty `Rpc.headers` entry still creates an empty key and value.
+  pbrs writes both fields explicitly. See the [default-entry decision](../../../docs/decisions/map-entry-wire-parity.md)
+  before changing that behavior.
+- A key or a value can cross a length boundary independently of the
+  surrounding entry. The tests assemble one or two entries in sorted
+  order and check both sides of 128 and 16,384 bytes against Prost.
