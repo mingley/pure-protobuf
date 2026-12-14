@@ -314,7 +314,7 @@ macro_rules! fixed_codec {
                 let Some(inner) = self.inner.as_mut() else {
                     let wire = Wire::from_slice(buf);
                     self.inner = Some(Box::new(PackedInner {
-                        wire: Some(wire),
+                        wire: Some(PackedRun::Window(wire)),
                         decoded: OnceLock::new(),
                         encoded: OnceLock::new(),
                     }));
@@ -328,7 +328,7 @@ macro_rules! fixed_codec {
                     return $name::decode(buf, items);
                 }
                 let Some(first) = inner.wire.take() else {
-                    inner.wire = Some(Wire::from_slice(buf));
+                    inner.wire = Some(PackedRun::Window(Wire::from_slice(buf)));
                     return Ok(());
                 };
                 // Both inputs are valid fixed-width payloads. Divide before
@@ -388,8 +388,31 @@ fn retain_packed_run(wire: Wire) -> Wire {
     }
 }
 
+// A one-byte run can stay lazy without pinning a borrowed parent or
+// adding an allocation when a later field needs that parent too.
+#[derive(Clone)]
+enum PackedRun {
+    Window(Wire),
+    Byte(u8),
+}
+
+impl PackedRun {
+    #[inline]
+    fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Window(wire) => wire.as_slice(),
+            Self::Byte(byte) => core::slice::from_ref(byte),
+        }
+    }
+
+    #[cfg(test)]
+    fn is_shared(&self) -> bool {
+        matches!(self, Self::Window(wire) if wire.is_shared())
+    }
+}
+
 struct PackedInner<C: PackedCodec> {
-    wire: Option<Wire>,
+    wire: Option<PackedRun>,
     decoded: OnceLock<Vec<C::Elem>>,
     encoded: OnceLock<Vec<u8>>,
 }
@@ -507,13 +530,22 @@ impl<C: PackedCodec> Packed<C> {
         // Later runs decode immediately. A final borrowed payload can stay
         // lazy without copying or retaining the rest of the input. Keep the
         // existing Wire offset check for inputs larger than u32::MAX.
-        if data.len() <= u32::MAX as usize
-            && (self.inner.is_some() || (end == data.len() && wire.is_none()))
-        {
-            self.append_bytes(&data[start..end])
-        } else {
-            self.append_wire(Wire::ensure(wire, data).window(start, end))
+        if data.len() <= u32::MAX as usize {
+            if self.inner.is_some() || (end == data.len() && wire.is_none()) {
+                return self.append_bytes(&data[start..end]);
+            }
+            if wire.is_none() && end - start == 1 {
+                let payload = &data[start..end];
+                C::validate(payload)?;
+                self.inner = Some(Box::new(PackedInner {
+                    wire: Some(PackedRun::Byte(payload[0])),
+                    decoded: OnceLock::new(),
+                    encoded: OnceLock::new(),
+                }));
+                return Ok(());
+            }
         }
+        self.append_wire(Wire::ensure(wire, data).window(start, end))
     }
 
     /// Append a packed payload without its field tag or length.
@@ -533,14 +565,14 @@ impl<C: PackedCodec> Packed<C> {
             match &mut self.inner {
                 None => {
                     self.inner = Some(Box::new(PackedInner {
-                        wire: Some(Wire::from_slice(buf)),
+                        wire: Some(PackedRun::Window(Wire::from_slice(buf))),
                         decoded: OnceLock::new(),
                         encoded: OnceLock::new(),
                     }));
                     return Ok(());
                 }
                 Some(inner) if inner.wire.is_none() && inner.decoded.get().is_none() => {
-                    inner.wire = Some(Wire::from_slice(buf));
+                    inner.wire = Some(PackedRun::Window(Wire::from_slice(buf)));
                     return Ok(());
                 }
                 // Keep Wire's length limit even when a merge skips the copy.
@@ -592,13 +624,13 @@ impl<C: PackedCodec> Packed<C> {
         match self.inner.as_mut() {
             None => {
                 self.inner = Some(Box::new(PackedInner {
-                    wire: Some(retain_packed_run(w)),
+                    wire: Some(PackedRun::Window(retain_packed_run(w))),
                     decoded: OnceLock::new(),
                     encoded: OnceLock::new(),
                 }));
             }
             Some(i) if i.decoded.get().is_none() && i.wire.is_none() => {
-                i.wire = Some(retain_packed_run(w));
+                i.wire = Some(PackedRun::Window(retain_packed_run(w)));
             }
             Some(inner) => return inner.append_validated(w.as_slice()),
         }

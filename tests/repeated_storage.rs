@@ -892,6 +892,47 @@ fn small_packed_field_releases_large_shared_input() -> Result<(), pbrs::ParseErr
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
+fn one_byte_packed_run_avoids_a_second_large_copy() -> Result<(), pbrs::ParseError> {
+    use pbrs::gencode::TestAllTypesProto3 as Message;
+    use pbrs::{Parse, Serialize};
+
+    // Field 75 precedes 64 KiB of packed sfixed32. The fixed run already
+    // makes a private copy, so the ID must not copy the entire input too.
+    let mut batch = Message::new();
+    batch.set_packed_sfixed32(0..16_384);
+    let mut input = vec![0xda, 4, 1, 7];
+    input.extend(batch.serialize().unwrap());
+    let (message, _, bytes) = measure_storage(|| Message::parse(black_box(&input)));
+    let message = message?;
+    assert!(bytes < input.len() + 4096, "requested {bytes} bytes");
+    input.fill(0);
+    let mut copy = message.clone();
+    assert!(message.packed_int32().iter().eq([7]));
+    assert!(message.packed_sfixed32().iter().eq(0..16_384));
+    copy.packed_int32_mut().push(9);
+    assert!(copy.packed_int32().iter().eq([7, 9]));
+    assert!(message.packed_int32().iter().eq([7]));
+
+    // A following bytes field can still need the full parent. Keep one
+    // backing allocation even when the packed field comes first.
+    let mut body = vec![0x7a, 0x80, 0x80, 4];
+    body.resize(4 + 65_536, 3);
+    let id = [0xda, 4, 1, 7];
+    let first = [id.as_slice(), &body].concat();
+    let last = [body.as_slice(), &id].concat();
+    let (a, before) = measure(|| Message::parse(&first));
+    let (b, after) = measure(|| Message::parse(&last));
+    assert_eq!(a?.serialize().unwrap(), last);
+    assert!(b?.packed_int32().iter().eq([7]));
+    assert!(
+        before <= after,
+        "{before} requests with ID first vs {after} last"
+    );
+    Ok(())
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
 fn final_packed_field_leaves_caller_wire_reusable() {
     use pbrs::gencode::TestAllTypesProto3;
     use pbrs::rt::{Bytes, Wire};
