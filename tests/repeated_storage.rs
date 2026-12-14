@@ -932,6 +932,53 @@ fn small_packed_runs_outlive_their_input() -> Result<(), Box<dyn std::error::Err
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
+fn packed_int32_mut_releases_shared_input_before_cloning() -> Result<(), Box<dyn std::error::Error>>
+{
+    use pbrs::gencode::TestAllTypesProto3;
+    use pbrs::rt::Bytes;
+    use pbrs::{Parse, Serialize};
+    use std::sync::Arc;
+
+    // Field 75 contains an overlong 1. Reading or serializing it first
+    // already prepares the values needed by the mutable view.
+    for state in ["unread", "read", "serialized"] {
+        let input: Arc<[u8]> = [0xda, 4, 2, 0x81, 0].into();
+        let owner = Arc::downgrade(&input);
+        let mut original = TestAllTypesProto3::parse_bytes(Bytes::from_owner(input))?;
+        let canonical = [0xda, 4, 1, 1];
+        match state {
+            "read" => assert!(original.packed_int32().iter().eq([1])),
+            "serialized" => assert_eq!(original.serialize()?, canonical),
+            _ => {}
+        }
+        let unread = state == "unread";
+        let lazy_copy = unread.then(|| original.clone());
+        let ((), calls) = measure(|| {
+            let _ = black_box(&mut original).packed_int32_mut();
+        });
+        assert_eq!(calls, usize::from(unread));
+        // A prior lazy clone still needs the input. A clone made after
+        // obtaining the mutable view is independent of it.
+        assert_eq!(owner.upgrade().is_some(), unread);
+        let mut copy = original.clone();
+        drop(lazy_copy);
+        assert!(owner.upgrade().is_none());
+        assert_eq!(original.serialize()?, canonical);
+        drop(original);
+        let (sum, calls) = measure(|| black_box(&copy).packed_int32().iter().sum::<i32>());
+        assert_eq!((sum, calls), (1, 0));
+        assert_eq!(copy.serialize()?, canonical);
+        assert_eq!(copy.serialize()?, canonical);
+        let snapshot = copy.clone();
+        copy.packed_int32_mut().push(7);
+        assert_eq!(copy.serialize()?, [0xda, 4, 2, 1, 7]);
+        assert_eq!(snapshot.serialize()?, canonical);
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
 fn packed_clones_keep_read_state_across_edits() -> Result<(), Box<dyn std::error::Error>> {
     use pbrs::gencode::TestAllTypesProto3;
     use pbrs::rt::Bytes;
