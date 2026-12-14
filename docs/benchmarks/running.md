@@ -2,13 +2,17 @@
 
 [Results](../benchmarks.md) · [Measurement rules](../benchmark-contract.md)
 
-To check the [README tables](../../README.md#benchmarks) without a Rust
-build, run these commands from the repository root with Python 3.12.
+To check the [December 14 README tables](../../README.md#benchmarks) without a Rust
+build, run this command from the repository root with Python 3.12.
 
 ```sh
-python3 -B docs/evidence/readme-20261214/summary.py --codec-only
-python3 -B docs/evidence/grpc-endpoints-20261214/report.py
+python3 -B docs/evidence/readme-20261214/summary.py
 ```
+
+The report starts with 140 Prost comparisons, then shows gRPC throughput,
+latency, CPU and allocations for plaintext and TLS. Add `--codec-only`
+for just the Protobuf results or run
+`python3 -B docs/evidence/grpc-endpoints-20261214/report.py` for gRPC alone.
 
 To collect fresh results, use the [Prost survey](../evidence/readme-20261214/README.md#rerun-locally)
 and the [gRPC comparison with Tonic](../evidence/grpc-endpoints-20261214/README.md#run-the-clients-and-servers).
@@ -138,11 +142,12 @@ records remain readable, but missing input metadata cannot qualify a new
 capture. See the [accounting follow-up](../evidence/readiness-followup-20261102/README.md#benchmark-inputs-and-qualification)
 for the detecting failure and repair scope.
 
-## Replay the Prost survey
+<a id="replay-the-prost-survey"></a>
+## Replay the December 7 Prost survey
 
-Use Python 3 from the repository root to check the
-[saved survey](../evidence/codec-candidate-20261207/README.md) without compiling
-Rust or collecting new timings.
+This [earlier survey](../evidence/codec-candidate-20261207/README.md)
+reached 3× in six comparisons. The [December 14 survey](../evidence/readme-20261214/README.md#protobuf-with-owned-output)
+reached 3× in seven. Run the earlier comparison from the repository root.
 
 ```sh
 python3 -B docs/evidence/codec-candidate-20261207/replay.py --prost-target 3
@@ -151,8 +156,8 @@ python3 -B docs/evidence/codec-candidate-20261207/replay.py --prost-target 3
 The script verifies the sample hashes. For each operation it prints the counts
 from the three processes, then the count and names of fixtures that reached
 the target in all three. For example, first encode shows `[3, 2, 3]`, with
-`nest_d8` and `packed_256` qualifying every time. Across the 140 pairs, six
-reached 3× in every process and 63 were slower than Prost in every process.
+`nest_d8` and `packed_256` qualifying every time. Across the 140 pairs,
+63 were slower than Prost in every process.
 Omit the flag to reproduce the original 2× report.
 [Results by operation](../scoreboard.md#generated-bindings-and-reflection)
 

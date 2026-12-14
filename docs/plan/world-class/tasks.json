@@ -22733,6 +22733,52 @@
    "implementer": "Codex"
   },
   {
+   "id": "SB-27p",
+   "title": "Replay the same Prost and Tonic samples as the README in one command",
+   "lane": "SB",
+   "milestone": "M0",
+   "size": "S",
+   "priority": "P1",
+   "executor": "small",
+   "status": "done",
+   "implementer": "Codex",
+   "depends_on": [
+    "SB-27n"
+   ],
+   "read": [
+    "README.md",
+    "docs/evidence/grpc-endpoints-20261214/",
+    "docs/evidence/grpc-matched-endpoints-20261203/"
+   ],
+   "write": [
+    "docs/evidence/readme-20261214/",
+    "docs/benchmarks/running.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Align the default combined report with both front-page comparisons. Preserve standalone and historical replays.",
+   "accept": [
+    "Exercise the documented command from the repository root. Check it reproduces all codec rows and the full current RPC report, including TLS, CPU, allocations and offered-load limitations. Keep the older plaintext study reachable separately and avoid copying the tables."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "C1",
+    "C2",
+    "D3",
+    "E3"
+   ],
+   "relates": [
+    "BM-03",
+    "RX-10"
+   ],
+   "evidence": [
+    "On ad2588665ddd4f5b5ec7653a9cb9436b8dc335e8 the default summary printed 83,690 unary RPC/s for the native pair at bc4f20b. The README used 57,691 at 240cf1a. The test in docs/evidence/readme-20261214/test_summary.py failed on that mismatch.",
+    "From the root run python3 -B docs/evidence/readme-20261214/summary.py. The codec report remains at 754d694 and the gRPC section now runs the complete 240cf1a report. Run python3 -B docs/evidence/readme-20261214/test_summary.py to compare both sections with the standalone reports. The December 3 study keeps its own command. No fresh timings. The scheduled runs still do not qualify for matched-load claims."
+   ]
+  },
+  {
    "id": "PK-32i",
    "title": "Stabilize generated size calculations across code placements",
    "status": "done",

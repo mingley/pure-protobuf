@@ -11,7 +11,7 @@ from statistics import median
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("directory", nargs="?", default=Path(__file__).parent, type=Path)
-parser.add_argument("--codec-only", action="store_true", help="skip the historical RPC comparison")
+parser.add_argument("--codec-only", action="store_true", help="skip the gRPC comparison")
 args = parser.parse_args()
 folder = args.directory
 codec = runpy.run_path("tonic-bench/summary.py")
@@ -55,7 +55,7 @@ for metric, title in codec["OPERATIONS"].items():
 print("All 140 comparisons, pbrs faster, Prost faster, pbrs at 3x", *totals)
 
 if not args.codec_only:
-    rpc = Path("docs/evidence/grpc-matched-endpoints-20261203")
-    timing = json.loads((rpc / "timing.json").read_text())
+    rpc = Path(__file__).resolve().parent.parent / "grpc-endpoints-20261214"
+    timing = json.loads((rpc / "plaintext" / "timing.json").read_text())
     print("\ngRPC source", timing["source"]["commit"], flush=True)
-    subprocess.run([sys.executable, "-B", str(rpc / "summary.py")], check=True)
+    subprocess.run([sys.executable, "-B", rpc / "report.py"], check=True)

@@ -26,6 +26,10 @@ The two plan files are authoritative for live ownership. These rows order the wo
 
 ## Targets and coverage
 
+[Replay both README comparisons](benchmarks/running.md) with
+`python3 -B docs/evidence/readme-20261214/summary.py`. SB-27p aligns
+the saved Prost (`754d694`) and Tonic (`240cf1a`) reports for December 14.
+
 | Surface | Product target | Current standing |
 | --- | --- | --- |
 | Google-generated protobuf wire kernel | At least 1.5× direct upb C **and** generated C++ for every applicable equivalent operation. | Simple known fields and five clone shapes miss the target. Some official API and field semantics still differ. |
@@ -120,11 +124,12 @@ The [scoreboard](scoreboard.md#current-standing) indexes all 52 categories: A1�
 
 ## Reproduce and maintain this audit
 
-Run these commands at the repository root to check the plan and replay the saved measurements. The [Prost survey](benchmarks/running.md#replay-the-prost-survey) needs `--prost-target 3` for this audit. Without the flag it reports the historical 2× results. The scripts read archived samples and do not time your checkout.
+Run these commands at the repository root to check the plan and replay the saved measurements. The [December 7 Prost survey](benchmarks/running.md#replay-the-prost-survey) needs `--prost-target 3` for this audit. Without the flag it reports the historical 2× results. The scripts read archived samples and do not time your checkout.
 
 ```sh
 python3 scripts/plan-lint.py
 python3 scripts/plan-status.py --ready
+python3 -B docs/evidence/readme-20261214/summary.py
 python3 -B docs/evidence/grpc-a6-bidi-replay/replay.py
 python3 -B docs/evidence/grpc-a6-bidi-replay/between.py
 python3 -B docs/evidence/grpc-a6-bidi-replay/between.py --results docs/evidence/grpc-a6-bidi-replay/between-open.jsonl

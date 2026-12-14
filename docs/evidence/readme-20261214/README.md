@@ -2,11 +2,11 @@
 
 [All 28 message fixtures](#all-28-message-fixtures) · [Client and server results](#grpc-with-the-same-codec) · [Reproduce](#reproduce-the-comparison)
 
-The protobuf comparison ran on December 14, 2026 at [`754d694`](https://github.com/mingley/pure-protobuf/commit/754d694109c62f02c819677773a38f73bf65f70b)
-on Linux with an AMD EPYC 9V74. The gRPC table uses a separate December 3
-build and keeps Prost on both endpoints. The first December 14 gRPC build exceeded available memory.
-[The follow-up on `240cf1a`](../grpc-endpoints-20261214/README.md) completed
-both plaintext and TLS using the same release profile.
+These are the two local comparisons in the [project README](../../../README.md#benchmarks)
+for December 14, 2026. The [Prost survey](#protobuf-with-owned-output)
+used [`754d694`](https://github.com/mingley/pure-protobuf/commit/754d694109c62f02c819677773a38f73bf65f70b)
+on Linux with an AMD EPYC 9V74. The [Tonic comparison](../grpc-endpoints-20261214/README.md)
+used `240cf1a` and kept Prost on both endpoints.
 See the [benchmark contract](../../benchmark-contract.md) for qualification criteria.
 
 ## Protobuf with owned output
@@ -94,46 +94,24 @@ of ratios across the three processes.
 
 ## gRPC with the same codec
 
-The [December 3 matrix](../grpc-matched-endpoints-20261203/README.md#endpoint-measurements)
-at `bc4f20b` compares Tonic 0.14.6 with pbrs-grpc. Both used Prost 0.14.4.
-Clients and servers ran in separate processes on one host. Each pairing used
-one plaintext loopback TCP connection, eight calls in flight, no compression,
-a 1 KiB request and 1 KiB per reply. All 524,288 timed calls completed.
-One stream counts as one RPC. Latency ends at stream completion.
-
-| RPC | Client → server | Successful RPC/s | p50 µs | p99 µs | CPU µs/RPC | Allocations/RPC | Bytes/RPC |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Unary | pbrs-grpc → pbrs-grpc | 83,690 | 81.4 | 264.1 | 15.3 / 7.0 | 10.4 / 10.7 | 11,533 / 13,803 |
-| Unary | pbrs-grpc → Tonic | 56,086 | 122.9 | 380.5 | 19.5 / 19.8 | 12.0 / 37.2 | 11,672 / 26,019 |
-| Unary | Tonic → pbrs-grpc | 54,592 | 131.1 | 425.7 | 25.9 / 8.9 | 36.9 / 18.2 | 26,791 / 14,420 |
-| Unary | Tonic → Tonic | 44,873 | 158.9 | 441.9 | 28.1 / 23.5 | 36.8 / 37.2 | 26,646 / 25,935 |
-| Four replies | pbrs-grpc → pbrs-grpc | 43,372 | 141.6 | 755.1 | 25.6 / 24.7 | 14.4 / 20.9 | 12,224 / 28,618 |
-| Four replies | pbrs-grpc → Tonic | 53,685 | 129.5 | 393.2 | 21.7 / 22.3 | 19.3 / 45.2 | 14,952 / 31,865 |
-| Four replies | Tonic → pbrs-grpc | 36,902 | 177.8 | 726.7 | 35.4 / 28.4 | 42.3 / 26.2 | 34,755 / 29,258 |
-| Four replies | Tonic → Tonic | 36,367 | 184.6 | 694.5 | 34.2 / 30.5 | 42.3 / 45.2 | 34,734 / 31,873 |
-
-Times and rates are medians across four blocks. The last three columns
-show **client / server** per completed RPC. CPU includes client startup
-and reporting. Server CPU covers the interval while the client ran.
-[Allocation counts and requested bytes](../grpc-matched-endpoints-20261203/README.md#allocations-per-completed-rpc)
-come from a separate instrumented build.
+Start with the [plaintext results](../grpc-endpoints-20261214/README.md#plaintext)
+or [TLS results](../grpc-endpoints-20261214/README.md#tls). Each table
+covers all four client and server pairings. Compare two rows that share
+a client to isolate the server, or keep the server fixed to compare
+clients. The CPU and allocation columns list the client first.
 
 ### What changes when you replace one endpoint?
 
-With a fixed Tonic server, switching to the native client gave **1.19×**
-unary throughput and **1.41×** four-reply throughput. With a fixed
-native client, switching to the native server gave **1.50×** unary
-throughput and **0.80×** four-reply throughput. Four-reply p99 rose to
-**1.88×** Tonic's. These are median ratios of paired runs. Dividing
-the two table medians can give a different result.
+On plaintext loopback with eight calls in flight and a Tonic server,
+switching to the native client gave **1.25×** unary throughput. With
+a native client, switching to the native server gave **1.51×** unary
+throughput and **0.91×** four-reply throughput. These are medians of
+paired ratios. The [scheduled runs](../grpc-endpoints-20261214/README.md#scheduled-load)
+had too much generator lag to compare latency at matched load.
 
-At fixed concurrency, the request rate varies with response time. For
-other conditions see the [December 7 server tests with matched queue depths](../grpc-response-channel-depth-20261207/README.md#confirmation-at-equal-depths)
-and [December 11 clients at a fixed offered rate](../grpc-client-four-reply-20261211/README.md#timing-without-instrumentation).
-The latter used a Tonic server at 16,000 offers/s. The native client
-served 99.19% and 99.68% in two blocks. Tonic served 97.58% and 93.02%.
-Both clients missed the admission budget at 32,000/s.
-[Replay the client measurements](../grpc-client-four-reply-20261211/README.md#replay-or-rebuild).
+The [December 3 plaintext study](../grpc-matched-endpoints-20261203/README.md#endpoint-measurements)
+at `bc4f20b` has its own replay. Run
+`python3 -B docs/evidence/grpc-matched-endpoints-20261203/summary.py`.
 
 ## Reproduce the comparison
 
@@ -145,9 +123,11 @@ python3 -B docs/evidence/readme-20261214/summary.py
 ```
 
 The report verifies the three codec sample hashes and lists all 140
-comparisons. It then runs the [original Tonic report](../grpc-matched-endpoints-20261203/summary.py)
-on the saved [timing](../grpc-matched-endpoints-20261203/timing.json)
-and [allocation](../grpc-matched-endpoints-20261203/allocations.json) data.
+comparisons, then runs the [gRPC report](../grpc-endpoints-20261214/report.py)
+for plaintext, TLS and scheduled load. To run just the first part, add
+`--codec-only`. To check the combined output against both standalone
+reports, run `python3 -B docs/evidence/readme-20261214/test_summary.py`.
+
 Ratios above 1 favor pbrs for Prost time divided by pbrs time and for native
 throughput divided by Tonic throughput. Lower p99 and CPU ratios are better.
 
@@ -173,9 +153,8 @@ and stores results outside the source directory.
 )
 ```
 
-For gRPC, [rebuild both transport binaries and repeat the endpoint matrix](../grpc-matched-endpoints-20261203/README.md#reproduce-on-linux)
-at its own revision. The [current load guide](../../benchmarks/running.md#grpc-client-and-server)
-covers newer workloads.
+For gRPC, [rebuild both transport binaries and repeat the endpoint matrix](../grpc-endpoints-20261214/README.md#run-the-clients-and-servers)
+at `240cf1a`.
 
 When refreshing the [README](../../../README.md#benchmarks) and the
 [benchmark index](../../benchmarks.md), update the revision, date and raw
