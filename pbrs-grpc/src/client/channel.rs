@@ -1027,7 +1027,7 @@ impl super::Channel {
         Ok(pool::finish_channel(
             endpoint,
             pool::unix_authority(),
-            config,
+            config.into(),
             None,
             pool::empty_slots(config.connection_count()),
             None,
@@ -1244,9 +1244,10 @@ impl super::Channel {
         let parsed = target.parse()?;
         let config = config.connections(1);
         let timeout = config.handshake_timeout();
+        let dial = config.into();
         let send = match tokio::time::timeout(
             timeout,
-            pool::finish_h2_with_executor(config, io, &executor),
+            pool::finish_h2_with_executor(&dial, io, &executor),
         )
         .await
         {
@@ -1263,7 +1264,7 @@ impl super::Channel {
         Ok(pool::finish_channel_with_executor(
             endpoint,
             parsed,
-            config,
+            dial,
             None,
             pool::live_slots(vec![send], channel_id, false),
             None,

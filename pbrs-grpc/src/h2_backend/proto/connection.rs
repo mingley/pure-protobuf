@@ -307,6 +307,10 @@ where
         self.inner.streams.has_streams_or_other_references()
     }
 
+    pub(crate) fn observe_go_away(&mut self, observer: impl client::GoAwayObserver + 'static) {
+        self.inner.go_away.observer = Some(Box::new(observer));
+    }
+
     pub(crate) fn take_user_pings(&mut self) -> Option<UserPings> {
         self.inner.ping_pong.take_user_pings()
     }
@@ -606,6 +610,17 @@ where
                 // but should allow continuing to process current streams
                 // until they are all EOS. Once they are, State should
                 // transition to GoAway.
+                // A waiter can redial as soon as recv_go_away wakes it,
+                // long before the old streams have finished draining.
+                if let Some(observer) = &self.go_away.observer {
+                    // Ignore an increasing last-stream ID. The stream
+                    // layer rejects that frame as a protocol error below.
+                    if self.error.as_ref().is_none_or(|previous| {
+                        frame.last_stream_id() <= previous.last_stream_id()
+                    }) {
+                        observer.received(frame.reason(), frame.debug_data());
+                    }
+                }
                 self.streams.recv_go_away(&frame)?;
                 *self.error = Some(frame);
             }

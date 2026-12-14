@@ -212,6 +212,25 @@ impl RrTable {
 /// Caps at the last entry; see [`ChannelInner::acquire`].
 const WAIT_FOR_READY_BACKOFF_MS: &[u64] = &[20, 40, 80, 160, 320, 640, 1000];
 
+/// The public configuration stays copyable. Only channels with keepalive
+/// enabled share a learned interval across their pool and future dials.
+#[derive(Clone)]
+pub(crate) struct DialConfig {
+    base: ChannelConfig,
+    interval: Option<crate::keepalive::ClientInterval>,
+}
+
+impl From<ChannelConfig> for DialConfig {
+    fn from(base: ChannelConfig) -> Self {
+        Self {
+            base,
+            interval: base
+                .keep_alive_ping_interval()
+                .map(crate::keepalive::ClientInterval::new),
+        }
+    }
+}
+
 pub(crate) struct ChannelInner {
     /// Held across upload retries, independently of ordinary HTTP/2 send permits.
     pub(super) upload_replay: std::sync::OnceLock<ByteBudgetTracker>,
@@ -228,7 +247,7 @@ pub(crate) struct ChannelInner {
     /// wait-for-ready, send_compressed, gzip_compression_level, message sizes,
     /// stream_buffer, max_send_buffer_size, https_scheme, origin) do not change
     /// how a dead slot is redialed.
-    pub(crate) dial: ChannelConfig,
+    pub(crate) dial: DialConfig,
     /// Channelz channel registration; dropping the last [`Channel`]
     /// unregisters the channel (and its direct sockets).
     pub(crate) channelz: crate::channelz::ChannelHandle,
@@ -303,9 +322,10 @@ pub(crate) async fn connect_inner_with_executor(
     let endpoint = Endpoint::Tcp(target.authority().to_owned());
     let authority = target.parse()?;
     let n = config.connection_count();
+    let config = DialConfig::from(config);
     let mut sends = Vec::with_capacity(n);
     for _ in 0..n {
-        sends.push(handshake_with_executor(&endpoint, config, tls.as_ref(), &executor).await?);
+        sends.push(handshake_with_executor(&endpoint, &config, tls.as_ref(), &executor).await?);
     }
     let channelz = register_channel_for(&endpoint);
     let channel_id = channelz.id();
@@ -348,7 +368,7 @@ pub(crate) fn connect_lazy_inner_with_executor(
     Ok(finish_channel_with_executor(
         endpoint,
         authority,
-        config,
+        config.into(),
         tls,
         empty_slots(config.connection_count()),
         None,
@@ -433,9 +453,10 @@ pub(crate) async fn connect_unix_inner(
 ) -> Result<Channel, Status> {
     let endpoint = Endpoint::Unix(path.to_owned());
     let n = config.connection_count();
+    let config = DialConfig::from(config);
     let mut sends = Vec::with_capacity(n);
     for _ in 0..n {
-        sends.push(handshake(&endpoint, config, None).await?);
+        sends.push(handshake(&endpoint, &config, None).await?);
     }
     let channelz = register_channel_for(&endpoint);
     let channel_id = channelz.id();
@@ -496,7 +517,7 @@ pub(crate) async fn connect_uri_inner(
     Ok(finish_channel(
         endpoint,
         authority,
-        config,
+        config.into(),
         tls,
         Vec::new(),
         Some(handle),
@@ -512,7 +533,7 @@ pub(crate) async fn connect_uri_inner(
 pub(crate) fn finish_channel(
     endpoint: Endpoint,
     authority: Authority,
-    config: ChannelConfig,
+    config: DialConfig,
     tls: Option<ClientTls>,
     slots: Vec<Mutex<ConnSlot>>,
     resolver: Option<ResolverHandle>,
@@ -539,7 +560,7 @@ pub(crate) fn finish_channel(
 pub(crate) fn finish_channel_with_executor(
     endpoint: Endpoint,
     authority: Authority,
-    config: ChannelConfig,
+    dial: DialConfig,
     tls: Option<ClientTls>,
     slots: Vec<Mutex<ConnSlot>>,
     resolver: Option<ResolverHandle>,
@@ -547,6 +568,7 @@ pub(crate) fn finish_channel_with_executor(
     channelz: crate::channelz::ChannelHandle,
     executor: crate::executor::TaskExecutor,
 ) -> Channel {
+    let config = dial.base;
     let https = tls.is_some();
     let loads = (0..slots.len())
         .map(|_| Arc::new(SlotLoad::new()))
@@ -561,7 +583,7 @@ pub(crate) fn finish_channel_with_executor(
         endpoint,
         _resolver: resolver,
         tls,
-        dial: config,
+        dial,
         channelz,
     });
     for i in 0..inner.slots.len() {
@@ -925,7 +947,7 @@ impl ChannelInner {
             }
             let tried = plan.len();
             self.note_channel_dial_start();
-            match dial_racing(display, plan, self.dial, self.tls.as_ref()).await {
+            match dial_racing(display, plan, &self.dial, self.tls.as_ref()).await {
                 Ok((winner, dialed)) => {
                     let addr = winner;
                     policy.note_success(&addr).await;
@@ -944,19 +966,15 @@ impl ChannelInner {
                     let mut slot = sticky.lock().await;
                     if slot.r#gen == r#gen {
                         let dial_local = dialed.local_addr.clone();
-                        let displaced = if slot.address.as_ref() != Some(&addr) {
+                        let (send, displaced) = if slot.address.as_ref() != Some(&addr) {
                             slot.address = Some(addr.clone());
                             replace_for_handoff(&mut slot, dialed)
                         } else {
-                            store_dialed(&mut slot, dialed);
-                            None
+                            (store_dialed(&mut slot, dialed), None)
                         };
                         // LB slots always track busyness: handoff drains
                         // wait on it even without idle/age configured.
                         slot.busy.get_or_insert_with(crate::keepalive::Busy::new);
-                        let send = slot.send.clone().ok_or_else(|| {
-                            Status::unavailable("connection vanished after store")
-                        })?;
                         let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
                         let driver = slot.stop.clone();
                         let r#gen = slot.r#gen;
@@ -968,9 +986,9 @@ impl ChannelInner {
                         ));
                         drop(slot);
                         if let Some(old) = displaced {
-                            spawn_handoff_drain(old, self.dial.age_grace());
+                            spawn_handoff_drain(old, self.dial.base.age_grace());
                         }
-                        spawn_slot_watches(WatchSlot::Sticky(Arc::clone(sticky)), self.dial);
+                        spawn_slot_watches(WatchSlot::Sticky(Arc::clone(sticky)), self.dial.base);
                         if !reuse_health_ok(self, picker, &addr, &send, &driver, health).await {
                             // Unhealthy (failover already advanced) or
                             // died while waiting: re-pick.
@@ -1109,7 +1127,7 @@ impl ChannelInner {
             drop(lease);
             let dial_start = tokio::time::Instant::now();
             self.note_dial_start(&entry, &addr).await;
-            match dial_racing(display, vec![addr.clone()], self.dial, self.tls.as_ref()).await {
+            match dial_racing(display, vec![addr.clone()], &self.dial, self.tls.as_ref()).await {
                 Ok((won_addr, dialed)) => {
                     let dial_local = dialed.local_addr.clone();
                     policy.note_success(&addr).await;
@@ -1455,7 +1473,10 @@ struct Displaced {
 
 /// Store `dialed`, returning the displaced connection for graceful
 /// drain (instead of stopping it like [`store_dialed`]).
-fn replace_for_handoff(slot: &mut ConnSlot, dialed: Dialed) -> Option<Displaced> {
+fn replace_for_handoff(
+    slot: &mut ConnSlot,
+    dialed: Dialed,
+) -> (backend::SendRequest, Option<Displaced>) {
     let old = match (slot.stop.take(), slot.busy.take()) {
         (Some(stop), busy) => Some(Displaced {
             stop,
@@ -1464,11 +1485,7 @@ fn replace_for_handoff(slot: &mut ConnSlot, dialed: Dialed) -> Option<Displaced>
         }),
         (None, _) => None,
     };
-    slot.r#gen = slot.r#gen.wrapping_add(1);
-    slot.send = Some(dialed.send.clone());
-    slot.stop = Some(dialed.stop);
-    slot.busy = dialed.busy;
-    old
+    (store_dialed(slot, dialed), old)
 }
 
 fn spawn_handoff_drain(old: Displaced, grace: Duration) {
@@ -1623,7 +1640,7 @@ fn drive_direct_redial<'a>(
         inner.note_channel_dial_start();
         match handshake_with_executor(
             &inner.endpoint,
-            inner.dial,
+            &inner.dial,
             inner.tls.as_ref(),
             &inner.executor,
         )
@@ -1651,16 +1668,25 @@ fn drive_direct_redial<'a>(
                 if slot.r#gen == generation {
                     let dial_local = dialed.local_addr.clone();
                     let dial_peer = dialed.peer_addr.clone();
-                    let send = store_dialed(&mut slot, dialed);
+                    let (send, displaced) = replace_for_handoff(&mut slot, dialed);
                     let lease = slot.busy.as_ref().map(crate::keepalive::Busy::start);
                     let driver = slot.stop.clone();
                     let generation = slot.r#gen;
                     let channelz_socket =
                         Some(inner.note_dial_ok(&mut slot, None, dial_peer, dial_local));
                     drop(slot);
+                    // GOAWAY can leave accepted streams on the old socket.
+                    // Each owns a driver sender, just as when Channel drops.
+                    // The age watcher no longer owns this generation, so start
+                    // its bounded drain here for age-limited channels.
+                    if let Some(old) = displaced {
+                        if inner.dial.base.connection_age().is_some() {
+                            spawn_handoff_drain(old, inner.dial.base.age_grace());
+                        }
+                    }
                     spawn_slot_watches(
                         WatchSlot::Direct(Arc::clone(inner), slot_index),
-                        inner.dial,
+                        inner.dial.base,
                     );
                     let load = Some(load.start(send.current_max_send_streams()));
                     return DirectRedial::Ready(LiveConn {
@@ -1710,7 +1736,7 @@ fn drive_direct_redial<'a>(
 
 async fn handshake(
     endpoint: &Endpoint,
-    config: ChannelConfig,
+    config: &DialConfig,
     tls: Option<&ClientTls>,
 ) -> Result<Dialed, Status> {
     handshake_with_executor(
@@ -1724,11 +1750,11 @@ async fn handshake(
 
 async fn handshake_with_executor(
     endpoint: &Endpoint,
-    config: ChannelConfig,
+    config: &DialConfig,
     tls: Option<&ClientTls>,
     executor: &crate::executor::TaskExecutor,
 ) -> Result<Dialed, Status> {
-    let timeout = config.handshake_timeout();
+    let timeout = config.base.handshake_timeout();
     match tokio::time::timeout(timeout, handshake_io(endpoint, config, tls, executor)).await {
         Ok(result) => result,
         Err(_) => Err(Status::unavailable(format!(
@@ -1740,11 +1766,11 @@ async fn handshake_with_executor(
 
 async fn dial_tcp(
     host: &str,
-    config: ChannelConfig,
+    config: &DialConfig,
     tls: Option<&ClientTls>,
     executor: &crate::executor::TaskExecutor,
 ) -> Result<Dialed, Status> {
-    let tcp = crate::tcp::connect(host, config.bound_local_address())
+    let tcp = crate::tcp::connect(host, config.base.bound_local_address())
         .await
         .map_err(|e| Status::unavailable(format!("connect {host}: {e}")))?;
     finish_tcp(tcp, config, tls, executor).await
@@ -1752,7 +1778,7 @@ async fn dial_tcp(
 
 async fn handshake_io(
     endpoint: &Endpoint,
-    config: ChannelConfig,
+    config: &DialConfig,
     tls: Option<&ClientTls>,
     executor: &crate::executor::TaskExecutor,
 ) -> Result<Dialed, Status> {
@@ -1792,11 +1818,11 @@ async fn handshake_io(
 /// HTTP/2 handshake. Shared by plain and resolver-managed dials.
 async fn finish_tcp(
     tcp: tokio::net::TcpStream,
-    config: ChannelConfig,
+    config: &DialConfig,
     tls: Option<&ClientTls>,
     executor: &crate::executor::TaskExecutor,
 ) -> Result<Dialed, Status> {
-    crate::tcp::tune_client(&tcp, config).map_err(|e| Status::unavailable(e.to_string()))?;
+    crate::tcp::tune_client(&tcp, config.base).map_err(|e| Status::unavailable(e.to_string()))?;
     // Captured before the stream moves into the handshake: channelz
     // socket addresses.
     let local_addr = tcp
@@ -1832,7 +1858,7 @@ async fn finish_tcp(
 async fn dial_resolved(
     display: &str,
     addr: ResolvedAddress,
-    config: ChannelConfig,
+    config: &DialConfig,
     tls: Option<&ClientTls>,
 ) -> Result<Dialed, Status> {
     dial_resolved_with_executor(
@@ -1848,13 +1874,13 @@ async fn dial_resolved(
 async fn dial_resolved_with_executor(
     display: &str,
     addr: ResolvedAddress,
-    config: ChannelConfig,
+    config: &DialConfig,
     tls: Option<&ClientTls>,
     executor: &crate::executor::TaskExecutor,
 ) -> Result<Dialed, Status> {
     match addr {
         ResolvedAddress::Tcp(sock) => {
-            let tcp = crate::tcp::connect_addr(sock, config.bound_local_address())
+            let tcp = crate::tcp::connect_addr(sock, config.base.bound_local_address())
                 .await
                 .map_err(|e| Status::unavailable(format!("connect {display} [{sock}]: {e}")))?;
             finish_tcp(tcp, config, tls, executor).await
@@ -1949,7 +1975,7 @@ async fn dial_resolved_with_executor(
 async fn dial_racing(
     display: &str,
     plan: Vec<ResolvedAddress>,
-    config: ChannelConfig,
+    config: &DialConfig,
     tls: Option<&ClientTls>,
 ) -> Result<(ResolvedAddress, Dialed), Status> {
     let mut rest = plan.into_iter();
@@ -1958,9 +1984,9 @@ async fn dial_racing(
             "resolve {display}: no ready address"
         )));
     };
-    let timeout = config.handshake_timeout();
+    let timeout = config.base.handshake_timeout();
     let mut pending: JoinSet<Result<(ResolvedAddress, Dialed), Status>> = JoinSet::new();
-    let delay = config.connection_attempt_delay();
+    let delay = config.base.connection_attempt_delay();
     let mut latest = spawn_dial_attempt(&mut pending, display, first, config, tls, timeout);
     let mut stagger = Box::pin(tokio::time::sleep(delay));
     let mut last_error: Option<Status> = None;
@@ -2005,15 +2031,16 @@ fn spawn_dial_attempt(
     pending: &mut JoinSet<Result<(ResolvedAddress, Dialed), Status>>,
     display: &str,
     addr: ResolvedAddress,
-    config: ChannelConfig,
+    config: &DialConfig,
     tls: Option<&ClientTls>,
     timeout: Duration,
 ) -> tokio::task::Id {
     let display = display.to_owned();
+    let config = config.clone();
     let owned_tls = tls.cloned();
     pending
         .spawn(async move {
-            let dial = dial_resolved(&display, addr.clone(), config, owned_tls.as_ref());
+            let dial = dial_resolved(&display, addr.clone(), &config, owned_tls.as_ref());
             match tokio::time::timeout(timeout, dial).await {
                 Ok(Ok(dialed)) => Ok((addr, dialed)),
                 Ok(Err(status)) => Err(status),
@@ -2358,7 +2385,7 @@ async fn spawn_oob_watch(
     request
         .report_interval_mut()
         .set_nanos(i32::try_from(period.subsec_nanos()).unwrap_or(i32::MAX));
-    let wire = inner.dial.wire();
+    let wire = inner.dial.base.wire();
     let frame = match crate::wire::encode_msg(&request, None, wire.limits, wire.gzip_level) {
         Ok(frame) => frame,
         Err(_) => {
@@ -2459,7 +2486,7 @@ fn spawn_health_watch(
     stop: watch::Receiver<bool>,
     directive: &HealthDirective,
 ) -> Result<(), Status> {
-    let wire = inner.dial.wire();
+    let wire = inner.dial.base.wire();
     let mut request = HealthCheckRequest::new();
     request.set_service(directive.service.clone());
     let frame = crate::wire::encode_msg(&request, None, wire.limits, wire.gzip_level)?;
@@ -2588,19 +2615,28 @@ async fn wait_for_health(
 }
 
 pub(crate) async fn finish_h2_with_executor<IO>(
-    config: ChannelConfig,
+    dial: &DialConfig,
     io: IO,
     executor: &crate::executor::TaskExecutor,
 ) -> Result<Dialed, Status>
 where
     IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
+    // Both the adaptive window driver and the standalone ticker must see
+    // the interval used by this particular transport.
+    let mut config = dial.base;
+    if let Some(interval) = &dial.interval {
+        config = config.keep_alive_interval(interval.current());
+    }
     let (send, mut conn) = config
         .h2_builder()
         .handshake(io)
         .await
         .map_err(|e| Status::unavailable(e.to_string()))?;
     let (interval, timeout) = config.keepalive();
+    if let (Some(shared), Some(used)) = (&dial.interval, interval) {
+        conn.observe_keepalive(shared.clone(), used);
+    }
     let active_keepalive = interval.is_some() && !config.keep_alive_while_idle_enabled();
     let busy = (config.connection_idle().is_some()
         || config.connection_age().is_some()

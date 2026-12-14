@@ -1392,6 +1392,11 @@ impl ChannelConfig {
     /// PINGs do not reset [`Self::max_connection_idle`] or postpone
     /// [`Self::max_connection_age`] (age is wall-clock from the handshake).
     ///
+    /// When a peer sends `ENHANCE_YOUR_CALM` with `too_many_pings` in a
+    /// GOAWAY, new connections on this channel wait at least twice the
+    /// reporting connection's interval. Clones share this backoff. Existing
+    /// timers and [`Self::keep_alive_ping_interval`] stay unchanged.
+    ///
     /// This is not TCP keepalive. PINGs run on Unix sockets, TLS (including
     /// mTLS), and [`crate::Channel::from_io`]. For `SO_KEEPALIVE` on TCP
     /// sockets, see [`Self::tcp_keepalive`]. Applies to every call shape.

@@ -12237,6 +12237,63 @@
    ]
   },
   {
+   "id": "CH-09c",
+   "title": "Back off client PINGs on a peer's A8 GOAWAY",
+   "lane": "CH",
+   "milestone": "M6",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "CH-09"
+   ],
+   "read": [
+    "pbrs-grpc/src/bdp.rs",
+    "pbrs-grpc/src/tcp.rs",
+    "tests/interop/go/go.mod"
+   ],
+   "write": [
+    "pbrs-grpc/src/keepalive.rs",
+    "pbrs-grpc/src/client/channel.rs",
+    "pbrs-grpc/src/client/pool.rs",
+    "pbrs-grpc/src/client/pool/balanced.rs",
+    "pbrs-grpc/src/client/cl08_future_sizes.rs",
+    "pbrs-grpc/src/config.rs",
+    "pbrs-grpc/src/transport/h2.rs",
+    "pbrs-grpc/src/h2_backend/client.rs",
+    "pbrs-grpc/src/h2_backend/proto/connection.rs",
+    "pbrs-grpc/src/h2_backend/proto/go_away.rs",
+    "docs/guides/transport-controls.md",
+    "docs/grfc.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Apply A8 peer feedback to new transports on the same native channel, with one effective interval for fixed and adaptive timers.",
+   "accept": [
+    "Verify the exact GOAWAY reason and debug bytes over a public channel, with controls for unrelated GOAWAYs.",
+    "Keep independent channels isolated and prevent repeated reports at the same interval from compounding. Preserve disabled keepalive and handle duration overflow.",
+    "Direct redial allows an accepted response stream to finish after the new transport opens. Respect the configured drain grace on age-limited channels."
+   ],
+   "checks": [
+    "native-lib",
+    "native-tls",
+    "native-hostile",
+    "interop"
+   ],
+   "scoreboard": [
+    "F2",
+    "F3"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [],
+   "evidence": [
+    "At 1dec1870bba1cfbbd64a079476cc0f6065a0faf0 a 60 ms client pinged again 62.6 ms after redial. A second case caught an accepted response lost at slot replacement. Run cargo test --locked -p pbrs-grpc --lib keepalive. Fixed and adaptive timers wait at least 120 ms on redial, and stream 1 finishes while the new connection is open. Exact reason and bytes, stale and duplicate reports, isolated state and overflow have separate controls.",
+    "Local interoperability, Rust 1.100.0 and Go 1.25.3. Run scripts/grpc-interop.sh and repeat with --use-tls. Each passed 18 self cases and 14 in each direction with grpc-go dd51b1c90aaf. Eight compression comparisons per transport are unsupported by that peer. The peer's ordinary interop suite does not measure PINGs.",
+    "Separate loopback observation using that grpc-go interop server with -use_tls=false. Make an EmptyCall, idle until GOAWAY, repeat through a clone and observe client PING spacing. With an 80 ms setting, median gaps from three intervals on each connection were 80.2 then 160.2 ms for fixed windows and 81.8 then 162.0 ms for adaptive. Local timer evidence only. Native server enforcement, the idle default, resolver replacement and the raced GOAWAY discard path remain separate."
+   ]
+  },
+  {
    "id": "CH-10",
    "title": "Build the picker-cost harness and budget",
    "lane": "CH",

@@ -734,6 +734,55 @@ impl Future for ResponseFuture {
     }
 }
 
+#[derive(Debug)]
+struct KeepaliveFeedback {
+    interval: crate::keepalive::ClientInterval,
+    used: std::time::Duration,
+}
+
+impl crate::h2_backend::client::GoAwayObserver for KeepaliveFeedback {
+    fn received(&self, reason: crate::h2_backend::Reason, debug_data: &[u8]) {
+        if reason == crate::h2_backend::Reason::ENHANCE_YOUR_CALM && debug_data == b"too_many_pings"
+        {
+            self.interval.back_off(self.used);
+        }
+    }
+}
+
+#[test]
+fn keepalive_feedback_is_exact_and_relative_to_the_reporting_connection() {
+    use crate::h2_backend::Reason as H2Reason;
+    use crate::h2_backend::client::GoAwayObserver as _;
+    use crate::keepalive::ClientInterval;
+    use std::time::Duration;
+
+    let initial = Duration::from_secs(30);
+    let channel = ClientInterval::new(initial);
+    let other = ClientInterval::new(initial);
+    let connection = || KeepaliveFeedback {
+        interval: channel.clone(),
+        used: channel.current(),
+    };
+    let first = connection();
+    let sibling = connection();
+    let calm = H2Reason::ENHANCE_YOUR_CALM;
+    first.received(H2Reason::NO_ERROR, b"too_many_pings");
+    first.received(calm, b"too_many_data_frames");
+    first.received(calm, b"too_many_pings\0");
+    assert_eq!(channel.current(), initial);
+    first.received(calm, b"too_many_pings");
+    sibling.received(calm, b"too_many_pings");
+    assert_eq!(channel.current(), initial * 2);
+    connection().received(calm, b"too_many_pings");
+    first.received(calm, b"too_many_pings");
+    assert_eq!(channel.current(), initial * 4);
+    assert_eq!(other.current(), initial);
+
+    let huge = ClientInterval::new(Duration::from_secs(u64::MAX));
+    huge.back_off(huge.current());
+    assert_eq!(huge.current(), Duration::MAX);
+}
+
 /// Client connection driver: polled until the connection closes.
 pub(crate) struct ClientConnection<IO> {
     inner: crate::h2_backend::client::Connection<IO, DataBuf>,
@@ -743,6 +792,17 @@ pub(crate) struct ClientConnection<IO> {
 impl<IO> ClientConnection<IO> {
     fn new(inner: crate::h2_backend::client::Connection<IO, DataBuf>) -> Self {
         Self { inner, ping: None }
+    }
+
+    pub(crate) fn observe_keepalive(
+        &mut self,
+        interval: crate::keepalive::ClientInterval,
+        used: std::time::Duration,
+    ) where
+        IO: AsyncRead + AsyncWrite + Unpin,
+    {
+        self.inner
+            .observe_go_away(KeepaliveFeedback { interval, used });
     }
 
     pub(crate) fn set_keepalive_activity(

@@ -187,7 +187,7 @@ pub(in crate::client) async fn connect(
     Ok(finish_channel(
         Endpoint::Balanced(state),
         Authority::from_static(authority),
-        config,
+        config.into(),
         None,
         Vec::new(),
         None,
@@ -381,8 +381,9 @@ impl Balanced {
                 .note_subchannel_dial_start(&entry, &route.tcp_target)
                 .await;
             let started = tokio::time::Instant::now();
-            let dial = dial_tcp(&route.tcp_target, inner.dial, None, &route.executor);
-            let result = match tokio::time::timeout(inner.dial.handshake_timeout(), dial).await {
+            let dial = dial_tcp(&route.tcp_target, &inner.dial, None, &route.executor);
+            let result = match tokio::time::timeout(inner.dial.base.handshake_timeout(), dial).await
+            {
                 Ok(result) => result,
                 Err(_) => Err(Status::unavailable(format!(
                     "connect {}: timed out",

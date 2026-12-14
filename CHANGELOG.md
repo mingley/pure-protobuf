@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs-grpc` now [backs off keepalive PINGs](docs/guides/transport-controls.md#when-the-server-reports-too-many-pings)
+  on new connections after a server reports `too_many_pings`. Replacing a
+  direct connection also lets accepted response streams finish on the old one.
+  No configuration change is needed.
+
 - `DynamicMessage::serialized_len()` now checks packed fixed-width values
   in groups of eight. It still skips mismatched values and counts valid
   ones after them. Update `pbrs` to use this with existing descriptors.

@@ -62,6 +62,26 @@ Other platforms, Unix sockets, `Channel::from_io` and caller connectors skip
 this socket option.
 [Upstream gRFC A18](https://github.com/grpc/proposal/blob/master/A18-tcp-user-timeout.md)
 
+## When the server reports too many PINGs
+
+Check the server’s minimum keepalive interval. If it disallows idle PINGs, set
+`keep_alive_while_idle(false)`. Keepalive is off until you set an interval.
+
+On `main`, a native channel that receives HTTP/2 GOAWAY with
+`ENHANCE_YOUR_CALM` and the exact text `too_many_pings` doubles the interval
+for new connections. For example, if two pooled connections both ping every
+30 seconds and both receive that warning, the next connection waits 60 seconds.
+A warning on the 60-second connection raises the interval to 120 seconds.
+
+Clones share the adjustment. An independent channel starts with its own
+setting. Existing timers, `Channel::config()` and the acknowledgement timeout
+stay unchanged. The client emits a `tracing` warning when it raises the interval.
+
+On a direct connection, a response stream the server accepted before GOAWAY
+can finish while a new RPC uses a replacement connection. With
+`max_connection_age` enabled, the old connection’s drain grace starts at
+replacement. A channel created with `Channel::from_io` cannot reconnect.
+
 ## Select a client source IP
 
 In the `pbrs-grpc 0.1.2` candidate, an eager or lazy native TCP endpoint can

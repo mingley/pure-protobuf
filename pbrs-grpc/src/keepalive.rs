@@ -20,6 +20,39 @@ use std::task::Waker;
 use std::time::Duration;
 use tokio::sync::{Notify, watch};
 
+/// Channel-wide A8 feedback. Only cold dials and peer GOAWAYs access it.
+#[derive(Clone, Debug)]
+pub(crate) struct ClientInterval(watch::Sender<Duration>);
+
+impl ClientInterval {
+    pub(crate) fn new(interval: Duration) -> Self {
+        Self(watch::Sender::new(interval))
+    }
+
+    pub(crate) fn current(&self) -> Duration {
+        *self.0.borrow()
+    }
+
+    pub(crate) fn back_off(&self, used: Duration) {
+        // Concurrent slots may report the same violation while an older
+        // connection drains. Double what the peer observed only once.
+        let next = used.saturating_mul(2);
+        if self.0.send_if_modified(|interval| {
+            if next <= *interval {
+                return false;
+            }
+            *interval = next;
+            true
+        }) {
+            tracing::warn!(
+                ?used,
+                ?next,
+                "peer sent GOAWAY too_many_pings, slowing keepalive on new connections"
+            );
+        }
+    }
+}
+
 /// Arm user PINGs only when an interval is configured.
 ///
 /// Taking the ping handle registers a waker on every connection poll. Outlined
@@ -263,7 +296,7 @@ mod tests {
         payload: Vec<u8>,
     }
 
-    async fn read_frame(io: &mut DuplexStream) -> Frame {
+    async fn read_frame(io: &mut (impl tokio::io::AsyncRead + Unpin)) -> Frame {
         let mut header = [0; 9];
         io.read_exact(&mut header).await.expect("frame header");
         let len =
@@ -278,7 +311,13 @@ mod tests {
         }
     }
 
-    async fn write_frame(io: &mut DuplexStream, kind: u8, flags: u8, stream: u32, payload: &[u8]) {
+    async fn write_frame(
+        io: &mut (impl tokio::io::AsyncWrite + Unpin),
+        kind: u8,
+        flags: u8,
+        stream: u32,
+        payload: &[u8],
+    ) {
         let len = u32::try_from(payload.len())
             .expect("frame length")
             .to_be_bytes();
@@ -291,7 +330,9 @@ mod tests {
         io.write_all(payload).await.expect("frame body");
     }
 
-    async fn accept_preface(mut peer: DuplexStream) -> DuplexStream {
+    async fn accept_preface<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+        mut peer: T,
+    ) -> T {
         let mut preface = [0; 24];
         peer.read_exact(&mut preface).await.expect("client preface");
         assert_eq!(&preface, b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
@@ -339,7 +380,7 @@ mod tests {
 
     async fn streaming_response(
         channel: &Channel,
-        peer: &mut DuplexStream,
+        peer: &mut (impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin),
     ) -> crate::Streaming<HelloReply> {
         let call = channel.server_streaming::<HelloRequest, HelloReply>(
             "/test.Service/Stream",
@@ -360,6 +401,68 @@ mod tests {
             }
         }
         result.await.expect("response task").into_inner()
+    }
+
+    #[tokio::test]
+    async fn too_many_pings_backs_off_the_next_connection() {
+        for adaptive in [false, true] {
+            tokio::time::timeout(Duration::from_secs(5), check_redial(adaptive))
+                .await
+                .expect("client redial or PING stalled");
+        }
+    }
+
+    async fn check_redial(adaptive: bool) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let interval = Duration::from_millis(60);
+        let config = ChannelConfig::new()
+            .keep_alive_interval(interval)
+            .adaptive_window(adaptive);
+        let config = if adaptive {
+            config
+                .max_connection_age(Duration::from_secs(30))
+                .max_connection_age_grace(Duration::from_secs(2))
+        } else {
+            config
+        };
+        let addr = listener.local_addr().expect("addr").to_string();
+        let (channel, mut peer) = tokio::join!(Channel::connect_with(addr, config), async {
+            accept_preface(listener.accept().await.expect("connect").0).await
+        });
+        let channel = channel.expect("channel");
+        let mut stream = streaming_response(&channel, &mut peer).await;
+        // Accept stream 1, then fence GOAWAY with a peer PING. The interval
+        // must change before the old connection finishes draining.
+        write_frame(&mut peer, 7, 0, 0, b"\0\0\0\x01\0\0\0\x0btoo_many_pings").await;
+        write_frame(&mut peer, 6, 0, 0, b"draining").await;
+        loop {
+            let frame = read_frame(&mut peer).await;
+            if frame.kind == 6 && frame.flags == 1 {
+                assert_eq!(frame.payload, b"draining");
+                break;
+            }
+        }
+
+        let started = tokio::time::Instant::now();
+        let call = channel.clone().unary::<HelloRequest, HelloReply>(
+            "/test.Service/Unary",
+            Request::new(HelloRequest::default()),
+        );
+        let reply = tokio::spawn(call);
+        let mut replacement = accept_preface(listener.accept().await.expect("redial").0).await;
+        // No inbound DATA can trigger an adaptive window probe.
+        while read_frame(&mut replacement).await.kind != 6 {}
+        let elapsed = started.elapsed();
+        reply.abort();
+        assert!(
+            elapsed >= interval * 2,
+            "adaptive={adaptive}, redial pinged after {elapsed:?}"
+        );
+        assert_eq!(channel.config(), config);
+        write_frame(&mut peer, 1, 5, 1, b"\x00\x0bgrpc-status\x010").await;
+        assert!(stream.message().await.expect("original stream").is_none());
     }
 
     #[tokio::test(start_paused = true)]
@@ -432,9 +535,10 @@ mod tests {
                 .keep_alive_interval(Duration::from_secs(3600))
                 .keep_alive_while_idle(false)
                 .adaptive_window(adaptive);
+            let dial = config.into();
             let (dialed, _peer) = tokio::join!(
                 crate::client::pool::finish_h2_with_executor(
-                    config,
+                    &dial,
                     client,
                     &crate::executor::TOKIO_EXECUTOR
                 ),

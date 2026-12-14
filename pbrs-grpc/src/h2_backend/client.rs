@@ -232,6 +232,11 @@ pub struct Connection<T, B: Buf = Bytes> {
     inner: proto::Connection<T, Peer, B>,
 }
 
+/// Internal notification before a peer GOAWAY makes new streams retry elsewhere.
+pub(crate) trait GoAwayObserver: std::fmt::Debug + Send + Sync {
+    fn received(&self, reason: crate::h2_backend::Reason, debug_data: &[u8]);
+}
+
 /// A future of an HTTP response.
 #[must_use = "futures do nothing unless polled"]
 pub struct ResponseFuture {
@@ -1520,6 +1525,10 @@ where
         assert!(size <= proto::MAX_WINDOW_SIZE);
         self.inner.set_initial_window_size(size)?;
         Ok(())
+    }
+
+    pub(crate) fn observe_go_away(&mut self, observer: impl GoAwayObserver + 'static) {
+        self.inner.observe_go_away(observer);
     }
 
     /// Takes a `PingPong` instance from the connection.

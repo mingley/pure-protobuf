@@ -6,9 +6,10 @@ use std::io;
 use std::task::{Context, Poll};
 use tokio::io::AsyncWrite;
 
-/// Manages our sending of GOAWAY frames.
+/// Tracks outgoing GOAWAYs and optional feedback from the peer.
 #[derive(Debug)]
 pub(super) struct GoAway {
+    pub(super) observer: Option<Box<dyn crate::h2_backend::client::GoAwayObserver>>,
     /// Whether the connection should close now, or wait until idle.
     close_now: bool,
     /// Records if we've sent any GOAWAY before.
@@ -40,6 +41,7 @@ pub(crate) struct GoingAway {
 impl GoAway {
     pub fn new() -> Self {
         GoAway {
+            observer: None,
             close_now: false,
             going_away: None,
             is_user_initiated: false,
