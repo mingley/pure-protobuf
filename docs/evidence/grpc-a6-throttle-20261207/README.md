@@ -60,3 +60,54 @@ python3.12 -B "$evidence/oracle.py" "$work/go-client" > "$work/go.jsonl"
 cmp "$work/go.jsonl" "$evidence/candidate.jsonl"
 python3.12 -B "$evidence/refusal.py" "$work/throttle" "$work/go-client"
 ```
+
+## What changes when the retry budget is refreshed?
+
+**The first new failure reached the server once with pbrs and three
+times with grpc-go.** This held in two schedules. In one, the server
+released a success before an old `DEADLINE_EXCEEDED`. In the other it
+released both replies and an old `UNAVAILABLE` together. Each column
+counts attempts, including the initial request.
+
+| Call | Native, success first | Go, success first | Native, three together | Go, three together |
+| --- | ---: | ---: | ---: | ---: |
+| Old `DEADLINE_EXCEEDED` | 2 | 1 | 1 or 2 | 1 |
+| First new `UNAVAILABLE` | 1 | 3 | 1 | 3 |
+| `UNAVAILABLE` after one success | 3 | 3 | 3 minus old retries | 3 |
+| Fresh `DEADLINE_EXCEEDED` after one more failure and one success | 1 | 1 | 1 | 1 |
+| Last `UNAVAILABLE` | 2 | 3 | 2 | 3 |
+
+For the group of three, the native cells give the allowed results across
+response orders. Each run checks the actual counts against the
+[shared balance](../../service-config.md#which-retry-policy-applies-to-calls-already-in-flight).
+There is no assumption that every order occurred.
+
+**Why the difference?** Two priming failures leave two of four tokens.
+An update doubles capacity and raises the success credit from one to
+three. The native channel scales the remaining balance to four of eight
+and shares it with in-flight calls. At the pinned revision, grpc-go
+[keeps the original budget on an active RPC](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/stream.go#L469-L474)
+and [starts the new budget full](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/clientconn.go#L1143-L1151).
+A credit on the old Go budget takes it to three. A failure leaves two,
+exactly the threshold, so that attempt cannot retry.
+
+### Run both checks
+
+From the repository root at `c701097`, use Rust and Go with the
+[existing module pin](../grpc-a2-dns-20261208/go.mod).
+
+```sh
+cargo test --locked -p pbrs-grpc --test service_config resolver_update_
+(cd docs/evidence/grpc-a2-dns-20261208 && go test -mod=readonly -count=10 ../grpc-a6-throttle-20261207/refresh_test.go)
+```
+
+Both tests use generated clients and local TCP servers. The
+[native test](../../../pbrs-grpc/tests/service_config.rs) uses Greeter
+with scripted TXT answers, zero backoff and channel counters. The
+[Go test](refresh_test.go) uses Health.Check with a manual resolver,
+a positive 1 ms backoff and `grpc-previous-rpc-attempts` on the server.
+Both remove `DEADLINE_EXCEEDED` from the updated policy and raise the
+attempt cap from two to three. Go 1.27.4 and grpc-go `dd51b1c90aaf`
+passed both schedules ten times. This compares retry behavior across
+separate client/server pairs. Live DNS timing, mixed-language calls,
+TLS and throughput need separate checks.

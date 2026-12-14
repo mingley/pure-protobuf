@@ -20723,6 +20723,61 @@
    ]
   },
   {
+   "id": "GF-07al",
+   "title": "Check concurrent retry decisions across a DNS budget update",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07ai"
+   ],
+   "read": [
+    "docs/retry-contract.md",
+    "pbrs-grpc/src/client/retry.rs",
+    "pbrs-grpc/src/service_config.rs",
+    "pbrs-grpc/src/client/unary.rs",
+    "docs/evidence/grpc-a2-dns-20261208/go.mod"
+   ],
+   "write": [
+    "pbrs-grpc/tests/service_config.rs",
+    "docs/service-config.md",
+    "docs/gap-audit.md",
+    "docs/grfc.md",
+    "docs/evidence/grpc-a6-throttle-20261207/refresh_test.go",
+    "docs/evidence/grpc-a6-throttle-20261207/README.md"
+   ],
+   "deliverable": "Release two and three old unary calls together after a TXT refresh. Check the shared balance through generated client calls without assuming a response order.",
+   "accept": [
+    "Keep both forced orders as controls. Check per-call status, admitted retries and later recovery with a status removed by the update.",
+    "Reconcile observed peer attempts with the channel's retry counters. Compare the same status sequence with pinned grpc-go and document differences and limitations."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "Native test at 7a3d56b1bd01fac6cc7169a31ba8c0da8a00ff01, grpc-go comparison at c701097b1dcdda54952782a9a3ec4b31fe66ab4d over c0c7a0d90e8c1334c9cf7d10c066331d85237fa1. From the repository root run cargo test --locked -p pbrs-grpc --test service_config resolver_update_. The new native test uses a generated Greeter client, a loopback TCP server and scripted DNS. See docs/service-config.md#which-retry-policy-applies-to-calls-already-in-flight.",
+    "With four of eight tokens and a three-token credit, both forced orders still pass. Crediting first also lets an old DEADLINE_EXCEEDED call retry. A fresh call with the same status makes one attempt and leaves the budget intact.",
+    "Release two or three replies through one barrier. For three calls the first later failure always gets one attempt. After one success the following failure gets three attempts minus the retries already used by the two old failures. Channel calls and policy retries matched handler starts. The barrier leaves client scheduling open.",
+    "Four local controls failed as expected. Removing DEADLINE_EXCEEDED from the old policy or keeping it in the new policy broke the checks. Skipping or repeating one debit changed the last probe from two attempts to three or one.",
+    "Rust 1.100.0 passed 1198 native tests across nine suites including native-rpc and native-hostile. Ten additional runs of the resolver_update_ filter with three test threads passed. Rust 1.85.0 passed 37 service_config tests. Focused Clippy with warnings denied, formatting and offline cargo deny passed.",
+    "Go 1.27.4 and grpc-go dd51b1c90aaf passed both schedules ten times with previous-attempt headers checked. See docs/evidence/grpc-a6-throttle-20261207/README.md#what-changes-when-the-retry-budget-is-refreshed. The next failure got three attempts on Go and one on native. The old calls use separate budgets from the new calls on this Go revision.",
+    "Next compare both clients with one shared server and a second official SDK. Live DNS, TLS, load and scheduler coverage remain open. No runtime policy or performance change."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "GF-04",
+    "FL-09"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

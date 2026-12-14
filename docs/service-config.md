@@ -520,10 +520,43 @@ original limit of two attempts.
 - If the failure arrives first, the balance falls to three and the call
   ends. The success brings it to six. The next call gets two attempts.
 
-The [resolver test](../pbrs-grpc/tests/service_config.rs) holds both
-requests at the server until the new policy is visible. Run
-`cargo test --locked -p pbrs-grpc --test service_config resolver_update_preserves_admission_order`
-to check both completion orders.
+### Which retry policy applies to calls already in flight?
+
+The native client keeps each call's original retryable status codes and
+attempt limit. All calls on the channel share the updated token balance.
+For example, suppose a DNS update removes `DEADLINE_EXCEEDED` from the
+retryable codes. If the server returns that status before commitment,
+an earlier call still spends a token and can retry. A new call that gets
+the same status spends nothing and stops after one attempt. This example
+assumes no server pushback.
+
+Suppose the update also raises the attempt limit from two to three.
+Start with four of eight tokens and a credit of three per success.
+Three earlier calls finish together with `OK`, `UNAVAILABLE` and
+`DEADLINE_EXCEEDED`. Both failures count under the old policy. Which
+call gets to retry depends on the order the client handles the replies.
+
+The next `UNAVAILABLE` gets just one attempt. A success then restores
+three tokens. Each retry the earlier calls used leaves one fewer attempt
+for the call after that success.
+
+| Retries used by the two earlier failures | Attempts on the next failure | Attempts after one success |
+| ---: | ---: | ---: |
+| 0 | 1 | 3 |
+| 1 | 1 | 2 |
+| 2 | 1 | 1 |
+
+These are the allowed outcomes for this policy and balance. To check the
+[generated client against a loopback server](../pbrs-grpc/tests/service_config.rs)
+with scripted DNS answers, run
+`cargo test --locked -p pbrs-grpc --test service_config resolver_update_`.
+The tests force both reply orders for a pair, then release groups of two
+and three together. They compare handler starts with `Channel::retry_stats()`.
+
+**Migrating from grpc-go?** In [two resolver update tests](evidence/grpc-a6-throttle-20261207/README.md#what-changes-when-the-retry-budget-is-refreshed),
+the pinned Go client started new calls with a full budget. Its first
+new failure reached the server three times. The native client shared
+the remaining balance, so that call reached the server once.
 
 ## 9. Server pushback
 
