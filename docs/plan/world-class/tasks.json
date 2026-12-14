@@ -7887,7 +7887,61 @@
    "relates": [
     "PK-18"
    ],
-   "notes": "PK-18q measured 3,172 and 3,550 instructions on the two fresh outputs, unchanged by the encode_one experiment. The general-loop alternatives in PK-18n and PK-18q failed on unrelated controls. Keep the PK-18o shortcut out."
+   "notes": "PK-18q measured 3,172 and 3,550 instructions on the two fresh outputs, unchanged by the encode_one experiment. The general-loop alternatives in PK-18n and PK-18q failed on unrelated controls. Keep the PK-18o shortcut out.",
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop on 28015e7d3c9580136319085ba141e70112f6a650. See docs/evidence/reflection-fixed-fresh/README.md for the runnable packed and expanded example, commands, locked prost-reflect 0.16.5 comparison, allocation traces, frames and profiles. results.py reads samples.json.gz and exports 2,536 timing rows. trials.py reads trials.json.gz and extracts all seven rejected patches.",
+    "The sized trial cut 256-element fixed32 and double fresh writes from 3,172 and 3,550 instructions to 2,541 and 2,919 with one exact allocation. Both missed 3×. Sizing nine doubles slowed from 12.35 to 12.86 ns in the minimal consumer with debug info. Both baseline invocations agreed across all three blocks. Across both builds and orders the existing runtime met 3× on 30/52 fresh, 42/52 reused and 18/52 size cases. PK-18s targets the 1.13–1.19× CPU result on bool/length.",
+    "At 7b08d9af416d6a309379e931614d6390728a9980 a new test covers nine packed fixed32 values under an expanded descriptor, fresh and appended output and every sink split. The focused suite passed 466 tests plus a standalone consumer. Rust 1.85.0 and 1.100.0 passed 229 reflect-only tests each. Google v35.1 passed twice in required mode and once in recommended mode through Edition 2023. No runtime, API, dependency or workflow changes."
+   ]
+  },
+  {
+   "id": "PK-18s",
+   "title": "Reduce the cost of sizing a reflected packed bool field",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18r"
+   ],
+   "read": [
+    "docs/evidence/reflection-fixed-fresh/README.md",
+    "docs/evidence/reflection-fixed-length/README.md",
+    "src/dynamic.rs",
+    "tests/dynamic.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-bool-length/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Profile DynamicMessage::serialized_len for 256 alternating booleans. Try counting matching Value::Bool variants in groups in the size query alone. Keep false values and skip mismatches. Leave writers and storage unchanged.",
+   "accept": [
+    "Use the same wire inputs and validation as PK-18r with locked prost-reflect. Report CPU, elapsed, p50, p99, instruction counts, allocations, text and frames. Require at least 2% fewer instructions on bool/length with a consistent CPU win on both full builds and orders.",
+    "Keep the full and minimal programs, identical-binary controls, additional short records and suffix cases. Reject extra allocation cost, more than 1% extra instructions on any control or consistent CPU losses on bool writes, empty sizing, one packed integer, either nine-value size query or the 256-value fixed32 and double writes. Report every loss.",
+    "Test empty, singleton, all-false, all-true, alternating, wrong and mixed variants across groups of eight and payloads of 127 and 128 bytes. Check size, bytes, appends, split sinks and unknown suffixes. Run stable, MSRV, locked and packaged consumers, conformance and docs."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
+   ],
+   "notes": "PK-18r measured 1,800 instructions for bool/length versus 1,680 with prost-reflect. Baseline paired CPU ratios of 1.13–1.19× and p50 of 1.004× in the original order leave a measurable gap. Keep the seven rejected fresh writer patches out."
   },
   {
    "id": "PK-19",

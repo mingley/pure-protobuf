@@ -1,0 +1,174 @@
+{
+  "current.1": {
+    "text": 1864943,
+    "encode_one": {
+      "symbol_bytes": 15306,
+      "max_cfa_offset": 176
+    },
+    "encode_fields": {
+      "symbol_bytes": 16280,
+      "max_cfa_offset": 240
+    },
+    "fixed_0": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_2": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_3": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_4": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_5": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_1": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "compute_size": {
+      "symbol_bytes": 4980,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 9094,
+      "max_cfa_offset": 528
+    }
+  },
+  "current.0": {
+    "text": 1864913,
+    "encode_one": {
+      "symbol_bytes": 15306,
+      "max_cfa_offset": 176
+    },
+    "encode_fields": {
+      "symbol_bytes": 16280,
+      "max_cfa_offset": 240
+    },
+    "fixed_0": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_2": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_3": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_4": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_5": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_1": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "compute_size": {
+      "symbol_bytes": 4980,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 9094,
+      "max_cfa_offset": 528
+    }
+  },
+  "checked.1": {
+    "text": 1865071,
+    "encode_one": {
+      "symbol_bytes": 15306,
+      "max_cfa_offset": 176
+    },
+    "encode_fields": {
+      "symbol_bytes": 16296,
+      "max_cfa_offset": 240
+    },
+    "fixed_0": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_2": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_3": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_4": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_5": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_1": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "compute_size": {
+      "symbol_bytes": 4980,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 9206,
+      "max_cfa_offset": 528
+    }
+  },
+  "checked.0": {
+    "text": 1865041,
+    "encode_one": {
+      "symbol_bytes": 15306,
+      "max_cfa_offset": 176
+    },
+    "encode_fields": {
+      "symbol_bytes": 16296,
+      "max_cfa_offset": 240
+    },
+    "fixed_0": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_2": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_3": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_4": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_5": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "fixed_1": {
+      "symbol_bytes": 285,
+      "max_cfa_offset": 24
+    },
+    "compute_size": {
+      "symbol_bytes": 4980,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 9206,
+      "max_cfa_offset": 528
+    }
+  }
+}
