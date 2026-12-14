@@ -7833,7 +7833,61 @@
    "relates": [
     "PK-18"
    ],
-   "notes": "The 256-value writes still need 3,021 and 3,026 instructions. The PK-18n shared-loop trial exceeded the control limit on 30 operations. PK-18p reproduced the PK-18o CPU loss for one integer only in the original release build with debug info. Do not tune code to a symbol address or relax the guardrail."
+   "notes": "The 256-value writes still need 3,021 and 3,026 instructions. The PK-18n shared-loop trial exceeded the control limit on 30 operations. PK-18p reproduced the PK-18o CPU loss for one integer only in the original release build with debug info. Do not tune code to a symbol address or relax the guardrail.",
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Local dev-loop on 5162c3593303e0cc3cb1f2bb4a93364d68079e8e. Run python3 -B docs/evidence/reflection-fixed-write/check.py and repeat with --csv. The guide and trials.py in that folder reproduce the public encode call and eight local experiments. Locked prost-reflect 0.16.5 and Prost 0.14.4, both release builds, two input orders, a minimal consumer and two invocations of the same baseline per round. Retained 52 main, 52 short and ten suffix records.",
+    "Rejected the payload trial. For 256 fixed32 or double values in a reused vector, 3,021 / 3,026 instructions fell to 2,389 / 2,394 with zero allocations. Original-order peer/trial CPU reached 2.658–2.721× and 2.740–2.847×. On nine doubles the size query lost against both baselines in all three original default-build blocks (before/trial 0.961, repeat/trial 0.958). This loss varied by configuration. The unchanged runtime reached 3× on 32/52 fresh, 42/52 reused and 20/52 size cases in the original order. PK-18r targets fresh vectors separately.",
+    "At ddb536db93f58bee1e26c2459863fcb1e1b4face, tests cover a mixed second group across the 128-byte boundary, unknown suffixes, all sink splits and singleton varints including negative int32 and sint32. No runtime, API, dependency or workflow changes. 465 focused checks and the standalone descriptor consumer passed. Rust 1.85.0 and 1.100.0 passed 228 reflect-only tests each. Pinned Google v35.1 conformance passed twice in required mode and once in recommended mode through Edition 2023. The two CPU regressions on the final minimal replay are in screen.json.gz."
+   ]
+  },
+  {
+   "id": "PK-18r",
+   "title": "Reduce fresh serialization work for one long reflected fixed-width field",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18q"
+   ],
+   "read": [
+    "docs/evidence/reflection-fixed-write/README.md",
+    "docs/evidence/reflection-fresh/README.md",
+    "src/dynamic.rs",
+    "tests/dynamic.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-fixed-fresh/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Profile DynamicMessage::serialize for 256 fixed32 values and 256 doubles. Test grouping only in the fresh vector path. Keep the existing reservation and the general field loop stable. Start with the direct fresh serializer and retain the short-message and child controls from PK-18q.",
+   "accept": [
+    "Match fresh ownership and validation against the unchanged runtime and locked prost-reflect peer. Record CPU, elapsed, p50, p99, instructions, allocation requests and bytes, writes, text and frames. Keep one exact allocation on both targets and require at least 2% fewer instructions on each.",
+    "Retain all PK-18q cases, orders, release builds, the minimal consumer and identical-binary controls. Reject extra allocation cost, a control instruction increase over 1% or repeatable CPU losses for the protected integer write, nine-value size queries or 256-value reused writes. Preserve losses and never tune symbol addresses.",
+    "Check all six types, wrong and mixed values, unknown data, length boundaries, nested fields, maps, groups, MessageSet, and oversized output. Run stable, MSRV, locked and packaged consumers, conformance and docs."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
+   ],
+   "notes": "PK-18q measured 3,172 and 3,550 instructions on the two fresh outputs, unchanged by the encode_one experiment. The general-loop alternatives in PK-18n and PK-18q failed on unrelated controls. Keep the PK-18o shortcut out."
   },
   {
    "id": "PK-19",
