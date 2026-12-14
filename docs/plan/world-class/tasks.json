@@ -5357,6 +5357,63 @@
    ]
   },
   {
+   "id": "PK-04bk",
+   "title": "Avoid large reservations for short child message runs",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04bj",
+    "PK-04bh"
+   ],
+   "read": [
+    "src/lazy.rs",
+    "src/repeated.rs",
+    "src/wire.rs",
+    "tests/proof/codec_benchmark/",
+    "docs/evidence/repeated-reservation-20261214/"
+   ],
+   "write": [
+    "src/codegen/parse.rs",
+    "src/generated/",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "docs/evidence/repeated-child-runs-20261214/",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Check whether a large sibling inflates the reservation for a short list of repeated messages. Measure actual run boundaries with normal vector growth for append and merge.",
+   "accept": [
+    "Reproduce through generated parsing with a failing regression before a fix. Cover shared and borrowed input, both orders, one- and two-byte tags, empty and mixed children, errors, appends and subsequent merges.",
+    "Compare against pinned main and Prost in matching generated consumers. Check calls, requested bytes, instructions, CPU and elapsed time with selected tails and controls for long runs without a sibling. Keep evidence only on a failed gate.",
+    "Run regeneration, affected runtime and proof tests, minimum Rust, official conformance and documentation gates. Record limits, tradeoffs and the next comparison."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A4",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "At f1a347bc56acce9e0fef613197e640de4997e7dc a borrowed ListValue with one empty child requested 4,496 bytes with a 4 KiB sibling first and 61,672 with it last. db89650d52a4967013018a85e0ca7df2cc48c87d checks for a fourth adjacent tag before using a large hint. A full scan raised work on long runs and exact capacity could force growth on append. Limited the fix to one through three. Run cargo test --locked -p pbrs --test repeated_storage repeated_ for both owners, orders, tag widths, mixed children, prefix retention on merge failure and subsequent append.",
+    "Run python3 -B docs/evidence/repeated-child-runs-20261214/children.py --summary and see docs/evidence/repeated-child-runs-20261214/README.md. Six shared dev-loop parses before a 4 KiB sibling fell from 49,272–49,344 requested bytes to 312, vs 128 for Prost. Elapsed ratios across assignments were 1.049–1.123× previous speed and 0.521–0.672× Prost. No allocation increases across 236 cells. Largest instruction increase was 0.64% for four children at field 1. Four still requested 49,416 bytes. Compare longer and split runs with append and merge controls next.",
+    "Clean db89650 passed bash scripts/conformance.sh on Google v35.1 through Edition 2023, twice required and once recommended, 5,631 binary/JSON and 909 text successes per pass without failures or skips. bash scripts/test-rust-out-shared.sh --offline passed 248 tests with seven exclusions. See the selected-byte controls and outstanding limitations in the evidence. Stable, minimum Rust 1.85, owned and default proof consumers, strict and cross-version consumers, alloc-only, regeneration, Clippy, format and offline cargo deny passed. Direct C and C++ kernels, reflection and gRPC require separate measurements."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

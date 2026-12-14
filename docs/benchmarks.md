@@ -788,6 +788,32 @@ python3 -B docs/evidence/string-map-live-20261214/live.py --case sharevalueedger
 python3 -B docs/evidence/string-map-live-20261214/paired.py
 ```
 
+### Parse a short list of messages next to a large field
+
+**Regenerate your Rust bindings** to pick up this change. If you use
+the bundled `google.protobuf.ListValue`, update `pbrs`. No schema or
+wire-order change is needed.
+
+Consider a batch with two small child messages and a 4 KiB payload.
+In a [generated consumer](evidence/repeated-child-runs-20261214/README.md),
+moving the payload after the list used to raise requested bytes from
+312 to 49,272 on shared input. The new parser requested 312 in either
+order. Prost requested 128. These numbers count allocator requests in
+bytes across a parse, including any growth.
+
+The fix covers **one to three consecutive children**. A fourth matching
+tag can still trigger an estimate based on the rest of the input. If
+you have larger batches, check the `after4` and `after32` cases before
+estimating memory use. See the allocation counts and CPU and elapsed
+times without building the consumer.
+
+```sh
+study=docs/evidence/repeated-child-runs-20261214
+python3 -B "$study/children.py" --case sharelowafter2
+python3 -B "$study/children.py" --case sharelowafter4
+python3 -B "$study/children.py" --summary
+```
+
 ### Repeated strings or bytes next to a large payload
 
 Regenerate your Rust bindings to pick up the new reservation behavior.
