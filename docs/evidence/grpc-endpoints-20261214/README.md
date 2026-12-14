@@ -39,8 +39,8 @@ The allocation counters ran separately for 98,304 RPCs. With a native
 client, the native server requested 7.7 allocations per plaintext unary
 versus 37.2 for Tonic. It also requested fewer allocations on four-reply
 TLS streams (23.2 versus 49.7), yet the completion tail was longer.
-Next, separate first reply from completion on isolated endpoint cores,
-keeping the response queue depth and body checks identical.
+[Timing the first reply](#does-the-tls-delay-appear-before-the-first-reply)
+showed that the p99 ordering can change under different test conditions.
 
 ## Plaintext
 
@@ -127,6 +127,45 @@ and stream windows, 1 MiB frames and a response queue of eight messages.
   connections have no independent handshake observation. Neither these
   local tests nor the plaintext runs establish physical-network capacity.
 
+## Does the TLS delay appear before the first reply?
+
+**The first-reply and completion p99 favored the same server in each
+of eight pairs. Each server won four pairs.** Unlike the zero-filled
+matrix above, this comparison found no consistent winner. With the
+endpoints on separate cores the server tested first had lower p99 in
+every pair. On shared cores the second server had lower p99 in every pair.
+
+The native client, TLS, four replies, one connection and eight active
+calls stayed fixed. Each cell now used 32 warmup calls, checked the full
+seed-7 payloads and recorded time to the first decoded reply. The driver
+only retains the first timestamp for a valid reply. The two placements
+ran consecutively. Each used two Tokio workers per endpoint and reversed
+server order every block. All 262,144 measured calls completed.
+
+Each pair below shows **native / Tonic** latency in µs. Compare columns
+within a row. Percentiles can describe different calls, so subtracting
+these two p99s would not measure the remaining time after a first reply.
+
+| CPUs | First server | First reply p99 | Completion p99 |
+| --- | --- | ---: | ---: |
+| Client on 1, server on 4 | Native | 697.9 / 706.6 | 710.8 / 720.3 |
+| Client on 1, server on 4 | Tonic | 666.0 / 544.3 | 699.8 / 566.7 |
+| Client on 1, server on 4 | Native | 484.7 / 544.9 | 502.2 / 557.7 |
+| Client on 1, server on 4 | Tonic | 590.4 / 537.7 | 615.3 / 557.6 |
+| Shared 0–3 | Native | 930.5 / 656.5 | 959.1 / 714.9 |
+| Shared 0–3 | Tonic | 581.5 / 592.9 | 616.2 / 637.0 |
+| Shared 0–3 | Native | 1,206.0 / 524.4 | 1,218.9 / 569.2 |
+| Shared 0–3 | Tonic | 554.8 / 582.3 | 587.1 / 636.4 |
+
+The separate-core runs used logical CPU 1 for the client and CPU 4 for the
+server. The shared runs allowed both to use CPUs 0–3. The available CPU
+budget also changed, and the two placements ran at different times.
+The order pattern is a reason to interleave placements and collect more
+blocks before attributing the difference to the transport. Keep the CPU
+budget equal and change warmup and payload checks one at a time.
+
+[Separate cores](first-reply.json.gz) · [Shared cores](first-shared.json.gz)
+
 ## Scheduled load
 
 **All 32 fixed-rate runs without reply gaps exceeded the [scheduling limit](../../benchmark-contract.md#41-coordinated-omission-prevention).**
@@ -173,6 +212,8 @@ building Rust or contacting a service.
 study=docs/evidence/grpc-endpoints-20261214
 python3 -B "$study/report.py"
 python3 -B "$study/test_report.py"
+python3 -B "$study/first_reply.py"
+python3 -B "$study/first_reply.py" --shared
 ```
 
 The replay checks the endpoint order, completed calls, latency sample
@@ -228,6 +269,10 @@ is the inexpensive way to inspect these results.
         fi
     done
     python3 -B "$study/report.py" "$work/results"
+    python3 -B "$study/first_reply.py" --build "$work/timing-build" \
+        --reference "$work/results/tls/timing.json" --data "$work/results/first-reply.json.gz"
+    python3 -B "$study/first_reply.py" --shared --build "$work/timing-build" \
+        --reference "$work/results/tls/timing.json" --data "$work/results/first-shared.json.gz"
 )
 ```
 

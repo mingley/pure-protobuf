@@ -15,7 +15,9 @@ reading a generated Person took 325 ns and 256 ns respectively.
 With Prost at both ends and eight calls in flight on plaintext loopback,
 pbrs-grpc completed 57,691 unary RPC/s at 320 µs p99. Tonic 0.14.6 completed
 34,222 at 508 µs p99. With the native client fixed and TLS enabled, the
-Tonic server had lower four-reply p99 in all four blocks.
+Tonic server had lower four-reply p99 in all four blocks. The
+[warmed comparison](evidence/grpc-endpoints-20261214/README.md#does-the-tls-delay-appear-before-the-first-reply)
+split four pairs each.
 [Compare endpoints, CPU and allocations](evidence/grpc-endpoints-20261214/README.md#plaintext)
 or [check scheduling lag before using the offered rates](evidence/grpc-endpoints-20261214/README.md#scheduled-load).
 

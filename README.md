@@ -42,10 +42,10 @@ calls in flight and 1 KiB per message. These are medians across four runs.
 Against a Tonic server, the native client reached **1.25×** Tonic's unary
 throughput. With the native client fixed, the native server reached **1.51×**
 on unary and **0.91×** on four replies. These are median paired ratios.
-[With TLS](docs/evidence/grpc-endpoints-20261214/README.md#tls), the native
-server took **1.50×** as long at p99 for four replies with the same client.
-These single-host runs measure fixed concurrency. [Scheduled load](docs/evidence/grpc-endpoints-20261214/README.md#scheduled-load)
-exceeded the generator lag limit.
+With TLS, the native server took **1.50×** as long at p99 for four replies.
+[After warmup and full payload checks](docs/evidence/grpc-endpoints-20261214/README.md#does-the-tls-delay-appear-before-the-first-reply),
+each server won four pairs. These single-host runs measure fixed concurrency.
+[Generator lag](docs/evidence/grpc-endpoints-20261214/README.md#scheduled-load) prevented a matched-rate comparison.
 
 [All 140 protobuf comparisons](docs/evidence/readme-20261214/README.md#all-28-message-fixtures) · [gRPC CPU and allocations](docs/evidence/grpc-endpoints-20261214/README.md#plaintext) · [Reproduce both](docs/benchmarks/running.md) · [Other workloads](docs/benchmarks.md)
 

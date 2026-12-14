@@ -266,7 +266,8 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
 Tonic server fixed to compare clients and the native client fixed to compare
 servers. Median TLS unary throughput ratios were 1.18× and 1.28× respectively.
 With four replies over TLS the native server took 1.37–2.08× as long as
-Tonic at p99 with that client. These are fixed-concurrency observations.
+Tonic at p99 with that client. The [warmup and full-body follow-up](evidence/grpc-endpoints-20261214/README.md#does-the-tls-delay-appear-before-the-first-reply)
+split four pairs each. These are fixed-concurrency observations.
 [Scheduled tests](evidence/grpc-endpoints-20261214/README.md#scheduled-load)
 exceeded the generator lag limit even at 2,000 offers/s. Applying the same
 check to the December 11 client runs below also excludes all 16 without

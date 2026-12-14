@@ -88,9 +88,10 @@ Production transport uses the [in-tree backend derived from `h2` 0.4.19](../pbrs
 With the Tonic server fixed, native client unary throughput reached 1.25×
 on plaintext and 1.18× on TLS. With the native client fixed, the server
 reached 1.51× and 1.28× respectively. Four-reply TLS server p99 was
-1.37–2.08× Tonic's in every block. Keep the zero-filled comparison as a
-control. Repeat that pair with full payload checks, record first reply and
-completion separately and isolate each endpoint on its own core. All 32
+1.37–2.08× Tonic's in every block. With [warmup and full payload checks](evidence/grpc-endpoints-20261214/README.md#does-the-tls-delay-appear-before-the-first-reply),
+first-reply and completion p99 favored the same server in all eight pairs.
+Each server won four. Interleave placements with equal CPU budgets and
+vary warmup and body checks independently before tuning the server. All 32
 [constant-rate runs without reply delays](evidence/grpc-endpoints-20261214/README.md#scheduled-load)
 exceeded the scheduling lag limit. Resolve RX-10 before using those rates
 for capacity or tail claims. Earlier results follow at their original pins.
