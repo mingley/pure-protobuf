@@ -18,7 +18,7 @@
 | Workload | Recorded results | Run it |
 | --- | --- | --- |
 | Fresh kernel message and arena, decode and drop | [Six typed scalar fields with pbrs and C upb](evidence/kernel-upb-lifecycle-20261207/README.md) · [Borrowed descriptors, six getters, oneofs and sparse fields](evidence/kernel-upb-lifecycle-20261207/borrowed-fields/README.md) · [Reusing resolved fields](evidence/kernel-upb-lifecycle-20261207/resolved-fields/README.md) · [Map finalization trial and unchanged allocation counts](evidence/kernel-upb-lifecycle-20261207/map-finalization/README.md) · [Strict and partial parsing with required-field controls](evidence/kernel-upb-lifecycle-20261207/required-validation/README.md) | [Direct kernel replay](evidence/kernel-upb-lifecycle-20261207/README.md#replay-locally) |
-| Forward a message with packed IDs | [Mixed widths](evidence/packed-mixed-read-20261214/README.md) · [Short ID batches](evidence/packed-short-read-20261214/README.md) · [Negative IDs](evidence/packed-decode-capacity-20261214/README.md) · [Reuse your output buffer](#forward-a-packed-field) | `python3 -B docs/evidence/packed-mixed-read-20261214/mixed.py stages` |
+| Forward a message with packed IDs | [Mixed widths](evidence/packed-mixed-write-20261214/README.md) · [Short ID batches](evidence/packed-short-read-20261214/README.md) · [Negative IDs](evidence/packed-decode-capacity-20261214/README.md) · [Reuse your output buffer](#forward-a-packed-field) | `python3 -B docs/evidence/packed-mixed-write-20261214/suffix.py stages` |
 | Small packed IDs in a large shared input | [When does the parser keep the buffer?](#when-does-a-packed-field-keep-the-input) · [Compare the same wire bytes](evidence/packed-field-group-20261214/README.md) | `python3 -B docs/evidence/packed-field-group-20261214/report.py shareoverread1` |
 | First and cached reads of packed IDs | [When does `ids()` allocate?](#when-does-ids-allocate) · [Compare 40 cases with Prost](evidence/packed-one-read-20261214/README.md) | `python3 -B docs/evidence/packed-one-read-20261214/case.py read1` |
 | Clone a generated message or release its shared input | [When to clone](#clone-a-message-with-packed-fields) · [Packed int32](evidence/packed-clone-owners-20261214/README.md) · [Packed int64](evidence/packed-lifetime-20261214/README.md) | `python3 -B docs/evidence/packed-clone-owners-20261214/compare_owners.py` |
@@ -665,13 +665,17 @@ an edit. This applies to packed `int32` fields with 8 to 15 one-byte
 values. Keep your normal batch sizes.
 
 **What if the last ID needs two bytes?** Take IDs 1 through 8 followed
-by `128`. The first eight values fill eight bytes, then `128` takes
-two. The decoder can still allocate the ID vector once. The packed
-output buffer grows once, so the [first write makes four requests,
-down from six](evidence/packed-mixed-read-20261214/README.md#where-did-the-six-requests-go).
-In [this example](evidence/packed-mixed-read-20261214/README.md#where-did-latency-get-worse),
-forwarding got faster at p99 on both runs. Timing only the first write
-showed a higher p99 on both runs.
+by `128`. The first eight take one byte each and the last takes two.
+The [first write now makes three allocation requests](evidence/packed-mixed-write-20261214/README.md#what-happens-on-the-first-write),
+one each for the decoded IDs, the packed bytes and the output. The
+[previous writer](evidence/packed-mixed-read-20261214/README.md#where-did-the-six-requests-go)
+needed a fourth to grow the packed buffer.
+
+Changing just the last ID to `-1` brings the payload to 18 bytes.
+The writer accounts for all ten bytes of that ID at once. You can
+keep your existing field type, batch size and generated code.
+[Check both the first write and the time to forward the message](evidence/packed-mixed-write-20261214/README.md#what-did-the-longer-runs-show)
+before estimating the effect on a handler.
 
 **What if my IDs are negative?** Keep the encoding of an existing
 field. Each negative `int32` uses ten bytes. For 16 copies of `-1`,
@@ -694,18 +698,17 @@ compared with 160 for `int32`. [Check your own distribution](#choose-a-packed-in
 before choosing.
 
 **Try it on the saved data.** Run these commands from the repository
-root. Compare nine copies of `127` with IDs 1 through 8 followed by
-`128`. Try writing an already parsed message and forwarding the same
-message with parsing included. The last command adds strings, metadata,
-a map and a bytes field to the message.
+root. Compare writing nine copies of `127` with writing IDs 1 through
+8 followed by `128` or `-1`. The last two commands include parsing.
+The final one also adds strings, metadata, a map and a bytes field.
 
 ```sh
-study=docs/evidence/packed-mixed-read-20261214
-python3 -B "$study/mixed.py" report shareshortfirst9
-python3 -B "$study/mixed.py" report sharelatefirst9
-python3 -B "$study/mixed.py" report shareshortforward9
-python3 -B "$study/mixed.py" report sharelateforward9
-python3 -B "$study/mixed.py" report sharelatefullforward9
+study=docs/evidence/packed-mixed-write-20261214
+python3 -B "$study/suffix.py" report shareshortfirst9
+python3 -B "$study/suffix.py" report sharelatefirst9
+python3 -B "$study/suffix.py" report sharelastnegfirst9
+python3 -B "$study/suffix.py" report sharelateforward9
+python3 -B "$study/suffix.py" report sharelatefullforward9
 ```
 
 To see how much a second write saves, use the same [16-ID

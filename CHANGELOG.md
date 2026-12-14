@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs` now [sizes the packed `int32` buffer through the first wider ID](docs/evidence/packed-mixed-write-20261214/README.md)
+  after at least eight one-byte IDs. For IDs 1 through 8 followed by
+  `128` or `-1`, the first write saves one allocation. Existing generated
+  code benefits with a runtime update.
+
 - `pbrs` now [decodes short packed `int32` runs in one allocation](docs/evidence/packed-short-read-20261214/README.md)
   when 8 to 15 values each fit in one byte. For nine IDs, the first
   write saves two reallocations. This also works for [mixed widths](docs/evidence/packed-mixed-read-20261214/README.md)

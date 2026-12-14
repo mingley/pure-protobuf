@@ -4643,6 +4643,61 @@
    ]
   },
   {
+   "id": "PK-04ax",
+   "title": "Avoid growing a fresh packed int32 buffer on the first wider ID",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04aw"
+   ],
+   "read": [
+    "docs/evidence/packed-mixed-read-20261214/",
+    "docs/evidence/packed-int32-write-20261214/",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-mixed-write-20261214/",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Skip a redundant encoder allocation after one-byte packed IDs without adding requests or bytes on negative suffixes, supplied output or later edits.",
+   "accept": [
+    "Measure IDs 1 through 8 followed by 128 through generated first writes, forwarding, read and edit. Attribute allocations across decode, encode and output. Compare like ownership and validation with Prost.",
+    "Test 7, 8, 9, 15, 16 and 17 leading short IDs before a positive or negative suffix. Compare bytes and requests through another append and supplied storage. Exercise both generated entry points, Google peers, conformance, compatibility and docs.",
+    "Keep all previous work controls, guard all-short and negative first writes, seven short IDs then 128 and the 26-ID edit. Report CPU, elapsed, tails and remaining losses. Hold changes over the dev-loop limits."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "PK-04ax at d9b3da13490a5c32a7aac63b87f6af4c084ba947 vs 2213ac4edf8d7bee09772aebc49bb7a8bac8017f. Dev-loop captures and commands in docs/evidence/packed-mixed-write-20261214/README.md. Run python3 -B docs/evidence/packed-mixed-write-20261214/suffix.py report sharelatefirst9, report --all, recheck, controls report --work and stages.",
+    "Reused the first wider value found in the prefix scan. Reserve through its signed varint length and preserve the 8→18 byte growth for a ten-byte negative after eight short IDs. For IDs 1 through 8 then 128, first write dropped from 4 requests for 100 bytes to 3 for 92, or 5 for 142 to 4 for 134 with -1 instead. The 71 timed cases, 357 additional cases, 22 width boundaries and 4 original controls passed the 1% work limits. 69 saved allocations. None added requests or bytes.",
+    "The nine-ID first write reached 1.046–1.070× the base but only 0.416–0.428× Prost on CPU. Parsing and forwarding reached 0.951–0.979× Prost and full-message forwarding 1.103–1.134×. In this focused dev-loop run 0/71 reached 3× and 47 lost on both clocks and CPUs, including all 24 first writes. Nine short IDs then 128 slowed to 0.932–0.938× the base on first-write CPU and added 0.996% of instructions. First-write and full-message p99 varied. Use followup.py and followup.py --alternative to compare both links on the longer runs.",
+    "Compared wider suffixes, caller storage, later appends and split fields. Passed 1,488 upb rows, 872 C++ protoc controls, 13 bundled bindings, three conformance passes through Edition 2023, shared Rust tests, stable, MSRV 1.85, runtime-only storage, alloc-only cross-check, Clippy, rustdoc, Cargo Deny and the isolated consumer.",
+    "Next test forwarding a single untouched canonical packed int32 run without decoding and re-encoding. Compare immediate forwarding, a second write, reads and edits after forwarding. Five-byte unsigned 0xffffffff narrows to -1 and must become ten bytes. Protect normalization, splits, clones, invalid tails, retained storage and first-write tails. Kernel, reflection, gRPC, Edition 2024 and production gates remain separate."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
