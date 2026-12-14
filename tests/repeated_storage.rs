@@ -647,6 +647,23 @@ fn packed_int32_forwarding_reuses_short_shared_runs() -> Result<(), Box<dyn std:
             assert_eq!(requests, 1, "the second write only needs the output");
         }
     }
+
+    // An int32 -1 uses ten bytes. Count the payload, not the elements
+    // or the field's tag and length, at the forwarding boundary.
+    for prefix in [8u8, 21, 22, 23] {
+        let mut input = vec![0xda, 4, prefix + 10];
+        input.extend(1..=prefix);
+        input.extend([0xff; 9]);
+        input.push(1);
+        let msg = Message::parse_bytes(Bytes::copy_from_slice(&input))?;
+        let (first, requests) = measure(|| black_box(&msg).serialize());
+        assert_eq!(first?, input);
+        if prefix + 10 <= 32 {
+            assert_eq!(requests, 1, "prefix {prefix} before -1");
+        }
+        assert_eq!(msg.packed_int32().get(usize::from(prefix)), Some(-1));
+        assert_eq!(msg.serialize()?, input);
+    }
     Ok(())
 }
 
@@ -679,14 +696,14 @@ fn packed_int32_normalizes_narrowed_values_before_forwarding() {
 fn packed_int32_shared_run_edits_after_forwarding() {
     use pbrs::rt::{Bytes, PackedI32, Wire};
 
-    for n in [15, 16, 17] {
+    for n in [15, 16, 17, 31, 32, 33] {
         let mut wire: Vec<u8> = (1..=n).collect();
         let mut ids = PackedI32::new();
         ids.append_wire(Wire::from_bytes(Bytes::copy_from_slice(&wire)))
             .unwrap();
         let (first, requests) = measure(|| ids.packed_bytes());
         assert_eq!(first.unwrap(), wire);
-        if n <= 16 {
+        if n <= 32 {
             assert_eq!(requests, 0);
         }
         assert!(ids.append_bytes(&[0x80]).is_err());
@@ -697,6 +714,50 @@ fn packed_int32_shared_run_edits_after_forwarding() {
         assert_eq!(ids.packed_bytes().unwrap(), wire);
         wire.extend([0x80, 1]);
         assert_eq!(copy.packed_bytes().unwrap(), wire);
+    }
+}
+
+#[test]
+fn packed_int32_readers_and_writers_agree_on_published_bytes() {
+    use pbrs::rt::{Bytes, PackedI32, Wire};
+    use std::sync::Barrier;
+
+    let mut signed = vec![0xff; 9];
+    signed.push(1);
+    for (input, values, mut canonical) in [
+        (vec![1; 15], vec![1; 15], vec![1; 15]),
+        (vec![2; 16], vec![2; 16], vec![2; 16]),
+        (vec![3; 17], vec![3; 17], vec![3; 17]),
+        (vec![4; 32], vec![4; 32], vec![4; 32]),
+        (vec![5; 33], vec![5; 33], vec![5; 33]),
+        (vec![0x80, 1], vec![128], vec![0x80, 1]),
+        (vec![0x81, 0], vec![1], vec![1]),
+        (vec![0xff, 0xff, 0xff, 0xff, 15], vec![-1], signed),
+    ] {
+        let mut ids = PackedI32::new();
+        ids.append_wire(Wire::from_bytes(Bytes::from(input)))
+            .unwrap();
+
+        // A reader can populate the values between two requests for the
+        // encoding. Both writers must agree regardless of who finishes first.
+        let ready = Barrier::new(3);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                ready.wait();
+                assert!(ids.iter().copied().eq(values.iter().copied()));
+            });
+            scope.spawn(|| {
+                ready.wait();
+                assert_eq!(ids.packed_bytes().unwrap(), canonical);
+            });
+            ready.wait();
+            assert_eq!(ids.packed_bytes().unwrap(), canonical);
+        });
+
+        assert_eq!(ids.packed_bytes().unwrap(), canonical);
+        ids.push(99);
+        canonical.push(99);
+        assert_eq!(ids.packed_bytes().unwrap(), canonical);
     }
 }
 
