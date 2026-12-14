@@ -178,6 +178,69 @@ and pushback from another RPC, so the test also checks for `x-source: peer`.
 Explicit handle cancellation interrupted the first read and left the
 balance unchanged across all four peer statuses.
 
-This experiment uses the independent `h2` 0.4.19 peer in memory. It leaves
-other clients' callback order and the case where trailers arrive during
-the callback open.
+This experiment uses the independent `h2` 0.4.19 peer in memory.
+The [next comparison](#when-trailers-cross-an-upload-reset) moves
+the final write into the callback.
+
+## When trailers cross an upload reset
+
+**GF-07aj · native bidirectional client · dev-loop.** At [0b6bbbf](https://github.com/mingley/pure-protobuf/commit/0b6bbbf7fcdec87fc5f2d45b042741d6bf01b049)
+we held the first `ServerMessage` callback open. The peer sent one
+valid reply and tried to finish the response. The caller kept the
+request stream open until the test triggered a sender failure, an
+encoder failure or explicit cancellation. The three new orders
+cover 216 cases. [What a caller should do](../../service-config.md#can-the-server-finish-successfully-while-my-upload-fails)
+depends on when the client received the status.
+
+```sh
+cargo test --locked -p pbrs-grpc --test streaming_final_status final_write_during_log
+cargo test --locked -p pbrs-grpc --test streaming_final_status trailer_witness
+cargo test --locked -p pbrs-grpc --test streaming_final_status sender_logging
+```
+
+### Who saw the final status?
+
+These rows show what happens after `sender.fail` or an encoder
+failure. Both preserve the first reply. An explicit `handle.cancel()`
+interrupts the first read with `CANCELLED` in every order, logs one
+`Cancel`, and leaves the retry budget unchanged.
+
+| Order while logging the first reply | Next read | Binary log after `ServerMessage` | Retry effect |
+| --- | --- | --- | --- |
+| Client acknowledged a PING sent after the complete trailer frame, then stopped the upload | End of stream or peer error with `x-source: peer` | `Cancel` then `ServerTrailer` for sender failure, only `ServerTrailer` for encoder failure | Account for the selected peer result once |
+| Peer wrote the complete frame. The client could read it only after the peer saw the reset | Local `CANCELLED` without peer metadata or pushback | `Cancel` for sender failure, no further entry for encoder failure | None |
+| Peer saw the reset before attempting to send trailers. The send failed | Same local `CANCELLED` | Same as the in-flight case | None |
+
+The [peer](../../../pbrs-grpc/tests/streaming_final_status/live_upload.rs)
+uses the independently locked `h2` 0.4.19 implementation. The
+[write observer](../../../pbrs-grpc/tests/common/peer_write.rs)
+requires a complete HEADERS frame carrying both `END_HEADERS` and
+`END_STREAM` on the target stream. A successful `send_trailers`
+alone only establishes queueing.
+
+For the in-flight order, the test pauses client reads **before** the
+peer queues the frame. Once the observer sees the complete write,
+the test stops the upload. Client writes stay live. After the peer
+sees `RST_STREAM(CANCEL)`, it releases reads and sends a PING.
+The test waits for its ACK before letting the callback return.
+The ACK establishes progress past the bytes on the connection.
+The caller's read, log entries and next RPC establish which result
+the application used. A separate control holds a byte in one
+direction while the opposite direction still carries data.
+
+### What the next call proves
+
+The [client test](../../../pbrs-grpc/tests/streaming_final_status/sender_logging.rs)
+checks both method-policy scopes and the same [three budget checks per
+status](#what-changes-the-retry-budget). It verifies the probe's
+request count and `grpc-previous-rpc-attempts` values on the wire.
+Only a selected `OK` earned a success credit. A selected `UNAVAILABLE`
+or `CANCELLED` cost one token when listed in the bidi retry policy.
+A selected `INVALID_ARGUMENT` with negative pushback cost one
+even without that method policy. The upload itself never replayed.
+
+The [A16 event definition](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A16-binary-logging.md#L78-L84)
+allows an event after cancellation. The [A6 throttling rules](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A6-client-retries.md#L159-L167)
+define which failures count. This test covers small, single-frame
+trailers over in-memory HTTP/2. It leaves split header blocks,
+real network timing and other clients' callback ordering open.

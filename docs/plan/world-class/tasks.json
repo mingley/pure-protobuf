@@ -20490,6 +20490,67 @@
    ]
   },
   {
+   "id": "GF-07aj",
+   "title": "Verify bidi final status when the peer attempts trailers during response logging",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07ag",
+    "GF-07ai"
+   ],
+   "read": [
+    "docs/retry-contract.md",
+    "docs/evidence/grpc-message-cancel/",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/rpc_cancel.rs",
+    "pbrs-grpc/tests/binlog_stream_sender.rs",
+    "pbrs-grpc/tests/telemetry/peer_expiry/throttle.rs",
+    "pbrs-grpc/tests/streaming_final_status/live_upload.rs",
+    "pbrs-grpc/src/h2_backend/proto/streams/recv.rs",
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/tests/common/peer_write.rs",
+    "pbrs-grpc/tests/streaming_final_status/sender_logging.rs"
+   ],
+   "write": [
+    "pbrs-grpc/tests/streaming_final_status.rs",
+    "pbrs-grpc/tests/streaming_final_status/sender_logging.rs",
+    "pbrs-grpc/tests/streaming_final_status/live_upload.rs",
+    "docs/grfc.md",
+    "docs/service-config.md",
+    "docs/gap-audit.md",
+    "docs/evidence/grpc-message-cancel/README.md"
+   ],
+   "deliverable": "Control the order of the peer's final write and the request reset while the native client is logging its first bidi reply.",
+   "accept": [
+    "Block the reader inside ServerMessage. Prove the final frame and a subsequent PING acknowledgement before stopping the upload, or observe CANCEL before attempting the final write. Also hold a complete frame in flight until the peer observes the reset, then require a PING acknowledgement before the callback exits. Keep the open response and previously buffered cases.",
+    "Check sender failure, encoder failure and handle cancellation against OK, retryable errors and a negative pushback with and without a matching method policy. Verify read results, ordered binary logs, request reset and the next call's retry headers at the credit and debit boundaries. State the limits of the native test."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "Native HTTP/2 dev-loop at 0b6bbbf7fcdec87fc5f2d45b042741d6bf01b049 over efa8f5b90d0939cf3d4a3c195b90a995b3389cb8. Run cargo test --locked -p pbrs-grpc --test streaming_final_status final_write_during_log, then the trailer_witness and sender_logging filters. See docs/evidence/grpc-message-cancel/README.md and docs/service-config.md.",
+    "The independent h2 0.4.19 peer completed a final HEADERS write followed by a PING ACK before reset, held that frame in flight until the peer saw CANCEL and then required an ACK, or tried and failed to write after observing CANCEL. All three orders ran inside the paused ServerMessage callback.",
+    "216 new cases crossed three local actions with two policy scopes, four peer codes and three budget checks per code. A sender or encoder failure preserved the reply. Only a selected peer result affected the next RPC. Handle cancellation interrupted the current read and left retry credit unchanged. Each case checked the log sequence, status metadata, refusal, attempt counts and retry headers. Keep the 72 earlier buffered and 12 open controls.",
+    "Rust 1.100.0 passed 331 tests across 13 integration suites, including native-rpc and native-hostile. Repeated sender_logging eight times with four test threads. Rust 1.85.0 passed 57 tests across streaming_final_status and closed_upload_precedence. Strict targeted Clippy, formatting and offline Cargo Deny passed. Test and documentation changes only.",
+    "Next compare the same three orders with a pinned grpc-go client and retain the next-call checks. Exercise a trailer block split across HEADERS and CONTINUATION before generalizing. The evidence covers the native client in memory, with no performance or cross-SDK parity claim."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "GF-04",
+    "FL-09"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

@@ -851,9 +851,9 @@ cargo test --locked -p pbrs-grpc --test streaming_final_status sender_logging
 ### Why did `ServerTrailer` follow `Cancel`?
 
 Keep reading the response. On a native bidirectional call, the client can
-receive the final status before your code reads the first reply. If the
-upload writer reaches `sender.fail(status)` while the client logs that
-reply, you can see this sequence for a single call ID.
+receive the final status before your first read or while it logs that
+reply. If the upload writer reaches `sender.fail(status)` after the
+status arrives, you can see this sequence for a single call ID.
 
 ```text
 ServerMessage → Cancel → ServerTrailer
@@ -872,6 +872,30 @@ response headers already prevent replay of this call.
 
 [Reproduce the buffered response and check the next RPC](evidence/grpc-message-cancel/README.md#when-final-trailers-arrive-before-the-first-read).
 For the opposite order, see [cancellation while logging a trailer](#what-if-i-cancel-while-the-client-logs-a-trailer).
+
+### Can the server finish successfully while my upload fails?
+
+Yes. A successful trailer write on the server leaves open when the
+client receives it. Suppose your native bidirectional client is logging
+the first reply and the upload writer reaches `sender.fail(status)`.
+That first read still returns the reply. **Read once more.**
+
+| When the client received the server's `OK` | Next `message()` | Retry budget |
+| --- | --- | --- |
+| Before the upload reset | `Ok(None)` with trailing metadata available | One success credit, capped at the limit |
+| After the reset, even if the peer already wrote the bytes | `Err` with `CANCELLED` and no peer metadata | Unchanged |
+
+If the peer reports an error instead, only a selected peer failure
+that qualifies under [retry throttling](#8-throttling) can spend a token.
+The current call has already received response headers, so it cannot
+replay. Calling `handle.cancel()` while logging the reply interrupts
+that read in all three [tested orders](evidence/grpc-message-cancel/README.md#when-trailers-cross-an-upload-reset).
+Keep log sinks nonblocking. The test pauses a sink to make the order
+reproducible.
+
+```sh
+cargo test --locked -p pbrs-grpc --test streaming_final_status final_write_during_log
+```
 
 ### What if I cancel during response decoding?
 
