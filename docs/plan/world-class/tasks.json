@@ -5250,6 +5250,62 @@
    ]
   },
   {
+   "id": "PK-04bi",
+   "title": "Avoid per-value allocations for single-byte fields in shared input",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04bh"
+   ],
+   "read": [
+    "src/wire.rs",
+    "src/string.rs",
+    "src/repeated.rs",
+    "tests/proof/codec_benchmark/",
+    "docs/evidence/repeated-reservation-20261214/"
+   ],
+   "write": [
+    "src/lazy.rs",
+    "tests/repeated_storage.rs",
+    "tests/runtime.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "docs/evidence/shared-byte-values-20261214/",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Follow up the measured shared bytes loss in PK-04bh. Reduce allocation calls without retaining frames or changing public types and validate control widths.",
+   "accept": [
+    "Require a failing allocation regression before a fix. Preserve all octets, frame release, clone, edit, serialization, and direct and map paths.",
+    "Compare generated parse, first access and warm output to pinned main and Prost. Include calls, requested bytes, instructions, CPU, time and selected tails. Check empty, larger and threshold controls, plus borrowed input.",
+    "Run affected tests, regeneration, official conformance, minimum Rust and documentation checks. Document tradeoffs, losses and next steps."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A4",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "At 5f8fdadf1084301c3ea1bf43de6c6f289084c4b9 the all-octet test made 258 allocation requests vs two for empty values. 3d4dcd916d15e1781725a06863ce30fcd3ae978a detaches each one-byte value using immutable bytes. Run cargo test --locked -p pbrs --test repeated_storage --test runtime one_byte_values for allocation bounds, frame lifetime, shared output, clone and edit behavior.",
+    "See docs/evidence/shared-byte-values-20261214/README.md. Run python3 -B docs/evidence/shared-byte-values-20261214/bytes.py --summary and --case sharebytesafter32 separately. Six dev-loop parse cases went from 4, 6 or 34 requests to two. With 32 values before a 4 KiB sibling, previous / updated elapsed was 2.210–2.233 and Prost / updated was 1.432–1.476. The 23-byte control used 0.93% more instructions. Two-byte items still need 34 vs four requests for Prost. Measure detached runs and retained memory per surviving item next.",
+    "On clean 3d4dcd9 bash scripts/conformance.sh passed v35.1 through Edition 2023, twice required and once recommended, with 5631 binary/JSON and 909 text successes per pass and zero skips or failures. bash scripts/test-rust-out-shared.sh --offline passed 248 tests with seven documented exclusions. The --only bytes controls passed 39 value and 21 selector checks while reproducing duplicate-key removal and reflection-off limitations. Stable, Rust 1.85, bare-metal alloc-only, strict and cross-version consumers, regeneration, format, Clippy and offline cargo deny passed. No transport, reflection, direct C/C++ or claim-grade timing results."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

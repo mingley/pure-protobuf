@@ -797,17 +797,29 @@ leave the fields in their usual wire order.
 In a [local test with two one-byte strings](evidence/repeated-reservation-20261214/README.md)
 and a 4 KiB payload on shared input, moving the payload to the end used
 to raise requested bytes from 216 to 65,688. The updated generator
-requested 216 in both orders. Check your actual list sizes. Parsing
-32 tiny byte values used less memory but took about 4% more time.
+requested 216 in both orders. That change also cost about 4% in
+parse time for 32 one-byte `bytes` values.
 
-To compare allocations, CPU, elapsed time and sampled p50/p99 with
-Prost, run these commands from the root. `after32` means the payload
-comes after 32 entries. `--swap` shows the repeat with CPU assignments
-reversed.
+**If your input is already `Bytes`**, pass it to `parse_bytes`. Updating
+the runtime lets default one-byte values outlive the input without a
+heap allocation per value. This works with existing bindings. A
+[follow-up test](evidence/shared-byte-values-20261214/README.md) with
+32 of those values followed by a 4 KiB field saw allocation requests
+drop from 34 to two. The local parse was 2.21–2.23× as fast as before
+and 1.43–1.48× as fast as Prost. With two or four entries, Prost still
+won. Two-byte values still required a copy per item.
+
+Run these from the root to inspect the saved dev-loop results.
+`after32` puts the large field last. `pair` changes each item from
+one byte to two. The summary separates CPU and elapsed time. Each
+case report includes allocations and any sampled p50/p99 pairs.
 
 ```sh
 python3 -B docs/evidence/repeated-reservation-20261214/measure.py --case sharestringafter32
-python3 -B docs/evidence/repeated-reservation-20261214/measure.py --case sharebytesafter32 --swap
+study=docs/evidence/shared-byte-values-20261214
+python3 -B "$study/bytes.py" --summary
+python3 -B "$study/bytes.py" --case sharebytesafter32
+python3 -B "$study/bytes.py" --case sharebytespairafter32
 ```
 
 ### Forward fixed-width numbers
