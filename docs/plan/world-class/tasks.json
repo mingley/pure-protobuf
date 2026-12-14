@@ -7564,7 +7564,63 @@
    "relates": [
     "PK-18"
    ],
-   "notes": "The user-facing writer remains at 1d73b97. PK-18k ruled out flexible spare capacity, upfront flat planning and looking through all later siblings. A child-only reservation also increased allocator work in later writes. Test the pair independently of the child change."
+   "notes": "See PK-18k for the earlier spare capacity and planning experiments. This comparison leaves the packed child path unchanged.",
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "On e159c221960596295b030155814c534ac053846a, both scratch writers saved one allocation on mixed 15- and 16-element messages. Neither meets the acceptance rule. Keep the current writer. Run python3 -B docs/evidence/reflection-pair/check.py and bash docs/evidence/reflection-pair/study.sh --csv. See the directory README for the full reproduction.",
+    "Pairing every adjacent pair added over 1% instructions on 28/156 operations and on all 52 short controls. The extra 28- and 15-byte suffix tests raised total requested bytes from 42 to 60 and 24 to 39. The guarded prefix trial avoided those increases and cut target instructions by 5.96% and 6.18%. It exceeded 1% on 18/156 in both orders and 50/52 short controls. Both patches and raw data stay in docs/evidence/reflection-pair/.",
+    "Dev-loop against prost-reflect 0.16.5 and Prost 0.14.4. Current cleared 3× in all six blocks on 35/52 fresh writes, 41/52 reused writes and 21/52 lengths. The trials cleared 24/40/21 and 33/41/21. The paired orders, fresh processes, allocation traces, CPU, elapsed, p50, p99, output counts and frame data describe dynamic writing only.",
+    "Both experiments passed 436 focused tests each including mixed variants, untyped and unknown fields and every output split in the new cases. Clean e159c22 passed 283 library and dynamic tests, 225 reflection-only tests per toolchain on Rust 1.85 and 1.100, strict Clippy, Cargo Deny and Google v35.1 conformance through Edition 2023. PK-18m targets a repeated size pass on the reused single-field path."
+   ]
+  },
+  {
+   "id": "PK-18m",
+   "title": "Reuse the checked size of a single reflected packed field when encoding",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18l"
+   ],
+   "read": [
+    "docs/evidence/reflection-pair/README.md",
+    "docs/evidence/reflection-preflight/README.md",
+    "src/dynamic.rs",
+    "src/wire.rs",
+    "tests/dynamic.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-packed-preflight/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Profile DynamicMessage::encode on a reused vector for a single packed field. Test carrying the payload length and matching writer from size validation into output. Keep the check before the first byte, no persistent cache, and avoid repeat scans or extra work for other field layouts.",
+   "accept": [
+    "Start with the PK-18l 256-element sint and words cases. Compare native fresh, reuse and size operations with prost-reflect. Test empty values, wrong variants, length boundaries, unknown data, partial sinks, groups, maps, nested messages and MessageSet.",
+    "Retain the 156 operations in both fixture orders, two builds, first-in-process controls, 52 short records and ten suffix cases. Require lower work on both targets, no increase over 1% in control instructions and no extra allocation calls or bytes. Show CPU, elapsed, p50, p99, writes, code size and stack. Keep only the evidence if a gate fails.",
+    "Verify Rust 1.85 and stable, consumer behavior, official conformance and the docs. Keep changes private to the writer."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
+   ],
+   "notes": "The current 256 signed delta and fixed32 cases allocated nothing on reuse. CPU ratios against prost-reflect spanned 1.775–1.780× and 1.491–1.496× respectively. Avoid revisiting sibling reservation until the cost of a second size pass is isolated."
   },
   {
    "id": "PK-19",

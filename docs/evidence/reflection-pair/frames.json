@@ -1,0 +1,68 @@
+{
+  "current.1": {
+    "text": 1846491,
+    "compute_size": {
+      "symbol_bytes": 4887,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 9094,
+      "max_cfa_offset": 528
+    }
+  },
+  "current.0": {
+    "text": 1846461,
+    "compute_size": {
+      "symbol_bytes": 4887,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 9094,
+      "max_cfa_offset": 528
+    }
+  },
+  "pair.1": {
+    "text": 1852491,
+    "compute_size": {
+      "symbol_bytes": 4887,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 6645,
+      "max_cfa_offset": 240
+    }
+  },
+  "pair.0": {
+    "text": 1852461,
+    "compute_size": {
+      "symbol_bytes": 4887,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 6645,
+      "max_cfa_offset": 240
+    }
+  },
+  "direct.1": {
+    "text": 1862291,
+    "compute_size": {
+      "symbol_bytes": 4887,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 5572,
+      "max_cfa_offset": 176
+    }
+  },
+  "direct.0": {
+    "text": 1862261,
+    "compute_size": {
+      "symbol_bytes": 4887,
+      "max_cfa_offset": 128
+    },
+    "serialize": {
+      "symbol_bytes": 5572,
+      "max_cfa_offset": 176
+    }
+  }
+}
