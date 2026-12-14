@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360"><text x="10" y="18">Callgrind Ir, words repeated values, size only, 256 calls, current.cg.42, up to 12 callers visible</text>
+<g><title>reflection_screen::batch 371211</title><rect x="0" y="336" width="1200.0" height="21" fill="rgb(255,201,80)" stroke="white"/><text font-size="11" x="2" y="350">reflection_screen::batch</text></g>
+<g><title>reflection_screen::main::{closure#5} 370176</title><rect x="0" y="314" width="1196.654193975933" height="21" fill="rgb(255,156,80)" stroke="white"/><text font-size="11" x="2" y="328">reflection_screen::main::{closure#5}</text></g>
+<g><title>&lt;pbrs::dynamic::DynamicMessage as pbrs::message::Serialize&gt;::serialized_len 367616</title><rect x="0" y="292" width="1188.3785771434575" height="21" fill="rgb(255,236,80)" stroke="white"/><text font-size="11" x="2" y="306">&lt;pbrs::dynamic::DynamicMessage as pbrs::message::Serialize&gt;::serialized_len</text></g>
+<g><title>&lt;pbrs::dynamic::DynamicMessage&gt;::compute_size 367360</title><rect x="0" y="270" width="1187.55101546021" height="21" fill="rgb(255,200,80)" stroke="white"/><text font-size="11" x="2" y="284">&lt;pbrs::dynamic::DynamicMessage&gt;::compute_size</text></g>
+</svg>

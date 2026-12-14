@@ -1,0 +1,34 @@
+--- a/src/dynamic.rs
++++ b/src/dynamic.rs
+@@ -2128,6 +2128,20 @@
+
+ type PackedWriter<W> = fn(&[Value], &mut W);
+
++// The caller specializes this loop for a fixed-width type. Count only
++// matching variants, including those after any mismatched values.
++#[inline(always)]
++fn fixed_payload_len(items: &[Value], width: u64, len: impl Fn(&Value) -> u64 + Copy) -> u64 {
++    let mut rest = items;
++    while let Some((chunk, tail)) = rest.split_first_chunk::<8>() {
++        if !chunk.iter().all(|item| len(item) != 0) {
++            break;
++        }
++        rest = tail;
++    }
++    (items.len() - rest.len()) as u64 * width + rest.iter().map(len).sum::<u64>()
++}
++
+ // Select a length loop and its writer together. Both scalar helpers see
+ // the same constant field type. DynamicMessage::push accepts any Value,
+ // so each loop must still check the variant even on fixed-width fields.
+@@ -2143,6 +2157,10 @@
+                         [only] if matches!(FieldType::$kind.default_wire(), WIRE_I32 | WIRE_I64) => {
+                             packed_scalar_len(FieldType::$kind, only)
+                         }
++                        _ if matches!(FieldType::$kind.default_wire(), WIRE_I32 | WIRE_I64) => {
++                            let width = if FieldType::$kind.default_wire() == WIRE_I32 { 4 } else { 8 };
++                            fixed_payload_len(items, width, |v| packed_scalar_len(FieldType::$kind, v))
++                        }
+                         _ => items.iter().map(|v| packed_scalar_len(FieldType::$kind, v)).sum(),
+                     },
+                     |values, out| write_packed_values(FieldType::$kind, values, out),

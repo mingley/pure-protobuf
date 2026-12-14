@@ -7675,7 +7675,61 @@
    "relates": [
     "PK-18"
    ],
-   "notes": "PK-18m removed one size pass on reuse. The remaining fixed32 length check ran at 1.32–1.36× peer speed on CPU. Changes to this shared loop also affect fresh output and nested fields."
+   "notes": "PK-18m removed one size pass on reuse. The remaining fixed32 length check ran at 1.32–1.36× peer speed on CPU. Changes to this shared loop also affect fresh output and nested fields.",
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Runtime 4d853cd569357ea551702626d0a5bafa7cf84012. Dev-loop on 38ca3af with pbrs and prost-reflect 0.16.5. Run python3 -B docs/evidence/reflection-fixed-length/check.py and bash docs/evidence/reflection-fixed-length/study.sh --csv. Checked groups cut sizing instructions 43.58% for 256 fixed32 and 43.32% for 256 doubles. No additional requests or bytes. Peak control increase 0.54% across two orders, 52 short records and ten suffix records. Consumer text grew 2,656 bytes.",
+    "Size CPU ratios against the peer reached 2.174–2.183× and 2.119–2.323×. The original order cleared 3× in every CPU, elapsed, p50 and p99 block for 34/52 fresh, 42/52 reused and 21/52 size cases. One packed ID lost CPU time in five of six blocks but gained in both swapped runs. Nine words and nine doubles lost in all six blocks. See cutoff.py and PK-18o.",
+    "463 focused tests plus the descriptor consumer passed. Rust 1.85 and 1.100 each passed 226 reflection-only tests. Strict Clippy, Cargo Deny, Google Python and upb fixtures passed. Clean 4d853cd passed two required and one recommended Google v35.1 runs through Edition 2023 with 5,631 binary/JSON and 909 text successes per run."
+   ]
+  },
+  {
+   "id": "PK-18o",
+   "title": "Recover reflected sizing time for eight fixed-width values and a short tail",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18n"
+   ],
+   "read": [
+    "docs/evidence/reflection-fixed-length/README.md",
+    "docs/evidence/reflection-short/README.md",
+    "src/dynamic.rs",
+    "tests/dynamic.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-fixed-tail/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Profile serialized_len for nine fixed32 and double values. Test whether handling a single trailing value directly after a matching group avoids extra loop setup. Keep a full scalar fallback from the first mixed group. Compare against PK-18n and the pre-grouping baseline.",
+   "accept": [
+    "Show paired CPU, elapsed, p50, p99, instructions, requests, bytes, output writes, text size and frames on the pinned consumer and prost-reflect. Reduce instructions by at least 2% for both nine-value sizes. Check CPU recovery against both baselines with each target first and after a fixture swap.",
+    "Keep 1, 7, 8, 15, 16, 17 and 256 values, the mixed nine-value record, one packed int32, all 52 short records and ten suffix records. Reject any additional allocation cost, control instruction increase over 1%, or repeatable CPU loss on long lists or the single integer. Save rejected results too.",
+    "Retain all six field types, empty and mixed lists, all mismatch positions, length prefix boundaries, multi-field output, unknowns, maps, groups, MessageSet and split sinks. Verify stable, MSRV, locked consumers, conformance and docs."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
+   ],
+   "notes": "PK-18n reduced work on 256 values but nine words and nine doubles lost CPU time in all six blocks. The 16-value cutoff still lost on both in a separate screen. Review the alternate orders before attributing small differences to the length loop."
   },
   {
    "id": "PK-19",
