@@ -4586,6 +4586,63 @@
    ]
   },
   {
+   "id": "PK-04aw",
+   "title": "Reduce growth on short packed int32 runs with mixed widths",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04av"
+   ],
+   "read": [
+    "docs/evidence/packed-short-read-20261214/",
+    "docs/evidence/packed-decode-capacity-20261214/",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-mixed-read-20261214/",
+    "src/wire.rs",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Reduce first-use allocations on short mixed-width packed IDs without changing validation, existing storage or public contracts.",
+   "accept": [
+    "Profile generated first writes for IDs 1 through 8 then 128. Separate decoded, encoded and output requests. Measure the read, write, forward and edit against Prost with the same validation and ownership.",
+    "Keep scalar correctness and prefixes on failure. Bound cumulative allocation costs through an edit, mixed widths, caller storage, split fields and negative IDs. Exercise the generated consumer, Google references, conformance, docs and compatibility gates.",
+    "Enforce the dev-loop work limits across prior inputs. Include both clocks, tails, the 26-ID mixed edit, nine one-byte IDs, remaining losses and commands for the next comparison."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "PK-04aw at 8d0159acc7083354af1f79bd87d52807456a7904 vs 4bcc532f64f760a2545ef0aa86522fadf7426006. Dev-loop captures and commands in docs/evidence/packed-mixed-read-20261214/README.md. Run python3 -B docs/evidence/packed-mixed-read-20261214/mixed.py report sharelatefirst9, report --all, recheck, controls report --work and stages.",
+    "Eight short IDs plus a nonempty complete tail of up to seven bytes guarantee at least nine values. Reuse the first eight and decode the rest with the existing scalar loop. For IDs 1 through 8 followed by 128 the first write fell from six requests for 148 bytes to four for 100. Passed the 1% work limits on 44 timed cases, 346 additional controls and four original cases.",
+    "20/44 timed cases and 9/346 further controls saved allocations and at least 2% of instructions. No case requested more bytes. The largest instruction increase was 0.92% for nine one-byte IDs. For shared IDs 1 through 8 then 128, parse and sum reached 1.55–1.66× the base on CPU. The first write was 1.30–1.32× faster on CPU than the base but reached 0.42–0.44× Prost. Its p99 rose by 40 and 50 ns. Parse and forward reached 0.94–0.95× Prost for the field and 1.13–1.16× for the full message. In this focused dev-loop run 0/44 reached 3× and 26/44 lost on both clocks and CPUs, including all ten first writes.",
+    "Checked all 254 continuation masks after eight single-byte IDs, caller buffers, edits and the valid prefix on error. Passed 1,224 upb rows, 608 C++ protoc controls, 13 bundled bindings, three conformance passes through Edition 2023, shared Rust tests, stable, MSRV 1.85, runtime-only storage, alloc-only cross-check, Clippy, rustdoc, Cargo Deny and the isolated consumer.",
+    "Next profile encode_i32_prefix for 7, 8, 9, 15, 16 or 17 short IDs then 128 or -1. Keep caller storage, negative suffixes, invalid tails, the nine one-byte first write and the 26-ID edit as controls. The 26-ID edit repeated at 0.998–1.075× the base on CPU. Recheck first-write tails and the slower seven-short-ID forward. Direct kernel, reflection, gRPC and production gates remain distinct."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
