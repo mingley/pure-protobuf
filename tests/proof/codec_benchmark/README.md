@@ -59,3 +59,21 @@ The summary retains every paired ratio, allocation result and percentile
 bootstrap interval. Ratios above one mean pbrs used more process CPU. A run
 on a shared host remains a diagnostic even if its interval excludes one.
 World rankings require broader peers, workloads and controlled hosts.
+
+## Check a map edit against Prost
+
+A one-byte change can make a message grow by two bytes. When a string
+map entry grows from 127 to 128 bytes, the prefix carrying its length
+grows too. The [output test](tests/output.rs) checks growth and
+shrinkage at that boundary and at 16,383 bytes. It warms the generated
+`Rpc` size cache, changes the value, then appends to a buffer that
+already contains two bytes. Both the prefix and the new message must
+match exactly.
+
+Run either binding profile from the repository root.
+
+```sh
+manifest=tests/proof/codec_benchmark/Cargo.toml
+cargo test --locked --manifest-path "$manifest" --test output
+cargo test --locked --manifest-path "$manifest" --features owned-messages --test output
+```
