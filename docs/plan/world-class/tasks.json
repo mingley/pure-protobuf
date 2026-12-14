@@ -4753,6 +4753,62 @@
    ]
   },
   {
+   "id": "PK-04az",
+   "title": "Recover packed int32 write performance on private and longer inputs",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04ay"
+   ],
+   "read": [
+    "docs/evidence/packed-forward-int32-20261214/",
+    "src/alloc_cell.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-fallback-int32-20261214/",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Test whether separating value preparation from encoding reduces first-write work on fallback without losing shared forwarding or changing cached bytes.",
+   "accept": [
+    "Compare the four persistent PK-04ay timing losses with both links, CPU and elapsed time. Recheck allocations, instructions, tails and Prost with the same consumer on both sides.",
+    "Exercise concurrent readers, a first write, normalization and a later edit at 15–17 bytes. Keep generated entry points, Google peers and compatibility gates for any runtime change.",
+    "Carry forward 470 work cases. Preserve the canonical shared shortcut and guard repeat writes. Hold changes over the dev-loop limits and record remaining losses.",
+    "If separate preparation alone increases work for the 18-byte negative suffix, compare reusing up to two decode windows. Test 31, 32 and 33 payload bytes and retain every PK-04ay control."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "PK-04az at 173bae932fd1a5bb0f56fc41e954ce3b859255d1 vs 6026cdb5da8b8c6da3689d9f8f6d88595f95cabe. Dev-loop captures and commands in docs/evidence/packed-fallback-int32-20261214/README.md. Run python3 -B docs/evidence/packed-fallback-int32-20261214/fallback.py report sharelastnegfirst9, report --all, recheck, controls report --work and original report --all.",
+    "Separate value preparation from encoding, and verify canonical shared payloads up to two 16-byte windows. For eight small IDs then -1, first write fell from 4 requests / 134 B / 1,804 instructions to 1 / 20 B / 775. Across 470 work cases 52 cut instructions by at least 2%, 48 saved allocations, none added requests or bytes. Largest increase in instructions +0.894%. Archive both intermediate 16-byte trials with comparison.py --held.",
+    "Dev-loop CPU and elapsed on two CPUs. For that shared first write, base / new 3.121–3.297× (repeat 3.069–3.245×), Prost / new 1.063–1.107×. Borrowed forward 1.065–1.107× base / new, borrowed forward and sum 1.024–1.035×. Borrowed first write mixed vs base and 0.392–0.402× vs Prost. 25 of 34 ahead, 8 behind and 1 mixed vs Prost. Separately linked consumer 2 of 4 behind. Zero cases reach 3× Prost. Shared 16-ID full forward slowed on both CPUs in the main link, mixed on repeat.",
+    "Checked concurrent readers and writers, first and repeated writes, follow-up reads and edits, open enums, normalization, split appends and copy independence. Passed 1,488 upb rows, 872 C++ protoc controls, 13 bundled bindings, three conformance passes through Edition 2023, shared Rust tests, stable, MSRV 1.85, runtime-only storage, alloc-only cross-check, Clippy, rustdoc, Cargo Deny and the isolated consumer.",
+    "Profile the borrowed first write and control edits. Test whether direct canonical reuse on a retained private window can avoid two allocations without repeating offset checks on warmed writes. Guard 33-byte input, split runs, mutation, the 16-ID full message, concurrency and both links. Track slower tails separately. No kernel, reflection or transport result."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

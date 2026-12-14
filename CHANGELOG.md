@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- `pbrs` can [forward an unread packed `int32` field](docs/evidence/packed-forward-int32-20261214/README.md)
-  from a single shared payload of up to 16 bytes. For canonical
+- `pbrs` can [forward an unread packed `int32` field](docs/evidence/packed-fallback-int32-20261214/README.md)
+  from a single shared payload of up to 32 bytes. For canonical
   input, the first write skips allocating both the decoded values
   and an intermediate payload. Packed open enums benefit too.
   Existing generated bindings only need a runtime update.

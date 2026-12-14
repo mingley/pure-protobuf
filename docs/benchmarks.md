@@ -18,7 +18,7 @@
 | Workload | Recorded results | Run it |
 | --- | --- | --- |
 | Fresh kernel message and arena, decode and drop | [Six typed scalar fields with pbrs and C upb](evidence/kernel-upb-lifecycle-20261207/README.md) · [Borrowed descriptors, six getters, oneofs and sparse fields](evidence/kernel-upb-lifecycle-20261207/borrowed-fields/README.md) · [Reusing resolved fields](evidence/kernel-upb-lifecycle-20261207/resolved-fields/README.md) · [Map finalization trial and unchanged allocation counts](evidence/kernel-upb-lifecycle-20261207/map-finalization/README.md) · [Strict and partial parsing with required-field controls](evidence/kernel-upb-lifecycle-20261207/required-validation/README.md) | [Direct kernel replay](evidence/kernel-upb-lifecycle-20261207/README.md#replay-locally) |
-| Forward a message with packed IDs | [Forward, read or edit](evidence/packed-forward-int32-20261214/README.md) · [Mixed widths](evidence/packed-mixed-write-20261214/README.md) · [Short ID batches](evidence/packed-short-read-20261214/README.md) · [Negative IDs](evidence/packed-decode-capacity-20261214/README.md) · [Reuse your output buffer](#forward-a-packed-field) | `python3 -B docs/evidence/packed-mixed-write-20261214/suffix.py stages` |
+| Forward a message with packed IDs | [Choose the input and reuse the output](#forward-a-packed-field) · [First writes and forwarding](evidence/packed-fallback-int32-20261214/README.md) · [Read or edit later](evidence/packed-forward-int32-20261214/README.md) · [Mixed widths](evidence/packed-mixed-write-20261214/README.md) · [Short ID batches](evidence/packed-short-read-20261214/README.md) · [Negative IDs](evidence/packed-decode-capacity-20261214/README.md) | `python3 -B docs/evidence/packed-fallback-int32-20261214/fallback.py report sharelastnegfirst9` |
 | Small packed IDs in a large shared input | [When does the parser keep the buffer?](#when-does-a-packed-field-keep-the-input) · [Compare the same wire bytes](evidence/packed-field-group-20261214/README.md) | `python3 -B docs/evidence/packed-field-group-20261214/report.py shareoverread1` |
 | First and cached reads of packed IDs | [When does `ids()` allocate?](#when-does-ids-allocate) · [Compare 40 cases with Prost](evidence/packed-one-read-20261214/README.md) | `python3 -B docs/evidence/packed-one-read-20261214/case.py read1` |
 | Clone a generated message or release its shared input | [When to clone](#clone-a-message-with-packed-fields) · [Packed int32](evidence/packed-clone-owners-20261214/README.md) · [Packed int64](evidence/packed-lifetime-20261214/README.md) | `python3 -B docs/evidence/packed-clone-owners-20261214/compare_owners.py` |
@@ -651,17 +651,21 @@ reading or rebuilding the IDs. Existing generated Rust bindings
 pick up the change when you update `pbrs`.
 
 **On main, unreleased.** If a packed `int32` field arrives in one
-shared payload of up to 16 bytes and stays unread, the writer
+shared payload of up to 32 bytes and stays unread, the writer
 checks that its bytes already match the canonical encoding. It can
 then copy the payload directly into the output. This also works
 for packed open enums.
 
-With IDs 1 through 8 followed by `128`, the
-[first write](evidence/packed-forward-int32-20261214/README.md)
-used to make three allocations. The cost now depends on how the
-parser stored the input.
+**Count payload bytes.** IDs 1 through 8 followed by `128` need
+ten bytes. Change the last value to `-1` and the field needs 18
+bytes because a negative `int32` takes ten bytes. Both now fit.
+On the [first write with `-1`](evidence/packed-fallback-int32-20261214/README.md),
+`serialize()` went from four allocation requests to one.
 
-| Input for this example | First write | Second write |
+For the ten-byte example, these are the allocations for writing
+the same message twice without reading its IDs.
+
+| Input | First write | Second write |
 |---|---|---|
 | `parse_bytes` with a shared frame | Output only | Output only |
 | `parse` with a borrowed slice | Decoded values, packed buffer and output | Output only |
@@ -671,10 +675,12 @@ be [copied into private storage](#keep-the-values-without-keeping-the-input).
 Use the input you already have. Copying a slice just to call
 `parse_bytes` would add work before serialization.
 
-In the [local comparison](evidence/packed-forward-int32-20261214/README.md#where-this-version-loses),
-shared forwarding got faster, but borrowed forwarding used more
-CPU time than the previous version. Check both parsing and writing
-before estimating the effect on a handler.
+**Which time matters?** If your handler both parses and writes the
+message, measure the two together. With a borrowed slice, the
+[first write alone](evidence/packed-fallback-int32-20261214/README.md#where-prost-still-leads)
+took about 2.5 times as much CPU as Prost. Including parsing,
+forwarding that same message took less CPU than Prost on both
+test CPUs. Prost decoded the IDs during parsing.
 
 **What if I read or change the IDs?** Calling `ids()` for the first
 time after forwarding can still allocate the decoded values. Taking
@@ -688,20 +694,22 @@ Sixteen copies of `-1` need only 16 payload bytes with ZigZag,
 compared with 160 for `int32`. [Check your own distribution](#choose-a-packed-integer-type-for-signed-deltas)
 before choosing.
 
-**Try it on saved data.** The first two commands isolate writing a
-parsed message. The next three include parsing and show the cost of
-forwarding, summing the IDs after forwarding or appending 99 and
-writing again. The last command adds strings, metadata, a map and
-a bytes field. Check the CPU and tail latency for your own workflow.
+**Try it on saved data.** The first three commands isolate the
+first write with `-1`, then `128` on shared and borrowed input.
+The next two include parsing the same IDs ending in `128` from
+borrowed and shared input. The last two add a read or an edit
+after forwarding. Each report includes
+CPU, elapsed time, p50, p99 and allocations.
 
 ```sh
-study=docs/evidence/packed-forward-int32-20261214
-python3 -B "$study/forward32.py" report sharelatefirst9
-python3 -B "$study/forward32.py" report sharelateagain9
-python3 -B "$study/forward32.py" report sharelateforward9
-python3 -B "$study/forward32.py" report sharelatethenread9
-python3 -B "$study/forward32.py" report sharelatethenedit9
-python3 -B "$study/forward32.py" report sharelatefullforward9
+study=docs/evidence/packed-fallback-int32-20261214
+python3 -B "$study/fallback.py" report sharelastnegfirst9
+python3 -B "$study/fallback.py" report sharelatefirst9
+python3 -B "$study/fallback.py" report latefirst9
+python3 -B "$study/fallback.py" report lateforward9
+python3 -B "$study/fallback.py" report sharelateforward9
+python3 -B "$study/fallback.py" report sharelatethenread9
+python3 -B "$study/fallback.py" report sharelatethenedit9
 ```
 
 **Can I reuse the output vector?** Yes, if the consumer has finished
