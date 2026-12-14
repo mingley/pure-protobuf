@@ -8239,7 +8239,8 @@
    ],
    "write": [
     "docs/evidence/reflection-packed-read/",
-    "docs/gap-audit.md"
+    "docs/gap-audit.md",
+    "docs/benchmarks.md"
    ],
    "deliverable": "Give readers a tested descriptor reuse example and establish a decode baseline on the existing study.Samples wire inputs. Profile pooled DynamicMessage::parse_with_pool and prost_reflect::DynamicMessage::decode before changing the reader.",
    "accept": [
@@ -8258,7 +8259,63 @@
    "relates": [
     "PK-18"
    ],
-   "notes": "PK-18t times writes on already constructed messages. The existing pooled Person comparison leaves the cost of decoding repeated numeric fields open. Keep the OTLP and Envoy requirements of PK-18 separate."
+   "notes": "PK-18t times writes on already constructed messages. The existing pooled Person comparison leaves the cost of decoding repeated numeric fields open. Keep the OTLP and Envoy requirements of PK-18 separate.",
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "docs/evidence/reflection-packed-read/README.md",
+    "At 099c102512e76ac24cf869542aa8f8f7c262f5e6, pbrs and prost-reflect 0.16.5 agreed with protoc 35.1 on 17 valid inputs and three rejections. The external consumer built and ran the example with an owning pool and checked every value, nested fields, full consumption and canonical output.",
+    "Run python3 -B docs/evidence/reflection-packed-read/report.py. In eight pairs with warmed descriptors, identical borrowed slices and owned outputs including drop, pbrs used less CPU every time on three fixtures and more every time on six. Eight varied. No 3× CPU wins. One packed run of 256 IDs took 4,576 vs 4,493 ns with 9 vs 8 heap requests. Local dev-loop only.",
+    "DynamicMessage::push accounted for 30.4% of pbrs instructions on that run. PK-18v checks whether moving the tree lookup out of the packed loop helps. Standalone parsing, loading, OTLP and Envoy stay separate."
+   ]
+  },
+  {
+   "id": "PK-18v",
+   "title": "Look up reflected repeated storage once per packed run",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18u"
+   ],
+   "read": [
+    "docs/evidence/reflection-packed-read/",
+    "docs/evidence/reflection-person-20261207/pool-reuse/",
+    "src/dynamic.rs",
+    "src/table.rs",
+    "tests/dynamic.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "src/table.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-packed-insert/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Test one destination lookup for a run of packed values. Use the first successfully decoded value to create storage. Preserve ordering, error behavior and closed enum handling.",
+   "accept": [
+    "Profile the PK-18u consumer on current main before editing. Compare both runtimes and the same locked peer on all 17 inputs with CPU, elapsed, p50, p99, instructions and allocator counts. Keep losses visible.",
+    "Check empty and truncated runs, mixed and split occurrences, a malformed tail following a valid value, closed enum unknowns and nested fields. Compare canonical output with protoc.",
+    "Apply the dev-loop regression gate including empty, one and short cases. Keep the old path if the win does not hold. Recheck conformance for any runtime change."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
+   ]
   },
   {
    "id": "PK-19",
