@@ -4415,6 +4415,62 @@
    ]
   },
   {
+   "id": "PK-04at",
+   "title": "Avoid repeated growth on first writes of negative packed int32 values",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04as"
+   ],
+   "read": [
+    "docs/evidence/packed-int32-write-20261214/",
+    "src/wire.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-negative-int32-20261214/",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure decode and encode separately. Test a checked reservation for consecutive negative int32 values without altering caller buffers, edits or canonical output.",
+   "accept": [
+    "Profile the negative first write before changing it. Compare generated first, cached, edited and forwarding operations against Prost on identical inputs. Capture both clocks, tails, instructions, allocations and boundary controls.",
+    "Cover mixed signs, short runs, caller capacity, truncated and normalized wire forms. Check borrowed and shared generated output against an independent peer. Preserve component and conformance gates.",
+    "Apply the dev-loop limits to negative and unchanged cases, record reproducible commands, losses and a specific follow-up. No changes to public APIs or generated code."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "PK-04at at 7a6ab33c80405cd5c256d0ce401bb14a537bf812 vs 562ae6bbb281221d214a0b324d61c5cf86b78cb3. Local dev-loop captures and exact commands in docs/evidence/packed-negative-int32-20261214/README.md. Run python3 -B docs/evidence/packed-negative-int32-20261214/negative.py report sharenegativefullforward16, stages, report --all and recheck.",
+    "Reserve encoded bytes for leading negatives in fresh packed int32 output. The scalar scan trial added 1.81% instructions on 2,048 IDs. Checking signs in groups of 32 removed that loss. All five comparisons passed the 1% work limits including 42 mixed-sign controls, 52 boundaries and four large cases.",
+    "Full shared message with 16 negative IDs. First-write requests fell from 9 to 5 and instructions fell 13.70%. CPU reached 0.487× / 0.431× Prost. Parsing and forwarding rose from 0.926× / 0.934× to 1.047× / 1.033× on CPU. Edit p99 rose on one CPU. 8/77 at 3× on both clocks and CPUs and 29 behind. The additional 3× cases did not use the new reservation.",
+    "812 upb rows, 196 protoc C++ controls, 13 bundled bindings, three passes of Google conformance through Edition 2023, the shared Rust runner, stable, MSRV 1.85, runtime-only storage, alloc-only cross-check, strict lint and docs, Cargo Deny and the isolated consumer passed. Release qualification remains separate.",
+    "Next compare first writes, reads and edits at 159, 160 and 161 bytes. Sixteen negative IDs took five requests and 17 took three. Check the valid prefix before reserving. Retain the PK-04aa malformed control and recheck edit tails. No kernel, reflection or gRPC speed claim."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

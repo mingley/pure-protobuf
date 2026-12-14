@@ -18,7 +18,7 @@
 | Workload | Recorded results | Run it |
 | --- | --- | --- |
 | Fresh kernel message and arena, decode and drop | [Six typed scalar fields with pbrs and C upb](evidence/kernel-upb-lifecycle-20261207/README.md) · [Borrowed descriptors, six getters, oneofs and sparse fields](evidence/kernel-upb-lifecycle-20261207/borrowed-fields/README.md) · [Reusing resolved fields](evidence/kernel-upb-lifecycle-20261207/resolved-fields/README.md) · [Map finalization trial and unchanged allocation counts](evidence/kernel-upb-lifecycle-20261207/map-finalization/README.md) · [Strict and partial parsing with required-field controls](evidence/kernel-upb-lifecycle-20261207/required-validation/README.md) | [Direct kernel replay](evidence/kernel-upb-lifecycle-20261207/README.md#replay-locally) |
-| Forward a message with packed IDs | [First write, second write and full forwarding](evidence/packed-int32-write-20261214/README.md) · [Reuse your output buffer](#forward-a-packed-field) | `python3 -B docs/evidence/packed-int32-write-20261214/int32.py stages` |
+| Forward a message with packed IDs | [First write and full forwarding](evidence/packed-int32-write-20261214/README.md) · [Negative IDs](evidence/packed-negative-int32-20261214/README.md) · [Reuse your output buffer](#forward-a-packed-field) | `python3 -B docs/evidence/packed-negative-int32-20261214/negative.py stages` |
 | Small packed IDs in a large shared input | [When does the parser keep the buffer?](#when-does-a-packed-field-keep-the-input) · [Compare the same wire bytes](evidence/packed-field-group-20261214/README.md) | `python3 -B docs/evidence/packed-field-group-20261214/report.py shareoverread1` |
 | First and cached reads of packed IDs | [When does `ids()` allocate?](#when-does-ids-allocate) · [Compare 40 cases with Prost](evidence/packed-one-read-20261214/README.md) | `python3 -B docs/evidence/packed-one-read-20261214/case.py read1` |
 | Clone a generated message or release its shared input | [When to clone](#clone-a-message-with-packed-fields) · [Packed int32](evidence/packed-clone-owners-20261214/README.md) · [Packed int64](evidence/packed-lifetime-20261214/README.md) | `python3 -B docs/evidence/packed-clone-owners-20261214/compare_owners.py` |
@@ -658,16 +658,28 @@ decoded IDs and the final output. A second write of the unmodified
 message only needs the output. Existing generated bindings pick up
 the change when you update the runtime.
 
+**What if my IDs are negative?** Keep the encoding of an existing
+field. Each negative `int32` uses ten bytes. For 16 copies of `-1`,
+the first write of the same message now makes [five allocation
+requests, down from nine](evidence/packed-negative-int32-20261214/README.md).
+This saves buffer growth without changing the bytes sent.
+
+For a **new field** with small signed values, consider `sint32`.
+Sixteen copies of `-1` need only 16 payload bytes with ZigZag,
+compared with 160 for `int32`. [Check your own distribution](#choose-a-packed-integer-type-for-signed-deltas)
+before choosing.
+
 Try the same 16-ID example and compare it with a batch whose last ID
 is 128. Run these commands from the repository root to inspect the
 saved measurements without building either library.
 
 ```sh
-study=docs/evidence/packed-int32-write-20261214
-python3 -B "$study/int32.py" report sharefullfirst16
-python3 -B "$study/int32.py" report sharefullagain16
-python3 -B "$study/int32.py" report sharefullforward16
-python3 -B "$study/int32.py" report sharelatefullfirst16
+study=docs/evidence/packed-negative-int32-20261214
+python3 -B "$study/negative.py" report sharefullfirst16
+python3 -B "$study/negative.py" report sharefullagain16
+python3 -B "$study/negative.py" report sharefullforward16
+python3 -B "$study/negative.py" report sharelatefullfirst16
+python3 -B "$study/negative.py" report sharenegativefullfirst16
 ```
 
 **Can I reuse the output vector?** Yes, if the consumer has finished
