@@ -724,23 +724,29 @@ impl<C: PackedCodec> PackedInner<C> {
             self.wire = None;
         }
     }
+
+    // Keep the work of cloning a populated field off the empty path.
+    #[inline(never)]
+    fn clone_boxed(&self) -> Box<Self> {
+        let mut copy = Box::new(Self {
+            wire: self.wire.clone(),
+            decoded: OnceLock::new(),
+            encoded: OnceLock::new(),
+        });
+        // An unread run stays lazy. The new cache is still private, so
+        // existing values can initialize it directly.
+        if let Some(values) = self.decoded.get() {
+            copy.decoded = OnceLock::from(values.clone());
+        }
+        copy
+    }
 }
 
 impl<C: PackedCodec> Clone for Packed<C> {
+    #[inline]
     fn clone(&self) -> Self {
-        let Some(i) = self.inner.as_ref() else {
-            return Self::new();
-        };
-        let d = OnceLock::new();
-        if let Some(v) = i.decoded.get() {
-            let _ = d.set(v.clone());
-        }
         Self {
-            inner: Some(Box::new(PackedInner {
-                wire: i.wire.clone(),
-                decoded: d,
-                encoded: OnceLock::new(),
-            })),
+            inner: self.inner.as_deref().map(PackedInner::clone_boxed),
         }
     }
 }

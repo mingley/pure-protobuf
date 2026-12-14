@@ -274,6 +274,39 @@ fn lazy_packed_runs_apply_the_root_frame_sharing_policy() {
 }
 
 #[test]
+fn cloning_a_normalized_run_keeps_values_and_resets_output() {
+    let mut ids = PackedI64::new();
+    ids.append_bytes(&[0x81, 0]).unwrap();
+    assert_eq!(ids.packed_bytes(), Some([1].as_slice()));
+    let cold = ids.clone();
+    assert!(cold.inner.as_ref().unwrap().decoded.get().is_none());
+    assert_eq!(cold.as_slice(), [1]);
+    assert_eq!(ids.as_slice(), [1]);
+
+    // All three representations can be live after reading an overlong run.
+    let source = ids.inner.as_deref().unwrap();
+    assert_eq!(source.wire.as_ref().unwrap().as_slice(), [0x81, 0]);
+    assert_eq!(source.encoded.get().unwrap(), &[1]);
+    assert_eq!(source.decoded.get().unwrap(), &[1]);
+    eprintln!(
+        "PackedI64 field {}, box {}, wire {}, decoded {}, encoded {}",
+        size_of_val(&ids),
+        size_of_val(source),
+        size_of_val(&source.wire),
+        size_of_val(&source.decoded),
+        size_of_val(&source.encoded),
+    );
+
+    let copy = ids.clone();
+    let inner = copy.inner.as_deref().unwrap();
+    assert!(inner.encoded.get().is_none());
+    assert_eq!(inner.decoded.get().unwrap(), &[1]);
+    ids.push(2);
+    assert_eq!(copy.packed_bytes(), Some([1].as_slice()));
+    assert_eq!(ids.packed_bytes(), Some([1, 2].as_slice()));
+}
+
+#[test]
 fn short_borrowed_runs_keep_lazy_storage_and_merge_only_after_validation() {
     assert_eq!(size_of::<PackedI64>(), size_of::<usize>());
     for len in [1, 2, 15, 16, 17] {

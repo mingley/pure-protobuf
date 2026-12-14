@@ -932,6 +932,46 @@ fn small_packed_runs_outlive_their_input() -> Result<(), Box<dyn std::error::Err
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
+fn packed_clones_keep_read_state_across_edits() -> Result<(), Box<dyn std::error::Error>> {
+    use pbrs::gencode::TestAllTypesProto3;
+    use pbrs::rt::Bytes;
+    use pbrs::{Parse, Serialize};
+    use std::sync::Arc;
+
+    // Field 76 contains an overlong 1. A clone can keep the wire owner
+    // until the field is edited, even after decoding the original.
+    for read_first in [false, true] {
+        let input: Arc<[u8]> = [0xe2, 4, 2, 0x81, 0].into();
+        let owner = Arc::downgrade(&input);
+        let original = TestAllTypesProto3::parse_bytes(Bytes::from_owner(input))?;
+        if read_first {
+            assert!(original.packed_int64().iter().eq([1]));
+        }
+        let mut copy = original.clone();
+        if !read_first {
+            assert!(original.packed_int64().iter().eq([1]));
+        }
+        drop(original);
+        assert!(owner.upgrade().is_some());
+        let (sum, calls) = measure(|| black_box(&copy).packed_int64().iter().sum::<i64>());
+        assert_eq!(sum, 1);
+        assert!(calls <= usize::from(!read_first));
+        assert_eq!(copy.serialize()?, [0xe2, 4, 1, 1]);
+
+        assert!(owner.upgrade().is_some());
+        copy.packed_int64_mut().set(0, 128);
+        assert!(owner.upgrade().is_none());
+        assert_eq!(copy.serialize()?, [0xe2, 4, 2, 0x80, 1]);
+        let mut edited = copy.clone();
+        edited.packed_int64_mut().push(7);
+        assert_eq!(edited.serialize()?, [0xe2, 4, 3, 0x80, 1, 7]);
+        assert_eq!(copy.serialize()?, [0xe2, 4, 2, 0x80, 1]);
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
 fn packed_varint_parse_reuses_an_existing_shared_input() -> Result<(), Box<dyn std::error::Error>> {
     use pbrs::gencode::TestAllTypesProto3;
     use pbrs::rt::Bytes;
