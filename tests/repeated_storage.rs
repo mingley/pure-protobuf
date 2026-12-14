@@ -2160,6 +2160,55 @@ fn packed_fixed32_refill_reuses_storage_after_writing() {
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
+fn one_byte_values_stay_shareable_after_detaching() {
+    use pbrs::rt::{Bytes, LazyBytes, Wire};
+
+    let input = Bytes::from_owner(vec![0, 0x80, 0xff]);
+    let wire = Wire::from_bytes(input.clone());
+    let mut slot = Some(wire.clone());
+    let ((direct, mapped), calls) = measure(|| {
+        let direct = LazyBytes::from_parse_span(&mut slot, &input, 1, 2);
+        let mapped = LazyBytes::from_wire_span(&wire, 1, 2);
+        (direct.as_shared(), mapped.shared_bytes())
+    });
+    assert_eq!(calls, 0);
+    assert_eq!(&direct[..], &[0x80]);
+    assert_eq!(mapped.as_ref(), Some(&direct));
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
+fn one_byte_values_need_no_more_storage_requests_than_empty_values()
+-> Result<(), Box<dyn std::error::Error>> {
+    use pbrs::gencode::TestAllTypesProto3;
+    use pbrs::rt::{Bytes, encode_len_field};
+    use pbrs::{Parse, Serialize};
+
+    let parse = |width| {
+        let mut input = Vec::new();
+        for byte in 0..=u8::MAX {
+            encode_len_field(&mut input, 45, &[byte][..width]);
+        }
+        let input = Bytes::from_owner(input);
+        let (message, calls, bytes) =
+            measure_storage(|| TestAllTypesProto3::parse_bytes(input.clone()));
+        (message, calls, bytes, input)
+    };
+    let (empty, calls, bytes, _) = parse(0);
+    assert_eq!(empty?.repeated_bytes().len(), 256);
+    let (decoded, next_calls, next_bytes, wire) = parse(1);
+    let decoded = decoded?;
+    assert_eq!(decoded.serialize()?, wire);
+    assert!(
+        next_calls <= calls && next_bytes <= bytes,
+        "empty values used {calls} requests / {bytes} bytes, one-byte values used \
+         {next_calls} requests / {next_bytes} bytes"
+    );
+    Ok(())
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
 fn repeated_runs_ignore_unrelated_payload_size() {
     use pbrs::gencode::{FieldMask, TestAllTypesProto3};
     use pbrs::rt::{Bytes, encode_len_field};

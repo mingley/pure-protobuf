@@ -564,11 +564,10 @@ pub enum LazyBytes {
 }
 
 impl LazyBytes {
-    /// Sharing threshold (PK-09): a parsed `bytes` field shorter than this
-    /// is copied into owned storage when the parent frame is shared
-    /// (`parse_bytes`); at or above it, the field windows the parent. Small
-    /// fields therefore never pin a large shared frame, while the copying
-    /// (`parse`) path keeps winding its private parent exactly as before.
+    /// On `parse_bytes`, fields shorter than this are detached so that
+    /// small values cannot keep a large shared frame alive. A one-byte
+    /// value uses static storage. Larger values below the threshold are
+    /// copied. Fields at or above the threshold share the parent frame.
     pub const SHARE_THRESHOLD: usize = 4096;
 
     pub fn owned(s: ProtoBytes) -> Self {
@@ -581,7 +580,7 @@ impl LazyBytes {
 
     /// Parse a bytes span from the parent message bytes.
     ///
-    /// Spans below [`Self::SHARE_THRESHOLD`] are copied when the parent frame
+    /// Spans below [`Self::SHARE_THRESHOLD`] are detached when the parent frame
     /// is shared, so a small field never pins the caller's buffer. Spans at
     /// or above the threshold window the parent. A private parent (the
     /// copying `parse` path) is windowed if already allocated. A final bytes
@@ -603,7 +602,7 @@ impl LazyBytes {
             if !w.is_shared() || len >= Self::SHARE_THRESHOLD {
                 return Self::from_wire(w.window(rel_start, rel_end));
             }
-            return Self::from_bytes(&data[rel_start..rel_end]);
+            return Self::detach_small(&data[rel_start..rel_end]);
         }
         if rel_end == data.len() && len <= Self::SHARE_THRESHOLD {
             // No later field can use a parent copy. Skip allocating the parent
@@ -624,7 +623,29 @@ impl LazyBytes {
         if !wire.is_shared() || len >= Self::SHARE_THRESHOLD {
             return Self::from_wire(wire.window(rel_start, rel_end));
         }
-        Self::from_bytes(&wire.as_slice()[rel_start..rel_end])
+        Self::detach_small(&wire.as_slice()[rel_start..rel_end])
+    }
+
+    #[inline]
+    fn detach_small(bytes: &[u8]) -> Self {
+        let [byte] = bytes else {
+            return Self::from_bytes(bytes);
+        };
+        // One immutable byte per possible value keeps clones shareable
+        // without a heap allocation or a reference to the input frame.
+        static OCTETS: [u8; 256] = {
+            let mut table = [0; 256];
+            let mut value = 0;
+            loop {
+                table[value as usize] = value;
+                if value == u8::MAX {
+                    break table;
+                }
+                value += 1;
+            }
+        };
+        let value = core::slice::from_ref(&OCTETS[usize::from(*byte)]);
+        Self::Owned(ProtoBytes::from(Bytes::from_static(value)))
     }
 
     pub fn from_wire(w: Wire) -> Self {

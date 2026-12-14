@@ -1838,6 +1838,40 @@ fn parse_bytes_matches_parse() {
 }
 
 #[test]
+fn one_byte_values_release_the_frame_and_survive_clone_and_edit() {
+    use std::sync::Arc;
+
+    let mut original = TestAllTypesProto3::new();
+    original.set_optional_bytes(vec![0]);
+    original.repeated_bytes_mut().push(vec![0xff]);
+    original.map_string_bytes_mut().insert("key", vec![0x80]);
+    let frame: Arc<[u8]> = original.serialize().unwrap().into();
+    let owner = Arc::downgrade(&frame);
+    let parsed = TestAllTypesProto3::parse_bytes(pbrs::rt::Bytes::from_owner(frame)).unwrap();
+    assert!(owner.upgrade().is_none());
+    assert_eq!(parsed.optional_bytes(), &[0]);
+    assert_eq!(parsed.repeated_bytes().get(0).unwrap().as_bytes(), &[0xff]);
+    assert_eq!(
+        parsed.map_string_bytes().get("key").unwrap().as_bytes(),
+        &[0x80]
+    );
+
+    let mut edited = parsed.clone();
+    edited.set_optional_bytes(vec![1]);
+    edited.repeated_bytes_mut().set(0, vec![2]);
+    edited.map_string_bytes_mut().insert("key", vec![3]);
+    assert_eq!(parsed.serialize().unwrap(), original.serialize().unwrap());
+    drop(parsed);
+    let round_trip = TestAllTypesProto3::parse(&edited.serialize().unwrap()).unwrap();
+    assert_eq!(round_trip.optional_bytes(), &[1]);
+    assert_eq!(round_trip.repeated_bytes().get(0).unwrap().as_bytes(), &[2]);
+    assert_eq!(
+        round_trip.map_string_bytes().get("key").unwrap().as_bytes(),
+        &[3]
+    );
+}
+
+#[test]
 fn small_bytes_field_does_not_pin_shared_frame() {
     // PK-09 accept: below LazyBytes::SHARE_THRESHOLD a parsed field copies
     // into owned storage; at/above it windows the shared frame. Pointer

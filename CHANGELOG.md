@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs` now decodes one-byte `bytes` values from shared input without
+  allocating for each value or keeping the input alive. This applies to
+  default singular, repeated and map values with `parse_bytes`. Existing
+  generated bindings only need a runtime update.
+
 - Generated `pbrs` parsers now count consecutive strings or bytes values
   before reserving storage. A large field after the run no longer inflates
   that reservation. Regenerate your Rust bindings with the updated generator
