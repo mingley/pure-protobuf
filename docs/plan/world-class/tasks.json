@@ -4310,6 +4310,55 @@
    ]
   },
   {
+   "id": "PK-04ar",
+   "title": "Separate populated message parsing, forwarding and prepared writes with and without packed IDs",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04aq"
+   ],
+   "read": [
+    "docs/evidence/packed-byte-sibling-20261214/",
+    "docs/evidence/packed-field-group-20261214/",
+    "src/packed.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-forwarding-20261214/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Test whether the populated forwarding cost from PK-04aq follows the packed field, message parsing or serialization. Preserve comparable Prost and pbrs results for the next worker.",
+   "accept": [
+    "Compare the same generated Rpc32 with 0 and 16 IDs on borrowed and shared input. Check exact output, including after edits. Measure parse and drop, parse and write, first write alone and repeated writes.",
+    "Keep populated, detached read, first and cached sums, split input and edit controls. Report CPU, elapsed time, p50, p99, allocations, requested bytes and instructions. Repeat across two CPUs and separately linked consumers.",
+    "Recheck the earlier forwarding result. Explain counterexamples, unmeasured costs and the next test in the audit. Leave production behavior and thresholds unchanged."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A8",
+    "A13"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "PK-04ar on 60582a246dedfb2fcc6d9129f1c481bc9430059a vs 5fbd98ff32b66c64c3a52660b8d5416ecbb9f835. Local dev-loop study at docs/evidence/packed-forwarding-20261214/README.md. Run python3 -B docs/evidence/packed-forwarding-20261214/forward.py stages, report --all, original recheck and recheck. No runtime or threshold changes.",
+    "Fresh original builds reproduced the 3–4% shared forwarding CPU loss. In the expanded consumer the direction varied by linked executable. Parse and forward fell from 6,265 to 6,253 instructions with 12 allocation requests for 1,428 bytes. No work count rose over 1%.",
+    "Of 40 generated cases, 0 reached 3× Prost 0.14.4 and 14 trailed throughout on both CPUs and clocks. Shared 16-ID forwarding reached about 1.19× on CPU. The first prepared write reached 0.855× / 0.846× and the second 2.539× / 2.501×. The first also trailed on borrowed input and with both payloads shared. Checked payload addresses, exact bytes, edits, split runs and clones.",
+    "On shared input first writes made four requests for 161 bytes vs one for 73 in Prost. The packed_bytes helper for int32 took 57% of first-write instructions including callees. Next test borrowing an unchanged validated run of one-byte int32 values with canonicalization and conformance controls. Keep the original consumer and time a prepared first sum separately."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
