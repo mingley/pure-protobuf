@@ -1761,6 +1761,37 @@ fn reflected_packed_tail_can_change_the_child_length_prefix() {
 }
 
 #[test]
+fn single_packed_field_skips_a_wrong_variant_in_the_second_group() {
+    let envelope = packed_envelope();
+    let desc = envelope.field(16).unwrap().message.clone().unwrap();
+    let unknown = [8, 150, 1];
+    let mut message = DynamicMessage::parse_with(desc, &unknown).unwrap();
+
+    // A uint64 among the doubles takes up a slot but contributes no bytes.
+    // Later doubles still count, even when the length needs a second byte.
+    let mut payload = Vec::new();
+    for i in 0..16 {
+        if i == 11 {
+            message.push(20, Value::Uint64(1));
+        }
+        let value = f64::from(i);
+        message.push(20, Value::Double(value));
+        payload.extend(value.to_le_bytes());
+        if i >= 14 {
+            let mut expected = vec![0xa2, 1];
+            if i == 14 {
+                expected.push(120);
+            } else {
+                expected.extend([128, 1]);
+            }
+            expected.extend_from_slice(&payload);
+            expected.extend(unknown);
+            assert_reflected_output(&message, &expected);
+        }
+    }
+}
+
+#[test]
 fn reflected_packed_siblings_cross_each_length_boundary_independently() {
     // Both the parent and the packed field have two-byte tags.
     for (header, first, next, second) in [
@@ -2302,8 +2333,22 @@ fn pk18_packed_headers_follow_the_wire_length() {
                 Presence::Explicit,
             ))
             .build();
-        let mut message = DynamicMessage::new(std::sync::Arc::new(desc));
-        for _ in 0..127 {
+        let desc = std::sync::Arc::new(desc);
+        if kind == FieldType::Int32 {
+            // A singleton can still need ten bytes. The sint32 case below
+            // encodes the same negative value in just one byte.
+            let mut negative = DynamicMessage::new(desc.clone());
+            negative.push(801, Value::Int32(-1));
+            let mut expected = vec![0x8a, 0x32, 10];
+            expected.extend([0xff; 9]);
+            expected.push(1);
+            assert_reflected_output(&negative, &expected);
+        }
+
+        let mut message = DynamicMessage::new(desc);
+        message.push(801, value.clone());
+        assert_reflected_output(&message, &[0x8a, 0x32, 1, byte]);
+        for _ in 1..127 {
             message.push(801, value.clone());
         }
         for len in [127, 128] {
