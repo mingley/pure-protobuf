@@ -933,6 +933,28 @@ fn one_byte_packed_run_avoids_a_second_large_copy() -> Result<(), pbrs::ParseErr
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
+fn two_byte_packed_runs_before_a_large_sibling() -> Result<(), pbrs::ParseError> {
+    use pbrs::gencode::TestAllTypesProto3 as Message;
+    use pbrs::{Parse, Serialize};
+
+    let mut batch = Message::new();
+    batch.set_packed_sfixed32(0..16_384);
+    let fixed = batch.serialize().unwrap();
+    for (run, expected) in [([0xac, 2], &[300_i32][..]), ([7, 0], &[7, 0])] {
+        let mut input = vec![0xda, 4, 2, run[0], run[1]];
+        input.extend_from_slice(&fixed);
+        let (parsed, _, bytes) = measure_storage(|| Message::parse(black_box(&input)));
+        let parsed = parsed?;
+        assert!(bytes < input.len() + 4096, "requested {bytes} bytes");
+        input.fill(0);
+        assert!(parsed.packed_int32().iter().eq(expected.iter().copied()));
+        assert!(parsed.packed_sfixed32().iter().eq(0..16_384));
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
 fn final_packed_field_leaves_caller_wire_reusable() {
     use pbrs::gencode::TestAllTypesProto3;
     use pbrs::rt::{Bytes, Wire};

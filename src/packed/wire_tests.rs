@@ -382,6 +382,52 @@ fn nonfinal_single_byte_runs_validate_and_preserve_the_caller_wire() {
 }
 
 #[test]
+fn short_nonfinal_runs_preserve_width_and_normalize_only_on_write() {
+    let mut slot = None;
+    let mut custom = Packed::<Custom>::new();
+    COUNTERS.with(|counts| counts.set((0, 0, 0)));
+    let data = [3, 0xff, 0, 9];
+    custom.append_varint_run(&mut slot, &data, 1, 1).unwrap();
+    assert!(slot.is_none() && custom.inner.is_none());
+    custom.append_varint_run(&mut slot, &data, 1, 3).unwrap();
+    assert!(slot.is_none());
+    assert_eq!(COUNTERS.with(std::cell::Cell::get), (2, 0, 0));
+    let wire = custom.inner.as_ref().unwrap().wire.as_ref().unwrap();
+    assert_eq!(wire.as_slice(), &[0xff, 0]);
+
+    for (payload, values, canonical) in [
+        ([0xac, 2], &[300_i64][..], &[0xac, 2][..]),
+        ([7, 0], &[7, 0], &[7, 0]),
+        ([0x81, 0], &[1], &[1]),
+    ] {
+        let mut ids = PackedI64::new();
+        let data = [2, payload[0], payload[1], 8, 1];
+        ids.append_varint_run(&mut slot, &data, 1, 3).unwrap();
+        assert!(slot.is_none());
+        assert!(ids.inner.as_ref().unwrap().decoded.get().is_none());
+        let mut copy = ids.clone();
+        assert_eq!(ids.packed_bytes(), Some(canonical));
+        assert_eq!(copy.as_slice(), values);
+        copy.push(42);
+        assert_eq!(ids.as_slice(), values);
+        assert_eq!(ids.packed_bytes(), Some(canonical));
+    }
+    let mut flags = PackedBool::new();
+    flags
+        .append_varint_run(&mut slot, &[2, 3, 8, 1], 0, 2)
+        .unwrap();
+    assert_eq!(flags.packed_bytes(), Some([1, 1].as_slice()));
+
+    // A following field cannot finish a truncated packed payload.
+    let mut ids = PackedI64::new();
+    assert!(
+        ids.append_varint_run(&mut slot, &[7, 0x80, 8, 1], 0, 2)
+            .is_err()
+    );
+    assert!(slot.is_none() && ids.inner.is_none());
+}
+
+#[test]
 fn varint_runs_keep_the_first_payload_lazy_and_reuse_shared_input() {
     let data = [0x0a, 2, 0x81, 0];
     let mut root = None;

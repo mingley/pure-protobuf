@@ -388,20 +388,37 @@ fn retain_packed_run(wire: Wire) -> Wire {
     }
 }
 
-// A one-byte run can stay lazy without pinning a borrowed parent or
+// Short runs can stay lazy without pinning a borrowed parent or
 // adding an allocation when a later field needs that parent too.
 #[derive(Clone)]
 enum PackedRun {
     Window(Wire),
-    Byte(u8),
+    // Keep bytes and length together in four bytes for cheap clones.
+    Short { bytes: [u8; 2], len: u16 },
 }
 
 impl PackedRun {
+    fn from_slice(payload: &[u8]) -> Self {
+        // A second zero may be a separate value. Preserve the exact
+        // length and leave normalization to the writer.
+        match payload {
+            [byte] => Self::Short {
+                bytes: [*byte, 0],
+                len: 1,
+            },
+            [a, b] => Self::Short {
+                bytes: [*a, *b],
+                len: 2,
+            },
+            _ => Self::Window(Wire::from_slice(payload)),
+        }
+    }
+
     #[inline]
     fn as_slice(&self) -> &[u8] {
         match self {
             Self::Window(wire) => wire.as_slice(),
-            Self::Byte(byte) => core::slice::from_ref(byte),
+            Self::Short { bytes, len } => &bytes[..usize::from(*len)],
         }
     }
 
@@ -527,23 +544,13 @@ impl<C: PackedCodec> Packed<C> {
         start: usize,
         end: usize,
     ) -> Result<(), ParseError> {
-        // Later runs decode immediately. A final borrowed payload can stay
-        // lazy without copying or retaining the rest of the input. Keep the
-        // existing Wire offset check for inputs larger than u32::MAX.
-        if data.len() <= u32::MAX as usize {
-            if self.inner.is_some() || (end == data.len() && wire.is_none()) {
-                return self.append_bytes(&data[start..end]);
-            }
-            if wire.is_none() && end - start == 1 {
-                let payload = &data[start..end];
-                C::validate(payload)?;
-                self.inner = Some(Box::new(PackedInner {
-                    wire: Some(PackedRun::Byte(payload[0])),
-                    decoded: OnceLock::new(),
-                    encoded: OnceLock::new(),
-                }));
-                return Ok(());
-            }
+        // Later runs decode immediately. A short or final borrowed payload
+        // can stay lazy without copying the parent. Preserve Wire's offset
+        // checks for inputs larger than u32::MAX.
+        if data.len() <= u32::MAX as usize
+            && (self.inner.is_some() || (wire.is_none() && (end == data.len() || end - start <= 2)))
+        {
+            return self.append_bytes(&data[start..end]);
         }
         self.append_wire(Wire::ensure(wire, data).window(start, end))
     }
@@ -565,14 +572,14 @@ impl<C: PackedCodec> Packed<C> {
             match &mut self.inner {
                 None => {
                     self.inner = Some(Box::new(PackedInner {
-                        wire: Some(PackedRun::Window(Wire::from_slice(buf))),
+                        wire: Some(PackedRun::from_slice(buf)),
                         decoded: OnceLock::new(),
                         encoded: OnceLock::new(),
                     }));
                     return Ok(());
                 }
                 Some(inner) if inner.wire.is_none() && inner.decoded.get().is_none() => {
-                    inner.wire = Some(PackedRun::Window(Wire::from_slice(buf)));
+                    inner.wire = Some(PackedRun::from_slice(buf));
                     return Ok(());
                 }
                 // Keep Wire's length limit even when a merge skips the copy.
