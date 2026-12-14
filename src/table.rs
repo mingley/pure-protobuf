@@ -1276,14 +1276,28 @@ fn merge_dynamic_entry(
             let payload = read_len_bytes(data, pos)?;
             let mut item = 0;
             let leaf_wire = u32::from(entry.kind.native_wire());
+            let mut decode = |pos: &mut usize| {
+                decode_dynamic_leaf(ctx, table, index, entry, payload, pos, leaf_wire, depth)
+            };
             while item < payload.len() {
-                let value = decode_dynamic_leaf(
-                    ctx, table, index, entry, payload, &mut item, leaf_wire, depth,
-                )?;
+                let value = decode(&mut item)?;
                 if divert_closed_unknown(table, index, msg, number, &value) {
                     continue;
                 }
-                msg.push(number, value);
+                let field = msg.push_repeated(number, value);
+                if item == payload.len() {
+                    break;
+                }
+                // Unknown closed-enum values still need access to the whole message.
+                if entry.kind == FieldKind::Enum {
+                    continue;
+                }
+                let crate::dynamic::FieldValue::Repeated(values) = field else {
+                    return Err(ParseError::new("dynamic repeated storage mismatch"));
+                };
+                while item < payload.len() {
+                    values.push(decode(&mut item)?);
+                }
             }
             return Ok(());
         }

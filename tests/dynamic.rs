@@ -2232,6 +2232,35 @@ fn packed_bool_size_counts_false_and_skips_other_variants() {
 }
 
 #[test]
+fn packed_merge_retains_only_complete_values_across_runs() {
+    let desc = MessageDescriptor::builder("study.Sample")
+        .field(FieldDescriptor::new(
+            "ids",
+            1,
+            FieldType::Int32,
+            Cardinality::Repeated,
+            Presence::Implicit,
+        ))
+        .build();
+    let mut msg = DynamicMessage::new(std::sync::Arc::new(desc));
+    msg.merge_from_bytes(&[10, 0]).unwrap();
+    assert!(!msg.has(1));
+    // A following tag must never complete a varint in the packed payload.
+    assert!(msg.merge_from_bytes(&[10, 1, 0x80, 8, 1]).is_err());
+    assert!(!msg.has(1));
+
+    msg.merge_from_bytes(&[8, 1, 10, 2, 2, 3, 10, 0, 10, 2, 4, 5])
+        .unwrap();
+    assert!(msg.merge_from_bytes(&[10, 3, 6, 7, 0x80, 8, 9]).is_err());
+    msg.merge_from_bytes(&[8, 8]).unwrap();
+    assert_eq!(
+        msg.get_repeated(1).unwrap(),
+        [1, 2, 3, 4, 5, 6, 7, 8].map(Value::Int32)
+    );
+    assert_eq!(msg.serialize().unwrap(), [10, 8, 1, 2, 3, 4, 5, 6, 7, 8]);
+}
+
+#[test]
 fn unpacked_fixed32_keeps_each_tag_after_parsing_a_packed_group() {
     let mut field = FieldDescriptor::new(
         "words",
@@ -3030,10 +3059,17 @@ fn edition2024_packed_closed_enum_retains_unknown_numbers() {
     let pool = DescriptorPool::from_file_descriptor_set(&fds).expect("closed enum FDS");
     let desc = pool.get_message("features.Collection").expect("collection");
     assert!(desc.field(1).expect("values").packed);
-    let parsed =
-        DynamicMessage::parse_with(desc, &[0x0a, 0x02, 0x01, 0x63]).expect("packed closed enum");
-    assert_eq!(parsed.get_repeated(1), Some(&[Value::Enum(1)][..]));
-    assert_eq!(parsed.unknown_fields().fields.iter().count(), 1);
+    let mut parsed = DynamicMessage::parse_with(desc, &[10, 1, 99]).expect("only unknown");
+    assert!(!parsed.has(1));
+    parsed
+        .merge_from_bytes(&[10, 5, 1, 100, 0, 101, 1])
+        .unwrap();
+    assert_eq!(parsed.get_repeated(1).unwrap(), [1, 0, 1].map(Value::Enum));
+    assert_eq!(parsed.unknown_fields().fields.iter().count(), 3);
+    assert_eq!(
+        parsed.serialize().unwrap(),
+        [10, 3, 1, 0, 1, 8, 99, 8, 100, 8, 101]
+    );
 }
 
 fn check_closed_enum_map(with_pool: bool) {

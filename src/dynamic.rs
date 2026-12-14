@@ -1483,13 +1483,23 @@ impl DynamicMessage {
     }
 
     pub fn push(&mut self, number: u32, value: Value) {
+        self.push_repeated(number, value);
+    }
+
+    /// Keep the destination available for the rest of a packed run.
+    pub(crate) fn push_repeated(&mut self, number: u32, value: Value) -> &mut FieldValue {
         match self.fields.entry(number) {
-            std::collections::btree_map::Entry::Occupied(mut e) => match e.get_mut() {
-                FieldValue::Repeated(v) => v.push(value),
-                other => *other = FieldValue::Repeated(vec![value]),
-            },
+            std::collections::btree_map::Entry::Occupied(e) => {
+                let field = e.into_mut();
+                if let FieldValue::Repeated(items) = field {
+                    items.push(value);
+                } else {
+                    *field = FieldValue::Repeated(vec![value]);
+                }
+                field
+            }
             std::collections::btree_map::Entry::Vacant(e) => {
-                e.insert(FieldValue::Repeated(vec![value]));
+                e.insert(FieldValue::Repeated(vec![value]))
             }
         }
     }
