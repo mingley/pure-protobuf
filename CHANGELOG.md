@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs` now [decodes packed numeric fields](docs/evidence/reflection-packed-insert/README.md)
+  in `DynamicMessage` by looking up the destination list once per run.
+  Update the runtime to use this with existing descriptors. Individual
+  checks still preserve unknown numbers in closed enums.
+
 - `pbrs-grpc` now [backs off keepalive PINGs](docs/guides/transport-controls.md#when-the-server-reports-too-many-pings)
   on new connections after a server reports `too_many_pings`.
 - An [open response stream](docs/guides/transport-controls.md#can-an-open-stream-finish-when-another-call-retries)

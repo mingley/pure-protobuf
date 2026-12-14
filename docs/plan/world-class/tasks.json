@@ -8293,13 +8293,70 @@
     "tests/dynamic.rs",
     "docs/evidence/reflection-packed-insert/",
     "docs/gap-audit.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "docs/benchmarks.md"
    ],
    "deliverable": "Test one destination lookup for a run of packed values. Use the first successfully decoded value to create storage. Preserve ordering, error behavior and closed enum handling.",
    "accept": [
     "Profile the PK-18u consumer on current main before editing. Compare both runtimes and the same locked peer on all 17 inputs with CPU, elapsed, p50, p99, instructions and allocator counts. Keep losses visible.",
     "Check empty and truncated runs, mixed and split occurrences, a malformed tail following a valid value, closed enum unknowns and nested fields. Compare canonical output with protoc.",
     "Apply the dev-loop regression gate including empty, one and short cases. Keep the old path if the win does not hold. Recheck conformance for any runtime change."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "docs/evidence/reflection-packed-insert/README.md",
+    "Runtime d0e800041cc4143de609e890b8817e4795a705b7. Replayed PK-18u on 45d3bb11b17f489a15c34dc26bebe56ed59ba4cf before editing. Its runtime inputs and all 17 instruction counts match 099c102. The first two loops added 1.48% and 1.06% on one ID. The accepted loop added 0.49%. It reduced instructions by 10.53–31.07% on the ten multi-value packed targets, including the hybrid case, with unchanged allocations across all 17.",
+    "Run python3 -B docs/evidence/reflection-packed-insert/compare.py. The matched 256-ID decode took 4,579 ns CPU before, 3,746 after and 4,399 with prost-reflect 0.16.5. In 12 blocks, pbrs used less CPU than the peer every time on 11 inputs and more every time on four. Two varied. No 3× CPU win. The hybrid and unpacked ID inputs were the only consistent p99 wins. Local dev-loop only.",
+    "Identical canonical output and three malformed rejections agreed with protoc 35.1. Both runtimes passed all 65 dynamic tests. The new build passed 468 focused tests, 231 reflect-only tests each on Rust 1.85.0 and 1.100.0, all-target all-feature Clippy, offline cargo-deny and 6,540 Google cases per pass through Edition 2023 in two required runs and one recommended run. See conformance.json. PK-18w addresses growth costs."
+   ]
+  },
+  {
+   "id": "PK-18w",
+   "title": "Measure vector growth on fixed-width reflected reads",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18v"
+   ],
+   "read": [
+    "docs/evidence/reflection-packed-insert/",
+    "docs/evidence/reflection-packed-read/",
+    "src/dynamic.rs",
+    "src/table.rs",
+    "tests/dynamic.rs"
+   ],
+   "write": [
+    "src/table.rs",
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-packed-growth/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Test reserving space for the remaining complete elements of a fixed-width packed run. Compare growth, retained bytes and drop cost before changing allocation policy.",
+   "accept": [
+    "Reproduce the 256 fixed32 and double allocation counts with the locked consumer and paired clocks before editing. Check empty and short lists, power-of-two boundaries, existing capacity, and many small runs that could trigger repeated reallocations.",
+    "Use only the bounded payload of that field. Keep the existing partial merge result for an incomplete tail and avoid reserving from a declared length that exceeds the available bytes.",
+    "Compare the same 17 controls with both baselines, including clock, instruction and memory costs. Use the dev-loop win rule, keep losses visible and rerun conformance on any shipping change."
    ],
    "checks": [
     "core-lib",
