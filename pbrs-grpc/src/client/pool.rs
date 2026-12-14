@@ -1346,50 +1346,50 @@ impl ChannelInner {
         }
     }
 
-    /// Drop a dead generation so the next [`Self::acquire`] redials.
-    ///
-    /// A raced `GOAWAY` can land after `ready` succeeded. Without this, the
-    /// same dying sender would be handed out again. A reconnect that already
-    /// stored a newer `gen` is left alone.
-    pub(crate) async fn discard(&self, i: usize, r#gen: u64) {
-        let Ok(lock) = self.slot(i) else {
-            return;
-        };
-        discard_slot(lock, r#gen).await;
-    }
-
-    /// Discard in the original generation, even when the new policy
-    /// has reconnected to the same address with the same slot counter.
+    /// A GOAWAY can race a successful ready check. Retire only the
+    /// connection used by that attempt, even if a new picker or route
+    /// has connected to the same address with the same generation.
     pub(crate) async fn discard_conn(
         &self,
         slot: usize,
         r#gen: u64,
         resolved: Option<(&ResolvedAddress, &ResolverPicker)>,
     ) {
-        if let Endpoint::Balanced(state) = &self.endpoint {
-            state.discard(slot, r#gen).await;
+        let old = if let Endpoint::Balanced(state) = &self.endpoint {
+            state.discard(slot, r#gen).await
         } else if let Some((addr, picker)) = resolved {
-            if let Some(entry) = picker.entry(addr).await {
-                discard_slot(&entry, r#gen).await;
-            }
+            let Some(entry) = picker.entry(addr).await else {
+                return;
+            };
+            discard_slot(&entry, r#gen).await
         } else {
-            self.discard(slot, r#gen).await;
+            let Ok(entry) = self.slot(slot) else { return };
+            discard_slot(entry, r#gen).await
+        };
+        self.retire(old);
+    }
+
+    /// Accepted RPCs keep their own driver senders. Dropping the pool's
+    /// sender lets them finish, whereas signalling it cancels every stream.
+    /// The age watcher no longer owns this generation, so start its bounded
+    /// drain here for age-limited channels.
+    fn retire(&self, old: Option<Displaced>) {
+        if let Some(old) = old {
+            if self.dial.base.connection_age().is_some() {
+                spawn_handoff_drain(old, self.dial.base.age_grace());
+            }
         }
     }
 }
 
-async fn discard_slot(lock: &Mutex<ConnSlot>, r#gen: u64) {
+async fn discard_slot(lock: &Mutex<ConnSlot>, r#gen: u64) -> Option<Displaced> {
     let mut slot = lock.lock().await;
     if slot.r#gen != r#gen {
-        return;
+        return None;
     }
     slot.send = None;
-    slot.channelz_socket = None;
-    slot.busy = None;
-    if let Some(stop) = slot.stop.take() {
-        stop.send(true).ok();
-    }
     slot.r#gen = slot.r#gen.wrapping_add(1);
+    take_displaced(&mut slot)
 }
 
 /// Drop subchannels for removed addresses. Live
@@ -1471,20 +1471,23 @@ struct Displaced {
     channelz_socket: Option<crate::channelz::SocketHandle>,
 }
 
+fn take_displaced(slot: &mut ConnSlot) -> Option<Displaced> {
+    let busy = slot.busy.take();
+    let channelz_socket = slot.channelz_socket.take();
+    slot.stop.take().map(|stop| Displaced {
+        stop,
+        busy,
+        channelz_socket,
+    })
+}
+
 /// Store `dialed`, returning the displaced connection for graceful
 /// drain (instead of stopping it like [`store_dialed`]).
 fn replace_for_handoff(
     slot: &mut ConnSlot,
     dialed: Dialed,
 ) -> (backend::SendRequest, Option<Displaced>) {
-    let old = match (slot.stop.take(), slot.busy.take()) {
-        (Some(stop), busy) => Some(Displaced {
-            stop,
-            busy,
-            channelz_socket: slot.channelz_socket.take(),
-        }),
-        (None, _) => None,
-    };
+    let old = take_displaced(slot);
     (store_dialed(slot, dialed), old)
 }
 
@@ -1675,15 +1678,7 @@ fn drive_direct_redial<'a>(
                     let channelz_socket =
                         Some(inner.note_dial_ok(&mut slot, None, dial_peer, dial_local));
                     drop(slot);
-                    // GOAWAY can leave accepted streams on the old socket.
-                    // Each owns a driver sender, just as when Channel drops.
-                    // The age watcher no longer owns this generation, so start
-                    // its bounded drain here for age-limited channels.
-                    if let Some(old) = displaced {
-                        if inner.dial.base.connection_age().is_some() {
-                            spawn_handoff_drain(old, inner.dial.base.age_grace());
-                        }
-                    }
+                    inner.retire(displaced);
                     spawn_slot_watches(
                         WatchSlot::Direct(Arc::clone(inner), slot_index),
                         inner.dial.base,
@@ -3050,6 +3045,42 @@ mod tests {
     #[tokio::test]
     async fn server_stream_backoff_releases_resolved_connection_lease() {
         qualify_backoff_load(true, true, "qglrstream").await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn retry_discard_honors_age_grace_and_ignores_stale_generation() {
+        let grace = Duration::from_secs(2);
+        let config = crate::ChannelConfig::new()
+            .max_connection_age(Duration::from_secs(60))
+            .max_connection_age_grace(grace);
+        let channel = Channel::connect_lazy_with("127.0.0.1:1", config).expect("channel");
+        let inner = &channel.inner;
+        let slot = inner.slot(0).expect("direct slot");
+        let busy = crate::keepalive::Busy::new();
+        let _lease = crate::keepalive::Busy::start(&busy);
+        let (driver, mut stop) = tokio::sync::watch::channel(false);
+        let generation = {
+            let mut slot = slot.lock().await;
+            slot.stop = Some(driver.clone());
+            slot.busy = Some(busy);
+            slot.r#gen
+        };
+
+        inner.discard_conn(0, generation, None).await;
+        let (next, next_stop) = tokio::sync::watch::channel(false);
+        slot.lock().await.stop = Some(next);
+        inner.discard_conn(0, generation, None).await;
+        assert!(
+            tokio::time::timeout(grace / 2, stop.changed())
+                .await
+                .is_err()
+        );
+        tokio::time::timeout(grace, stop.changed())
+            .await
+            .expect("bounded drain")
+            .expect("stop");
+        assert!(*stop.borrow());
+        assert_eq!(next_stop.has_changed().ok(), Some(false));
     }
 
     #[tokio::test]

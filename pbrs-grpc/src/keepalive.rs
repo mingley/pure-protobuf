@@ -403,6 +403,115 @@ mod tests {
         result.await.expect("response task").into_inner()
     }
 
+    #[derive(Clone, Copy, Debug)]
+    enum Pool {
+        Direct,
+        Resolved,
+        Balanced,
+    }
+
+    #[derive(Clone, Copy)]
+    enum Rejection {
+        GoAway,
+        RefusedStream,
+    }
+
+    #[tokio::test]
+    async fn goaway_retry_preserves_accepted_stream() {
+        check_retry_drain(Rejection::GoAway).await;
+    }
+
+    #[tokio::test]
+    async fn refused_retry_preserves_accepted_stream() {
+        check_retry_drain(Rejection::RefusedStream).await;
+    }
+
+    async fn check_retry_drain(rejection: Rejection) {
+        for pool in [Pool::Direct, Pool::Resolved, Pool::Balanced] {
+            tokio::time::timeout(Duration::from_secs(5), retry_sibling(pool, rejection))
+                .await
+                .expect("retry or drain stalled");
+        }
+    }
+
+    async fn read_request(peer: &mut tokio::net::TcpStream, stream: u32) {
+        loop {
+            let frame = read_frame(peer).await;
+            if frame.kind == 1 {
+                assert_eq!(frame.stream, stream, "unexpected request");
+            }
+            if frame.kind == 0 && frame.flags & 1 != 0 {
+                assert_eq!(frame.stream, stream);
+                return;
+            }
+        }
+    }
+
+    async fn retry_sibling(pool: Pool, rejection: Rejection) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let channel = match pool {
+            Pool::Direct => Channel::connect_lazy(addr.to_string()),
+            Pool::Resolved => {
+                Channel::connect_uri(
+                    &format!("ipv4:{addr}"),
+                    crate::resolver::ResolverConfig::static_only(),
+                )
+                .await
+            }
+            Pool::Balanced => {
+                crate::Endpoint::balance_list(
+                    [crate::Endpoint::from_shared(format!("http://{addr}")).expect("endpoint")],
+                    ChannelConfig::new(),
+                )
+                .await
+            }
+        }
+        .expect("channel");
+
+        let first = tokio::spawn(channel.server_streaming::<HelloRequest, HelloReply>(
+            "/test.Service/Stream",
+            Request::new(HelloRequest::default()),
+        ));
+        let mut peer = accept_preface(listener.accept().await.expect("first dial").0).await;
+        read_request(&mut peer, 1).await;
+        let headers = b"\x88\x0f\x10\x10application/grpc";
+        write_frame(&mut peer, 1, 4, 1, headers).await;
+        let mut stream = first.await.expect("join").expect("accepted").into_inner();
+
+        let second = tokio::spawn(channel.unary::<HelloRequest, HelloReply>(
+            "/test.Service/Unary",
+            Request::new(HelloRequest::default()),
+        ));
+        read_request(&mut peer, 3).await;
+        match rejection {
+            // Last stream 1, NO_ERROR. Stream 3 was not processed.
+            Rejection::GoAway => write_frame(&mut peer, 7, 0, 0, b"\0\0\0\x01\0\0\0\0").await,
+            Rejection::RefusedStream => write_frame(&mut peer, 3, 0, 3, &7_u32.to_be_bytes()).await,
+        }
+        let mut next = accept_preface(listener.accept().await.expect("retry dial").0).await;
+        read_request(&mut next, 1).await;
+        write_frame(&mut next, 1, 4, 1, headers).await;
+        let ok = b"\x00\x0bgrpc-status\x010";
+        write_frame(&mut next, 0, 0, 1, &[0; 5]).await;
+        write_frame(&mut next, 1, 5, 1, ok).await;
+        second.await.expect("join").expect("retry succeeded");
+        assert_eq!(channel.retry_stats().transparent_retries, 1, "{pool:?}");
+
+        // Return the first message only after the other call has retried.
+        write_frame(&mut peer, 0, 0, 1, &[0; 5]).await;
+        write_frame(&mut peer, 1, 5, 1, ok).await;
+        assert!(stream.message().await.expect("original message").is_some());
+        assert!(stream.message().await.expect("original status").is_none());
+        drop(stream);
+        // No pool sender should keep this retired socket alive.
+        if let Err(err) = peer.read_to_end(&mut Vec::new()).await {
+            assert_eq!(err.kind(), std::io::ErrorKind::ConnectionReset);
+        }
+    }
+
     #[tokio::test]
     async fn too_many_pings_backs_off_the_next_connection() {
         for adaptive in [false, true] {

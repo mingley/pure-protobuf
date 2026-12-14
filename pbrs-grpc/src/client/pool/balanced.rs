@@ -267,22 +267,9 @@ async fn update_loop(
 }
 
 impl Balanced {
-    pub(super) async fn discard(&self, id: usize, generation: u64) {
-        let entry = self.entries.lock().await.get(&id).cloned();
-        let Some(entry) = entry else {
-            return;
-        };
-        let mut slot = entry.lock().await;
-        if slot.r#gen != generation {
-            return;
-        }
-        slot.send = None;
-        slot.channelz_socket = None;
-        slot.busy = None;
-        if let Some(stop) = slot.stop.take() {
-            stop.send(true).ok();
-        }
-        slot.r#gen = slot.r#gen.wrapping_add(1);
+    pub(super) async fn discard(&self, id: usize, generation: u64) -> Option<Displaced> {
+        let entry = self.entries.lock().await.get(&id).cloned()?;
+        discard_slot(&entry, generation).await
     }
 
     async fn acquire(

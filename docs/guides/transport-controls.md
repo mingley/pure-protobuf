@@ -77,10 +77,24 @@ Clones share the adjustment. An independent channel starts with its own
 setting. Existing timers, `Channel::config()` and the acknowledgement timeout
 stay unchanged. The client emits a `tracing` warning when it raises the interval.
 
-On a direct connection, a response stream the server accepted before GOAWAY
-can finish while a new RPC uses a replacement connection. With
-`max_connection_age` enabled, the old connection’s drain grace starts at
-replacement. A channel created with `Channel::from_io` cannot reconnect.
+## Can an open stream finish when another call retries?
+
+Yes, if the peer keeps the original connection open. Suppose you’re watching
+updates on stream 1 when a unary call starts on stream 3. The peer sends
+GOAWAY with last stream ID 1, or refuses stream 3 with `REFUSED_STREAM`.
+The client can retry the unary call on a new connection while your watch
+continues on the old one. You don’t need to restart the watch.
+
+This works on direct, resolver and balanced channels. The original RPC keeps
+its deadline. With `max_connection_age` enabled, `max_connection_age_grace`
+bounds the drain once the pool retires that connection. `Channel::from_io`
+has no address to redial. A dropped connection alone gives no proof that
+the peer skipped the request, so the [retry rules](../retry-contract.md)
+still apply.
+
+If you log headers, `ClientHeader` records the initial authority once.
+[Find the responding peer](../service-config.md#which-server-answered-a-hedged-call)
+on `ServerHeader`, or on `ServerTrailer` for a trailers-only reply.
 
 ## Select a client source IP
 

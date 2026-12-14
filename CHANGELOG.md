@@ -3,9 +3,10 @@
 ## Unreleased
 
 - `pbrs-grpc` now [backs off keepalive PINGs](docs/guides/transport-controls.md#when-the-server-reports-too-many-pings)
-  on new connections after a server reports `too_many_pings`. Replacing a
-  direct connection also lets accepted response streams finish on the old one.
-  No configuration change is needed.
+  on new connections after a server reports `too_many_pings`.
+- An [open response stream](docs/guides/transport-controls.md#can-an-open-stream-finish-when-another-call-retries)
+  can now finish when another RPC retries after GOAWAY or `REFUSED_STREAM`.
+  This fixes premature disconnects on direct, resolver and balanced channels.
 
 - `DynamicMessage::serialized_len()` now checks packed fixed-width values
   in groups of eight. It still skips mismatched values and counts valid

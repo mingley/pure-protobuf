@@ -1387,6 +1387,29 @@ fn logged_authorities(sink: &pbrs_grpc::binlog::VecSink) -> Vec<String> {
         .collect()
 }
 
+// Each wire attempt uses its selected authority. A16 records one client
+// header for the logical call and the peer that provided response headers.
+fn assert_logged_route(sink: &pbrs_grpc::binlog::VecSink, first: SocketAddr, winner: SocketAddr) {
+    use pbrs_grpc::binlog::EventType;
+    assert_eq!(logged_authorities(sink), [first.to_string()]);
+    let peers: Vec<_> = sink
+        .records()
+        .into_iter()
+        .filter_map(|record| {
+            let peer = record.entry.peer?;
+            Some((record.entry.event, peer.address, peer.ip_port))
+        })
+        .collect();
+    assert_eq!(
+        peers,
+        [(
+            EventType::ServerHeader,
+            winner.ip().to_string(),
+            u32::from(winner.port())
+        )]
+    );
+}
+
 async fn assert_authorities(peer: &Peer, expected: &str, count: usize) {
     let actual = std::mem::take(&mut *peer.authorities.lock().await);
     assert_eq!(actual, vec![expected; count]);
@@ -1555,10 +1578,7 @@ async fn retries_and_transparent_redials_use_each_new_selected_authority() {
             }
             assert_authorities(&a, &a.addr.to_string(), 1).await;
             assert_authorities(&b, &b.addr.to_string(), 1).await;
-            assert_eq!(
-                logged_authorities(&sink),
-                [a.addr.to_string(), b.addr.to_string()]
-            );
+            assert_logged_route(&sink, a.addr, b.addr);
             drop(client);
             drop(channel);
             a.stop().await;
@@ -1579,10 +1599,7 @@ async fn hedged_attempts_keep_independent_selected_authorities() {
     assert_eq!(unary(&client).await.unwrap(), "WINNER:1");
     assert_authorities(&a, &a.addr.to_string(), 1).await;
     assert_authorities(&b, &b.addr.to_string(), 1).await;
-    assert_eq!(
-        logged_authorities(&sink),
-        [a.addr.to_string(), b.addr.to_string()]
-    );
+    assert_logged_route(&sink, a.addr, b.addr);
     a.release.send(true).unwrap();
     drop(client);
     drop(channel);

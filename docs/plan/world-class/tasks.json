@@ -12294,6 +12294,63 @@
    ]
   },
   {
+   "id": "CH-09d",
+   "title": "Keep accepted streams alive when a sibling retries",
+   "lane": "CH",
+   "milestone": "M6",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "CH-09c"
+   ],
+   "read": [
+    "docs/retry-contract.md",
+    "pbrs-grpc/src/status.rs",
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/tests/retry_safety.rs",
+    "pbrs-grpc/src/binlog/logger.rs",
+    "docs/service-config.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/keepalive.rs",
+    "pbrs-grpc/src/client/pool.rs",
+    "pbrs-grpc/src/client/pool/balanced.rs",
+    "docs/guides/transport-controls.md",
+    "docs/grfc.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "pbrs-grpc/tests/balance_executors.rs"
+   ],
+   "deliverable": "Retire only the affected generation when a request races GOAWAY or receives REFUSED_STREAM. Preserve accepted siblings without expanding replay eligibility.",
+   "accept": [
+    "Retry only stream 3 once on a new connection after GOAWAY last ID 1 or REFUSED_STREAM. Complete stream 1 on the original transport.",
+    "Exercise direct, resolved and URI-balanced channels. Keep stale generation checks and configured drain grace.",
+    "Check both wire authorities, the single logical request header and the selected response peer on balanced calls."
+   ],
+   "checks": [
+    "native-lib",
+    "native-tls",
+    "native-hostile",
+    "interop"
+   ],
+   "scoreboard": [
+    "F2",
+    "F3"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "FL-09"
+   ],
+   "evidence": [
+    "On 2bf33068b79d0bf04755eeec02b906582435524d, a direct client retried the second RPC but closed the accepted stream. Both GOAWAY with last stream ID 1 and REFUSED_STREAM produced a broken pipe. Run cargo test --locked -p pbrs-grpc --lib retry_preserves_accepted_stream. Both cases now retry the unary call once while stream 1 receives its message and final status on the original socket, then that socket closes. The tests cover direct, static IPv4 resolver and URI-balanced pools. The retry_discard_honors_age_grace_and_ignores_stale_generation test checks the time bound with a paused clock.",
+    "The unmodified balance_executors suite on 2bf3306 expected a client header per attempt in two cases, despite A16 logging once per call. The corrected assertions pass with the original runtime. They check each destination on the wire, the first request authority and the winning response peer. Run cargo test --locked -p pbrs-grpc --test balance_executors --test retry_safety --test hedge_binlog_order.",
+    "Rust 1.100.0. With Go 1.25.3 and grpc-go dd51b1c90aaf, scripts/grpc-interop.sh and its --use-tls run passed 18 native cases and 14 in each direction per transport. The peer omits compression comparisons. The retry race uses local HTTP/2 frames. Replacing a resolver slot without retry, removing and re-adding the same address and stale health or load reports need independent tests."
+   ]
+  },
+  {
    "id": "CH-10",
    "title": "Build the picker-cost harness and budget",
    "lane": "CH",
