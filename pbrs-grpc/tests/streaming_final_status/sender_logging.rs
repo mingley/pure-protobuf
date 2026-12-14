@@ -1,5 +1,6 @@
 //! Hold the first response log entry until the peer sees a reset from the live upload.
 use super::*;
+use live_upload::TrailerOrder;
 use pbrs_grpc::binlog::{LogRecord, Sink};
 
 #[derive(Debug, Default)]
@@ -110,10 +111,12 @@ async fn check(
     scope: RetryScope,
     budget: Budget,
     foreign: &Status,
-    queued: Option<Code>,
+    trailers: Option<(Code, TrailerOrder)>,
 ) {
     let reply = Reply {
-        terminal: queued.map_or(Terminal::ReplyDuringUpload, Terminal::QueuedDuringUpload),
+        terminal: trailers.map_or(Terminal::ReplyDuringUpload, |(code, order)| {
+            Terminal::UploadTrailers(code, order)
+        }),
         ..Reply::ok(BIDI)
     };
     let (at_threshold, credit, limit) = match budget {
@@ -136,7 +139,7 @@ async fn check(
     sender.send(Upload::Empty).await.expect("first request");
     peer.observed.release_headers.notify_one();
     let mut stream = call.await.expect("response headers").into_inner();
-    if queued.is_some() {
+    if matches!(trailers, Some((_, TrailerOrder::BeforeRead))) {
         peer.observed.queued.acknowledged.notified().await;
     }
     let read = tokio::spawn(async move {
@@ -144,6 +147,18 @@ async fn check(
         (first, stream)
     });
     sink.entered.notified().await;
+    let queued = &peer.observed.queued;
+    match trailers {
+        Some((_, TrailerOrder::DuringLog)) => {
+            queued.release.notify_one();
+            queued.acknowledged.notified().await;
+        }
+        Some((_, TrailerOrder::InFlight)) => {
+            queued.release.notify_one();
+            queued.in_flight.notified().await;
+        }
+        _ => {}
+    }
     assert!(!sender.is_closed());
     let errors = Arc::new(AtomicUsize::new(0));
     match stop {
@@ -159,7 +174,11 @@ async fn check(
     peer.observed.reset_after_reply.notified().await;
     sink.release.notify_one();
     let (first, mut stream) = read.await.expect("reader task");
-    let selected = queued.filter(|_| stop != Stop::Handle);
+    let selected = match trailers {
+        None | Some((_, TrailerOrder::InFlight | TrailerOrder::AfterReset)) => None,
+        Some((_, _)) if stop == Stop::Handle => None,
+        Some((code, _)) => Some(code),
+    };
     if stop == Stop::Handle {
         let error = first.expect_err("handle cancellation preempts the logged message");
         assert_eq!(error.code(), Code::Cancelled);
@@ -231,6 +250,25 @@ async fn bidi_upload_during_response_logging() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn buffered_trailers_during_response_logging() {
+    check_trailers(TrailerOrder::BeforeRead).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn final_write_during_log_before_upload_reset() {
+    check_trailers(TrailerOrder::DuringLog).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn final_write_during_log_in_flight_at_upload_reset() {
+    check_trailers(TrailerOrder::InFlight).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn final_write_during_log_is_rejected_after_upload_reset() {
+    check_trailers(TrailerOrder::AfterReset).await;
+}
+
+async fn check_trailers(order: TrailerOrder) {
     let foreign = foreign_refusal().await;
     for stop in [Stop::Sender, Stop::Encoder, Stop::Handle] {
         for scope in [RetryScope::All, RetryScope::ProbeOnly] {
@@ -246,8 +284,8 @@ async fn buffered_trailers_during_response_logging() {
                     Budget::SingleDebit
                 };
                 for budget in [Budget::Full, Budget::Half, boundary] {
-                    eprintln!("{stop:?} {scope:?} {code:?} {budget:?}");
-                    bounded(check(stop, scope, budget, &foreign, Some(code))).await;
+                    eprintln!("{stop:?} {scope:?} {code:?} {budget:?} {order:?}");
+                    bounded(check(stop, scope, budget, &foreign, Some((code, order)))).await;
                 }
             }
         }

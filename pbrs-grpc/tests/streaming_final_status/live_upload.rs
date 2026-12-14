@@ -1,14 +1,145 @@
 //! Keep an HTTP/2 upload open through a response callback or decoder.
 use super::*;
 use pbrs_grpc::StreamSender;
+use std::pin::Pin;
+use std::task::{Context, Poll};
+use tokio::io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf};
 
 const UPLOAD_BYTES: usize = 128 * 1024;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TrailerOrder {
+    BeforeRead,
+    DuringLog,
+    InFlight,
+    AfterReset,
+}
+
 #[derive(Default)]
 pub(super) struct QueuedTrailers {
+    pub(super) release: Notify,
+    pub(super) in_flight: Notify,
+    paused: tokio::sync::Mutex<bool>,
+    reader: futures_util::task::AtomicWaker,
     stream: std::sync::atomic::AtomicU32,
     written: Notify,
     pub(super) acknowledged: Notify,
+}
+
+// Only the in-flight control pauses the client transport. The request
+// half must remain writable so CANCEL can still reach the peer.
+pub(super) fn gated_client(
+    client: DuplexStream,
+    state: Arc<Observed>,
+) -> impl AsyncRead + AsyncWrite + Unpin {
+    struct GatedRead(tokio::io::ReadHalf<DuplexStream>, Arc<Observed>);
+
+    impl AsyncRead for GatedRead {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<std::io::Result<()>> {
+            let Self(io, state) = self.get_mut();
+            // Lock through the nonblocking poll. No already-started read
+            // can slip past the pause and consume the final HEADERS.
+            let gate = &state.queued;
+            gate.reader.register(cx.waker());
+            // Only pause and resume contend here. Both lead to a wake
+            // after resume has released the lock.
+            let Ok(paused) = gate.paused.try_lock() else {
+                return Poll::Pending;
+            };
+            if *paused {
+                return Poll::Pending;
+            }
+            gate.reader.take();
+            Pin::new(io).poll_read(cx, buf)
+        }
+    }
+
+    let (read, write) = tokio::io::split(client);
+    tokio::io::join(GatedRead(read, state), write)
+}
+
+impl QueuedTrailers {
+    async fn pause(&self) {
+        *self.paused.lock().await = true;
+    }
+
+    async fn resume(&self) {
+        *self.paused.lock().await = false;
+        self.reader.wake();
+    }
+
+    async fn finish(
+        &self,
+        send: &mut h2::SendStream<Bytes>,
+        code: Code,
+        order: TrailerOrder,
+        mut ping: h2::PingPong,
+    ) {
+        self.stream
+            .store(send.stream_id().as_u32(), Ordering::Release);
+        let mut trailers = HeaderMap::new();
+        trailers.insert("grpc-status", (code as u32).into());
+        trailers.insert("x-source", "peer".parse().expect("marker"));
+        if code == Code::InvalidArgument {
+            // Match the status and refusal forwarded by the sender on purpose.
+            trailers.insert("grpc-retry-pushback-ms", "-1".parse().expect("refusal"));
+        }
+        match order {
+            TrailerOrder::AfterReset => {
+                expect_cancel(send).await;
+                send.send_trailers(trailers)
+                    .expect_err("stream already reset");
+                return;
+            }
+            TrailerOrder::BeforeRead => {}
+            TrailerOrder::DuringLog => self.release.notified().await,
+            TrailerOrder::InFlight => {
+                self.release.notified().await;
+                self.pause().await;
+            }
+        }
+
+        send.send_trailers(trailers).expect("final status");
+        // A PING initiated at send_trailers can overtake queued HEADERS.
+        // Wait for the actual write before asking the client to acknowledge.
+        self.written.notified().await;
+        if order == TrailerOrder::InFlight {
+            self.in_flight.notify_one();
+            expect_cancel(send).await;
+            self.resume().await;
+        }
+        ping.ping(h2::Ping::opaque())
+            .await
+            .expect("PING acknowledgement");
+        if order != TrailerOrder::InFlight {
+            self.acknowledged.notify_one();
+            expect_cancel(send).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn trailer_witness_can_hold_input_without_blocking_output() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    bounded(async {
+        let state = Arc::new(Observed::default());
+        let (client, mut peer) = tokio::io::duplex(8);
+        let (mut read, mut write) = tokio::io::split(gated_client(client, state.clone()));
+        state.queued.pause().await;
+        peer.write_u8(1).await.expect("peer wrote");
+        let mut incoming = std::pin::pin!(read.read_u8());
+        assert!(futures_util::poll!(&mut incoming).is_pending());
+        write.write_u8(2).await.expect("client wrote");
+        assert_eq!(peer.read_u8().await.expect("outgoing byte"), 2);
+        state.queued.resume().await;
+        assert_eq!(incoming.await.expect("held byte"), 1);
+    })
+    .await;
 }
 
 pub(super) fn watch_trailers(state: Arc<Observed>) -> impl FnMut(peer_write::Frame) -> bool {
@@ -73,34 +204,23 @@ pub(super) async fn reply(
     for chunk in reply.chunks {
         send.send_data(chunk, false).expect("reply DATA");
     }
-    if let Terminal::QueuedDuringUpload(code) = reply.terminal {
+    if let Terminal::UploadTrailers(code, order) = reply.terminal {
         state
             .queued
-            .stream
-            .store(send.stream_id().as_u32(), Ordering::Release);
-        let mut trailers = HeaderMap::new();
-        trailers.insert("grpc-status", (code as u32).into());
-        trailers.insert("x-source", "peer".parse().expect("marker"));
-        if code == Code::InvalidArgument {
-            // Match the status and refusal forwarded by the sender on purpose.
-            trailers.insert("grpc-retry-pushback-ms", "-1".parse().expect("refusal"));
-        }
-        send.send_trailers(trailers).expect("final status");
-        // A PING initiated at send_trailers can overtake queued HEADERS.
-        // Wait for the actual write before asking the client to acknowledge.
-        state.queued.written.notified().await;
-        ping.expect("PING handle")
-            .ping(h2::Ping::opaque())
-            .await
-            .expect("PING acknowledgement");
-        state.queued.acknowledged.notify_one();
+            .finish(&mut send, code, order, ping.expect("PING handle"))
+            .await;
+    } else {
+        expect_cancel(&mut send).await;
     }
     state.responses.fetch_add(1, Ordering::SeqCst);
+    state.reset_after_reply.notify_one();
+}
+
+async fn expect_cancel(send: &mut h2::SendStream<Bytes>) {
     let reset = std::future::poll_fn(|cx| send.poll_reset(cx))
         .await
         .expect("client reset");
     assert_eq!(reset, h2::Reason::CANCEL);
-    state.reset_after_reply.notify_one();
 }
 
 async fn blocked_writer(sender: &StreamSender<HelloRequest>, state: &Observed) {

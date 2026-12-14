@@ -80,7 +80,7 @@ enum Terminal {
     RefusedStream,
     AwaitProducerReset,
     ReplyDuringUpload,
-    QueuedDuringUpload(Code),
+    UploadTrailers(Code, live_upload::TrailerOrder),
     EmptyDuringUpload,
 }
 
@@ -151,10 +151,16 @@ impl Peer {
         let (client, server) = tokio::io::duplex(64 * 1024);
         let observed = Arc::new(Observed::default());
         let state = observed.clone();
+        let hold_reads = replies.iter().any(|r| {
+            matches!(
+                r.terminal,
+                Terminal::UploadTrailers(_, live_upload::TrailerOrder::InFlight)
+            )
+        });
         let task = tokio::spawn(async move {
             let watch = replies
                 .iter()
-                .any(|r| matches!(r.terminal, Terminal::QueuedDuringUpload(_)))
+                .any(|r| matches!(r.terminal, Terminal::UploadTrailers(..)))
                 .then(|| live_upload::watch_trailers(state.clone()));
             let server = peer_write::PeerWriteWitness::new(server, watch);
             let mut connection = h2::server::handshake(server).await.expect("raw handshake");
@@ -182,11 +188,11 @@ impl Peer {
                             assert!(previous.next().is_none(), "unexpected retry header");
                         }
                         state.calls.fetch_add(1, Ordering::SeqCst);
-                        let ping = matches!(reply.terminal, Terminal::QueuedDuringUpload(_))
+                        let ping = matches!(reply.terminal, Terminal::UploadTrailers(..))
                             .then(|| connection.ping_pong().expect("one PING handle per peer"));
                         let state = state.clone();
                         handlers.spawn(async move {
-                            if matches!(reply.terminal, Terminal::ReplyDuringUpload | Terminal::QueuedDuringUpload(_)) {
+                            if matches!(reply.terminal, Terminal::ReplyDuringUpload | Terminal::UploadTrailers(..)) {
                                 live_upload::reply(request, respond, reply, &state, ping).await;
                                 return;
                             }
@@ -286,9 +292,16 @@ impl Peer {
             task: Some(task),
             observed,
         };
-        let channel = bounded(Channel::from_io(client, "localhost"))
-            .await
-            .expect("native handshake with independent raw peer");
+        let channel = bounded(async {
+            if hold_reads {
+                let io = live_upload::gated_client(client, peer.observed.clone());
+                Channel::from_io(io, "localhost").await
+            } else {
+                Channel::from_io(client, "localhost").await
+            }
+        })
+        .await
+        .expect("native handshake with independent raw peer");
         (channel, peer)
     }
 
