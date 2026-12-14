@@ -545,12 +545,34 @@ impl<C: PackedCodec> Packed<C> {
         // Later runs decode immediately. A short or final borrowed payload
         // can stay lazy without copying the parent. Preserve Wire's offset
         // checks for inputs larger than u32::MAX.
-        if data.len() <= u32::MAX as usize
-            && (self.inner.is_some() || (wire.is_none() && (end == data.len() || end - start <= 2)))
-        {
+        if data.len() > u32::MAX as usize {
+            return self.append_wire(Wire::ensure(wire, data).window(start, end));
+        }
+        if self.inner.is_some() || (wire.is_none() && (end == data.len() || end - start <= 2)) {
             return self.append_bytes(&data[start..end]);
         }
-        self.append_wire(Wire::ensure(wire, data).window(start, end))
+        self.start_varint_run(Wire::ensure(wire, data), start, end)
+    }
+
+    // Decide whether to keep the window before creating it. Even a
+    // temporary Bytes slice can allocate a refcount for the whole frame.
+    fn start_varint_run(
+        &mut self,
+        parent: &Wire,
+        start: usize,
+        end: usize,
+    ) -> Result<(), ParseError> {
+        let payload = &parent.as_slice()[start..end];
+        C::validate(payload)?;
+        if !payload.is_empty() {
+            let run = if parent.should_window_span(payload.len()) {
+                PackedRun::Window(parent.window(start, end))
+            } else {
+                PackedRun::from_slice(payload)
+            };
+            self.inner = Some(PackedInner::from_run(run));
+        }
+        Ok(())
     }
 
     /// Append a packed payload without its field tag or length.
@@ -569,11 +591,7 @@ impl<C: PackedCodec> Packed<C> {
         if !C::MEMCPY_SAFE {
             match &mut self.inner {
                 None => {
-                    self.inner = Some(Box::new(PackedInner {
-                        wire: Some(PackedRun::from_slice(buf)),
-                        decoded: OnceLock::new(),
-                        encoded: OnceLock::new(),
-                    }));
+                    self.inner = Some(PackedInner::from_run(PackedRun::from_slice(buf)));
                     return Ok(());
                 }
                 Some(inner) if inner.wire.is_none() && inner.decoded.get().is_none() => {
@@ -628,11 +646,7 @@ impl<C: PackedCodec> Packed<C> {
         }
         match self.inner.as_mut() {
             None => {
-                self.inner = Some(Box::new(PackedInner {
-                    wire: Some(PackedRun::from_wire(w)),
-                    decoded: OnceLock::new(),
-                    encoded: OnceLock::new(),
-                }));
+                self.inner = Some(PackedInner::from_run(PackedRun::from_wire(w)));
             }
             Some(i) if i.decoded.get().is_none() && i.wire.is_none() => {
                 i.wire = Some(PackedRun::from_wire(w));
@@ -727,6 +741,14 @@ impl<C: PackedCodec> Packed<C> {
 }
 
 impl<C: PackedCodec> PackedInner<C> {
+    fn from_run(run: PackedRun) -> Box<Self> {
+        Box::new(Self {
+            wire: Some(run),
+            decoded: OnceLock::new(),
+            encoded: OnceLock::new(),
+        })
+    }
+
     // Keep the allocation, but take the values out of the field. Publish
     // them only after both runs decode. A custom decoder can write a
     // prefix and then fail or panic.

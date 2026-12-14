@@ -935,6 +935,37 @@ fn small_packed_field_releases_large_shared_input() -> Result<(), pbrs::ParseErr
     Ok(())
 }
 
+#[test]
+fn detached_varint_run_skips_promoting_the_input() -> Result<(), pbrs::ParseError> {
+    use pbrs::rt::{Bytes, PackedI64, Wire};
+
+    // The first slice of uniquely owned Bytes can allocate a refcount.
+    // The sparse run needs no reference to this frame, even temporarily.
+    for (payload, expected) in [
+        (&[7][..], Some(7_i64)),
+        (&[0x81, 0], Some(1)),
+        (&[0x80], None),
+    ] {
+        let mut data = [0; 1025];
+        let end = 1 + payload.len();
+        data[1..end].copy_from_slice(payload);
+        let mut root = Some(Wire::from_bytes(Bytes::from(data.to_vec())));
+        let mut ids = PackedI64::new();
+        let (result, calls) = measure(|| ids.append_varint_run(&mut root, &data, 1, end));
+        drop(root);
+        if let Some(value) = expected {
+            result?;
+            assert_eq!(calls, 1, "only field storage for {payload:?}");
+            assert!(ids.iter().copied().eq([value]));
+        } else {
+            assert!(result.is_err());
+            assert!(ids.is_empty());
+            assert_eq!(calls, 0);
+        }
+    }
+    Ok(())
+}
+
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
 fn detaching_short_packed_runs_reuses_field_storage() -> Result<(), Box<dyn std::error::Error>> {

@@ -253,14 +253,20 @@ fn lazy_packed_runs_apply_the_root_frame_sharing_policy() {
         let root = Wire::from_bytes(crate::rt::Bytes::from(vec![1; root_len]));
         // The intermediate window must not hide the enclosing frame size.
         let nested = root.window(1, len + 3);
-        let mut ids = PackedI64::new();
-        ids.append_wire(nested.window(1, len + 1)).unwrap();
-        let inner = ids.inner.as_ref().unwrap();
-        assert!(inner.decoded.get().is_none());
-        let retained = inner.wire.as_ref().unwrap();
-        assert_eq!(retained.is_shared(), share, "root={root_len}, len={len}");
-        assert_eq!(retained.as_slice(), &root.as_slice()[2..len + 2]);
-        assert!(ids.iter().copied().eq(std::iter::repeat_n(1, len)));
+        let mut direct = PackedI64::new();
+        direct.append_wire(nested.window(1, len + 1)).unwrap();
+        let mut parsed = PackedI64::new();
+        parsed
+            .append_varint_run(&mut Some(nested.clone()), nested.as_slice(), 1, len + 1)
+            .unwrap();
+        for ids in [direct, parsed] {
+            let inner = ids.inner.as_ref().unwrap();
+            assert!(inner.decoded.get().is_none());
+            let retained = inner.wire.as_ref().unwrap();
+            assert_eq!(retained.is_shared(), share, "root={root_len}, len={len}");
+            assert_eq!(retained.as_slice(), &root.as_slice()[2..len + 2]);
+            assert!(ids.iter().copied().eq(std::iter::repeat_n(1, len)));
+        }
     }
 
     let private = Wire::from_slice(&[1; 4096]);
