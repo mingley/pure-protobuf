@@ -27,8 +27,8 @@ requires matched operations and workloads. A broad ranking also needs an indepen
 | Target | Measured example | Remaining qualification |
 | --- | --- | --- |
 | Pure-Rust wire kernel ≥1.5× Google upb and C++ | A dense late-field parse took 283 ns in Rust, 126 ns in C/upb and 139 ns in C++. | C++ decode allocations, generated extension handling and the per-operation CPU target. [Kernel results](#wire-kernel) |
-| Generated bindings ≥3× Prost | 6 of 140 fixture/operation pairs reached 3× in all three processes. On 63 pairs Prost was faster in all three. | Owned decode, full reads, map ownership, reflection and duplicate children still have losses. [Bindings results](#generated-bindings-and-reflection) |
-| Each gRPC endpoint ≥3× Tonic's successful throughput and at most one third of its p50 and p99 latency | The native client reached 1.19× unary throughput with a fixed Tonic server. In separate one-host four-reply tests at 16,000 offers/s, the native client and server each met the admission and p99 budget twice. Both clients missed a 2,000/s block. | Compare sustained throughput at the same p99 and error budget and latency at equal offered load on independent hosts. [Transport results](#grpc-client-and-server) |
+| Generated bindings ≥3× Prost | On `754d694`, pbrs won 70 of 140 comparisons in all three processes and reached 3× in seven. Prost won 60 and 10 varied. | Owned decode, full reads, map ownership, reflection and duplicate children still have losses. [Bindings results](#generated-bindings-and-reflection) |
+| Each gRPC endpoint ≥3× Tonic's successful throughput and at most one third of its p50 and p99 latency | On `bc4f20b` the native client reached 1.19× unary throughput with a fixed Tonic server. In separate one-host four-reply tests at 16,000 offers/s, the native client and server each met the admission and p99 budget twice. Both clients missed a 2,000/s block. | Compare sustained throughput at the same p99 and error budget and latency at equal offered load on independent hosts. [Transport results](#grpc-client-and-server) |
 
 ### Wire kernel
 
@@ -66,6 +66,11 @@ requires matched operations and workloads. A broad ranking also needs an indepen
   [Generated extension registry](evidence/kernel-google-conformance-20261207/README.md#why-the-generated-rust-testee-misses-field-133)
 
 ### Generated bindings and reflection
+
+On December 14 at `754d694`, the [28-fixture survey](evidence/readme-20261214/README.md#protobuf-with-owned-output)
+found 70 of 140 comparisons consistently faster with pbrs and 60 with Prost.
+Ten varied. Seven reached 3× in all three processes, including the full read
+of 256 packed IDs. Construction favored Prost on 23 of 28 fixtures.
 
 The December 7 survey at `9b3b337` timed 28 fixtures in three processes on
 one shared host. Each cell compares Prost's median time with pbrs's for the
@@ -256,6 +261,10 @@ reached 0.270–0.331×. These timings isolate binding workloads on that host.
   [Owned and lazy reads](evidence/nested-read-20261203/README.md)
 
 ### gRPC client and server
+
+[Compare the four endpoint pairings](evidence/readme-20261214/README.md#grpc-with-the-same-codec)
+on `bc4f20b` and the later single-endpoint streaming tests separately.
+The paired ratios below refer to the source and load named in each study.
 
 - With a fixed Tonic/Prost server, the native client served 99.19% and 99.68%
   of 16,000 four-reply offers/s. Tonic served 97.58% and 93.02%. Completion

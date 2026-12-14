@@ -10,13 +10,14 @@ For a shorter starting point, use the [documentation home](README.md).
 
 | I want to… | Start here | Runnable code |
 |---|---|---|
-| Generate and use protobuf messages | [Main quickstart](../README.md#quick-start-install-generate-use) | [Onboarding consumers](../tests/onboarding.rs) |
+| Generate and use protobuf messages | [Generate your first message](guides/first-message.md) | [Onboarding consumers](../tests/onboarding.rs) |
 | Build a native gRPC service | [gRPC guide](grpc.md) | [Greeter](../examples/greeter/README.md) |
 | Choose an RPC shape | [Unary and streaming guide](guides/rpc-shapes.md) | [Greeter service](../examples/greeter/src/lib.rs) |
 | Configure TLS, limits and shutdown | [Production service guide](guides/production-service.md) | [TLS tests](../pbrs-grpc/tests/tls.rs), [lifecycle tests](../pbrs-grpc/tests/lifecycle.rs) |
 | Add authentication or metadata | [Interceptors guide](guides/interceptors.md) | [Greeter](../examples/greeter/src/lib.rs) |
 | Add health, reflection and useful errors | [Operations guide](guides/operations.md) | [Health tests](../pbrs-grpc/tests/health.rs), [reflection tests](../pbrs-grpc/tests/reflection.rs) |
 | Configure code generation | [Codegen guide](guides/codegen.md) | [Build integration tests](../tests/pbrs_build.rs) |
+| Compare performance with Prost and Tonic | [Latest results](benchmarks.md#prost-and-tonic-results) | [Replay the saved data](evidence/readme-20261214/README.md#reproduce-the-comparison) |
 | Adopt pbrs from tonic/prost | [Migration guide](guides/migration.md) | [Tonic ports](../examples/tonic-ports/README.md) |
 | Share a server with axum | [Co-hosting example](../examples/axum-cohost/README.md) | [Example source](../examples/axum-cohost/src/main.rs) |
 | Keep tonic and use pbrs messages | [Adapter README](../protobuf-tonic/README.md) | [Adapter tests](../protobuf-tonic/tests/interop.rs) |
@@ -34,8 +35,9 @@ have additional features.
 ## Check support and exact behavior
 
 [Implementation status](status.md) distinguishes source features from
-qualification. The [support matrix](../README.md#support-matrix) lists tested
-toolchains; [release policy](RELEASE.md), [support policy](support-policy.md)
+qualification. See the [crate table](../README.md#support-matrix) for minimum Rust
+versions and [CI coverage](status.md#workspace-and-ci) for tested toolchains.
+The [release policy](RELEASE.md), [support policy](support-policy.md)
 and [security policy](../SECURITY.md) cover maintenance and publishing.
 The [current release checks](evidence/readiness-followup-20261102/README.md)
 separate prepared versions and local validation from the remaining publication

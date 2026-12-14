@@ -1,5 +1,7 @@
 # Documentation
 
+[Compare pbrs with Prost and Tonic](benchmarks.md) · [Run the benchmarks](benchmarks/running.md) · [Check feature parity](parity.md)
+
 To try the native Rust gRPC client and server, install `protoc` and run
 `cargo run -p pbrs-grpc-example-greeter` from the repository root. The greeter
 exercises unary, client-streaming, server-streaming and bidirectional calls.
@@ -7,7 +9,7 @@ exercises unary, client-streaming, server-streaming and bidirectional calls.
 
 | Task | Read |
 |---|---|
-| Generate and use protobuf messages | [Message quickstart](../README.md#quick-start-install-generate-use) |
+| Generate and use protobuf messages | [Generate your first message](guides/first-message.md) |
 | Send a protobuf update and apply it locally | [Encode once, reuse a buffer and merge typed or received data](guides/performance.md) |
 | Run Google's unmodified Rust bindings on a pure-Rust kernel | [Experimental kernel coverage](upb.md), [generated Rust, C upb and C++ comparisons](evidence/kernel-clone-20261207/README.md) |
 | Read and edit protobuf at runtime from a descriptor set | [Native reflection with `DescriptorPool` and `DynamicMessage`](guides/codegen.md#read-and-edit-a-message-with-runtime-descriptors) |
@@ -27,7 +29,7 @@ exercises unary, client-streaming, server-streaming and bidirectional calls.
 | Deploy and operate a service | [TLS, limits and shutdown](guides/production-service.md), [operations](guides/operations.md) |
 | Review runtime and generator changes | [Evidence guide](evidence/README.md) |
 | Check release readiness | [Release checklist](release-readiness.md), [recorded checks](status.md), [release policy](RELEASE.md), [changelog](../CHANGELOG.md) |
-| Compare native gRPC and Tonic with the same message codec | [Matched-codec TCP results](benchmarks/native-data-20261123.md#standard-tcp-comparison-with-tonic), [benchmark commands](benchmarks/running.md), [all workloads including codec-only tests](benchmarks.md) |
+| Compare native gRPC and Tonic with the same message codec | [Client and server results with Prost](evidence/readme-20261214/README.md#grpc-with-the-same-codec), [benchmark commands](benchmarks/running.md), [all workloads including codec-only tests](benchmarks.md) |
 | Evaluate the kernel, bindings or gRPC performance goals | [Targets and comparison rules](ROADMAP.md#goal-and-next-milestone), [measured results against upb, Prost and Tonic](scoreboard.md#product-goals), [current work queue](../TODO.md) |
 
 For exact API signatures, see [docs.rs/pbrs](https://docs.rs/pbrs),

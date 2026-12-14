@@ -1,19 +1,26 @@
 # Benchmarks
 
-[How close are the kernel, bindings and gRPC endpoints to their targets?](scoreboard.md#product-goals) ·
-[Replay the December 7 codec survey at 3× Prost](benchmarks/running.md#replay-the-prost-survey) ·
-[Four-reply server admission, tail latency and CPU at 2,000–32,000 offered RPCs/s](evidence/grpc-four-reply-offered-load-20261207/README.md) ·
-[Google-generated Rust kernel vs. direct C upb](evidence/kernel-upb-lifecycle-20261207/README.md) ·
-[Native and Tonic server throughput, tails, CPU and allocations at matched queue depths](evidence/grpc-response-channel-depth-20261207/README.md) ·
-[Same-connection warmup and measured RPC counts](evidence/grpc-load-warmup-20261207/README.md) ·
-[First reply vs. stream completion at 500 offered RPCs/s](evidence/grpc-first-reply-20261207/README.md) ·
-[Short server streams at fixed total response size](evidence/grpc-stream-shapes-20261203/README.md) ·
-[Matched native and Tonic endpoints with the same Prost codec](evidence/grpc-matched-endpoints-20261203/README.md) ·
-[Recursive full and root-only reads with pbrs and Prost](evidence/nested-read-20261203/README.md) ·
-[Native gRPC throughput and latency, November 23](benchmarks/native-data-20261123.md) ·
-[v0.2.2 codec and RPC results](benchmarks/release-v0.2.2.md) ·
-[Run benchmarks](benchmarks/running.md) · [Earlier results](benchmarks/grpc-20261024.md)
-· [Qualification](scoreboard.md)
+## Prost and Tonic results
+
+**Protobuf · December 14, 2026** · [Source `754d694`](https://github.com/mingley/pure-protobuf/commit/754d694109c62f02c819677773a38f73bf65f70b) · [Reproduce the comparison](evidence/readme-20261214/README.md#reproduce-the-comparison)
+
+pbrs was faster than Prost 0.14.4 in all three runs on 70
+of 140 comparisons. Prost won 60, and 10 varied. Decoding and summing
+256 packed IDs took 248 ns with pbrs and 767 ns with Prost. Decoding and
+reading a generated Person took 325 ns and 256 ns respectively.
+[All five operations and 28 fixtures](evidence/readme-20261214/README.md#all-28-message-fixtures)
+
+**gRPC · December 3, 2026** · [Source `bc4f20b` and full matrix](evidence/grpc-matched-endpoints-20261203/README.md)
+
+With Prost at both ends and eight calls in flight over plaintext loopback,
+pbrs-grpc completed 83,690 unary RPC/s at 264 µs p99. Tonic 0.14.6 completed
+44,873 at 442 µs p99. With the native client fixed, Tonic's server was
+faster for four replies. [Compare one endpoint at a time and see newer streaming runs](evidence/readme-20261214/README.md#grpc-with-the-same-codec).
+
+Both comparisons are single-host observations. [Check qualification against
+the project targets](scoreboard.md#product-goals).
+
+## Find a workload
 
 | Workload | Recorded results | Run it |
 | --- | --- | --- |
@@ -23,17 +30,34 @@
 | First and cached reads of packed IDs | [When does `ids()` allocate?](#when-does-ids-allocate) · [Compare 40 cases with Prost](evidence/packed-one-read-20261214/README.md) | `python3 -B docs/evidence/packed-one-read-20261214/case.py read1` |
 | Clone a generated message or release its shared input | [When to clone](#clone-a-message-with-packed-fields) · [Packed int32](evidence/packed-clone-owners-20261214/README.md) · [Packed int64](evidence/packed-lifetime-20261214/README.md) | `python3 -B docs/evidence/packed-clone-owners-20261214/compare_owners.py` |
 | Deep clone and drop with Google's generated API | [CPU and requested allocations for Rust, C upb and C++ on five shapes](evidence/kernel-clone-20261207/README.md) | [Rebuild the peers and repeat the comparison](evidence/kernel-clone-20261207/README.md#replay) |
-| Message encode, decode and full read | [Candidate ratios for 28 fixtures](evidence/codec-candidate-20261207/README.md) · [v0.2.2 comparison](benchmarks/release-v0.2.2.md#owned-message-codecs) | [Codec survey and slower fixtures](benchmarks/running.md#message-codecs) |
+| Message encode, decode and full read | [December 14, 28 fixtures](evidence/readme-20261214/README.md#protobuf-with-owned-output) · [December 7](evidence/codec-candidate-20261207/README.md) · [v0.2.2 comparison](benchmarks/release-v0.2.2.md#owned-message-codecs) | [Codec survey and slower fixtures](benchmarks/running.md#message-codecs) |
 | Recursive generated bindings and duplicate message fields | [Shared input and full reads against Prost](evidence/native-self-parse-20261207/README.md) · [Default vs. boxed child storage and Prost](evidence/native-self-parse-20261207/second-occurrence/boxed-profile/README.md) · [Duplicate singular children and allocations](evidence/native-self-parse-20261207/second-occurrence/README.md) | [Regenerate and measure the consumer](evidence/native-self-parse-20261207/README.md#replay) |
 | Runtime descriptors and reflection | [Pool reuse, reloads and per-operation costs](evidence/reflection-person-20261207/pool-reuse/README.md) · [CPU and allocations against prost-reflect](evidence/reflection-person-20261207/parse-cost/README.md) · [Dense, sparse, unknown and empty messages](evidence/reflection-person-20261207/field-lookup-empty/README.md) | [Reflection replay](evidence/reflection-person-20261207/README.md#replay) |
 | Protoc code generation | [Generator CPU and output checks](benchmarks/scaling-20261119.md#generate-source-by-file) | [Codegen benchmarks](benchmarks/running.md#code-generation-and-consumer-builds) |
 | Payload sharing and gRPC-Web text | [Copy counts, buffer ownership and encoder timings](zero-copy.md) | [Per-operation copy and sharing counters](../bench/devloop/README.md) |
-| Native gRPC client | [Queued and live uploads](benchmarks/scaling-20261119.md#fully-queued-client-uploads) | [RPC benchmarks](benchmarks/running.md#grpc-client-and-server) |
+| Native gRPC client | [Matched clients and servers](evidence/readme-20261214/README.md#grpc-with-the-same-codec) · [Queued and live uploads](benchmarks/scaling-20261119.md#fully-queued-client-uploads) | [RPC benchmarks](benchmarks/running.md#grpc-client-and-server) |
 | Native gRPC server | [First-reply timing and CPU at matched load](evidence/grpc-first-reply-20261207/README.md) · [Short-stream throughput, both tails and CPU against Tonic](evidence/grpc-writer-availability-20261207/terminal-grant/README.md) · [Request memory and streaming throughput](benchmarks/scaling-20261119.md#native-rpc-storage) | [RPC benchmarks](benchmarks/running.md#grpc-client-and-server) |
 
 Each result applies to its dated source, workload and host. Follow the raw captures
 for individual cases and the [benchmark contract](benchmark-contract.md) for
 qualification requirements.
+
+## Earlier measurements and methods
+
+- [How close are the kernel, bindings and gRPC endpoints to their targets?](scoreboard.md#product-goals)
+- [Replay the December 7 codec survey at 3× Prost](benchmarks/running.md#replay-the-prost-survey)
+- [Four-reply server admission, tail latency and CPU at 2,000–32,000 offered RPCs/s](evidence/grpc-four-reply-offered-load-20261207/README.md)
+- [Google-generated Rust kernel vs. direct C upb](evidence/kernel-upb-lifecycle-20261207/README.md)
+- [Native and Tonic server throughput, tails, CPU and allocations at matched queue depths](evidence/grpc-response-channel-depth-20261207/README.md)
+- [Same-connection warmup and measured RPC counts](evidence/grpc-load-warmup-20261207/README.md)
+- [First reply vs. stream completion at 500 offered RPCs/s](evidence/grpc-first-reply-20261207/README.md)
+- [Short server streams at fixed total response size](evidence/grpc-stream-shapes-20261203/README.md)
+- [Matched native and Tonic endpoints with the same Prost codec](evidence/grpc-matched-endpoints-20261203/README.md)
+- [Recursive full and root-only reads with pbrs and Prost](evidence/nested-read-20261203/README.md)
+- [Native gRPC throughput and latency, November 23](benchmarks/native-data-20261123.md)
+- [v0.2.2 codec and RPC results](benchmarks/release-v0.2.2.md)
+- [Run benchmarks](benchmarks/running.md) · [Earlier results](benchmarks/grpc-20261024.md)
+- [Qualification](scoreboard.md)
 
 On `main` after `v0.2.2`, removing gRPC metadata saves one allocation
 per call that parses a header name. Two paired measurements of the isolated
@@ -64,6 +88,9 @@ revisions. [November 17 follow-up](evidence/safe-hotpaths-20261117/README.md)
 
 
 ## Compare pbrs with tonic and Prost
+
+[Start with the December 14 comparison](#prost-and-tonic-results). The
+studies below cover earlier revisions and additional workloads.
 
 Start with the workload closest to yours. These are measurements of the named
 revisions on shared hosts, not results for every version or workload. The run
@@ -180,7 +207,7 @@ If the generator groups `ids` with other fields in a separate allocation,
 an empty assignment leaves that storage unallocated until you need it.
 Taking `msg.ids_mut()` can allocate it immediately.
 
-[Regenerate your bindings](../README.md#quick-start-install-generate-use)
+[Regenerate your bindings](guides/first-message.md)
 to pick up the change. The [sparse message comparison](evidence/packed-sparse-storage-20261214/README.md)
 shows what happens when the next batch contains one or 16 IDs.
 
@@ -253,7 +280,7 @@ The samples still require storage. Longer ID runs and a later `bytes`
 field can still require a copy of the entire input.
 
 Generated parsers that call `append_varint_run` benefit when you update
-the runtime. For older code, [regenerate the bindings](../README.md#quick-start-install-generate-use).
+the runtime. For older code, [regenerate the bindings](guides/first-message.md).
 [Compare both field orders with Prost](evidence/packed-prefix-20261214/README.md#replay)
 or try the regression tests in a checkout.
 
@@ -306,7 +333,7 @@ list in memory, [use `msg.set_ids([])`](#replace-or-refill-a-packed-field).
 **On main, unreleased.** The parser checks the length, then skips
 allocating a [separate field group](upb.md#layout-specialization) for
 an empty run. Inline fields keep their existing behavior. Regenerate
-with the same checkout for [your Cargo build](../README.md#quick-start-install-generate-use)
+with the same checkout for [your Cargo build](guides/first-message.md)
 and runtime, or rebuild the [standalone plugin](guides/codegen.md#installation)
 and rerun `protoc`. [Compare the costs](evidence/packed-empty-wire-20261214/README.md)
 or run

@@ -2,6 +2,11 @@
 
 [Results](../benchmarks.md) · [Measurement rules](../benchmark-contract.md)
 
+To verify the [README comparison](../../README.md#benchmarks) without a build,
+run `python3 -B docs/evidence/readme-20261214/summary.py` from the repository
+root. [Rerun both comparisons](../evidence/readme-20261214/README.md#rerun-locally)
+to collect new results.
+
 Run commands from the repository root with Rustup, Python 3 and `protoc`
 installed. Rustup selects Rust 1.100.0 for this checkout. When comparing
 commits in separate worktrees, set `RUSTUP_TOOLCHAIN=1.100.0` for both builds.
