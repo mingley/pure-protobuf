@@ -1764,10 +1764,32 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                     ::pbrs::rt::WIRE_LEN => {
                         let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                         let rest = data.len().saturating_sub(e);
-                        if rest > 2 {
-                            self.cold_mut()
-                                .repeated_foreign_message
-                                .reserve(1 + rest / (e - s + 4).max(1));
+                        let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                        if hint > 4 {
+                            let mut look = &data[e..];
+                            let mut count = 1;
+                            while let [50, first, tail @ ..] = look {
+                                if count == 3 {
+                                    self.cold_mut().repeated_foreign_message.reserve(hint);
+                                    break;
+                                }
+                                if *first >= 128 {
+                                    let mut start = 1;
+                                    let ::core::result::Result::Ok((_, end)) =
+                                        ::pbrs::rt::read_len_span(look, &mut start)
+                                    else {
+                                        break;
+                                    };
+                                    look = &look[end..];
+                                } else if let ::core::option::Option::Some(next) =
+                                    tail.get(*first as usize..)
+                                {
+                                    look = next;
+                                } else {
+                                    break;
+                                }
+                                count += 1;
+                            }
                         }
                         let mut inner = ForeignMessageEditionUnstable::default();
                         let mut ip = 0;
@@ -1781,11 +1803,15 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                             ::core::option::Option::None,
                         )?;
                         self.cold_mut().repeated_foreign_message.push(inner);
-                        while *pos < data.len()
-                            && data[*pos] == ((6 << 3) | ::pbrs::rt::WIRE_LEN) as u8
-                        {
+                        while let [50, first, tail @ ..] = &data[*pos..] {
                             *pos += 1;
-                            let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+                            let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                let s = *pos + 1;
+                                *pos = s + *first as usize;
+                                (s, *pos)
+                            } else {
+                                ::pbrs::rt::read_len_span(data, pos)?
+                            };
                             let mut inner = ForeignMessageEditionUnstable::default();
                             let mut ip = 0;
                             let mut sw = ::core::option::Option::None;

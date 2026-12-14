@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Generated `pbrs` parsers now avoid reserving room for hundreds of
+  children when one to three repeated messages precede a large field.
+  Regenerate your Rust bindings to get the change. The bundled
+  `ListValue` already includes it. Longer runs can still reserve space
+  based on the rest of the input.
+
 - `pbrs` now decodes one-byte `bytes` values from shared input without
   allocating for each value or keeping the input alive. This applies to
   default singular, repeated and map values with `parse_bytes`. Existing

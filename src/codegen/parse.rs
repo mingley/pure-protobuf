@@ -802,15 +802,64 @@ fn repeated_tag_run(num: u32, wire: &str, body: &str) -> String {
     }
 }
 
+fn repeated_len_tag(num: u32) -> (String, usize) {
+    let mut tag = Vec::new();
+    crate::wire::encode_tag(&mut tag, num, crate::wire::WIRE_LEN);
+    let pattern = tag.iter().map(u8::to_string).collect::<Vec<_>>().join(", ");
+    (pattern, tag.len())
+}
+
+/// Typical child vectors start with four slots, leaving one for an append
+/// after three children. Look for a fourth tag before using a larger hint.
+/// Longer runs keep the existing growth policy. Only the merge loop consumes
+/// input, validates each child and adds it to the destination.
+fn emit_repeated_message_run(src: &mut String, num: u32, st: &str, merge: &str) {
+    let runtime = runtime_crate_path();
+    let (pattern, width) = repeated_len_tag(num);
+    let _ = writeln!(
+        src,
+        "                {runtime}::rt::WIRE_LEN => {{
+            let (s, e) = {runtime}::rt::read_len_span(data, pos)?;
+            let rest = data.len().saturating_sub(e);
+            let hint = if rest > 2 {{ 1 + rest / (e - s + 4) }} else {{ 1 }};
+            if hint > 4 {{
+                let mut look = &data[e..];
+                let mut count = 1;
+                while let [{pattern}, first, tail @ ..] = look {{
+                    if count == 3 {{ {st}.reserve(hint); break; }}
+                    if *first >= 128 {{
+                        let mut start = {width};
+                        let ::core::result::Result::Ok((_, end)) = {runtime}::rt::read_len_span(look, &mut start) else {{ break; }};
+                        look = &look[end..];
+                    }} else if let ::core::option::Option::Some(next) = tail.get(*first as usize..) {{
+                        look = next;
+                    }} else {{ break; }}
+                    count += 1;
+                }}
+            }}
+            {merge}
+            while let [{pattern}, first, tail @ ..] = &data[*pos..] {{
+                *pos += {width};
+                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {{
+                    let s = *pos + 1;
+                    *pos = s + *first as usize;
+                    (s, *pos)
+                }} else {{
+                    {runtime}::rt::read_len_span(data, pos)?
+                }};
+                {merge}
+            }}
+        }}"
+    );
+}
+
 /// Count complete, adjacent length-delimited items before reserving storage.
 /// The cursor only skips payloads. It never validates strings or consumes input.
 /// Stop at a different tag, a noncanonical tag or a truncated item and leave
 /// the outer loop to decode it, preserving merge order and error reporting.
 pub(crate) fn emit_repeated_len_run(src: &mut String, num: u32, st: &str, push: &str) {
     let runtime = runtime_crate_path();
-    let mut tag = Vec::new();
-    crate::wire::encode_tag(&mut tag, num, crate::wire::WIRE_LEN);
-    let pattern = tag.iter().map(u8::to_string).collect::<Vec<_>>().join(", ");
+    let (pattern, width) = repeated_len_tag(num);
     // Up to run_end the scan proved every tag and payload boundary. For
     // one-byte lengths the second pass can advance directly on the same
     // immutable input. Longer lengths go through the usual span reader.
@@ -848,8 +897,7 @@ pub(crate) fn emit_repeated_len_run(src: &mut String, num: u32, st: &str, push: 
                 }}
             }}
         }}",
-        width = tag.len(),
-        header = tag.len() + 1,
+        header = width + 1,
     );
 }
 
@@ -915,17 +963,10 @@ pub(crate) fn emit_merge_arm(
                     "                {runtime}::rt::WIRE_SGROUP => {{ let mut inner = {t}::default(); inner.merge_group(data, wire, pos, {num}, depth + 1)?; {st}.push(inner); }}"
                 );
             } else {
-                let run = repeated_tag_run(
-                    num,
-                    &runtime_path("::pbrs::rt::WIRE_LEN"),
-                    &format!(
-                        "let (s, e) = {runtime}::rt::read_len_span(data, pos)?; let mut inner = {t}::default(); let mut ip = 0; let mut sw = {child_wire}; inner.merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, {enforce}, ::core::option::Option::None)?; {st}.push(inner);"
-                    ),
+                let merge = format!(
+                    "let mut inner = {t}::default(); let mut ip = 0; let mut sw = {child_wire}; inner.merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, {enforce}, ::core::option::Option::None)?; {st}.push(inner);"
                 );
-                let _ = writeln!(
-                    src,
-                    "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; let rest = data.len().saturating_sub(e); if rest > 2 {{ {st}.reserve(1 + rest / (e - s + 4).max(1)); }} let mut inner = {t}::default(); let mut ip = 0; let mut sw = {child_wire}; inner.merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, {enforce}, ::core::option::Option::None)?; {st}.push(inner); {run} }}"
-                );
+                emit_repeated_message_run(src, num, &st, &merge);
             }
         } else if f.field_type.is_packable() {
             let unpacked = read_scalar_expr(f.field_type, "data", "pos");

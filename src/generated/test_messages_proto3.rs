@@ -4439,8 +4439,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.values.reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [10, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.values.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 1;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = PbValue::default();
                             let mut ip = 0;
@@ -4454,11 +4478,15 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.values.push(inner);
-                            while *pos < data.len()
-                                && data[*pos] == ((1 << 3) | ::pbrs::rt::WIRE_LEN) as u8
-                            {
+                            while let [10, first, tail @ ..] = &data[*pos..] {
                                 *pos += 1;
-                                let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
                                 let mut inner = PbValue::default();
                                 let mut ip = 0;
                                 let mut sw = ::core::option::Option::None;
@@ -13335,9 +13363,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.repeated_nested_message
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [130, 3, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.repeated_nested_message.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = NestedMessage::default();
                             let mut ip = 0;
@@ -13351,34 +13402,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.repeated_nested_message.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 48 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = NestedMessage::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.repeated_nested_message.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [130, 3, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = NestedMessage::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.repeated_nested_message.push(inner);
                             }
                         }
                         _ => self
@@ -13392,10 +13436,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_foreign_message
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [138, 3, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_foreign_message.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = ForeignMessage::default();
                             let mut ip = 0;
@@ -13409,34 +13475,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_foreign_message.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 49 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = ForeignMessage::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_foreign_message.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [138, 3, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = ForeignMessage::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_foreign_message.push(inner);
                             }
                         }
                         _ => self
@@ -16003,10 +16062,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_bool_wrapper
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [154, 13, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_bool_wrapper.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = BoolValue::default();
                             let mut ip = 0;
@@ -16020,34 +16101,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_bool_wrapper.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 211 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = BoolValue::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_bool_wrapper.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [154, 13, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = BoolValue::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_bool_wrapper.push(inner);
                             }
                         }
                         _ => self
@@ -16061,10 +16135,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_int32_wrapper
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [162, 13, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_int32_wrapper.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = Int32Value::default();
                             let mut ip = 0;
@@ -16078,34 +16174,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_int32_wrapper.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 212 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = Int32Value::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_int32_wrapper.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [162, 13, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = Int32Value::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_int32_wrapper.push(inner);
                             }
                         }
                         _ => self
@@ -16119,10 +16208,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_int64_wrapper
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [170, 13, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_int64_wrapper.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = Int64Value::default();
                             let mut ip = 0;
@@ -16136,34 +16247,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_int64_wrapper.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 213 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = Int64Value::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_int64_wrapper.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [170, 13, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = Int64Value::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_int64_wrapper.push(inner);
                             }
                         }
                         _ => self
@@ -16177,10 +16281,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_uint32_wrapper
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [178, 13, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_uint32_wrapper.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = UInt32Value::default();
                             let mut ip = 0;
@@ -16194,34 +16320,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_uint32_wrapper.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 214 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = UInt32Value::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_uint32_wrapper.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [178, 13, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = UInt32Value::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_uint32_wrapper.push(inner);
                             }
                         }
                         _ => self
@@ -16235,10 +16354,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_uint64_wrapper
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [186, 13, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_uint64_wrapper.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = UInt64Value::default();
                             let mut ip = 0;
@@ -16252,34 +16393,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_uint64_wrapper.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 215 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = UInt64Value::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_uint64_wrapper.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [186, 13, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = UInt64Value::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_uint64_wrapper.push(inner);
                             }
                         }
                         _ => self
@@ -16293,10 +16427,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_float_wrapper
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [194, 13, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_float_wrapper.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = FloatValue::default();
                             let mut ip = 0;
@@ -16310,34 +16466,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_float_wrapper.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 216 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = FloatValue::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_float_wrapper.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [194, 13, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = FloatValue::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_float_wrapper.push(inner);
                             }
                         }
                         _ => self
@@ -16351,10 +16500,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_double_wrapper
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [202, 13, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_double_wrapper.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = DoubleValue::default();
                             let mut ip = 0;
@@ -16368,34 +16539,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_double_wrapper.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 217 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = DoubleValue::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_double_wrapper.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [202, 13, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = DoubleValue::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_double_wrapper.push(inner);
                             }
                         }
                         _ => self
@@ -16409,10 +16573,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_string_wrapper
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [210, 13, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_string_wrapper.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = StringValue::default();
                             let mut ip = 0;
@@ -16426,34 +16612,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_string_wrapper.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 218 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = StringValue::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_string_wrapper.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [210, 13, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = StringValue::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_string_wrapper.push(inner);
                             }
                         }
                         _ => self
@@ -16467,10 +16646,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_bytes_wrapper
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [218, 13, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_bytes_wrapper.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = BytesValue::default();
                             let mut ip = 0;
@@ -16484,34 +16685,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_bytes_wrapper.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 219 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = BytesValue::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_bytes_wrapper.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [218, 13, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = BytesValue::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_bytes_wrapper.push(inner);
                             }
                         }
                         _ => self
@@ -16835,10 +17029,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_duration
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [186, 19, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_duration.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = Duration::default();
                             let mut ip = 0;
@@ -16852,34 +17068,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_duration.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 311 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = Duration::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_duration.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [186, 19, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = Duration::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_duration.push(inner);
                             }
                         }
                         _ => self
@@ -16893,10 +17102,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_timestamp
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [194, 19, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_timestamp.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = Timestamp::default();
                             let mut ip = 0;
@@ -16910,34 +17141,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_timestamp.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 312 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = Timestamp::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_timestamp.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [194, 19, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = Timestamp::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_timestamp.push(inner);
                             }
                         }
                         _ => self
@@ -16951,10 +17175,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_fieldmask
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [202, 19, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_fieldmask.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = FieldMask::default();
                             let mut ip = 0;
@@ -16968,34 +17214,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_fieldmask.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 313 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = FieldMask::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_fieldmask.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [202, 19, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = FieldMask::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_fieldmask.push(inner);
                             }
                         }
                         _ => self
@@ -17009,10 +17248,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_any
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [218, 19, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_any.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = Any::default();
                             let mut ip = 0;
@@ -17026,34 +17287,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_any.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 315 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = Any::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_any.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [218, 19, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = Any::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_any.push(inner);
                             }
                         }
                         _ => self
@@ -17067,10 +17321,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_value
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [226, 19, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_value.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = PbValue::default();
                             let mut ip = 0;
@@ -17084,34 +17360,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_value.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 316 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = PbValue::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_value.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [226, 19, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = PbValue::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_value.push(inner);
                             }
                         }
                         _ => self
@@ -17125,10 +17394,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_list_value
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [234, 19, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_list_value.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = ListValue::default();
                             let mut ip = 0;
@@ -17142,34 +17433,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_list_value.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 317 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = ListValue::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_list_value.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [234, 19, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = ListValue::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_list_value.push(inner);
                             }
                         }
                         _ => self
@@ -17183,10 +17467,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_empty
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [242, 19, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_empty.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = Empty::default();
                             let mut ip = 0;
@@ -17200,34 +17506,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_empty.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 318 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = Empty::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_empty.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [242, 19, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = Empty::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_empty.push(inner);
                             }
                         }
                         _ => self
@@ -17241,10 +17540,32 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_struct
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [162, 20, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_struct.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = Struct::default();
                             let mut ip = 0;
@@ -17258,34 +17579,27 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_struct.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 324 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = Struct::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_struct.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [162, 20, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = Struct::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_struct.push(inner);
                             }
                         }
                         _ => self

@@ -2210,16 +2210,16 @@ fn one_byte_values_need_no_more_storage_requests_than_empty_values()
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
 fn repeated_runs_ignore_unrelated_payload_size() {
-    use pbrs::gencode::{FieldMask, TestAllTypesProto3};
+    use pbrs::gencode::{FieldMask, ListValue, TestAllTypesProto3};
     use pbrs::rt::{Bytes, encode_len_field};
     use pbrs::{Parse, Serialize};
 
-    fn check<M: Parse + Serialize>(field: u32, sibling: u32) {
+    fn check<M: Parse + Serialize>(field: u32, sibling: u32, items: &[&[u8]], counts: &[usize]) {
         let mut other = Vec::new();
         encode_len_field(&mut other, sibling, &[7; 4096]);
         for shared in [false, true] {
             let parse = |wire: Vec<u8>| {
-                let wire = Bytes::from(wire);
+                let wire = Bytes::from_owner(wire);
                 let (message, calls, bytes) = measure_storage(|| {
                     if shared {
                         M::parse_bytes(wire.clone())
@@ -2231,28 +2231,65 @@ fn repeated_runs_ignore_unrelated_payload_size() {
             };
             // Same message in both orders. Moving the large field behind
             // the run must not inflate its initial reservation.
-            for n in [1, 2, 4, 32] {
-                for lengths in [[1; 4], [0, 3, 1, 128]] {
-                    let mut run = Vec::new();
-                    for i in 0..n {
-                        encode_len_field(&mut run, field, &[b'a'; 128][..lengths[i % 4]]);
-                    }
-                    let (before, calls, bytes) = parse([other.as_slice(), &run].concat());
-                    let (after, next_calls, next_bytes) = parse([run.as_slice(), &other].concat());
-                    assert_eq!(before, after);
-                    assert!(
-                        next_bytes <= bytes && next_calls <= calls,
-                        "field {field}, shared={shared}, n={n}, lengths={lengths:?}: \
-                         {calls} calls / {bytes} bytes -> {next_calls} calls / {next_bytes} bytes"
-                    );
+            for &n in counts {
+                let mut run = Vec::new();
+                for i in 0..n {
+                    encode_len_field(&mut run, field, items[i % items.len()]);
                 }
+                let (before, calls, bytes) = parse([other.as_slice(), &run].concat());
+                let (after, next_calls, next_bytes) = parse([run.as_slice(), &other].concat());
+                assert_eq!(before, after);
+                assert!(
+                    next_bytes <= bytes && next_calls <= calls,
+                    "field {field}, shared={shared}, n={n}: \
+                         {calls} calls / {bytes} bytes -> {next_calls} calls / {next_bytes} bytes"
+                );
             }
         }
     }
 
-    check::<FieldMask>(1, 2); // paths, then an unknown field
-    check::<TestAllTypesProto3>(44, 15); // repeated_string, optional_bytes
-    check::<TestAllTypesProto3>(45, 15); // repeated_bytes, optional_bytes
+    let counts = &[1, 2, 4, 32];
+    for items in [[b"a".as_slice(); 4], [b"", b"abc", b"a", &[b'a'; 128]]] {
+        check::<FieldMask>(1, 2, &items, counts); // paths, then an unknown field
+        check::<TestAllTypesProto3>(44, 15, &items, counts); // repeated_string, optional_bytes
+        check::<TestAllTypesProto3>(45, 15, &items, counts); // repeated_bytes, optional_bytes
+    }
+    // ListValue.values and TestAllTypesProto3.repeated_nested_message.
+    // A 127-byte string makes a child with a two-byte length.
+    let mut long = Vec::new();
+    encode_len_field(&mut long, 3, &[b'a'; 127]);
+    let short = &[1, 2, 3];
+    for item in [b"".as_slice(), b"\x20\x01"] {
+        check::<ListValue>(1, 2, &[item, &long, item], short);
+        check::<ListValue>(1, 2, &[item], short);
+    }
+    check::<TestAllTypesProto3>(48, 15, &[b"\x08\x01", b"\x08\x02", b""], short);
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
+fn repeated_child_merge_keeps_completed_children_on_error() {
+    use pbrs::gencode::TestAllTypesProto3;
+    use pbrs::rt::Bytes;
+    use pbrs::{ClearAndParse, Parse};
+
+    for shared in [false, true] {
+        let mut m = TestAllTypesProto3::parse(b"\x82\x03\x02\x08\x01").unwrap();
+        // First a non-minimal length, then a non-minimal tag for field 48.
+        // The last child's outer length is valid, but its varint is missing.
+        let input = b"\x82\x03\x02\x08\x02\x82\x03\x80\x00\x82\x83\x00\x02\x08\x03\x82\x03\x01\x08";
+        let result = if shared {
+            m.merge_from_bytes_shared(Bytes::from_static(input))
+        } else {
+            m.merge_from_bytes(input)
+        };
+        assert!(result.is_err());
+        let values: Vec<_> = m.repeated_nested_message().iter().map(|k| k.a()).collect();
+        assert_eq!(values, [1, 2, 0, 3]);
+        m.repeated_nested_message_mut()
+            .push(pbrs::gencode::NestedMessage::new());
+        assert_eq!(m.repeated_nested_message().len(), 5);
+    }
 }
 
 #[cfg(all(feature = "conformance", pbrs_std))]

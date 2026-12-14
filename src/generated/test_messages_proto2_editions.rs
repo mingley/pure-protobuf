@@ -12844,9 +12844,32 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.repeated_nested_message
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [130, 3, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.repeated_nested_message.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = TestAllTypesProto2NestedMessage::default();
                             let mut ip = 0;
@@ -12860,34 +12883,27 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.repeated_nested_message.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 48 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = TestAllTypesProto2NestedMessage::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.repeated_nested_message.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [130, 3, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = TestAllTypesProto2NestedMessage::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.repeated_nested_message.push(inner);
                             }
                         }
                         _ => self
@@ -12901,10 +12917,32 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
-                                self.cold_mut()
-                                    .repeated_foreign_message
-                                    .reserve(1 + rest / (e - s + 4).max(1));
+                            let hint = if rest > 2 { 1 + rest / (e - s + 4) } else { 1 };
+                            if hint > 4 {
+                                let mut look = &data[e..];
+                                let mut count = 1;
+                                while let [138, 3, first, tail @ ..] = look {
+                                    if count == 3 {
+                                        self.cold_mut().repeated_foreign_message.reserve(hint);
+                                        break;
+                                    }
+                                    if *first >= 128 {
+                                        let mut start = 2;
+                                        let ::core::result::Result::Ok((_, end)) =
+                                            ::pbrs::rt::read_len_span(look, &mut start)
+                                        else {
+                                            break;
+                                        };
+                                        look = &look[end..];
+                                    } else if let ::core::option::Option::Some(next) =
+                                        tail.get(*first as usize..)
+                                    {
+                                        look = next;
+                                    } else {
+                                        break;
+                                    }
+                                    count += 1;
+                                }
                             }
                             let mut inner = ForeignMessageProto2::default();
                             let mut ip = 0;
@@ -12918,34 +12956,27 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                                 ::core::option::Option::None,
                             )?;
                             self.cold_mut().repeated_foreign_message.push(inner);
-                            while *pos < data.len() {
-                                let save = *pos;
-                                match ::pbrs::rt::decode_tag(data, pos) {
-                                    ::core::result::Result::Ok((n2, w2))
-                                        if n2 == 49 && w2 == ::pbrs::rt::WIRE_LEN =>
-                                    {
-                                        let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                                        let mut inner = ForeignMessageProto2::default();
-                                        let mut ip = 0;
-                                        let mut sw = ::core::option::Option::None;
-                                        inner.merge_inner(
-                                            &data[s..e],
-                                            &mut sw,
-                                            &mut ip,
-                                            depth + 1,
-                                            true,
-                                            ::core::option::Option::None,
-                                        )?;
-                                        self.cold_mut().repeated_foreign_message.push(inner);
-                                    }
-                                    ::core::result::Result::Ok(_) => {
-                                        *pos = save;
-                                        break;
-                                    }
-                                    ::core::result::Result::Err(e) => {
-                                        return ::core::result::Result::Err(e)
-                                    }
-                                }
+                            while let [138, 3, first, tail @ ..] = &data[*pos..] {
+                                *pos += 2;
+                                let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
+                                    let s = *pos + 1;
+                                    *pos = s + *first as usize;
+                                    (s, *pos)
+                                } else {
+                                    ::pbrs::rt::read_len_span(data, pos)?
+                                };
+                                let mut inner = ForeignMessageProto2::default();
+                                let mut ip = 0;
+                                let mut sw = ::core::option::Option::None;
+                                inner.merge_inner(
+                                    &data[s..e],
+                                    &mut sw,
+                                    &mut ip,
+                                    depth + 1,
+                                    true,
+                                    ::core::option::Option::None,
+                                )?;
+                                self.cold_mut().repeated_foreign_message.push(inner);
                             }
                         }
                         _ => self
