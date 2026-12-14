@@ -449,6 +449,51 @@ fn packed_split_growth_respects_payload_boundaries() -> Result<(), pbrs::ParseEr
     Ok(())
 }
 
+#[test]
+fn single_byte_packed_integers_reuse_reserved_output() {
+    use pbrs::rt::{PackedCodec, VarintI32, VarintI64, VarintU32, VarintU64, ZigZag32, ZigZag64};
+
+    fn check<C: PackedCodec>(expected: impl Fn(u8) -> C::Elem)
+    where
+        C::Elem: std::fmt::Debug,
+    {
+        for byte in 0..=u8::MAX {
+            let input = [byte];
+            let mut fresh = Vec::new();
+            let mut reserved = Vec::with_capacity(4);
+            let (first, allocations) = measure(|| C::decode(black_box(&input), &mut fresh));
+            let (second, reused) = measure(|| C::decode(black_box(&input), &mut reserved));
+            assert_eq!(reused, 0);
+            if byte < 128 {
+                assert!(allocations <= 1);
+                first.unwrap();
+                second.unwrap();
+                assert_eq!(fresh, [expected(byte)]);
+                assert_eq!(reserved, fresh);
+                let (next, calls) = measure(|| C::decode(&[1], &mut fresh));
+                next.unwrap();
+                assert_eq!(calls, 0);
+                assert_eq!(fresh, [expected(byte), expected(1)]);
+            } else {
+                assert!(first.is_err() && second.is_err());
+                assert!(fresh.is_empty() && reserved.is_empty());
+                assert_eq!(allocations, 0);
+            }
+        }
+        // A truncated suffix cannot erase the complete first value.
+        let mut output = Vec::new();
+        assert!(C::decode(&[1, 0x80], &mut output).is_err());
+        assert_eq!(output, [expected(1)]);
+    }
+
+    check::<VarintI32>(i32::from);
+    check::<VarintI64>(i64::from);
+    check::<VarintU32>(u32::from);
+    check::<VarintU64>(u64::from);
+    check::<ZigZag32>(|b| i32::from(b >> 1) ^ -i32::from(b & 1));
+    check::<ZigZag64>(|b| i64::from(b >> 1) ^ -i64::from(b & 1));
+}
+
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
 fn split_varint_runs_reuse_the_field_after_the_first_payload() -> Result<(), pbrs::ParseError> {
