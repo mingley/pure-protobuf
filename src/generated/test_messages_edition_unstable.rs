@@ -1176,9 +1176,12 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         }
         /// Sets the value of `repeated_int32`.
         pub fn set_repeated_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_int32 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().repeated_int32 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `repeated_foreign_message` (number 6).
         ///
@@ -1225,9 +1228,12 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
             &mut self,
             v: impl ::core::iter::IntoIterator<Item = i32>,
         ) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_foreign_enum =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().repeated_foreign_enum = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Map
         ///

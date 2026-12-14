@@ -1163,6 +1163,39 @@ fn encoding_edited_packed_ids_skips_intermediate_buffer_growth() {
 
 #[cfg(feature = "conformance")]
 #[test]
+fn empty_packed_setters_leave_absent_storage_unallocated() -> Result<(), pbrs::SerializeError> {
+    use pbrs::{Serialize, gencode::TestAllTypesProto3};
+
+    let mut message = TestAllTypesProto3::new();
+    message.set_optional_int32(7);
+    assert_eq!(message.serialize()?, [8, 7]);
+    let mut polled = false;
+    let empty = std::iter::from_fn(|| {
+        polled = true;
+        None
+    });
+    let ((), calls) = measure(|| {
+        black_box(&mut message).set_packed_int32([]);
+        black_box(&mut message).set_packed_bool(empty);
+    });
+    assert!(polled);
+    assert_eq!(calls, 0);
+    assert_eq!(message.serialize()?, [8, 7]);
+
+    // A zero lower bound also permits a nonempty iterator.
+    let mut next = Some(5);
+    message.set_packed_int32(std::iter::from_fn(|| next.take()));
+    assert_eq!(message.serialize()?, [8, 7, 0xda, 4, 1, 5]);
+    message.set_packed_bool([true]);
+    let ((), calls) = measure(|| message.set_packed_int32([]));
+    assert_eq!(calls, 0);
+    assert!(message.packed_int32().is_empty());
+    assert_eq!(message.serialize()?, [8, 7, 0xba, 5, 1, 1]);
+    Ok(())
+}
+
+#[cfg(feature = "conformance")]
+#[test]
 fn replacing_an_unread_packed_field_with_empty_needs_no_allocation() -> Result<(), pbrs::ParseError>
 {
     use pbrs::{Parse, Serialize, gencode::TestAllTypesProto3};

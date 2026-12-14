@@ -849,7 +849,18 @@ pub(crate) fn emit_accessors(
             "    pub fn {id}_mut(&mut self) -> {runtime}::RepeatedMut<'_, {t}> {{ self.cached_size.dirty(); {st}.as_mut() }}"
         );
         emit_set_doc(src, desc, f);
-        if is_packed_scalar(f) {
+        if is_packed_scalar(f) && cold.stored_cold(f) {
+            // Finish collection before replacing the field. No cold storage
+            // means an empty input already matches the stored value.
+            let _ = writeln!(
+                src,
+                "    pub fn set_{m}(&mut self, v: impl ::core::iter::IntoIterator<Item = {t}>) {{ \
+                 let values: {runtime}::Repeated<_> = v.into_iter().collect(); \
+                 if values.is_empty() && self.cold.is_none() {{ return; }} \
+                 self.cached_size.dirty(); \
+                 {st} = {runtime}::rt::Packed::from_repeated(values); }}"
+            );
+        } else if is_packed_scalar(f) {
             let _ = writeln!(
                 src,
                 "    pub fn set_{m}(&mut self, v: impl ::core::iter::IntoIterator<Item = {t}>) {{ self.cached_size.dirty(); {st} = {runtime}::rt::Packed::from_repeated(v.into_iter().collect()); }}"

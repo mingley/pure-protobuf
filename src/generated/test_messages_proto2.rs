@@ -9668,9 +9668,12 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
         /// Sets the value of `packed_int32`.
         pub fn set_packed_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_int32 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_int32 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_int64` (number 76).
         ///
@@ -9688,9 +9691,12 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
         /// Sets the value of `packed_int64`.
         pub fn set_packed_int64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_int64 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_int64 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_uint32` (number 77).
         ///
@@ -9708,9 +9714,12 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
         /// Sets the value of `packed_uint32`.
         pub fn set_packed_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_uint32 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_uint32 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_uint64` (number 78).
         ///
@@ -9728,9 +9737,12 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
         /// Sets the value of `packed_uint64`.
         pub fn set_packed_uint64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_uint64 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_uint64 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_sint32` (number 79).
         ///
@@ -9748,9 +9760,12 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
         /// Sets the value of `packed_sint32`.
         pub fn set_packed_sint32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_sint32 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_sint32 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_sint64` (number 80).
         ///
@@ -9768,9 +9783,12 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
         /// Sets the value of `packed_sint64`.
         pub fn set_packed_sint64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_sint64 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_sint64 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_fixed32` (number 81).
         ///
@@ -9820,9 +9838,12 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
         /// Sets the value of `packed_sfixed32`.
         pub fn set_packed_sfixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_sfixed32 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_sfixed32 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_sfixed64` (number 84).
         ///
@@ -9840,9 +9861,12 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
         /// Sets the value of `packed_sfixed64`.
         pub fn set_packed_sfixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_sfixed64 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_sfixed64 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_float` (number 85).
         ///
@@ -9876,9 +9900,12 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
         /// Sets the value of `packed_double`.
         pub fn set_packed_double(&mut self, v: impl ::core::iter::IntoIterator<Item = f64>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_double =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_double = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_bool` (number 87).
         ///
@@ -9896,9 +9923,12 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
         /// Sets the value of `packed_bool`.
         pub fn set_packed_bool(&mut self, v: impl ::core::iter::IntoIterator<Item = bool>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_bool =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_bool = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_nested_enum` (number 88).
         ///
@@ -9916,9 +9946,12 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         }
         /// Sets the value of `packed_nested_enum`.
         pub fn set_packed_nested_enum(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_nested_enum =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_nested_enum = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Unpacked
         ///

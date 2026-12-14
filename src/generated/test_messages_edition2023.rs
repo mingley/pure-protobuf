@@ -2365,9 +2365,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `repeated_int32`.
         pub fn set_repeated_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_int32 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().repeated_int32 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `repeated_int64` (number 32).
         ///
@@ -2385,9 +2388,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `repeated_int64`.
         pub fn set_repeated_int64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_int64 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().repeated_int64 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `repeated_uint32` (number 33).
         ///
@@ -2405,9 +2411,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `repeated_uint32`.
         pub fn set_repeated_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_uint32 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().repeated_uint32 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `repeated_uint64` (number 34).
         ///
@@ -2425,9 +2434,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `repeated_uint64`.
         pub fn set_repeated_uint64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_uint64 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().repeated_uint64 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `repeated_sint32` (number 35).
         ///
@@ -2445,9 +2457,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `repeated_sint32`.
         pub fn set_repeated_sint32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_sint32 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().repeated_sint32 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `repeated_sint64` (number 36).
         ///
@@ -2465,9 +2480,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `repeated_sint64`.
         pub fn set_repeated_sint64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_sint64 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().repeated_sint64 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `repeated_fixed32` (number 37).
         ///
@@ -2485,9 +2503,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `repeated_fixed32`.
         pub fn set_repeated_fixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_fixed32 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().repeated_fixed32 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `repeated_fixed64` (number 38).
         ///
@@ -2505,9 +2526,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `repeated_fixed64`.
         pub fn set_repeated_fixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_fixed64 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().repeated_fixed64 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `repeated_sfixed32` (number 39).
         ///
@@ -2525,9 +2549,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `repeated_sfixed32`.
         pub fn set_repeated_sfixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_sfixed32 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().repeated_sfixed32 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `repeated_sfixed64` (number 40).
         ///
@@ -2545,9 +2572,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `repeated_sfixed64`.
         pub fn set_repeated_sfixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_sfixed64 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().repeated_sfixed64 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `repeated_float` (number 41).
         ///
@@ -2565,9 +2595,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `repeated_float`.
         pub fn set_repeated_float(&mut self, v: impl ::core::iter::IntoIterator<Item = f32>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_float =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().repeated_float = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `repeated_double` (number 42).
         ///
@@ -2585,9 +2618,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `repeated_double`.
         pub fn set_repeated_double(&mut self, v: impl ::core::iter::IntoIterator<Item = f64>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_double =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().repeated_double = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `repeated_bool` (number 43).
         ///
@@ -2605,9 +2641,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `repeated_bool`.
         pub fn set_repeated_bool(&mut self, v: impl ::core::iter::IntoIterator<Item = bool>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_bool =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().repeated_bool = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `repeated_string` (number 44).
         ///
@@ -2708,9 +2747,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `repeated_nested_enum`.
         pub fn set_repeated_nested_enum(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_nested_enum =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().repeated_nested_enum = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `repeated_foreign_enum` (number 52).
         ///
@@ -2731,9 +2773,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             &mut self,
             v: impl ::core::iter::IntoIterator<Item = i32>,
         ) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_foreign_enum =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().repeated_foreign_enum = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `repeated_string_piece` (number 54).
         ///
@@ -3131,9 +3176,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `packed_int32`.
         pub fn set_packed_int32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_int32 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_int32 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_int64` (number 76).
         ///
@@ -3151,9 +3199,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `packed_int64`.
         pub fn set_packed_int64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_int64 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_int64 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_uint32` (number 77).
         ///
@@ -3171,9 +3222,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `packed_uint32`.
         pub fn set_packed_uint32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_uint32 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_uint32 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_uint64` (number 78).
         ///
@@ -3191,9 +3245,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `packed_uint64`.
         pub fn set_packed_uint64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_uint64 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_uint64 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_sint32` (number 79).
         ///
@@ -3211,9 +3268,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `packed_sint32`.
         pub fn set_packed_sint32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_sint32 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_sint32 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_sint64` (number 80).
         ///
@@ -3231,9 +3291,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `packed_sint64`.
         pub fn set_packed_sint64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_sint64 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_sint64 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_fixed32` (number 81).
         ///
@@ -3283,9 +3346,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `packed_sfixed32`.
         pub fn set_packed_sfixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_sfixed32 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_sfixed32 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_sfixed64` (number 84).
         ///
@@ -3303,9 +3369,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `packed_sfixed64`.
         pub fn set_packed_sfixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_sfixed64 =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_sfixed64 = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_float` (number 85).
         ///
@@ -3339,9 +3408,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `packed_double`.
         pub fn set_packed_double(&mut self, v: impl ::core::iter::IntoIterator<Item = f64>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_double =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_double = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_bool` (number 87).
         ///
@@ -3359,9 +3431,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `packed_bool`.
         pub fn set_packed_bool(&mut self, v: impl ::core::iter::IntoIterator<Item = bool>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_bool =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_bool = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Field `packed_nested_enum` (number 88).
         ///
@@ -3379,9 +3454,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         }
         /// Sets the value of `packed_nested_enum`.
         pub fn set_packed_nested_enum(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
+            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
+            if values.is_empty() && self.cold.is_none() {
+                return;
+            }
             self.cached_size.dirty();
-            self.cold_mut().packed_nested_enum =
-                ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
+            self.cold_mut().packed_nested_enum = ::pbrs::rt::Packed::from_repeated(values);
         }
         /// Unpacked
         ///
