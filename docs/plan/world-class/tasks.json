@@ -5469,6 +5469,59 @@
    ]
   },
   {
+   "id": "PK-04bm",
+   "title": "Check whether bounding reservations after four children helps short and long runs",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04bl"
+   ],
+   "read": [
+    "src/repeated.rs",
+    "src/wire.rs",
+    "tests/proof/codec_benchmark/",
+    "docs/evidence/repeated-child-runs-20261214/",
+    "docs/evidence/repeated-child-growth-20261214/",
+    "src/codegen/parse.rs"
+   ],
+   "write": [
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "docs/evidence/repeated-child-limit-20261214/"
+   ],
+   "deliverable": "Measure the fifth-child reservation jump against Prost. Test a flat cap and a fifth-child lookahead on the same generated fixture. Retain the controls and reproduction commands for any rejected trials.",
+   "accept": [
+    "Record requests, operation counts and instruction cost on generated messages with five children, plus four, long runs and both field widths. Check the next growth boundary and the same input without a large sibling.",
+    "Compare the same input against pinned main and Prost. Check edited messages, writes and splits, and keep any trial losing calls or bytes on longer lists out of production. Provide a cheap local replay.",
+    "For a shipping change check regeneration, affected runtime and proof tests, minimum Rust, official conformance and documentation. Record limits, tradeoffs and the next comparison."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A4",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "Dev-loop at 93d6b712ca443380efaf9ccfd9f0da3cf1cf4848. See docs/evidence/repeated-child-limit-20261214/README.md. With five small children at field 48 before a shared 4 KiB payload, generated pbrs and Prost 0.14.4 each made two allocation calls. Requested bytes were 49,488 and 384 respectively. On two CPU assignments in two runs, pbrs reached 0.97–1.02× Prost speed for parsing and 0.85–0.88× for parse plus read.",
+    "Both experiments remain outside the shipping code. A cap of 128 increased allocation calls on 31 of 108 cases. An append followed by a merge on the same message exposed growth starting at 127 children. Reading the fifth short length cut requested bytes to 1,248 but raised the field-48 parse from 1,933 to 2,129 Callgrind instructions and took 6–11% longer. Compare a split of 5 + 16 with 5 + 10 and test wide fifth lengths before another change.",
+    "Reproduce with bash docs/evidence/repeated-child-limit-20261214/build.sh by absolute path from a fresh scratch directory. The guide lists screen.py and time_cases.py. The six binaries, allocation calls and bytes and 12 instruction profiles per build reproduced exactly on the same host. Run python3 -B docs/evidence/repeated-child-limit-20261214/report.py --case sharehighafter127 and python3 -B docs/evidence/repeated-child-limit-20261214/test_report.py. The core library and both repeated_child tests passed. No generated binding, runtime or protocol change."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

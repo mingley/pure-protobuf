@@ -837,22 +837,22 @@ the latest change cuts requests from **49,416 to 1,032 bytes**. Prost
 requests 128 bytes. Parsing in pbrs was 5–14% faster than before and
 reached 65–69% of Prost's speed in this local comparison.
 
-The parser leaves room for another eight children after the payload,
-an append and a one-child merge in this example. **Five or more
-consecutive children** can still trigger an estimate based on the rest
-of the input. Check `after5` and `after32` before estimating memory use
-for larger batches.
+**The fifth child changes the estimate.** Five children at field 48 before
+a 4 KiB payload requested 49,488 bytes in pbrs and 384 in Prost. Parsing
+was close on this host. Reading every child favored Prost and writing to
+a reused buffer favored pbrs. [Compare both trials and see why they were
+held](evidence/repeated-child-limit-20261214/README.md).
 
-To compare parse costs, use `after4` for four children before the payload
-and `double4` for four before and eight after. These commands read saved
-local measurements without building the consumer.
+Read the saved measurements without building a benchmark. The first
+command checks four children before the payload and eight after it.
+The next two check five children and an append followed by a merge
+near the trial's 128-entry reservation limit.
 
 ```sh
-study=docs/evidence/repeated-child-growth-20261214
-python3 -B "$study/growth.py" --case sharelowafter4
-python3 -B "$study/growth.py" --case sharelowdouble4
-python3 -B "$study/growth.py" --case sharelowafter5
-python3 -B "$study/growth.py" --summary
+python3 -B docs/evidence/repeated-child-growth-20261214/growth.py --case sharelowdouble4
+study=docs/evidence/repeated-child-limit-20261214
+python3 -B "$study/report.py" --case sharehighafter5
+python3 -B "$study/report.py" --case sharehighafter127
 ```
 
 ### Repeated strings or bytes next to a large payload
