@@ -1,0 +1,53 @@
+--- a/src/codegen/encode.rs
++++ b/src/codegen/encode.rs
+@@ -283,6 +283,14 @@
+         let kty = map_key_ty(f);
+         let vty = map_val_ty(f);
+         let _ = writeln!(src, "        if !{fld}.is_empty() {{");
++        if kty == FieldType::String && vty == FieldType::String && !super::btree::is_btree_map(f) {
++            let _ = writeln!(
++                src,
++                "            {runtime}::rt::encode_string_map(out, {num}, {fld}.pairs());"
++            );
++            let _ = writeln!(src, "        }}");
++            return;
++        }
+         let _ = writeln!(src, "        for (k, v) in {fld}.pairs() {{");
+         let _ = writeln!(
+             src,
+--- a/src/rt.rs
++++ b/src/rt.rs
+@@ -37,6 +37,33 @@
+ };
+ pub use bytes::Bytes;
+
++/// Write the original stored pairs, including both fields of each entry.
++#[doc(hidden)]
++#[inline(never)]
++pub fn encode_string_map(out: &mut impl WireOut, number: u32, entries: &[(LazyStr, LazyStr)]) {
++    for (key, value) in entries {
++        let key = key.as_bytes();
++        let value = value.as_bytes();
++        // A one-byte length for each string leaves four bytes of overhead.
++        // The enclosing message can still require a two-byte length.
++        if (key.len() | value.len()) < 128 {
++            encode_len_header(out, number, (key.len() + value.len() + 4) as u64);
++            out.push(10);
++            out.push(key.len() as u8);
++            out.extend_from_slice(key);
++            out.push(18);
++            out.push(value.len() as u8);
++            out.extend_from_slice(value);
++            continue;
++        }
++        let inner =
++            key_len_value_len(1, key.len() as u64) + key_len_value_len(2, value.len() as u64);
++        encode_len_header(out, number, inner);
++        encode_len_field(out, 1, key);
++        encode_len_field(out, 2, value);
++    }
++}
++
+ /// Encoded-size cache (C++ `cached_size_`). Ignored by `PartialEq`.
+ #[cfg(any(pbrs_std, target_has_atomic = "64"))]
+ #[derive(Debug)]

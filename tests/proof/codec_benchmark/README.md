@@ -77,3 +77,15 @@ manifest=tests/proof/codec_benchmark/Cargo.toml
 cargo test --locked --manifest-path "$manifest" --test output
 cargo test --locked --manifest-path "$manifest" --features owned-messages --test output
 ```
+
+For multiple headers, compare decoded messages. Prost's default map
+can emit the same entries in a different order. The second test starts
+with zero, one, four or sixteen headers and checks that edits to one
+key leave the other headers and neighboring fields intact. It also
+checks the buffer capacity and the length of the appended message.
+Run the [ordered-map check](../../../docs/evidence/string-map-output-20261214/ordered.sh)
+to repeat both profiles with `Config::btree_map` on both generators.
+
+```sh
+bash docs/evidence/string-map-output-20261214/ordered.sh
+```

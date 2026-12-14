@@ -4976,6 +4976,62 @@
    ]
   },
   {
+   "id": "PK-04bd",
+   "title": "Measure an isolated string map writer across map sizes and field numbers",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04bc"
+   ],
+   "read": [
+    "docs/evidence/packed-output-cost-20261214/",
+    "src/codegen/encode.rs",
+    "src/map.rs",
+    "src/tree_map.rs",
+    "src/rt.rs",
+    "tests/proof/codec_benchmark/src/"
+   ],
+   "write": [
+    "docs/evidence/string-map-output-20261214/",
+    "tests/proof/codec_benchmark/tests/output.rs",
+    "tests/proof/codec_benchmark/README.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Compare a shared writer for ordinary string maps with generated loops. Include absent maps and short and long entries, and check encoded content with Prost. Keep production source unchanged unless the work and qualification gates pass.",
+   "accept": [
+    "Exercise zero, one, four and sixteen headers through generated APIs. Check default and tree map roundtrips, edits and preservation of the caller's buffer. Distinguish serialization order from decoded content.",
+    "Compare instructions, allocations and code size on two links. Keep the five wide IDs and header-free messages as controls. Collect timing only for a candidate that passes work checks.",
+    "Report the source, reproducible comparisons, disqualifying losses, limits and next step. Preserve current map default semantics."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "Test e3e5c75447590933ace3bc261a0689e691e41f75 over aa69302fd13e9f24620de62ca7bdacb159c66f96. Run cargo test --locked --manifest-path tests/proof/codec_benchmark/Cargo.toml --test output, repeat with --features owned-messages, then run bash docs/evidence/string-map-output-20261214/ordered.sh. Insert and replace a header among zero, one, four and sixteen entries. Prost 0.14.4 checks both input paths, sibling fields and length changes through 128 bytes. The caller's prefix and capacity survive.",
+    "Read docs/evidence/string-map-output-20261214/README.md and run python3 -B docs/evidence/string-map-output-20261214/maps.py. The benchmark uses e149ba3d84318c38626c8dc6f9aef7669f4a2a7d with unchanged runtime and generator on this base. Two links, 26 checked second-write cases, separate allocation counts, Rust 1.100.0, protoc 35.1 and Valgrind 3.24.0. The report rejects duplicated trial binaries.",
+    "PK-04bd, A2/A13 and B3/B8. The shared loop saved 1664 bytes of executable code. The short-length variant saved 960 bytes and 8.14–8.24% of instructions with sixteen short headers on field 8. One short header cost 1.04–1.95% more on fields 8 and 16. Allocation requests and bytes matched across all cases. Both proposals failed the work check and stay out of production. No speedup claim, paired timing or full conformance run.",
+    "Rust 1.100.0 passed 401 codec checks, both proof profiles, focused Clippy with warnings denied, formatting and offline cargo deny. Rust 1.85.0 passed 352 codec checks and both output tests. Both experimental writers passed the output tests with default maps and the ordered-map checks.",
+    "Next test an inline single entry and a shared loop for larger maps. Include two entries, lengths of 127 and 128 bytes for the strings themselves, both tag widths and code size. Time the public calls only if the counters pass."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

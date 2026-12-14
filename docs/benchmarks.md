@@ -762,6 +762,14 @@ To inspect a generated shared message with and without that entry, run
 For a correctness check after editing a map, [run the boundary test
 against Prost](../tests/proof/codec_benchmark/README.md#check-a-map-edit-against-prost).
 
+**How many map entries do you write?** Check the most common count
+as well as a large one. In the [generated map comparison](evidence/string-map-output-20261214/README.md),
+one candidate used 8.24% fewer instructions for sixteen short headers
+and 1.04% more for a single header on the same shared input. It stayed
+out of the generator. Run
+`python3 -B docs/evidence/string-map-output-20261214/maps.py` to see
+the instruction counts, allocation requests and executable code sizes.
+
 ### Forward fixed-width numbers
 
 On little-endian targets, regenerated bindings can size and write the
