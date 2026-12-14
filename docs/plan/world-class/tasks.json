@@ -7729,7 +7729,56 @@
    "relates": [
     "PK-18"
    ],
-   "notes": "PK-18n reduced work on 256 values but nine words and nine doubles lost CPU time in all six blocks. The 16-value cutoff still lost on both in a separate screen. Review the alternate orders before attributing small differences to the length loop."
+   "notes": "PK-18n reduced work on 256 values but nine words and nine doubles lost CPU time in all six blocks. The 16-value cutoff still lost on both in a separate screen. Review the alternate orders before attributing small differences to the length loop.",
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Tests 93d8063067f5be5748a7e41d2501429a3ff8ea22. Runtime stays on 4d8bc57. Local dev-loop against 38ca3af and prost-reflect 0.16.5. Run python3 -B docs/evidence/reflection-fixed-tail/check.py, python3 -B docs/evidence/reflection-fixed-tail/controls.py and bash docs/evidence/reflection-fixed-tail/study.sh --csv. See trials.py for eleven rejected variants.",
+    "The complete trial saved 7.55% and 7.24% of sizing instructions for nine fixed32 values and doubles. Both took less CPU in all ten order and build pairs versus 4d8bc57. Text grew 312 bytes. Allocation counts and requested bytes were unchanged. Peak control increase was 0.40%. Reject because one packed int32 took more CPU in every release order with debug info level 1. Ratios ranged from 0.928 to 0.976. PK-18p will isolate the build sensitivity.",
+    "The unchanged runtime reached 3× on CPU, elapsed, p50 and p99 in all six original blocks for 32/52 fresh, 42/52 reused and 19/52 size cases in this run. Both target p50 ratios remained below 3×.",
+    "464 focused tests plus the standalone descriptor consumer passed. Rust 1.85 and 1.100 each passed 227 reflection-only tests. Strict Clippy, Cargo Deny, Google Python and upb fixtures passed. Clean 93d8063 passed two required and one recommended Google v35.1 runs through Edition 2023 with 5,631 binary/JSON and 909 text successes per run."
+   ]
+  },
+  {
+   "id": "PK-18p",
+   "title": "Isolate a single packed integer timing loss across reflection consumers",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18o"
+   ],
+   "read": [
+    "docs/evidence/reflection-fixed-tail/README.md",
+    "docs/evidence/reflection-fixed-length/README.md",
+    "docs/evidence/reflection-packed-preflight/README.md",
+    "src/dynamic.rs",
+    "tests/dynamic.rs"
+   ],
+   "write": [
+    "docs/evidence/reflection-one-control/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Explain where the one/reuse CPU loss repeats before another fixed-width optimization. Compare the unchanged runtime and rejected complete patch using the existing consumer with only one packed int32 selected, its full order and a separate minimal consumer with identical ownership and validation. Keep PK-18o's protected cases.",
+   "accept": [
+    "Rebuild from 4d8bc57 with and without trials.py complete, using release with debug info levels 0 and 1. Pin one core and rotate process order. Include identical-binary controls and distinguish within-build noise from repeatable losses. Show size, symbol addresses and instruction profiles for one/reuse.",
+    "Check output bytes, allocations and requested bytes. Report CPU, elapsed, p50 and p99 against the unchanged runtime and prost-reflect for one integer and the nine-value size queries. Keep both 256-value lists. Explain differences between consumers or state what remains unknown.",
+    "Keep the rejected change out of production. Record reproducible commands and the next test for reducing fixed-width sizing or write cost under the existing guardrails."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
+   ],
+   "notes": "PK-18o saved 16 instructions on each target. One packed integer lost CPU in five of five release orders with debug info and one of five with the default profile. Do not tune the code for one executable layout."
   },
   {
    "id": "PK-19",
