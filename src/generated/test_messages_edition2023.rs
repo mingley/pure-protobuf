@@ -4800,9 +4800,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     31 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .repeated_int32
-                                .append_varint_run(wire, data, s, e)?;
+                            if s != e || data.len() > ::core::primitive::u32::MAX as usize {
+                                self.cold_mut()
+                                    .repeated_int32
+                                    .append_varint_run(wire, data, s, e)?;
+                            }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -4842,9 +4844,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     32 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .repeated_int64
-                                .append_varint_run(wire, data, s, e)?;
+                            if s != e || data.len() > ::core::primitive::u32::MAX as usize {
+                                self.cold_mut()
+                                    .repeated_int64
+                                    .append_varint_run(wire, data, s, e)?;
+                            }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -4884,9 +4888,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     33 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .repeated_uint32
-                                .append_varint_run(wire, data, s, e)?;
+                            if s != e || data.len() > ::core::primitive::u32::MAX as usize {
+                                self.cold_mut()
+                                    .repeated_uint32
+                                    .append_varint_run(wire, data, s, e)?;
+                            }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -4926,9 +4932,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     34 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .repeated_uint64
-                                .append_varint_run(wire, data, s, e)?;
+                            if s != e || data.len() > ::core::primitive::u32::MAX as usize {
+                                self.cold_mut()
+                                    .repeated_uint64
+                                    .append_varint_run(wire, data, s, e)?;
+                            }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -4968,9 +4976,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     35 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .repeated_sint32
-                                .append_varint_run(wire, data, s, e)?;
+                            if s != e || data.len() > ::core::primitive::u32::MAX as usize {
+                                self.cold_mut()
+                                    .repeated_sint32
+                                    .append_varint_run(wire, data, s, e)?;
+                            }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -5014,9 +5024,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     36 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .repeated_sint64
-                                .append_varint_run(wire, data, s, e)?;
+                            if s != e || data.len() > ::core::primitive::u32::MAX as usize {
+                                self.cold_mut()
+                                    .repeated_sint64
+                                    .append_varint_run(wire, data, s, e)?;
+                            }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -5060,9 +5072,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     37 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .repeated_fixed32
-                                .append_fixed_run(&data[s..e])?;
+                            if s != e {
+                                self.cold_mut()
+                                    .repeated_fixed32
+                                    .append_fixed_run(&data[s..e])?;
+                            }
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             self.cold_mut()
@@ -5102,9 +5116,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     38 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .repeated_fixed64
-                                .append_fixed_run(&data[s..e])?;
+                            if s != e {
+                                self.cold_mut()
+                                    .repeated_fixed64
+                                    .append_fixed_run(&data[s..e])?;
+                            }
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             self.cold_mut()
@@ -5144,9 +5160,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     39 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .repeated_sfixed32
-                                .append_fixed_run(&data[s..e])?;
+                            if s != e {
+                                self.cold_mut()
+                                    .repeated_sfixed32
+                                    .append_fixed_run(&data[s..e])?;
+                            }
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             self.cold_mut()
@@ -5186,9 +5204,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     40 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .repeated_sfixed64
-                                .append_fixed_run(&data[s..e])?;
+                            if s != e {
+                                self.cold_mut()
+                                    .repeated_sfixed64
+                                    .append_fixed_run(&data[s..e])?;
+                            }
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             self.cold_mut()
@@ -5228,9 +5248,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     41 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .repeated_float
-                                .append_fixed_run(&data[s..e])?;
+                            if s != e {
+                                self.cold_mut()
+                                    .repeated_float
+                                    .append_fixed_run(&data[s..e])?;
+                            }
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             self.cold_mut()
@@ -5270,9 +5292,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     42 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .repeated_double
-                                .append_fixed_run(&data[s..e])?;
+                            if s != e {
+                                self.cold_mut()
+                                    .repeated_double
+                                    .append_fixed_run(&data[s..e])?;
+                            }
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             self.cold_mut()
@@ -5312,9 +5336,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     43 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .repeated_bool
-                                .append_varint_run(wire, data, s, e)?;
+                            if s != e || data.len() > ::core::primitive::u32::MAX as usize {
+                                self.cold_mut()
+                                    .repeated_bool
+                                    .append_varint_run(wire, data, s, e)?;
+                            }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -5545,9 +5571,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     51 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .repeated_nested_enum
-                                .append_varint_run(wire, data, s, e)?;
+                            if s != e || data.len() > ::core::primitive::u32::MAX as usize {
+                                self.cold_mut()
+                                    .repeated_nested_enum
+                                    .append_varint_run(wire, data, s, e)?;
+                            }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -5587,9 +5615,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     52 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .repeated_foreign_enum
-                                .append_varint_run(wire, data, s, e)?;
+                            if s != e || data.len() > ::core::primitive::u32::MAX as usize {
+                                self.cold_mut()
+                                    .repeated_foreign_enum
+                                    .append_varint_run(wire, data, s, e)?;
+                            }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -6133,9 +6163,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     75 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .packed_int32
-                                .append_varint_run(wire, data, s, e)?;
+                            if s != e || data.len() > ::core::primitive::u32::MAX as usize {
+                                self.cold_mut()
+                                    .packed_int32
+                                    .append_varint_run(wire, data, s, e)?;
+                            }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -6175,9 +6207,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     76 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .packed_int64
-                                .append_varint_run(wire, data, s, e)?;
+                            if s != e || data.len() > ::core::primitive::u32::MAX as usize {
+                                self.cold_mut()
+                                    .packed_int64
+                                    .append_varint_run(wire, data, s, e)?;
+                            }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -6217,9 +6251,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     77 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .packed_uint32
-                                .append_varint_run(wire, data, s, e)?;
+                            if s != e || data.len() > ::core::primitive::u32::MAX as usize {
+                                self.cold_mut()
+                                    .packed_uint32
+                                    .append_varint_run(wire, data, s, e)?;
+                            }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -6259,9 +6295,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     78 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .packed_uint64
-                                .append_varint_run(wire, data, s, e)?;
+                            if s != e || data.len() > ::core::primitive::u32::MAX as usize {
+                                self.cold_mut()
+                                    .packed_uint64
+                                    .append_varint_run(wire, data, s, e)?;
+                            }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -6301,9 +6339,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     79 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .packed_sint32
-                                .append_varint_run(wire, data, s, e)?;
+                            if s != e || data.len() > ::core::primitive::u32::MAX as usize {
+                                self.cold_mut()
+                                    .packed_sint32
+                                    .append_varint_run(wire, data, s, e)?;
+                            }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -6347,9 +6387,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     80 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .packed_sint64
-                                .append_varint_run(wire, data, s, e)?;
+                            if s != e || data.len() > ::core::primitive::u32::MAX as usize {
+                                self.cold_mut()
+                                    .packed_sint64
+                                    .append_varint_run(wire, data, s, e)?;
+                            }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -6469,9 +6511,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     83 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .packed_sfixed32
-                                .append_fixed_run(&data[s..e])?;
+                            if s != e {
+                                self.cold_mut()
+                                    .packed_sfixed32
+                                    .append_fixed_run(&data[s..e])?;
+                            }
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             self.cold_mut()
@@ -6511,9 +6555,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     84 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .packed_sfixed64
-                                .append_fixed_run(&data[s..e])?;
+                            if s != e {
+                                self.cold_mut()
+                                    .packed_sfixed64
+                                    .append_fixed_run(&data[s..e])?;
+                            }
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             self.cold_mut()
@@ -6592,9 +6638,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     86 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .packed_double
-                                .append_fixed_run(&data[s..e])?;
+                            if s != e {
+                                self.cold_mut()
+                                    .packed_double
+                                    .append_fixed_run(&data[s..e])?;
+                            }
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             self.cold_mut()
@@ -6634,9 +6682,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     87 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .packed_bool
-                                .append_varint_run(wire, data, s, e)?;
+                            if s != e || data.len() > ::core::primitive::u32::MAX as usize {
+                                self.cold_mut()
+                                    .packed_bool
+                                    .append_varint_run(wire, data, s, e)?;
+                            }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()
@@ -6676,9 +6726,11 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     88 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.cold_mut()
-                                .packed_nested_enum
-                                .append_varint_run(wire, data, s, e)?;
+                            if s != e || data.len() > ::core::primitive::u32::MAX as usize {
+                                self.cold_mut()
+                                    .packed_nested_enum
+                                    .append_varint_run(wire, data, s, e)?;
+                            }
                         }
                         ::pbrs::rt::WIRE_VARINT => {
                             self.cold_mut()

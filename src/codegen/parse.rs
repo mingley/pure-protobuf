@@ -895,18 +895,27 @@ pub(crate) fn emit_merge_arm(
             let unpacked = read_scalar_expr(f.field_type, "data", "pos");
             let packed_wire = wire_const(f.field_type);
             if f.packed {
-                if is_memcpy_packed(f) {
-                    // Retain the first run lazily and merge later runs from the input.
-                    let _ = writeln!(
-                        src,
-                        "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; {st}.append_fixed_run(&data[s..e])?; }}"
-                    );
+                let fixed = is_memcpy_packed(f);
+                let mut append = if fixed {
+                    format!("{st}.append_fixed_run(&data[s..e])?;")
                 } else {
-                    let _ = writeln!(
-                        src,
-                        "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; {st}.append_varint_run(wire, data, s, e)?; }}"
-                    );
+                    format!("{st}.append_varint_run(wire, data, s, e)?;")
+                };
+                if cold.stored_cold(f) {
+                    // Validate the length before skipping an empty run. Avoid
+                    // creating the cold group just to append zero elements.
+                    // Keep append_varint_run's offset checks on large inputs.
+                    let guard = if fixed {
+                        "s != e"
+                    } else {
+                        "s != e || data.len() > ::core::primitive::u32::MAX as usize"
+                    };
+                    append = format!("if {guard} {{ {append} }}");
                 }
+                let _ = writeln!(
+                    src,
+                    "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; {append} }}"
+                );
             } else {
                 let expr = read_scalar_expr(f.field_type, "p", "&mut i");
                 let _ = writeln!(

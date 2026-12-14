@@ -1730,9 +1730,11 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                 5 => match w {
                     ::pbrs::rt::WIRE_LEN => {
                         let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                        self.cold_mut()
-                            .repeated_int32
-                            .append_fixed_run(&data[s..e])?;
+                        if s != e {
+                            self.cold_mut()
+                                .repeated_int32
+                                .append_fixed_run(&data[s..e])?;
+                        }
                     }
                     ::pbrs::rt::WIRE_I32 => {
                         self.cold_mut()
@@ -1808,9 +1810,11 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                 7 => match w {
                     ::pbrs::rt::WIRE_LEN => {
                         let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                        self.cold_mut()
-                            .repeated_foreign_enum
-                            .append_varint_run(wire, data, s, e)?;
+                        if s != e || data.len() > ::core::primitive::u32::MAX as usize {
+                            self.cold_mut()
+                                .repeated_foreign_enum
+                                .append_varint_run(wire, data, s, e)?;
+                        }
                     }
                     ::pbrs::rt::WIRE_VARINT => {
                         self.cold_mut()

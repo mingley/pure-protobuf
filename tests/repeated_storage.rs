@@ -778,24 +778,25 @@ fn packed_wide_prefix_bounds_read_and_edit_storage() -> Result<(), Box<dyn std::
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
-fn empty_packed_runs_need_no_backing_on_shared_input() -> Result<(), pbrs::ParseError> {
+fn empty_packed_runs_need_no_storage() -> Result<(), pbrs::ParseError> {
     use pbrs::gencode::TestAllTypesProto3;
     use pbrs::rt::Bytes;
     use pbrs::{Parse, Serialize};
 
-    // Field 76, packed_int64. Share the input before counting so the first
-    // Bytes clone is separate from the generated cold field storage.
+    // Cold fields 75, 76 and 83. Include a non-minimal encoding of zero.
     let empty = [0xe2, 4, 0];
-    for runs in [1, 8] {
-        let input = Bytes::from(empty.repeat(runs));
-        let shared = input.clone();
-        let (parsed, requests) = measure(|| TestAllTypesProto3::parse_bytes(black_box(shared)));
-        assert!(
-            requests <= 1,
-            "{runs} empty runs used {requests} allocations"
-        );
-        assert!(parsed?.serialize().unwrap().is_empty());
-        assert!(TestAllTypesProto3::parse(&input)?.packed_int64().is_empty());
+    for run in [&empty[..], &[0xda, 4, 0x80, 0], &[0x9a, 5, 0]] {
+        for runs in [1, 8] {
+            let input = Bytes::from(run.repeat(runs));
+            let shared = input.clone();
+            let (a, slice_calls) = measure(|| TestAllTypesProto3::parse(black_box(&input)));
+            let (b, shared_calls) = measure(|| TestAllTypesProto3::parse_bytes(black_box(shared)));
+            for message in [a?, b?] {
+                assert_eq!(message, TestAllTypesProto3::default());
+                assert!(message.serialize().unwrap().is_empty());
+            }
+            assert_eq!((slice_calls, shared_calls), (0, 0), "{runs} x {run:?}");
+        }
     }
     let mut input = empty.repeat(8);
     let canonical = [0xe2, 4, 1, 7];
@@ -810,6 +811,55 @@ fn empty_packed_runs_need_no_backing_on_shared_input() -> Result<(), pbrs::Parse
     *input.last_mut().unwrap() = 0x80;
     assert!(TestAllTypesProto3::parse(&input).is_err());
     assert!(TestAllTypesProto3::parse_bytes(input.into()).is_err());
+    Ok(())
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
+fn empty_packed_runs_preserve_values_and_validate_lengths() -> Result<(), pbrs::ParseError> {
+    use pbrs::gencode::TestAllTypesProto3;
+    use pbrs::rt::Bytes;
+    use pbrs::{Parse, Serialize};
+
+    let empty = [0xda, 4, 0, 0x9a, 5, 0x80, 0];
+    let mut message = TestAllTypesProto3::new();
+    message.set_packed_int32([7]);
+    message.set_packed_sfixed32([23]);
+    let before = message.serialize().unwrap();
+    message.merge_bytes(&empty, 0)?;
+    assert_eq!(message.serialize().unwrap(), before);
+
+    // A populated sibling already owns the cold group. An empty run
+    // before another tag must not copy the input to back an absent list.
+    let mut sibling = TestAllTypesProto3::new();
+    sibling.set_packed_sfixed32([1]);
+    let (merged, requests) = measure(|| sibling.merge_bytes(&[0xda, 4, 0, 8, 3], 0));
+    merged?;
+    assert_eq!(requests, 0);
+    assert!(sibling.packed_sfixed32().iter().eq([1]));
+    assert_eq!(sibling.optional_int32(), 3);
+
+    // Empty occurrences before and between runs must not hide later fields.
+    let mut input = empty.to_vec();
+    input.extend([0xda, 4, 1, 7]);
+    input.extend(empty);
+    input.extend([0xda, 4, 1, 9, 8, 3]);
+    let borrowed = TestAllTypesProto3::parse(&input)?;
+    let shared = TestAllTypesProto3::parse_bytes(Bytes::from(input))?;
+    for message in [borrowed, shared] {
+        assert!(message.packed_int32().iter().eq([7, 9]));
+        assert_eq!(message.serialize().unwrap(), [8, 3, 0xda, 4, 2, 7, 9]);
+    }
+
+    for bad in [
+        &[0xda, 4, 0x80][..], // truncated length
+        &[0x9a, 5, 4, 1],     // truncated payload
+        &[0x9a, 5, 1, 1],     // incomplete fixed-width value
+    ] {
+        let input = [empty.as_slice(), bad].concat();
+        assert!(TestAllTypesProto3::parse(&input).is_err());
+        assert!(TestAllTypesProto3::parse_bytes(input.into()).is_err());
+    }
     Ok(())
 }
 
@@ -851,6 +901,7 @@ fn final_packed_field_leaves_caller_wire_reusable() {
     for (data, until, expected) in [
         (&[0xe2, 4, 1, 7][..], None, Some(&[7_i64][..])),
         (&[0xe2, 4, 0], None, Some(&[])),
+        (&[0xe2, 4, 0, 0xe2, 4, 1, 7], None, Some(&[7_i64][..])),
         (&[0xe2, 4, 1, 0x80], None, None),
         (&[0xe2, 4, 1, 7], Some(5), None),
     ] {
