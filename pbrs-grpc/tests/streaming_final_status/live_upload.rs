@@ -12,21 +12,54 @@ pub(super) enum TrailerOrder {
     BeforeRead,
     DuringLog,
     InFlight,
+    BeforeContinuation,
     AfterReset,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TrailerBlock {
+    Single,
+    Split,
+}
+
+impl TrailerBlock {
+    pub(super) fn marker(self) -> &'static str {
+        // The pinned h2 peer Huffman-encodes '~' in 13 bits. The decoded
+        // list fits the default 16 KiB cap, but the block exceeds one
+        // 16 KiB frame. Verify the actual frames in watch_trailers.
+        static LONG: std::sync::LazyLock<String> =
+            std::sync::LazyLock::new(|| format!("peer{}end", "~".repeat(12 * 1024)));
+        match self {
+            Self::Single => "peer",
+            Self::Split => LONG.as_str(),
+        }
+    }
+}
+
+#[derive(Default)]
+enum ReadGate {
+    #[default]
+    Open,
+    Paused,
+    ThroughHeaders {
+        header: Vec<u8>,
+        remaining: usize,
+    },
 }
 
 #[derive(Default)]
 pub(super) struct QueuedTrailers {
     pub(super) release: Notify,
     pub(super) in_flight: Notify,
-    paused: tokio::sync::Mutex<bool>,
+    input: tokio::sync::Mutex<ReadGate>,
+    awaiting_continuation: Notify,
     reader: futures_util::task::AtomicWaker,
     stream: std::sync::atomic::AtomicU32,
     written: Notify,
     pub(super) acknowledged: Notify,
 }
 
-// Only the in-flight control pauses the client transport. The request
+// In-flight controls pause only the client transport reads. The request
 // half must remain writable so CANCEL can still reach the peer.
 pub(super) fn gated_client(
     client: DuplexStream,
@@ -45,16 +78,46 @@ pub(super) fn gated_client(
             // can slip past the pause and consume the final HEADERS.
             let gate = &state.queued;
             gate.reader.register(cx.waker());
-            // Only pause and resume contend here. Both lead to a wake
-            // after resume has released the lock.
-            let Ok(paused) = gate.paused.try_lock() else {
+            let Ok(mut input) = gate.input.try_lock() else {
                 return Poll::Pending;
             };
-            if *paused {
+            let (header, remaining) = match &mut *input {
+                ReadGate::Open => {
+                    gate.reader.take();
+                    return Pin::new(io).poll_read(cx, buf);
+                }
+                ReadGate::Paused => return Poll::Pending,
+                ReadGate::ThroughHeaders { header, remaining } => (header, remaining),
+            };
+
+            // Limit each read to the frame header, then its declared payload.
+            // The next poll proves the transport consumed the first frame
+            // without seeing any bytes of the following CONTINUATION.
+            if *remaining == 0 {
+                gate.awaiting_continuation.notify_one();
                 return Poll::Pending;
             }
             gate.reader.take();
-            Pin::new(io).poll_read(cx, buf)
+            let n = (*remaining).min(buf.remaining());
+            let mut part = ReadBuf::new(buf.initialize_unfilled_to(n));
+            std::task::ready!(Pin::new(io).poll_read(cx, &mut part))?;
+            let n = part.filled().len();
+            *remaining -= n;
+            if header.len() < 9 {
+                header.extend_from_slice(part.filled());
+                if let Some(&[a, b, c, kind, flags, s0, s1, s2, s3]) = header.first_chunk() {
+                    assert_eq!(
+                        (kind, flags),
+                        (1, 1),
+                        "expected HEADERS with only END_STREAM"
+                    );
+                    let stream = u32::from_be_bytes([s0, s1, s2, s3]) & 0x7fff_ffff;
+                    assert_eq!(stream, gate.stream.load(Ordering::Acquire));
+                    *remaining = u32::from_be_bytes([0, a, b, c]) as usize;
+                }
+            }
+            buf.advance(n);
+            Poll::Ready(Ok(()))
         }
     }
 
@@ -64,11 +127,19 @@ pub(super) fn gated_client(
 
 impl QueuedTrailers {
     async fn pause(&self) {
-        *self.paused.lock().await = true;
+        *self.input.lock().await = ReadGate::Paused;
+    }
+
+    async fn let_headers_through(&self) {
+        *self.input.lock().await = ReadGate::ThroughHeaders {
+            header: Vec::with_capacity(9),
+            remaining: 9,
+        };
+        self.reader.wake();
     }
 
     async fn resume(&self) {
-        *self.paused.lock().await = false;
+        *self.input.lock().await = ReadGate::Open;
         self.reader.wake();
     }
 
@@ -77,13 +148,14 @@ impl QueuedTrailers {
         send: &mut h2::SendStream<Bytes>,
         code: Code,
         order: TrailerOrder,
+        block: TrailerBlock,
         mut ping: h2::PingPong,
     ) {
         self.stream
             .store(send.stream_id().as_u32(), Ordering::Release);
         let mut trailers = HeaderMap::new();
         trailers.insert("grpc-status", (code as u32).into());
-        trailers.insert("x-source", "peer".parse().expect("marker"));
+        trailers.insert("x-source", http::HeaderValue::from_static(block.marker()));
         if code == Code::InvalidArgument {
             // Match the status and refusal forwarded by the sender on purpose.
             trailers.insert("grpc-retry-pushback-ms", "-1".parse().expect("refusal"));
@@ -101,13 +173,24 @@ impl QueuedTrailers {
                 self.release.notified().await;
                 self.pause().await;
             }
+            TrailerOrder::BeforeContinuation => {
+                self.release.notified().await;
+                self.let_headers_through().await;
+            }
         }
 
         send.send_trailers(trailers).expect("final status");
         // A PING initiated at send_trailers can overtake queued HEADERS.
         // Wait for the actual write before asking the client to acknowledge.
         self.written.notified().await;
-        if order == TrailerOrder::InFlight {
+        let held = matches!(
+            order,
+            TrailerOrder::InFlight | TrailerOrder::BeforeContinuation
+        );
+        if held {
+            if order == TrailerOrder::BeforeContinuation {
+                self.awaiting_continuation.notified().await;
+            }
             self.in_flight.notify_one();
             expect_cancel(send).await;
             self.resume().await;
@@ -115,7 +198,7 @@ impl QueuedTrailers {
         ping.ping(h2::Ping::opaque())
             .await
             .expect("PING acknowledgement");
-        if order != TrailerOrder::InFlight {
+        if !held {
             self.acknowledged.notify_one();
             expect_cancel(send).await;
         }
@@ -142,18 +225,71 @@ async fn trailer_witness_can_hold_input_without_blocking_output() {
     .await;
 }
 
-pub(super) fn watch_trailers(state: Arc<Observed>) -> impl FnMut(peer_write::Frame) -> bool {
+#[tokio::test]
+async fn trailer_witness_stops_between_coalesced_frames() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    bounded(async {
+        let state = Arc::new(Observed::default());
+        state.queued.stream.store(5, Ordering::Release);
+        let (client, mut peer) = tokio::io::duplex(64);
+        let mut client = gated_client(client, state.clone());
+        state.queued.let_headers_through().await;
+        let headers = [0, 0, 3, 1, 1, 0, 0, 0, 5, 0, 1, b'x'];
+        let continuation = [0, 0, 2, 9, 4, 0, 0, 0, 5, 1, b'y'];
+        peer.write_all(&[&headers[..], &continuation[..]].concat())
+            .await
+            .expect("frames");
+        // Split the nine-byte header across reads. Even with spare capacity,
+        // the next read cannot include any of the queued CONTINUATION.
+        let mut buf = [0; 64];
+        let mut prefix = [0; 4];
+        client.read_exact(&mut prefix).await.expect("frame prefix");
+        let n = client.read(&mut buf).await.expect("rest of header");
+        assert_eq!(n, 5);
+        let n = client.read(&mut buf).await.expect("payload");
+        assert_eq!(n, 3);
+        let mut tail = std::pin::pin!(client.read(&mut buf));
+        assert!(futures_util::poll!(&mut tail).is_pending());
+        state.queued.awaiting_continuation.notified().await;
+        state.queued.resume().await;
+        assert_eq!(tail.await.expect("held frame"), continuation.len());
+    })
+    .await;
+}
+
+pub(super) fn watch_trailers(
+    state: Arc<Observed>,
+    block: TrailerBlock,
+) -> impl FnMut(peer_write::Frame) -> bool {
+    const HEADERS: u8 = 1;
+    const CONTINUATION: u8 = 9;
+    const END_STREAM: u8 = 1;
+    const END_HEADERS: u8 = 4;
+    let mut continuing = None;
     move |frame| {
-        // END_HEADERS and END_STREAM on one HEADERS frame. Seed calls can
-        // send trailers-only responses on earlier streams.
-        if frame.kind == 1
-            && frame.flags & 5 == 5
-            && frame.stream == state.queued.stream.load(Ordering::Acquire)
-        {
-            state.queued.written.notify_one();
-            return true;
+        let complete = frame.flags & END_HEADERS != 0;
+        if let Some(stream) = continuing {
+            // A field block must be contiguous on one stream (RFC 9113 section 6.10).
+            assert_eq!(frame.kind, CONTINUATION);
+            assert_eq!(frame.stream, stream);
+        } else {
+            // Ignore initial headers and trailers on earlier seed calls.
+            if frame.kind != HEADERS
+                || frame.flags & END_STREAM == 0
+                || frame.stream != state.queued.stream.load(Ordering::Acquire)
+            {
+                return false;
+            }
+            assert_eq!(complete, block == TrailerBlock::Single, "{block:?}");
+            if !complete {
+                continuing = Some(frame.stream);
+            }
         }
-        false
+        if complete {
+            state.queued.written.notify_one();
+        }
+        complete
     }
 }
 
@@ -164,7 +300,10 @@ async fn trailer_witness_waits_for_the_complete_target_frame() {
     let state = Arc::new(Observed::default());
     state.queued.stream.store(5, Ordering::Release);
     let (server, _client) = tokio::io::duplex(128);
-    let mut peer = peer_write::PeerWriteWitness::new(server, Some(watch_trailers(state.clone())));
+    let mut peer = peer_write::PeerWriteWitness::new(
+        server,
+        Some(watch_trailers(state.clone(), TrailerBlock::Single)),
+    );
     let mut written = std::pin::pin!(state.queued.written.notified());
     // A seed call's final HEADERS, the target's initial HEADERS, and then
     // the target's final frame split across both its header and payload.
@@ -179,6 +318,33 @@ async fn trailer_witness_waits_for_the_complete_target_frame() {
     }
     peer.write_all(&[0x81]).await.expect("last payload byte");
     bounded(written).await;
+}
+
+#[tokio::test]
+async fn trailer_witness_waits_for_the_final_continuation_payload() {
+    use tokio::io::AsyncWriteExt;
+
+    let state = Arc::new(Observed::default());
+    state.queued.stream.store(5, Ordering::Release);
+    let (server, _client) = tokio::io::duplex(128);
+    let mut peer = peer_write::PeerWriteWitness::new(
+        server,
+        Some(watch_trailers(state.clone(), TrailerBlock::Split)),
+    );
+    let mut written = std::pin::pin!(state.queued.written.notified());
+    // An earlier call, initial HEADERS on stream 5, then a single HPACK
+    // literal (x: y) split across final HEADERS and two CONTINUATIONs.
+    for part in [
+        &[0, 0, 0, 1, 5, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 0, 0, 5][..],
+        &[0, 0, 1, 1, 1, 0, 0, 0, 5, 0],
+        &[0, 0, 2, 9, 0, 0, 0, 0, 5, 1, b'x'],
+        &[0, 0, 2, 9, 4, 0, 0, 0, 5, 1],
+    ] {
+        peer.write_all(part).await.expect("frame prefix");
+        assert!(futures_util::poll!(&mut written).is_pending());
+    }
+    peer.write_all(b"y").await.expect("last literal byte");
+    assert!(futures_util::poll!(&mut written).is_ready());
 }
 
 pub(super) async fn reply(
@@ -204,10 +370,10 @@ pub(super) async fn reply(
     for chunk in reply.chunks {
         send.send_data(chunk, false).expect("reply DATA");
     }
-    if let Terminal::UploadTrailers(code, order) = reply.terminal {
+    if let Terminal::UploadTrailers(code, order, block) = reply.terminal {
         state
             .queued
-            .finish(&mut send, code, order, ping.expect("PING handle"))
+            .finish(&mut send, code, order, block, ping.expect("PING handle"))
             .await;
     } else {
         expect_cancel(&mut send).await;

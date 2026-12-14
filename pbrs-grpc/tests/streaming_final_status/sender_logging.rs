@@ -1,6 +1,6 @@
 //! Hold the first response log entry until the peer sees a reset from the live upload.
 use super::*;
-use live_upload::TrailerOrder;
+use live_upload::{TrailerBlock, TrailerOrder};
 use pbrs_grpc::binlog::{LogRecord, Sink};
 
 #[derive(Debug, Default)]
@@ -59,7 +59,7 @@ enum Stop {
     Handle,
 }
 
-fn check_log(sink: &VecSink, stop: Stop, selected: Option<Code>) {
+fn check_log(sink: &VecSink, stop: Stop, selected: Option<Code>, marker: &str) {
     let mut expected = vec![
         EventType::ClientHeader,
         EventType::ClientMessage,
@@ -88,10 +88,11 @@ fn check_log(sink: &VecSink, stop: Stop, selected: Option<Code>) {
                 panic!("expected peer trailer");
             };
             assert_eq!(trailer.status_code, selected.expect("selected peer") as u32);
-            assert_eq!(
-                trailer.metadata,
-                [("x-source".to_owned(), b"peer".to_vec())]
-            );
+            assert!(!record.entry.payload_truncated);
+            assert_eq!(trailer.metadata.len(), 1);
+            let (key, value) = trailer.metadata.first().expect("peer marker");
+            assert_eq!(key, "x-source");
+            assert!(value == marker.as_bytes(), "incomplete logged trailer");
         }
     }
 }
@@ -112,10 +113,11 @@ async fn check(
     budget: Budget,
     foreign: &Status,
     trailers: Option<(Code, TrailerOrder)>,
+    block: TrailerBlock,
 ) {
     let reply = Reply {
         terminal: trailers.map_or(Terminal::ReplyDuringUpload, |(code, order)| {
-            Terminal::UploadTrailers(code, order)
+            Terminal::UploadTrailers(code, order, block)
         }),
         ..Reply::ok(BIDI)
     };
@@ -153,7 +155,7 @@ async fn check(
             queued.release.notify_one();
             queued.acknowledged.notified().await;
         }
-        Some((_, TrailerOrder::InFlight)) => {
+        Some((_, TrailerOrder::InFlight | TrailerOrder::BeforeContinuation)) => {
             queued.release.notify_one();
             queued.in_flight.notified().await;
         }
@@ -174,8 +176,13 @@ async fn check(
     peer.observed.reset_after_reply.notified().await;
     sink.release.notify_one();
     let (first, mut stream) = read.await.expect("reader task");
+    let marker = block.marker();
     let selected = match trailers {
-        None | Some((_, TrailerOrder::InFlight | TrailerOrder::AfterReset)) => None,
+        None
+        | Some((
+            _,
+            TrailerOrder::InFlight | TrailerOrder::BeforeContinuation | TrailerOrder::AfterReset,
+        )) => None,
         Some((_, _)) if stop == Stop::Handle => None,
         Some((code, _)) => Some(code),
     };
@@ -191,12 +198,12 @@ async fn check(
             assert!(end.expect("peer OK").is_none());
             assert_eq!(
                 stream.trailers().await.expect("trailers").get("x-source"),
-                Some("peer")
+                Some(marker)
             );
         } else {
             let error = end.expect_err("reset or peer rejection after headers");
             assert_eq!(error.code(), selected.unwrap_or(Code::Cancelled));
-            assert_eq!(error.metadata().get("x-source"), selected.map(|_| "peer"));
+            assert_eq!(error.metadata().get("x-source"), selected.map(|_| marker));
             let refusal = (selected == Some(Code::InvalidArgument))
                 .then_some(pbrs_grpc::Pushback::DoNotRetry);
             assert_eq!(error.retry_pushback(), refusal);
@@ -214,7 +221,7 @@ async fn check(
     // Release the RPC slot before probing the retry budget. Retain the
     // sender and handle so neither can account for the observed reset.
     drop(stream);
-    check_log(&sink.captured, stop, selected);
+    check_log(&sink.captured, stop, selected, marker);
     let after = channel.retry_stats();
     assert_eq!(after.pushback_refusals, before.pushback_refusals);
     assert_eq!(after.policy_retries, before.policy_retries);
@@ -242,7 +249,15 @@ async fn bidi_upload_during_response_logging() {
     for stop in [Stop::Sender, Stop::Encoder, Stop::Handle] {
         for scope in [RetryScope::All, RetryScope::ProbeOnly] {
             for budget in [Budget::Full, Budget::Half] {
-                bounded(check(stop, scope, budget, &foreign, None)).await;
+                bounded(check(
+                    stop,
+                    scope,
+                    budget,
+                    &foreign,
+                    None,
+                    TrailerBlock::Single,
+                ))
+                .await;
             }
         }
     }
@@ -250,25 +265,42 @@ async fn bidi_upload_during_response_logging() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn buffered_trailers_during_response_logging() {
-    check_trailers(TrailerOrder::BeforeRead).await;
+    check_trailers(TrailerOrder::BeforeRead, TrailerBlock::Single).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn final_write_during_log_before_upload_reset() {
-    check_trailers(TrailerOrder::DuringLog).await;
+    check_trailers(TrailerOrder::DuringLog, TrailerBlock::Single).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn final_write_during_log_in_flight_at_upload_reset() {
-    check_trailers(TrailerOrder::InFlight).await;
+    check_trailers(TrailerOrder::InFlight, TrailerBlock::Single).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn final_write_during_log_is_rejected_after_upload_reset() {
-    check_trailers(TrailerOrder::AfterReset).await;
+    check_trailers(TrailerOrder::AfterReset, TrailerBlock::Single).await;
 }
 
-async fn check_trailers(order: TrailerOrder) {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn split_trailers_across_an_upload_reset() {
+    // AfterReset rejects the send before any frame can be written.
+    for order in [
+        TrailerOrder::BeforeRead,
+        TrailerOrder::DuringLog,
+        TrailerOrder::InFlight,
+    ] {
+        check_trailers(order, TrailerBlock::Split).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn split_trailers_reset_before_continuation() {
+    check_trailers(TrailerOrder::BeforeContinuation, TrailerBlock::Split).await;
+}
+
+async fn check_trailers(order: TrailerOrder, block: TrailerBlock) {
     let foreign = foreign_refusal().await;
     for stop in [Stop::Sender, Stop::Encoder, Stop::Handle] {
         for scope in [RetryScope::All, RetryScope::ProbeOnly] {
@@ -284,8 +316,16 @@ async fn check_trailers(order: TrailerOrder) {
                     Budget::SingleDebit
                 };
                 for budget in [Budget::Full, Budget::Half, boundary] {
-                    eprintln!("{stop:?} {scope:?} {code:?} {budget:?} {order:?}");
-                    bounded(check(stop, scope, budget, &foreign, Some((code, order)))).await;
+                    eprintln!("{stop:?} {scope:?} {code:?} {budget:?} {order:?} {block:?}");
+                    bounded(check(
+                        stop,
+                        scope,
+                        budget,
+                        &foreign,
+                        Some((code, order)),
+                        block,
+                    ))
+                    .await;
                 }
             }
         }

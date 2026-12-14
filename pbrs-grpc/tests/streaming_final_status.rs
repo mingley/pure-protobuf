@@ -80,7 +80,7 @@ enum Terminal {
     RefusedStream,
     AwaitProducerReset,
     ReplyDuringUpload,
-    UploadTrailers(Code, live_upload::TrailerOrder),
+    UploadTrailers(Code, live_upload::TrailerOrder, live_upload::TrailerBlock),
     EmptyDuringUpload,
 }
 
@@ -151,17 +151,13 @@ impl Peer {
         let (client, server) = tokio::io::duplex(64 * 1024);
         let observed = Arc::new(Observed::default());
         let state = observed.clone();
-        let hold_reads = replies.iter().any(|r| {
-            matches!(
-                r.terminal,
-                Terminal::UploadTrailers(_, live_upload::TrailerOrder::InFlight)
-            )
+        let trailers = replies.iter().find_map(|r| match r.terminal {
+            Terminal::UploadTrailers(_, order, block) => Some((order, block)),
+            _ => None,
         });
         let task = tokio::spawn(async move {
-            let watch = replies
-                .iter()
-                .any(|r| matches!(r.terminal, Terminal::UploadTrailers(..)))
-                .then(|| live_upload::watch_trailers(state.clone()));
+            let watch =
+                trailers.map(|(_, block)| live_upload::watch_trailers(state.clone(), block));
             let server = peer_write::PeerWriteWitness::new(server, watch);
             let mut connection = h2::server::handshake(server).await.expect("raw handshake");
             let mut replies = replies.into_iter();
@@ -293,11 +289,19 @@ impl Peer {
             observed,
         };
         let channel = bounded(async {
-            if hold_reads {
+            let mut config = pbrs_grpc::ChannelConfig::default();
+            if matches!(trailers, Some((_, live_upload::TrailerBlock::Split))) {
+                config = config.max_frame_size(16 * 1024);
+            }
+            use live_upload::TrailerOrder;
+            if matches!(
+                trailers,
+                Some((TrailerOrder::InFlight | TrailerOrder::BeforeContinuation, _))
+            ) {
                 let io = live_upload::gated_client(client, peer.observed.clone());
-                Channel::from_io(io, "localhost").await
+                Channel::from_io_with(io, "localhost", config).await
             } else {
-                Channel::from_io(client, "localhost").await
+                Channel::from_io_with(client, "localhost", config).await
             }
         })
         .await
