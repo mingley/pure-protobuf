@@ -104,8 +104,38 @@ fn reserve_packed_i64(elems: &[i64], out: &mut Vec<u8>) {
     }
 }
 
+// Write the leading one-byte values together and leave the rest to
+// encode_varint, including sign extension for negative int32 values.
+#[inline(never)]
+fn encode_i32_prefix<'a>(elems: &'a [i32], out: &mut Vec<u8>) -> &'a [i32] {
+    // Up to eight bytes fit the initial allocation. Keep caller buffers
+    // on their usual append path too.
+    if elems.len() <= 8 || out.capacity() != 0 {
+        return elems;
+    }
+    // Test the first eight together. Any sign or continuation bit rules
+    // out the block, without a scalar scan back to the start.
+    if elems[..8].iter().fold(0, |bits, &v| bits | v) as u32 >= 128 {
+        return elems;
+    }
+    let count = elems[8..]
+        .iter()
+        .position(|&v| v as u32 >= 128)
+        .map_or(elems.len(), |n| n + 8);
+    let (prefix, rest) = elems.split_at(count);
+    if !rest.is_empty() {
+        // With a suffix, keep the capacity the scalar loop would have
+        // reached. Growing from an exact prefix could use more memory.
+        out.reserve(count.next_power_of_two());
+    }
+    out.extend(prefix.iter().map(|&v| v as u8));
+    rest
+}
+
 macro_rules! varint_codec {
-    ($name:ident, $elem:ty, $from:expr_2021, $to:expr_2021, $reuse:literal $(, $reserve:ident)?) => {
+    ($name:ident, $elem:ty, $from:expr_2021, $to:expr_2021, $reuse:literal
+        $(, reserve = $reserve:ident)? $(, prefix = $prefix:ident)?
+    ) => {
         #[derive(Clone, Copy, Debug)]
         pub enum $name {}
         impl PackedCodec for $name {
@@ -127,6 +157,7 @@ macro_rules! varint_codec {
                 Ok(())
             }
             fn encode(elems: &[$elem], out: &mut Vec<u8>) {
+                $(let elems = $prefix(elems, out);)?
                 $($reserve(elems, out);)?
                 for e in elems {
                     encode_varint(out, $to(*e));
@@ -136,7 +167,14 @@ macro_rules! varint_codec {
     };
 }
 
-varint_codec!(VarintI32, i32, |v| v as i32, |e: i32| e as u64, false);
+varint_codec!(
+    VarintI32,
+    i32,
+    |v| v as i32,
+    |e: i32| e as u64,
+    false,
+    prefix = encode_i32_prefix
+);
 varint_codec!(VarintU32, u32, |v| v as u32, |e: u32| e as u64, false);
 varint_codec!(
     VarintI64,
@@ -144,7 +182,7 @@ varint_codec!(
     |v| v as i64,
     |e: i64| e as u64,
     true,
-    reserve_packed_i64
+    reserve = reserve_packed_i64
 );
 varint_codec!(VarintU64, u64, |v| v, |e: u64| e, false);
 varint_codec!(ZigZag32, i32, decode_zigzag32, encode_zigzag32, false);

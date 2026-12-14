@@ -450,6 +450,98 @@ fn packed_split_growth_respects_payload_boundaries() -> Result<(), pbrs::ParseEr
 }
 
 #[test]
+fn packed_int32_first_write_sizes_one_byte_values_once() {
+    use pbrs::rt::{PackedCodec, PackedI32, VarintI32};
+
+    for len in [9, 15, 16, 17, 31, 32, 65, 128, 513] {
+        let ids: Vec<i32> = (0..len).map(|i| i % 128).collect();
+        let expected: Vec<u8> = ids.iter().map(|&v| u8::try_from(v).unwrap()).collect();
+        let mut out = Vec::new();
+        let ((), calls, bytes) = measure_storage(|| VarintI32::encode(black_box(&ids), &mut out));
+        assert_eq!(out, expected);
+        assert_eq!(
+            calls, 1,
+            "encoding {len} one-byte IDs requested {bytes} bytes"
+        );
+        assert!(bytes <= ids.len().next_power_of_two());
+
+        let mut field = PackedI32::new();
+        field.append_bytes(&expected).unwrap();
+        assert_eq!(field.packed_bytes(), Some(expected.as_slice()));
+        let ((), calls) = measure(|| assert_eq!(field.packed_bytes(), Some(expected.as_slice())));
+        assert_eq!(calls, 0);
+        let mut clone = field.clone();
+        clone.push(128);
+        out.extend_from_slice(&[0x80, 1]);
+        assert_eq!(clone.packed_bytes(), Some(out.as_slice()));
+        assert_eq!(field.packed_bytes(), Some(expected.as_slice()));
+    }
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
+fn packed_int32_forwarding_allocates_the_payload_once() -> Result<(), Box<dyn std::error::Error>> {
+    use pbrs::gencode::TestAllTypesProto3 as Message;
+    use pbrs::rt::Bytes;
+    use pbrs::{Parse, Serialize};
+
+    let mut input = vec![0xda, 4, 16]; // packed_int32, 16 payload bytes
+    input.extend(1..=16);
+    for message in [
+        Message::parse(&input)?,
+        Message::parse_bytes(Bytes::copy_from_slice(&input))?,
+    ] {
+        let (first, requests) = measure(|| black_box(&message).serialize());
+        assert_eq!(first?, input);
+        // At most one request each for decoded IDs, encoded IDs and output.
+        assert!(requests <= 3, "first write made {requests} requests");
+        let (second, requests) = measure(|| black_box(&message).serialize());
+        assert_eq!(second?, input);
+        assert_eq!(requests, 1, "the second write only needs the output");
+    }
+    Ok(())
+}
+
+#[test]
+fn packed_int32_writes_preserve_prefixes_and_sign_extension() {
+    use pbrs::rt::{PackedCodec, VarintI32, encode_varint};
+
+    for len in [0, 1, 7, 8, 9, 10, 15, 16, 17, 33, 65] {
+        for at in 0..=len {
+            for wide in [127, 128, 16384, i32::MAX, -1, i32::MIN] {
+                let mut ids = vec![7; len];
+                if at < len {
+                    ids[at] = wide;
+                }
+                // Compare to scalar appends. A wide value after a short
+                // prefix must not force a larger allocation sequence.
+                let mut expected = Vec::new();
+                let ((), scalar_calls, scalar_bytes) = measure_storage(|| {
+                    for &value in &ids {
+                        let bits = u64::from_ne_bytes(i64::from(value).to_ne_bytes());
+                        encode_varint(&mut expected, bits);
+                    }
+                });
+                let mut fresh = Vec::new();
+                let ((), calls, bytes) = measure_storage(|| VarintI32::encode(&ids, &mut fresh));
+                assert_eq!(fresh, expected);
+                assert!(
+                    calls <= scalar_calls && bytes <= scalar_bytes,
+                    "length {len}, index {at}, value {wide}, requested {calls}/{bytes} vs {scalar_calls}/{scalar_bytes}"
+                );
+
+                let mut out = Vec::with_capacity(3 + expected.len());
+                out.extend_from_slice(&[3, 1, 4]);
+                let ((), calls) = measure(|| VarintI32::encode(&ids, &mut out));
+                assert_eq!(calls, 0);
+                assert_eq!(out[..3], [3, 1, 4]);
+                assert_eq!(out[3..], expected);
+            }
+        }
+    }
+}
+
+#[test]
 fn single_byte_packed_integers_reuse_reserved_output() {
     use pbrs::rt::{PackedCodec, VarintI32, VarintI64, VarintU32, VarintU64, ZigZag32, ZigZag64};
 
