@@ -14,6 +14,7 @@ import importlib.util
 import json
 import math
 import os
+import select
 import subprocess
 import sys
 import time
@@ -239,6 +240,85 @@ def to_step(rate: float, metrics: Dict[str, Any], gen_saturated: bool) -> slo_mo
     )
 
 
+def cpu_fields(check: Dict[str, Any]) -> Dict[str, Any]:
+    """The monitor blocks both missing CPU evidence and measured saturation."""
+    spare = check.get("spare_capacity_pct")
+    verified = (
+        check.get("headroom_verified") is True and type(check.get("saturated")) is bool
+        and type(spare) in (int, float) and 0 <= spare <= 100
+    )
+    if verified:
+        status = "saturated" if check["saturated"] else "spare"
+    else:
+        status = "unverified"
+    return {
+        "cpu_status": status,
+        "cpu_spare_pct": spare if verified else None,
+        "cpu_note": check.get("message") if check.get("headroom_verified") is False else None,
+        # Preserve the conservative workload gate used by older consumers.
+        "cpu_saturated": status != "spare",
+    }
+
+
+def cpu_problem(step: Dict[str, Any]) -> str:
+    if step.get("cpu_status") == "unverified":
+        return step.get("cpu_note") or "generator CPU headroom unverified"
+    return "generator CPU saturated"
+
+
+def sample_u64(record: Any, field: str) -> Optional[int]:
+    """Only unsigned integer samples from the Rust report are measurements."""
+    value = record.get(field) if isinstance(record, dict) else None
+    return value if type(value) is int and 0 <= value < 2**64 else None
+
+
+def schedule_lag(metrics: Dict[str, Any]) -> Tuple[Optional[int], Optional[int], str]:
+    """Contract 4.1 compares the original integer nanoseconds, including zero lag."""
+    lag = sample_u64(metrics.get("scheduling_lag_nanos"), "p50")
+    p50 = sample_u64(metrics.get("e2e_latency_nanos"), "p50_nanos")
+    if lag is None or not p50:
+        return lag, p50, "unverified"
+    return lag, p50, "excessive" if lag * 10 > p50 else "within_limit"
+
+
+def _wait_for_exit(proc: subprocess.Popen, timeout: float) -> None:
+    """Wait without reaping /proc/PID when Linux process descriptors are available."""
+    try:
+        fd = os.pidfd_open(proc.pid)
+    except (AttributeError, OSError):
+        # A missing final counter still prevents headroom verification.
+        proc.wait(timeout=timeout)
+        return
+    try:
+        poller = select.poll()
+        poller.register(fd, select.POLLIN)
+        events = poller.poll(math.ceil(timeout * 1000))
+        if not events:
+            raise subprocess.TimeoutExpired(proc.args, timeout)
+        if not events[0][1] & select.POLLIN:
+            raise RuntimeError(f"unexpected load process event: {events}")
+    finally:
+        os.close(fd)
+
+
+def wait_for_load(
+    proc: subprocess.Popen, monitor: Any, timeout: float,
+) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
+    """Read terminal CPU counters for a load with stdout/stderr sent to files."""
+    try:
+        _wait_for_exit(proc, timeout)
+    except BaseException:
+        proc.kill()
+        raise
+    finally:
+        try:
+            resources = monitor.stop()
+        finally:
+            proc.wait()
+            bench_matrix._ACTIVE_PROCESSES.discard(proc)
+    return resources
+
+
 class CellRunner:
     """Spawns one server per cell and probes it at stepped offered load."""
 
@@ -319,14 +399,9 @@ class CellRunner:
         wall_start = time.monotonic()
         timeout = self.params["duration_s"] + self.params["warmup_s"] + 60.0
         try:
-            client_proc.communicate(timeout=timeout)
+            client_res, server_res, sat_check = wait_for_load(client_proc, monitor, timeout)
         except subprocess.TimeoutExpired:
-            client_proc.kill()
-            client_proc.communicate()
             raise TimeoutError(f"load probe at {rate:g} qps exceeded {timeout:.0f}s")
-        finally:
-            bench_matrix._ACTIVE_PROCESSES.discard(client_proc)
-            client_res, server_res, sat_check = monitor.stop()
         wall_s = max(0.001, time.monotonic() - wall_start)
         if client_proc.returncode != 0:
             raise RuntimeError(
@@ -339,14 +414,17 @@ class CellRunner:
                 f"(client={client_res.get('method')}, server={server_res.get('method')})"
             )
         metrics = parse_metrics(metrics_path)
-        lag = (metrics.get("scheduling_lag_nanos") or {}).get("p50")
-        p50 = (metrics.get("e2e_latency_nanos") or {}).get("p50_nanos")
-        lag_verified = lag is not None and p50 is not None and p50 > 0
-        lag_saturated = not lag_verified or lag > 0.10 * p50
-        sat_check["schedule_lag_verified"] = lag_verified
-        sat_check["schedule_lag_saturated"] = lag_saturated
-        # This is a contract validity check even when CPU sampling has spare capacity.
-        step = to_step(rate, metrics, bool(sat_check.get("saturated")) or lag_saturated)
+        _, _, lag_status = schedule_lag(metrics)
+        sat_check["schedule_lag_verified"] = lag_status != "unverified"
+        sat_check["schedule_lag_saturated"] = lag_status != "within_limit"
+        cpu = cpu_fields(sat_check)
+        issues = []
+        if cpu["cpu_saturated"]:
+            issues.append(cpu_problem(cpu))
+        if lag_status != "within_limit":
+            issues.append(f"scheduling lag {lag_status}")
+        step = to_step(rate, metrics, gen_saturated=bool(issues))
+        step.generator_issue = ", ".join(issues)
         resources = {
             "accounting": validate_load_accounting(metrics),
             "client": client_res,

@@ -2,6 +2,8 @@
 
 import importlib.util
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -25,6 +27,51 @@ slo = load_module("slo")
 pin = load_module("pin")
 peertls = load_module("peertls")
 run = load_module("run")
+
+
+class MonitoredLoadTest(unittest.TestCase):
+    def start_client(self, code):
+        monitor = run.bench_matrix.ProcessResourceMonitor(os.getpid())
+        # Hold the client until the initial snapshot has been taken.
+        proc = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read(); " + code],
+                                stdin=subprocess.PIPE)
+        self.addCleanup(proc.wait, timeout=5)
+        self.addCleanup(proc.kill)
+        run.bench_matrix._ACTIVE_PROCESSES.add(proc)
+        monitor.set_client_pid(proc.pid)
+        monitor.start()
+        proc.stdin.close()
+        return proc, monitor
+
+    @unittest.skipUnless(hasattr(os, "pidfd_open"), "Linux pidfds required")
+    def test_terminal_counters_before_reaping_even_on_error(self):
+        try:
+            os.close(os.pidfd_open(os.getpid()))
+        except OSError as err:
+            self.skipTest(str(err))
+        proc, monitor = self.start_client("raise SystemExit(7)")
+        client, _, _ = run.wait_for_load(proc, monitor, 5)
+        self.assertEqual(proc.returncode, 7)
+        self.assertTrue(client["cpu_capacity"]["terminal_counters_only"])
+        self.assertTrue(client["cpu_delta_verified"], client["cpu_counter_window"])
+        self.assertNotIn(proc, run.bench_matrix._ACTIVE_PROCESSES)
+
+    def test_timeout_stops_sampling_and_reaps_child(self):
+        proc, monitor = self.start_client("import time; time.sleep(10)")
+        with self.assertRaises(subprocess.TimeoutExpired):
+            run.wait_for_load(proc, monitor, 0.01)
+        self.assertIsNotNone(proc.returncode)
+        self.assertFalse(monitor._worker_thread.is_alive())
+        self.assertNotIn(proc, run.bench_matrix._ACTIVE_PROCESSES)
+
+    def test_process_wait_fallback_preserves_missing_counter_guard(self):
+        proc, monitor = self.start_client("pass")
+        with patch.object(os, "pidfd_open", side_effect=OSError, create=True):
+            client, _, check = run.wait_for_load(proc, monitor, 5)
+        self.assertEqual(proc.returncode, 0)
+        self.assertFalse(client["cpu_delta_verified"])
+        self.assertFalse(check["headroom_verified"])
+        self.assertTrue(check["saturated"])
 
 
 class CellExpansionTest(unittest.TestCase):
@@ -201,6 +248,10 @@ class SloSearchTest(unittest.TestCase):
         )
         self.assertFalse(sat.valid)
         self.assertIn("saturated", sat.invalid_reason)
+        sat.generator_issue = "generator CPU headroom unverified, scheduling lag excessive"
+        checked = slo.check_step(sat, 0.010)
+        self.assertFalse(checked.valid)
+        self.assertEqual(checked.as_dict()["invalid_reason"], sat.generator_issue)
 
     def test_bad_search_params_rejected(self):
         with self.assertRaises(ValueError):

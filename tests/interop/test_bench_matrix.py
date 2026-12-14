@@ -262,6 +262,42 @@ class CpuCapacityTest(unittest.TestCase):
         self.assertFalse(saturation["headroom_verified"])
         self.assertIsNone(saturation["spare_capacity_pct"])
 
+    def test_already_exited_client_cannot_establish_a_cpu_window(self):
+        snap = bench_matrix.ProcessSnapshot
+        exited = [snap(0, 0, 0, 1, t, "linux-procfs", exited=True) for t in (1, 2)]
+        with (patch.object(bench_matrix, "sample_process", side_effect=[None, *exited, None]),
+              patch.object(bench_matrix, "collect_process_cpu_capacity", return_value=self.proof())):
+            monitor = bench_matrix.ProcessResourceMonitor(111)
+            monitor.set_client_pid(222)
+            client, _, check = monitor.stop()
+        self.assertFalse(client["cpu_delta_verified"])
+        self.assertFalse(check["headroom_verified"])
+
+    def test_terminal_counters_require_stable_live_capacity(self):
+        snap = bench_matrix.ProcessSnapshot
+        for name, live, expected in (
+            ("stable", [self.proof()], True),
+            ("only-initial", [], False),
+            ("unknown", [self.proof(verified=False), self.proof()], False),
+            ("changed", [self.proof(0.5)], False),
+        ):
+            initial = snap(0, 0, 1024, 2, 1, "fixture")
+            final = snap(0.25, 0, 0, 1, 2, "linux-procfs", exited=True)
+            observations = [self.proof(), self.proof(), *live, self.proof()]
+            with (self.subTest(name=name),
+                  patch.object(bench_matrix, "sample_process", side_effect=[initial, initial, final, initial]),
+                  patch.object(bench_matrix, "collect_process_cpu_capacity", side_effect=observations)):
+                monitor = bench_matrix.ProcessResourceMonitor(111)
+                monitor.set_client_pid(222)
+                for _ in live:
+                    monitor._observe_capacity("client", 222, initial)
+                client, _, check = monitor.stop()
+                self.assertTrue(client["cpu_delta_verified"])
+                self.assertTrue(client["cpu_capacity"]["terminal_counters_only"])
+                self.assertEqual(check["headroom_verified"], expected)
+                self.assertEqual(check["spare_capacity_pct"], 75.0 if expected else None)
+                self.assertEqual(client["cpu_capacity"]["sample_count"], 1 + len(live))
+
     def test_capacity_change_during_sampling_fails_closed(self):
         snap = bench_matrix.ProcessSnapshot
         snapshots = [snap(0, 0, 1024, 2, 1, "fixture"),

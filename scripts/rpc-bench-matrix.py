@@ -91,7 +91,9 @@ class ProcessSnapshot:
         thread_count: int,
         timestamp: float,
         method: str,
+        exited: bool = False,
     ):
+        self.exited = exited
         self.user_s = user_s
         self.sys_s = sys_s
         self.rss_bytes = rss_bytes
@@ -163,6 +165,7 @@ def sample_process(pid: int) -> Optional[ProcessSnapshot]:
                     thread_count=num_threads,
                     timestamp=now,
                     method="linux-procfs",
+                    exited=fields[0] == "Z",
                 )
         except Exception:
             pass
@@ -432,13 +435,19 @@ class ProcessResourceMonitor:
     def set_client_pid(self, client_pid: int) -> None:
         self.client_pid = client_pid
         self.client_initial = sample_process(client_pid)
-        self._observe_capacity("client", client_pid)
+        self._observe_capacity("client", client_pid, self.client_initial)
         if self.client_initial:
             self.client_peak_rss = self.client_initial.rss_bytes
             self.client_max_threads = self.client_initial.thread_count
             self._client_last_snap = self.client_initial
 
-    def _observe_capacity(self, endpoint: str, pid: int) -> None:
+    def _observe_capacity(
+        self, endpoint: str, pid: int, snapshot: Optional[ProcessSnapshot] = None
+    ) -> None:
+        # A Linux zombie still exposes its final CPU counters, but its
+        # namespace links are gone. Never discard a failed live observation.
+        if snapshot is not None and snapshot.exited:
+            return
         proof = collect_process_cpu_capacity(pid)
         proof["observed_at_monotonic_s"] = time.monotonic()
         self._capacity_samples[endpoint].append(proof)
@@ -490,7 +499,7 @@ class ProcessResourceMonitor:
                 snap = sample_process(self.client_pid)
                 if snap:
                     self._check_counter_transition("client", self._client_last_snap, snap)
-                    self._observe_capacity("client", self.client_pid)
+                    self._observe_capacity("client", self.client_pid, snap)
                     self.client_peak_rss = max(self.client_peak_rss, snap.rss_bytes)
                     self.client_max_threads = max(self.client_max_threads, snap.thread_count)
                     if self._client_last_snap:
@@ -536,7 +545,7 @@ class ProcessResourceMonitor:
             final_c = sample_process(self.client_pid)
             if final_c:
                 self._check_counter_transition("client", self._client_last_snap, final_c)
-                self._observe_capacity("client", self.client_pid)
+                self._observe_capacity("client", self.client_pid, final_c)
                 self.client_final = final_c
                 self.client_peak_rss = max(self.client_peak_rss, final_c.rss_bytes)
                 self.client_max_threads = max(self.client_max_threads, final_c.thread_count)
@@ -578,8 +587,15 @@ class ProcessResourceMonitor:
         # Raw CPU percentage is core-seconds per wall-second. Thread count is
         # diagnostic only: extra threads cannot create extra CPU capacity.
         client_capacity = self._capacity_proof("client")
+        if self.client_final and self.client_final.exited:
+            client_capacity["terminal_counters_only"] = True
+            if client_capacity["verified"] and client_capacity["sample_count"] < 2:
+                client_capacity.update(verified=False, effective_cpu_capacity=None,
+                                       reason="only one live client CPU capacity sample")
         server_capacity = self._capacity_proof("server")
         client_window = cpu_counter_window(self.client_initial, self.client_final)
+        if self.client_initial and self.client_initial.exited:
+            client_window.update(verified=False, reason="initial client CPU snapshot captured after exit")
         server_window = cpu_counter_window(self.server_initial, self.server_final)
         for endpoint, window in (("client", client_window), ("server", server_window)):
             window["observed_transition_errors"] = self._counter_errors[endpoint]

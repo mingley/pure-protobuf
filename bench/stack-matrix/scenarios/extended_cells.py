@@ -364,27 +364,14 @@ def generator_cap(step: Dict[str, Any]) -> Optional[str]:
     return None
 
 
-def sample_nanos(distribution: Any, field: str) -> Optional[int]:
-    """Only unsigned integer samples from the Rust report are measurements."""
-    value = distribution.get(field) if isinstance(distribution, dict) else None
-    return value if type(value) is int and 0 <= value < 2**64 else None
-
-
 def step_from_metrics(rate: float, metrics: Dict[str, Any]) -> Dict[str, Any]:
     """Flatten one load metrics file into a step record (pure).
 
     `cpu_saturated` is merged by Prober.run from the resource monitor;
     steps built elsewhere default it to False via generator_cap.
     """
-    e2e = metrics.get("e2e_latency_nanos")
-    p50 = sample_nanos(e2e, "p50_nanos")
-    p99 = sample_nanos(e2e, "p99_nanos")
-    lag = sample_nanos(metrics.get("scheduling_lag_nanos"), "p50")
-    # Contract 4.1. Compare the original integers before converting to seconds.
-    if lag is None or p50 is None or p50 == 0:
-        lag_status = "unverified"
-    else:
-        lag_status = "excessive" if lag * 10 > p50 else "within_limit"
+    p99 = matrix_run.sample_u64(metrics.get("e2e_latency_nanos"), "p99_nanos")
+    lag, p50, lag_status = matrix_run.schedule_lag(metrics)
     offered = int(metrics.get("offered_rpcs") or 0)
     successful = int(metrics.get("successful_rpcs") or 0)
     failed = int(metrics.get("failed_rpcs") or 0)
@@ -397,6 +384,10 @@ def step_from_metrics(rate: float, metrics: Dict[str, Any]) -> Dict[str, Any]:
     accounted = successful + failed + rejected
     return {
         "offered_rate": rate,
+        "admission": {
+            key: matrix_run.sample_u64(metrics, key)
+            for key in ("offered_rpcs", "dispatched_rpcs", "successful_rpcs", "queue_overflows")
+        },
         "offered": offered,
         "successful": successful,
         "failed": failed,
@@ -473,9 +464,16 @@ class Prober:
         tag: str, max_in_flight: Optional[int] = None,
     ) -> Dict[str, Any]:
         """Record every measured attempt before a retry can replace it."""
-        step, _ = self.run(cell, addr, rate, duration_s, seed, tag, max_in_flight=max_in_flight)
+        step, resources = self.run(cell, addr, rate, duration_s, seed, tag, max_in_flight=max_in_flight)
         self.lag_probes.append({
             "tag": tag,
+            "offered_rate": rate,
+            "max_in_flight": max_in_flight if max_in_flight is not None else cell.max_in_flight,
+            "admission": step["admission"],
+            "cpu_status": step.get("cpu_status", "unverified"),
+            "cpu_spare_pct": step.get("cpu_spare_pct"),
+            "cpu_note": step.get("cpu_note"),
+            "cpu_counter_window": resources.get("client", {}).get("cpu_counter_window"),
             "status": step["schedule_lag_status"],
             "lag_p50_nanos": step["lag_p50_nanos"],
             "p50_nanos": step["p50_nanos"],
@@ -541,14 +539,9 @@ class Prober:
         wall_start = time.monotonic()
         timeout = duration_s + 60.0
         try:
-            client_proc.communicate(timeout=timeout)
+            client_res, server_res, sat_check = matrix_run.wait_for_load(client_proc, monitor, timeout)
         except subprocess.TimeoutExpired:
-            client_proc.kill()
-            client_proc.communicate()
             raise CellError(f"load probe {tag} at {rate:g} qps exceeded {timeout:.0f}s")
-        finally:
-            bench_matrix._ACTIVE_PROCESSES.discard(client_proc)
-            client_res, server_res, sat_check = monitor.stop()
         wall_s = max(0.001, time.monotonic() - wall_start)
         if client_proc.returncode != 0:
             raise CellError(
@@ -562,8 +555,7 @@ class Prober:
             )
         metrics = parse_metrics(metrics_path)
         step = step_from_metrics(rate, metrics)
-        step["cpu_saturated"] = bool(sat_check.get("saturated"))
-        step["cpu_spare_pct"] = sat_check.get("spare_capacity_pct")
+        step.update(matrix_run.cpu_fields(sat_check))
         resources = {
             "client": client_res,
             "server": server_res,
@@ -671,10 +663,7 @@ def verify_rtt_emulation(
         float(params.get("verify_max_slack_s", 0.05)),
     )
     if step.get("cpu_saturated"):
-        ok, detail = False, (
-            "unverified: ping probe generator CPU-saturated; the measured "
-            "p50 cannot evidence the emulation"
-        )
+        ok, detail = False, f"ping probe blocked by {matrix_run.cpu_problem(step)}"
     return {
         "configured_rtt_ms": cell.rtt_ms,
         "mechanism": params.get("rtt_mechanism", "rpc-bench --latency-rtt-ms loopback proxy"),
@@ -683,6 +672,7 @@ def verify_rtt_emulation(
         "ping_offered": step["offered"],
         "ping_successful": step["successful"],
         "ping_cpu_saturated": bool(step.get("cpu_saturated")),
+        "ping_cpu_status": step.get("cpu_status", "unverified"),
         "verified": ok,
         "detail": detail,
     }
@@ -745,13 +735,10 @@ def run_fixed_rate_cell(
             }
         cap = generator_cap(step)
         if cap is not None:
+            cause = matrix_run.cpu_problem(step) if cap == "cpu" else "generator rejected calls"
             return {
                 "status": "invalid",
-                "reason": (
-                    f"generator {cap}-capped on rep {rep + 1} "
-                    f"({accounting_note(step)}): the numbers describe the "
-                    "generator, not the server"
-                ),
+                "reason": f"rep {rep + 1}: {cause} ({accounting_note(step)})",
                 "repeats": rep_rows,
             }
         rep_rows.append({**step, "status_errors": step["status_errors"]})
@@ -810,13 +797,10 @@ def run_rtt_cell(
             }
         cap = generator_cap(step)
         if cap is not None:
+            cause = matrix_run.cpu_problem(step) if cap == "cpu" else "generator rejected calls"
             return {
                 "status": "invalid",
-                "reason": (
-                    f"generator {cap}-capped on rep {rep + 1} "
-                    f"({accounting_note(step)}): the numbers describe the "
-                    "generator, not the server"
-                ),
+                "reason": f"rep {rep + 1}: {cause} ({accounting_note(step)})",
                 "repeats": rep_rows,
             }
         rep_rows.append({**step, "rtt_verify": verify})
@@ -886,7 +870,7 @@ def run_overload_cell(
                 )
             if step2.get("cpu_saturated"):
                 return step2, "invalid", (
-                    f"generator CPU-saturated at {step['offered_rate']:g} qps; server "
+                    f"{matrix_run.cpu_problem(step2)} at {step['offered_rate']:g} qps; server "
                     "saturation inconclusive on this host"
                 )
             if step2["failed"] + step2["timed_out"] > 0:
@@ -918,7 +902,7 @@ def run_overload_cell(
             if step.get("cpu_saturated"):
                 search_steps.append(step)
                 invalid_reason = (
-                    f"generator CPU-saturated at {rate:g} qps; server "
+                    f"{matrix_run.cpu_problem(step)} at {rate:g} qps; server "
                     "saturation inconclusive on this host"
                 )
                 break
@@ -969,7 +953,7 @@ def run_overload_cell(
                 if step.get("cpu_saturated"):
                     search_steps.append(step)
                     invalid_reason = (
-                        f"generator CPU-saturated during down-search at {rate:g} qps"
+                        f"{matrix_run.cpu_problem(step)} during down-search at {rate:g} qps"
                     )
                     break
                 search_steps.append(step)
@@ -1017,12 +1001,12 @@ def run_overload_cell(
                 break
             baseline_step_downs += 1
             if baseline_step_downs > max_base_down:
+                cause = matrix_run.cpu_problem(candidate) if candidate.get("cpu_saturated") else "unclean baseline"
                 return {
                     "status": "invalid",
                     "reason": (
                         f"baseline unreproducible after {max_base_down} step-downs "
-                        f"(last {accounting_note(candidate)} at {normal_rate:g} qps); "
-                        "saturation point unstable"
+                        f"({cause} at {normal_rate:g} qps, {accounting_note(candidate)})"
                     ),
                     "repeats": rep_rows,
                 }
@@ -1053,10 +1037,7 @@ def run_overload_cell(
         if overload.get("cpu_saturated"):
             return {
                 "status": "invalid",
-                "reason": (
-                    "overload-phase generator CPU-saturated "
-                    f"({accounting_note(overload)}); offered timing degraded"
-                ),
+                "reason": f"overload: {matrix_run.cpu_problem(overload)} ({accounting_note(overload)})",
                 "repeats": rep_rows,
             }
         offered = overload["offered"] or 1
@@ -1106,10 +1087,7 @@ def run_overload_cell(
         if all_capped and not recovered:
             return {
                 "status": "invalid",
-                "reason": (
-                    "every recovery probe was generator-capped; recovery "
-                    "of the server is unobservable"
-                ),
+                "reason": "every recovery probe failed the generator CPU or admission check",
                 "repeats": rep_rows,
             }
         rep_rows.append(
@@ -1555,7 +1533,8 @@ def self_test() -> int:
             offered, successful, failed, timed_out, rejected,
             round(p99_s * 5e8), round(p99_s * 1e9), lag_p50=lag,
         )
-        return dict(step_from_metrics(0.0, metrics), cpu_saturated=cpu, cpu_spare_pct=50.0)
+        return dict(step_from_metrics(0.0, metrics), cpu_saturated=cpu,
+                    cpu_status="saturated" if cpu else "spare", cpu_spare_pct=0.0 if cpu else 50.0)
 
     class FakeProc:
         def poll(self):
@@ -1582,6 +1561,37 @@ def self_test() -> int:
         "schedule-fixed-excludes-warmup",
         result["status"] == "pass" and result["repeats"][0]["schedule_lag_status"] == "excessive"
         and fixed.lag_report()["counts"] == {"within_limit": 0, "excessive": 1, "unverified": 0},
+    )
+    unknown = {**ok_step, **matrix_run.cpu_fields({
+        "headroom_verified": False, "saturated": True, "spare_capacity_pct": None,
+        "message": "Client CPU headroom unverified: hidden quota",
+    })}
+    for name, saturated, spare, status in (
+        ("spare", False, 70.0, "spare"),
+        ("threshold", True, 5.0, "saturated"),
+        ("rounded", False, 5.0, "spare"),
+        ("missing-verdict", None, 70.0, "unverified"),
+        ("missing-spare", False, None, "unverified"),
+        ("invalid-spare", False, True, "unverified"),
+    ):
+        cpu = matrix_run.cpu_fields({
+            "headroom_verified": True, "saturated": saturated, "spare_capacity_pct": spare,
+        })
+        check(
+            f"generator-cpu-{name}",
+            cpu["cpu_status"] == status and cpu["cpu_saturated"] == (status != "spare")
+            and cpu["cpu_spare_pct"] == (None if status == "unverified" else spare),
+        )
+    check("unknown-cpu-keeps-gate", unknown["cpu_saturated"] and unknown["cpu_spare_pct"] is None)
+    check("missing-dispatch-is-unknown", ok_step["admission"]["dispatched_rpcs"] is None)
+    blocked = FakeProber([ok_step, unknown])
+    invalid = run_fixed_rate_cell(blocked, uni, "127.0.0.1:9", {}, 1, 11)
+    attempt = blocked.lag_report()["probes"][0]
+    check(
+        "unknown-cpu-blocks-without-claiming-saturation",
+        invalid["status"] == "invalid" and not invalid["repeats"]
+        and "hidden quota" in invalid["reason"]
+        and attempt.get("cpu_status") == "unverified" and attempt["status"] == "within_limit",
     )
     ov_params = {
         "search_start_rate": 500.0,
@@ -1652,6 +1662,20 @@ def self_test() -> int:
         fake.lag_report()["counts"] == {"within_limit": 6, "excessive": 1, "unverified": 0}
         and fake.lag_report()["probes"][1]["tag"] == "rep1-search1000qps"
         and fake.lag_report()["probes"][1]["status"] == "excessive",
+    )
+    search, escalated = fake.lag_report()["probes"][1:3]
+    check(
+        "rejection-retry-keeps-admission-evidence",
+        search.get("offered_rate") == escalated.get("offered_rate") == 1000
+        and search.get("max_in_flight") == 1000 and escalated.get("max_in_flight") == 10000
+        and search["cpu_status"] == escalated["cpu_status"] == "spare"
+        and search["admission"]["queue_overflows"] == 100
+        and escalated["admission"]["queue_overflows"] == 50,
+    )
+    unverified = run_overload_cell(FakeProber([unknown]), uni, "127.0.0.1:9", ov_params, 1, 11)
+    check(
+        "unknown-cpu-overload-search",
+        unverified["status"] == "invalid" and "hidden quota" in unverified["reason"],
     )
     # Same script with cooked overload accounting invalidates the run.
     bad_script = list(script)
@@ -1735,6 +1759,15 @@ def self_test() -> int:
             "schedule-excludes-rtt-setup",
             measured["status"] == "pass" and len(rtt.calls) == 4
             and rtt.lag_report()["counts"] == {"within_limit": 1, "excessive": 0, "unverified": 0},
+        )
+        no_ping = run_rtt_cell(
+            FakeProber([unknown]), rtt_cell, f"127.0.0.1:{ping_port}", "127.0.0.1", ping_port,
+            {"baseline_ping_samples": 1}, 1, 11,
+        )
+        check(
+            "unknown-cpu-rtt-setup",
+            no_ping["status"] == "invalid" and "hidden quota" in no_ping["reason"]
+            and no_ping["rtt_setup"].get("ping_cpu_status") == "unverified",
         )
         stop.set()
         thread.join(timeout=5.0)

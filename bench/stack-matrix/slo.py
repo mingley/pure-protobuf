@@ -28,6 +28,7 @@ class StepResult:
     gen_saturated: bool = False
     valid: bool = False
     invalid_reason: str = ""
+    generator_issue: str = ""
 
     def as_dict(self) -> Dict[str, Any]:
         return {
@@ -86,7 +87,7 @@ def check_step(step: StepResult, slo_p99_s: float) -> StepResult:
             f"generator cap rejected {step.rejected_calls} offered calls"
         )
     elif step.gen_saturated:
-        step.invalid_reason = "load generator saturated"
+        step.invalid_reason = step.generator_issue or "load generator saturated"
     elif step.p99_s > slo_p99_s:
         step.invalid_reason = (
             f"p99 {step.p99_s * 1000:.2f}ms over SLO {slo_p99_s * 1000:.2f}ms"
