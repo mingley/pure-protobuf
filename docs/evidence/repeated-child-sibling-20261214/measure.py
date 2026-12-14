@@ -1,8 +1,8 @@
 """Measure the generated field consumers. Start in the directory made by build.sh."""
+import argparse
 import hashlib
 import json
 import runpy
-import sys
 from random import Random
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -10,8 +10,10 @@ from pathlib import Path
 
 parent = Path(__file__).resolve().parent.parent
 base = runpy.run_path(str(parent / "repeated-child-limit-20261214" / "screen.py"))
-BUILDS = ("current", "sibling", "borrow", "combined", "inline", "prost")
-TRIALS = ("sibling", "inline")
+STUDIES = {
+    "original": (("current", "sibling", "borrow", "combined", "inline", "prost"), ("sibling", "inline")),
+    "terminal": (("current", "terminal", "filter", "loop", "together", "prost"), ("terminal",)),
+}
 CASES = list(dict.fromkeys(base["CASES"] + [
     (owner + field + suffix, 5, op)
     for owner in ("share", "slice") for field in ("low", "high")
@@ -84,15 +86,21 @@ def collect(cpus, seed, trial):
             "rows": rows, "tails": tails}
 
 
-def capture(cpus):
+def capture(cpus, study):
+    builds, trials = STUDIES[study]
     return {
-        "allocations": {name: screen(name) for name in BUILDS},
-        "timing": {trial: [collect(cpus, seed, trial) for seed in (4133, 4134)] for trial in TRIALS},
+        "study": study,
+        "allocations": {name: screen(name) for name in builds},
+        "timing": {trial: [collect(cpus, seed, trial) for seed in (4133, 4134)] for trial in trials},
     }
 
 
 if __name__ == "__main__":
-    a, b = map(int, sys.argv[1:])
-    if a == b:
-        raise SystemExit("Choose two different CPU IDs.")
-    print(json.dumps(capture([a, b]), separators=(",", ":")))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("cpus", type=int, nargs=2)
+    parser.add_argument("--terminal", action="store_true", help="measure the build.sh --terminal variants")
+    args = parser.parse_args()
+    if len(set(args.cpus)) != 2:
+        parser.error("Choose two different CPU IDs.")
+    study = "terminal" if args.terminal else "original"
+    print(json.dumps(capture(args.cpus, study), separators=(",", ":")))

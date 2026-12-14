@@ -6,7 +6,22 @@
         generated.replace_range(start..start + end, "");
         let pos = generated[start..].find("                    count += 1;").unwrap() + start;
         let end = generated[pos..].find("\n            }\n").unwrap() + pos;
-        let slot = width + 1;
+        let check = if trial_kind == "filter" {
+            // The low seven bits of the remaining byte count must match the
+            // payload length plus its 1..=10 prefix bytes, modulo 128.
+            r#"let possible = look.get(skip).is_some_and(|first| {
+                                let size = (look.len() - skip).wrapping_sub(*first as usize) & 127;
+                                (1..=10).contains(&size)
+                            });
+                            "#
+        } else {
+            ""
+        };
+        let possible = if trial_kind == "filter" { "possible && " } else { "" };
+        let (guard, limit) = match trial_kind {
+            "sibling" | "combined" => ("", format!("7 + (look.len() - skip) / {}", width + 1)),
+            _ => (" && skip == look.len()", String::from("7")),
+        };
         let trial = format!(r#"                    count += 1;
                     if count == 5 {{ break; }}
                 }}
@@ -17,8 +32,8 @@
                     if !look.starts_with(&[{tag}]) {{
                         let mut skip = 0;
                         if let Ok((next, ::pbrs::rt::WIRE_LEN)) = ::pbrs::rt::decode_tag(look, &mut skip) {{
-                            if next != {number} && ::pbrs::rt::read_len_span(look, &mut skip).is_ok() {{
-                                capacity = hint.min(7 + (look.len() - skip) / {slot});
+                            {check}if next != {number} && {possible}::pbrs::rt::read_len_span(look, &mut skip).is_ok(){guard} {{
+                                capacity = hint.min({limit});
                             }}
                         }}
                     }}

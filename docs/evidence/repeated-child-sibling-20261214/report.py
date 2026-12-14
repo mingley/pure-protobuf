@@ -7,7 +7,7 @@ from math import ceil, isfinite
 from pathlib import Path
 from statistics import median
 
-from measure import BUILDS, CASES, TIMED, TRIALS, base
+from measure import CASES, STUDIES, TIMED, base
 
 HERE = Path(__file__).resolve().parent
 
@@ -19,7 +19,10 @@ def check(ok, reason):
 
 def validate(data):
     builds = data["allocations"]
-    check(set(builds) == set(BUILDS) and set(data["timing"]) == set(TRIALS), "missing builds")
+    study = data.get("study", "original")
+    check(study in STUDIES, "unknown study")
+    labels, trials = STUDIES[study]
+    check(set(builds) == set(labels) and set(data["timing"]) == set(trials), "missing builds")
     check(builds["current"]["sha256"] == builds["prost"]["sha256"], "unexpected peer executable")
     for build in builds.values():
         rows = build["rows"]
@@ -53,6 +56,7 @@ def span(values):
 
 def report(data, case, tails=False):
     validate(data)
+    builds, _ = STUDIES[data.get("study", "original")]
     allocations = data["allocations"]
     names = allocations["current"]["rows"]
     if case is None:
@@ -63,15 +67,15 @@ def report(data, case, tails=False):
     if not keys:
         raise ValueError(f"unknown case {case}")
     print(f"{len(names)} inputs and operations. Increases / decreases vs current")
-    for label in BUILDS[1:-1]:
+    for label in builds[1:-1]:
         changes = []
         for k in ("calls", "bytes"):
             diff = [allocations[label]["rows"][name][k] - names[name][k] for name in names]
             changes.append(f"{k} {sum(v > 0 for v in diff)}/{sum(v < 0 for v in diff)}")
         print(label, *changes)
-    print("Case and operation, then calls/bytes/instructions for", *BUILDS)
+    print("Case and operation, then calls/bytes/instructions for", *builds)
     for key in keys:
-        cells = [allocations[b]["rows"][key] for b in BUILDS]
+        cells = [allocations[b]["rows"][key] for b in builds]
         print(key, *(f"{c['calls']}/{c['bytes']}/{c.get('instructions', '-')}" for c in cells))
     for trial, runs in data["timing"].items():
         print(trial, "throttles", sum(r["throttles"] for r in runs))
@@ -101,10 +105,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", help="one input such as sharehighsixteen5, or all")
     parser.add_argument("--tails", action="store_true", help="include the five-child read and write tails")
-    source = parser.add_mutually_exclusive_group()
-    source.add_argument("--repeat", action="store_true", help="use the second saved capture")
-    source.add_argument("--results", type=Path, help="fresh JSON from measure.py")
+    parser.add_argument("--repeat", action="store_true", help="use the second saved capture")
+    parser.add_argument("--terminal", action="store_true", help="show the terminal payload trial")
+    parser.add_argument("--results", type=Path, help="fresh JSON from measure.py")
     args = parser.parse_args()
-    saved = "repeat.json.gz" if args.repeat else "samples.json.gz"
-    raw = args.results.read_bytes() if args.results else gzip.decompress((HERE / saved).read_bytes())
+    if args.results:
+        if args.repeat or args.terminal:
+            parser.error("--results selects its own study and capture")
+        raw = args.results.read_bytes()
+    else:
+        if args.terminal:
+            saved = "terminal-repeat.json.gz" if args.repeat else "terminal.json.gz"
+        else:
+            saved = "repeat.json.gz" if args.repeat else "samples.json.gz"
+        raw = gzip.decompress((HERE / saved).read_bytes())
     report(json.loads(raw), args.case, args.tails)

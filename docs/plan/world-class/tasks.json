@@ -5628,6 +5628,62 @@
    ]
   },
   {
+   "id": "PK-04bp",
+   "title": "Test limiting child storage only at a final length-delimited field",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04bo"
+   ],
+   "read": [
+    "src/repeated.rs",
+    "src/codegen/parse.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/repeated-child-limit-20261214/",
+    "docs/evidence/repeated-child-clear-20261214/",
+    "docs/evidence/repeated-child-sibling-20261214/"
+   ],
+   "write": [
+    "src/codegen/parse.rs",
+    "src/generated/",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "docs/evidence/repeated-child-sibling-20261214/"
+   ],
+   "deliverable": "Test a reservation limit only for a terminal payload. Check split lists, including edits, before considering any shipping change.",
+   "accept": [
+    "Compare the same 151 allocation cases, instruction profiles and matched shared and borrowed timings. Verify completed and invalid child behavior if qualified.",
+    "Retain the previous parser on a reproducible primary regression. Run generation, conformance and compatibility gates for a runtime change.",
+    "Offer a quick comparison of requested bytes and calls against Prost, and exercise the same check on committed HEAD with one instrumented binary."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A4",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "Local dev-loop on 0df81337cd06913dd74dd4326a3fa006c3706846. Compare ten cases with python3 -B docs/evidence/repeated-child-sibling-20261214/compare.py. Add --live for one locked release build using the library and consumer in committed HEAD. The live call and byte counts matched the saved rows for both libraries.",
+    "A terminal field check cut requests from 49,488 bytes to 528 before a 4 KiB payload. With 16 more children after the payload, requests stayed at 50,424 but instructions rose from 4,603 to 4,771 and elapsed time ranged from 1.003 to 1.055 times current. Filtering by the low length bits or using one child merge loop also failed the instruction gate. Keep these trials out of shipping code. Try reusing the boundaries from lookahead.",
+    "Run python3 -B docs/evidence/repeated-child-sibling-20261214/report.py --terminal --case sharehighsixteen5 and repeat with --repeat. The README gives build.sh and measure.py commands. The rebuild matched all ten binaries and all 151 allocation cases across six comparisons, including shared and borrowed inputs, long lists, wider lengths and edited messages. Rust 1.100.0, protoc 35.1, Valgrind 3.24. No release qualification."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

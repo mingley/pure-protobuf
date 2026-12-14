@@ -11,6 +11,20 @@ The parser still uses the [existing estimate](../../../src/codegen/parse.rs).
 An experimental change reduced the 49,488 bytes to **528**. With children
 on both sides of the payload, the same change made parsing slower.
 
+## Compare pbrs and Prost locally
+
+Run `python3 -B docs/evidence/repeated-child-sibling-20261214/compare.py`
+from the repository root for the saved ten-row comparison. For new
+measurements, add `--live`. It prints the source commit and builds one
+instrumented consumer in a temporary directory. The library and consumer
+come from committed `HEAD`. The measurement scripts and fixture snippets
+come from your working tree.
+
+Live mode uses Git, Bash, GNU sed, Python 3.12, Rust and `protoc` with
+the locked dependencies. Each row measures 1,000 operations per library
+after warmup. It needs no Valgrind or CPU pinning. Use the
+[full study](#replay-or-rebuild) to investigate elapsed time and CPU.
+
 ## Compare the results
 
 These are local dev-loop measurements of [`8a7e12c`](https://github.com/mingley/pure-protobuf/commit/8a7e12c59a6ec8227a3cf340649517a4ec306bc5)
@@ -72,10 +86,29 @@ Two controls help narrow the next change.
   payload, instructions fell 12%. Elapsed time rose 1.8–3.2% in the first
   capture and ranged from 0.9% faster to 1.0% slower in the repeat.
 
-Next, try limiting the estimate **only if the sibling ends the message**.
-Compare the extra length check on split inputs and keep the six-child and
+### What if the payload ends the message?
+
+At `0df8133` the parser and consumer sources still matched `8a7e12c`.
+The [follow-up](terminal.json.gz) and [repeat](terminal-repeat.json.gz)
+kept the old estimate on splits. The trial
+capped the estimate at seven only when another length-delimited field filled
+the rest of the message after five children.
+
+- With the payload last, requests fell from 49,488 to 528 bytes. The
+  parser took 0.929–0.998 times the current elapsed time.
+- On 5 + 16, both requested 50,424 bytes. Instructions rose from 4,603
+  to 4,771 and elapsed time reached 1.003–1.055 times current. Even
+  checking the low bits of the length first (`filter`) took 4,729
+  instructions.
+- [Using one loop for the first and later children](loop.rs.inc)
+  took 4,693 instructions. Combining it with the terminal check
+  (`together`) took 4,813. Only `terminal` went on to timing.
+
+All four trials stayed outside the generator. One more look at a
+length costs work even when capacity stays the same. For the next
+trial, measure whether the parser can reuse boundaries it already
+checked during lookahead. Keep six children, split lists and the
 [long-list edit controls](../repeated-child-limit-20261214/README.md).
-The trial still overestimates runs of six or more.
 
 ## Replay or rebuild
 
@@ -87,6 +120,7 @@ study=docs/evidence/repeated-child-sibling-20261214
 python3 -B "$study/report.py"
 python3 -B "$study/report.py" --case sharehighsixteen5 --repeat
 python3 -B "$study/report.py" --case sharehighafter5 --tails
+python3 -B "$study/report.py" --terminal --case sharehighsixteen5
 python3 -B "$study/test_report.py"
 ```
 
@@ -97,8 +131,8 @@ order. Each block measures 32,768 operations or 4,096 for lists of 32
 or more. The read sums sequence numbers, string lengths and payload
 length. The write cycles through 512 parsed messages. The individual
 read and write p50 and p99 use 4,096 samples including clock overhead.
-Timing uses a separate build from allocation counting. All four timing
-runs per trial reported zero cgroup throttle events.
+Timing uses a separate build from allocation counting. Both studies
+used two captures. Each reported zero cgroup throttle events.
 
 To collect new results, use a checkout containing the pinned commit,
 Rust 1.100.0, protoc 35.1, Valgrind 3.24, GNU sed and Linux with cgroup v2.
@@ -118,3 +152,8 @@ python3 -B "$study/report.py" --results results.json
 python3 -B "$study/measure.py" 1 4 > repeat.json
 python3 -B "$study/report.py" --results repeat.json
 ```
+
+Use `--terminal --repeat` with `report.py` to view the second terminal
+capture. To rebuild this trial, start in a fresh directory and pass
+`--terminal` to both `build.sh` and `measure.py`. The report detects
+the study from the results file.
