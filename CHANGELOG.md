@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `pbrs` now [encodes small packed `int32` values together](docs/benchmarks.md#forward-a-packed-field).
+  For 16 one-byte IDs this saves one allocation on the first write.
+  Existing generated bindings benefit from a runtime update.
+
 - When a packed varint field [releases a large shared input](docs/benchmarks.md#when-does-a-packed-field-keep-the-input),
   `pbrs` now keeps one or two payload bytes in the field itself. This
   saves one allocation on that path. The parser also [skips creating a

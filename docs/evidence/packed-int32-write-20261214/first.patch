@@ -1,0 +1,26 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index 0b6f2a3..c9594e3 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -106,0 +107,11 @@ fn reserve_packed_i64(elems: &[i64], out: &mut Vec<u8>) {
++// A fresh byte vector grows past its initial eight bytes on the ninth
++// value. When each int32 fits in seven bits, extend from an exact-size
++// iterator, so the whole encoded payload needs only one allocation.
++fn encode_one_byte_i32(elems: &[i32], out: &mut Vec<u8>) -> bool {
++    if elems.len() <= 8 || out.capacity() != 0 || !elems.iter().all(|&v| (v as u32) < 128) {
++        return false;
++    }
++    out.extend(elems.iter().map(|&v| v as u8));
++    true
++}
++
+@@ -108 +119 @@ macro_rules! varint_codec {
+-    ($name:ident, $elem:ty, $from:expr_2021, $to:expr_2021, $reuse:literal $(, $reserve:ident)?) => {
++    ($name:ident, $elem:ty, $from:expr_2021, $to:expr_2021, $reuse:literal $(, $reserve:ident)? $(; $fast:ident)?) => {
+@@ -129,0 +141,3 @@ macro_rules! varint_codec {
++                $(if $fast(elems, out) {
++                    return;
++                })?
+@@ -139 +153 @@ macro_rules! varint_codec {
+-varint_codec!(VarintI32, i32, |v| v as i32, |e: i32| e as u64, false);
++varint_codec!(VarintI32, i32, |v| v as i32, |e: i32| e as u64, false; encode_one_byte_i32);

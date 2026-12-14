@@ -18,7 +18,7 @@
 | Workload | Recorded results | Run it |
 | --- | --- | --- |
 | Fresh kernel message and arena, decode and drop | [Six typed scalar fields with pbrs and C upb](evidence/kernel-upb-lifecycle-20261207/README.md) · [Borrowed descriptors, six getters, oneofs and sparse fields](evidence/kernel-upb-lifecycle-20261207/borrowed-fields/README.md) · [Reusing resolved fields](evidence/kernel-upb-lifecycle-20261207/resolved-fields/README.md) · [Map finalization trial and unchanged allocation counts](evidence/kernel-upb-lifecycle-20261207/map-finalization/README.md) · [Strict and partial parsing with required-field controls](evidence/kernel-upb-lifecycle-20261207/required-validation/README.md) | [Direct kernel replay](evidence/kernel-upb-lifecycle-20261207/README.md#replay-locally) |
-| Forward a message with packed IDs | [First write, second write and full forwarding](evidence/packed-forwarding-20261214/README.md) · [Reuse your output buffer](#forward-a-packed-field) | `python3 -B docs/evidence/packed-forwarding-20261214/forward.py stages` |
+| Forward a message with packed IDs | [First write, second write and full forwarding](evidence/packed-int32-write-20261214/README.md) · [Reuse your output buffer](#forward-a-packed-field) | `python3 -B docs/evidence/packed-int32-write-20261214/int32.py stages` |
 | Small packed IDs in a large shared input | [When does the parser keep the buffer?](#when-does-a-packed-field-keep-the-input) · [Compare the same wire bytes](evidence/packed-field-group-20261214/README.md) | `python3 -B docs/evidence/packed-field-group-20261214/report.py shareoverread1` |
 | First and cached reads of packed IDs | [When does `ids()` allocate?](#when-does-ids-allocate) · [Compare 40 cases with Prost](evidence/packed-one-read-20261214/README.md) | `python3 -B docs/evidence/packed-one-read-20261214/case.py read1` |
 | Clone a generated message or release its shared input | [When to clone](#clone-a-message-with-packed-fields) · [Packed int32](evidence/packed-clone-owners-20261214/README.md) · [Packed int64](evidence/packed-lifetime-20261214/README.md) | `python3 -B docs/evidence/packed-clone-owners-20261214/compare_owners.py` |
@@ -650,16 +650,24 @@ when you benchmark your handler. The first write can decode and
 re-encode packed `int32` values even if you never called `ids()`.
 Later writes of the same unmodified message can reuse that work.
 
-In the [16-ID example](evidence/packed-forwarding-20261214/README.md#which-step-trails-prost),
-the first `serialize()` made four allocation requests. The second needed
-just the output vector. From the repo root, compare the two writes
-with a complete parse and forward on shared input.
+**On main, unreleased.** With 16 IDs from 1 through 16, the first
+`serialize()` now makes [three allocation requests](evidence/packed-int32-write-20261214/README.md),
+down from [four](evidence/packed-forwarding-20261214/README.md#which-step-trails-prost).
+The writer puts the small IDs into one buffer. It still needs the
+decoded IDs and the final output. A second write of the unmodified
+message only needs the output. Existing generated bindings pick up
+the change when you update the runtime.
+
+Try the same 16-ID example and compare it with a batch whose last ID
+is 128. Run these commands from the repository root to inspect the
+saved measurements without building either library.
 
 ```sh
-study=docs/evidence/packed-forwarding-20261214
-python3 -B "$study/forward.py" report sharefullfirst16
-python3 -B "$study/forward.py" report sharefullagain16
-python3 -B "$study/forward.py" report sharefullforward16
+study=docs/evidence/packed-int32-write-20261214
+python3 -B "$study/int32.py" report sharefullfirst16
+python3 -B "$study/int32.py" report sharefullagain16
+python3 -B "$study/int32.py" report sharefullforward16
+python3 -B "$study/int32.py" report sharelatefullfirst16
 ```
 
 **Can I reuse the output vector?** Yes, if the consumer has finished

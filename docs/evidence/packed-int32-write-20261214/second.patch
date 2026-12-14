@@ -1,0 +1,48 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index 0b6f2a3..978c57d 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -106,0 +107,25 @@ fn reserve_packed_i64(elems: &[i64], out: &mut Vec<u8>) {
++// Write the leading one-byte values together and leave the rest to
++// encode_varint, including sign extension for negative int32 values.
++fn encode_i32_prefix<'a>(elems: &'a [i32], out: &mut Vec<u8>) -> &'a [i32] {
++    // Up to eight bytes fit the initial allocation. Keep caller buffers
++    // on their usual append path too.
++    if elems.len() <= 8 || out.capacity() != 0 {
++        return elems;
++    }
++    let count = elems
++        .iter()
++        .position(|&v| v as u32 >= 128)
++        .unwrap_or(elems.len());
++    if count <= 8 {
++        return elems;
++    }
++    let (prefix, rest) = elems.split_at(count);
++    if !rest.is_empty() {
++        // With a suffix, keep the capacity the scalar loop would have
++        // reached. Growing from an exact prefix could use more memory.
++        out.reserve(count.next_power_of_two());
++    }
++    out.extend(prefix.iter().map(|&v| v as u8));
++    rest
++}
++
+@@ -108 +133 @@ macro_rules! varint_codec {
+-    ($name:ident, $elem:ty, $from:expr_2021, $to:expr_2021, $reuse:literal $(, $reserve:ident)?) => {
++    ($name:ident, $elem:ty, $from:expr_2021, $to:expr_2021, $reuse:literal $(, reserve = $reserve:ident)? $(, prefix = $prefix:ident)?) => {
+@@ -129,0 +155 @@ macro_rules! varint_codec {
++                $(let elems = $prefix(elems, out);)?
+@@ -139 +165,8 @@ macro_rules! varint_codec {
+-varint_codec!(VarintI32, i32, |v| v as i32, |e: i32| e as u64, false);
++varint_codec!(
++    VarintI32,
++    i32,
++    |v| v as i32,
++    |e: i32| e as u64,
++    false,
++    prefix = encode_i32_prefix
++);
+@@ -147 +180 @@ varint_codec!(
+-    reserve_packed_i64
++    reserve = reserve_packed_i64

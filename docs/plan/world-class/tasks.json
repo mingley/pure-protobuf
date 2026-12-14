@@ -4359,6 +4359,62 @@
    ]
   },
   {
+   "id": "PK-04as",
+   "title": "Reduce the first write cost of packed int32 runs without changing the public codec contract",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04ar"
+   ],
+   "read": [
+    "docs/evidence/packed-forwarding-20261214/",
+    "src/wire.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "docs/evidence/packed-int32-write-20261214/",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Test whether one-byte int32 values can avoid repeated buffer growth or conversion during the first write. Keep narrow integer normalization and custom codec behavior intact.",
+   "accept": [
+    "Measure generated first writes and full forwarding against the same Prost inputs, including shared, borrowed, selected bytes and absent IDs. Capture CPU, elapsed time, tails, allocations and instructions. Include multibyte, negative, mixed, edit, cached and split controls.",
+    "Test the public codec with existing output, scalar boundaries, negative and overlong encodings, edits, invalid inputs and custom codecs. Verify exact output against an independent peer and conformance before keeping a runtime change.",
+    "Apply the dev-loop work limits. Publish commands, profiles, remaining losses and a concrete next experiment. Preserve public APIs and input ownership."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "PK-04as at 39a87f2bd913f6837c873e163a55cfff03479294 vs 6ae62ab53f0ba2fb572f9e7149666564a2ae96e8. Local dev-loop captures in docs/evidence/packed-int32-write-20261214/README.md. Run python3 -B docs/evidence/packed-int32-write-20261214/int32.py stages, report --all, recheck and original recheck. Use boundaries.py report --work for late wide values.",
+    "Write the leading one-byte int32 values together in a fresh buffer and preserve scalar growth for a wider suffix. No new runtime API, generated changes or raw wire reuse. 25/77 saved at least 2% in instructions and none exceeded the 1% work limit, including 20 late-wide and four original controls. Two earlier trials failed the guard.",
+    "On 16 short IDs in a full shared message, first-write requests fell from 4 to 3 and instructions fell 9.44%. CPU reached 0.952× / 0.853× Prost, with worse p99. Full forwarding reached 1.263× / 1.288×. For 128 IDs equal to 127, shared parse and forward reached 3.075× / 3.030×. For 1 through 128 the result was 2.672× / 2.640×.",
+    "5/77 cases reached 3× on both clocks and CPUs vs 6/77 on the base. 31 trailed throughout vs 32 on the base. Next profile first writes of 16 negative IDs (9 requests vs 1 on Prost). Separate decode and output growth. Prepared first sum, kernel, reflection and gRPC goals remain open.",
+    "Generated first and cached writes, scalar and caller storage checks, 700 Google upb rows and 84 protoc C++ controls passed. All 13 bundled bindings matched. Google conformance through Edition 2023 passed with zero skips. The shared runner passed 248 tests with seven exclusions. Rust 1.100.0 and 1.85.0, no-default storage tests, alloc-only cross-check, Cargo Deny and 13 compatibility tests including the isolated consumer passed. Release qualification remains separate."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",
