@@ -4919,6 +4919,63 @@
    ]
   },
   {
+   "id": "PK-04bc",
+   "title": "Separate cached size, raw writes and public output costs on complete generated messages",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04bb"
+   ],
+   "read": [
+    "docs/evidence/packed-repeat-int32-20261214/",
+    "docs/evidence/packed-field-group-20261214/",
+    "src/codegen/encode.rs",
+    "src/gen_support.rs",
+    "src/codegen/parse.rs",
+    "tests/proof/codec_benchmark/src/"
+   ],
+   "write": [
+    "docs/evidence/packed-output-cost-20261214/",
+    "tests/proof/codec_benchmark/tests/",
+    "tests/proof/codec_benchmark/README.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Compare full and map-free generated outputs with Prost. Check where time and allocations go before changing storage or encoding.",
+   "accept": [
+    "Measure size, raw writes, public encode into a reused vector and fresh serialization. Separate full messages and the five wider IDs. Use matched input ownership, byte checks, two links, tails, CPU, work counts and allocations.",
+    "Verify both generated bindings after crossing the map entry varint boundary in both directions. Preserve the prefix, cached length, other fields and appended bytes.",
+    "Record the sensitivity of timings to relinking, distinguish diagnostics from the public verdict and document the next measured step."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "Boundary test 32ed449f93ac2c05cace1fc19937877f9e1b013b over bb8b38078eaeba203f605931a69171358d04ab13. Run cargo test --locked --manifest-path tests/proof/codec_benchmark/Cargo.toml --test output, then add --features owned-messages. Borrowed and shared inputs match Prost 0.14.4 across 127 and 16383 bytes, including growth, shrinkage and a reused vector with a prefix.",
+    "See docs/evidence/packed-output-cost-20261214/README.md. Run python3 -B docs/evidence/packed-output-cost-20261214/stages.py, tails.py and trials.py. The pinned consumer uses e149ba3d84318c38626c8dc6f9aef7669f4a2a7d with unchanged runtime source on this base. Rust 1.100.0, protoc 35.1, Valgrind 3.24.0, two links, four CPUs, separate allocation counts and 10240 exact latency samples per operation and executable on CPU 4.",
+    "Local dev-loop. Full-message cached size reached 5.244–8.459× Prost on CPU and elapsed ratios. The public checked reuse path reached 2.386–2.907× with no allocations on either peer. One string map entry added 165 pbrs instructions to both checked and raw writes. Fresh pbrs outputs on the two full examples ranged from 0.979 to 1.025 between links.",
+    "Both isolated short-entry generator trials passed the boundary check but exceeded 1% extra work without headers. Keep both patches as evidence. No generator change, full conformance run or production timing claim.",
+    "Rust 1.100.0 passed 401 native codec checks, focused Clippy with warnings denied, both proof profiles, formatting and offline cargo deny. Rust 1.85.0 passed 352 codec checks and the default generated output test.",
+    "Next isolate the entire map writer and measure code size, absent maps, multiple entries and both prefix widths. Keep sizing, public encoding, reflection and direct C/C++ results separate."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

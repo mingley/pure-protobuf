@@ -750,6 +750,18 @@ Parsing and the first write are outside this measurement.
 python3 -B docs/evidence/packed-repeat-int32-20261214/reuse.py shareshortreuse9
 ```
 
+**Does a quick size lookup mean the message writes quickly?** A size
+cache tells you how much space to provide. The writer still emits
+each map entry and calculates its embedded length. In [two complete
+messages](evidence/packed-output-cost-20261214/README.md), adding one
+string header left the cached lookup unchanged and added 165 instructions
+to each checked write. Both libraries used the same output ownership.
+
+To inspect a generated shared message with and without that entry, run
+`python3 -B docs/evidence/packed-output-cost-20261214/stages.py sharelatefullreuse9 sharelatefullnomapreuse9`.
+For a correctness check after editing a map, [run the boundary test
+against Prost](../tests/proof/codec_benchmark/README.md#check-a-map-edit-against-prost).
+
 ### Forward fixed-width numbers
 
 On little-endian targets, regenerated bindings can size and write the

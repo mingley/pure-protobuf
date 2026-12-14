@@ -1,0 +1,42 @@
+--- a/src/codegen/encode.rs
++++ b/src/codegen/encode.rs
+@@ -282,6 +282,39 @@
+     if f.is_map {
+         let kty = map_key_ty(f);
+         let vty = map_val_ty(f);
++        if kty == FieldType::String && vty == FieldType::String {
++            // A one-byte entry length implies one-byte key and value lengths.
++            let _ = writeln!(
++                src,
++                r#"        if !{fld}.is_empty() {{
++            #[inline(never)]
++            fn write_long_entry(out: &mut impl {runtime}::rt::WireOut, key: &[u8], value: &[u8]) {{
++                let inner = {runtime}::rt::key_len_value_len(1, key.len() as u64)
++                    + {runtime}::rt::key_len_value_len(2, value.len() as u64);
++                {runtime}::rt::encode_varint(out, inner);
++                {runtime}::rt::encode_len_field(out, 1, key);
++                {runtime}::rt::encode_len_field(out, 2, value);
++            }}
++            for (k, v) in {fld}.pairs() {{
++                let (key, value) = (k.as_bytes(), v.as_bytes());
++                let payload = key.len() as u64 + value.len() as u64;
++                {runtime}::rt::encode_tag(out, {num}, {runtime}::rt::WIRE_LEN);
++                if payload < 124 {{
++                    out.push((payload + 4) as u8);
++                    out.push(10);
++                    out.push(key.len() as u8);
++                    out.extend_from_slice(key);
++                    out.push(18);
++                    out.push(value.len() as u8);
++                    out.extend_from_slice(value);
++                }} else {{
++                    write_long_entry(out, key, value);
++                }}
++            }}
++        }}"#
++            );
++            return;
++        }
+         let _ = writeln!(src, "        if !{fld}.is_empty() {{");
+         let _ = writeln!(src, "        for (k, v) in {fld}.pairs() {{");
+         let _ = writeln!(

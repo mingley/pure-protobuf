@@ -1,0 +1,36 @@
+--- a/src/codegen/encode.rs
++++ b/src/codegen/encode.rs
+@@ -284,6 +284,33 @@
+         let vty = map_val_ty(f);
+         let _ = writeln!(src, "        if !{fld}.is_empty() {{");
+         let _ = writeln!(src, "        for (k, v) in {fld}.pairs() {{");
++        if kty == FieldType::String && vty == FieldType::String {
++            // For a one-byte entry length the inner lengths also fit in one byte.
++            let _ = writeln!(
++                src,
++                "            let (key, value) = (k.as_bytes(), v.as_bytes());"
++            );
++            let _ = writeln!(
++                src,
++                "            let payload = key.len() as u64 + value.len() as u64;"
++            );
++            let _ = writeln!(src, "            if payload < 124 {{");
++            let _ = writeln!(
++                src,
++                "                {runtime}::rt::encode_tag(out, {num}, {runtime}::rt::WIRE_LEN);"
++            );
++            let _ = writeln!(src, "                out.push((payload + 4) as u8);");
++            let _ = writeln!(
++                src,
++                "                out.push(10); out.push(key.len() as u8); out.extend_from_slice(key);"
++            );
++            let _ = writeln!(
++                src,
++                "                out.push(18); out.push(value.len() as u8); out.extend_from_slice(value);"
++            );
++            let _ = writeln!(src, "                continue;");
++            let _ = writeln!(src, "            }}");
++        }
+         let _ = writeln!(
+             src,
+             "            let inner = {} + {};",
