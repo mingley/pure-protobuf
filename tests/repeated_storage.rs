@@ -2157,3 +2157,66 @@ fn packed_fixed32_refill_reuses_storage_after_writing() {
         }
     }
 }
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
+fn isolated_repeated_items_ignore_unrelated_payload_size() {
+    use pbrs::gencode::{FieldMask, TestAllTypesProto3};
+    use pbrs::rt::{Bytes, encode_len_field};
+    use pbrs::{Parse, Serialize};
+
+    fn check<M: Parse + Serialize>(field: u32, sibling: u32) {
+        let mut item = Vec::new();
+        encode_len_field(&mut item, field, b"a");
+        let mut other = Vec::new();
+        encode_len_field(&mut other, sibling, &[7; 4096]);
+        for shared in [false, true] {
+            let parse = |wire: Vec<u8>| {
+                let wire = Bytes::from(wire);
+                let (message, _, bytes) = measure_storage(|| {
+                    if shared {
+                        M::parse_bytes(wire.clone())
+                    } else {
+                        M::parse(&wire)
+                    }
+                });
+                (message.unwrap().serialize().unwrap(), bytes)
+            };
+            // Both orders contain one repeated item. Moving a different field
+            // behind it must not increase the repeated buffer's reservation.
+            let (before, before_bytes) = parse([other.as_slice(), &item].concat());
+            let (after, after_bytes) = parse([item.as_slice(), &other].concat());
+            assert_eq!(before, after);
+            assert!(
+                after_bytes <= before_bytes,
+                "field {field}, shared={shared}: {before_bytes} -> {after_bytes} requested bytes"
+            );
+        }
+    }
+
+    check::<FieldMask>(1, 2); // paths, then an unknown field
+    check::<TestAllTypesProto3>(44, 15); // repeated_string, optional_bytes
+    check::<TestAllTypesProto3>(45, 15); // repeated_bytes, optional_bytes
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
+fn repeated_string_reservation_is_only_a_hint() {
+    use pbrs::gencode::FieldMask;
+    use pbrs::{Parse, Serialize};
+
+    // Equal-sized adjacent entries still get one initial reservation.
+    let wire = [0x0a, 1, b'a'].repeat(32);
+    let (_, few) = measure(|| FieldMask::parse(&wire[..12]).unwrap());
+    let (many, calls) = measure(|| FieldMask::parse(&wire).unwrap());
+    assert_eq!(many.paths().len(), 32);
+    assert!(
+        calls <= few,
+        "{calls} allocations for 32 paths vs {few} for four"
+    );
+
+    // A non-minimal tag misses the reservation check but still adds a path.
+    let parsed = FieldMask::parse(b"\x0a\x01a\x8a\x00\x01b").unwrap();
+    assert_eq!(parsed.serialize().unwrap(), b"\x0a\x01a\x0a\x01b");
+    assert!(FieldMask::parse(b"\x0a\x01a\x0a\x04b").is_err());
+}

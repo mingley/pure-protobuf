@@ -803,9 +803,14 @@ fn repeated_tag_run(num: u32, wire: &str, body: &str) -> String {
 }
 
 /// Same-tag run for repeated length-delimited items (strings/bytes).
-/// Reserve from remaining bytes so `tags_32` does not grow the Vec 5×.
+/// Estimate capacity only when another item with this tag follows.
 pub(crate) fn emit_repeated_len_run(src: &mut String, num: u32, st: &str, push: &str) {
     let runtime = runtime_crate_path();
+    // A large sibling says nothing about the number of repeated items.
+    // Only the reservation needs a canonical tag. The parser below still
+    // handles equivalent longer encodings and reports malformed input.
+    let mut tag = Vec::new();
+    crate::wire::encode_tag(&mut tag, num, crate::wire::WIRE_LEN);
     let run = repeated_tag_run(
         num,
         &runtime_path("::pbrs::rt::WIRE_LEN"),
@@ -813,7 +818,7 @@ pub(crate) fn emit_repeated_len_run(src: &mut String, num: u32, st: &str, push: 
     );
     let _ = writeln!(
         src,
-        "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; let rest = data.len().saturating_sub(e); if rest > 2 {{ {st}.reserve(1 + rest / (e - s + 2).max(1)); }} {st}.push({push}); {run} }}"
+        "                {runtime}::rt::WIRE_LEN => {{ let (s, e) = {runtime}::rt::read_len_span(data, pos)?; let rest = data.len().saturating_sub(e); if rest > 2 && data[e..].starts_with(&{tag:?}) {{ {st}.reserve(1 + rest / (e - s + 2).max(1)); }} {st}.push({push}); {run} }}"
     );
 }
 

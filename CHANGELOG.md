@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A single repeated string or bytes value followed by a different field
+  no longer reserves space based on that field’s size. Regenerate your
+  Rust bindings with the updated `pbrs` generator to pick up this change.
+  The bundled bindings, including `FieldMask`, already include it.
+
 - `pbrs` can [forward unread packed `int32` IDs](docs/evidence/packed-borrow-int32-20261214/README.md)
   without decoding the values when a single retained byte range
   is canonical and at most 32 bytes. The first write caches just

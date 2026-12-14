@@ -3054,7 +3054,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
+                            if rest > 2 && data[e..].starts_with(&[10]) {
                                 self.paths.reserve(1 + rest / (e - s + 2).max(1));
                             }
                             self.paths
@@ -13195,7 +13195,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
+                            if rest > 2 && data[e..].starts_with(&[226, 2]) {
                                 self.repeated_string.reserve(1 + rest / (e - s + 2).max(1));
                             }
                             self.repeated_string
@@ -13232,7 +13232,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
+                            if rest > 2 && data[e..].starts_with(&[234, 2]) {
                                 self.repeated_bytes.reserve(1 + rest / (e - s + 2).max(1));
                             }
                             self.repeated_bytes
@@ -13474,7 +13474,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
+                            if rest > 2 && data[e..].starts_with(&[178, 3]) {
                                 self.repeated_string_piece
                                     .reserve(1 + rest / (e - s + 2).max(1));
                             }
@@ -13512,7 +13512,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
+                            if rest > 2 && data[e..].starts_with(&[186, 3]) {
                                 self.repeated_cord.reserve(1 + rest / (e - s + 2).max(1));
                             }
                             self.repeated_cord

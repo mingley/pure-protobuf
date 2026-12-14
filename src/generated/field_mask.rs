@@ -457,7 +457,7 @@ mod __gen_google_protobuf_field_mask_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             let rest = data.len().saturating_sub(e);
-                            if rest > 2 {
+                            if rest > 2 && data[e..].starts_with(&[10]) {
                                 self.paths.reserve(1 + rest / (e - s + 2).max(1));
                             }
                             self.paths
