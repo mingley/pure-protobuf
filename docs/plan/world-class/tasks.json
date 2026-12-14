@@ -5414,6 +5414,61 @@
    ]
   },
   {
+   "id": "PK-04bl",
+   "title": "Limit reservation when a run ends at four child messages",
+   "lane": "PK",
+   "milestone": "M1",
+   "size": "S",
+   "depends_on": [
+    "PK-04bk"
+   ],
+   "read": [
+    "src/repeated.rs",
+    "src/wire.rs",
+    "tests/proof/codec_benchmark/",
+    "docs/evidence/repeated-child-runs-20261214/"
+   ],
+   "write": [
+    "src/codegen/parse.rs",
+    "src/generated/",
+    "tests/repeated_storage.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "docs/evidence/repeated-child-growth-20261214/",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Test whether a bounded growth allowance for four or more adjacent child messages can prevent reservations from scaling with a trailing payload while preserving subsequent appends and merges.",
+   "accept": [
+    "Reproduce through generated parsing. Check both tag widths and owners, split runs, empty and mixed widths, errors, and append or merge after parsing.",
+    "Compare against pinned main and Prost. Check calls, requested bytes, instructions, CPU, elapsed time, selected tails, the first three children and 256 without a sibling. Keep evidence only on a failed gate.",
+    "For a shipping change check regeneration, affected runtime and proof tests, minimum Rust, official conformance and documentation. Record limits, tradeoffs and the next comparison."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A4",
+    "A5",
+    "A13",
+    "F1"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "relates": [
+    "PK-14",
+    "BM-03",
+    "GN-02"
+   ],
+   "evidence": [
+    "At c77fbe0fa8a16105f9a42baed7711fd31db05e22 a shared TestAllTypesProto3 with four child messages requested 21,976 bytes with a 4 KiB sibling and 349,656 with a 64 KiB sibling. afb4b3307750d58e4e551f33570c2d1a4bd9727f checks the span of the fourth child and caps the hint at 14 additional items when the next tag differs or input ends. Run cargo test --locked -p pbrs --test repeated_storage repeated_ for short and wide fourth lengths, split runs up to 4 + 16, appends, subsequent merges and the completed prefix on error.",
+    "Run python3 -B docs/evidence/repeated-child-growth-20261214/growth.py --summary and see docs/evidence/repeated-child-growth-20261214/README.md. In both shared four-child dev-loop parses before a 4 KiB sibling, requests fell from 49,416 to 1,032 bytes vs 128 for Prost. Instructions fell 11–12%. Elapsed speed was 1.053–1.143× the baseline and 0.649–0.686× Prost. Across 410 cells calls stayed flat and bytes fell in 54. The largest instruction increase was 0.95% on field 48 split 8 + 8. Five or more consecutive children keep the old estimate. Seven of 114 elapsed comparisons lost to the previous build across assignments. Recheck sharehighsplit32 and sharehighonly256 and replay warm writes with python3 -B docs/evidence/repeated-child-growth-20261214/writes.py. Read the losses before extending this design.",
+    "Clean afb4b33 passed bash scripts/conformance.sh on Google v35.1 through Edition 2023, twice required and once recommended, 5,631 binary/JSON and 909 text successes per pass without failures or skips. bash scripts/test-rust-out-shared.sh --offline passed 248 tests with seven exclusions. See the selected-byte controls and outstanding limitations in the evidence. Stable, minimum Rust 1.85, owned and default proof consumers, strict and cross-version consumers, alloc-only, regeneration, Clippy, format and offline cargo deny passed. Direct C and C++ kernels, reflection and gRPC require separate measurements."
+   ]
+  },
+  {
    "id": "PK-05",
    "title": "Design the hybrid table-driven parser",
    "lane": "PK",

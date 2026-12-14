@@ -801,17 +801,27 @@ moving the payload after the list used to raise requested bytes from
 order. Prost requested 128. These numbers count allocator requests in
 bytes across a parse, including any growth.
 
-The fix covers **one to three consecutive children**. A fourth matching
-tag can still trigger an estimate based on the rest of the input. If
-you have larger batches, check the `after4` and `after32` cases before
-estimating memory use. See the allocation counts and CPU and elapsed
-times without building the consumer.
+For [four children followed by the same payload](evidence/repeated-child-growth-20261214/README.md),
+the latest change cuts requests from **49,416 to 1,032 bytes**. Prost
+requests 128 bytes. Parsing in pbrs was 5–14% faster than before and
+reached 65–69% of Prost's speed in this local comparison.
+
+The parser leaves room for another eight children after the payload,
+an append and a one-child merge in this example. **Five or more
+consecutive children** can still trigger an estimate based on the rest
+of the input. Check `after5` and `after32` before estimating memory use
+for larger batches.
+
+To compare parse costs, use `after4` for four children before the payload
+and `double4` for four before and eight after. These commands read saved
+local measurements without building the consumer.
 
 ```sh
-study=docs/evidence/repeated-child-runs-20261214
-python3 -B "$study/children.py" --case sharelowafter2
-python3 -B "$study/children.py" --case sharelowafter4
-python3 -B "$study/children.py" --summary
+study=docs/evidence/repeated-child-growth-20261214
+python3 -B "$study/growth.py" --case sharelowafter4
+python3 -B "$study/growth.py" --case sharelowdouble4
+python3 -B "$study/growth.py" --case sharelowafter5
+python3 -B "$study/growth.py" --summary
 ```
 
 ### Repeated strings or bytes next to a large payload
