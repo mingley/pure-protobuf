@@ -24109,6 +24109,62 @@
     "PK-32",
     "PK-14"
    ],
+   "status": "done",
+   "evidence": [
+    "c2d5ac4b507ffc68e47ab9f05c1beb1287b48bcf, local dev-loop. Replay python3 -B docs/evidence/sx-count-storage/measure.py and rerun with replay docs/evidence/sx-count-storage/wide, then python3 -B docs/evidence/sx-count-storage/repeat.py. Each layout has 108 comparisons with six orders and 54 retention controls per implementation. Counts occupied 5–16 bytes. The split and edited messages, saved first record, normalized bytes and generated fields agreed with locked Prost 0.14.6.",
+    "Keep the shipping layout. The first prototype exceeded the 1% instruction limit in two shared forward controls. Widening the short variant fixed those two. Both saved 231 slice and 1,000 shared parse requests on SX Large. Neither removed the 1,025 first-read allocations. The wider build lowered shared parse-plus-read p50 in all 12 rechecks but lost nine slice comparisons. With counts alone in each record, the first shared read regressed 19.37% at p50 and 21.91% at p99. No runtime or upstream change.",
+    "Wider storage passed 236 library and 74 repeated-storage tests. All 53 packed-prefix controls matched allocation counts and requested bytes, but 11 pbrs instruction counts exceeded +1%. Worst was +2.328% on batchparse128. See docs/evidence/sx-count-storage/README.md for both patches, commands, per-case CPU, p50, p99, memory and holdouts."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-33k",
+   "title": "Reduce decoded array allocations on first access to packed uint32",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-33j"
+   ],
+   "read": [
+    "docs/evidence/sx-count-storage/",
+    "docs/evidence/sx-record-counts/",
+    "docs/evidence/sx-record-cache/",
+    "docs/evidence/packed-prefix-20261214/",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/sx-count-read/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Start from the shipping layout. Separate first access to 1,000 count vectors into time spent allocating, initializing the cache and decoding. Test one private way to avoid per-record growth for a bounded validated run. Keep the public contiguous slice, shared-window policy, writer, validation and clone behavior.",
+   "accept": [
+    "Trace the 1,025 first-read requests and 28,800 retained bytes through the generated API. Compare original, counts-only, values across two runs, empty fields, four through nine elements, one-byte and mixed widths. Include later edits, concurrent cached reads, clone, signed controls, nonminimal values, overflow and a truncated later run. Verify canonical output against locked Prost.",
+    "Pair first read after parsing with parse plus read and drop on both sources. Check instruction count, CPU, p50, p99 and memory through retention, clone, forward and mutation. Keep the 53 packed-prefix controls. Reject growth in public size, control instruction or memory increases over 1%, repeated latency losses or target gains below 2%. Do not promote a result based on parse or cached reads alone."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-14",
+    "PK-33",
+    "PK-33c",
+    "PK-33h"
+   ],
    "status": "pending",
    "evidence": []
   },

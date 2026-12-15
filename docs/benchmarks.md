@@ -40,13 +40,17 @@ cut decode instructions by 30%. A [1,024-byte slice control](evidence/sx-strings
 took about 6% longer to write in batches. The difference fell to
 0.05% or less when both parsers fed a single encoder.
 
-[Editing `Large`](evidence/sx-record-edit/README.md) is a separate test.
-Parsing, summing, appending to every record and writing a new buffer
-took **6,444 allocation requests, down from 7,415**. Prost used 4,226.
-[Forwarding it untouched](evidence/sx-record-forward/README.md) still
-takes 4,019 requests against Prost's 3,826. A [cache experiment](evidence/sx-record-cache/README.md)
-saved more allocations but made repeated writes costlier. The shipping
-writer stays unchanged.
+A first [full read of the 1,000 records](evidence/sx-count-storage/README.md)
+adds **1,025 allocation requests** for packed counts. A cached read
+adds zero. Storing the input bytes inline helped shared parsing but
+slowed some first reads. Both prototypes stayed out of the runtime.
+
+[Reading, editing and writing `Large`](evidence/sx-count-storage/README.md#where-the-first-read-allocates)
+took **6,443 requests vs 4,226** with a fresh output buffer.
+Forwarding it untouched took **4,018 vs 3,826** in the same test.
+See the earlier [forward](evidence/sx-record-forward/README.md) and
+[edit](evidence/sx-record-edit/README.md) comparisons and
+[why caching edited bytes slowed repeated writes](evidence/sx-record-cache/README.md).
 
 [Previous codec results](evidence/sx-codec/README.md) ·
 [Cost of reading the packed counts](evidence/sx-record-counts/README.md)
