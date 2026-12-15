@@ -1,0 +1,22 @@
+{
+  "first": {
+    "calls": 1,
+    "bytes": 15,
+    "ir": 451.625
+  },
+  "again": {
+    "calls": 0,
+    "bytes": 0,
+    "ir": 37.0
+  },
+  "shared-first": {
+    "calls": 0,
+    "bytes": 0,
+    "ir": 354.0
+  },
+  "shared-again": {
+    "calls": 0,
+    "bytes": 0,
+    "ir": 46.0
+  }
+}

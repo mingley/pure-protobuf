@@ -1,0 +1,72 @@
+{
+  "parse": {
+    "calls": 3812,
+    "bytes": 353689,
+    "ir": 3390546.25
+  },
+  "first": {
+    "calls": 14,
+    "bytes": 253929,
+    "ir": 1258706.5
+  },
+  "again": {
+    "calls": 14,
+    "bytes": 253929,
+    "ir": 1257796.875
+  },
+  "forward": {
+    "calls": 3826,
+    "bytes": 607618,
+    "ir": 4713304.0
+  },
+  "read": {
+    "calls": 3812,
+    "bytes": 353689,
+    "ir": 3432353.25
+  },
+  "edit": {
+    "calls": 4226,
+    "bytes": 626818,
+    "ir": 4976163.5
+  },
+  "shared-first": {
+    "calls": 14,
+    "bytes": 253929,
+    "ir": 1239820.0
+  },
+  "shared-again": {
+    "calls": 14,
+    "bytes": 253929,
+    "ir": 1239197.0
+  },
+  "shared-forward": {
+    "calls": 3825,
+    "bytes": 591234,
+    "ir": 4730544.25
+  },
+  "shared-read": {
+    "calls": 3811,
+    "bytes": 337305,
+    "ir": 3532531.75
+  },
+  "shared-edit": {
+    "calls": 4225,
+    "bytes": 610434,
+    "ir": 5075862.625
+  },
+  "long": {
+    "calls": 28,
+    "bytes": 106054,
+    "ir": 488817.375
+  },
+  "numbers": {
+    "calls": 27,
+    "bytes": 15248,
+    "ir": 74403.2421875
+  },
+  "small": {
+    "calls": 1,
+    "bytes": 25,
+    "ir": 984.05078125
+  }
+}

@@ -1154,7 +1154,8 @@
     "PK-14",
     "PK-14a",
     "PK-33",
-    "PK-33a"
+    "PK-33a",
+    "PK-33b"
    ]
   },
   {
@@ -23546,6 +23547,60 @@
    ],
    "relates": [
     "PK-14"
+   ],
+   "status": "done",
+   "evidence": [
+    "3719c402ea88cdcaaa04eddaf84b416d91c9a60c vs a0848a73a40da03ee61cb5d41d53e251ad7df1e0. See docs/evidence/sx-record-forward/README.md for replay of both CPU runs, exact fixtures, checked ownership, signed int32 controls, conformance and the rejected cache lookup. Run python3 -B bench/sx/report.py docs/evidence/sx-record-forward/sx-codec.jsonl for the separate standard codec operations.",
+    "Local dev-loop. Standard SX codec medians led Prost in 10/10 cases in both orders, with 58/60 individual wins. Small and Large decode each lost once. Only Numbers exceeded 3×. First write of SX Large now takes 14 allocation requests versus 2,814 before and 14 for Prost. Copied parse plus forward fell from 6,819 to 4,019 requests and shared input from 6,817 to 4,017. The corresponding Prost counts are 3,826 and 3,825. Forwarding uses 22–23% fewer instructions than before. Timings vary by CPU. PK-33b covers edits and SB-34b covers other peers."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-33b",
+   "title": "Reduce extra work when writing edited packed uint32 fields",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-33a"
+   ],
+   "read": [
+    "bench/sx/",
+    "docs/evidence/sx-record-forward/",
+    "docs/evidence/packed-int32-write-20261214/",
+    "src/packed.rs"
+   ],
+   "write": [
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/sx-record-edit/",
+    "CHANGELOG.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "The SX Large edit case still makes 7,415 requests versus 4,226 for Prost. Isolate reading, appending 99 and re-encoding the edited fields. Profile vector growth in each phase before choosing a change. Preserve the cold and cached forwarding gains.",
+   "accept": [
+    "Measure incremental allocations, bytes, CPU, instructions and tails for each phase of the generated edit and the whole operation. Include copied and shared input, first and repeated encode, read-only, signed and one to five byte mixed values, long runs and prefilled buffers. Retain the unchanged SX fixtures and both measurement orders.",
+    "Keep the ordinary vector size bounds, field order, canonical output after nonminimal or wide input, and independent clones. Run conformance, report regressions and reject changes that miss dev-loop thresholds."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "devloop-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5",
+    "A13"
+   ],
+   "relates": [
+    "PK-14",
+    "PK-33"
    ],
    "status": "pending",
    "evidence": []

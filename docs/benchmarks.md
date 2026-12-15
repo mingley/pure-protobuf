@@ -13,15 +13,18 @@ A [follow-up buffer experiment](evidence/sx-frame-growth/README.md)
 cut requested bytes but lost throughput in all four stream workloads.
 We kept the original decoder.
 
-[Generated messages at `e2161de`](evidence/sx-codec/README.md)
-led Prost 0.14.6 on eight of ten codec medians. Prost led on `Small`
-and `Strings` decode. For `Numbers`, the pbrs advantage fell from
-8.52× on parse to 1.30× when the caller read all 1,024 values.
+[pbrs at `3719c40`](evidence/sx-record-forward/README.md#standard-sx-codec-cases)
+had the lower median in **10 of 10 codec cases** against Prost 0.14.6 in both driver orders
+and won **58 of 60** individual comparisons. `Small` and `Large` decode
+each lost once. Only `Numbers` exceeded 3×. The standard encode test
+reuses the message and its output buffer.
 
-[Reading `Large` at `1d10c08`](evidence/sx-record-counts/README.md)
-now takes 1,025 allocation requests on first access, down from 1,742.
-Including parsing, the packed-read control took **417 µs with pbrs
-and 355 µs with Prost** by median. The two CPUs disagreed on p99.
+[Forwarding `Large`](evidence/sx-record-forward/README.md) with a fresh
+output buffer took **4,019 allocation requests, down from 6,819**.
+Prost used 3,826. In this separate measurement, pbrs led on p50 with
+shared input and trailed with copied input. Tail latency varied.
+[Previous codec results](evidence/sx-codec/README.md) ·
+[Cost of reading the packed counts](evidence/sx-record-counts/README.md)
 
 ## Prost and Tonic results
 

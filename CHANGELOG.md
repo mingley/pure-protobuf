@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Forwarding a message with an unchanged [packed `uint32` field](docs/evidence/sx-record-forward/README.md)
+  now reuses canonical bytes without allocating a value vector or
+  a second payload. Out-of-range and overlong inputs still normalize.
 - Reading [short packed `uint32` fields](docs/evidence/sx-record-counts/README.md)
   for the first time can now skip a reallocation when 9–15 encoded
   bytes guarantee at least five values.
