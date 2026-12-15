@@ -1134,7 +1134,8 @@
    "path": "src/json.rs",
    "cards": [
     "OP-04",
-    "PK-16"
+    "PK-16",
+    "PK-16a"
    ]
   },
   {
@@ -7059,6 +7060,60 @@
    "notes": "Generated from_json currently goes DynamicMessage::from_json_with_pool, then serialize, then lazy parse (src/codegen/json.rs). Messages built from JSON therefore stay wire-backed: later encode or clone copies the retained bytes, which makes JSON-seeded messages unsuitable as fresh-build benchmark inputs."
   },
   {
+   "id": "PK-16a",
+   "title": "Decode ordinary dynamic JSON messages without building the root object",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-18af"
+   ],
+   "read": [
+    "docs/evidence/reflection-json-seen/",
+    "src/json.rs",
+    "src/dynamic.rs",
+    "src/codegen/json.rs",
+    "tests/differential_formats.rs",
+    "tests/json_nested_descriptors.rs"
+   ],
+   "write": [
+    "src/json.rs",
+    "tests/json_nested_descriptors.rs",
+    "tests/generated_json.rs",
+    "docs/evidence/reflection-json-root/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure a streaming first pass over the top-level object in DynamicMessage::from_json_with_pool for ordinary descriptors. The JSON tree alone accounts for four of five requests on one integer and 54 of 55 on a request with 16 ignored fields. Share the existing field decoder. Keep public json::parse, well-known type dispatch and generated output compatible.",
+   "accept": [
+    "Start with the pinned PK-18af consumer. Measure complete fresh reads, independent parsing and prost-reflect on the same successful outcomes. Include CPU, p50, p99, instructions, requests and bytes for empty, single, nested, 2/8/16 known and ignored fields, in both orders. Recheck repeated losses. Keep the 2% target and 1% guard on dev-loop counters.",
+    "Test exact and escaped duplicate keys inside ignored values, distinct aliases including null and empty values, unknown enums, extension names, oneofs, trailing input and strict unknowns. Exercise both sorted and insertion-ordered serde_json maps. Preserve arbitrary precision, number marker handling, recursion limits, partial messages and all well-known type paths.",
+    "Run Google conformance and generated JSON consumer tests. Record remaining nested allocations, failed experiments and fallback coverage separately. The wider PK-16 task retains generated readers, writers, well-known types and cross-language benchmarking."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "json-text",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A10",
+    "A12",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-16",
+    "PK-18"
+   ],
+   "status": "pending",
+   "evidence": []
+  },
+  {
    "id": "PK-17",
    "title": "Adopt a hybrid map representation",
    "lane": "PK",
@@ -8897,6 +8952,15 @@
    ],
    "relates": [
     "PK-18"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop d7ab46afafe8914af38e2fdad2072658fa15873e to e6a00458238cdb8c6df638000d3e35e50da0bd2a. The first resolved number stays outside the set even when decoding stores no value. Null took two parser allocations and three for a complete read before, two each after. Extension aliases, ignored enums, oneof conflicts and exact and escaped duplicates retain their checks.",
+    "Run python3 -B docs/evidence/reflection-json-seen/results.py, then repeat with --repeat and --csv. Two builds on CPUs 4 and 3 each check 46 complete reads, 46 parses and seven lookup controls. See docs/evidence/reflection-json-seen/README.md for profiles, timing rechecks, pins and rollback. A one-key integer took five requests vs. six, nested took eight vs. ten and all 19 resolved single-key inputs cleared the 2% allocation target. The 17-key request cut 56 to 55, below 2%.",
+    "The first trial at 5f12389edce48d9aaa6963eb56fd8bc1d0e31675 increased literal duplicate rejection p50 by 2.3–2.6% in paired blocks. Removing discarded formatting saved three requests and 126 bytes on that error path. Final rejection p50 fell 22.3–23.2%. Three parser-only CPU losses repeated on both builds. In additional paired runs the 17-key parser used 0.5–5.5% more CPU while the complete ignore-unknown read used 4.3–5.4% less. Retain this control.",
+    "One integer read fell from 276–280 ns to 260–266 ns at p50. prost-reflect 0.16.5 took 170 ns and won CPU and p50 in all 132 matched summaries, p99 in 128. Three shared errors and ten behavior differences have no peer timings. PK-16a targets the JSON tree, which still accounts for four of five requests on the one-integer input. PK-16 retains the full cross-language and generated JSON scope.",
+    "Google v35.1 passed 5,631 binary and JSON plus 909 text cases through Edition 2023 on each of three runs without skips. Run ./scripts/conformance.sh. The final runtime passed 396 focused tests, 270 JSON-profile tests each on Rust 1.85 and 1.100 and a consumer with preserve_order running ten regression tests and 46 pinned outcomes."
    ]
   },
   {

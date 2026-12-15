@@ -1,0 +1,6 @@
+empty grpc strict empty empty {}
+null grpc strict empty empty {"responseSize":null}
+null-extra grpc ignore empty empty {"before":1,"responseSize":null,"unknown":2}
+default grpc strict empty empty {"responseSize":0}
+wide legacy strict 801a10 801a10 {"field__Name16":16}
+sparse legacy strict 0807801a10 0807801a10 {"optionalInt32":7,"field__Name16":16}

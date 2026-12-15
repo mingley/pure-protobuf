@@ -23,10 +23,10 @@ or [check scheduling lag before using the offered rates](evidence/grpc-endpoints
 
 **Runtime reflection · December 15, 2026** · [Real schemas at `2d78c9d`](evidence/reflection-field-maps/README.md) · [Parse controls at `073a4bf`](evidence/reflection-shared-cache/README.md)
 
-[Dynamic JSON reads at `59acf04`](evidence/reflection-json-entry/README.md)
-used **9.6% fewer instructions** to decode a request with 16 ignored fields.
-Its p50 fell 5–8%, but p99 ranged from 46% lower to 222% higher. pbrs still made 56 allocation requests to prost-reflect’s 18.
-[Compare known fields, rejections and tails](evidence/reflection-json-entry/README.md#complete-dynamic-reads).
+[Dynamic JSON at `e6a0045`](evidence/reflection-json-seen/README.md#complete-reads)
+read one integer in **260–266 ns at p50**, down from 276–280 ns (dev-loop).
+prost-reflect took 170 ns. Reading a nested integer took eight allocations,
+down from ten. prost-reflect used four. [See the previous 16-field comparison](evidence/reflection-json-entry/README.md#complete-dynamic-reads).
 
 On [missing field names at `6adfc05`](evidence/reflection-name-misses/README.md),
 `field_by_name("__unknown__")` went from two allocations to zero.
