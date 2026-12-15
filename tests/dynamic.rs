@@ -4058,8 +4058,10 @@ fn replacing_a_registered_message_releases_its_warmed_table() {
             .unwrap()
             .register_message(MessageDescriptor::builder("replace.Empty").build());
         retired.push(Arc::downgrade(&descriptor));
-        let message = DynamicMessage::parse_with_pool(descriptor, Some(pool.clone()), &[]).unwrap();
-        assert!(message.unknown_fields().fields.is_empty());
+        // A nonempty wire forces table lookup even when the descriptor has no fields.
+        let message =
+            DynamicMessage::parse_with_pool(descriptor, Some(pool.clone()), &[8, 1]).unwrap();
+        assert_eq!(message.unknown_fields().fields.as_slice().len(), 1);
     }
     let current = retired.pop().unwrap();
     assert!(current.upgrade().is_some());

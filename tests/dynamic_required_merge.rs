@@ -153,6 +153,68 @@ fn required_children_merge_across_occurrences_and_enforcing_merges() {
 }
 
 #[test]
+fn empty_reads_and_clears_check_the_last_required_field() {
+    for size in [1, 16, 17, 256] {
+        for required in [false, true] {
+            let mut builder = MessageDescriptor::builder("empty.Root");
+            for n in 1..=size {
+                builder = builder.field(scalar(&format!("v{n}"), n, required && n == size));
+            }
+            let mut pool = DescriptorPool::new();
+            let desc = pool.register_message(builder.build());
+            let pool = Arc::new(pool);
+            let read = |bytes: &[u8]| {
+                DynamicMessage::parse_with_pool(desc.clone(), Some(pool.clone()), bytes)
+            };
+            assert_eq!(read(&[]).is_err(), required);
+            let mut msg = read(&varint(size, 1)).unwrap();
+            msg.merge_from_bytes(&[]).unwrap();
+            assert!(msg.has(size));
+            assert_eq!(msg.clear_and_parse(&[]).is_err(), required);
+            assert!(!msg.has(size));
+            assert!(Arc::ptr_eq(&desc, msg.descriptor()));
+            assert!(Arc::ptr_eq(&pool, msg.pool().unwrap()));
+            assert_eq!(read(&[]).is_err(), required);
+        }
+    }
+}
+
+#[test]
+fn empty_table_read_checks_depth_even_without_required_enforcement() {
+    use pbrs::table::{RECURSION_LIMIT, parse_dynamic_table_with};
+    let (root, child) = schema();
+    for enforce in [true, false] {
+        let read = |desc, depth| parse_dynamic_table_with(desc, None, &[], depth, enforce);
+        assert!(read(root.clone(), RECURSION_LIMIT).is_ok());
+        assert!(read(root.clone(), RECURSION_LIMIT + 1).is_err());
+        assert_eq!(read(child.clone(), RECURSION_LIMIT).is_err(), enforce);
+    }
+}
+
+#[test]
+fn empty_read_observes_foreign_descriptor_changes_without_pinning_it() {
+    let mut pool = DescriptorPool::new();
+    let owned = pool.register_message(MessageDescriptor::builder("empty.Root").build());
+    let pool = Arc::new(pool);
+    let mut foreign = Arc::new(owned.as_ref().clone());
+    let mut msg =
+        DynamicMessage::parse_with_pool(foreign.clone(), Some(pool.clone()), &[8, 1]).unwrap();
+    msg.merge_from_bytes(&[]).unwrap();
+    assert_eq!(msg.serialize().unwrap(), [8, 1]);
+    msg.clear_and_parse(&[]).unwrap();
+    assert!(msg.unknown_fields().fields.is_empty());
+    drop(msg);
+
+    Arc::get_mut(&mut foreign)
+        .unwrap()
+        .fields
+        .insert(1, scalar("id", 1, true));
+    assert!(DynamicMessage::parse_with(foreign.clone(), &[]).is_err());
+    assert!(DynamicMessage::parse_with_pool(foreign, Some(pool.clone()), &[]).is_err());
+    assert!(DynamicMessage::parse_with_pool(owned, Some(pool), &[]).is_ok());
+}
+
+#[test]
 fn enforcing_an_empty_merge_checks_preexisting_partial_children() {
     let (root, _) = schema();
     let mut parsed = DynamicMessage::new(root);
