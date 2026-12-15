@@ -463,6 +463,18 @@ pbrs-grpc, grpc-go and grpcio each sent **39 attempts with throttling and
 together than jittered backoff. If you send the same delay to many callers,
 check whether your service can handle the burst when that delay expires.
 
+### Should workers share a channel?
+
+If workers should share one retry budget, apply `service_config` once and
+clone the configured `Channel`. Creating a new channel per worker can increase
+the load on an already failing service, even when the address is identical.
+
+With the same 16-token policy, [32 failed unary calls](evidence/grpc-outage-load/README.md)
+sent **39 attempts on one channel and 46 on two**. Recovery differed too.
+After 16 successes, one channel could retry both probes. With two channels
+each had only eight successes, so both probes returned `UNAVAILABLE` without
+retrying. We observed this on pbrs-grpc, grpc-go and grpcio.
+
 ### Can retry throttling delay an accepted unary reply?
 
 On the native sequential path, once the response hooks accept a successful

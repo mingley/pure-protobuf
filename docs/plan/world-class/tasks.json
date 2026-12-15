@@ -22632,6 +22632,14 @@
    "relates": [
     "FL-09",
     "GF-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop consumer sources d972a72ddccb804ed8fba15e34acece7d6657ae1 on a18333749ee8ed049cc6d71b25ac843ad0567855. Checked both captures at 2efbe3bab4ac014eab608bd18180636f6e4fa33c. Start at docs/evidence/grpc-outage-load/README.md for exact commands and pins. Replayed GF-07an from storage and live first.",
+    "Native Channel::unary, grpc-go dd51b1c90aaf and grpcio 1.84.0 sent 4,608 scheduled unary calls in 72 main runs. All reached handlers. The first 32 failing calls per run had 39 attempts on one configured channel and 46 on two to the same address under backoff and fixed pushback. Recovery probes 48 and 49 retried only on one channel. Both arrangements retried 62 and 63.",
+    "Controls distinguished generator expiry, a late dispatch, an SDK deadline after one peer failure and local send rejection. The last produced zero handler starts on all three clients but grpc-go opened and reset an extra stream. Eleven report tests passed. Internal SDK queue time is unobservable here. Eleven offers missed their slots, 45 runs exceeded the conservative launch lag check and a grpcio success crossed a pending failure. Reject matched-rate or capacity claims.",
+    "cargo test --locked --offline -p pbrs-grpc --lib --test rpc --test gaps --test hostile --test message_size --test policy_retry passed 1,093 tests. Go vet and formatting passed. The live guide reproduced the attempt counts. A6 and FL-09 remain partial. The next control compares a multi-connection pool with independent channels under a peer stream cap."
    ]
   },
   {
