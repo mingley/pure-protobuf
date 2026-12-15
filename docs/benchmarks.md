@@ -21,7 +21,12 @@ split four pairs each.
 [Compare endpoints, CPU and allocations](evidence/grpc-endpoints-20261214/README.md#plaintext)
 or [check scheduling lag before using the offered rates](evidence/grpc-endpoints-20261214/README.md#scheduled-load).
 
-**Runtime reflection · December 15, 2026** · [Source `073a4bf` and all controls](evidence/reflection-shared-cache/README.md)
+**Runtime reflection · December 15, 2026** · [Real schemas at `2d78c9d`](evidence/reflection-field-maps/README.md) · [Parse controls at `073a4bf`](evidence/reflection-shared-cache/README.md)
+
+Loading Channelz retained **477 KB with pbrs vs. 672 KB with prost-reflect**.
+On Google's proto2 and proto3 test schemas, pbrs held 1.43 MB vs. 1.11 MB.
+pbrs kept each schema cached after drop and made zero allocator requests
+on reload. [Compare first load, drop and reload](evidence/reflection-field-maps/README.md#first-load-drop-and-reload).
 
 Four readers parsing a packed ID on the second warmed type used
 203 ns of CPU per read, down from 297 ns. The p99 fell from 451 to

@@ -8667,6 +8667,64 @@
    ],
    "relates": [
     "PK-18"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop, pbrs 2d78c9d5b2e4912a5c9826532becc2359502a00c, prost-reflect 0.16.5, private consumer 3ffe880281a68d162ffe1c46f5d3392860ac9d2a. Public API and parser unchanged. See docs/evidence/reflection-field-maps/README.md for the fresh build, two CPU placements and limitations.",
+    "Run python3 -B docs/evidence/reflection-field-maps/results.py and repeat with --folder docs/evidence/reflection-field-maps/rebuild. Both builds have measurements.json.gz and controls.json.gz. Export --csv types, --csv lookups and --csv parses for 655 descriptor copies, 196 lookup rows and 80 parse rows per build. Eight replay tests passed.",
+    "Cold loads in separate processes retained 477,244 vs. 671,792 bytes for Channelz and 172,883 vs. 581,772 for the gRPC test. The first nine Google records held 1,434,649 vs. 1,108,527. All paired field numbers matched including nine extensions. The pinned peer panicked on the full Google bundle, so only pbrs has a full result. Reloading identical cached bytes made zero pbrs requests. Separate registration counts include copies of the roots only.",
+    "Compared sorted slices with owned copies of all three maps on roots and distinct linked descriptors, including 0, 1, 11 and 12 fields. Channelz used 116,203 bytes for slices vs. 406,883 for maps. JSON lookup increased from 32–34 to 59–75 ns of CPU with 27% more instructions. Both builds matched on allocation counts and lookup instructions. Replacing the public maps would also break compatibility.",
+    "All 20 unchanged parse controls ran with one and four readers. Across eight alternating types one reader took 519–552 ns for nested reads against 383–464 for the peer. Alias, stale key, extension and clone checks passed. The lowercase miss requested 22 bytes in two allocations in each case. Continue with PK-18ac.",
+    "At 2d78c9d, 476 targeted tests passed including --lib and --test dynamic. The 255 reflection checks passed on Rust 1.85 and 1.100. Rustfmt, workspace Clippy and Clippy for both consumer configurations passed."
+   ]
+  },
+  {
+   "id": "PK-18ac",
+   "title": "Avoid repeated work on missing descriptor field names",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18ab"
+   ],
+   "read": [
+    "docs/evidence/reflection-field-maps/",
+    "docs/evidence/reflection-short-read/",
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "tests/json_nested_descriptors.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-name-misses/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Reduce allocations on MessageDescriptor::field_by_name misses without changing the public maps or lookup precedence. Retain the measurements if a change fails the dev-loop rule.",
+   "accept": [
+    "Run the PK-18ab consumer at a fresh main. Check exact protobuf name before JSON, then lowercase protobuf name before short and lowercase short names. Cover bracketed and qualified extensions, group aliases, mixed case, stale targets, empty and non-ASCII names and collisions after mutation.",
+    "Remove the repeated whole-name fallback for unqualified misses. Seek zero allocations for an already lowercase miss. Keep the fast path for successful name and number lookup. Compare CPU, p50, p99, instructions and allocator requests on all 49 controls and new qualified and uppercase cases across two CPU placements.",
+    "Recheck the 20 short and nested parse controls, clone isolation, extensions, JSON, descriptors, MSRV and Google conformance. Apply the 1% regression guard and record the outcome with the tested source."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A12",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
    ]
   },
   {
