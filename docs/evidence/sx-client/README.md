@@ -93,10 +93,9 @@ retains one request map per thread. The next experiment should count
 empty slots and identity misses separately before testing bounded
 reuse. Check interleaved authorities, custom metadata, cancellation,
 cold workers and retained bytes as well as throughput and tails.
-For the single-stream loss, measure the
-[upload task](../../../pbrs-grpc/src/client/streaming.rs) and response
-wakeups per message independently. A unary header cost cannot explain
-a persistent stream's steady-state cost.
+The [single-stream follow-up](../sx-client-stream/README.md) counts
+task polls and instructions separately. A unary header cost cannot
+explain a persistent stream's steady-state cost.
 
 [Replay the profiles](heap.py) with `python3 -B docs/evidence/sx-client/heap.py`.
 The [control rows](profile.jsonl) all use SX's `saturated` switch so that

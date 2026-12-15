@@ -150,3 +150,31 @@ To change the server, install SX's `server-go` or `server-cpp` beside
 new result path. Pass the same name to `--server` when replaying.
 Keep these single-thread comparisons separate from SX's multi-thread
 load generator and native SX client results.
+
+## Diagnose a single plaintext stream
+
+[Results and raw profiles](../../docs/evidence/sx-client-stream/README.md) · [Runner](client/profile-stream.sh) · [Report](client/stream_profile.py)
+
+Use the [client setup](#compare-pbrs-grpc-and-tonic-clients) through
+the binary copies. Skip the allocation counter and full matrix. Install
+GNU `nm`, gzip and Valgrind with Callgrind. Keep the unstripped release
+binary. The profile reader checks the Rust symbols for the recorded
+build and fails if it cannot match the measurement boundaries.
+
+```sh
+bash "$s/client/profile-stream.sh" "$work/streams"
+python3 -B "$s/client/stream_profile.py" "$work/streams" --without-scheduler
+cargo build --locked --release --manifest-path "$s/client/Cargo.toml" --features scheduler-stats
+cargo test --locked --manifest-path "$s/client/Cargo.toml" --features scheduler-stats
+mkdir -p "$work/scheduler/bin"
+cp "$CARGO_TARGET_DIR/release/client-pbrs" "$GRPC_BENCH_ROOT/bin/server-tonic" "$work/scheduler/bin/"
+GRPC_BENCH_ROOT="$work/scheduler" bash "$s/client/profile-stream.sh" "$work/streams" --scheduler
+python3 -B "$s/client/stream_profile.py" "$work/streams"
+python3 -B "$s/client/test_stream_profile.py"
+```
+
+The first command records six alternating timing pairs and three
+separate Callgrind pairs. The optional `scheduler-stats` build reads
+Linux `/proc/thread-self/schedstat` and `status` for six more pairs.
+Keep that binary in its own directory. Replay the three passes together.
+Only the first pass contributes timing results.

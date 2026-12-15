@@ -16,7 +16,9 @@ We kept the original decoder.
 led the Tonic client in **7 of 8 throughput medians** against the same
 one-core Tonic server. It led the raw h2 generator in **2 of 8**.
 One plaintext stream lost all three repeats, with a median of 24,027
-exchanges/s against Tonic's 28,622. The native SX client remains untested.
+exchanges/s against Tonic's 28,622. In [six more pairs](evidence/sx-client-stream/README.md),
+pbrs won three. Its median rate remained lower despite fewer client
+instructions in separate profiles. The native SX client remains untested.
 
 [pbrs at `3719c40`](evidence/sx-record-forward/README.md#standard-sx-codec-cases)
 had the lower median in **10 of 10 codec cases** against Prost 0.14.6 in both driver orders
