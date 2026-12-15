@@ -21,12 +21,13 @@ split four pairs each.
 [Compare endpoints, CPU and allocations](evidence/grpc-endpoints-20261214/README.md#plaintext)
 or [check scheduling lag before using the offered rates](evidence/grpc-endpoints-20261214/README.md#scheduled-load).
 
-**Runtime reflection · December 15, 2026** · [Source `6c7f2a9` and all 17 reads](evidence/reflection-empty-read/README.md#all-17-inputs)
+**Runtime reflection · December 15, 2026** · [Source `f8794ca` and shared-pool results](evidence/reflection-short-read/README.md#four-readers)
 
-With a shared descriptor pool, pbrs read one packed ID in 86 ns
-vs. 102 ns for prost-reflect 0.16.5. Empty input took 26 vs. 17 ns.
-pbrs used less CPU in all 12 blocks on 14 of 17 inputs. No median
-reached 3×. [Compare first and repeated reads](evidence/reflection-empty-read/README.md#what-changes-on-the-first-read)
+Four readers rotating eight types used 249 ns of CPU per packed ID,
+down from 292 ns. prost-reflect 0.16.5 used 245 ns. The p99 fell from
+536 to 396 ns vs. 280 ns for prost-reflect. With one reader and
+[one warm type](evidence/reflection-short-read/README.md#the-original-17-inputs),
+pbrs read a packed ID in 84 ns vs. 99 ns, and empty input in 25 vs. 17 ns.
 
 These comparisons are single-host observations. [Check qualification against
 the project targets](scoreboard.md#product-goals).
@@ -43,7 +44,7 @@ the project targets](scoreboard.md#product-goals).
 | Deep clone and drop with Google's generated API | [CPU and requested allocations for Rust, C upb and C++ on five shapes](evidence/kernel-clone-20261207/README.md) | [Rebuild the peers and repeat the comparison](evidence/kernel-clone-20261207/README.md#replay) |
 | Message encode, decode and full read | [December 14, 28 fixtures](evidence/readme-20261214/README.md#protobuf-with-owned-output) · [December 7](evidence/codec-candidate-20261207/README.md) · [v0.2.2 comparison](benchmarks/release-v0.2.2.md#owned-message-codecs) | [Codec survey and slower fixtures](benchmarks/running.md#message-codecs) |
 | Recursive generated bindings and duplicate message fields | [Shared input and full reads against Prost](evidence/native-self-parse-20261207/README.md) · [Default vs. boxed child storage and Prost](evidence/native-self-parse-20261207/second-occurrence/boxed-profile/README.md) · [Duplicate singular children and allocations](evidence/native-self-parse-20261207/second-occurrence/README.md) | [Regenerate and measure the consumer](evidence/native-self-parse-20261207/README.md#replay) |
-| Repeated fields with runtime descriptors | [17 reads vs. prost-reflect](evidence/reflection-empty-read/README.md#all-17-inputs) · [Fixed-width allocations](evidence/reflection-packed-growth/README.md#memory-and-drop) · [Reusable writes](evidence/reflection-bool-write/README.md) | [Replay the read and setup comparisons](evidence/reflection-empty-read/README.md#reproduce-the-results) |
+| Repeated fields with runtime descriptors | [Shared pools vs. prost-reflect](evidence/reflection-short-read/README.md) · [17 individual reads](evidence/reflection-short-read/README.md#the-original-17-inputs) · [Fixed-width allocations](evidence/reflection-packed-growth/README.md#memory-and-drop) · [Reusable writes](evidence/reflection-bool-write/README.md) | [Replay the read and setup comparisons](evidence/reflection-short-read/README.md#reproduce-the-results) |
 | Runtime descriptors and reflection | [Pool reuse, reloads and per-operation costs](evidence/reflection-person-20261207/pool-reuse/README.md) · [CPU and allocations against prost-reflect](evidence/reflection-person-20261207/parse-cost/README.md) · [Dense, sparse, unknown and empty messages](evidence/reflection-person-20261207/field-lookup-empty/README.md) | [Reflection replay](evidence/reflection-person-20261207/README.md#replay) |
 | Protoc code generation | [Generator CPU and output checks](benchmarks/scaling-20261119.md#generate-source-by-file) | [Codegen benchmarks](benchmarks/running.md#code-generation-and-consumer-builds) |
 | Payload sharing and gRPC-Web text | [Copy counts, buffer ownership and encoder timings](zero-copy.md) | [Per-operation copy and sharing counters](../bench/devloop/README.md) |

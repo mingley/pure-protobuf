@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `DynamicMessage::parse_with_pool` [avoids two temporary references](docs/evidence/reflection-short-read/README.md)
+  on fresh reads. The parser skips a second walk over scalar values when
+  an initially empty message has no required fields and resolves no
+  nested types. Merges still validate existing children.
 - `DynamicMessage` can [skip parse-table setup on empty input](docs/evidence/reflection-empty-read/README.md)
   for small pooled schemas and standalone descriptors. Required fields
   and existing partial children still undergo validation. Reads of the
