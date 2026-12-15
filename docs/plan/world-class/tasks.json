@@ -1135,7 +1135,8 @@
    "cards": [
     "OP-04",
     "PK-16",
-    "PK-16a"
+    "PK-16a",
+    "PK-16b"
    ]
   },
   {
@@ -7092,6 +7093,67 @@
     "Start with the pinned PK-18af consumer. Measure complete fresh reads, independent parsing and prost-reflect on the same successful outcomes. Include CPU, p50, p99, instructions, requests and bytes for empty, single, nested, 2/8/16 known and ignored fields, in both orders. Recheck repeated losses. Keep the 2% target and 1% guard on dev-loop counters.",
     "Test exact and escaped duplicate keys inside ignored values, distinct aliases including null and empty values, unknown enums, extension names, oneofs, trailing input and strict unknowns. Exercise both sorted and insertion-ordered serde_json maps. Preserve arbitrary precision, number marker handling, recursion limits, partial messages and all well-known type paths.",
     "Run Google conformance and generated JSON consumer tests. Record remaining nested allocations, failed experiments and fallback coverage separately. The wider PK-16 task retains generated readers, writers, well-known types and cross-language benchmarking."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "json-text",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A10",
+    "A12",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-16",
+    "PK-18"
+   ],
+   "status": "done",
+   "evidence": [
+    "Dev-loop 15551cf3394db48dffe026c3edd0dd792196fb39 to a999961defecb36ae6d34fa96118b65e28a7fca1. Ordinary dynamic messages decode without a root JSON tree. Oneof members keep map order. Nested messages, well-known types and standalone json::parse retain the tree path. See docs/evidence/reflection-json-root/README.md.",
+    "Run python3 -B docs/evidence/reflection-json-root/results.py, then --repeat and --csv. Two builds on CPUs 4 and 3 verify 46 reads, 46 parse controls and seven lookups. All 26 target cases cleared 2% and no instruction or allocation counter rose over 1%. Five discarded designs failed that limit.",
+    "One integer dropped from five requests to four and 260–270 ns to 210 ns p50. With 16 known fields, instructions fell 17.7–21.2% across both orders. The 16 ignored numbers still need 55 requests and 2,053 bytes vs 18 and 828 for prost-reflect. PK-16b tracks validating ignored values without allocating their full trees.",
+    "Of 132 summaries on 33 shared successes, p50 improved in all and p99 worsened in 21 against the previous reader. prost-reflect 0.16.5 won 127 at p50, 122 at p99 and 126 on CPU. Ten differing outcomes and three shared errors are untimed against the peer. Replay recheck.py and timings.py in the same directory for parser controls and tail spikes.",
+    "Run ./scripts/conformance.sh. Google v35.1 passed 5,631 binary and JSON plus 909 text cases three times through Edition 2023 with zero skips. The focused suite passed 400 tests, JSON-only passed 274 tests each on Rust 1.85.0 and 1.100.0, and the insertion-ordered consumer passed 14 tests with all 46 outcomes unchanged."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-16b",
+   "title": "Validate ignored JSON values without building unused subtrees",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-16a"
+   ],
+   "read": [
+    "docs/evidence/reflection-json-root/",
+    "src/json.rs",
+    "src/dynamic.rs",
+    "src/codegen/json.rs",
+    "tests/differential_formats.rs",
+    "tests/json_nested_descriptors.rs"
+   ],
+   "write": [
+    "src/json.rs",
+    "tests/json_nested_descriptors.rs",
+    "tests/generated_json.rs",
+    "docs/evidence/reflection-json-ignored/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure how much time and allocation the dynamic JSON reader spends on ignored values. A read with 16 ignored numbers still takes 55 requests vs 18 for prost-reflect. Separate value construction from key lookup, including the cost of validating nested names. Keep the public JSON parser and generated readers compatible.",
+   "accept": [
+    "Use the PK-16a consumer and source pins as controls. Extend the unknown-key cases with strings, numbers, arrays, nested objects, repeated keys at different depths and both field orders. Report complete reads separately from isolated parsing and lookup. Compare only matching successes with prost-reflect. Keep CPU, p50, p99, instruction and allocation evidence and recheck repeated losses.",
+    "Preserve duplicate checks after unescaping in every ignored object, including objects inside arrays. Exercise invalid escapes, large integers, number marker keys, depth limits, trailing data, strict unknowns, aliases, oneofs, extensions and well-known types. Run both serde_json map orders, generated JSON consumers and Google conformance.",
+    "Use the 2% dev-loop target on affected inputs and 1% regression limit on instruction and allocation counters. If checking the ignored values costs more than it saves, retain the validated reader and record the loss. Report the remaining name lookup and nested-message costs separately."
    ],
    "checks": [
     "core-lib",
