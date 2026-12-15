@@ -1,0 +1,21 @@
+[package]
+name = "server-pbrs"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+pbrs = { path = "../../.." }
+pbrs-grpc = { path = "../../../pbrs-grpc" }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "fs"] }
+
+[build-dependencies]
+pbrs = { path = "../../.." }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
