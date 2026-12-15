@@ -21,7 +21,13 @@ split four pairs each.
 [Compare endpoints, CPU and allocations](evidence/grpc-endpoints-20261214/README.md#plaintext)
 or [check scheduling lag before using the offered rates](evidence/grpc-endpoints-20261214/README.md#scheduled-load).
 
-Both comparisons are single-host observations. [Check qualification against
+**Runtime reflection · December 15, 2026** · [Source `421fa3b` and all 17 reads](evidence/reflection-packed-growth/README.md#all-17-inputs)
+
+For 256 packed fixed32 values, pbrs used 3,031 ns of CPU per message
+and prost-reflect 0.16.5 used 4,153 ns. An empty read took 51 ns with
+pbrs and 17 ns with prost-reflect. [Compare allocations and retained bytes](evidence/reflection-packed-growth/README.md#memory-and-drop).
+
+These comparisons are single-host observations. [Check qualification against
 the project targets](scoreboard.md#product-goals).
 
 ## Find a workload
@@ -36,7 +42,7 @@ the project targets](scoreboard.md#product-goals).
 | Deep clone and drop with Google's generated API | [CPU and requested allocations for Rust, C upb and C++ on five shapes](evidence/kernel-clone-20261207/README.md) | [Rebuild the peers and repeat the comparison](evidence/kernel-clone-20261207/README.md#replay) |
 | Message encode, decode and full read | [December 14, 28 fixtures](evidence/readme-20261214/README.md#protobuf-with-owned-output) · [December 7](evidence/codec-candidate-20261207/README.md) · [v0.2.2 comparison](benchmarks/release-v0.2.2.md#owned-message-codecs) | [Codec survey and slower fixtures](benchmarks/running.md#message-codecs) |
 | Recursive generated bindings and duplicate message fields | [Shared input and full reads against Prost](evidence/native-self-parse-20261207/README.md) · [Default vs. boxed child storage and Prost](evidence/native-self-parse-20261207/second-occurrence/boxed-profile/README.md) · [Duplicate singular children and allocations](evidence/native-self-parse-20261207/second-occurrence/README.md) | [Regenerate and measure the consumer](evidence/native-self-parse-20261207/README.md#replay) |
-| Repeated fields with runtime descriptors | [Packed and unpacked reads vs. prost-reflect](evidence/reflection-packed-insert/README.md#all-17-inputs) · [Writing with a reusable buffer](evidence/reflection-bool-write/README.md) | [Replay 17 decode cases](evidence/reflection-packed-insert/README.md#repeat-the-measurements) |
+| Repeated fields with runtime descriptors | [17 reads vs. prost-reflect](evidence/reflection-packed-growth/README.md#all-17-inputs) · [Memory and drop](evidence/reflection-packed-growth/README.md#memory-and-drop) · [Writing with a reusable buffer](evidence/reflection-bool-write/README.md) | [Repeat the comparison](evidence/reflection-packed-growth/README.md#repeat-the-measurements) |
 | Runtime descriptors and reflection | [Pool reuse, reloads and per-operation costs](evidence/reflection-person-20261207/pool-reuse/README.md) · [CPU and allocations against prost-reflect](evidence/reflection-person-20261207/parse-cost/README.md) · [Dense, sparse, unknown and empty messages](evidence/reflection-person-20261207/field-lookup-empty/README.md) | [Reflection replay](evidence/reflection-person-20261207/README.md#replay) |
 | Protoc code generation | [Generator CPU and output checks](benchmarks/scaling-20261119.md#generate-source-by-file) | [Codegen benchmarks](benchmarks/running.md#code-generation-and-consumer-builds) |
 | Payload sharing and gRPC-Web text | [Copy counts, buffer ownership and encoder timings](zero-copy.md) | [Per-operation copy and sharing counters](../bench/devloop/README.md) |

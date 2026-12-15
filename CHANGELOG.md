@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- `pbrs` now [decodes packed numeric fields](docs/evidence/reflection-packed-insert/README.md)
-  in `DynamicMessage` by looking up the destination list once per run.
-  Update the runtime to use this with existing descriptors. Individual
-  checks still preserve unknown numbers in closed enums.
+- `DynamicMessage` [reads repeated numbers](docs/evidence/reflection-packed-growth/README.md)
+  with a shared scalar decoder. It [looks up the list once](docs/evidence/reflection-packed-insert/README.md)
+  per packed run and skips intermediate allocations for fixed-width values.
+  Closed enums still preserve unknown numbers. Update `pbrs` to use these
+  improvements with existing descriptors.
 
 - `pbrs-grpc` now [backs off keepalive PINGs](docs/guides/transport-controls.md#when-the-server-reports-too-many-pings)
   on new connections after a server reports `too_many_pings`.

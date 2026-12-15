@@ -8350,7 +8350,8 @@
     "tests/dynamic.rs",
     "docs/evidence/reflection-packed-growth/",
     "docs/gap-audit.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "docs/benchmarks.md"
    ],
    "deliverable": "Test reserving space for the remaining complete elements of a fixed-width packed run. Compare growth, retained bytes and drop cost before changing allocation policy.",
    "accept": [
@@ -8366,7 +8367,66 @@
     "conformance"
    ],
    "scoreboard": [
-    "A2",
+    "A12",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "docs/evidence/reflection-packed-growth/README.md",
+    "Local dev-loop from 41f60cef92694676a1109f8398358468af7a2dba to 421fa3b3b8279f04d677e4d92de867a7ea6c0c22. Run python3 -B docs/evidence/reflection-packed-growth/results.py to check the 17 paired reads, 72 allocation cases and 20 fragmented input profiles.",
+    "A reserve-only trial slowed unpacked IDs. Both encodings now use the same numeric decoder. CPU for 256 fixed32 values fell from 3,715 to 3,031 ns vs. 4,153 ns for prost-reflect 0.16.5. Doubles fell from 3,712 to 3,028 vs. 4,152 ns. Simulated instructions fell 36.1% and 36.6%. Both needed three requests vs. nine previously with 15,008 bytes still held to drop. No primary instruction or request count rose.",
+    "Across 12 blocks pbrs used less CPU than the peer every time on nine cases, more on one and varied on seven. No median 3× wins. Packed ID p99 rose from 4,196 to 4,802 ns. PK-18x addresses empty-read overhead. Generated codecs and gRPC remain separate.",
+    "Both revisions passed 66 dynamic tests, including all 14 packable types and incomplete tails. The public consumer agreed with protoc 35.1 on 17 valid inputs and three rejections. Passed 469 focused tests, 232 reflect-only tests per toolchain on 1.85.0 and 1.100.0, all-target all-feature Clippy, offline cargo-deny and three Google conformance runs of 6,540 cases each through Edition 2023."
+   ]
+  },
+  {
+   "id": "PK-18x",
+   "title": "Measure setup costs on empty and short reflected reads",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18w"
+   ],
+   "read": [
+    "docs/evidence/reflection-packed-growth/",
+    "docs/evidence/reflection-packed-read/",
+    "src/dynamic.rs",
+    "src/table.rs",
+    "tests/dynamic_required_merge.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "src/table.rs",
+    "tests/dynamic.rs",
+    "tests/dynamic_required_merge.rs",
+    "docs/evidence/reflection-empty-read/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure the cost of resolving a parse table for an empty DynamicMessage. Test whether the common empty read can pay less setup while retaining all validation.",
+   "accept": [
+    "Reproduce the empty and one-ID losses against prost-reflect. Separate warmed and fresh pools and hand-built descriptors. Use complete owned results including drop, and profile table lookup before editing.",
+    "Test absent required fields, empty merges into partially initialized nested messages, cleared messages, depth boundaries, empty packed runs and foreign descriptors. Preserve validation errors, field presence and descriptor lifetimes.",
+    "Compare the same 17 inputs with both readers and report CPU, tails, instructions and allocations. Apply the dev-loop rule and rerun conformance for a shipping change. Record a negative result if the controls regress."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A12",
     "A13",
     "F1"
    ],

@@ -1,0 +1,22 @@
+{
+  "double_129_plus_1": 3127307,
+  "double_255_plus_1": 5611019,
+  "double_mixed": 6779147,
+  "double_runs_of_1": 25496587,
+  "double_runs_of_16": 7721739,
+  "double_runs_of_2": 16649483,
+  "double_runs_of_4": 11668747,
+  "double_runs_of_5": 10931467,
+  "double_runs_of_64": 6419979,
+  "double_runs_of_8": 9148427,
+  "words_129_plus_1": 3127051,
+  "words_255_plus_1": 5610763,
+  "words_mixed": 6914571,
+  "words_runs_of_1": 25496587,
+  "words_runs_of_16": 7693067,
+  "words_runs_of_2": 16648971,
+  "words_runs_of_4": 11668235,
+  "words_runs_of_5": 10957579,
+  "words_runs_of_64": 6422027,
+  "words_runs_of_8": 9164299
+}
