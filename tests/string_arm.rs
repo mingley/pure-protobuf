@@ -189,3 +189,24 @@ fn unchecked_strings_round_trip_across_inline_boundaries() {
         }
     }
 }
+
+#[test]
+fn repeated_string_helper_rejects_inconsistent_inputs() {
+    let mut values = pbrs::Repeated::new();
+    let input = b"\x0a\x01a".repeat(64);
+    for (tag, mut pos) in [
+        (0, 1),
+        (11, 1),
+        (130, 1),
+        (10, usize::MAX),
+        (10, input.len()),
+    ] {
+        assert!(LazyStr::merge_run(&mut values, &mut None, &input, &mut pos, tag).is_err());
+        assert!(values.is_empty());
+    }
+    for parent in [Wire::empty(), Wire::from_slice(&b"\x0a\x01b".repeat(64))] {
+        let mut pos = 1;
+        assert!(LazyStr::merge_run(&mut values, &mut Some(parent), &input, &mut pos, 10).is_err());
+        assert!(values.is_empty());
+    }
+}

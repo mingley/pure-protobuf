@@ -2712,3 +2712,103 @@ fn repeated_length_lookahead_preserves_merge_order_and_errors() {
         assert_eq!(paths.serialize().unwrap(), b"\x0a\x01a\x0a\x01b");
     }
 }
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
+fn long_string_runs_retain_the_valid_merge_prefix() {
+    use pbrs::gencode::FieldMask;
+    use pbrs::rt::{Bytes, Wire};
+    use pbrs::{Parse, Serialize};
+
+    let seed = b"\x0a\x01s";
+    for n in [63, 64, 65] {
+        let valid = b"\x0a\x03\xe6\x9d\xb1".repeat(n);
+        for shared in [false, true] {
+            for i in 0..n {
+                let mut input = valid.clone();
+                input[5 * i + 4] = 0xff;
+                let mut paths = FieldMask::parse(seed).unwrap();
+                let mut parent = shared.then(|| Wire::from_bytes(Bytes::copy_from_slice(&input)));
+                let mut pos = 0;
+                assert!(
+                    paths
+                        .merge_inner(&input, &mut parent, &mut pos, 0, true, None)
+                        .is_err()
+                );
+                assert_eq!(pos, 5 * (i + 1));
+                drop(parent);
+                assert_eq!(
+                    paths.serialize().unwrap(),
+                    [seed.as_slice(), &valid[..5 * i]].concat()
+                );
+            }
+        }
+    }
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
+fn long_string_runs_respect_wire_boundaries() {
+    use pbrs::gencode::{FieldMask, TestAllTypesProto2, TestAllTypesProto3};
+    use pbrs::rt::{Bytes, encode_len_field};
+    use pbrs::{ClearAndParse, Parse, Serialize};
+
+    let mut input = Vec::new();
+    for n in [0, 1, 23, 24, 25, 26, 127].into_iter().cycle().take(65) {
+        encode_len_field(&mut input, 1, &vec![b'a'; n]);
+    }
+    for bad in [
+        b"\x0a\x01\xc2\x0a\x01\x80".as_slice(), // a split character
+        b"\x0a\x80",                            // missing final length byte
+        b"\x0a\x02x",                           // incomplete payload
+        b"\x0a\xff\xff\xff\xff\xff\xff\xff\xff\xff\x02",
+    ] {
+        let bytes = [input.as_slice(), bad].concat();
+        for shared in [false, true] {
+            let mut msg = FieldMask::new();
+            let result = if shared {
+                msg.merge_from_bytes_shared(Bytes::copy_from_slice(&bytes))
+            } else {
+                msg.merge_from_bytes(&bytes)
+            };
+            assert!(result.is_err());
+            assert_eq!(msg.serialize().unwrap(), input);
+        }
+    }
+
+    // A long length or overlong length must fall back to the regular span
+    // reader. An overlong tag ends lookahead, then starts another run.
+    let mut long = Vec::new();
+    encode_len_field(&mut long, 1, &[b'x'; 257]);
+    for (middle, canonical) in [
+        (long.as_slice(), long.as_slice()),
+        (b"\x0a\x81\x00b", b"\x0a\x01b".as_slice()),
+        (b"\x8a\x00\x01b", b"\x0a\x01b"),
+    ] {
+        let bytes = [input.as_slice(), middle, &input].concat();
+        let parsed = FieldMask::parse_bytes(Bytes::from(bytes)).unwrap();
+        assert_eq!(
+            parsed.serialize().unwrap(),
+            [input.as_slice(), canonical, &input].concat()
+        );
+    }
+
+    // An unrelated field stays outside both runs and survives serialization.
+    let bytes = [input.as_slice(), b"\x10\x01", &input].concat();
+    assert_eq!(
+        FieldMask::parse(&bytes).unwrap().serialize().unwrap(),
+        [input.as_slice(), &input, b"\x10\x01"].concat()
+    );
+
+    // A two-byte tag starts with a continuation byte. Keep it out of
+    // batched validation, including for strings with validation disabled.
+    let wide = b"\xe2\x02\x01\xc2".repeat(65); // repeated string field 44
+    assert!(TestAllTypesProto3::parse(&wide).is_err());
+    assert_eq!(
+        TestAllTypesProto2::parse(&wide)
+            .unwrap()
+            .serialize()
+            .unwrap(),
+        wide
+    );
+}

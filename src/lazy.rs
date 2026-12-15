@@ -321,9 +321,107 @@ impl LazyStr {
         rel_start: usize,
         rel_end: usize,
     ) -> Result<Self, ParseError> {
+        Self::checked_storage::<true>(slot, data, rel_start, rel_end)
+    }
+
+    /// Merge checked strings starting at the first length. Used by generated
+    /// parsers for one-byte tags. Wider tags can start with continuation bytes.
+    #[doc(hidden)]
+    #[inline]
+    pub fn merge_run(
+        values: &mut crate::Repeated<Self>,
+        slot: &mut Option<Wire>,
+        data: &[u8],
+        pos: &mut usize,
+        tag: u8,
+    ) -> Result<(), ParseError> {
+        use crate::wire::read_len_span;
+        if !tag.is_ascii() || tag < 10 || tag & 7 != 2 || *pos > data.len() {
+            return Err(ParseError::new("invalid string run"));
+        }
+        let (mut start, mut end) = read_len_span(data, pos)?;
+        // Look ahead only through complete payloads. The caller still sees
+        // a truncated suffix or a noncanonical tag in the normal parse loop.
+        let mut rest = &data[end..];
+        let mut count = 1;
+        let mut short_headers = true;
+        while let [next, len, tail @ ..] = rest {
+            if *next != tag {
+                break;
+            }
+            if len.is_ascii() {
+                let Some(next) = tail.get(usize::from(*len)..) else {
+                    break;
+                };
+                rest = next;
+            } else {
+                short_headers = false;
+                let mut header = 1;
+                let Ok((_, end)) = read_len_span(rest, &mut header) else {
+                    break;
+                };
+                rest = &rest[end..];
+            }
+            count += 1;
+        }
+        // A shared input normally points at the same bytes. A private
+        // parent may be a copy, so compare only the span we will append.
+        let limit = data.len() - rest.len();
+        if slot.as_ref().is_some_and(|parent| {
+            let bytes = parent.as_slice();
+            !core::ptr::eq(bytes, data) && bytes.get(start..limit) != Some(&data[start..limit])
+        }) {
+            return Err(ParseError::new("inconsistent string run backing"));
+        }
+        if count == 1 {
+            // Do not allocate for a lone invalid value.
+            let value = Self::from_parse_span(slot, data, start, end)?;
+            values.reserve_run(1).push(value);
+            return Ok(());
+        }
+
+        let out = values.reserve_run(count);
+        // Keep every intervening tag and length in the check. ASCII separators
+        // prevent a character crossing fields. Retry individual fields on
+        // failure to retain the valid prefix and the exact error cursor.
+        if count >= 64 && short_headers && require_utf8(&data[start..limit]).is_ok() {
+            loop {
+                out.push(Self::checked_storage::<false>(slot, data, start, end)?);
+                if end == limit {
+                    *pos = end;
+                    return Ok(());
+                }
+                start = end + 2;
+                end = start + usize::from(data[end + 1]);
+            }
+        }
+        loop {
+            out.push(Self::from_parse_span(slot, data, start, end)?);
+            if end == limit {
+                return Ok(());
+            }
+            let first = data[end + 1];
+            if first.is_ascii() {
+                start = end + 2;
+                end = start + usize::from(first);
+                *pos = end;
+            } else {
+                *pos = end + 1;
+                (start, end) = read_len_span(data, pos)?;
+            }
+        }
+    }
+
+    #[inline]
+    fn checked_storage<const VERIFY: bool>(
+        slot: &mut Option<Wire>,
+        data: &[u8],
+        rel_start: usize,
+        rel_end: usize,
+    ) -> Result<Self, ParseError> {
         let s = &data[rel_start..rel_end];
         if s.len() <= Self::INLINE {
-            if !s.is_ascii() {
+            if VERIFY && !s.is_ascii() {
                 require_utf8(s)?;
             }
             return Ok(Self::from_bytes(s));
@@ -332,7 +430,9 @@ impl LazyStr {
             .as_ref()
             .filter(|w| w.is_shared() && w.should_window_span(s.len()))
         {
-            require_utf8(s)?;
+            if VERIFY {
+                require_utf8(s)?;
+            }
             return Ok(Self::Wire(w.window(rel_start, rel_end)));
         }
         // Exact copy without pinning the parent: near-whole fields (the
@@ -341,7 +441,9 @@ impl LazyStr {
         let copy_exact = s.len().saturating_add(8) >= data.len()
             || (data.len() > Self::LARGE_FRAME && s.len().saturating_mul(4) < data.len());
         if s.len() <= Self::MEDIUM_OWNED_COPY && copy_exact {
-            require_utf8(s)?;
+            if VERIFY {
+                require_utf8(s)?;
+            }
             // Keep exact copies out of line. Repeated writes of sparse
             // fields can use their stored pointer and length directly.
             return Ok(Self::Owned(ProtoString::heap_copy(s)));
@@ -351,7 +453,9 @@ impl LazyStr {
             return Ok(Self::Wire(Wire::from_utf8_payload(s)?));
         }
         if let Some(parent) = slot.as_ref() {
-            require_utf8(s)?;
+            if VERIFY {
+                require_utf8(s)?;
+            }
             return Ok(Self::from_span(parent, rel_start, rel_end));
         }
         // Avoid copying an entire frame for a short string. Keep the
@@ -359,12 +463,14 @@ impl LazyStr {
         // could still contain a string too large to inline.
         if s.len() <= crate::string::INLINE_CAP && data.len() - rel_end <= crate::string::INLINE_CAP
         {
-            if !s.is_ascii() {
+            if VERIFY && !s.is_ascii() {
                 require_utf8(s)?;
             }
             return Ok(Self::from_bytes(s));
         }
-        require_utf8(s)?;
+        if VERIFY {
+            require_utf8(s)?;
+        }
         Ok(Self::Wire(Wire::first_window(
             slot, data, rel_start, rel_end,
         )))

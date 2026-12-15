@@ -953,7 +953,15 @@ pub(crate) fn emit_merge_arm(
         return;
     }
     if f.cardinality == Cardinality::Repeated {
-        if f.field_type == FieldType::String {
+        if f.field_type == FieldType::String && f.utf8_validate && num < 16 {
+            // The runtime can check adjacent strings in one pass when the
+            // separating tags and lengths are single ASCII bytes.
+            let tag = (num << 3) | crate::wire::WIRE_LEN;
+            let _ = writeln!(
+                src,
+                "                {runtime}::rt::WIRE_LEN => {runtime}::rt::LazyStr::merge_run(&mut {st}, wire, data, pos, {tag})?,"
+            );
+        } else if f.field_type == FieldType::String {
             emit_repeated_len_run(src, num, &st, &lazy_str_from_parse(f));
         } else if f.field_type == FieldType::Bytes {
             emit_repeated_len_run(

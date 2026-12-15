@@ -73,6 +73,20 @@ impl<T> Repeated<T> {
         self.0.get_or_insert_with(|| Box::new(Vec::new()))
     }
 
+    /// A parser with a known run length can build the first buffer at its
+    /// final capacity and hold one borrow for the entire append.
+    #[inline]
+    pub(crate) fn reserve_run(&mut self, count: usize) -> &mut Vec<T> {
+        match self.0 {
+            Some(ref mut values) => {
+                values.reserve(count);
+                values
+            }
+            // Preserve the initial four slots for short runs of strings.
+            None => self.0.insert(Box::new(Vec::with_capacity(count.max(4)))),
+        }
+    }
+
     pub fn push(&mut self, value: T) {
         self.ensure().push(value);
     }
