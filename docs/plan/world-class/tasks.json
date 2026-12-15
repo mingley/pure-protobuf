@@ -22540,6 +22540,101 @@
    ]
   },
   {
+   "id": "GF-07an",
+   "title": "Measure shared retry throttling across concurrent outage waves",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07am"
+   ],
+   "read": [
+    "docs/evidence/grpc-replay-throttle-20261212/",
+    "docs/evidence/grpc-a6-stream-throttle-20261207/",
+    "docs/evidence/grpc-a6-pushback-20261207/",
+    "docs/evidence/grpc-a2-dns-20261208/",
+    "pbrs-grpc/src/client/retry.rs",
+    "pbrs-grpc/src/service_config.rs"
+   ],
+   "write": [
+    "docs/grfc.md",
+    "docs/service-config.md",
+    "docs/gap-audit.md",
+    "docs/evidence/grpc-outage-retry/"
+   ],
+   "deliverable": "Use the public native client and two pinned official SDKs against the same local service. Bound a repeatable multi-wave outage and exercise recovery across the shared A6 threshold.",
+   "accept": [
+    "Send four waves of eight concurrent unary requests per client. Compare ordinary backoff and fixed nonnegative pushback with and without shared retry throttling. Require real overlap and validate all terminal outcomes and attempt metadata.",
+    "Record handler starts, per-call and global handler concurrency, unmatched calls, protobuf payloads, bidirectional HTTP/2 stream bytes and time to a successful retry. Distinguish handler activity from client scheduling and admission.",
+    "Keep the current retry policy. Verify the threshold through successful calls followed by a failing probe and subsequent recovery. Include a negative control for the attempt ledger. Report scope and timing limitations."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "status": "done",
+   "evidence": [
+    "Dev-loop at 146c02f92f0a55307e402bf0622b6163542f8234 on d8d6dbba2a5efc8f52424ece55abb80fdecb7cf3. See docs/evidence/grpc-outage-retry/README.md for exact build and replay commands. The preceding GF-07am overlap.py run reproduced all 36 saved rows byte for byte.",
+    "Ran native Channel::unary, grpc-go dd51b1c90aaf and grpcio 1.84.0 against the same server script. Across 36 runs, 1,620 logical calls reached 2,952 handlers with peak concurrency eight and no overlap within a call. Each client made 96 outage attempts without throttling and 39 with it. All returned the expected status for both recovery probes. The live 12-token control produced 13 first-wave attempts instead of 15 and the 16-token checks rejected each client.",
+    "python3 -B docs/evidence/grpc-outage-retry/outage.py validates all recorded calls. test_outage.py passed six offline checks. Rebuilt the consumers and repeated the live matrix and controls with isolated Python packages. The report separates protobuf, HTTP/2 DATA and total connection bytes. Fixed pushback reduced the median spread of first retries on each client. These synchronized inputs do not measure sustained capacity or matched-load latency.",
+    "cargo test --locked --offline -p pbrs-grpc --lib --test rpc --test gaps --test hostile --test message_size --test policy_retry passed 1,093 tests. Go vet and formatting passed. No runtime change. FL-09 stays open for sustained traffic, admission accounting and independent channels."
+   ],
+   "implementer": "Codex",
+   "relates": [
+    "FL-09",
+    "GF-07"
+   ]
+  },
+  {
+   "id": "GF-07ao",
+   "title": "Distinguish retry bursts from queueing during a partial outage",
+   "lane": "GF",
+   "milestone": "M7",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "GF-07an"
+   ],
+   "read": [
+    "docs/evidence/grpc-outage-retry/",
+    "docs/evidence/grpc-replay-throttle-20261212/",
+    "docs/evidence/grpc-a2-dns-20261208/",
+    "docs/retry-contract.md",
+    "pbrs-grpc/src/client/retry.rs"
+   ],
+   "write": [
+    "docs/grfc.md",
+    "docs/service-config.md",
+    "docs/gap-audit.md",
+    "docs/evidence/grpc-outage-load/"
+   ],
+   "deliverable": "Extend the four-wave unary control to a bounded, scheduled stream through a partial outage. Compare one shared channel with two independent channels to the same service.",
+   "accept": [
+    "Replay GF-07an first. Keep request contents, offered timestamps, deadlines, failure schedule and per-channel policy fixed for the native client, pinned grpc-go and grpcio. Verify actual connection counts and compare jitter and fixed pushback.",
+    "Record enqueue and dispatch times, missing or late offers, distinct calls, HTTP/2 streams and bytes, handler overlap, retry metadata, caller results and recovery probes. Keep client-side expiry and admission failures separate from peer errors and unseen calls. Mark any unobservable queue interval explicitly.",
+    "Include an intentionally overloaded or expired-call control. Reject a matched-rate comparison if launch lag or drops change the load. Keep A6 and FL-09 open for other shapes and unresolved peer differences."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "relates": [
+    "FL-09",
+    "GF-07"
+   ]
+  },
+  {
    "id": "SB-27b",
    "title": "Measure the two gRPC clients against a fixed Tonic server at matched offered load",
    "status": "done",

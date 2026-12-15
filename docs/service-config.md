@@ -450,6 +450,19 @@ successes. Java and C-core truncate that ratio to `0.500`.
 - A throttled call reports its last RPC status and increments `throttled`
   (§10).
 
+### What happens when eight requests fail at once?
+
+All eight get a first attempt. With `maxTokens: 16` and `tokenRatio: 1`,
+the first seven retryable failures can each schedule a retry. The eighth
+brings the balance to half, so further failures cannot schedule retries
+until enough calls succeed.
+
+In [four waves of eight failed unary calls](evidence/grpc-outage-retry/README.md),
+pbrs-grpc, grpc-go and grpcio each sent **39 attempts with throttling and
+96 without**. A fixed 25 ms server pushback made retries arrive closer
+together than jittered backoff. If you send the same delay to many callers,
+check whether your service can handle the burst when that delay expires.
+
 ### Can retry throttling delay an accepted unary reply?
 
 On the native sequential path, once the response hooks accept a successful
