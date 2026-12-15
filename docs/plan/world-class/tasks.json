@@ -1147,7 +1147,8 @@
     "PK-09",
     "PK-15",
     "PK-33e",
-    "PK-33g"
+    "PK-33g",
+    "PK-33i"
    ]
   },
   {
@@ -23990,6 +23991,65 @@
     "PK-32",
     "PK-33",
     "PK-33b",
+    "SB-34b"
+   ],
+   "status": "done",
+   "evidence": [
+    "d1417d4496d78481a71e4299627774afef9ef0bb. Replay python3 -B docs/evidence/sx-record-decode/measure.py. Both locked drivers checked the original and 16 variants on slices and shared Bytes. The 56 cases have ten paired runs, allocations, live bytes and Callgrind profiles. The six original fixture operations cover parse and drop, a read of every field and keeping a cold clone of the first record on each input.",
+    "Prost won every full-read p50 pair. Packed counts cost the most instructions among individual record-field removals. Removing boxed Leaf fields saved 1,000 pbrs requests. Slice parse retained 551,704 vs 210,265 bytes. A final blob growing from 4,096 to 4,097 bytes added 98,376 live bytes to slice input. PK-33i tests a narrower copy. These are local diagnostics on reconstructed SX inputs. Recheck native SX and other implementations separately."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-33i",
+   "title": "Avoid copying a large prefix for a final private bytes field",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-33h"
+   ],
+   "read": [
+    "docs/evidence/sx-record-decode/",
+    "docs/benchmarks/codec-throughput-20261118.md",
+    "docs/benchmark-contract.md",
+    "src/lazy.rs",
+    "src/codegen/parse.rs",
+    "bench/sx/"
+   ],
+   "write": [
+    "src/lazy.rs",
+    "docs/evidence/sx-final-bytes/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Test skipping a large prefix when the last bytes field would create the first private wire copy. Keep the shared-input threshold, existing private parent reuse, near-whole controls and offset checks. Report the impact on generated consumers and original SX runs.",
+   "accept": [
+    "Check both sides of the 4 KiB boundary, nonfinal spans, existing parents, shared ownership, exact wire bytes and a clone after dropping the source. Repeat the SX Large probe through both generated consumers on slices and shared input. Run stable, MSRV, alloc-only, codegen compatibility and Google conformance.",
+    "Compare instructions, CPU, p50, p99, allocations and retained bytes. Require at least 2% fewer target instructions or allocated bytes, no control instruction increase over 1%, no increase in allocation requests, no increase in live bytes and no repeatable tail loss. Keep full reads and retained records distinct from the standard SX driver."
+   ],
+   "checks": [
+    "core-lib",
+    "parser",
+    "conformance",
+    "devloop-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-09",
+    "PK-32",
+    "PK-33",
     "SB-34b"
    ],
    "status": "pending",

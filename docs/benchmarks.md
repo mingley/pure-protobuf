@@ -37,6 +37,12 @@ encode reuses the parsed message and output buffer. `Large` decode
 took **235–238 µs**, a **1.16–1.18×** lead. These local results use
 [reconstructed inputs](evidence/sx-codec/README.md#reproduce-and-interpret).
 
+[Reading every field in `Large`](evidence/sx-record-decode/README.md)
+favored Prost in **10/10 p50 pairs** on both slice and shared input.
+Slice p50 was **303 µs for pbrs vs 266 µs for Prost**. Keeping just
+the first record favored pbrs. This probe times individual calls.
+Even slice parse and drop favored Prost here at 260 vs 251 µs.
+
 [Editing `Large`](evidence/sx-record-edit/README.md) is a separate test.
 Parsing, summing, appending to every record and writing a new buffer
 took **6,444 allocation requests, down from 7,415**. Prost used 4,226.
