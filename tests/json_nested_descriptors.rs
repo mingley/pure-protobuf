@@ -110,6 +110,46 @@ fn nested_json_keeps_unknown_duplicate_oneof_and_enum_policies() {
 }
 
 #[test]
+fn decoded_keys_must_be_unique_even_in_ignored_values() {
+    for input in [
+        r#"{"scalar":1,"extra":2,"scalar":3}"#,
+        r#"{"child":{"numbers":{"x":7,"y":8,"\u0078":9}}}"#,
+        r#"{"scalar":7,"extra":[{"x":1,"\u0078":2}]}"#,
+    ] {
+        assert!(pbrs::json::parse(input).is_err(), "{input}");
+        assert!(decode(input, true).is_err(), "{input}");
+    }
+    // Distinct spellings can still identify the same field after parsing.
+    for input in [
+        r#"{"byName":{},"by_name":{}}"#,
+        r#"{"by_name":{},"byName":{}}"#,
+    ] {
+        assert!(pbrs::json::parse(input).is_ok());
+        assert!(decode(input, true).is_err());
+    }
+    let input = r#"{"extra":[{"x":1},{"\u0078":2}],"scalar":7}"#;
+    assert_eq!(
+        decode(input, true).unwrap().get_singular(5),
+        Some(&Value::Int32(7))
+    );
+}
+
+#[test]
+fn later_keys_and_large_numbers_survive_object_parsing() {
+    let input =
+        r#"{"first":0,"large":18446744073709551616,"$serde_json::private::Number":"literal"}"#;
+    let value = pbrs::json::parse(input).unwrap();
+    assert_eq!(
+        value.get("large").unwrap().to_string(),
+        "18446744073709551616"
+    );
+    assert_eq!(
+        value.get("$serde_json::private::Number").unwrap(),
+        "literal"
+    );
+}
+
+#[test]
 fn null_value_and_required_binary_validation_are_unchanged() {
     let parsed = decode(r#"{"child":null,"jsonValue":null}"#, false).unwrap();
     assert!(!parsed.has(1));

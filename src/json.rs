@@ -364,11 +364,18 @@ impl<'de> Visitor<'de> for JsonNoDupVisitor {
         let mut obj = JsonMap::new();
         let first_v: JsonNoDup = map.next_value()?;
         obj.insert(first, first_v.0);
-        while let Some((k, JsonNoDup(v))) = map.next_entry()? {
-            if obj.contains_key(&k) {
-                return Err(de::Error::custom(format!("duplicate json key {k}")));
+        while let Some((k, JsonNoDup(v))) = map.next_entry::<String, _>()? {
+            match obj.entry(k) {
+                serde_json::map::Entry::Vacant(slot) => {
+                    slot.insert(v);
+                }
+                serde_json::map::Entry::Occupied(slot) => {
+                    return Err(de::Error::custom(format!(
+                        "duplicate json key {}",
+                        slot.key()
+                    )));
+                }
             }
-            obj.insert(k, v);
         }
         Ok(Json::Object(obj))
     }

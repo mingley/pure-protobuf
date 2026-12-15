@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- JSON parsing now checks for duplicate keys and inserts each new key in
+  one map lookup. Escaped duplicates and duplicates inside ignored values
+  still fail the read.
 - `MessageDescriptor::field_by_name` [avoids two temporary strings](docs/evidence/reflection-name-misses/README.md)
   when a lowercase field name is missing. Mixed-case lookups lowercase
   the name at most once. Name, JSON and extension lookup order is unchanged.
