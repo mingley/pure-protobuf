@@ -1,0 +1,21 @@
+[package]
+name = "codec-pbrs"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+pbrs = { path = "../..", default-features = false, features = ["std"] }
+prost = "=0.14.6"
+
+[build-dependencies]
+pbrs = { path = "../..", default-features = false, features = ["codegen"] }
+prost-build = "=0.14.6"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
