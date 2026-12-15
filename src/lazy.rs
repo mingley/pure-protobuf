@@ -717,9 +717,9 @@ impl LazyBytes {
     /// Spans below [`Self::SHARE_THRESHOLD`] are detached when the parent frame
     /// is shared, so a small field never pins the caller's buffer. Spans at
     /// or above the threshold window the parent. A private parent (the
-    /// copying `parse` path) is windowed if already allocated. A final bytes
-    /// field of at most [`Self::SHARE_THRESHOLD`] bytes copies only its own
-    /// payload into private wire when the parent has no backing yet.
+    /// copying `parse` path) is windowed if already allocated. With no
+    /// backing yet, a final field copies only its own payload when it fits
+    /// within [`Self::SHARE_THRESHOLD`] or skips at least that many bytes.
     /// Generated `merge_inner` calls this with the message's wire slot.
     #[inline]
     pub fn from_parse_span(
@@ -738,9 +738,13 @@ impl LazyBytes {
             }
             return Self::detach_small(&data[rel_start..rel_end]);
         }
-        if rel_end == data.len() && len <= Self::SHARE_THRESHOLD {
-            // No later field can use a parent copy. Skip allocating the parent
-            // and immediately cloning its Arc for this window.
+        if rel_end == data.len()
+            && (len <= Self::SHARE_THRESHOLD
+                || (rel_start >= Self::SHARE_THRESHOLD && data.len() <= u32::MAX as usize))
+        {
+            // No later field can use the parent. A large prefix may contain
+            // many already decoded messages. Keep the original offset check
+            // on the parent path for oversized frames.
             return Self::Wire(Wire::from_slice(&data[rel_start..rel_end]));
         }
         Self::from_wire(Wire::ensure(slot, data).window(rel_start, rel_end))
@@ -1243,6 +1247,44 @@ mod tests {
             assert_eq!(field.as_bytes(), &data[4..]);
             assert_eq!(slot.is_none(), len == LazyBytes::SHARE_THRESHOLD);
         }
+    }
+
+    #[test]
+    fn large_final_bytes_skip_an_unbacked_large_prefix() {
+        let limit = LazyBytes::SHARE_THRESHOLD;
+        for prefix in [limit - 1, limit, limit + 1, 98_370] {
+            for len in [limit - 1, limit, limit + 1, 16_384] {
+                let mut data = alloc::vec![0x6e; prefix + len];
+                data[..prefix].fill(0x23);
+                let mut slot = None;
+                let value = LazyBytes::from_parse_span(&mut slot, &data, prefix, data.len());
+                assert_eq!(value.as_bytes(), &data[prefix..]);
+                assert_eq!(slot.is_none(), len <= limit || prefix >= limit);
+                assert!(value.shared_bytes().is_none());
+
+                let saved = value.clone();
+                drop((value, slot, data));
+                assert_eq!(saved.as_bytes().len(), len);
+                assert!(saved.as_bytes().iter().all(|&b| b == 0x6e));
+            }
+        }
+    }
+
+    #[test]
+    fn large_nonfinal_bytes_keep_the_parent_for_later_fields() {
+        let n = LazyBytes::SHARE_THRESHOLD;
+        let data = alloc::vec![0x61; 4 * n];
+        let mut slot = None;
+        let first = LazyBytes::from_parse_span(&mut slot, &data, n, 2 * n + 1);
+        let second = LazyBytes::from_parse_span(&mut slot, &data, 2 * n + 1, data.len());
+        let parent = slot.as_ref().unwrap().as_slice();
+        assert_eq!(first.as_bytes().as_ptr(), parent[n..].as_ptr());
+        assert_eq!(second.as_bytes().as_ptr(), parent[2 * n + 1..].as_ptr());
+
+        let input = bytes::Bytes::copy_from_slice(&data);
+        let mut slot = Some(Wire::from_bytes(input.clone()));
+        let field = LazyBytes::from_parse_span(&mut slot, &input, n, input.len());
+        assert_eq!(field.as_bytes().as_ptr(), input[n..].as_ptr());
     }
 
     #[test]
