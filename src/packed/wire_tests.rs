@@ -126,6 +126,92 @@ fn normalization_matches_legacy_for_all_varint_codecs() {
 }
 
 #[test]
+fn uint32_forwarding_preserves_canonical_windows_and_invalidates_on_merge() {
+    use crate::rt::Bytes;
+
+    // A standalone zero after a multibyte value is already minimal.
+    let payload = [0, 128, 1, 0, 255, 255, 255, 255, 15];
+    for wire in [
+        Wire::from_slice(&payload),
+        Wire::from_bytes(Bytes::copy_from_slice(&payload)),
+    ] {
+        let mut field = PackedU32::new();
+        field.append_wire(wire).unwrap();
+        let stored = field
+            .inner
+            .as_ref()
+            .unwrap()
+            .wire
+            .as_ref()
+            .unwrap()
+            .as_slice();
+        let encoded = field.packed_bytes().unwrap();
+        assert_eq!(encoded, payload);
+        assert_eq!(encoded.as_ptr(), stored.as_ptr());
+        assert!(field.inner.as_ref().unwrap().decoded.get().is_none());
+        let mut clone = field.clone();
+        assert_eq!(clone.as_slice(), [0, 128, 0, u32::MAX]);
+        assert_eq!(clone.packed_bytes().unwrap(), payload);
+        assert!(field.append_bytes(&[0x80]).is_err());
+        assert_eq!(field.packed_bytes().unwrap(), payload);
+        field.append_bytes(&[0x82, 0]).unwrap();
+        let mut expected = payload.to_vec();
+        expected.push(2);
+        assert_eq!(field.packed_bytes().unwrap(), expected);
+        clone.as_mut().clear();
+        assert_eq!(clone.packed_bytes(), None);
+        assert_eq!(field.as_slice(), [0, 128, 0, u32::MAX, 2]);
+    }
+}
+
+#[test]
+fn uint32_forwarding_normalizes_the_whole_suffix_after_the_first_mismatch() {
+    for prefix in [0, 1, 2, 7, 8, 15, 16, 31, 32, 256] {
+        for value in [
+            0,
+            127,
+            128,
+            1 << 31,
+            u32::MAX as u64,
+            1 << 32,
+            (1 << 32) + 7,
+            u64::MAX,
+        ] {
+            let mut run = vec![3; prefix];
+            encode_varint(&mut run, value);
+            run.extend_from_slice(&[0, 0x81, 0, 7]);
+            encode_varint(&mut run, (1 << 32) + 1);
+            check_wire::<VarintU32>(&run);
+        }
+    }
+}
+
+#[test]
+fn custom_uint32_codecs_keep_their_own_normalization() {
+    struct LowByte;
+    impl PackedCodec for LowByte {
+        type Elem = u32;
+        fn validate(buf: &[u8]) -> Result<(), ParseError> {
+            VarintU32::validate(buf)
+        }
+        fn decode(buf: &[u8], out: &mut Vec<u32>) -> Result<(), ParseError> {
+            let first = out.len();
+            VarintU32::decode(buf, out)?;
+            for value in &mut out[first..] {
+                *value &= 0xff;
+            }
+            Ok(())
+        }
+        fn encode(elems: &[u32], out: &mut Vec<u8>) {
+            VarintU32::encode(elems, out);
+        }
+    }
+    let mut field = Packed::<LowByte>::new();
+    field.append_bytes(&[0x80, 2]).unwrap();
+    assert_eq!(field.packed_bytes().unwrap(), [0]);
+}
+
+#[test]
 fn wide_varint_reuse_checks_block_boundaries_and_mutation() {
     for prefix in 0..16 {
         let mut bytes = vec![0; prefix];

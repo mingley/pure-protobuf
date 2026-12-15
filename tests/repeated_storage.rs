@@ -506,6 +506,68 @@ fn packed_uint32_generated_first_read_and_edit() -> Result<(), pbrs::ParseError>
     Ok(())
 }
 
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
+fn packed_uint32_forwarding_keeps_canonical_bytes_until_an_edit() {
+    use pbrs::gencode::TestAllTypesProto3 as Message;
+    use pbrs::rt::Bytes;
+    use pbrs::{Parse, Serialize};
+
+    // Field 77 includes a zero after a multibyte value and the largest uint32.
+    let input = [0xea, 4, 10, 7, 0x80, 1, 0, 0xff, 0xff, 0xff, 0xff, 15, 1];
+    let owner = Bytes::copy_from_slice(&input);
+    for mut msg in [
+        Message::parse(&input).unwrap(),
+        Message::parse_bytes(owner.clone()).unwrap(),
+    ] {
+        let mut dst = Vec::with_capacity(input.len());
+        for _ in 0..2 {
+            dst.clear();
+            let ((), requests) = measure(|| black_box(&msg).encode(&mut dst).unwrap());
+            assert_eq!(dst, input);
+            assert_eq!(requests, 0);
+        }
+        assert!(msg.packed_uint32().iter().eq([7, 128, 0, u32::MAX, 1]));
+        assert_eq!(msg.serialize().unwrap(), input);
+        msg.packed_uint32_mut().push(99);
+        let mut expected = input.to_vec();
+        expected[2] += 1;
+        expected.push(99);
+        assert_eq!(msg.serialize().unwrap(), expected);
+    }
+    assert_eq!(owner.as_ref(), input);
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
+fn packed_uint32_normalizes_before_forwarding_split_and_wide_values() {
+    use pbrs::gencode::TestAllTypesProto3 as Message;
+    use pbrs::rt::Bytes;
+    use pbrs::{Parse, Serialize};
+
+    // 1 (overlong), 2^32 (minimal), u64::MAX, and 7.
+    let mut input = vec![0xea, 4, 18, 0x81, 0, 0x80, 0x80, 0x80, 0x80, 16];
+    input.extend([0xff; 9]);
+    input.extend([1, 7]);
+    let mut split = input.clone();
+    split[2] = 7;
+    split.splice(10..10, [0xea, 4, 11]);
+    let expected = [0xea, 4, 8, 1, 0, 0xff, 0xff, 0xff, 0xff, 15, 7];
+    for bytes in [input, split] {
+        let shared = Bytes::copy_from_slice(&bytes);
+        for msg in [
+            Message::parse(&bytes).unwrap(),
+            Message::parse_bytes(shared).unwrap(),
+        ] {
+            assert_eq!(msg.serialize().unwrap(), expected);
+            assert!(msg.packed_uint32().iter().eq([1, 0, u32::MAX, 7]));
+            assert_eq!(msg.serialize().unwrap(), expected);
+        }
+    }
+    // Two payloads cannot complete each other's unfinished varints.
+    assert!(Message::parse(&[0xea, 4, 1, 0x80, 0xea, 4, 1, 1]).is_err());
+}
+
 #[test]
 fn packed_short_first_read_leaves_room_for_edits() {
     use pbrs::rt::{PackedCodec, VarintI32};

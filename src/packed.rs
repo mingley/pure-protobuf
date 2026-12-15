@@ -33,6 +33,10 @@ pub trait PackedCodec: Sized {
     /// and sign extension. Other codecs may normalize the same bytes differently.
     #[doc(hidden)]
     const REUSE_CANONICAL_INT32: bool = false;
+    /// Validated uint32 runs can be reused only when the encodings are
+    /// minimal and no value needs narrowing to 32 bits.
+    #[doc(hidden)]
+    const REUSE_CANONICAL_UINT32: bool = false;
     fn validate(buf: &[u8]) -> Result<(), ParseError>;
 
     /// Appends values from one packed payload, without its field tag or length.
@@ -214,7 +218,7 @@ fn reserve_short_u32(buf: &[u8], out: &mut Vec<u32>) {
 macro_rules! varint_codec {
     ($name:ident, $elem:ty, $from:expr_2021, $to:expr_2021, $reuse:literal
         $(, reserve = $reserve:ident)? $(, prefix = $prefix:ident)? $(, short = $short:ident)?
-        $(, reserve_short = $reserve_short:ident)? $(, int32 = $int32:literal)?
+        $(, reserve_short = $reserve_short:ident)? $(, int32 = $int32:literal)? $(, uint32 = $uint32:literal)?
     ) => {
         #[derive(Clone, Copy, Debug)]
         pub enum $name {}
@@ -222,6 +226,7 @@ macro_rules! varint_codec {
             type Elem = $elem;
             const REUSE_CANONICAL_VARINTS: bool = $reuse;
             $(const REUSE_CANONICAL_INT32: bool = $int32;)?
+            $(const REUSE_CANONICAL_UINT32: bool = $uint32;)?
             fn validate(buf: &[u8]) -> Result<(), ParseError> {
                 crate::wire::validate_varints(buf)
             }
@@ -270,7 +275,8 @@ varint_codec!(
     |v| v as u32,
     |e: u32| e as u64,
     false,
-    reserve_short = reserve_short_u32
+    reserve_short = reserve_short_u32,
+    uint32 = true
 );
 varint_codec!(
     VarintI64,
@@ -302,6 +308,34 @@ fn canonical_i32_varints(buf: &[u8]) -> bool {
         }
     }
     true
+}
+
+/// A minimal varint can still exceed u32::MAX. Check both conditions
+/// before borrowing the wire run. On a mismatch, rewrite only the suffix.
+fn normalize_uint32_varints(buf: &[u8]) -> Vec<u8> {
+    if buf.is_ascii() {
+        return Vec::new();
+    }
+    let mut pos = 0;
+    while pos < buf.len() {
+        if buf[pos] < 0x80 {
+            pos += 1;
+            continue;
+        }
+        let start = pos;
+        let value = decode_varint(buf, &mut pos).expect("validated packed varint");
+        if value > u64::from(u32::MAX) || buf[pos - 1] == 0 {
+            let mut out = Vec::with_capacity(buf.len());
+            out.extend_from_slice(&buf[..start]);
+            encode_varint(&mut out, value as u32 as u64);
+            while pos < buf.len() {
+                let value = decode_varint(buf, &mut pos).expect("validated packed varint");
+                encode_varint(&mut out, value as u32 as u64);
+            }
+            return out;
+        }
+    }
+    Vec::new()
 }
 
 /// Find the first redundant terminal byte in an already validated varint run.
@@ -626,12 +660,12 @@ impl<C: PackedCodec> Packed<C> {
     }
 
     pub fn packed_bytes(&self) -> Option<&[u8]> {
-        if C::REUSE_CANONICAL_INT32 {
+        if C::REUSE_CANONICAL_INT32 || C::REUSE_CANONICAL_UINT32 {
             let inner = self.inner.as_ref()?;
             let encoded = inner
                 .encoded
                 .get()
-                .unwrap_or_else(|| self.prepare_int32_bytes(inner));
+                .unwrap_or_else(|| self.prepare_32bit_bytes(inner));
             // Another reader may have populated decoded during the first write.
             // Always use the published encoding. An empty buffer with a retained
             // run means the original bytes can be forwarded.
@@ -669,7 +703,14 @@ impl<C: PackedCodec> Packed<C> {
 
     // Keep the two initializers out of each repeated size and write call.
     #[inline(never)]
-    fn prepare_int32_bytes<'a>(&self, inner: &'a PackedInner<C>) -> &'a Vec<u8> {
+    fn prepare_32bit_bytes<'a>(&self, inner: &'a PackedInner<C>) -> &'a Vec<u8> {
+        if C::REUSE_CANONICAL_UINT32 {
+            if let Some(wire) = &inner.wire {
+                return inner
+                    .encoded
+                    .get_or_init(|| normalize_uint32_varints(wire.as_slice()));
+            }
+        }
         let values = match (&inner.wire, inner.decoded.get()) {
             (_, Some(values)) => values.as_slice(),
             (Some(PackedRun::Window(wire)), None) => {
