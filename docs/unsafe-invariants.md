@@ -268,7 +268,7 @@ pub struct ProtoStr([u8]);
 ### 3.2 `ProtoString` Small-String Optimization (SSO)
 
 ```rust
-const INLINE_CAP: usize = 23;
+pub(crate) const INLINE_CAP: usize = 26;
 
 #[derive(Clone)]
 #[repr(u8)]
@@ -280,14 +280,14 @@ enum Repr {
 
 SSO invariants:
 
-- Strings `<= 23` bytes are stored inline in `data[..len]`. They do not allocate.
-- The inline payload is 24 bytes: one length byte and 23 data bytes. The enum
-  also has a discriminant and alignment requirements.
-- Its explicit zero-valued `Inline` tag makes an all-zero `ProtoString` empty;
-  this contract does not depend on an unspecified enum niche.
-- Strings `> 23` bytes move to `Repr::Heap(Vec<u8>)`.
-- `clear()` resets to `Repr::Inline { len: 0, data: [0; 23] }`.
-- Standard Rust enum invariants enforce memory safety; no unsafe untagged union is used.
+- `ProtoString::from_bytes` stores up to 26 bytes inline in `data[..len]`.
+  Longer inputs use `Repr::Heap(Vec<u8>)`. The parser can request an
+  exact heap copy of shorter input through `heap_copy`.
+- The inline variant holds a tag, a length byte and 26 data bytes.
+  [Layout checks](evidence/sx-string-storage/README.md#storage-policy)
+  cover size and alignment on two targets. No code relies on those sizes.
+- The explicit zero-valued `Inline` tag makes an all-zero `ProtoString`
+  empty. `clear()` restores `Repr::Inline { len: 0, data: [0; INLINE_CAP] }`.
 
 ---
 
@@ -314,11 +314,21 @@ enum WireInner {
 - **4 GiB single-buffer cap (PB07-F4, fixed).** `Private` offsets are `u32`; `from_slice`/`window` go through the `u32_offset` helper (`checked_add` + `u32::try_from`) and panic fail-closed above `u32::MAX`. Single ambient parses above 4 GiB stay outside the qualified envelope, loudly.
 - **Test anchors (`tests/runtime.rs`):** `wire_window_outlives_parent_frame` (both backings + empty normalization), `lazy_str_span_survives_parent_wire_drop` (windowed span vs. inline copy), `wire_window_past_end_panics_private` / `wire_window_past_end_panics_shared` (`should_panic` fail-closed proofs), plus the PK-09 `parse_bytes_*` pinning tests.
 
-String parse strategy:
+`LazyStr::from_parse_span` handles strings that require UTF-8 validation.
 
-- Short strings (`<= 23` bytes) copy into inline `ProtoString` and do not allocate a parent `Wire`.
-- Medium strings share the parent `Wire` frame through `Wire::ensure` (dense fields in small frames), or copy exact-size storage when the field is near-whole or sparse in a large frame (PK-15).
-- Long strings use `Wire::from_utf8_payload`, which allocates a payload-specific `Wire` while running UTF-8 verification. This avoids pinning unused parent frame bytes.
+- Up to 23 bytes always fit inline. Longer fields can share an eligible
+  caller buffer. Near-whole fields and sparse fields in large frames
+  otherwise copy exactly under the PK-15 retention policy.
+- For the remaining fields, reuse an existing parent. With no parent,
+  a 24–26 byte string with at most 26 bytes following it stays inline.
+  Inline ASCII is valid UTF-8. Other inline inputs must pass `require_utf8`.
+- `Wire::first_window` builds a new private parent and its first view
+  from the same `Arc<[u8]>`. The parser has already sliced the nonempty
+  range from `data` and checked UTF-8. The copy preserves every offset,
+  the parent starts at zero and `u32_offset` checks all three lengths.
+  Existing parents still use their own window bounds and backing offsets.
+- Unchecked strings and map entries use separate parse paths. The short
+  suffix rule applies only to the checked path above.
 
 ### 4.1.1 Arena-backed map and repeated views
 

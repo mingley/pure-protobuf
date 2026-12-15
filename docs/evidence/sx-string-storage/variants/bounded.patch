@@ -1,0 +1,46 @@
+--- a/src/lazy.rs
++++ b/src/lazy.rs
+@@ -226 +226 @@
+-    /// Matches [`ProtoString`] SSO. Inline copies do not keep a [`Wire`].
++    /// Always copy this much inline, even when a parent window exists.
+@@ -297,2 +297,3 @@
+-    /// Dense medium fields in small frames (kernel `strings`) still share
+-    /// the parent frame instead of one Arc each.
++    /// For other fields, reuse any existing parent. Before the first
++    /// private parent copy, a 24–26 byte field can still fit inline
++    /// if at most 26 bytes of the message remain.
+@@ -330,2 +331,3 @@
+-            let _ = slot;
+-            return Ok(Self::from_bytes(s));
++            // Keep exact copies out of line. Repeated writes of sparse
++            // fields can use their stored pointer and length directly.
++            return Ok(Self::Owned(ProtoString::heap_copy(s)));
+@@ -335,0 +338,12 @@
++        }
++        // Avoid copying an entire frame for a short string. Keep the
++        // parent available to eager children if the remaining input
++        // could still contain a string too large to inline.
++        if s.len() <= crate::string::INLINE_CAP
++            && slot.is_none()
++            && data.len() - rel_end <= crate::string::INLINE_CAP
++        {
++            if !s.is_ascii() {
++                require_utf8(s)?;
++            }
++            return Ok(Self::from_bytes(s));
+--- a/src/string.rs
++++ b/src/string.rs
+@@ -105 +105,3 @@
+-const INLINE_CAP: usize = 23;
++// The tag and length use two bytes. A 26-byte payload keeps the
++// existing 28-byte layout on ARM32 and 32-byte layout on x86-64.
++pub(crate) const INLINE_CAP: usize = 26;
+@@ -143,2 +145,6 @@
+-            Self(Repr::Heap(bytes.to_vec()))
+-        }
++            Self::heap_copy(bytes)
++        }
++    }
++
++    pub(crate) fn heap_copy(bytes: &[u8]) -> Self {
++        Self(Repr::Heap(bytes.to_vec()))

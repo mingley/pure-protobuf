@@ -23816,6 +23816,58 @@
     "PK-15",
     "SB-34"
    ],
+   "status": "done",
+   "evidence": [
+    "Runtime a38798e29ba8299f79b79bac9f26352dfad144e5 against c956a105d472360fed48760a426cc17413261959. See docs/evidence/sx-string-storage/README.md for the paired SX commands, rejected policies, layouts, checks and replay via python3 -B docs/evidence/sx-string-storage/compare.py.",
+    "Local dev-loop. The 25-byte string in SX Small fits inline on checked slice decode. Requests went from 1 (72 bytes) to 0 and Callgrind instructions fell 37.33%. No instruction or allocation increase over 1% in 128 profiles or eight repository controls. No allocation increases in 72 nested controls. Compiled x86-64 and ARM32 layouts were unchanged. The focused suites passed on Rust 1.85 and stable. Google v35.1 passed through Edition 2023.",
+    "Against Prost 0.14.6 on the reconstructed SX inputs, both driver orders led in 10/10 medians with 60/60 paired wins. Small decode took 41.93–44.59 ns versus 79.64–79.74 ns. Only Numbers cleared 3x in both orders. The 23-byte control lost 12/12 p50 pairs by 0.62 ns in the median. Strings decode led by 1.069–1.083x with 89 allocations. PK-33f investigates retention. No comparison with native SX or claim about RPC performance."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-33f",
+   "title": "Measure repeated string copies and retention against Prost",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-33e"
+   ],
+   "read": [
+    "docs/evidence/sx-string-storage/",
+    "docs/evidence/pk15-thresholds.md",
+    "docs/benchmark-contract.md",
+    "bench/sx/",
+    "src/lazy.rs",
+    "src/repeated.rs"
+   ],
+   "write": [
+    "docs/evidence/sx-strings-decode/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "PK-33e traced 87 of 89 requests to sparse payload copies. Separate their CPU cost from UTF-8 checks and repeated container growth in generated Strings. Identify an optimization that protects a caller retaining one small field from a large frame. Keep this diagnosis independent of the full SX comparison.",
+   "accept": [
+    "Account for every request and requested byte against the locked Prost driver. Test parse and drop, reading all strings, clone, warm write, editing one element and retaining one field after dropping the other owners. Compare the original fixture with matched dense and sparse frames, slice and shared inputs, ASCII and multibyte data.",
+    "Verify fields, UTF-8 rejection, canonical bytes and ownership before timing. Record CPU, instructions, allocations, retained bytes and batch p50 and p99 with both orders. Recheck the weakest standard decode cells. Record costs and a rollback criterion before any runtime proposal."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-15",
+    "SB-34b"
+   ],
    "status": "pending",
    "evidence": []
   },

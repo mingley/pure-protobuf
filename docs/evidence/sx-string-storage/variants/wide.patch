@@ -1,0 +1,15 @@
+--- a/src/lazy.rs
++++ b/src/lazy.rs
+@@ -227 +227 @@
+-    const INLINE: usize = 23;
++    const INLINE: usize = crate::string::INLINE_CAP;
+@@ -288 +288 @@
+-    /// `len <= 23` copies into inline [`ProtoString`] and does **not**
++    /// `len <= 26` copies into inline [`ProtoString`] and does **not**
+--- a/src/string.rs
++++ b/src/string.rs
+@@ -105 +105,3 @@
+-const INLINE_CAP: usize = 23;
++// The tag and length use two bytes. A 26-byte payload keeps the
++// existing 28-byte layout on ARM32 and 32-byte layout on x86-64.
++pub(crate) const INLINE_CAP: usize = 26;

@@ -20,17 +20,16 @@ exchanges/s against Tonic's 28,622. In [six more pairs](evidence/sx-client-strea
 pbrs won three. Its median rate remained lower despite fewer client
 instructions in separate profiles. The native SX client remains untested.
 
-[pbrs at `f38a6d5`](evidence/sx-small-decode/README.md#standard-sx-runs)
-led Prost 0.14.6 in **10 of 10 codec medians** across two builds
-and both driver orders. It won **118 of 120** paired repeats.
-`Small` and `Strings` decode each lost once. `Large` encode reached
-2.91–3.10×. Only `Numbers` consistently cleared 3×. Standard
-encode reuses the parsed message and its output buffer.
+[pbrs at `a38798e`](evidence/sx-string-storage/README.md#standard-sx-runs)
+led Prost 0.14.6 in **10 of 10 codec cases and 60 of 60 paired repeats**
+across both driver orders. `Small` decode took **41.93–44.59 ns**
+against Prost's 79.64–79.74 ns, up from a [1.03–1.06× lead](evidence/sx-small-decode/README.md#standard-sx-runs)
+to **1.79–1.90×**. The [25-byte string now fits inline](evidence/sx-string-storage/README.md#storage-policy),
+saving one allocation when parsing from a slice.
 
-[`Small` decode](evidence/sx-small-decode/README.md#storage-costs)
-took **74.71–76.21 ns** across the four medians against Prost's
-77.17–80.57 ns. In a separate test, sharing the input saved one
-allocation but lost all 12 parse-and-drop pairs on CPU and p50.
+`Strings` decode was closest at 1.07–1.08×. `Large` encode reached
+2.88–2.98×. Only `Numbers` cleared 3× in both orders. Standard
+encode reuses the parsed message and its output buffer.
 
 [Editing `Large`](evidence/sx-record-edit/README.md) is a separate test.
 Parsing, summing, appending to every record and writing a new buffer

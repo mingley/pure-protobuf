@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `pbrs` can decode [short UTF-8 strings](docs/evidence/sx-string-storage/README.md)
+  near the end of a message without copying the input buffer. Parsing
+  SX `Small` from a slice now takes zero heap allocations, down from one.
+  `ProtoString::from_bytes` stores up to 26 bytes inline, up from 23.
 - Writing [edited packed `uint32` fields](docs/evidence/sx-record-edit/README.md)
   now skips intermediate buffer growth when the first few values show
   the output needs more than eight bytes. The first write after editing
