@@ -23,6 +23,12 @@ or [check scheduling lag before using the offered rates](evidence/grpc-endpoints
 
 **Runtime reflection · December 15, 2026** · [Real schemas at `2d78c9d`](evidence/reflection-field-maps/README.md) · [Parse controls at `073a4bf`](evidence/reflection-shared-cache/README.md)
 
+[Dynamic JSON reads at `0af1564`](evidence/reflection-json-names/README.md)
+used **56 allocations vs. 18 for prost-reflect** with 16 ignored keys.
+pbrs used 28–38% less CPU than before on that input and 4–17% more with
+only the known field. Across 15 matching outputs, prost-reflect used less
+CPU in all 60 paired measurements. [Check the 10 differences in behavior](evidence/reflection-json-names/README.md#which-inputs-agree).
+
 On [missing field names at `6adfc05`](evidence/reflection-name-misses/README.md),
 `field_by_name("__unknown__")` went from two allocations to zero.
 The Channelz case fell from 1,032 to 414 instructions per lookup.

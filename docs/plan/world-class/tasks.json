@@ -8779,6 +8779,64 @@
    ],
    "relates": [
     "PK-18"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop on c4f80cc23d9b12bcce4544ee972e0626a6f03dcd and 0af156406729f703afc5d541c2cd1cacb7b5968b. Consumer 65c9174a0d74818b05c407c21d8eb91e4a1452f1 tests DynamicMessage::from_json_with_pool, pbrs::json::parse and full Google name lookups separately. See docs/evidence/reflection-json-names/README.md for the locked build, profiles and exact commands.",
+    "Run python3 -B docs/evidence/reflection-json-names/results.py and repeat with --repeat. Export --csv for 282 rows per build. Each clean build used all six orders on CPUs 4 and 3. There were no throttled periods in the timing windows. Four replay tests reject missing controls, wrong field values and invalid pairs.",
+    "All 28 native outcomes matched. Three shared errors and ten disagreements have no speed ratio. The Google v35.1 runner passed six named cases including three duplicate rejections. On 15 equally valued successes prost-reflect 0.16.5 used less CPU and lower p50 in 60/60 paired summaries, lower p99 in 59/60. The readers have different duplicate policies.",
+    "With 16 ignored keys pbrs went from 88 to 56 requests, 85,116 to 54,394 instructions and 28–38% less CPU. Known-only CPU rose 4–17% in ignore mode. Full Google misses fell from 79–89 to 33–41 ns CPU. Successful aliases and JSON lookups varied. Uppercase RESPONSE_SIZE p99 increased in every pair. No runtime change.",
+    "347 focused tests including generated JSON, text and nested reads and 257 reflection checks each on Rust 1.85 and 1.100 passed. The JSON parser alone used 54 allocations on 16 ignored fields. PK-18ae tests the extra map probe without changing validation."
+   ]
+  },
+  {
+   "id": "PK-18ae",
+   "title": "Avoid the second JSON object lookup while rejecting duplicate keys",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18ad"
+   ],
+   "read": [
+    "docs/evidence/reflection-json-names/",
+    "src/json.rs",
+    "tests/generated_json.rs",
+    "tests/json_nested_descriptors.rs",
+    "tests/json_text_ext.rs"
+   ],
+   "write": [
+    "src/json.rs",
+    "tests/json_nested_descriptors.rs",
+    "docs/evidence/reflection-json-entry/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure a single entry lookup for keys after the first in JsonNoDupVisitor::visit_map. The current path searches with contains_key then inserts. Ship only a verified improvement with the same duplicate and numeric semantics. Record a failed trial if the guard does not hold.",
+   "accept": [
+    "Pin the PK-18ad consumer and repeat the unchanged baseline before editing. Add controls for 2, 8 and 16 unique keys in both orders. Exercise literal and escaped duplicates, nested objects including ignored values, aliases in both orders and large integers. Preserve the special first-key number path.",
+    "Compare parser and complete read separately with equal owned messages or the expected errors. Recheck the paired prost-reflect successes, alias, uppercase, nested and known-only controls on two CPU placements. Keep conflicting outputs and rejections out of throughput.",
+    "Report CPU, p50, p99, instructions, allocator requests and bytes. Require a repeatable 2% reduction in target instructions or allocations, no primary regression over 1% and passing conformance through the pinned runner before shipping. Recheck repeatable timing losses even if counters pass."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "json-text",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A10",
+    "A12",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
    ]
   },
   {
