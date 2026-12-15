@@ -450,6 +450,58 @@ fn packed_split_growth_respects_payload_boundaries() -> Result<(), pbrs::ParseEr
 }
 
 #[test]
+fn packed_uint32_reservation_matches_scalar_growth_across_edits() {
+    use pbrs::rt::{PackedCodec, VarintU32, encode_varint};
+
+    let compare = |values: &[u32], capacity, prefix| {
+        let mut scalar = Vec::with_capacity(capacity);
+        scalar.resize(prefix, 42);
+        let mut out = Vec::with_capacity(capacity);
+        out.resize(prefix, 42);
+        let mut initial = 0;
+        for (i, run) in [values, &[u32::MAX, 128, 0]].into_iter().enumerate() {
+            let ((), ordinary, requested) = measure_storage(|| {
+                for &v in run {
+                    encode_varint(&mut scalar, u64::from(v));
+                }
+            });
+            let ((), calls, bytes) =
+                measure_storage(|| VarintU32::encode(black_box(run), &mut out));
+            assert_eq!(out, scalar);
+            assert_eq!(out.capacity(), scalar.capacity());
+            assert!(calls <= ordinary && bytes <= requested);
+            if i == 0 {
+                initial = calls;
+            }
+        }
+        initial
+    };
+
+    // Every combination of one- and two-byte counts followed by a short edit.
+    for n in 0..=8 {
+        for mask in 0..(1 << n) {
+            let mut values: Vec<u32> = (0..n)
+                .map(|i| if mask & (1 << i) == 0 { 127 } else { 128 })
+                .collect();
+            values.push(99);
+            assert_eq!(compare(&values, 0, 0), 1, "{values:?}");
+        }
+    }
+    for n in [0, 1, 2, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 4097] {
+        for wide in [0, 127, 128, 16383, 16384, 1 << 21, 1 << 28, u32::MAX] {
+            let values: Vec<_> = [wide, 0, 128, 16384, u32::MAX]
+                .into_iter()
+                .cycle()
+                .take(n)
+                .collect();
+            for (capacity, prefix) in [(0, 0), (5, 0), (5, 4), (17, 0), (17, 1)] {
+                compare(&values, capacity, prefix);
+            }
+        }
+    }
+}
+
+#[test]
 fn packed_uint32_short_counts_grow_once_and_preserve_split_edits() {
     use pbrs::rt::{PackedCodec, VarintU32};
     // Four two-byte values alone only need four slots. A complete

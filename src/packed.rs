@@ -215,6 +215,23 @@ fn reserve_short_u32(buf: &[u8], out: &mut Vec<u32>) {
     }
 }
 
+// A u32 takes at most five bytes. Starting from eight bytes, an empty
+// Vec<u8> therefore doubles at every scalar growth. Count one guaranteed
+// extra byte for each multibyte value in a bounded prefix. Rounding that
+// lower bound up reaches only a capacity the scalar writer would reach.
+#[inline]
+fn reserve_packed_u32(elems: &[u32], out: &mut Vec<u8>) {
+    if out.capacity() != 0 || elems.len() <= 4 {
+        return;
+    }
+    let extra = elems.iter().take(8).filter(|&&v| v >= 128).count();
+    // A u32 slice fits in isize::MAX bytes, so the addition and rounding fit.
+    let minimum = elems.len() + extra;
+    if minimum > 8 {
+        out.reserve(minimum.next_power_of_two());
+    }
+}
+
 macro_rules! varint_codec {
     ($name:ident, $elem:ty, $from:expr_2021, $to:expr_2021, $reuse:literal
         $(, reserve = $reserve:ident)? $(, prefix = $prefix:ident)? $(, short = $short:ident)?
@@ -275,6 +292,7 @@ varint_codec!(
     |v| v as u32,
     |e: u32| e as u64,
     false,
+    reserve = reserve_packed_u32,
     reserve_short = reserve_short_u32,
     uint32 = true
 );
