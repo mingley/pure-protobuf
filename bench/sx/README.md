@@ -115,3 +115,38 @@ WARMUP=1 MEASURE=1` with the same wrapper and a new output path. The wrapper
 rejects samples with errors. The full reporter additionally checks both
 servers, transport modes, concurrency levels, measurement windows and
 repeat counts. A smoke test cannot fill the performance table.
+
+## Compare pbrs-grpc and Tonic clients
+
+[One-core results](../../docs/evidence/sx-client/README.md) · [Generated calls](client/src/driver.rs) · [Run wrapper](client/run.sh)
+
+Use the path exports and fixture check from the [codec setup](#compare-the-rust-codecs)
+and the Linux tools from the [server setup](#compare-pbrs-grpc-and-tonic-servers).
+Skip the other measurements. To compare the two generated clients and
+the raw h2 generator against the same Tonic server, run the following.
+
+```sh
+cargo build --locked --release --manifest-path "$SX_GRPC_DIR/Cargo.toml" -p loadgen -p server-tonic
+cargo build --locked --release --manifest-path "$s/client/Cargo.toml"
+cargo test --locked --manifest-path "$s/client/Cargo.toml"
+for b in loadgen server-tonic client-pbrs; do
+  cp "$CARGO_TARGET_DIR/release/$b" "$GRPC_BENCH_ROOT/bin/$b"
+done
+cc -O2 -shared -fPIC -o "$GRPC_BENCH_ROOT/bin/alloc-count.so" "$SX_GRPC_DIR/call/alloc/count.c"
+IMPLS=tonic bash "$s/client/run.sh" "$work/client.jsonl"
+python3 -B "$s/client/report.py" "$work/client.jsonl" --server tonic
+python3 -B "$s/client/test_report.py"
+```
+
+Allow about ten minutes on an idle host. The script uses CPU 0 for the
+server, CPU 1 for each single-threaded client in turn, a private TLS
+directory and a fresh output file. It rotates client order across three
+repeats. Allocation counting runs separately. The raw generator sends a
+prebuilt frame. Both generated clients clone, encode, decode and check
+every reply, then check the final stream status.
+
+To change the server, install SX's `server-go` or `server-cpp` beside
+`server-tonic`, select `IMPLS=go` or `IMPLS=cpp-callback` and use a
+new result path. Pass the same name to `--server` when replaying.
+Keep these single-thread comparisons separate from SX's multi-thread
+load generator and native SX client results.

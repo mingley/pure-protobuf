@@ -113,13 +113,37 @@ def report(data):
         print("| " + " | ".join(fields) + " |")
 
 
+def diagnostics(data):
+    print()
+    print("| Transport | Load | RPC | Wins vs Tonic | Wins vs raw | vs Tonic range | Server CPU % | Client bytes | Peak KiB |")
+    print("|---|---|---|---:|---:|---:|---:|---:|---:|")
+    for case in CASES:
+        ratios = []
+        raw_wins = 0
+        for rep in ("1", "2", "3"):
+            a, b, raw = [data[case, c, "time", rep]["calls_per_s"] for c in CLIENTS]
+            ratios.append(a / b)
+            raw_wins += a > raw
+        runs = [median(data, case, c) for c in CLIENTS]
+        fields = [
+            *case, f"{sum(r > 1 for r in ratios)}/3", f"{raw_wins}/3",
+            f"{min(ratios):.3f}–{max(ratios):.3f}×",
+            " / ".join(f"{100 * r['server_cpu_s'] / r['seconds']:.1f}" for r in runs),
+            " / ".join(f"{data[case, c, 'alloc', '1']['client_alloc_bytes_per_call']:,.1f}" for c in CLIENTS[:2]),
+            " / ".join(f"{r['client_hwm_kb']:,}" for r in runs[:2]),
+        ]
+        print("| " + " | ".join(fields) + " |")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
     parser.add_argument("--server", default="tonic", choices=("tonic", "go", "cpp-callback"))
     args = parser.parse_args()
     try:
-        report(read([json.loads(line) for line in args.input.read_text().splitlines()], args.server))
+        data = read([json.loads(line) for line in args.input.read_text().splitlines()], args.server)
+        report(data)
+        diagnostics(data)
     except (OSError, ValueError, OverflowError) as error:
         parser.error(str(error))
 

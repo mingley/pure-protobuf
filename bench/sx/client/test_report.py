@@ -1,3 +1,5 @@
+from contextlib import redirect_stdout
+from io import StringIO
 import unittest
 
 import report
@@ -35,6 +37,21 @@ class ReportTest(unittest.TestCase):
         row = report.median(data, report.CASES[0], "pbrs")
         self.assertEqual(row["rep"], "3")
         self.assertEqual(row["client_cpu_us_per_call"], 250)
+
+    def test_report_keeps_client_order_and_uses_paired_repeats(self):
+        # pbrs leads once, ties once and loses once, with equal medians.
+        self.rows[0].update(calls_per_s=5000, calls=25000, client_cpu_us_per_call=100, server_cpu_us_per_call=200)
+        self.rows[24].update(calls_per_s=1250, calls=6250, client_cpu_us_per_call=400, server_cpu_us_per_call=800)
+        self.rows[0]["client_hwm_kb"] = 9999
+        data = report.read(self.rows, "tonic")
+        output = StringIO()
+        with redirect_stdout(output):
+            report.report(data)
+            report.diagnostics(data)
+        lines = output.getvalue().splitlines()
+        self.assertIn("2,000 | 2,000 | 2,000 | 1.000×", lines[2])
+        self.assertIn("1/3 | 1/3 | 0.800–1.250×", lines[13])
+        self.assertIn("5,100 / 5,100", lines[13])
 
     def test_rejects_missing_duplicated_or_reordered_samples(self):
         for rows in [self.rows[:-1], self.rows + self.rows[:1],

@@ -8,10 +8,15 @@ With 128 in flight on one server core, [pbrs-grpc at `3f13d5a`](evidence/sx-serv
 handled **1.63–2.59× Tonic 0.14.9's throughput** across unary and
 bidirectional echo, plaintext and TLS. With one TLS stream in flight,
 Tonic led 24,084 to 23,233 exchanges/s. Both the codec and server vary.
-The common load generator does not exercise the pbrs client.
 A [follow-up buffer experiment](evidence/sx-frame-growth/README.md)
 cut requested bytes but lost throughput in all four stream workloads.
 We kept the original decoder.
+
+[The pbrs-grpc client at `c360bdf`](evidence/sx-client/README.md)
+led the Tonic client in **7 of 8 throughput medians** against the same
+one-core Tonic server. It led the raw h2 generator in **2 of 8**.
+One plaintext stream lost all three repeats, with a median of 24,027
+exchanges/s against Tonic's 28,622. The native SX client remains untested.
 
 [pbrs at `3719c40`](evidence/sx-record-forward/README.md#standard-sx-codec-cases)
 had the lower median in **10 of 10 codec cases** against Prost 0.14.6 in both driver orders

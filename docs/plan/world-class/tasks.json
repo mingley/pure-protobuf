@@ -23654,8 +23654,8 @@
    "evidence": []
   },
   {
-   "id": "SB-34c",
-   "title": "Measure all 24 SX client comparisons independently",
+   "id": "SB-34e",
+   "title": "Compare generated pbrs and Tonic clients against the same SX Tonic server",
    "lane": "SB",
    "milestone": "M2",
    "priority": "P1",
@@ -23666,6 +23666,7 @@
    ],
    "read": [
     "bench/sx/",
+    "docs/evidence/sx-client/",
     "docs/evidence/sx-server/",
     "pbrs-grpc/src/client/",
     "docs/benchmark-contract.md"
@@ -23677,7 +23678,59 @@
     "docs/benchmarks.md",
     "docs/gap-audit.md"
    ],
-   "deliverable": "Add a generated pbrs client using SX's CLI and scoring windows. Use independent connections and persistent bidi slots. Client speed cannot be inferred from server scores.",
+   "deliverable": "Measure the eight Tonic-server cases on one server CPU and one load CPU. Compare generated Rust clients with the raw h2 baseline separately from the full three-server ranking.",
+   "accept": [
+    "Check replies, final statuses, byte counts, TLS, stream lifetime, cancellation, channel count and in-flight depth. Reject failed or missing samples, include a local misuse control and keep the production client path.",
+    "Rotate the three clients across three five-second windows per workload. Keep corrected rates based on elapsed time, paired p50 and p99, resource counters and an independent allocation pass. Expose all samples and replay from the repository."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C1",
+    "C2",
+    "C3",
+    "C5",
+    "C8",
+    "E3"
+   ],
+   "relates": [
+    "SB-25",
+    "RX-10"
+   ],
+   "status": "done",
+   "evidence": [
+    "c360bdf0ec32bf4e2e66a56076a8c08e587fdb53. See docs/evidence/sx-client/README.md. Run cargo test --locked --manifest-path bench/sx/client/Cargo.toml with SX_GRPC_DIR set. Replay with python3 -B bench/sx/client/report.py docs/evidence/sx-client/one-core.jsonl and python3 -B bench/sx/client/test_report.py.",
+    "Local dev-loop. 25,480,595 timed exchanges, no reported errors. pbrs led Tonic median throughput in 7/8 workloads and won 18/24 paired repeats. A single h2c stream lost all three. pbrs led raw h2 in 2/8 medians. No 3× result or matched-load latency proof. Run python3 -B docs/evidence/sx-client/heap.py for four unary profiles. SB-34c retains all 24 native comparisons."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "SB-34c",
+   "title": "Measure all 24 SX client comparisons independently",
+   "lane": "SB",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "SB-34e"
+   ],
+   "read": [
+    "bench/sx/",
+    "docs/evidence/sx-client/",
+    "docs/evidence/sx-server/",
+    "pbrs-grpc/src/client/",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "bench/sx/client/",
+    "bench/sx/README.md",
+    "docs/evidence/sx-client/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Extend the SB-34e generated-client runner to the three-server comparison. Keep the SX native client and raw h2 generator distinct, with independent connections and persistent bidi slots.",
    "accept": [
     "Check replies, final statuses, byte counts, TLS, stream lifetime, cancellation, channel count and in-flight depth. Reject failed or missing samples, include a local misuse control and keep the production client path.",
     "Compare SX, loadgen and pbrs against cpp-callback, Tonic and grpc-go with one server core, both transports, both call kinds and both loads. Keep CPU, RSS, allocations, latency and three raw repeats, with equal-budget controls for different client thread counts."
