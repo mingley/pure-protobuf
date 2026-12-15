@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `DynamicMessage` can [skip parse-table setup on empty input](docs/evidence/reflection-empty-read/README.md)
+  for small pooled schemas and standalone descriptors. Required fields
+  and existing partial children still undergo validation. Reads of the
+  [first table cached in a pool](docs/evidence/reflection-empty-read/README.md#what-does-a-registered-descriptor-cost)
+  skip the read lock and hash lookup. Other types keep using the shared map.
 - `DynamicMessage` [reads repeated numbers](docs/evidence/reflection-packed-growth/README.md)
   with a shared scalar decoder. It [looks up the list once](docs/evidence/reflection-packed-insert/README.md)
   per packed run and skips intermediate allocations for fixed-width values.

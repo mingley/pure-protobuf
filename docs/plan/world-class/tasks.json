@@ -8432,6 +8432,65 @@
    ],
    "relates": [
     "PK-18"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "docs/evidence/reflection-empty-read/README.md",
+    "Local dev-loop on d883b0d8339cff3bb2d5c581d863957d19899ed3 → 6c7f2a9fc82bc80e05c32ace2b95fc4e543098d7. Run python3 -B docs/evidence/reflection-empty-read/results.py and repeat.py. Warm CPU ns on CPU 4 for old/new/prost-reflect 0.16.5 were 49/26/17 empty and 106/86/102 one ID. CPU 3 repeated 51/26/17 and 108/89/102. The first CPU favored pbrs in every block for 14/17 inputs. No median 3×.",
+    "Before/after Callgrind profiles in the study. Empty instructions 557 to 390, one ID 1400 to 1221. All 17 decreased with unchanged allocation counts and requested bytes. Fixed32 median paired p99 rose 1.8% on CPU 4 and 4.2% on CPU 3. One tag per ID varied by CPU. Check the tails again on mixed types.",
+    "80 setup and 32 pool controls include standalone, foreign, fresh and first and second warmed descriptors. For nine fields the first empty read of a pool dropped from seven allocations to zero. The fresh scalar result depended on batch order, see order.py. One slot added 24 bytes at registration and saved 92 bytes after one type was used. Other types keep using the existing map.",
+    "Both runtimes passed 85 dynamic and required-field tests and two pool tests. New runtime passed 474 focused and 51 additional tests plus 253 reflect-only tests each on Rust 1.85 and 1.100. Checked concurrent reuse and replacement, partial merges, depth, required fields and foreign descriptors. Both readers matched protoc on 17 inputs and three rejections. Google v35.1 passed 5631 binary/JSON and 909 text cases per pass three times through Edition 2023, no skips."
+   ]
+  },
+  {
+   "id": "PK-18y",
+   "title": "Measure mixed-type reflection reads after the first table",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18x"
+   ],
+   "read": [
+    "docs/evidence/reflection-empty-read/",
+    "docs/evidence/reflection-packed-read/",
+    "src/dynamic.rs",
+    "src/table.rs",
+    "tests/dynamic_required_merge.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "src/table.rs",
+    "tests/dynamic.rs",
+    "tests/dynamic_required_merge.rs",
+    "docs/evidence/reflection-short-read/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Compare reading the first warmed type with alternating 2, 8 and 64 types. Separate table lookup, temporary Arc ownership and lock contention before changing the cache.",
+   "accept": [
+    "Measure the same nonempty reads with the same warm pool and prost-reflect. Attribute CPU, instructions and allocation counts separately from creating the pool. Separate the first type from subsequent types. Test single and concurrent readers on one-ID, scalar and nested messages.",
+    "Keep per-parse reuse, recursive validation, concurrent reads, cloned pool isolation, replacement eviction and foreign descriptor mutation. Use existing public entry points and bound the lifetime of all temporary state.",
+    "Replay all 17 primary and 80 setup controls and the pool registration controls, including empty reads and wide schemas. Report retained bytes before first use and after warming all types. Report paired CPU and p99, including slower cases. Apply the dev-loop rule and rerun conformance on a shipping change."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A12",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
    ]
   },
   {
