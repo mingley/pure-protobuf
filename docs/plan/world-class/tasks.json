@@ -978,7 +978,8 @@
    "cards": [
     "PK-09",
     "PK-10",
-    "PK-15"
+    "PK-15",
+    "PK-33e"
    ]
   },
   {
@@ -1144,7 +1145,8 @@
    "path": "src/lazy.rs",
    "cards": [
     "PK-09",
-    "PK-15"
+    "PK-15",
+    "PK-33e"
    ]
   },
   {
@@ -23753,6 +23755,66 @@
    "relates": [
     "SB-34",
     "PK-33"
+   ],
+   "status": "done",
+   "evidence": [
+    "Measured f38a6d5631328841e0a18e327c7a8a842ec7388c. Run python3 -B docs/evidence/sx-small-decode/measure.py to replay two release builds, both standard SX orders, the matched generated slice and shared input controls and the separate cost profiles. See docs/evidence/sx-small-decode/README.md for fresh runs, UTF-8 checks and limitations.",
+    "Local dev-loop. Both builds led Prost 0.14.6 in 10 of 10 SX codec medians in both orders, 118 of 120 paired repeats. Small and Strings decode each lost once. Small decode led by 1.033–1.061x across these runs. Shared parse and drop removed the pbrs allocation but lost all 12 CPU and p50 pairs. A 23 to 24 byte string added 343 instructions on a slice and 154 on shared input. At a fixed 25 bytes of text, moving from a 33 to 34 byte frame added 161 instructions on a slice and ten on shared input. These costs are repeatable. Individual reversals remain unexplained. PK-33e tests inline storage. No runtime change or result against other SX peers."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-33e",
+   "title": "Test inline storage for short strings just above 23 bytes",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-33d"
+   ],
+   "read": [
+    "docs/evidence/sx-small-decode/",
+    "docs/evidence/pk15-thresholds.md",
+    "docs/evidence/inline-string-cpu-20261207/",
+    "docs/benchmark-contract.md",
+    "bench/sx/"
+   ],
+   "write": [
+    "src/string.rs",
+    "src/lazy.rs",
+    "tests/string_arm.rs",
+    "docs/evidence/sx-string-storage/",
+    "docs/design.md",
+    "docs/unsafe-invariants.md",
+    "docs/guides/migration.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Test whether existing padding can absorb short payloads without growing ProtoString or its containers. Compare with the current inline, exact-copy and shared-window paths. Keep the runtime unchanged if control costs, memory or compatibility regress.",
+   "accept": [
+    "Verify layout on 32-bit and 64-bit targets, all-zero defaults, UTF-8 acceptance and rejection through both boundaries, unchecked proto2 strings, clone independence, shared input lifetimes and sparse-frame retention. Preserve canonical output and conformance.",
+    "Compare slice and shared input at 23, 24, 25, 30, 31 and 80 bytes, dense repeated strings, mixed 25 and 80 byte values, ASCII and multibyte strings. Include parse, read, clone, drop, write, CPU, request counts, bytes, instructions and batch tails. Rerun both SX orders and enforce the dev-loop controls."
+   ],
+   "checks": [
+    "core-lib",
+    "parser",
+    "conformance",
+    "devloop-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5",
+    "A8",
+    "A13"
+   ],
+   "relates": [
+    "PK-15",
+    "SB-34"
    ],
    "status": "pending",
    "evidence": []

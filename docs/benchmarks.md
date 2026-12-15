@@ -20,12 +20,17 @@ exchanges/s against Tonic's 28,622. In [six more pairs](evidence/sx-client-strea
 pbrs won three. Its median rate remained lower despite fewer client
 instructions in separate profiles. The native SX client remains untested.
 
-[pbrs at `26dd77a`](evidence/sx-record-edit/README.md#standard-sx-codec-cases)
-led Prost 0.14.6 in **9 of 10 codec medians** when pbrs ran first and
-**10 of 10** when Prost ran first. pbrs won **58 of 60** individual
-repeats and lost twice on `Small` decode. `Large` encode reached 2.95–2.97×. Only
-`Numbers` exceeded 3×. The standard encode test reuses the message and
-its output buffer.
+[pbrs at `f38a6d5`](evidence/sx-small-decode/README.md#standard-sx-runs)
+led Prost 0.14.6 in **10 of 10 codec medians** across two builds
+and both driver orders. It won **118 of 120** paired repeats.
+`Small` and `Strings` decode each lost once. `Large` encode reached
+2.91–3.10×. Only `Numbers` consistently cleared 3×. Standard
+encode reuses the parsed message and its output buffer.
+
+[`Small` decode](evidence/sx-small-decode/README.md#storage-costs)
+took **74.71–76.21 ns** across the four medians against Prost's
+77.17–80.57 ns. In a separate test, sharing the input saved one
+allocation but lost all 12 parse-and-drop pairs on CPU and p50.
 
 [Editing `Large`](evidence/sx-record-edit/README.md) is a separate test.
 Parsing, summing, appending to every record and writing a new buffer
