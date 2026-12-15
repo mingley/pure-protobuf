@@ -1,0 +1,7 @@
+v35.1 35cd01f9fe9afbeea38cc7b979a3b6bfcde82c03
+Required.Proto3.JsonInput.FieldNameEscaped.ProtobufOutput 881901
+Recommended.Proto3.JsonInput.FieldNameDuplicate err
+Recommended.Proto3.JsonInput.FieldNameDuplicateDifferentCasing1 err
+Recommended.Proto3.JsonInput.FieldNameDuplicateDifferentCasing2 err
+Required.Proto3.JsonInput.IgnoreUnknownJsonNumber.ProtobufOutput empty
+Required.Proto3.JsonInput.IgnoreUnknownJsonObject.ProtobufOutput empty

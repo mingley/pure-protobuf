@@ -1,0 +1,19 @@
+[package]
+name = "json-names"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+exclude = ["pbrs-0.2.4"]
+
+[dependencies]
+pbrs = { path = "pbrs-0.2.4", version = "=0.2.4", default-features = false, features = ["reflect", "json"], optional = true }
+prost = { version = "=0.14.4", optional = true }
+prost-reflect = { version = "=0.16.5", features = ["serde"], optional = true }
+serde_json = "=1.0.157"
+
+[features]
+native = ["dep:pbrs"]
+peer = ["dep:prost", "dep:prost-reflect"]
+measure-alloc = []
