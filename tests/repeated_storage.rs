@@ -450,6 +450,55 @@ fn packed_split_growth_respects_payload_boundaries() -> Result<(), pbrs::ParseEr
 }
 
 #[test]
+fn edited_packed_uint32_publishes_one_encoding_across_readers() {
+    use pbrs::rt::{Bytes, PackedU32, Wire};
+    use std::sync::Barrier;
+
+    for n in 14..=18 {
+        // Start with an overlong 1. Appending 99 gives n bytes of canonical output.
+        let mut payload = vec![0x81, 0];
+        payload.extend([0x80, 1].repeat((n - 2) / 2));
+        if n % 2 == 1 {
+            payload.push(7);
+        }
+        let mut expected = vec![1];
+        expected.extend_from_slice(&payload[2..]);
+        let owner = Bytes::copy_from_slice(&payload);
+        for input in [Wire::from_slice(&payload), Wire::from_bytes(owner.clone())] {
+            let mut field = PackedU32::new();
+            field.append_wire(input).unwrap();
+            assert_eq!(field.packed_bytes().unwrap(), expected);
+            let mut edited = field.clone();
+            edited.push(99);
+            let mut output = expected.clone();
+            output.push(99);
+            assert_eq!(output.len(), n);
+
+            // Race publication after the edit, then read again after worker exit.
+            let ready = Barrier::new(3);
+            std::thread::scope(|scope| {
+                for _ in 0..2 {
+                    scope.spawn(|| {
+                        ready.wait();
+                        assert_eq!(edited.packed_bytes().unwrap(), output);
+                    });
+                }
+                ready.wait();
+                assert_eq!(edited.iter().last(), Some(&99));
+            });
+            let (cached, requests) = measure(|| black_box(&edited).packed_bytes().unwrap());
+            assert_eq!(requests, 0);
+            assert_eq!(cached, output);
+            edited.append_bytes(&[0x82, 0]).unwrap();
+            output.push(2);
+            assert_eq!(edited.packed_bytes().unwrap(), output);
+            assert_eq!(field.packed_bytes().unwrap(), expected);
+            assert_eq!(owner.as_ref(), payload.as_slice());
+        }
+    }
+}
+
+#[test]
 fn packed_uint32_reservation_matches_scalar_growth_across_edits() {
     use pbrs::rt::{PackedCodec, VarintU32, encode_varint};
 
