@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `MessageDescriptor::field_by_name` [avoids two temporary strings](docs/evidence/reflection-name-misses/README.md)
+  when a lowercase field name is missing. Mixed-case lookups lowercase
+  the name at most once. Name, JSON and extension lookup order is unchanged.
 - [Reflected reads](docs/evidence/reflection-shared-cache/README.md) now
   borrow the root parse table. The first two message types skip the map
   lookup once warm. Other types initialize independently. Descriptor pools

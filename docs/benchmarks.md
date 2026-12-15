@@ -23,6 +23,11 @@ or [check scheduling lag before using the offered rates](evidence/grpc-endpoints
 
 **Runtime reflection · December 15, 2026** · [Real schemas at `2d78c9d`](evidence/reflection-field-maps/README.md) · [Parse controls at `073a4bf`](evidence/reflection-shared-cache/README.md)
 
+On [missing field names at `6adfc05`](evidence/reflection-name-misses/README.md),
+`field_by_name("__unknown__")` went from two allocations to zero.
+The Channelz case fell from 1,032 to 414 instructions per lookup.
+Successful lookups had mixed timing results.
+
 Loading Channelz retained **477 KB with pbrs vs. 672 KB with prost-reflect**.
 On Google's proto2 and proto3 test schemas, pbrs held 1.43 MB vs. 1.11 MB.
 pbrs kept each schema cached after drop and made zero allocator requests

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="780"><text x="10" y="18">Callgrind Ir, Channelz missing field name, 4096 iterations, cost.4, up to 32 callers visible</text>
+<g><title>index::batch 1693863</title><rect x="0" y="756" width="1200.0" height="21" fill="rgb(255,213,80)" stroke="white"/><text font-size="11" x="2" y="770">index::batch</text></g>
+<g><title>index::bench::&lt;pbrs::dynamic::MessageDescriptor&gt;::{closure#0} 1669271</title><rect x="0" y="734" width="1182.578047929496" height="21" fill="rgb(255,151,80)" stroke="white"/><text font-size="11" x="2" y="748">index::bench::&lt;pbrs::dynamic::MessageDescriptor&gt;::{closure#0}</text></g>
+<g><title>&lt;pbrs::dynamic::MessageDescriptor&gt;::field_by_name 1521815</title><rect x="0" y="712" width="1078.1143457292592" height="21" fill="rgb(255,205,80)" stroke="white"/><text font-size="11" x="2" y="726">&lt;pbrs::dynamic::MessageDescriptor&gt;::field_by_name</text></g>
+<g><title>0x00000000001623e0 184246</title><rect x="0" y="690" width="130.52720320356488" height="21" fill="rgb(255,236,80)" stroke="white"/><text font-size="11" x="2" y="704">0x00000000001623e</text></g>
+<g><title>core::slice::memchr::memrchr_aligned 507904</title><rect x="130.52720320356488" y="690" width="359.8194186897051" height="21" fill="rgb(255,164,80)" stroke="white"/><text font-size="11" x="132.52720320356488" y="704">core::slice::memchr::memrchr_aligned</text></g>
+</svg>

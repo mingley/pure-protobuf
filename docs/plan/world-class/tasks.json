@@ -8725,6 +8725,60 @@
    ],
    "relates": [
     "PK-18"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop from c4f80cc23d9b12bcce4544ee972e0626a6f03dcd to 6adfc05243f5911064ed3a1c2c855cdfe53c4dfc. MessageDescriptor::field_by_name skips duplicate unqualified lookups and reuses the ASCII lowercase spelling for a qualified suffix. Public maps are unchanged.",
+    "Run python3 -B docs/evidence/reflection-name-misses/results.py and repeat with --folder docs/evidence/reflection-name-misses/rebuild. Each build records before/costs.json.gz, after/costs.json.gz and timing.json.gz. Export --csv for 476 rows per build. See docs/evidence/reflection-name-misses/README.md for locked rebuild, profiles, rollback and all commands. Ten replay tests passed.",
+    "Matched all 49 PK-18ab lookup counts before editing. Added ten cases and rechecked 20 owned parses with one and four readers. A 4,096-lookup allocation test failed on the base with 8,192 requests for 90,112 bytes and passed on the change with zero requests. Channelz misses went from 1,032 to 414 instructions and from 71–89 to 30–31 ns CPU. CPU and p99 fell on all 36 lowercase miss comparisons across both builds.",
+    "The largest lookup instruction increase was 0.69% on a one-field protobuf hit. Parse allocations matched, with at most 0.014% more instructions. Successful Google alias and JSON hits used more CPU in each placement. Uppercase and qualified uppercase hits also lost. Forcing an out-of-line helper exceeded the 1% instruction guard. The first timing series recorded 15,795 µs throttling and the other three recorded zero. No whole-message claim.",
+    "478 targeted tests, 257 reflection checks each on Rust 1.85 and 1.100, 14 additional generated JSON, text and extension checks, rustfmt and workspace Clippy passed. Tests cover stale aliases, full and short names, bracketed extensions with equal short names, group aliases and mutation. The Google v35.1 runner passed three runs of 5,631 binary and JSON plus 909 text cases through Edition 2023 with zero skips on 6adfc05. See docs/evidence/reflection-name-misses/conformance.json."
+   ]
+  },
+  {
+   "id": "PK-18ad",
+   "title": "Measure complete dynamic JSON reads with unknown and aliased names",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18ac"
+   ],
+   "read": [
+    "docs/evidence/reflection-name-misses/",
+    "docs/evidence/reflection-field-maps/",
+    "src/json.rs",
+    "src/dynamic.rs",
+    "tests/json_nested_descriptors.rs",
+    "tests/json_text_ext.rs"
+   ],
+   "write": [
+    "docs/evidence/reflection-json-names/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Test whether the field name improvement reduces work through DynamicMessage::from_json_with_pool. Investigate repeated timing losses on successful aliases and uppercase names. Keep measurements on complete decodes separate from field lookup.",
+   "accept": [
+    "Use matched owned outputs on the pre-PK-18ac and current sources. Cover zero, one and many unknown keys, with ignoring and rejection separate. Include nested messages, JSON and protobuf aliases, qualified and uppercase names, conflicting duplicates and known-only controls. Check field values, errors and the exact behavior of the pinned Google runner where applicable.",
+    "Isolate JSON parsing, name resolution and complete public reads. Compare prost-reflect only on shared behavior with equivalent options and ownership. Disclose unavailable or divergent modes and do not count early rejection as successful throughput.",
+    "Report CPU, p50, p99, instructions, allocator requests and bytes on two CPU placements. Recheck successful Google aliases and JSON keys as well as a lowercase miss in a paired consumer. Identify the first repeatable cost worth changing and require the 1% regression guard before a runtime change."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A10",
+    "A12",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
    ]
   },
   {
