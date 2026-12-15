@@ -8837,6 +8837,66 @@
    ],
    "relates": [
     "PK-18"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop from 1d232a6ef5681e4348efe374b1653f8c8c9a7490 through fffe90cc8bc5493553e586dee23199e26c0ccf29 to 59acf04910ae37b75d967bcca1d5762a89a994ed. One map lookup per key replaces contains_key then insert. Duplicate aliases return the same public parse error without allocating a dropped diagnostic.",
+    "Run python3 -B docs/evidence/reflection-json-entry/results.py, repeat with --repeat and export each with --csv. The original consumer reproduced 63 unchanged native counters. Two builds on CPUs 4 and 3 cover 40 complete reads, 40 standalone parses and 7 lookup controls. See docs/evidence/reflection-json-entry/README.md for the profiles, limits, rebuild, rechecks and rollback.",
+    "All 18 targeted parser and complete-read instruction reductions exceeded 2% in both builds. Across 87 workloads, no instruction count, allocator requests or bytes increased. For 16 known names ascending vs. descending, instructions fell 9.0% vs. 3.1%. With 16 ignored keys p50 fell 5.3–7.5% but p99 ranged from 46% lower to 222% higher. prost-reflect 0.16.5 used less CPU and lower p50 and p99 on all 108 matched summaries. Three shared errors and ten divergent outcomes carry no speed ratio.",
+    "The entry-only trial slowed rejection of the Google duplicate child alias. 0763b1e9b0028a1f30428b34acd050a94435bf21 removed discarded alias formatting but literal duplicates still lost. Checking insert results directly and using static diagnostics cut literal rejection p50 by 4.6–8.5% and the first alias order by 9.8–11.5%. Run recheck.py and paired.py in the evidence directory. Keep parse-only conflict CPU and Google optionalInt32 p99 as timing controls. Matched counter savings do not imply a latency guarantee.",
+    "All 40 outcomes matched with serde_json preserve_order enabled. On the final runtime 393 targeted tests, 267 JSON-profile tests each on Rust 1.85 and 1.100, rustfmt and workspace Clippy passed. Google v35.1 passed three runs of 5,631 binary and JSON plus 909 text cases through Edition 2023 with zero skips. Repeat with ./scripts/conformance.sh.",
+    "One known key still needs six allocator requests for a complete read vs. four for the JSON tree. PK-18af tests whether field-number tracking can avoid an allocation without weakening alias checks. PK-16 tracks streaming."
+   ]
+  },
+  {
+   "id": "PK-18af",
+   "title": "Defer duplicate-field tracking for single-field dynamic JSON",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18ae"
+   ],
+   "read": [
+    "docs/evidence/reflection-json-entry/",
+    "docs/evidence/reflection-json-names/",
+    "src/json.rs",
+    "src/dynamic.rs",
+    "tests/json_nested_descriptors.rs",
+    "tests/differential_formats.rs"
+   ],
+   "write": [
+    "src/json.rs",
+    "tests/json_nested_descriptors.rs",
+    "docs/evidence/reflection-json-seen/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Find out whether the field-number set in decode_message can avoid an allocation when only one field resolves. Keep the separate JSON key check, alias precedence and dynamic semantics. Retain the general path for larger messages.",
+   "accept": [
+    "Start with the PK-18ae source, profiles and matched consumer. Isolate the cost of BTreeSet tracking from the object parser and message storage before editing. Cover empty, one known key with and without ignored siblings, nested children, sparse large field numbers and at least 2, 8 and 16 distinct known fields in both orders.",
+    "Check duplicate aliases in both orders including null, default, empty and ignored values, exact and escaped duplicates, extensions, oneof conflicts and unknown-field errors. Preserve the pinned Google runner results. Never infer that a field was unseen from the absence of a stored value.",
+    "Report CPU, p50, p99, instructions, allocator requests and bytes separately for parsing and complete reads in two builds on two CPU placements. Keep comparisons to prost-reflect on equivalent successes. Require at least one fewer allocation on the single-key path and no primary regression over 1%. Investigate repeatable timing losses before landing."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "json-text",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A10",
+    "A12",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
    ]
   },
   {

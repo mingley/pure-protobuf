@@ -23,11 +23,10 @@ or [check scheduling lag before using the offered rates](evidence/grpc-endpoints
 
 **Runtime reflection · December 15, 2026** · [Real schemas at `2d78c9d`](evidence/reflection-field-maps/README.md) · [Parse controls at `073a4bf`](evidence/reflection-shared-cache/README.md)
 
-[Dynamic JSON reads at `0af1564`](evidence/reflection-json-names/README.md)
-used **56 allocations vs. 18 for prost-reflect** with 16 ignored keys.
-pbrs used 28–38% less CPU than before on that input and 4–17% more with
-only the known field. Across 15 matching outputs, prost-reflect used less
-CPU in all 60 paired measurements. [Check the 10 differences in behavior](evidence/reflection-json-names/README.md#which-inputs-agree).
+[Dynamic JSON reads at `59acf04`](evidence/reflection-json-entry/README.md)
+used **9.6% fewer instructions** to decode a request with 16 ignored fields.
+Its p50 fell 5–8%, but p99 ranged from 46% lower to 222% higher. pbrs still made 56 allocation requests to prost-reflect’s 18.
+[Compare known fields, rejections and tails](evidence/reflection-json-entry/README.md#complete-dynamic-reads).
 
 On [missing field names at `6adfc05`](evidence/reflection-name-misses/README.md),
 `field_by_name("__unknown__")` went from two allocations to zero.
