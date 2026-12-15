@@ -117,9 +117,13 @@ def check(row):
     assert not control or 16 in late
     per_channel = [sum(len(seen[i]) for i in range(k, FAILURES, n)) for k in range(n)]
     assert per_channel == ([36] if control else [FAILURES // n + 7] * n), per_channel
-    # Last failed-phase handler exits before the first recovery reply handler exits.
-    assert max(e[-1] for i in range(FAILURES) for e in seen[i]) <= min(
-        e[-1] for i in range(FAILURES, COUNT) for e in seen[i])
+    # Offers continue across the transition. Detect reordering independently on
+    # each clock. A negative gap rules out a clean failure-then-credit sequence.
+    handler_gap = min(e[-1] for i in range(FAILURES, COUNT) for e in seen[i]) - max(
+        e[-1] for i in range(FAILURES) for e in seen[i])
+    client_gap = min(c[2] for c in calls[FAILURES:] if c[3] == OK) - max(
+        c[2] for c in calls[:FAILURES] if c[3] == UNAVAILABLE)
+    overlap = min(handler_gap, client_gap) <= 0
     # Screen every launch against 10% of median observed completion time from its
     # scheduled start. Use even quick failures at face value to keep this conservative.
     lagged = max(lag) * 10 > median(elapsed)
@@ -129,7 +133,8 @@ def check(row):
                 max_lag=max(lag), max_queue=max(queue), late=late, dropped=dropped,
                 rejected=rejected, unseen=unseen, lagged=lagged,
                 deadlines=sum(call[3] == DEADLINE for call in calls),
-                eligible=not (lagged or late or dropped or rejected or unseen))
+                handler_gap=handler_gap, client_gap=client_gap, overlap=overlap,
+                eligible=not (lagged or late or dropped or rejected or unseen or overlap))
 
 
 def report(rows):
@@ -141,7 +146,7 @@ def report(rows):
             assert not values["eligible"]
         groups.setdefault(key, []).append(values)
     print("client    ch delay    outage probes  streams up/down bytes peak max lag/queue µs"
-          " late drop deadline reject unseen reset lagged")
+          " late drop deadline reject unseen reset lagged overlap")
     eligible = True
     for (name, n, push, control), runs in groups.items():
         if not control:
@@ -154,12 +159,13 @@ def report(rows):
         deadlines = sum(r["deadlines"] for r in runs)
         resets = sum(r["resets"] for r in runs)
         lagged = sum(r["lagged"] for r in runs)
+        overlap = sum(r["overlap"] for r in runs)
         probes = "/".join(map(str, runs[0]["probes"]))
         print(f"{name:9} {n:2} {delay:7} {runs[0]['outage']:6} {probes} {runs[0]['streams']:7}"
               f" {up:5}/{down:<5} {peak:4} {lag:7}/{queue:<7} {late:4} {drop:4}"
-              f" {deadlines:8} {reject:6} {unseen:6} {resets:5} {lagged:6}")
+              f" {deadlines:8} {reject:6} {unseen:6} {resets:5} {lagged:6} {overlap:7}")
     print("All main offers passed the launch checks." if eligible
-          else "Main cases exceeded the launch limits. Reject a matched-rate comparison.")
+          else "Main cases failed the timing checks. Reject a matched-rate comparison.")
 
 
 def replay(path=ARCHIVE):

@@ -29,6 +29,15 @@ class Scheduled(unittest.TestCase):
         with self.assertRaises(AssertionError):
             report.check(row)
 
+    def test_out_of_order_recovery_is_recorded(self):
+        rows = report.replay(report.ARCHIVE.with_name("repeat.json.gz"))
+        results = [report.check(r) for r in rows]
+        overlaps = [r for r in results if r["overlap"]]
+        self.assertEqual(len(overlaps), 1)
+        self.assertEqual(overlaps[0]["handler_gap"], -170)
+        self.assertEqual(overlaps[0]["client_gap"], -603)
+        self.assertFalse(overlaps[0]["eligible"])
+
     def test_wrong_attempt_header(self):
         row = copy.deepcopy(self.rows[0])
         next(e for e in row["handlers"] if e[2] == "1")[2] = "2"
