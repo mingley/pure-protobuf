@@ -4250,21 +4250,27 @@
         "GN-03"
       ],
       "read": [
-        "src/dynamic.rs"
+        "src/dynamic.rs",
+        "src/text.rs",
+        "src/json.rs",
+        "tests/json_nested_descriptors.rs",
+        "vendor/google/conformance_fds.bin"
       ],
       "write": [
         "src/dynamic.rs",
         "tests/dynamic.rs"
       ],
-      "deliverable": "Fix DescriptorPool linking pre-resolution skeleton clones that drop nested-enum linkage on field.message descs (PK-21 root-cause finding); remove the text parse_enum pool-fallback workaround if it becomes dead.",
+      "deliverable": "Keep enum descriptors on nested fields reached through FieldDescriptor.message so callers can read and write enum names without retaining the pool.",
       "accept": [
-        "Nested-enum linkage survives pool linking for text and JSON paths; dynamic differential fixtures unchanged."
+        "Use the bundled descriptor set for protobuf_test_messages.proto3.TestAllTypesProto3. Compare optional_nested_enum (21) on the root and on the descriptor linked by recursive_message (27). Both should resolve BAR to 1.",
+        "Round-trip recursive_message { optional_nested_enum: BAR } and {\"recursiveMessage\":{\"optionalNestedEnum\":\"BAR\"}} with and without the pool. Check that text and JSON retain the name and binary output is da 01 03 a8 01 01.",
+        "Repeat with protobuf_test_messages.proto2.TestAllTypesProto2. Preserve closed-enum unknown values, the existing enum-map tests and dynamic differential fixtures."
       ],
       "checks": [
         "descriptors",
         "json-text"
       ],
-      "notes": "Split from PK-21 2026-09-29: workaround shipped in text path; JSON likely shares the bug. Runs after GN-03 (src/dynamic.rs owner)."
+      "notes": "PK-21 follow-up. Source review at 214b49e, pending runtime verification. The linker copies message descriptors after linking closed enum map values but before resolving ordinary enums. JSON prefers the canonical child when given a pool. Text follows the embedded descriptor first and can fall back to the pool for a name. Check whether hand-built descriptors still need the text fallback before removing it."
     },
     {
       "id": "IO-11",
