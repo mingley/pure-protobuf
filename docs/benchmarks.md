@@ -9,6 +9,9 @@ handled **1.63–2.59× Tonic 0.14.9's throughput** across unary and
 bidirectional echo, plaintext and TLS. With one TLS stream in flight,
 Tonic led 24,084 to 23,233 exchanges/s. Both the codec and server vary.
 The common load generator does not exercise the pbrs client.
+A [follow-up buffer experiment](evidence/sx-frame-growth/README.md)
+cut requested bytes but lost throughput in all four stream workloads.
+We kept the original decoder.
 
 [Generated messages at `e2161de`](evidence/sx-codec/README.md)
 led Prost 0.14.6 on eight of ten codec medians. Prost led on `Small`

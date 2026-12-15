@@ -23650,6 +23650,7 @@
     "SB-34a"
    ],
    "read": [
+    "docs/evidence/sx-frame-growth/",
     "docs/evidence/sx-server/",
     "bench/sx/server/",
     "pbrs-grpc/src/h2_backend/codec/framed_read.rs",
@@ -23681,7 +23682,10 @@
     "RX-10"
    ],
    "status": "pending",
-   "evidence": []
+   "evidence": [
+    "docs/evidence/sx-frame-growth/README.md",
+    "At 7f04d1d line information identified tokio-util framed_impl.rs:220 reserving one byte with the preceding frame held. The 68-byte frame exhausted the buffer 15 times per 30,000 messages at seven offsets. A try_reclaim prototype before split_to reduced requested bytes from 126 to 59 for one plaintext stream. Throughput fell 4.8–11.8% and p99 rose in all four local cells. Rejected. Measure copies and instructions before any new change. Preserve the full cross-peer and resource checks."
+   ]
   },
   {
    "id": "SB-27f",

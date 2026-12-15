@@ -50,7 +50,7 @@ measurements are local dev-loop data.
 | SX cases | Evidence | Next test |
 | --- | --- | --- |
 | 10 codec | **Partial.** [SB-34 at `e2161de`](evidence/sx-codec/README.md) runs all five shapes against Prost 0.14.6. Reading packed counts reverses the `Large` parse result. | PK-33. Isolate allocations and instructions on first access to 1,000 short arrays. SB-34b adds SX, upb, C++ and Go, including aliasing controls. |
-| 16 server | **Partial.** [SB-34a at `3f13d5a`](evidence/sx-server/README.md) covers eight one-core workloads against Tonic 0.14.9. The 128-in-flight medians lead by 1.63–2.59×. Single-flight TLS streaming trails. | RX-13. Reproduce [extra connection buffer growth](evidence/sx-server/README.md#why-did-a-54-byte-echo-request-128-bytes) at 54 bytes with controlled offsets. Repeat latency losses in both server orders. SB-34b needs one and four cores against all peers with independent load cores. |
+| 16 server | **Partial.** [SB-34a at `3f13d5a`](evidence/sx-server/README.md) covers eight one-core workloads against Tonic 0.14.9. The 128-in-flight medians lead by 1.63–2.59×. Single-flight TLS streaming trails. | [RX-13](evidence/sx-frame-growth/README.md) traced 54-byte buffer growth to the next read. Reclaiming before handoff hurt throughput. Measure copy cost before revisiting. Repeat latency losses in both server orders. SB-34b needs one and four cores against all peers with independent load cores. |
 | 24 client | **Missing.** The common `h2` load generator does not measure pbrs-grpc's client. | SB-34c. Run both call types, loads and transports against cpp-callback, Tonic and grpc-go. Compare SX and the load generator on the same servers. |
 
 SB-34d tracks independent verification and one upstream submission
