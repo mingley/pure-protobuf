@@ -450,6 +450,63 @@ fn packed_split_growth_respects_payload_boundaries() -> Result<(), pbrs::ParseEr
 }
 
 #[test]
+fn packed_uint32_short_counts_grow_once_and_preserve_split_edits() {
+    use pbrs::rt::{PackedCodec, VarintU32};
+    // Four two-byte values alone only need four slots. A complete
+    // fifth value takes the vector to eight slots even when overlong.
+    let prefix = [0x80, 1, 0x81, 1, 0x82, 1, 0x83, 1];
+    for (tail, extra) in [
+        (&[][..], &[][..]),
+        (&[4], &[4]),
+        (&[0x84, 0], &[4]),
+        (&[4, 5, 6, 7], &[4, 5, 6, 7]),
+        (&[0x80], &[]),
+    ] {
+        let wire = [prefix.as_slice(), tail].concat();
+        let mut out = Vec::new();
+        let (status, requests, bytes) =
+            measure_storage(|| VarintU32::decode(black_box(&wire), &mut out));
+        assert_eq!(status.is_err(), tail == [0x80]);
+        let mut expected = vec![128, 129, 130, 131];
+        expected.extend_from_slice(extra);
+        assert_eq!(out, expected);
+        assert_eq!(requests, 1);
+        assert!(bytes <= expected.len().next_power_of_two() * size_of::<u32>());
+        VarintU32::decode(&prefix, &mut out).unwrap();
+        out.push(99);
+        expected.extend([128, 129, 130, 131, 99]);
+        assert_eq!(out, expected);
+    }
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
+fn packed_uint32_generated_first_read_and_edit() -> Result<(), pbrs::ParseError> {
+    use pbrs::gencode::TestAllTypesProto3;
+    use pbrs::{Parse, Serialize};
+
+    // Field 77 ends with a non-minimal 4.
+    let wire = [0xea, 4, 10, 0x80, 1, 0x81, 1, 0x82, 1, 0x83, 1, 0x84, 0];
+    let owner = pbrs::rt::Bytes::copy_from_slice(&wire);
+    for mut message in [
+        TestAllTypesProto3::parse(&wire)?,
+        TestAllTypesProto3::parse_bytes(owner.clone())?,
+    ] {
+        let (ok, calls) = measure(|| message.packed_uint32().iter().eq([128, 129, 130, 131, 4]));
+        assert!(ok);
+        assert_eq!(calls, 1);
+        let ((), calls) = measure(|| message.packed_uint32_mut().push(7));
+        assert_eq!(calls, 0);
+        assert_eq!(
+            message.serialize().unwrap(),
+            [0xea, 4, 10, 0x80, 1, 0x81, 1, 0x82, 1, 0x83, 1, 4, 7]
+        );
+    }
+    assert_eq!(owner.as_ref(), wire);
+    Ok(())
+}
+
+#[test]
 fn packed_short_first_read_leaves_room_for_edits() {
     use pbrs::rt::{PackedCodec, VarintI32};
 

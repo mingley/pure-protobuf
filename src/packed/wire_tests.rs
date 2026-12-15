@@ -809,3 +809,49 @@ fn wide_varint_batches_match_scalar_output_across_growth_boundaries() {
         }
     }
 }
+
+#[test]
+fn short_uint32_runs_match_scalar_growth_and_partial_errors() {
+    // All short-run continuation patterns, including a lone continuation
+    // at the eight-byte boundary and non-minimal trailing zeros.
+    for len in 0..16 {
+        for mask in 0..(1_u16 << len) {
+            let mut input = [0u8; 15];
+            let wire = &mut input[..len];
+            for (i, byte) in wire.iter_mut().enumerate() {
+                *byte = if mask & (1 << i) != 0 { 0x81 } else { 0 };
+            }
+            let mut expected = Vec::new();
+            let mut pos = 0;
+            let scalar = loop {
+                if pos == len {
+                    break Ok(());
+                }
+                match decode_varint(wire, &mut pos) {
+                    Ok(v) => expected.push(v as u32),
+                    Err(e) => break Err(e),
+                }
+            };
+            let mut actual = Vec::new();
+            assert_eq!(VarintU32::decode(wire, &mut actual), scalar);
+            assert_eq!(actual, expected, "{wire:?}");
+            assert_eq!(actual.capacity(), expected.capacity(), "{wire:?}");
+        }
+    }
+}
+
+#[test]
+fn uint32_runs_preserve_supplied_storage() {
+    for len in (0..=16).chain([32, 1024]) {
+        let values: Vec<u32> = (0..len).map(|i| 128 + i).collect();
+        let mut payload = Vec::new();
+        VarintU32::encode(&values, &mut payload);
+        let mut out = Vec::with_capacity(values.len() + 1);
+        out.push(17);
+        let capacity = out.capacity();
+        VarintU32::decode(&payload, &mut out).unwrap();
+        assert_eq!(out[0], 17);
+        assert_eq!(&out[1..], values);
+        assert_eq!(out.capacity(), capacity);
+    }
+}

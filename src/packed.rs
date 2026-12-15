@@ -196,9 +196,25 @@ fn decode_short_i32(buf: &[u8], out: &mut Vec<i32>) -> usize {
     prefix.len()
 }
 
+// Called for 9–15 bytes. With no adjacent continuation bits, the first
+// eight bytes contain at least four terminators. The last of those is at
+// byte seven or eight, so a terminated tail fits in one to eight bytes.
+// Scalar pushes would reach at least eight slots, even for overlong IDs.
+#[inline]
+fn reserve_short_u32(buf: &[u8], out: &mut Vec<u32>) {
+    if out.capacity() != 0 || *buf.last().unwrap() >= 0x80 {
+        return;
+    }
+    let first = u64::from_ne_bytes(*buf.first_chunk::<8>().unwrap());
+    if first & (first >> 8) & 0x8080_8080_8080_8080 == 0 {
+        out.reserve(8);
+    }
+}
+
 macro_rules! varint_codec {
     ($name:ident, $elem:ty, $from:expr_2021, $to:expr_2021, $reuse:literal
-        $(, reserve = $reserve:ident)? $(, prefix = $prefix:ident)? $(, short = $short:ident)? $(, int32 = $int32:literal)?
+        $(, reserve = $reserve:ident)? $(, prefix = $prefix:ident)? $(, short = $short:ident)?
+        $(, reserve_short = $reserve_short:ident)? $(, int32 = $int32:literal)?
     ) => {
         #[derive(Clone, Copy, Debug)]
         pub enum $name {}
@@ -218,6 +234,9 @@ macro_rules! varint_codec {
                 }
                 $(else if buf.len() >= 8 {
                     i = $short(buf, out);
+                })?
+                $(else if buf.len() >= 9 {
+                    $reserve_short(buf, out);
                 })?
                 while i < buf.len() {
                     out.push($from(decode_varint(buf, &mut i)?));
@@ -245,7 +264,14 @@ varint_codec!(
     short = decode_short_i32,
     int32 = true
 );
-varint_codec!(VarintU32, u32, |v| v as u32, |e: u32| e as u64, false);
+varint_codec!(
+    VarintU32,
+    u32,
+    |v| v as u32,
+    |e: u32| e as u64,
+    false,
+    reserve_short = reserve_short_u32
+);
 varint_codec!(
     VarintI64,
     i64,
