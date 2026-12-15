@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Dynamic JSON reads now decode ordinary messages one field at a time,
+  skipping the top-level JSON object allocation. Unknown fields still
+  undergo duplicate-key checks, including inside nested values.
 - Dynamic JSON reads now track the first field number without allocating
   a set. A second spelling of the same field still fails, even when the
   first value was null or an empty list.

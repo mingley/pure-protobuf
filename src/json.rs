@@ -12,6 +12,7 @@ use crate::error::{ParseError, SerializeError};
 use crate::string::{ProtoBytes, ProtoString};
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map as JsonMapInner, Number, Value as JsonInner};
+use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
@@ -293,9 +294,130 @@ pub(crate) fn decode(
     ignore_unknown: bool,
     pool: Option<Arc<DescriptorPool>>,
 ) -> Result<DynamicMessage, ParseError> {
-    let v = parse_json_no_dup(json)?;
-    decode_message(desc, &v, ignore_unknown, pool)
+    // Well-known types have custom JSON shapes. Empty uses the ordinary
+    // representation inside Any, so it isn't included in is_wkt.
+    if desc.full_name == "google.protobuf.Empty" || is_wkt(&desc.full_name) {
+        return decode_message(desc, &parse_json_no_dup(json)?, ignore_unknown, pool);
+    }
+    let mut msg = DynamicMessage::new(desc.clone());
+    let mut de = serde_json::Deserializer::from_str(json);
+    de.deserialize_map(RootMessage {
+        desc: &desc,
+        msg: &mut msg,
+        ignore_unknown,
+        pool: pool.as_ref(),
+    })
+    .map_err(|_| ParseError::new("invalid json"))??;
+    de.end()
+        .map_err(|_| ParseError::new("trailing json data"))?;
+    if let Some(p) = pool {
+        msg.set_pool(p);
+    }
+    Ok(msg)
 }
+
+// Null, empty and ignored enum values may leave no field in the message.
+#[derive(Default)]
+struct SeenFields {
+    first: Option<u32>,
+    rest: BTreeSet<u32>,
+}
+
+impl SeenFields {
+    fn insert(&mut self, number: u32) -> bool {
+        if let Some(first) = self.first {
+            first != number && self.rest.insert(number)
+        } else {
+            self.first = Some(number);
+            true
+        }
+    }
+}
+
+struct RootMessage<'a> {
+    desc: &'a MessageDescriptor,
+    msg: &'a mut DynamicMessage,
+    ignore_unknown: bool,
+    pool: Option<&'a Arc<DescriptorPool>>,
+}
+
+impl<'de> Visitor<'de> for RootMessage<'_> {
+    type Value = Result<(), ParseError>;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("a JSON message object")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        let mut seen = SeenFields::default();
+        let mut ignored = BTreeSet::new();
+        let mut oneofs = JsonMap::new();
+        let mut pending = None;
+        let mut decode = |field: &FieldDescriptor, value: &Json| {
+            decode_into(
+                self.msg,
+                field,
+                value,
+                self.ignore_unknown,
+                self.pool.cloned(),
+            )
+        };
+        let mut next = map.next_key::<String>()?;
+        if next.as_ref().is_some_and(|key| key == NUMBER_MARKER) {
+            return Ok(Err(ParseError::new("expected a message, found a number")));
+        }
+        while let Some(key) = next {
+            // Read through JsonNoDup even for ignored fields. Look ahead so
+            // repeated names fail before constructing their child messages.
+            let JsonNoDup(value) = map.next_value()?;
+            next = map.next_key()?;
+            if next.as_ref().is_some_and(|k| *k == key) {
+                return Ok(Err(ParseError::new("duplicate json key")));
+            }
+            let Some(field) = self.desc.field_by_name(&key) else {
+                if !self.ignore_unknown || !ignored.insert(key) {
+                    return Ok(Err(ParseError::new("unknown or duplicate json field")));
+                }
+                continue;
+            };
+            if !seen.insert(field.number) {
+                return Ok(Err(ParseError::new("duplicate json field")));
+            }
+            // Delay at most one child until the next known name passes
+            // the same check. Different spellings can resolve to one field.
+            if let Some((prev, child)) = pending.take() {
+                if let Err(e) = decode(prev, &child) {
+                    return Ok(Err(e));
+                }
+            }
+            // Only oneof members can interact. Preserve their map order.
+            if field.oneof_index.is_some() {
+                oneofs.insert(key, value);
+            } else if value.is_object() && next.is_some() {
+                pending = Some((field, value));
+            } else if let Err(e) = decode(field, &value) {
+                return Ok(Err(e));
+            }
+        }
+        if let Some((field, child)) = pending {
+            if let Err(e) = decode(field, &child) {
+                return Ok(Err(e));
+            }
+        }
+        for (key, value) in &oneofs {
+            let field = self
+                .desc
+                .field_by_name(key)
+                .ok_or_else(|| de::Error::custom("unknown oneof field"))?;
+            if let Err(e) = decode(field, value) {
+                return Ok(Err(e));
+            }
+        }
+        Ok(Ok(()))
+    }
+}
+
+const NUMBER_MARKER: &str = "$serde_json::private::Number";
 
 fn parse_json_no_dup(s: &str) -> Result<Json, ParseError> {
     let mut de = serde_json::Deserializer::from_str(s);
@@ -357,7 +479,7 @@ impl<'de> Visitor<'de> for JsonNoDupVisitor {
         let Some(first) = map.next_key::<String>()? else {
             return Ok(Json::Object(JsonMap::new()));
         };
-        if first == "$serde_json::private::Number" {
+        if first == NUMBER_MARKER {
             let n: String = map.next_value()?;
             let num = n.parse::<Number>().map_err(de::Error::custom)?;
             return Ok(Json::Number(num));
@@ -547,10 +669,7 @@ fn decode_message(
     if let Some(p) = pool.clone() {
         msg.set_pool(p);
     }
-    // A null or empty value can leave no field in the message. Track the
-    // first resolved number here and allocate a set only for later fields.
-    let mut first = None;
-    let mut rest = std::collections::BTreeSet::new();
+    let mut seen = SeenFields::default();
     for (key, val) in obj {
         let Some(field) = desc.field_by_name(key) else {
             if ignore_unknown {
@@ -558,12 +677,8 @@ fn decode_message(
             }
             return Err(ParseError::new("unknown json field"));
         };
-        if let Some(number) = first {
-            if number == field.number || !rest.insert(field.number) {
-                return Err(ParseError::new("duplicate json field"));
-            }
-        } else {
-            first = Some(field.number);
+        if !seen.insert(field.number) {
+            return Err(ParseError::new("duplicate json field"));
         }
         decode_into(&mut msg, field, val, ignore_unknown, pool.clone())?;
     }

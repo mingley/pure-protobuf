@@ -209,6 +209,82 @@ fn sparse_extensions_are_distinct_but_their_aliases_conflict() {
 }
 
 #[test]
+fn child_before_ignored_or_known_fields_is_decoded_once() {
+    let expected = decode(r#"{"child":{"numbers":{"k":4}}}"#, false).unwrap();
+    let actual = decode(r#"{"child":{"numbers":{"k":4}},"extra":1}"#, true).unwrap();
+    assert_eq!(actual, expected);
+    let input = r#"{"child":{"numbers":{"k":4}},"extra":1,"byName":{},"scalar":2}"#;
+    let expected = decode(r#"{"scalar":2,"child":{"numbers":{"k":4}}}"#, false).unwrap();
+    assert_eq!(decode(input, true).unwrap(), expected);
+    assert!(decode(r#"{"child":{"numbers":false},"extra":1}"#, true).is_err());
+    assert!(decode(r#"{"child":{},"extra":1,"child":null}"#, true).is_err());
+}
+
+#[test]
+fn oneof_null_and_ignored_enum_follow_the_same_order_at_every_depth() {
+    let pool = google_pool();
+    let desc = pool
+        .get_message("protobuf_test_messages.proto3.TestAllTypesProto3")
+        .unwrap();
+    let read =
+        |s: &str| DynamicMessage::from_json_with_pool(desc.clone(), Some(pool.clone()), s, true);
+    // With preserve_order the JSON map walks these keys in insertion order.
+    // Otherwise it sorts them. Compare with the existing nested decoder.
+    for input in [
+        r#"{"oneofString":"x","oneofNullValue":null}"#,
+        r#"{"oneofNullValue":null,"oneofString":"x"}"#,
+        r#"{"oneofString":"x","oneofEnum":"BAD"}"#,
+        r#"{"oneofEnum":"BAD","oneofString":"x"}"#,
+        r#"{"oneofString":"x","optionalInt32":3,"oneofUint32":4}"#,
+    ] {
+        let top = read(input).map(|m| m.serialize().unwrap());
+        let nested = read(&format!(r#"{{"recursiveMessage":{input}}}"#))
+            .map(|m| message(m.get_singular(27).unwrap()).serialize().unwrap());
+        assert_eq!(top, nested, "{input}");
+    }
+}
+
+#[test]
+fn ignored_keys_are_unique_after_unescaping_and_preserve_the_depth_limit() {
+    for input in [
+        r#"{"x":null,"y":{},"\u0078":3}"#,
+        r#"{"\u0078":1,"scalar":2,"x":{}}"#,
+        r#"{"x":[{"k":1,"\u006b":2}]}"#,
+        r#"{"scalar":null,"x":1,"scal\u0061r":2}"#,
+    ] {
+        assert!(decode(input, true).is_err(), "{input}");
+    }
+    let parsed = decode(r#"{"\u0079":1,"x":2,"scal\u0061r":3}"#, true).unwrap();
+    assert_eq!(parsed.get_singular(5), Some(&Value::Int32(3)));
+
+    for n in [126, 127] {
+        let nested = format!(r#"{{"extra":{}0{}}}"#, "[".repeat(n), "]".repeat(n));
+        assert_eq!(pbrs::json::parse(&nested).is_ok(), n == 126);
+        assert_eq!(decode(&nested, true).is_ok(), n == 126);
+    }
+}
+
+#[test]
+fn ordinary_messages_require_objects_and_keep_arbitrary_precision() {
+    for input in [
+        r#"{"$serde_json::private::Number":"42"}"#,
+        "null",
+        "[]",
+        "42",
+        "18446744073709551616",
+    ] {
+        assert!(decode(input, true).is_err(), "{input}");
+    }
+    let input = r#"{"optionalUint64":18446744073709551615,"unknown":18446744073709551616,"$serde_json::private::Number":"literal"}"#;
+    let pool = google_pool();
+    let desc = pool
+        .get_message("protobuf_test_messages.proto3.TestAllTypesProto3")
+        .unwrap();
+    let parsed = DynamicMessage::from_json_ignore_unknown(desc, input).unwrap();
+    assert_eq!(parsed.get_singular(4), Some(&Value::Uint64(u64::MAX)));
+}
+
+#[test]
 fn malformed_and_trailing_json_keep_the_public_parse_error() {
     for input in [r#"{"child":"#, r#"{"scalar":1} {}"#, r#"{"scalar":1}!"#] {
         assert_eq!(
