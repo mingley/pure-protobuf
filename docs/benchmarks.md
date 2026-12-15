@@ -18,6 +18,11 @@ led Prost 0.14.6 on eight of ten codec medians. Prost led on `Small`
 and `Strings` decode. For `Numbers`, the pbrs advantage fell from
 8.52× on parse to 1.30× when the caller read all 1,024 values.
 
+[Reading `Large` at `1d10c08`](evidence/sx-record-counts/README.md)
+now takes 1,025 allocation requests on first access, down from 1,742.
+Including parsing, the packed-read control took **417 µs with pbrs
+and 355 µs with Prost** by median. The two CPUs disagreed on p99.
+
 ## Prost and Tonic results
 
 **Protobuf · December 14, 2026** · [Source `754d694`](https://github.com/mingley/pure-protobuf/commit/754d694109c62f02c819677773a38f73bf65f70b) · [Reproduce the comparison](evidence/readme-20261214/README.md#reproduce-the-comparison)

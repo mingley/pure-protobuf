@@ -1153,7 +1153,8 @@
     "PK-04",
     "PK-14",
     "PK-14a",
-    "PK-33"
+    "PK-33",
+    "PK-33a"
    ]
   },
   {
@@ -23493,6 +23494,58 @@
    "relates": [
     "PK-14",
     "PK-04aw"
+   ],
+   "status": "done",
+   "evidence": [
+    "1d10c088ddbe08e3b99d23b1950273bd1b711f1b vs 127c5306098a456463b964bc29d78b74b2420360. Run python3 -B docs/evidence/sx-record-counts/report.py and repeat with --times cpu1-times.jsonl. See docs/evidence/sx-record-counts/README.md for SX inputs, preflight, profiles, --packed replay and conformance.",
+    "Local dev-loop. First read of 1,000 uint32 arrays fell from 1,742 to 1,025 requests and from 1,026,654 to 631,926 Callgrind instructions. CPU fell in 12/12 paired blocks. Parse plus read improved CPU in 9/12, with mixed p99 and 5,030 requests against Prost’s 3,812. Forwarding, editing, second read and controls recorded. PK-33a covers first encode. SB-34b remains open."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-33a",
+   "title": "Reduce first encode work for canonical packed uint32 arrays",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-33"
+   ],
+   "read": [
+    "bench/sx/",
+    "docs/evidence/sx-record-counts/",
+    "src/packed.rs"
+   ],
+   "write": [
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/sx-record-forward/",
+    "CHANGELOG.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Profile the 6,819 allocation requests when forwarding SX Large without access versus 3,826 for Prost. Isolate the first encode of short uint32 arrays. Test reuse only when the wire bytes are canonical after narrowing. Coordinate with PK-14 on packed.rs.",
+   "accept": [
+    "Compare copied and shared slices, first and repeated writes, parse plus read, edit and fresh output. Run both orders with matched ownership, CPU, allocations, instructions and tails. Keep Numbers, Small, long runs and int32 controls.",
+    "Cover overlong values, varints wider than 32 bits, fragmented runs, truncation, later appends and canonical re-encoding against scalar and generated references. Preserve conformance. Record the profile and reject an optimization that misses dev-loop thresholds."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "devloop-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5",
+    "A13"
+   ],
+   "relates": [
+    "PK-14"
    ],
    "status": "pending",
    "evidence": []

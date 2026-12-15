@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reading [short packed `uint32` fields](docs/evidence/sx-record-counts/README.md)
+  for the first time can now skip a reallocation when 9–15 encoded
+  bytes guarantee at least five values.
 - With unknown fields enabled, the dynamic JSON reader now validates
   ignored values at the message root without building their arrays or
   objects. Duplicate names, malformed escapes and excessive nesting still
