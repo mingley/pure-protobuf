@@ -27,9 +27,14 @@ Four readers parsing a packed ID on the second warmed type used
 203 ns of CPU per read, down from 297 ns. The p99 fell from 451 to
 250 ns. prost-reflect 0.16.5 used 243–433 ns of CPU across three
 benchmark setups. [Nested reads](evidence/reflection-shared-cache/README.md#four-readers)
-used 931 ns with pbrs and 767–1,812 ns with prost-reflect. See the
-[cost before and after warmup](evidence/reflection-shared-cache/README.md#large-pools)
-for pools with many types.
+used 931 ns with pbrs and 767–1,812 ns with prost-reflect.
+
+With [4,096 one-field types](evidence/reflection-large-pool/README.md),
+loading the descriptor set retained **21.7 MB with pbrs and 8.3 MB with
+prost-reflect** before any reads. Repeatedly parsing one packed ID from
+two active types took 85–95 ns of CPU per message with one pbrs reader
+across both builds and CPU layouts. With all types active, that range
+was 137–265 ns and the faster library varied.
 
 These comparisons are single-host observations. [Check qualification against
 the project targets](scoreboard.md#product-goals).

@@ -8612,6 +8612,61 @@
    ],
    "relates": [
     "PK-18"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Dev-loop on df6f5030587ece3ff2419f9662f86be8742e7eeb, pre-PK-18z 89e9463ff207c9ec74c45390bc21efb2e983d3df and isolated prost-reflect 0.16.5. Consumer and private ordered-map trial at a301177ca225b6fe33a8aa23408566aa2aa20511. No runtime or API change.",
+    "Run python3 -B docs/evidence/reflection-large-pool/results.py and repeat with --folder docs/evidence/reflection-large-pool/rebuild. Each build records pools.json.gz and mixed.json.gz. Use --csv for 2,664 rows per build, with CPU, p50, p99, instructions, allocations and retained bytes for one and four readers on two CPU layouts. See docs/evidence/reflection-large-pool/README.md for the rebuild and controls.",
+    "At 4,096 one-field types, loading the descriptor set held 21,698,356 bytes vs. 8,281,217 for prost-reflect. Warming two types added 1,104 bytes. The first field of each hand-built message cost 4,580 bytes in three public maps. PK-18ab will check real schemas.",
+    "The ordered index saved 96,672 bytes on the large file but added 2.9% instructions on random reads across all 4,096 types vs. current and 1.5% vs. earlier in both builds. Registration needed 669 extra requests. The trial exceeded the 1% limit. No consistent 3× result. Replay counts regressions against both versions including the 20 mixed inputs.",
+    "Replayed both 17-input runs with --controls and python3 -B docs/evidence/reflection-empty-read/repeat.py docs/evidence/reflection-large-pool. Requests and bytes matched for those reads and all 80 setup cases. All 32 pool controls changed. Six replay tests passed.",
+    "On df6f503, 476 focused tests passed including mutation, identity, clone isolation, replacement and concurrent first reads. The 255 reflection checks passed on Rust 1.85 and 1.100. Rustfmt and Clippy passed. The Google v35.1 runner passed 5,631 binary and JSON plus 909 text cases in each of three runs through Edition 2023 with zero skips. See docs/evidence/reflection-large-pool/conformance.json."
+   ]
+  },
+  {
+   "id": "PK-18ab",
+   "title": "Measure field map costs on real descriptor sets",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18aa"
+   ],
+   "read": [
+    "docs/evidence/reflection-large-pool/",
+    "docs/evidence/reflection-shared-cache/",
+    "src/dynamic.rs",
+    "tests/dynamic.rs",
+    "tests/dynamic_required_merge.rs",
+    "pbrs-grpc/proto/",
+    "vendor/google/conformance_fds.bin"
+   ],
+   "write": [
+    "docs/evidence/reflection-field-maps/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Identify how much memory real schemas spend on field lookups and how much a compact layout could save. Keep any experiment in a private consumer and leave the public MessageDescriptor fields unchanged.",
+   "accept": [
+    "Report field counts per type in the checked-in Channelz, gRPC test and Google conformance descriptor sets. Compare retained bytes and allocator requests with prost-reflect for equivalent file loads. Separate programmatic registration and account for process-lifetime copies in fresh processes.",
+    "Compare a private compact representation with today's maps for number, protobuf name and JSON name lookups, including misses, aliases and collisions. Cover empty, one-field, 11-field and 12-field controls. Report CPU, p50, p99, instructions and retained bytes with repeat runs.",
+    "Check clone isolation, mutation, extensions and descriptor identity. State which savings would require a public API change and keep that decision separate. Recheck short and nested read costs before recommending any follow-up."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A12",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
    ]
   },
   {
