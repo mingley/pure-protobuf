@@ -31,7 +31,9 @@ its output buffer.
 Parsing, summing, appending to every record and writing a new buffer
 took **6,444 allocation requests, down from 7,415**. Prost used 4,226.
 [Forwarding it untouched](evidence/sx-record-forward/README.md) still
-takes 4,019 requests against Prost's 3,826.
+takes 4,019 requests against Prost's 3,826. A [cache experiment](evidence/sx-record-cache/README.md)
+saved more allocations but made repeated writes costlier. The shipping
+writer stays unchanged.
 
 [Previous codec results](evidence/sx-codec/README.md) ·
 [Cost of reading the packed counts](evidence/sx-record-counts/README.md)

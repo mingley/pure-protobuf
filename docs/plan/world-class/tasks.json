@@ -23707,6 +23707,53 @@
     "PK-04ah",
     "PK-33"
    ],
+   "status": "done",
+   "evidence": [
+    "Test a57d2fc25798e7053934999a6019b4b9f680f5d4 on 822d61a35965a193c9811803dd456b3894754e46. Run bash docs/evidence/sx-record-cache/replay.sh and cargo test --locked -p pbrs --test repeated_storage edited_packed_uint32_publishes_one_encoding_across_readers. The shipping runtime is unchanged. docs/evidence/sx-record-cache/README.md includes the local patches, source identification, conformance limits, memory, instructions, CPU, tails and reversed SX orders.",
+    "Local dev-loop. Reject all four variants. On SX Large, caching up to 15 or 16 edited bytes inside the same 104-byte box cut first-write requests from 1,014 to 281 or 151. Second edited writes added 4.15% or 8.02% instructions on copied input. Even forcing inlining added 1.03% or 4.92%, beyond the 1% limit. Revisit only with a way to keep the cached lookup cheap. PK-33d covers the remaining unstable Small decode comparison."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-33d",
+   "title": "Identify why SX Small decode changes rank against Prost",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-33b"
+   ],
+   "read": [
+    "bench/sx/",
+    "docs/evidence/sx-codec/",
+    "docs/evidence/sx-record-edit/",
+    "docs/evidence/sx-record-cache/",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/sx-small-decode/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Separate the cost of decoding and dropping the 54-byte Small message from reading its string and scalars. Identify a repeatable cost to target or record the remaining measurement uncertainty. Keep runtime changes on a follow-up card.",
+   "accept": [
+    "Use the pinned SX fixture, matched Prost generated messages, both standard driver orders and matched CPU affinity. Repeat with independent release builds. Report per-build spread, wins and losses. Keep untouched SX timings separate from diagnostic workloads.",
+    "Compare owned parse plus drop and parse plus full read, with a shared Bytes control and invalid UTF-8 validation checks on both peers. Report requested bytes and allocations, instructions, CPU, p50 and p99 with explicit batching. Profile the largest reproducible difference before proposing a code change."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5",
+    "A13"
+   ],
+   "relates": [
+    "SB-34",
+    "PK-33"
+   ],
    "status": "pending",
    "evidence": []
   },

@@ -1,0 +1,135 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index bb064cabaf7c58645df1fb8e24815ec34d017441..a964556f3d4fdf1f32fb3d02b6a8a99c6060b924 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -632,8 +632,11 @@ impl PackedRun {
+     }
+ }
+
+-// Keep up to 15 bytes alongside the length in the space left by a Vec.
++// Exact 16-byte payloads use the discriminant for their length.
+ enum EncodedBytes {
++    OriginalOrEmpty,
++    #[cfg(pbrs_std)]
++    Full([u8; 16]),
+     Owned(Vec<u8>),
+     #[cfg(pbrs_std)]
+     Short {
+@@ -649,6 +652,9 @@ impl core::ops::Deref for EncodedBytes {
+     fn deref(&self) -> &[u8] {
+         match self {
+             Self::Owned(v) => v,
++            Self::OriginalOrEmpty => &[],
++            #[cfg(pbrs_std)]
++            Self::Full(bytes) => bytes,
+             #[cfg(pbrs_std)]
+             Self::Short { bytes, len } => &bytes[..usize::from(*len)],
+         }
+@@ -660,11 +666,22 @@ impl EncodedBytes {
+     fn capacity(&self) -> usize {
+         match self {
+             Self::Owned(v) => v.capacity(),
++            Self::OriginalOrEmpty => 0,
++            #[cfg(pbrs_std)]
++            Self::Full(_) => 0,
+             #[cfg(pbrs_std)]
+             Self::Short { .. } => 0,
+         }
+     }
+
++    fn from_32bit(bytes: Vec<u8>) -> Self {
++        if bytes.is_empty() {
++            Self::OriginalOrEmpty
++        } else {
++            Self::Owned(bytes)
++        }
++    }
++
+     #[cfg(pbrs_std)]
+     fn short<C: PackedCodec>(values: &[C::Elem]) -> Self {
+         use std::cell::Cell;
+@@ -675,17 +692,24 @@ impl EncodedBytes {
+         // TLS destruction or nested encoding can use a fresh empty vector.
+         let mut out = BUFFER.try_with(Cell::take).unwrap_or_default();
+         C::encode(values, &mut out);
+-        if out.len() > 15 {
+-            return Self::Owned(out);
+-        }
+-        let len = out.len() as u8;
+-        let mut bytes = [0; 15];
+-        bytes[..out.len()].copy_from_slice(&out);
++        let result = match out.len() {
++            0 => Self::OriginalOrEmpty,
++            16 => Self::Full(out.as_slice().try_into().unwrap()),
++            1..=15 => {
++                let mut bytes = [0; 15];
++                bytes[..out.len()].copy_from_slice(&out);
++                Self::Short {
++                    bytes,
++                    len: out.len() as u8,
++                }
++            }
++            _ => return Self::Owned(out),
++        };
+         if out.capacity() <= 16 {
+             out.clear();
+             let _ = BUFFER.try_with(|slot| slot.set(out));
+         }
+-        Self::Short { bytes, len }
++        result
+     }
+ }
+
+@@ -742,9 +766,8 @@ impl<C: PackedCodec> Packed<C> {
+                 .get()
+                 .unwrap_or_else(|| self.prepare_32bit_bytes(inner));
+             // Another reader may have populated decoded during the first write.
+-            // Always use the published encoding. An empty buffer with a retained
+-            // run means the original bytes can be forwarded.
+-            return if encoded.is_empty() {
++            // Always use the published encoding, including the reuse decision.
++            return if matches!(encoded, EncodedBytes::OriginalOrEmpty) {
+                 inner.wire.as_ref().map(PackedRun::as_slice)
+             } else {
+                 Some(encoded)
+@@ -782,7 +805,7 @@ impl<C: PackedCodec> Packed<C> {
+         if C::REUSE_CANONICAL_UINT32 {
+             if let Some(wire) = &inner.wire {
+                 return inner.encoded.get_or_init(|| {
+-                    EncodedBytes::Owned(normalize_uint32_varints(wire.as_slice()))
++                    EncodedBytes::from_32bit(normalize_uint32_varints(wire.as_slice()))
+                 });
+             }
+         }
+@@ -793,15 +816,13 @@ impl<C: PackedCodec> Packed<C> {
+                 // Limit the extra scan to two decode windows.
+                 if bytes.len() <= 32 && canonical_i32_varints(bytes) {
+                     if wire.is_shared() {
+-                        return inner
+-                            .encoded
+-                            .get_or_init(|| EncodedBytes::Owned(Vec::new()));
++                        return inner.encoded.get_or_init(|| EncodedBytes::OriginalOrEmpty);
+                     }
+                     // Cache the private range once so repeated writes need no
+                     // offset checks. Decode values only on a later read or edit.
+                     return inner
+                         .encoded
+-                        .get_or_init(|| EncodedBytes::Owned(bytes.to_vec()));
++                        .get_or_init(|| EncodedBytes::from_32bit(bytes.to_vec()));
+                 }
+                 // Reuse the checked range even when the payload needs decoding.
+                 inner.decoded.get_or_init(|| {
+@@ -814,11 +835,11 @@ impl<C: PackedCodec> Packed<C> {
+         };
+         inner.encoded.get_or_init(|| {
+             #[cfg(pbrs_std)]
+-            if C::REUSE_CANONICAL_UINT32 && !values.is_empty() && values.len() <= 15 {
++            if C::REUSE_CANONICAL_UINT32 && !values.is_empty() && values.len() <= 16 {
+                 return EncodedBytes::short::<C>(values);
+             }
+             let mut out = Vec::new();
+             C::encode(values, &mut out);
+-            EncodedBytes::Owned(out)
++            EncodedBytes::from_32bit(out)
+         })
+     }
