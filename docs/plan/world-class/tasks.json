@@ -24165,6 +24165,125 @@
     "PK-33c",
     "PK-33h"
    ],
+   "status": "done",
+   "evidence": [
+    "df6f4520fc98c1a852f4c050d76dce6a2079c305 vs 65de24d019c6eb9a36901760a03469f005585b04, local dev-loop. Replay python3 -B docs/evidence/sx-count-read/reads.py, recheck.py and layout.py. The generated reader allocated twice on 25 five-value vectors of seven or eight bytes. Another 182 four-value vectors used those same lengths. Counting complete values reduced first-read requests from 1,025 to 1,000 with 28,800 retained bytes on each input.",
+    "Reservation on the original vector exceeded +1% instructions in seven controls. Allocating directly with count_ones raised the mixed four-value slice p50 in 11/12 rechecks. Adding the continuation flags with a multiply cleared the four-value control. All 94 instruction and request counts were level or lower. All 32 retention checks and 53 packed-prefix controls matched. PK-33l records qualification."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-33l",
+   "title": "Allocate a short packed uint32 result at its first read",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-33k"
+   ],
+   "read": [
+    "docs/evidence/sx-count-storage/",
+    "docs/evidence/sx-record-counts/",
+    "docs/evidence/sx-record-cache/",
+    "docs/evidence/packed-prefix-20261214/",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "docs/benchmark-contract.md",
+    "docs/evidence/sx-count-read/"
+   ],
+   "write": [
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/sx-count-read/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Apply the qualified vector sizing change to the private uint32 decoder. Reuse preallocated vectors and preserve partial errors. Add a regression test for mixed widths across the four-to-five element boundary.",
+   "accept": [
+    "Reproduce the extra allocation on the old code. Verify one request for eligible four to eight element inputs and identical capacity, prefix and error behavior. Check generated consumers, stable, Rust 1.85, alloc-only, regeneration and Google conformance.",
+    "Compare the PK-33k matrix with the exact runtime diff. Require at least 2% fewer first-read instructions, no repeatable timing loss, no increase in retained or requested bytes and no control instruction increase over 1%. Distinguish deferred work from the SX score. Record the next bottleneck."
+   ],
+   "checks": [
+    "core-lib",
+    "parser",
+    "regen-check",
+    "conformance",
+    "devloop-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-14",
+    "PK-33",
+    "PK-33c",
+    "PK-33h"
+   ],
+   "status": "done",
+   "evidence": [
+    "65de24d019c6eb9a36901760a03469f005585b04, local dev-loop. Slice and shared first reads of SX Large took 8.12% and 7.77% fewer Callgrind instructions. Both had a lower p50 in 12/12 rechecks. Full-read p50 still favored Prost 0.14.6 at 275 vs 287 µs on slices and 281 vs 283 µs on shared input. Shared retention p50 lost 12/12 initially, then won 8/12 on the same binaries and 7/12 in the smaller consumer. See docs/evidence/sx-count-read/README.md for tails and control noise.",
+    "408 stable tests including the offline cross-version gRPC consumer, 395 on Rust 1.85, alloc-only thumbv7em-none-eabi, all 13 bundled bindings and Clippy passed. Google v35.1 passed 5,631 binary/JSON and 909 text cases in each required and recommended pass through Edition 2023. The 18 existing dev-loop controls kept allocation counts and stayed within 0.063% on instructions.",
+    "Standard SX Rust runs on reconstructed hash-matched fixtures led Prost 0.14.6 in 60/60 pairs. Only Numbers encode and decode reached 3× by median in both orders. This driver defers the packed reads. See docs/evidence/sx-count-read/standard/ and bench/sx/report.py. No all-peer, RPC or upstream claim. PK-33m measures owned children next."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-33m",
+   "title": "Measure allocation and size costs of small owned child messages",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-33l"
+   ],
+   "read": [
+    "bench/sx/build.rs",
+    "docs/guides/codegen.md",
+    "docs/evidence/sx-count-read/",
+    "docs/evidence/sx-record-decode/",
+    "docs/evidence/sx-count-storage/",
+    "src/codegen/boxed.rs",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/sx-child-storage/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "In the owned_message_fields profile, isolate the per-record Box<Leaf> allocation. Compare a bounded private experiment for small nonrecursive child messages in scratch. Track record stride and sparse memory before proposing any generator change. Leave the API, defaults and source files alone in this investigation.",
+   "accept": [
+    "Use generated SX Nested and Large consumers with and without each small child. Include empty-but-present children, sparse and dense records, split child merges, unknown fields, recursive fallbacks, ownership after parent drop, clone, mutation, encode and reflection. Check identical presence, getters, wire bytes and canonicalization against locked Prost where applicable.",
+    "Compare both input types for parse, complete read, cached read, forward, edit and detached clone. Report sizes, allocations, retained bytes, CPU, instructions, p50 and p99 with interleaved orders and noise controls. Reject any API or presence change, repeated timing loss, control work or memory growth over 1%, or target gain below 2%. Keep the full SX comparison separate."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-32",
+    "PK-33",
+    "PK-33h",
+    "PK-33j"
+   ],
    "status": "pending",
    "evidence": []
   },

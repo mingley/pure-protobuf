@@ -23,9 +23,11 @@
 - Forwarding a message with an unchanged [packed `uint32` field](docs/evidence/sx-record-forward/README.md)
   now reuses canonical bytes without allocating a value vector or
   a second payload. Out-of-range and overlong inputs still normalize.
-- Reading [short packed `uint32` fields](docs/evidence/sx-record-counts/README.md)
-  for the first time can now skip a reallocation when 9–15 encoded
-  bytes guarantee at least five values.
+- Existing `pbrs` bindings can [allocate short packed `uint32` fields once](docs/evidence/sx-count-read/README.md)
+  on first read. This now includes complete five-to-eight-byte runs
+  holding more than four values, alongside the earlier
+  [9–15 byte cases](docs/evidence/sx-record-counts/README.md).
+  No regeneration is needed.
 - With unknown fields enabled, the dynamic JSON reader now validates
   ignored values at the message root without building their arrays or
   objects. Duplicate names, malformed escapes and excessive nesting still

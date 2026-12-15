@@ -20,37 +20,33 @@ exchanges/s against Tonic's 28,622. In [six more pairs](evidence/sx-client-strea
 pbrs won three. Its median rate remained lower despite fewer client
 instructions in separate profiles. The native SX client remains untested.
 
-[pbrs at `d2cd5c4`](evidence/sx-final-bytes/README.md#standard-sx-results)
+[pbrs at `65de24d`](evidence/sx-count-read/README.md#standard-sx-results)
 led Prost 0.14.6 in **10/10 Rust codec cases and 60/60 paired repeats**
 on [reconstructed SX inputs](evidence/sx-codec/README.md#reproduce-and-interpret).
-Both `Numbers` operations and `Large` encode reached **3×** by median
-in each order. `Large` encode barely cleared it at **3.003×** in
-reverse order and reached 3× in only three of six pairs. Encode
-reuses a parsed message and output buffer.
+**15/60 pairs reached 3×.** Only `Numbers` decode and encode did so by
+median in both orders. `Large` encode measured **2.928× and 3.004×**
+using a parsed message and a reusable output buffer.
 
-`Large` decode took **227–229 µs** against Prost's **266–274 µs**
-(**1.17–1.19×**). [Skipping a copy](evidence/sx-final-bytes/README.md)
-cut live heap bytes from 551,704 to 453,328. On [individual calls](evidence/sx-final-bytes/README.md#reading-every-field),
-slice parse and drop favored pbrs at **240 vs 255 µs** p50. Reading
-every field favored Prost in **10/10 pairs on each input**. Slice
-p50 was **290 vs 266 µs**.
+`Nested` decode was closest at **1.09–1.14×**. `Large` decode took
+**234–238 µs** against Prost's **272–277 µs** (1.16×).
 
-`Strings` decode led by **1.53–1.59×**. The [earlier string change](evidence/sx-strings-runs/README.md)
-cut decode instructions by 30%. A [1,024-byte slice control](evidence/sx-strings-runs/screen/README.md#what-changed-for-writes)
-took about 6% longer to write in batches. The difference fell to
-0.05% or less when both parsers fed a single encoder.
+[Reading every field](evidence/sx-count-read/README.md#timing-the-generated-api)
+changes the result. On `Large`, slice parse and drop favored pbrs at
+**241 vs 259 µs** p50. Include the read and Prost led **275 vs 287 µs**.
+On shared input the full read was **281 vs 283 µs** in Prost's favor.
 
-A first [full read of the 1,000 records](evidence/sx-count-storage/README.md)
-adds **1,025 allocation requests** for packed counts. A cached read
-adds zero. Storing the input bytes inline helped shared parsing but
-slowed some first reads. Both prototypes stayed out of the runtime.
+The new [packed `uint32` reader](evidence/sx-count-read/README.md#where-the-requests-went)
+cut first-read requests from **1,025 to 1,000**. It lowered first-read
+p50 by about **10.5%** on both inputs. The standard decoder leaves
+those arrays unread. After a full read pbrs still retained **482,128
+vs 210,265 bytes** for slices. [Tail results varied](evidence/sx-count-read/README.md#which-results-repeated).
 
-[Reading, editing and writing `Large`](evidence/sx-count-storage/README.md#where-the-first-read-allocates)
-took **6,443 requests vs 4,226** with a fresh output buffer.
-Forwarding it untouched took **4,018 vs 3,826** in the same test.
-See the earlier [forward](evidence/sx-record-forward/README.md) and
-[edit](evidence/sx-record-edit/README.md) comparisons and
-[why caching edited bytes slowed repeated writes](evidence/sx-record-cache/README.md).
+Reading, editing and writing `Large` took **6,418 requests vs 4,226**
+with a fresh output buffer. Forwarding it untouched took **4,018 vs
+3,826**. See the earlier [forward](evidence/sx-record-forward/README.md)
+and [edit](evidence/sx-record-edit/README.md) comparisons. The
+[1,024-byte string write control](evidence/sx-strings-runs/screen/README.md#what-changed-for-writes)
+also remains open.
 
 [Previous codec results](evidence/sx-codec/README.md) ·
 [Cost of reading the packed counts](evidence/sx-record-counts/README.md)
