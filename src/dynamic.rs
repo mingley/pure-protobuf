@@ -15,7 +15,7 @@ use crate::wire::{
     encode_zigzag64, key_len_value_len, read_fixed32, read_fixed64, read_len_bytes, tag_len,
     varint_len,
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
@@ -640,21 +640,8 @@ struct PoolInner {
     public_imports: BTreeMap<String, Vec<String>>,
     file_metadata: BTreeMap<String, FileMetadata>,
     symbol_metadata: BTreeMap<String, SymbolMetadata>,
-    /// Lazily compiled dynamic-parse tables (PK-18), keyed by descriptor
-    /// address and validated by pointer identity.
-    ///
-    /// Compile each owned descriptor on first use. A table entry pins the
-    /// descriptor's address until its registration is replaced or the pool drops.
+    /// Only descriptors registered in this pool can own a cached table.
     parse_tables: ParseTableCache,
-    /// Addresses of the live pool-owned message descriptors in `messages`.
-    ///
-    /// Only owned descriptors are cached in `parse_tables`: foreign and
-    /// hand-built descriptors compile fresh per parse, so `Arc::get_mut`
-    /// mutation between parses stays visible exactly as before (a cached
-    /// `Arc` would both block `get_mut` and serve a stale table). Mutated
-    /// only through `&mut self` paths alongside `messages`, so plain reads
-    /// from `parse_table_for` are sound.
-    owned_descs: HashSet<usize>,
 }
 
 impl Clone for PoolInner {
@@ -668,10 +655,8 @@ impl Clone for PoolInner {
             public_imports: self.public_imports.clone(),
             file_metadata: self.file_metadata.clone(),
             symbol_metadata: self.symbol_metadata.clone(),
-            parse_tables: ParseTableCache::default(),
-            // The clone shares the same descriptor allocations, so the same
-            // addresses stay owned.
-            owned_descs: self.owned_descs.clone(),
+            // Copy-on-write shares descriptor allocations but starts with cold tables.
+            parse_tables: ParseTableCache::new(&self.messages),
         }
     }
 }
@@ -681,82 +666,67 @@ fn parse_table_key(desc: &Arc<MessageDescriptor>) -> usize {
     Arc::as_ptr(desc) as usize
 }
 
-/// One cached table: the owning descriptor (pins its address) plus the table.
-type CachedTable = (Arc<MessageDescriptor>, Arc<DynamicTable>);
-
-/// Lazily populated pool parse-table cache: descriptor address to [`CachedTable`].
+/// A pool owns the registered descriptors, pinning the addresses used as keys.
+/// Registration and replacement require exclusive access. Readers may race
+/// for the two inline slots. Later types initialize independently.
 #[derive(Debug, Default)]
-#[allow(
-    clippy::disallowed_types,
-    reason = "short std RwLock critical sections (hash lookup only) in sync-only parse code; never held across await"
-)]
 struct ParseTableCache {
-    /// Many pools repeatedly parse the same root. Keep the first table
-    /// inline so those reads need neither a hash lookup nor a read lock.
-    first: OnceLock<CachedTable>,
-    others: std::sync::RwLock<HashMap<usize, CachedTable>>,
+    /// The first two warmed types skip the map lookup.
+    inline: [OnceLock<Arc<DynamicTable>>; 2],
+    /// Also serves as the membership index for pool-owned descriptors.
+    /// Inline types leave their map slots empty.
+    slots: HashMap<usize, OnceLock<Arc<DynamicTable>>>,
 }
 
-#[allow(
-    clippy::disallowed_types,
-    reason = "short std RwLock critical sections (hash lookup only) in sync-only parse code; never held across await"
-)]
 impl ParseTableCache {
-    /// Cache hit for `desc`, validated by pointer identity.
-    fn get(&self, key: usize, desc: &Arc<MessageDescriptor>) -> Option<Arc<DynamicTable>> {
-        if let Some((owner, table)) = self.first.get() {
-            if Arc::ptr_eq(owner, desc) {
-                return Some(table.clone());
-            }
+    fn new(messages: &BTreeMap<String, Arc<MessageDescriptor>>) -> Self {
+        Self {
+            inline: Default::default(),
+            slots: messages
+                .values()
+                .map(|d| (parse_table_key(d), OnceLock::new()))
+                .collect(),
         }
-        self.others
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(&key)
-            .filter(|(owner, _)| Arc::ptr_eq(owner, desc))
-            .map(|(_, table)| table.clone())
     }
 
-    /// Release the table of a replaced registration under exclusive pool access.
-    fn remove(&mut self, key: usize) {
-        if self
-            .first
-            .get()
-            .is_some_and(|(owner, _)| parse_table_key(owner) == key)
-        {
-            self.first.take();
-            return;
-        }
-        let tables = self
-            .others
-            .get_mut()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let _ = tables.remove(&key);
-    }
-
-    /// Publish `table` for `desc`, reusing a concurrently inserted table for
-    /// the same descriptor. Returns the table to use.
-    fn insert(
-        &self,
-        key: usize,
-        desc: &Arc<MessageDescriptor>,
-        table: Arc<DynamicTable>,
-    ) -> Arc<DynamicTable> {
-        let (owner, first) = self.first.get_or_init(|| (desc.clone(), table.clone()));
-        if Arc::ptr_eq(owner, desc) {
-            return first.clone();
-        }
-        let mut tables = self
-            .others
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some((owner, existing)) = tables.get(&key) {
-            if Arc::ptr_eq(owner, desc) {
-                return existing.clone();
+    fn table_for(&self, desc: &Arc<MessageDescriptor>) -> Option<&Arc<DynamicTable>> {
+        for hot in &self.inline {
+            if let Some(table) = hot.get() {
+                if Arc::ptr_eq(table.descriptor(), desc) {
+                    return Some(table);
+                }
             }
         }
-        tables.insert(key, (desc.clone(), table.clone()));
-        table
+        // Foreign descriptors may change between parses. Never pin them.
+        let slot = self.slots.get(&parse_table_key(desc))?;
+        // Compilation snapshots one type. Resolving children later in the
+        // parse prevents recursive schemas from reentering a OnceLock.
+        let compile = || Arc::new(compile_dynamic_table(desc));
+        // A replacement can leave a hole before a warm entry. Reuse the
+        // existing table before considering an empty inline slot.
+        if let Some(table) = slot.get() {
+            return Some(table);
+        }
+        for hot in &self.inline {
+            let table = hot.get_or_init(compile);
+            if Arc::ptr_eq(table.descriptor(), desc) {
+                return Some(table);
+            }
+        }
+        Some(slot.get_or_init(compile))
+    }
+
+    fn remove(&mut self, old: &Arc<MessageDescriptor>) {
+        for hot in &mut self.inline {
+            if hot
+                .get()
+                .is_some_and(|table| Arc::ptr_eq(table.descriptor(), old))
+            {
+                hot.take();
+                break;
+            }
+        }
+        self.slots.remove(&parse_table_key(old));
     }
 }
 
@@ -894,17 +864,11 @@ impl DescriptorPool {
     /// descriptors compile fresh per parse (through the per-parse memo), so
     /// descriptor mutation stays visible exactly as before.
     pub(crate) fn parse_table_for(&self, desc: &Arc<MessageDescriptor>) -> Arc<DynamicTable> {
-        let key = parse_table_key(desc);
-        if let Some(table) = self.inner.parse_tables.get(key, desc) {
-            return table;
-        }
-        let table = Arc::new(compile_dynamic_table(desc));
-        if !self.inner.owned_descs.contains(&key) {
-            // Foreign or hand-built: never cached, so later `Arc::get_mut`
-            // mutation stays visible (and the cache never pins it).
-            return table;
-        }
-        self.inner.parse_tables.insert(key, desc, table)
+        self.inner
+            .parse_tables
+            .table_for(desc)
+            .cloned()
+            .unwrap_or_else(|| Arc::new(compile_dynamic_table(desc)))
     }
 
     fn lookup_file_metadata(&self, file_name: &str) -> Option<&FileMetadata> {
@@ -1037,11 +1001,12 @@ impl DescriptorPool {
         let _ = inner.symbol_metadata.remove(&key);
         let arc = Arc::new(desc);
         if let Some(old) = inner.messages.insert(key, arc.clone()) {
-            let old_key = parse_table_key(&old);
-            inner.owned_descs.remove(&old_key);
-            inner.parse_tables.remove(old_key);
+            inner.parse_tables.remove(&old);
         }
-        inner.owned_descs.insert(Arc::as_ptr(&arc) as usize);
+        inner
+            .parse_tables
+            .slots
+            .insert(parse_table_key(&arc), OnceLock::new());
         arc
     }
 
@@ -1596,12 +1561,24 @@ impl DynamicMessage {
         // pool-less descriptors); nested types resolve through the per-parse
         // context, so no per-occurrence descriptor clones or pool lookups
         // remain on the hot path.
-        let table = DynamicParseCtx::load_table(pool.as_ref(), &self.desc);
-        let mut ctx = DynamicParseCtx::new(pool, &table);
+        // Borrow a cached root through the caller's pool for the entire
+        // merge. An uncached root lives in this frame for the same duration.
+        let local;
+        let table = match pool
+            .as_ref()
+            .and_then(|p| p.inner.parse_tables.table_for(&self.desc))
+        {
+            Some(cached) => cached,
+            None => {
+                local = Arc::new(compile_dynamic_table(&self.desc));
+                &local
+            }
+        };
+        let mut ctx = DynamicParseCtx::new(pool.as_ref(), table);
         let mut pos = 0;
         merge_dynamic_loop(
             &mut ctx,
-            &table,
+            table,
             self,
             data,
             &mut pos,
@@ -1609,9 +1586,9 @@ impl DynamicMessage {
             enforce_required,
             None,
         )?;
-        // Fresh reads move the caller's pool through the parser into the result.
+        // Fresh reads transfer the caller's pool to the result after validation.
         // Only an in-place merge needs a second handle during the parse.
-        self.pool = ctx.into_pool();
+        self.pool = pool;
         Ok(())
     }
 
@@ -4397,7 +4374,7 @@ fn resolve_pool(
         }
         resolved.insert(name, Arc::new(d));
     }
-    let owned_descs = resolved.values().map(|d| Arc::as_ptr(d) as usize).collect();
+    let parse_tables = ParseTableCache::new(&resolved);
     Ok(PoolInner {
         messages: resolved,
         enums: enum_arcs,
@@ -4407,8 +4384,7 @@ fn resolve_pool(
         public_imports: BTreeMap::new(),
         file_metadata: BTreeMap::new(),
         symbol_metadata,
-        parse_tables: ParseTableCache::default(),
-        owned_descs,
+        parse_tables,
     })
 }
 
@@ -4586,16 +4562,41 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_cold_types_keep_their_own_tables() {
+        let mut pool = DescriptorPool::new();
+        let types = ["First", "Second", "Third"]
+            .map(|name| pool.register_message(MessageDescriptor::builder(name).build()));
+        let start = std::sync::Barrier::new(types.len());
+        std::thread::scope(|scope| {
+            for desc in &types {
+                scope.spawn(|| {
+                    start.wait();
+                    let table = pool.parse_table_for(desc);
+                    assert!(Arc::ptr_eq(table.descriptor(), desc));
+                    assert!(Arc::ptr_eq(&table, &pool.parse_table_for(desc)));
+                });
+            }
+        });
+    }
+
+    #[test]
     fn concurrent_parse_tables_are_shared_only_by_the_owning_pool() {
         let mut pool = DescriptorPool::new();
         let desc = pool.register_message(MessageDescriptor::builder("study.Shared").build());
+        let second = pool.register_message(MessageDescriptor::builder("study.Second").build());
+        let later = pool.register_message(MessageDescriptor::builder("study.Later").build());
         let start = std::sync::Barrier::new(4);
         let tables = std::thread::scope(|scope| {
             let workers: Vec<_> = (0..4)
                 .map(|_| {
                     scope.spawn(|| {
                         start.wait();
-                        pool.parse_table_for(&desc)
+                        let first = pool.parse_table_for(&desc);
+                        start.wait();
+                        let next = pool.parse_table_for(&second);
+                        // Race a cold map entry after filling both inline slots.
+                        start.wait();
+                        (first, next, pool.parse_table_for(&later))
                     })
                 })
                 .collect();
@@ -4605,7 +4606,13 @@ mod tests {
                 .collect::<Vec<_>>()
         });
         let first = pool.parse_table_for(&desc);
-        assert!(tables.iter().all(|table| Arc::ptr_eq(&first, table)));
+        let next = pool.parse_table_for(&second);
+        let fallback = pool.parse_table_for(&later);
+        for (a, b, c) in tables {
+            assert!(Arc::ptr_eq(&first, &a));
+            assert!(Arc::ptr_eq(&next, &b));
+            assert!(Arc::ptr_eq(&fallback, &c));
+        }
 
         // Cloning shares the cache until a registration splits the pools.
         let mut other = pool.clone();
@@ -4623,12 +4630,17 @@ mod tests {
         let schema = |name| MessageDescriptor::builder(name).build();
         let first = pool.register_message(schema("First"));
         let second = pool.register_message(schema("Second"));
+        let third = pool.register_message(schema("Third"));
         let retired = Arc::downgrade(&pool.parse_table_for(&first));
         let cached = pool.parse_table_for(&second);
+        let fallback = pool.parse_table_for(&third);
         assert!(retired.upgrade().is_some());
 
         let replacement = pool.register_message(schema("First"));
         assert!(retired.upgrade().is_none());
+        // Neither a warm map entry nor the other inline entry should move
+        // into the hole left by the retired first type.
+        assert!(Arc::ptr_eq(&fallback, &pool.parse_table_for(&third)));
         assert!(Arc::ptr_eq(&cached, &pool.parse_table_for(&second)));
         // The original descriptor is now foreign and must not take the vacant slot.
         let foreign = pool.parse_table_for(&first);
@@ -4638,6 +4650,34 @@ mod tests {
         pool.register_message(schema("Second"));
         assert!(!Arc::ptr_eq(&cached, &pool.parse_table_for(&second)));
         assert!(Arc::ptr_eq(&warmed, &pool.parse_table_for(&replacement)));
+    }
+
+    #[test]
+    fn replacing_a_later_descriptor_releases_only_its_table() {
+        let mut pool = DescriptorPool::new();
+        let schema = |i| MessageDescriptor::builder(format!("study.Type{i}")).build();
+        let mut types: Vec<_> = (0..64).map(|i| pool.register_message(schema(i))).collect();
+        let tables: Vec<_> = types
+            .iter()
+            .map(|desc| Arc::downgrade(&pool.parse_table_for(desc)))
+            .collect();
+
+        let retired = Arc::downgrade(&types[32]);
+        types[32] = pool.register_message(schema(32));
+        assert!(retired.upgrade().is_none());
+        assert!(tables[32].upgrade().is_none());
+
+        let shared = pool.clone();
+        let mut split = shared.clone();
+        split.register_message(schema(64));
+        for (i, desc) in types.iter().enumerate() {
+            let table = pool.parse_table_for(desc);
+            if i != 32 {
+                assert!(Arc::ptr_eq(&table, &tables[i].upgrade().unwrap()));
+            }
+            assert!(Arc::ptr_eq(&table, &shared.parse_table_for(desc)));
+            assert!(!Arc::ptr_eq(&table, &split.parse_table_for(desc)));
+        }
     }
 
     #[test]

@@ -848,7 +848,7 @@ fn table_kind(field: &FieldDescriptor) -> FieldKind {
 #[cfg(feature = "reflect")]
 #[derive(Debug)]
 pub(crate) struct DynamicTable {
-    /// Owning descriptor, consulted only on resolution-cache misses.
+    /// Owning descriptor. Its address also identifies the table in the pool cache.
     desc: Arc<MessageDescriptor>,
     /// Field dispatch entries, sorted by number (see [`build_table`]).
     entries: Vec<FieldEntry>,
@@ -864,6 +864,13 @@ pub(crate) struct DynamicTable {
     /// entry with singular non-map key/value fields (see
     /// [`decode_dynamic_map_entry_direct`]).
     map_entry: Option<MapEntrySnap>,
+}
+
+#[cfg(feature = "reflect")]
+impl DynamicTable {
+    pub(crate) fn descriptor(&self) -> &Arc<MessageDescriptor> {
+        &self.desc
+    }
 }
 
 /// Snapshotted key/value shape of a map entry: entry indices plus the field
@@ -961,7 +968,7 @@ struct ResolvedNested {
 #[cfg(feature = "reflect")]
 #[derive(Debug)]
 pub(crate) struct DynamicParseCtx<'a> {
-    pool: Option<Arc<DescriptorPool>>,
+    pool: Option<&'a Arc<DescriptorPool>>,
     /// The outer merge frame already owns the root for this entire parse.
     root: &'a Arc<DynamicTable>,
     /// Additional compiled tables by descriptor address.
@@ -972,17 +979,13 @@ pub(crate) struct DynamicParseCtx<'a> {
 
 #[cfg(feature = "reflect")]
 impl<'a> DynamicParseCtx<'a> {
-    pub(crate) fn new(pool: Option<Arc<DescriptorPool>>, root: &'a Arc<DynamicTable>) -> Self {
+    pub(crate) fn new(pool: Option<&'a Arc<DescriptorPool>>, root: &'a Arc<DynamicTable>) -> Self {
         Self {
             pool,
             root,
             tables: Vec::new(),
             resolved: Vec::new(),
         }
-    }
-
-    pub(crate) fn into_pool(self) -> Option<Arc<DescriptorPool>> {
-        self.pool
     }
 
     #[inline]
@@ -1006,7 +1009,7 @@ impl<'a> DynamicParseCtx<'a> {
         if let Some((_, table)) = self.tables.iter().find(|(k, _)| *k == key) {
             return table.clone();
         }
-        let table = Self::load_table(self.pool.as_ref(), desc);
+        let table = Self::load_table(self.pool, desc);
         self.tables.push((key, table.clone()));
         table
     }
@@ -1028,7 +1031,7 @@ impl<'a> DynamicParseCtx<'a> {
             .desc
             .field(number)
             .ok_or_else(|| ParseError::new("table descriptor mismatch"))?;
-        let desc = crate::dynamic::field_message_desc(field, self.pool.as_ref())?;
+        let desc = crate::dynamic::field_message_desc(field, self.pool)?;
         let nested = self.table_for(&desc);
         self.resolved.push(ResolvedNested {
             key,
@@ -1351,7 +1354,7 @@ fn merge_dynamic_entry(
             (read_len_bytes(data, pos)?, &mut inner_pos, None)
         };
         let (desc, nested) = ctx.resolve_nested(table, index, number)?;
-        let (child, created) = msg.message_mut_prepared(number, desc, ctx.pool.as_ref())?;
+        let (child, created) = msg.message_mut_prepared(number, desc, ctx.pool)?;
         let result =
             merge_dynamic_loop(ctx, &nested, child, input, cursor, depth + 1, false, until);
         if result.is_err() && created {
@@ -1395,7 +1398,7 @@ fn decode_dynamic_leaf(
             let payload = read_len_bytes(data, pos)?;
             let (desc, nested) = ctx.resolve_nested(table, index, entry.number)?;
             let mut inner = DynamicMessage::new(desc);
-            if let Some(pool) = ctx.pool.clone() {
+            if let Some(pool) = ctx.pool.cloned() {
                 inner.set_pool(pool);
             }
             let mut inner_pos = 0;
@@ -1477,7 +1480,7 @@ fn decode_dynamic_group(
     }
     let (desc, nested) = ctx.resolve_nested(table, index, number)?;
     let mut inner = DynamicMessage::new(desc);
-    if let Some(pool) = ctx.pool.clone() {
+    if let Some(pool) = ctx.pool.cloned() {
         inner.set_pool(pool);
     }
     merge_dynamic_loop(
@@ -1520,7 +1523,7 @@ fn decode_dynamic_map_entry_temp(
 ) -> Result<Option<(MapKeyValue, Value)>, ParseError> {
     let entry_desc = entry_table.desc.clone();
     let mut parsed = DynamicMessage::new(entry_desc.clone());
-    if let Some(pool) = ctx.pool.clone() {
+    if let Some(pool) = ctx.pool.cloned() {
         parsed.set_pool(pool);
     }
     let mut entry_pos = 0;
@@ -1556,7 +1559,7 @@ fn decode_dynamic_map_entry_temp(
     }
     let value = match parsed.get_singular(2) {
         Some(value) => value.clone(),
-        None => crate::dynamic::default_value(val_field, ctx.pool.as_ref())?,
+        None => crate::dynamic::default_value(val_field, ctx.pool)?,
     };
     Ok(Some((key, value)))
 }
@@ -1687,7 +1690,7 @@ fn decode_dynamic_map_entry_direct(
     }
     let value = match val {
         Some(value) => value,
-        None => crate::dynamic::default_value(&snap.val_field, ctx.pool.as_ref())?,
+        None => crate::dynamic::default_value(&snap.val_field, ctx.pool)?,
     };
     Ok(Some((key, value)))
 }
@@ -1797,7 +1800,7 @@ fn merge_dynamic_message_set(
     };
     let (desc, nested) = ctx.resolve_nested(table, index, type_id)?;
     let oneof = table.oneof.get(index).and_then(|o| o.as_deref());
-    let (inner, created) = msg.message_mut_prepared(type_id, desc, ctx.pool.as_ref())?;
+    let (inner, created) = msg.message_mut_prepared(type_id, desc, ctx.pool)?;
     let mut inner_pos = 0;
     let result = merge_dynamic_loop(
         ctx,
