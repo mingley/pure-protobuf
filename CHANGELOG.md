@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- [Reflected reads](docs/evidence/reflection-shared-cache/README.md) now
+  borrow the root parse table. The first two message types skip the map
+  lookup once warm. Other types initialize independently. Descriptor pools
+  reserve a small slot per registered type, including types never read.
 - `DynamicMessage::parse_with_pool` [avoids two temporary references](docs/evidence/reflection-short-read/README.md)
   on fresh reads. The parser skips a second walk over scalar values when
   an initially empty message has no required fields and resolves no

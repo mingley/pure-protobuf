@@ -8551,6 +8551,67 @@
    ],
    "relates": [
     "PK-18"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "docs/evidence/reflection-shared-cache/README.md",
+    "Local dev-loop 89e9463ff207c9ec74c45390bc21efb2e983d3df to 073a4bf78f454c21030542be32f69e603b0112d9. Run python3 -B docs/evidence/reflection-shared-cache/results.py. With one reader and with four, 17/20 mixed inputs used less paired CPU in both runs. The second type used 14.76% fewer instructions for a packed ID and 10.93% fewer for scalar fields. Four-reader packed-ID CPU fell 30.3% and 26.4%, p99 fell 45.5% and 51.7%.",
+    "The independent prost-reflect 0.16.5 reader and both mixed binaries produced different timings. Four readers used less paired CPU than all three peer setups on 16/20 inputs across both runs. Nested reads lost on three cases. No 3× result held across peer setups. The main and repeat captures recorded 0 and 4,779 µs of cgroup throttling.",
+    "For 1,024 nine-field types registration held 32,712 more bytes and a fully warm pool 18,504 fewer. Scattered reads of 4,096 types used 1.5% more paired CPU. Follow up on sparsely used pools and mixed workload tails. The separate handle, table and descriptor comparisons are diagnostic and exclude setup.",
+    "The 17 original reads matched on requests and bytes, with unchanged instructions on empty input and fewer for 16 others. The 80 setup controls matched on allocation and retention. Replay both 17-input runs including python3 -B docs/evidence/reflection-empty-read/repeat.py docs/evidence/reflection-shared-cache. All 32 pool controls report registration and warmup costs separately.",
+    "At 073a4bf, 476 focused tests, 51 additional generated-code tests, 255 reflection checks each on Rust 1.85 and 1.100, four repeats of three concurrent tests, rustfmt and Clippy passed. The Google v35.1 runner passed 5,631 binary and JSON and 909 text cases in each of three runs through Edition 2023. No claim about generated bindings, transport or full parity."
+   ]
+  },
+  {
+   "id": "PK-18aa",
+   "title": "Measure the cost of registering many rarely read message types",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-18z"
+   ],
+   "read": [
+    "docs/evidence/reflection-shared-cache/",
+    "docs/evidence/reflection-short-read/",
+    "docs/evidence/reflection-empty-read/",
+    "src/dynamic.rs",
+    "src/table.rs",
+    "tests/dynamic_required_merge.rs"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "src/table.rs",
+    "tests/dynamic.rs",
+    "tests/dynamic_required_merge.rs",
+    "docs/evidence/reflection-large-pool/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Quantify cold memory and lookup costs in large, sparsely read descriptor pools. Test whether a more compact slot can reduce cold storage while retaining independent initialization and borrowed root tables. Keep a negative result if the tradeoff fails.",
+   "accept": [
+    "Reuse the two inline slots and the isolated prost-reflect control. Compare cold, ordered, bit-reversed and seeded random reads over 2 to 4,096 descriptors. Separate the number of registered types from the number warmed. Check ordinary FileDescriptorSet loads as well as registered types.",
+    "Compare one and four readers, CPU, p50, p99, instructions, requests and retained bytes. Repeat on a second CPU. Preserve first and second type results, nested and fixed32 controls and disclose all regressions against both the current and pre-PK-18z sources.",
+    "Bound storage per registered type and preserve replacement, foreign mutation, identity, clone isolation and concurrent first use. Recheck the 20 mixed and 17 original inputs, 80 setup and 32 pool controls. Apply the dev-loop rule and run conformance for runtime changes."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "clippy",
+    "docs-contract",
+    "conformance"
+   ],
+   "scoreboard": [
+    "A12",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-18"
    ]
   },
   {
