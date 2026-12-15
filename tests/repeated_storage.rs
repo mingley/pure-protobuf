@@ -551,6 +551,32 @@ fn packed_uint32_reservation_matches_scalar_growth_across_edits() {
 }
 
 #[test]
+fn short_uint32_counts_allocate_once_at_the_fifth_value() {
+    use pbrs::rt::{PackedCodec, VarintU32};
+    for n in 4..=8 {
+        for mask in 0..(1_u16 << n) {
+            let mut payload = Vec::new();
+            let mut original = Vec::new();
+            for idx in 0..n {
+                let value = if mask & (1 << idx) == 0 { 7 } else { 149 };
+                original.push(value);
+            }
+            VarintU32::encode(&original, &mut payload);
+            if payload.len() > 8 {
+                continue;
+            }
+            let mut values = Vec::new();
+            let (status, requests, bytes) =
+                measure_storage(|| VarintU32::decode(black_box(&payload), &mut values));
+            assert!(status.is_ok());
+            assert_eq!(values, original);
+            assert_eq!(requests, 1, "{payload:?}");
+            assert_eq!(bytes, if n == 4 { 16 } else { 32 });
+        }
+    }
+}
+
+#[test]
 fn packed_uint32_short_counts_grow_once_and_preserve_split_edits() {
     use pbrs::rt::{PackedCodec, VarintU32};
     // Four two-byte values alone only need four slots. A complete

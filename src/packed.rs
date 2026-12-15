@@ -200,18 +200,33 @@ fn decode_short_i32(buf: &[u8], out: &mut Vec<i32>) -> usize {
     prefix.len()
 }
 
-// Called for 9–15 bytes. With no adjacent continuation bits, the first
-// eight bytes contain at least four terminators. The last of those is at
-// byte seven or eight, so a terminated tail fits in one to eight bytes.
-// Scalar pushes would reach at least eight slots, even for overlong IDs.
+// Start a fresh short uint32 vector at the capacity scalar pushes
+// would reach. Keep caller storage and incomplete tails on the old path.
 #[inline]
 fn reserve_short_u32(buf: &[u8], out: &mut Vec<u32>) {
     if out.capacity() != 0 || *buf.last().unwrap() >= 0x80 {
         return;
     }
+    if buf.len() <= 8 {
+        // A terminated 5–8 byte run cannot overflow a varint. Overlay the
+        // two words so each continuation byte counts exactly once.
+        let lo = u32::from_le_bytes(*buf.first_chunk::<4>().unwrap());
+        let hi = u32::from_le_bytes(*buf.last_chunk::<4>().unwrap());
+        let bits = u64::from(lo) | (u64::from(hi) << (8 * (buf.len() - 4)));
+        // Each byte contributes zero or one. Multiplying by repeated
+        // ones sums those flags in the high byte with no carries.
+        let ones = 0x0101_0101_0101_0101;
+        let flags = (bits >> 7) & ones;
+        let extra = (flags.wrapping_mul(ones) >> 56) as usize;
+        *out = Vec::with_capacity(if buf.len() - extra > 4 { 8 } else { 4 });
+        return;
+    }
+    // For 9–15 bytes with no adjacent continuation bits in the first
+    // eight, at least four integers end by byte seven or eight. A
+    // terminated tail of at most eight bytes guarantees a fifth value.
     let first = u64::from_ne_bytes(*buf.first_chunk::<8>().unwrap());
     if first & (first >> 8) & 0x8080_8080_8080_8080 == 0 {
-        out.reserve(8);
+        *out = Vec::with_capacity(8);
     }
 }
 
@@ -257,7 +272,7 @@ macro_rules! varint_codec {
                 $(else if buf.len() >= 8 {
                     i = $short(buf, out);
                 })?
-                $(else if buf.len() >= 9 {
+                $(else if buf.len() >= 5 {
                     $reserve_short(buf, out);
                 })?
                 while i < buf.len() {
