@@ -44,6 +44,9 @@ vs 210,265 bytes** for slices. [Tail results varied](evidence/sx-count-read/READ
 We kept boxed child messages. A [private inline layout](evidence/sx-child-storage/README.md)
 cut `Large` full-read p50 by 10–12% in paired rechecks but used
 **16,000 extra bytes** when all 1,000 leaves were absent.
+[Preallocating a short list](evidence/sx-child-reserve/README.md)
+saved one request on eight children but slowed slice parsing on ten
+by 2.83% at p50. The parser keeps its existing growth policy.
 
 Reading, editing and writing `Large` took **6,418 requests vs 4,226**
 with a fresh output buffer. Forwarding it untouched took **4,018 vs

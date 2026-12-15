@@ -1,0 +1,8 @@
+["base", "large", "slice-drop", 16016, 1813312, 4, 24838054]
+["base", "large", "shared-drop", 16012, 1404992, 4, 24850310]
+["trial", "large", "slice-drop", 16016, 1813312, 4, 24838062]
+["trial", "large", "shared-drop", 16012, 1404992, 4, 24850318]
+["prost", "large", "slice-drop", 15248, 1414756, 4, 28344747]
+["prost", "large", "slice-read", 15248, 1414756, 4, 30506107]
+["prost", "large", "shared-drop", 15244, 1349220, 4, 28152206]
+["prost", "large", "shared-read", 15244, 1349220, 4, 30313566]

@@ -24340,6 +24340,73 @@
     "PK-32",
     "PK-33"
    ],
+   "status": "done",
+   "evidence": [
+    "Local dev-loop at 679f831bb1761be1769208ab9ce3053bc3cf3737, stock owned messages and Prost 0.14.6. See docs/evidence/sx-child-reserve/README.md. Replay with python3 -B docs/evidence/sx-child-reserve/measure_runs.py and the adjacent controls.py and details.py. A clean rebuild reproduced all allocation and retention rows, edits, cursor and error transcripts. All 75 repeated_storage tests passed with the regenerated trial.",
+    "Rejected bounded lookahead. In 124 operations 40 saved one request with unchanged live memory. Nested fell from 15 requests and 2,104 bytes to 14 and 1,544. Instructions fell 2.36–3.00% on its four operations but rose over 1% in ten controls. Ten-child slice drop p50 rose 2.83% in both runs. A malformed eighth child left the correct seven-child prefix but cost 560 extra bytes. The shipping parser is unchanged.",
+    "Shared Nested full read used 580 instructions windowing Leaf and zero without leaves. Large used 58,000. PK-33o checks whether those views can be skipped. This is separate from standard SX results and external qualification."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-33o",
+   "title": "Skip temporary shared input views for provably scalar-only children",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-33n"
+   ],
+   "read": [
+    "docs/evidence/sx-child-reserve/",
+    "docs/evidence/sx-child-storage/",
+    "src/codegen/boxed.rs",
+    "src/codegen/bytes.rs",
+    "src/codegen/parse.rs",
+    "src/lazy.rs",
+    "bench/sx/",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "src/codegen.rs",
+    "src/codegen/parse.rs",
+    "src/codegen/boxed.rs",
+    "src/codegen/bytes.rs",
+    "src/generated/",
+    "tests/codegen_compat.rs",
+    "docs/evidence/sx-child-windows/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure the cost of creating a shared Wire window in eager child merges when the emitted child parser only reads scalars from the slice. Start with a scratch consumer. Qualify a narrow generator change only if the compiler can prove eligibility, compatibility holds and controls pass. Preserve sharing for children that can retain backing data.",
+   "accept": [
+    "Test normal, owned and explicitly boxed generated consumers on slice and shared input. Compare singular, repeated and recursive children, empty, split, unknown, invalid and truncated fields, required checks and merge prefixes. Include external types, selected bytes, strings, nested messages, packed fields, maps and extensions as fallbacks where applicable. Check ownership, retained storage, clones and round trips. Never key the path to SX.",
+    "Compare generated Nested and Large with and without Leaf against the current generator and locked Prost. Record CPU, instructions, p50, p99, requests, bytes and live memory on parse, full read, edit and forward with interleaved orders and repeat controls. Require at least 2% fewer target instructions, no control growth over 1%, no extra allocations or retention and no repeatable timing loss. Distinguish shared performance from standard SX. For shipping changes check regeneration, MSRV, alloc-only, conformance, old generated consumers and the benchmark contract."
+   ],
+   "checks": [
+    "core-lib",
+    "parser",
+    "regen-check",
+    "conformance",
+    "devloop-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-33m",
+    "PK-33",
+    "PK-32"
+   ],
    "status": "pending",
    "evidence": []
   },
