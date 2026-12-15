@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="780"><text x="10" y="18">Callgrind Ir, Channelz JSON name lookup, 4096 iterations, cost.2, up to 32 callers visible</text>
+<g><title>index::batch 1809363</title><rect x="0" y="756" width="1200.0" height="21" fill="rgb(255,213,80)" stroke="white"/><text font-size="11" x="2" y="770">index::batch</text></g>
+<g><title>index::bench::&lt;pbrs::dynamic::MessageDescriptor&gt;::{closure#0} 1784771</title><rect x="0" y="734" width="1183.690171623936" height="21" fill="rgb(255,151,80)" stroke="white"/><text font-size="11" x="2" y="748">index::bench::&lt;pbrs::dynamic::MessageDescriptor&gt;::{closure#0}</text></g>
+<g><title>&lt;pbrs::dynamic::MessageDescriptor&gt;::field_by_name 1637315</title><rect x="0" y="712" width="1085.894870183595" height="21" fill="rgb(255,205,80)" stroke="white"/><text font-size="11" x="2" y="726">&lt;pbrs::dynamic::MessageDescriptor&gt;::field_by_name</text></g>
+<g><title>0x00000000001623e0 535937</title><rect x="0" y="690" width="355.4424402400182" height="21" fill="rgb(255,147,80)" stroke="white"/><text font-size="11" x="2" y="704">0x00000000001623e0</text></g>
+</svg>
