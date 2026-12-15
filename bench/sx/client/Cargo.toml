@@ -1,0 +1,27 @@
+[package]
+name = "client-pbrs"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+pbrs = { path = "../../.." }
+pbrs-grpc = { path = "../../../pbrs-grpc" }
+prost = "=0.14.6"
+serde_json = "1"
+tokio = { version = "=1.54.1", features = ["rt", "macros", "net", "time", "sync"] }
+tokio-stream = { version = "0.1", features = ["net"] }
+tonic = { version = "=0.14.9", features = ["tls-aws-lc"] }
+tonic-prost = "=0.14.9"
+
+[build-dependencies]
+pbrs = { path = "../../.." }
+tonic-prost-build = "=0.14.9"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"

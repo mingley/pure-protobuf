@@ -1,0 +1,65 @@
+import unittest
+
+import report
+
+
+def sample(case, client, phase, rep):
+    transport, load, kind = case
+    conns, depth = (1, 1) if load == "pingpong" else (16, 8)
+    seconds = 5 if phase == "time" else 3
+    rate = {"1": 4000, "2": 1000, "3": 2000}[rep]
+    row = dict(
+        impl="tonic", transport=transport, kind=kind, load=load,
+        cores="1", in_flight=conns * depth, rep=rep, errors=0,
+        calls=seconds * rate, calls_per_s=rate, seconds=seconds,
+        loadgen_cpu_s=seconds / 2, server_cpu_s=seconds, server_cpu_us_per_call=1e6 / rate,
+        server_rss_kb=5000, server_hwm_kb=5800, p50_us=40, p99_us=100, p999_us=200,
+    )
+    row["pass"] = phase
+    if client != "loadgen":
+        row.update(client=client, conns=conns, depth=depth, threads=1, warmup=2,
+                   payload_bytes=54, framed_bytes_per_direction=59, client_rss_kb=5000,
+                   client_hwm_kb=5100, client_cpu_us_per_call=5e5 / rate)
+    if phase == "alloc":
+        row.update(dict.fromkeys(report.ALLOC_FIELDS, 3))
+    return row
+
+
+class ReportTest(unittest.TestCase):
+    def setUp(self):
+        self.rows = [sample(*key) for key in report.schedule()]
+
+    def test_complete_and_median_keeps_corresponding_counters(self):
+        data = report.read(self.rows, "tonic")
+        self.assertEqual(len(data), 88)
+        row = report.median(data, report.CASES[0], "pbrs")
+        self.assertEqual(row["rep"], "3")
+        self.assertEqual(row["client_cpu_us_per_call"], 250)
+
+    def test_rejects_missing_duplicated_or_reordered_samples(self):
+        for rows in [self.rows[:-1], self.rows + self.rows[:1],
+                     [self.rows[1], *self.rows[1:]], self.rows[::-1]]:
+            with self.assertRaises(ValueError):
+                report.read(rows, "tonic")
+
+    def test_rejects_wrong_geometry_instrumentation_and_corrupted_samples(self):
+        for i, field, value in [
+            (0, "client", "tonic"), (2, "client", "loadgen"), (0, "errors", 1),
+            (0, "warmup", 0.3), (0, "seconds", 0.35), (0, "impl", "go"),
+            (0, "threads", 2), (0, "client_allocs_per_call", 3),
+            (0, "payload_bytes", 53), (0, "framed_bytes_per_direction", 54),
+            (6, "depth", 4), (6, "conns", 8), (6, "in_flight", 1),
+            (0, "p99_us", 20), (0, "p50_us", float("nan")),
+            (0, "client_cpu_us_per_call", 20), (2, "server_cpu_us_per_call", 15),
+            (2, "calls_per_s", 2500), (2, "calls", 0), (2, "loadgen_cpu_s", float("inf")),
+            (-1, "client_alloc_bytes_per_call", 0), (-1, "allocs_per_call", None),
+        ]:
+            with self.subTest(field=field, i=i):
+                rows = self.rows.copy()
+                rows[i] = {**rows[i], field: value}
+                with self.assertRaises(ValueError):
+                    report.read(rows, "tonic")
+
+
+if __name__ == "__main__":
+    unittest.main()
