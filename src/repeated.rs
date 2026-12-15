@@ -82,8 +82,13 @@ impl<T> Repeated<T> {
                 values.reserve(count);
                 values
             }
-            // Preserve the initial four slots for short runs of strings.
-            None => self.0.insert(Box::new(Vec::with_capacity(count.max(4)))),
+            None => {
+                // Preserve the scalar path's allocation order and its four
+                // initial slots for small runs.
+                let values = self.0.insert(Box::default());
+                **values = Vec::with_capacity(count.max(4));
+                values
+            }
         }
     }
 

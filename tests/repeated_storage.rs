@@ -2780,6 +2780,17 @@ fn long_string_runs_respect_wire_boundaries() {
     // reader. An overlong tag ends lookahead, then starts another run.
     let mut long = Vec::new();
     encode_len_field(&mut long, 1, &[b'x'; 257]);
+    // The first length is outside the checked range. A two-byte varint
+    // there still permits one check across these 64 complete strings.
+    let mut first_long = long.clone();
+    first_long.extend_from_slice(&b"\x0a\x01x".repeat(63));
+    for parsed in [
+        FieldMask::parse(&first_long),
+        FieldMask::parse_bytes(Bytes::copy_from_slice(&first_long)),
+    ] {
+        assert_eq!(parsed.unwrap().serialize().unwrap(), first_long);
+    }
+
     for (middle, canonical) in [
         (long.as_slice(), long.as_slice()),
         (b"\x0a\x81\x00b", b"\x0a\x01b".as_slice()),
