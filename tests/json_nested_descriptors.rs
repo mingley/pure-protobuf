@@ -265,6 +265,41 @@ fn ignored_keys_are_unique_after_unescaping_and_preserve_the_depth_limit() {
 }
 
 #[test]
+fn ignored_values_follow_the_same_rules_as_the_json_parser() {
+    for (fragment, valid) in [
+        (
+            r#"[true,false,null,-1,18446744073709551616,1e400,"\uD83E\uDDEA"]"#,
+            true,
+        ),
+        (r#"[{"x":1},{"\u0078":2,"nested":{"x":3}}]"#, true),
+        (r#"{"\u0024serde_json::private::Number":"42"}"#, true),
+        (r#"{"k":1,"$serde_json::private::Number":"literal"}"#, true),
+        (r#"[{"x":1,"y":{},"\u0078":2}]"#, false),
+        (r#"{"x":{"k":0,"k":null}}"#, false),
+        (r#"{"\uD800":0}"#, false),
+        (r#"["\uD800"]"#, false),
+        (r#"{"x":"\q"}"#, false),
+        (r#"[01]"#, false),
+        (r#"{"$serde_json::private::Number":"01"}"#, false),
+        (r#"{"$serde_json::private::Number":42}"#, false),
+        (r#"{"$serde_json::private::Number":"42","x":3}"#, false),
+    ] {
+        for input in [
+            format!(r#"{{"extra":{fragment},"scalar":7}}"#),
+            format!(r#"{{"scalar":7,"extra":{fragment}}}"#),
+        ] {
+            assert_eq!(pbrs::json::parse(&input).is_ok(), valid, "{input}");
+            assert!(decode(&input, false).is_err(), "{input}");
+            let result = decode(&input, true);
+            assert_eq!(result.is_ok(), valid, "{input}");
+            if let Ok(parsed) = result {
+                assert_eq!(parsed.get_singular(5), Some(&Value::Int32(7)), "{input}");
+            }
+        }
+    }
+}
+
+#[test]
 fn ordinary_messages_require_objects_and_keep_arbitrary_precision() {
     for input in [
         r#"{"$serde_json::private::Number":"42"}"#,

@@ -316,19 +316,20 @@ pub(crate) fn decode(
     Ok(msg)
 }
 
-// Null, empty and ignored enum values may leave no field in the message.
+// Track resolved field numbers even if the value isn't stored, and
+// ignored names after unescaping. A single entry needs no set allocation.
 #[derive(Default)]
-struct SeenFields {
-    first: Option<u32>,
-    rest: BTreeSet<u32>,
+struct SeenFields<T> {
+    first: Option<T>,
+    rest: BTreeSet<T>,
 }
 
-impl SeenFields {
-    fn insert(&mut self, number: u32) -> bool {
-        if let Some(first) = self.first {
-            first != number && self.rest.insert(number)
+impl<T: Ord> SeenFields<T> {
+    fn insert(&mut self, key: T) -> bool {
+        if let Some(first) = &self.first {
+            first != &key && self.rest.insert(key)
         } else {
-            self.first = Some(number);
+            self.first = Some(key);
             true
         }
     }
@@ -349,8 +350,15 @@ impl<'de> Visitor<'de> for RootMessage<'_> {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        let Some(first) = map.next_key::<String>()? else {
+            return Ok(Ok(()));
+        };
+        if first == NUMBER_MARKER {
+            return Ok(Err(ParseError::new("expected a message, found a number")));
+        }
+        let mut next = Some(first);
         let mut seen = SeenFields::default();
-        let mut ignored = BTreeSet::new();
+        let mut ignored = SeenFields::default();
         let mut oneofs = JsonMap::new();
         let mut pending = None;
         let mut decode = |field: &FieldDescriptor, value: &Json| {
@@ -362,23 +370,29 @@ impl<'de> Visitor<'de> for RootMessage<'_> {
                 self.pool.cloned(),
             )
         };
-        let mut next = map.next_key::<String>()?;
-        if next.as_ref().is_some_and(|key| key == NUMBER_MARKER) {
-            return Ok(Err(ParseError::new("expected a message, found a number")));
-        }
         while let Some(key) = next {
-            // Read through JsonNoDup even for ignored fields. Look ahead so
-            // repeated names fail before constructing their child messages.
+            // Resolve early only when we may skip materializing a value.
+            let resolved = if self.ignore_unknown {
+                let Some(field) = self.desc.field_by_name(&key) else {
+                    if !ignored.insert(key) {
+                        return Ok(Err(ParseError::new("duplicate json field")));
+                    }
+                    map.next_value::<IgnoredJson>()?;
+                    next = map.next_key()?;
+                    continue;
+                };
+                Some(field)
+            } else {
+                None
+            };
             let JsonNoDup(value) = map.next_value()?;
             next = map.next_key()?;
+            // Fail on repeated names before constructing child messages.
             if next.as_ref().is_some_and(|k| *k == key) {
                 return Ok(Err(ParseError::new("duplicate json key")));
             }
-            let Some(field) = self.desc.field_by_name(&key) else {
-                if !self.ignore_unknown || !ignored.insert(key) {
-                    return Ok(Err(ParseError::new("unknown or duplicate json field")));
-                }
-                continue;
+            let Some(field) = resolved.or_else(|| self.desc.field_by_name(&key)) else {
+                return Ok(Err(ParseError::new("unknown json field")));
             };
             if !seen.insert(field.number) {
                 return Ok(Err(ParseError::new("duplicate json field")));
@@ -425,6 +439,68 @@ fn parse_json_no_dup(s: &str) -> Result<Json, ParseError> {
     de.end()
         .map_err(|_| ParseError::new("trailing json data"))?;
     Ok(v.0)
+}
+
+// serde's IgnoredAny can skip duplicate names and malformed escapes. Use
+// the ordinary deserializer at every depth, retaining only names per object.
+struct IgnoredJson;
+
+impl<'de> Deserialize<'de> for IgnoredJson {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(Self)
+    }
+}
+
+impl<'de> Visitor<'de> for IgnoredJson {
+    type Value = Self;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("json value")
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_i64<E>(self, _: i64) -> Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_u64<E>(self, _: u64) -> Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_f64<E>(self, _: f64) -> Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_str<E: de::Error>(self, _: &str) -> Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_unit<E>(self) -> Result<Self, E> {
+        Ok(self)
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self, A::Error> {
+        while seq.next_element::<Self>()?.is_some() {}
+        Ok(self)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self, A::Error> {
+        let mut keys = SeenFields::default();
+        while let Some(key) = map.next_key::<String>()? {
+            if keys.first.is_none() && key == NUMBER_MARKER {
+                read_number(&mut map)?;
+                return Ok(self);
+            }
+            if !keys.insert(key) {
+                return Err(de::Error::custom("duplicate json key"));
+            }
+            map.next_value::<Self>()?;
+        }
+        Ok(self)
+    }
+}
+
+// serde_json represents arbitrary-precision numbers as a single map entry.
+fn read_number<'de, A: MapAccess<'de>>(map: &mut A) -> Result<Number, A::Error> {
+    let n: String = map.next_value()?;
+    n.parse().map_err(de::Error::custom)
 }
 
 struct JsonNoDup(Json);
@@ -480,9 +556,7 @@ impl<'de> Visitor<'de> for JsonNoDupVisitor {
             return Ok(Json::Object(JsonMap::new()));
         };
         if first == NUMBER_MARKER {
-            let n: String = map.next_value()?;
-            let num = n.parse::<Number>().map_err(de::Error::custom)?;
-            return Ok(Json::Number(num));
+            return read_number(&mut map).map(Json::Number);
         }
         let mut obj = JsonMap::new();
         let first_v: JsonNoDup = map.next_value()?;

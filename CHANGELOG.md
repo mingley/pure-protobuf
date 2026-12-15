@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- With unknown fields enabled, the dynamic JSON reader now validates
+  ignored values at the message root without building their arrays or
+  objects. Duplicate names, malformed escapes and excessive nesting still
+  fail the read.
 - Dynamic JSON reads now decode ordinary messages one field at a time,
   skipping the top-level JSON object allocation. Unknown fields still
   undergo duplicate-key checks, including inside nested values.
