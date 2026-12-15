@@ -27,9 +27,12 @@ against Prost's 79.64–79.74 ns, up from a [1.03–1.06× lead](evidence/sx-sma
 to **1.79–1.90×**. The [25-byte string now fits inline](evidence/sx-string-storage/README.md#storage-policy),
 saving one allocation when parsing from a slice.
 
-`Strings` decode was closest at 1.07–1.08×. `Large` encode reached
-2.88–2.98×. Only `Numbers` cleared 3× in both orders. Standard
-encode reuses the parsed message and its output buffer.
+[Repeating both orders](evidence/sx-strings-decode/README.md#standard-sx-recheck)
+with the same binaries put `Strings` decode closest at **1.05×**.
+Only `Numbers` cleared 3× in both orders. Standard encode reuses the
+parsed message and its output buffer. [Checking UTF-8 in batches](evidence/sx-strings-decode/README.md#next-test)
+cut `Strings` decode CPU by 28% in a prototype. A sparse input got
+slower at p99, so the shipping parser still checks each string.
 
 [Editing `Large`](evidence/sx-record-edit/README.md) is a separate test.
 Parsing, summing, appending to every record and writing a new buffer

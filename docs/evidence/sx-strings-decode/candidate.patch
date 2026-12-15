@@ -1,0 +1,109 @@
+--- a/src/lazy.rs
++++ b/src/lazy.rs
+@@ -323,0 +324,39 @@
++        Self::checked_storage::<true>(slot, data, rel_start, rel_end)
++    }
++
++    /// The generated scanner has proved all intervening headers are ASCII.
++    /// Retry the checked merge from its original cursor on a UTF-8 error.
++    #[doc(hidden)]
++    pub fn try_push_run(
++        values: &mut crate::Repeated<Self>,
++        slot: &mut Option<Wire>,
++        data: &[u8],
++        first: core::ops::Range<usize>,
++        limit: usize,
++    ) -> Result<bool, ParseError> {
++        let (mut start, mut end) = (first.start, first.end);
++        if require_utf8(&data[start..limit]).is_err() {
++            return Ok(false);
++        }
++        loop {
++            // ASCII separates payloads, so valid scalar values cannot straddle
++            // two fields. No assumption about separators outside this run.
++            if end != limit && (data[end] >= 128 || data[end + 1] >= 128) {
++                return Err(ParseError::new("expected a one-byte tag and length"));
++            }
++            values.push(Self::checked_storage::<false>(slot, data, start, end)?);
++            if end == limit {
++                return Ok(true);
++            }
++            start = end + 2;
++            end = start + usize::from(data[end + 1]);
++        }
++    }
++
++    #[inline]
++    fn checked_storage<const VERIFY: bool>(
++        slot: &mut Option<Wire>,
++        data: &[u8],
++        rel_start: usize,
++        rel_end: usize,
++    ) -> Result<Self, ParseError> {
+@@ -326 +365 @@
+-            if !s.is_ascii() {
++            if VERIFY && !s.is_ascii() {
+@@ -335 +374,3 @@
+-            require_utf8(s)?;
++            if VERIFY {
++                require_utf8(s)?;
++            }
+@@ -344 +385,3 @@
+-            require_utf8(s)?;
++            if VERIFY {
++                require_utf8(s)?;
++            }
+@@ -354 +397,3 @@
+-            require_utf8(s)?;
++            if VERIFY {
++                require_utf8(s)?;
++            }
+@@ -362 +407 @@
+-            if !s.is_ascii() {
++            if VERIFY && !s.is_ascii() {
+@@ -367 +412,3 @@
+-        require_utf8(s)?;
++        if VERIFY {
++            require_utf8(s)?;
++        }
+--- a/src/codegen/parse.rs
++++ b/src/codegen/parse.rs
+@@ -872 +872,7 @@
+-pub(crate) fn emit_repeated_len_run(src: &mut String, num: u32, st: &str, push: &str) {
++pub(crate) fn emit_repeated_len_run(
++    src: &mut String,
++    num: u32,
++    st: &str,
++    push: &str,
++    checked_string: bool,
++) {
+@@ -874,0 +881,12 @@
++    let (init, reject, fast, close) = if checked_string && width == 1 {
++        (
++            "let mut short_headers = true;",
++            "short_headers = false;",
++            format!(
++                "if short_headers && count >= 8 && {runtime}::rt::LazyStr::try_push_run(&mut {st}, wire, data, s..e, run_end)? {{ *pos = run_end; }} else {{ "
++            ),
++            "}",
++        )
++    } else {
++        ("", "", String::new(), "")
++    };
+@@ -883 +901 @@
+-            let mut count = 1;
++            let mut count = 1;{init}
+@@ -888 +906 @@
+-                }} else {{
++                }} else {{{reject}
+@@ -898 +916 @@
+-            loop {{
++            {fast}loop {{
+@@ -910 +928 @@
+-            }}
++            }}{close}
+@@ -957 +975 @@
+-            emit_repeated_len_run(src, num, &st, &lazy_str_from_parse(f));
++            emit_repeated_len_run(src, num, &st, &lazy_str_from_parse(f), f.utf8_validate);
+@@ -967,0 +986 @@
++                false,

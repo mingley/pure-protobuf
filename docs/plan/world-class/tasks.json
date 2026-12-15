@@ -1146,7 +1146,8 @@
    "cards": [
     "PK-09",
     "PK-15",
-    "PK-33e"
+    "PK-33e",
+    "PK-33g"
    ]
   },
   {
@@ -23866,6 +23867,71 @@
    ],
    "relates": [
     "PK-15",
+    "SB-34b"
+   ],
+   "status": "done",
+   "evidence": [
+    "At 6b2507e4bfe7bcac409150637ca96e5a909685a9, see docs/evidence/sx-strings-decode/README.md. Replay with python3 -B docs/evidence/sx-strings-decode/measure.py and the --trial and --single switches. Both standard orders led Prost 0.14.6 in 10/10 medians. Strings decode was closest at 1.050–1.053x. Only Numbers cleared 3x in both orders. Local dev-loop on reconstructed SX fixtures.",
+    "Of 89 requests, 87 copied sparse strings. The full message retained 9,969 vs 7,391 bytes for Prost. Detaching only the first string left 49 bytes either way. Sparse slice clones lost 12/12 CPU pairs for ASCII and multibyte inputs. Use these controls for PK-32.",
+    "An isolated batched UTF-8 prototype cut SX slice decode CPU from 4,665 to 3,359 ns and instructions from 62,729 to 46,138. Both builds passed 2,070 merge sequences on both input types. All 84 allocation and 14 retention comparisons matched. Sparse slice p99 rose from 1,478 to 1,582 ns on single calls. No runtime change. PK-33g tests a narrower gate."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-33g",
+   "title": "Qualify batched UTF-8 checks for long repeated string runs",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-33f"
+   ],
+   "read": [
+    "docs/evidence/sx-strings-decode/",
+    "docs/evidence/sx-string-storage/",
+    "docs/benchmark-contract.md",
+    "bench/sx/",
+    "src/codegen/parse.rs",
+    "src/lazy.rs",
+    "src/repeated.rs"
+   ],
+   "write": [
+    "src/lazy.rs",
+    "src/codegen/parse.rs",
+    "src/generated/",
+    "tests/string_arm.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/sx-strings-runs/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Test a narrower gate for batched UTF-8 validation using ordinary message structure. Check bounds and separators without relying on unchecked caller promises. Preserve merge errors and cursor position, the unchecked proto2 path, retention and generated consumer compatibility. Keep the decoder unchanged if the controls regress.",
+   "accept": [
+    "Check short and long runs, mixed fields, invalid UTF-8 at every position, split characters, malformed and overlong lengths and tags, tags wider than one byte, proto2 NONE and slice and shared input. Exercise merge into a populated message and regeneration. Run stable, MSRV, alloc-only, codegen compatibility and Google conformance.",
+    "Rerun SX in both orders and PK-33f controls, including 1,024 and 1,025 byte frames and single-operation tails. Profile around the candidate boundary. Require at least 2% fewer target instructions, no control increase over 1%, no repeatable tail loss and no allocation or retention growth. Keep the sparse clone loss with PK-32."
+   ],
+   "checks": [
+    "core-lib",
+    "parser",
+    "regen-check",
+    "conformance",
+    "devloop-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-15",
+    "PK-32",
     "SB-34b"
    ],
    "status": "pending",
