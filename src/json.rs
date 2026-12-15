@@ -561,7 +561,8 @@ impl<'de> Visitor<'de> for JsonNoDupVisitor {
         let mut obj = JsonMap::new();
         let first_v: JsonNoDup = map.next_value()?;
         obj.insert(first, first_v.0);
-        while let Some((k, JsonNoDup(v))) = map.next_entry()? {
+        while let Some(k) = map.next_key::<String>()? {
+            let JsonNoDup(v) = map.next_value()?;
             // A duplicate discards the whole object, so we can check the replaced value.
             if obj.insert(k, v).is_some() {
                 return Err(de::Error::custom("duplicate json key"));
