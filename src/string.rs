@@ -102,7 +102,9 @@ impl fmt::Display for ProtoStr {
     }
 }
 
-const INLINE_CAP: usize = 23;
+// The tag and length use two bytes. A 26-byte payload keeps the
+// existing 28-byte layout on ARM32 and 32-byte layout on x86-64.
+pub(crate) const INLINE_CAP: usize = 26;
 
 #[derive(Clone)]
 #[repr(u8)]
@@ -140,8 +142,12 @@ impl ProtoString {
                 data,
             })
         } else {
-            Self(Repr::Heap(bytes.to_vec()))
+            Self::heap_copy(bytes)
         }
+    }
+
+    pub(crate) fn heap_copy(bytes: &[u8]) -> Self {
+        Self(Repr::Heap(bytes.to_vec()))
     }
 
     pub fn as_view(&self) -> &ProtoStr {
@@ -464,5 +470,27 @@ impl<'msg> IntoView<'msg> for &'msg [u8] {
         'msg: 'shorter,
     {
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ProtoString, Repr};
+
+    #[test]
+    fn owned_string_storage_and_clear_at_inline_capacity() {
+        for len in [23, 24, 25, 26, 27, 80] {
+            let text = "x".repeat(len);
+            for original in [
+                ProtoString::from(text.clone()),
+                ProtoString::from_bytes(text.as_bytes()),
+            ] {
+                assert_eq!(matches!(original.0, Repr::Inline { .. }), len <= 26);
+                let mut copy = original.clone();
+                copy.clear();
+                assert!(copy.is_empty());
+                assert_eq!(original.as_bytes(), text.as_bytes());
+            }
+        }
     }
 }

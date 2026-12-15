@@ -70,12 +70,28 @@ impl Wire {
         if data.is_empty() {
             return Self::empty();
         }
+        Self::private(Self::copy_buffer(data), 0, u32_offset(data.len(), 0))
+    }
+
+    fn copy_buffer(data: &[u8]) -> Arc<[u8]> {
         crate::copy_counts::note_wire(data.len());
-        let buf: Arc<[u8]> = Arc::from(data);
-        let end = u32_offset(buf.len(), 0);
+        Arc::from(data)
+    }
+
+    fn private(buf: Arc<[u8]>, start: u32, end: u32) -> Self {
         Self {
-            inner: WireInner::Private { buf, start: 0, end },
+            inner: WireInner::Private { buf, start, end },
         }
+    }
+
+    /// Make a private parent and its first nonempty window together.
+    /// The caller has already sliced the same range from `data`.
+    fn first_window(slot: &mut Option<Self>, data: &[u8], start: usize, end: usize) -> Self {
+        debug_assert!(slot.is_none() && start < end && end <= data.len());
+        let limit = u32_offset(data.len(), 0);
+        let buf = Self::copy_buffer(data);
+        *slot = Some(Self::private(Arc::clone(&buf), 0, limit));
+        Self::private(buf, u32_offset(0, start), u32_offset(0, end))
     }
 
     /// Share `data` without copying. No copy counter fires: this is the
@@ -188,13 +204,11 @@ impl Wire {
                 let base = *start as usize;
                 debug_assert!(base + rel_end <= *end as usize);
                 debug_assert!(rel_start <= rel_end);
-                Self {
-                    inner: WireInner::Private {
-                        buf: Arc::clone(buf),
-                        start: u32_offset(base, rel_start),
-                        end: u32_offset(base, rel_end),
-                    },
-                }
+                Self::private(
+                    Arc::clone(buf),
+                    u32_offset(base, rel_start),
+                    u32_offset(base, rel_end),
+                )
             }
             WireInner::Shared { bytes, root_len } => {
                 debug_assert!(rel_end <= bytes.len());
@@ -223,7 +237,7 @@ pub enum LazyStr {
 }
 
 impl LazyStr {
-    /// Matches [`ProtoString`] SSO. Inline copies do not keep a [`Wire`].
+    /// Always copy this much inline, even when a parent window exists.
     const INLINE: usize = 23;
     /// Strings at or below this size copy into exact [`ProtoString`]
     /// storage whenever they would otherwise pin a much larger parent
@@ -294,8 +308,9 @@ impl LazyStr {
     /// copy-and-validate payload [`Wire`] above it (`name_4kib`). Sparse
     /// fields (under a quarter of the frame) in frames over 1024 bytes
     /// copy the same way instead of pinning the large parent (PK-15).
-    /// Dense medium fields in small frames (kernel `strings`) still share
-    /// the parent frame instead of one Arc each.
+    /// For other fields, reuse any existing parent. Before the first
+    /// private parent copy, a 24–26 byte field can still fit inline
+    /// if at most 26 bytes of the message remain.
     ///
     /// proto3 / `utf8_validation = VERIFY`. proto2 NONE uses
     /// [`Self::from_parse_span_unchecked`].
@@ -327,19 +342,32 @@ impl LazyStr {
             || (data.len() > Self::LARGE_FRAME && s.len().saturating_mul(4) < data.len());
         if s.len() <= Self::MEDIUM_OWNED_COPY && copy_exact {
             require_utf8(s)?;
-            let _ = slot;
-            return Ok(Self::from_bytes(s));
+            // Keep exact copies out of line. Repeated writes of sparse
+            // fields can use their stored pointer and length directly.
+            return Ok(Self::Owned(ProtoString::heap_copy(s)));
         }
         if copy_exact {
             let _ = slot;
             return Ok(Self::Wire(Wire::from_utf8_payload(s)?));
         }
+        if let Some(parent) = slot.as_ref() {
+            require_utf8(s)?;
+            return Ok(Self::from_span(parent, rel_start, rel_end));
+        }
+        // Avoid copying an entire frame for a short string. Keep the
+        // parent available to eager children if the remaining input
+        // could still contain a string too large to inline.
+        if s.len() <= crate::string::INLINE_CAP && data.len() - rel_end <= crate::string::INLINE_CAP
+        {
+            if !s.is_ascii() {
+                require_utf8(s)?;
+            }
+            return Ok(Self::from_bytes(s));
+        }
         require_utf8(s)?;
-        Ok(Self::from_span(
-            Wire::ensure(slot, data),
-            rel_start,
-            rel_end,
-        ))
+        Ok(Self::Wire(Wire::first_window(
+            slot, data, rel_start, rel_end,
+        )))
     }
 
     /// Same copy strategy as [`Self::from_parse_span`], no UTF-8 check.
@@ -1180,17 +1208,33 @@ mod tests {
     }
 
     #[test]
-    fn from_parse_span_medium_shares_parent_frame() {
-        let mut data = vec![0u8; 163];
-        data[10..34].fill(b'x');
-        let mut slot = None;
-        let s = LazyStr::from_parse_span(&mut slot, &data, 10, 34).unwrap();
-        assert_eq!(s.as_bytes(), &[b'x'; 24]);
-        assert!(
-            slot.is_some(),
-            "medium string in a larger message shares the parent Wire"
-        );
-        assert!(matches!(s, LazyStr::Wire(_)));
+    fn checked_string_uses_inline_space_before_copying_a_parent() {
+        for len in [23, 24, 25, 26, 27, 80] {
+            let end = 10 + len;
+            for remaining in [0, 26, 27, 80] {
+                let mut data = vec![0u8; end + remaining];
+                data[10..end].fill(b'x');
+                for mut slot in [
+                    None,
+                    Some(Wire::from_slice(&data)),
+                    Some(Wire::from_bytes(bytes::Bytes::copy_from_slice(&data))),
+                ] {
+                    let had_parent = slot.is_some();
+                    let inline = len <= 23 || (len <= 26 && !had_parent && remaining <= 26);
+                    let field = LazyStr::from_parse_span(&mut slot, &data, 10, end).unwrap();
+                    assert_eq!(slot.is_some(), had_parent || !inline);
+                    if !inline {
+                        let parent = slot.as_ref().unwrap().as_slice();
+                        assert_eq!(parent, data.as_slice());
+                        assert!(core::ptr::eq(field.as_bytes(), &parent[10..end]));
+                    }
+                    drop(slot);
+                    assert_eq!(field.as_bytes(), &data[10..end]);
+                    assert_eq!(matches!(field, LazyStr::Owned(_)), inline);
+                    assert_eq!(matches!(field, LazyStr::Wire(_)), !inline);
+                }
+            }
+        }
     }
 
     #[test]

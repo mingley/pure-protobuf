@@ -15,7 +15,7 @@
     unreachable_pub,
     reason = "integration tests are sync; generated fixtures live in the test crate"
 )]
-use pbrs::gencode::TestAllTypesProto3;
+use pbrs::gencode::{TestAllTypesProto2, TestAllTypesProto3};
 use pbrs::rt::{LazyBytes, LazyStr, Wire, require_utf8};
 use pbrs::{Parse, Serialize};
 use std::time::Instant;
@@ -130,23 +130,62 @@ fn checked_string_matches_utf8_at_inline_boundaries() {
         b"\xed\xa0\x80",
         b"\xf4\x90\x80\x80",
     ];
-    for len in 1..=24u8 {
+    for len in 1..=31u8 {
         let mut original = vec![(14 << 3) | 2, len]; // TestAllTypesProto3.optional_string
         original.resize(2 + usize::from(len), b'a');
         for fragment in fragments.iter().filter(|f| f.len() <= usize::from(len)) {
             for start in 2..=original.len() - fragment.len() {
                 let mut wire = original.clone();
                 wire[start..start + fragment.len()].copy_from_slice(fragment);
-                let parsed = TestAllTypesProto3::parse(&wire);
-                match std::str::from_utf8(&wire[2..]) {
-                    Ok(expected) => {
-                        let message = parsed.expect("valid UTF-8");
-                        assert_eq!(message.optional_string().as_bytes(), expected.as_bytes());
-                        assert_eq!(message.serialize().unwrap(), wire);
+                let expected = std::str::from_utf8(&wire[2..]);
+                // A following bytes field keeps the checked string out of
+                // the near-whole-field path, including at lengths 24–26.
+                let mut padded = wire.clone();
+                padded.extend_from_slice(&[(15 << 3) | 2, 8]);
+                padded.extend_from_slice(b"abcdefgh");
+                for wire in [&wire, &padded] {
+                    for parsed in [
+                        TestAllTypesProto3::parse(wire),
+                        TestAllTypesProto3::parse_bytes(wire.clone().into()),
+                    ] {
+                        match &expected {
+                            Ok(expected) => {
+                                let message = parsed.expect("valid UTF-8");
+                                assert_eq!(
+                                    message.optional_string().as_bytes(),
+                                    expected.as_bytes()
+                                );
+                                assert_eq!(
+                                    message.serialize().unwrap().as_slice(),
+                                    wire.as_slice()
+                                );
+                            }
+                            Err(_) => {
+                                assert!(parsed.is_err(), "invalid field accepted: {wire:02x?}")
+                            }
+                        }
                     }
-                    Err(_) => assert!(parsed.is_err(), "invalid field accepted: {wire:02x?}"),
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn unchecked_strings_round_trip_across_inline_boundaries() {
+    for len in [23u8, 24, 25, 26, 27, 30, 31, 80] {
+        let mut input = vec![(14 << 3) | 2, len];
+        input.resize(2 + usize::from(len), 0x80);
+        for parsed in [
+            TestAllTypesProto2::parse(&input),
+            TestAllTypesProto2::parse_bytes(input.clone().into()),
+        ] {
+            let message = parsed.expect("proto2 permits non-UTF-8 string bytes");
+            let mut copy = message.clone();
+            copy.set_optional_string("changed");
+            assert_eq!(copy.optional_string(), "changed");
+            assert_eq!(message.optional_string().as_bytes(), &input[2..]);
+            assert_eq!(message.serialize().unwrap(), input);
         }
     }
 }
