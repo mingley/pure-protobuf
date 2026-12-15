@@ -41,6 +41,10 @@ p50 by about **10.5%** on both inputs. The standard decoder leaves
 those arrays unread. After a full read pbrs still retained **482,128
 vs 210,265 bytes** for slices. [Tail results varied](evidence/sx-count-read/README.md#which-results-repeated).
 
+We kept boxed child messages. A [private inline layout](evidence/sx-child-storage/README.md)
+cut `Large` full-read p50 by 10–12% in paired rechecks but used
+**16,000 extra bytes** when all 1,000 leaves were absent.
+
 Reading, editing and writing `Large` took **6,418 requests vs 4,226**
 with a fresh output buffer. Forwarding it untouched took **4,018 vs
 3,826**. See the earlier [forward](evidence/sx-record-forward/README.md)

@@ -24284,6 +24284,62 @@
     "PK-33h",
     "PK-33j"
    ],
+   "status": "done",
+   "evidence": [
+    "Local dev-loop at e35ed7475594ffa379ead97f5dac213046745e45. See docs/evidence/sx-child-storage/README.md. Replay with python3 -B docs/evidence/sx-child-storage/compare.py and python3 -B docs/evidence/sx-child-storage/control.py. Eight generated consumers passed checks against Prost 0.14.6 for both input types, including separate reflection and recursive controls. The 140 allocation and retention controls matched stock defaults. Timing used explicit defaults in both layouts.",
+    "Reject inline Leaf. In 12 paired rechecks, slice and shared full-read p50 dropped 13.51% and 8.51% for Nested and 10.16% and 11.96% for Large. Requests fell in 76/120 operations and instructions fell in 90. Twelve of 20 live sets grew over 1%. Without leaves, Nested retained 1,560 vs 1,304 bytes and Large retained 440,792 vs 424,792 bytes on slices. Sparse Large timing reversed on recheck. See the saved raw rows for p99, CPU, requests, bytes, instructions and per-case losses.",
+    "On reconstructed hash-matched inputs the stock Nested parser grew from 560 to 1,120 bytes for eight children. See trace.py and trace.txt. PK-33n isolates this extra request. No shipping change or new standard SX score."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-33n",
+   "title": "Avoid reallocating a short child vector when the initial estimate falls short",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-33m"
+   ],
+   "read": [
+    "docs/evidence/sx-child-storage/",
+    "docs/evidence/repeated-child-growth-20261214/",
+    "docs/evidence/repeated-child-sibling-20261214/",
+    "src/codegen/parse.rs",
+    "src/repeated.rs",
+    "tests/repeated_storage.rs",
+    "bench/sx/",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/sx-child-reserve/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Test a bounded way to avoid a second allocation in a fresh repeated message list. Compare against the current capacity after growth when complete adjacent frames prove the estimate is too small. Keep the experiment in a scratch consumer and leave generator and runtime changes for a qualified follow-up.",
+   "accept": [
+    "Verify the current seven-to-fourteen resize on SX Nested and exercise shorter and longer lists, exact fits, empty and uneven children, wide lengths and tags, split runs, large siblings, append and later merge on both input types. Match the completed prefix, errors and cursor on malformed input. Include repeated_storage and the PK-04bl and PK-04bp controls relevant to any change.",
+    "Measure parse and full reads with the shipping layout and locked Prost. Compare allocation counts, requested and retained bytes, CPU, instructions, p50 and p99 in both orders with repeat controls. Require at least 2% fewer target instructions and one fewer request, no control instruction growth above 1%, no extra requests or bytes and no repeatable timing loss. Reject unbounded lookahead or schema-specific logic. Keep the standard SX score separate."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-04bl",
+    "PK-04bp",
+    "PK-32",
+    "PK-33"
+   ],
    "status": "pending",
    "evidence": []
   },

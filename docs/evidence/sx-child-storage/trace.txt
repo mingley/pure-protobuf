@@ -1,0 +1,7 @@
+Child widths [21, 19, 21, 19, 21, 19, 21, 19] initial estimate 7
+stock nested requests 15 bytes 2104 growth 560 1120
+stock nested-none requests 5 bytes 1864 growth 560 1120
+base nested requests 15 bytes 2104 growth 560 1120
+base nested-none requests 5 bytes 1864 growth 560 1120
+trial nested requests 5 bytes 2232 growth 672 1344
+trial nested-none requests 5 bytes 2232 growth 672 1344
