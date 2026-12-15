@@ -1136,7 +1136,8 @@
     "OP-04",
     "PK-16",
     "PK-16a",
-    "PK-16b"
+    "PK-16b",
+    "PK-16c"
    ]
   },
   {
@@ -7154,6 +7155,69 @@
     "Use the PK-16a consumer and source pins as controls. Extend the unknown-key cases with strings, numbers, arrays, nested objects, repeated keys at different depths and both field orders. Report complete reads separately from isolated parsing and lookup. Compare only matching successes with prost-reflect. Keep CPU, p50, p99, instruction and allocation evidence and recheck repeated losses.",
     "Preserve duplicate checks after unescaping in every ignored object, including objects inside arrays. Exercise invalid escapes, large integers, number marker keys, depth limits, trailing data, strict unknowns, aliases, oneofs, extensions and well-known types. Run both serde_json map orders, generated JSON consumers and Google conformance.",
     "Use the 2% dev-loop target on affected inputs and 1% regression limit on instruction and allocation counters. If checking the ignored values costs more than it saves, retain the validated reader and record the loss. Report the remaining name lookup and nested-message costs separately."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "json-text",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A10",
+    "A12",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-16",
+    "PK-18"
+   ],
+   "status": "done",
+   "evidence": [
+    "Dev-loop 901a86211b382166135144f14c98df543fc90b1a to 55d06dcd4962f97236fef822f5d53ac0457a00cc. Root fields excluded by DynamicMessage::from_json_with_pool now use a validating visitor. Known children, well-known types and public json::parse keep their tree paths. See docs/evidence/reflection-json-ignored/README.md.",
+    "Run python3 -B docs/evidence/reflection-json-ignored/results.py --summary or --csv and --repeat --csv. Both builds on CPUs 4 and 3 checked 62 reads, 62 standalone parses and seven lookups. All 27 affected inputs passed 2% and no instruction or allocation counter regressed over 1%. The 49 successful matches with prost-reflect 0.16.5 exclude ten different outcomes and three shared errors.",
+    "The first attempt missed six allocation and instruction targets. The second increased empty-message instructions by 3.55%. In the first full run at e6aff8836218cd2b8666b7bb02f43bc06b121b43, standalone 17-key parse p50 rose 25.8–26.1%. Reading keys and values separately improved parser p50 over that version on 20 of 28 selected inputs per CPU. Replay the first version with --trial.",
+    "Ignoring a nested object dropped from 23 requests and 3,694 bytes to 14 and 1,034. For 16 ignored numbers, 55 requests fell to 39 vs 18 for prost-reflect. Name lookup still takes 47% of batch instructions. PK-16c targets key ownership, keeping the known-only case and generic parsing in the controls.",
+    "Targeted inputs improved p50 on 104 of 108 comparisons to baseline. Two tied and two lost. p99 rose in 25. The peer won p50 in all 108. A known integer with ignore enabled cost 220 ns vs 210–211 ns at baseline, up 4.8% in the paired recheck. Standalone 17-key parser p50 fell 2.3–2.5% in the same check.",
+    "Run ./scripts/conformance.sh. Google v35.1 passed 5,631 binary and JSON plus 909 text cases three times through Edition 2023, zero skips. The final reader passed 401 focused tests, 275 JSON-only tests each on Rust 1.85.0 and 1.100.0 and all 15 JSON descriptor tests on both map orders. All 62 insertion-ordered consumer results agreed with the default map."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-16c",
+   "title": "Avoid copying unescaped JSON field names during dynamic reads",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-16b"
+   ],
+   "read": [
+    "docs/evidence/reflection-json-ignored/",
+    "docs/evidence/reflection-json-root/",
+    "src/json.rs",
+    "src/dynamic.rs",
+    "src/codegen/json.rs",
+    "tests/differential_formats.rs",
+    "tests/json_nested_descriptors.rs"
+   ],
+   "write": [
+    "src/json.rs",
+    "tests/json_nested_descriptors.rs",
+    "tests/generated_json.rs",
+    "docs/evidence/reflection-json-keys/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure whether borrowing unescaped root keys reduces allocation and CPU while keeping the ordered oneof buffer and escaped names correct. With 16 ignored integers, field_by_name still accounts for 47% of instructions, and pbrs requests 39 allocations vs 18 for prost-reflect. Distinguish the cost of owning each key from looking up the field. Retain the current reader if borrowing only moves work to other paths.",
+   "accept": [
+    "Start with the PK-16b consumer, same pins, matching outputs, CPU, p50, p99, instructions, requests and bytes. Exercise escaped and unescaped aliases and unknown keys at 1, 2, 8 and 16 fields in both orders. Include zero unknowns with ignore enabled, strict reads, nested messages, malformed input and both map orders.",
+    "Repeat the independent json::parse controls and generated JSON consumers. PK-16a discarded two borrowed-key designs that regressed parser instructions. Compare complete reads separately from parser and name lookup controls. Recheck repeated CPU and latency losses with repeated baselines.",
+    "Keep the 2% improvement and 1% regression limits on dev-loop counters. Preserve duplicate checks after unescaping, first number markers, recursion limits, extensions, oneofs and well-known types. Run Google conformance. If the change misses its targets, record the measurements and prioritize the remaining measured costs."
    ],
    "checks": [
     "core-lib",

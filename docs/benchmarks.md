@@ -23,11 +23,12 @@ or [check scheduling lag before using the offered rates](evidence/grpc-endpoints
 
 **Runtime reflection · December 15, 2026** · [Real schemas at `2d78c9d`](evidence/reflection-field-maps/README.md) · [Parse controls at `073a4bf`](evidence/reflection-shared-cache/README.md)
 
-[Dynamic JSON at `a999961`](evidence/reflection-json-root/README.md#complete-reads)
-read one integer in **210 ns at p50**, down from 260–270 ns (dev-loop).
-prost-reflect took 170 ns. Across 33 matching inputs, two builds and
-two CPU placements, pbrs improved its own p50 in all 132 comparisons.
-Its p99 rose in 21. [See tail latency, CPU and allocations](evidence/reflection-json-root/README.md#timing-checks).
+[Dynamic JSON at `55d06dc`](evidence/reflection-json-ignored/README.md#complete-reads)
+skipped an unknown object in **591 ns at p50**, down from 1,022–1,027 ns
+for the complete read (dev-loop). Allocation requests fell from 23 to 14.
+prost-reflect took 331–341 ns and four requests. With unknown fields
+allowed, a single known integer took 220 ns, up from 210–211 ns.
+[See the controls and tail latency](evidence/reflection-json-ignored/README.md#timing-checks).
 
 On [missing field names at `6adfc05`](evidence/reflection-name-misses/README.md),
 `field_by_name("__unknown__")` went from two allocations to zero.
