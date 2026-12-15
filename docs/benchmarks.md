@@ -20,19 +20,22 @@ exchanges/s against Tonic's 28,622. In [six more pairs](evidence/sx-client-strea
 pbrs won three. Its median rate remained lower despite fewer client
 instructions in separate profiles. The native SX client remains untested.
 
-[pbrs at `a38798e`](evidence/sx-string-storage/README.md#standard-sx-runs)
-led Prost 0.14.6 in **10 of 10 codec cases and 60 of 60 paired repeats**
-across both driver orders. `Small` decode took **41.93–44.59 ns**
-against Prost's 79.64–79.74 ns, up from a [1.03–1.06× lead](evidence/sx-small-decode/README.md#standard-sx-runs)
-to **1.79–1.90×**. The [25-byte string now fits inline](evidence/sx-string-storage/README.md#storage-policy),
-saving one allocation when parsing from a slice.
+[pbrs at `a41a88d`](evidence/sx-strings-runs/README.md#standard-sx-results)
+led Prost 0.14.6 in **10 of 10 Rust codec cases and 60 of 60 paired
+repeats** across both driver orders. `Strings` decode took **3.20–3.26 µs**
+against Prost's **4.84–4.86 µs**. Its lead grew from
+[1.05×](evidence/sx-strings-decode/README.md#standard-sx-recheck) to
+**1.48–1.52×**. Checking long runs of strings together cut instructions
+by 30% with the [same allocation and retention totals](evidence/sx-strings-runs/README.md#costs-and-limits).
 
-[Repeating both orders](evidence/sx-strings-decode/README.md#standard-sx-recheck)
-with the same binaries put `Strings` decode closest at **1.05×**.
-Only `Numbers` cleared 3× in both orders. Standard encode reuses the
-parsed message and its output buffer. [Checking UTF-8 in batches](evidence/sx-strings-decode/README.md#next-test)
-cut `Strings` decode CPU by 28% in a prototype. A sparse input got
-slower at p99, so the shipping parser still checks each string.
+The [1,024-byte slice control](evidence/sx-strings-runs/screen/README.md#what-changed-for-writes)
+took about 6% longer to write in batches. The difference fell to
+0.05% or less when both parsers fed a single encoder.
+
+Only the two `Numbers` operations cleared 3× in both orders. Standard
+encode reuses the parsed message and output buffer. `Large` decode
+took **235–238 µs**, a **1.16–1.18×** lead. These local results use
+[reconstructed inputs](evidence/sx-codec/README.md#reproduce-and-interpret).
 
 [Editing `Large`](evidence/sx-record-edit/README.md) is a separate test.
 Parsing, summing, appending to every record and writing a new buffer

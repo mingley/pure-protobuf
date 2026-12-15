@@ -23899,10 +23899,12 @@
    ],
    "write": [
     "src/lazy.rs",
+    "src/repeated.rs",
     "src/codegen/parse.rs",
     "src/generated/",
     "tests/string_arm.rs",
     "tests/repeated_storage.rs",
+    "docs/evidence/sx-strings-decode/merge.sh",
     "docs/evidence/sx-strings-runs/",
     "docs/benchmarks.md",
     "docs/gap-audit.md",
@@ -23932,6 +23934,62 @@
    "relates": [
     "PK-15",
     "PK-32",
+    "SB-34b"
+   ],
+   "status": "done",
+   "evidence": [
+    "Parser a41a88d0974be131138bcfa569e9000f0ac12b31 against 3dfc7e0456eaaac98cc921b0c5cf880d91c28858. See docs/evidence/sx-strings-runs/README.md for reproduction, raw counters and timing pairs. The runtime validates entire runs only from 64 checked strings with one-byte intervening headers. It reserves the initial vector in src/repeated.rs and retains one mutable borrow. Regeneration checked all 13 bundled bindings.",
+    "All 160 run-boundary profiles and 84 operation profiles retained their allocation totals. All 14 live-byte probes matched. Worst boundary instruction change +0.20%. SX Strings slice parse and drop used 30.22% fewer instructions. The generated consumer passed 2,070 sequences on both input types. Stable 405 tests including live cross-version stubs, Rust 1.85 392 tests, thumbv7em-none-eabi alloc-only check, targeted Clippy and Google v35.1 through Edition 2023 passed.",
+    "At a41a88d the pbrs SX driver led Prost in 60/60 pairs on reconstructed inputs. Strings decode led by 1.48–1.52×. Only Numbers exceeded 3× in both orders. Against the prior parser, SX single-operation p99 improved in 24/24 slice and 23/24 shared pairs. The 1,024-byte slice warm write p50 rose about 6% in batches, while shared writes got faster. Holding one encoder fixed reduced p50 differences to at most 0.05%. Repeat both batch sizes with another release consumer and CPU before changing the writer. See docs/evidence/sx-strings-runs/screen/README.md. PK-32 retains the sparse clone gap. No claim for native SX, other peers or RPC."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-33h",
+   "title": "Attribute SX Large decode costs to record storage and reading",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-33g"
+   ],
+   "read": [
+    "docs/evidence/sx-strings-runs/",
+    "docs/evidence/sx-record-counts/",
+    "docs/evidence/sx-record-edit/",
+    "docs/benchmark-contract.md",
+    "bench/sx/",
+    "src/codegen/parse.rs",
+    "src/lazy.rs",
+    "src/repeated.rs"
+   ],
+   "write": [
+    "docs/evidence/sx-record-decode/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Find the largest remaining avoidable CPU or allocation cost in the generated Large decoder. Isolate the repeated records, their strings and nested Leaf values, packed counts and blob against the locked Prost driver. Keep first packed access separate from the standard parse and drop score.",
+   "accept": [
+    "Profile original and variable record-count inputs on slice and shared bytes. Match decoded values, validation, output and ownership against Prost. Include parse and drop, full read and a retained record. Separate requested bytes from live bytes and attribute the dominant instruction stacks.",
+    "Record CPU, allocations, instructions, p50 and p99 in both driver orders and preserve the original controls. Name one bounded next change and a rollback criterion. Keep prior first-read, forward and edit results distinct from parse cost. No speed claim across hosts or other implementations."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-32",
+    "PK-33",
+    "PK-33b",
     "SB-34b"
    ],
    "status": "pending",

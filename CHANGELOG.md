@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Regenerated `pbrs` bindings can [validate long runs of repeated strings](docs/evidence/sx-strings-runs/README.md)
+  in one pass. Invalid UTF-8 still stops the merge at the first bad
+  field. Update the generator and runtime together before regenerating
+  to use `LazyStr::merge_run`. Existing bindings keep their previous path.
 - `pbrs` can decode [short UTF-8 strings](docs/evidence/sx-string-storage/README.md)
   near the end of a message without copying the input buffer. Parsing
   SX `Small` from a slice now takes zero heap allocations, down from one.
