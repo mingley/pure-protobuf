@@ -1152,7 +1152,8 @@
    "cards": [
     "PK-04",
     "PK-14",
-    "PK-14a"
+    "PK-14a",
+    "PK-33"
    ]
   },
   {
@@ -23348,6 +23349,339 @@
     "Compared the two Quick pathspecs against first-parent diffs from ed9cf4aa32578088a9a5662172e4e91990d2c315 (exclusive) through c0daf5a7a79777b1a077eba0e609ceac3ba1d350 (inclusive). Of 100 commits, 33 already skipped the suites, 25 qualify with the exact task lists added and 42 still need Rust tests. Counts describe individual diffs. Hosted push counts and future runner savings are unknown.",
     "python3 -B -m unittest tests.test_release_context -q exercises the real shell step in local Git. The planner test failed on the old rule. Both exact task paths, mixed edits, multi-commit fallback, missing origin, an unrelated JSON file, benchmark and workflow changes pass with the new rule. Keep python3 -B scripts/plan-lint.py and the existing release and compatibility policies."
    ]
+  },
+  {
+   "id": "SB-34",
+   "title": "Compare the five SX codec fixtures with generated Rust messages",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "SB-08"
+   ],
+   "read": [
+    "tests/proof/codec_benchmark/",
+    "src/codegen/config.rs",
+    "src/packed.rs"
+   ],
+   "write": [
+    "bench/sx/",
+    "docs/evidence/sx-codec/",
+    "README.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Build an isolated codec-pbrs driver compatible with the pinned run-codec.sh and the same Prost 0.14.6 operations. Track the five shapes separately from RPCs.",
+   "accept": [
+    "Use eager child generation, new owned decodes, a cleared vector and a warmed parsed message. Check every byte, compare packed arrays in order and retain a read control for all packed values.",
+    "Time three runs of 15 calibrated batches on one CPU. Keep raw rows, both orders, pins and coverage. Reject invalid samples and missing or duplicate peers, including the decode-only entries on the complete board."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5"
+   ],
+   "relates": [
+    "SB-15",
+    "SB-25"
+   ],
+   "status": "done",
+   "evidence": [
+    "SX source https://git.swipelab.com/sx/sx/src/commit/a120d8b1b4f27cb8e48ce96fc52770d29e4b3e1e/bench/BENCH-GRPC.md. Run python3 -B bench/sx/test_report.py and follow bench/sx/README.md. Local dev-loop only. The pinned SX archive with 255 observations failed --full for exactly 30 missing pbrs rows.",
+    "The first local build e4384174842e4912637bc677ec3544104d68349b and ordered-check build e2161deb7775f1cfa379b50a0c1523becf8172d6 used the same standalone Prost binary in opposite orders. Eight of ten rows favored pbrs every repeat. Large with packed counts read lost all six. See docs/evidence/sx-codec/README.md.",
+    "Against the full SX Rust lockfile and Prost 0.14.6, pbrs led every repeat on 8/10 codec rows. Small decode took 91.82 vs 84.94 ns, Strings took 5434.11 vs 5410.07 ns. The Numbers decode ratio fell from 8.52× to 1.30× after summing packed values. Large with counts read lost three more times. Run python3 -B bench/sx/report.py docs/evidence/sx-codec/locked-codec.jsonl --packed docs/evidence/sx-codec/locked-packed.jsonl."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "SB-34a",
+   "title": "Exercise the generated pbrs server with SX's load generator",
+   "lane": "SB",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "SB-34"
+   ],
+   "read": [
+    "bench/sx/",
+    "examples/greeter/",
+    "pbrs-grpc/src/stream.rs"
+   ],
+   "write": [
+    "bench/sx/server/",
+    "bench/sx/README.md",
+    "docs/evidence/sx-server/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Implement the two bench.Bench handlers and all eight single-server-core cases against the pinned Tonic server. Keep local throughput separate from the server and client rankings.",
+   "accept": [
+    "Use the original Rust load generator. Match unary and long-lived bidirectional messages under pingpong and 16 connections x 8 slots, with h2c and TLS. Check actual payloads and reject errors.",
+    "Keep three timing repeats, the median throughput run's p99 and CPU, and an independent allocation pass. Report versions, core allocation, limits and losses. Test rejection of incomplete matrices."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D2",
+    "D3",
+    "D4",
+    "E1",
+    "E3"
+   ],
+   "relates": [
+    "SB-25",
+    "SB-27p"
+   ],
+   "status": "done",
+   "evidence": [
+    "3f13d5aae7259298b7d6bd1750794a7ee47ef7a9. Run python3 -B bench/sx/server/report.py docs/evidence/sx-server/one-core.jsonl --cores 1 and python3 -B bench/sx/server/test_report.py. The benchmark uses loopback, a single server CPU, four load threads on three other CPUs, no separate client results.",
+    "Dev-loop only. The load generator verified 21,678,758 timed exchanges, zero errors. At 128 in flight pbrs sustained 1.63–2.59× Tonic throughput and won all 12 repeats. With one call in flight Tonic led on TLS streams and had lower p99 there and on h2c unary. See docs/evidence/sx-server/README.md. SB-34b covers the missing peers and topology."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-33",
+   "title": "Reduce first access cost for packed counts in repeated records",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "SB-34"
+   ],
+   "read": [
+    "bench/sx/",
+    "docs/evidence/sx-codec/",
+    "docs/evidence/packed-mixed-read-20261214/",
+    "src/packed.rs"
+   ],
+   "write": [
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/sx-record-counts/",
+    "CHANGELOG.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Explain the Large read loss against Prost. Separate fresh parsing from unpacking 1,000 short uint32 arrays. Measure first read, second read, forwarding without access and editing. Test a general reduction of vector growth only if profiles support it.",
+   "accept": [
+    "Use SB-34 with exact fixtures, a pre-edit profile and full generated consumer. Pair CPU, instructions, latency and allocation counts for both orders. Preserve the Numbers and Small controls.",
+    "Cover fragmented runs, noncanonical and truncated input, zero to 16 items, long arrays, shared bytes and fresh allocations. Run conformance and keep the dev-loop win and regression rules. Record rejected experiments."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "devloop-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5",
+    "A13"
+   ],
+   "relates": [
+    "PK-14",
+    "PK-04aw"
+   ],
+   "status": "pending",
+   "evidence": []
+  },
+  {
+   "id": "SB-34b",
+   "title": "Compare all SX codec and server peers on a common host",
+   "lane": "SB",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "SB-34a"
+   ],
+   "read": [
+    "bench/sx/",
+    "docs/evidence/sx-codec/",
+    "docs/evidence/sx-server/",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "bench/sx/",
+    "docs/evidence/sx-board/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Run the ten codec and sixteen server comparisons from the pinned SX board, tracking each measured gap to the strongest competitor including SX. Profile the largest repeatable loss before proposing runtime work.",
+   "accept": [
+    "Use an actual clean checkout, verify generated inputs and source revisions, rebuild every peer and run on one controlled host. Require all 285 codec observations. Separate aliasing, warmed caches and validation differences.",
+    "Use one and four server cores with four disjoint load cores. Include SX, both C++ APIs, grpc-go and Tonic. Record throughput, latency, errors, CPU, RSS, allocations, generator headroom, run spread and all losses. A fixed-depth result does not qualify matched-rate latency."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "D2",
+    "D3",
+    "D4",
+    "D8",
+    "E3"
+   ],
+   "relates": [
+    "SB-15",
+    "SB-25",
+    "RX-10"
+   ],
+   "status": "pending",
+   "evidence": []
+  },
+  {
+   "id": "SB-34c",
+   "title": "Measure all 24 SX client comparisons independently",
+   "lane": "SB",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "SB-34a"
+   ],
+   "read": [
+    "bench/sx/",
+    "docs/evidence/sx-server/",
+    "pbrs-grpc/src/client/",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "bench/sx/client/",
+    "bench/sx/README.md",
+    "docs/evidence/sx-client/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Add a generated pbrs client using SX's CLI and scoring windows. Use independent connections and persistent bidi slots. Client speed cannot be inferred from server scores.",
+   "accept": [
+    "Check replies, final statuses, byte counts, TLS, stream lifetime, cancellation, channel count and in-flight depth. Reject failed or missing samples, include a local misuse control and keep the production client path.",
+    "Compare SX, loadgen and pbrs against cpp-callback, Tonic and grpc-go with one server core, both transports, both call kinds and both loads. Keep CPU, RSS, allocations, latency and three raw repeats, with equal-budget controls for different client thread counts."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C1",
+    "C2",
+    "C3",
+    "C5",
+    "C8",
+    "E3"
+   ],
+   "relates": [
+    "SB-25",
+    "RX-10"
+   ],
+   "status": "pending",
+   "evidence": []
+  },
+  {
+   "id": "SB-34d",
+   "title": "Verify the 50 SX comparisons before submitting results",
+   "lane": "SB",
+   "milestone": "M8",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "SB-34b",
+    "SB-34c"
+   ],
+   "read": [
+    "docs/evidence/sx-board/",
+    "docs/evidence/sx-client/",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/sx-review/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Recheck the current upstream harness, the exact candidate revision and direct checkout on a common host. Keep the SX benchmark goal separate from the product's per-operation 3× targets.",
+   "accept": [
+    "Compare every codec, server and client row to its fastest peer. Include uncertainties, losses and near ties. Reproduce clear wins independently with matching semantics, no errors and complete raw evidence.",
+    "Michael requested a single upstream PR or issue with results only after verified wins. Do not send preliminary numbers, cross-machine ratios or a near tie as a win. Check for an existing thread, include reproduction steps and raw data, and record the link if submitted."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "C2",
+    "C3",
+    "D2",
+    "D3",
+    "E3"
+   ],
+   "relates": [
+    "SB-15",
+    "SB-25"
+   ],
+   "status": "pending",
+   "evidence": []
+  },
+  {
+   "id": "RX-13",
+   "title": "Isolate periodic HTTP/2 buffer growth on small bidirectional echoes",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "SB-34a"
+   ],
+   "read": [
+    "docs/evidence/sx-server/",
+    "bench/sx/server/",
+    "pbrs-grpc/src/h2_backend/codec/framed_read.rs",
+    "pbrs-grpc/src/wire/encode.rs"
+   ],
+   "write": [
+    "docs/evidence/sx-frame-growth/",
+    "pbrs-grpc/src/h2_backend/codec/framed_read.rs",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Identify the reserve and owner behind 15 connection-buffer requests for 1,470,100 bytes at 54 bytes and none at 53 or 55. Separate response framing from stream receive storage and attribute the exact call site before changing the backend.",
+   "accept": [
+    "Reproduce with docs/evidence/sx-server/profile.sh and both Rust servers. Vary payload sizes and framing offsets independently. Test partial headers and DATA, back-to-back frames, many streams, held slices, near-limit frames and shared read buffers.",
+    "Measure actual stream bytes, requests, CPU, p50 and p99 across transports. Reject a benchmark-specific capacity, higher retained memory, premature reclamation or weaker limits. Preserve bytes, flow control, cancellation and interop. Keep the current path if the proposed change fails the gates."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "E3"
+   ],
+   "relates": [
+    "RX-09",
+    "RX-10"
+   ],
+   "status": "pending",
+   "evidence": []
   },
   {
    "id": "SB-27f",

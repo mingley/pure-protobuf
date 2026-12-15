@@ -66,8 +66,9 @@ def main():
     print("| Shape | Operation | pbrs ns | Best peer | Peer ns | Peer ÷ pbrs | pbrs wins |")
     print("| --- | --- | ---: | --- | ---: | ---: | ---: |")
     for shape, op, ours, peer, theirs, wins in rows:
+        precision = 3 if abs(theirs / ours - 1) < 0.005 else 2
         print(f"| {shape} | {op} | {ours:,.2f} | {peer} | {theirs:,.2f} "
-              f"| {theirs / ours:.2f}× | {wins}/3 |")
+              f"| {theirs / ours:.{precision}f}× | {wins}/3 |")
 
 
 if __name__ == "__main__":

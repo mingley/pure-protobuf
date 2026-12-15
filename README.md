@@ -47,7 +47,7 @@ With TLS, the native server took **1.50×** as long at p99 for four replies.
 each server won four pairs. These single-host runs measure fixed concurrency.
 [Generator lag](docs/evidence/grpc-endpoints-20261214/README.md#scheduled-load) prevented a matched-rate comparison.
 
-[All 140 protobuf comparisons](docs/evidence/readme-20261214/README.md#all-28-message-fixtures) · [gRPC CPU and allocations](docs/evidence/grpc-endpoints-20261214/README.md#plaintext) · [Reproduce both](docs/benchmarks/running.md) · [Other workloads](docs/benchmarks.md)
+[All 140 protobuf comparisons](docs/evidence/readme-20261214/README.md#all-28-message-fixtures) · [gRPC CPU and allocations](docs/evidence/grpc-endpoints-20261214/README.md#plaintext) · [Reproduce both](docs/benchmarks/running.md) · [SX results](docs/benchmarks.md#sx-results) · [Other workloads](docs/benchmarks.md)
 
 <a id="quick-start-install-generate-use"></a>
 ## Quick start

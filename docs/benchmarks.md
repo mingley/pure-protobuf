@@ -1,5 +1,20 @@
 # Benchmarks
 
+## SX results
+
+**December 15, 2026 · local dev-loop · [Reproduce](../bench/sx/README.md) · [Coverage of all 50 cases](gap-audit.md#sx-benchmark-coverage)**
+
+With 128 in flight on one server core, [pbrs-grpc at `3f13d5a`](evidence/sx-server/README.md)
+handled **1.63–2.59× Tonic 0.14.9's throughput** across unary and
+bidirectional echo, plaintext and TLS. With one TLS stream in flight,
+Tonic led 24,084 to 23,233 exchanges/s. Both the codec and server vary.
+The common load generator does not exercise the pbrs client.
+
+[Generated messages at `e2161de`](evidence/sx-codec/README.md)
+led Prost 0.14.6 on eight of ten codec medians. Prost led on `Small`
+and `Strings` decode. For `Numbers`, the pbrs advantage fell from
+8.52× on parse to 1.30× when the caller read all 1,024 values.
+
 ## Prost and Tonic results
 
 **Protobuf · December 14, 2026** · [Source `754d694`](https://github.com/mingley/pure-protobuf/commit/754d694109c62f02c819677773a38f73bf65f70b) · [Reproduce the comparison](evidence/readme-20261214/README.md#reproduce-the-comparison)

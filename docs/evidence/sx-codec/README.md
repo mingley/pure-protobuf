@@ -2,23 +2,61 @@
 
 **Local dev-loop · December 15, 2026 · [Run the benchmark](../../../bench/sx/README.md)**
 
-pbrs took less time than Prost 0.14.6 in every repeat on **eight of ten**
-codec comparisons across two builds. The two exceptions were decoding
-`Small` and `Strings`. All five encoders reused a cleared output buffer.
-Only encoding and parsing `Numbers` reached 3× in all six repeats.
-Reading the numbers after parsing changed that result.
+The locked comparison favored pbrs in **eight of ten codec operations**.
+Each of those eight led in all three repeats. Prost 0.14.6 decoded
+`Small` in 84.94 ns versus 91.82 ns for pbrs. It also led by 0.4% on
+the median `Strings` decode, which changed sides between repeats.
+Every encode used a cleared output buffer and an unchanged message.
 
 This is the Rust subset of [SX's benchmark at `a120d8b`](https://git.swipelab.com/sx/sx/src/commit/a120d8b1b4f27cb8e48ce96fc52770d29e4b3e1e/bench/BENCH-GRPC.md).
 SX, C++, upb and Go have no measurements on this host yet. The codec
 comparison says nothing about transport throughput.
 
-## Results with pbrs first
+## Results with the SX lockfile
+
+[Adapter `e2161de`](https://github.com/mingley/pure-protobuf/commit/e2161deb7775f1cfa379b50a0c1523becf8172d6) · [60 driver samples](locked-codec.jsonl) · [12 packed reads](locked-packed.jsonl)
+
+The first ten rows use SX's operations. Each cell is the median of
+three runs on CPU 0, pbrs first. A win means pbrs took less time in
+that repeat. The last two rows add a read of each packed value and stay
+outside the score. The generated Prost messages were identical to the
+earlier builds. The executable SHA-256 with SX's workspace lock was
+`0c31a81f4bab8fdfc6aaaea576bae134e5d1a5afac33ec345771d87ac4eab678`.
+
+| Shape | Operation | pbrs ns | Best peer | Peer ns | Peer ÷ pbrs | pbrs wins |
+| --- | --- | ---: | --- | ---: | ---: | ---: |
+| small | decode | 91.82 | prost | 84.94 | 0.93× | 0/3 |
+| small | encode | 18.59 | prost | 28.82 | 1.55× | 3/3 |
+| nested | decode | 731.40 | prost | 852.85 | 1.17× | 3/3 |
+| nested | encode | 171.05 | prost | 391.61 | 2.29× | 3/3 |
+| numbers | decode | 396.95 | prost | 3,381.05 | 8.52× | 3/3 |
+| numbers | encode | 79.28 | prost | 4,606.07 | 58.10× | 3/3 |
+| strings | decode | 5,434.11 | prost | 5,410.07 | 0.996× | 1/3 |
+| strings | encode | 658.82 | prost | 839.73 | 1.27× | 3/3 |
+| large | decode | 252,554.14 | prost | 331,370.85 | 1.31× | 3/3 |
+| large | encode | 30,385.77 | prost | 91,490.58 | 3.01× | 3/3 |
+| numbers | decode_packed | 3,112.98 | prost | 4,042.63 | 1.30× | 3/3 |
+| large | decode_packed | 368,565.27 | prost | 306,285.71 | 0.83× | 0/3 |
+
+## What changed when we read the values?
+
+Both readers construct a fresh owned message. The pbrs generator enables
+`owned_message_fields(true)`, so parsing constructs nested messages.
+Validated packed data can still stay encoded. Repeated encoding can reuse
+packed bytes or cached sizes on an unchanged message.
+
+The `decode_packed` control sums all 1,024 numbers, including the bit
+patterns of the doubles, or the counts in each of 1,000 records in
+`Large`. pbrs led by 1.30× on the median for `Numbers`. It lost every
+repeat on `Large` in all three comparisons. The next experiment is to profile
+the first [packed slice read](../../../src/packed.rs), separating
+allocation and decoding from the cost of visiting each record.
+An improvement must preserve normalization and the cost of forwarding
+messages without reading them.
+
+## Standalone Prost with pbrs first
 
 [Adapter `e2161de`](https://github.com/mingley/pure-protobuf/commit/e2161deb7775f1cfa379b50a0c1523becf8172d6) · [60 driver samples](reversed-codec.jsonl) · [12 packed reads](reversed-packed.jsonl)
-
-The first ten rows follow SX's operations. Each time is the median of
-three runs. A win means pbrs took less time in that repeat. The last two
-rows add a read of each packed value and stay outside the score.
 
 | Shape | Operation | pbrs ns | Best peer | Peer ns | Peer ÷ pbrs | pbrs wins |
 | --- | --- | ---: | --- | ---: | ---: | ---: |
@@ -35,23 +73,7 @@ rows add a read of each packed value and stay outside the score.
 | numbers | decode_packed | 3,227.76 | prost | 4,187.05 | 1.30× | 2/3 |
 | large | decode_packed | 395,301.42 | prost | 298,137.54 | 0.75× | 0/3 |
 
-## What changed when we read the values?
-
-Both readers construct a fresh owned message. The pbrs generator enables
-`owned_message_fields(true)`, so parsing constructs nested messages.
-Validated packed data can still stay encoded. Repeated encoding can reuse
-packed bytes or cached sizes on an unchanged message.
-
-The `decode_packed` control sums all 1,024 numbers, including the bit
-patterns of the doubles, or the counts in each of 1,000 records in
-`Large`. pbrs led by 1.30× on the median for `Numbers`. It lost every
-repeat on `Large` in both builds. The next experiment is to profile
-the first [packed slice read](../../../src/packed.rs), separating
-allocation and decoding from the cost of visiting each record.
-An improvement must preserve normalization and the cost of forwarding
-messages without reading them.
-
-## Results with Prost first
+## Standalone Prost with Prost first
 
 [Adapter `e438417`](https://github.com/mingley/pure-protobuf/commit/e4384174842e4912637bc677ec3544104d68349b) · [60 driver samples](codec.jsonl) · [12 packed reads](packed.jsonl)
 
@@ -88,12 +110,13 @@ Replay the rows without compiling anything.
 
 ```sh
 d=docs/evidence/sx-codec
+python3 -B bench/sx/report.py "$d/locked-codec.jsonl" --packed "$d/locked-packed.jsonl"
 python3 -B bench/sx/report.py "$d/reversed-codec.jsonl" --packed "$d/reversed-packed.jsonl"
 python3 -B bench/sx/report.py "$d/codec.jsonl" --packed "$d/packed.jsonl"
 ```
 
 The driver uses one logical CPU (0) on a shared Linux AMD EPYC 9V74
-with a four-CPU quota. Neither run recorded a throttled period. Each
+with a four-CPU quota. No run recorded a throttled period. Each
 operation calibrates to about 100 ms per batch, then takes the median
 of 15 batches. Decode includes the drop. Encode starts with an already
 parsed value and a vector with enough capacity. The warm-up fills
@@ -111,7 +134,7 @@ against a direct checkout before external use. We could not independently
 compare the upstream binary blobs.
 
 Rust 1.100.0, protoc 35.1, release optimization level 3, fat LTO, one
-codegen unit and abort on panic. Both runs used SX's Prost driver
+codegen unit and abort on panic. The two earlier runs used SX's Prost driver
 built as a standalone workspace member with the same dependency versions
 as [the adapter](../../../bench/sx/Cargo.lock). Its executable SHA-256 was
 `b9c1d3478df0fb041b4762be801597796da756da8f678182e90c2428426b995e`.

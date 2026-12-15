@@ -69,3 +69,49 @@ done > "$work/packed.jsonl"
 python3 -B "$s/report.py" "$work/codec.jsonl" --packed "$work/packed.jsonl"
 python3 -B "$s/test_report.py"
 ```
+
+## Compare pbrs-grpc and Tonic servers
+
+[One-core results](../../docs/evidence/sx-server/README.md) · [Server source](server/src/main.rs) · [Run wrapper](server/run.sh)
+
+Use the exported paths from the [codec setup](#compare-the-rust-codecs).
+You can skip the codec builds and timings. Build the original load
+generator, server and allocation counter on Linux with glibc. The
+counter runs only in the separate allocation pass. `ss`, OpenSSL and
+a free loopback port 50051 are required.
+
+```sh
+cargo build --locked --release --manifest-path "$SX_GRPC_DIR/Cargo.toml" -p loadgen -p server-tonic
+cargo build --locked --release --manifest-path "$s/server/Cargo.toml"
+for b in loadgen server-tonic server-pbrs; do
+  cp "$CARGO_TARGET_DIR/release/$b" "$GRPC_BENCH_ROOT/bin/$b"
+done
+cc -O2 -shared -fPIC -o "$GRPC_BENCH_ROOT/bin/alloc-count.so" "$SX_GRPC_DIR/call/alloc/count.c"
+CORES=1 LOADGEN_CPUS=1-3 LOADGEN_THREADS=4 bash "$s/server/run.sh" "$work/one-core.jsonl"
+python3 -B "$s/server/report.py" "$work/one-core.jsonl" --cores 1
+python3 -B "$s/server/test_report.py"
+```
+
+The local example uses four load threads on three logical CPUs.
+For SX's x86-64 layout use eight distinct physical cores. On a host
+where one hardware thread of each performance core has the following
+CPU number, run the two server sizes together.
+
+```sh
+CORES="1 all" SERVER_CPUS=0,2,4,6 LOADGEN_CPUS=8,10,12,14 \
+  bash "$s/server/run.sh" "$work/both-sizes.jsonl"
+python3 -B "$s/server/report.py" "$work/both-sizes.jsonl"
+```
+
+The wrapper adds `server-pbrs` to a temporary copy of SX's dispatch
+table and leaves the checkout untouched. SX generates test certificates
+inside `GRPC_BENCH_ROOT`. Use a private, disposable directory. The
+one-core run always uses CPU 0. Verify CPU topology, affinity, quota
+and load-generator headroom on the actual host before interpreting the
+comparison.
+
+For a quick functional check use `CORES=1 PASSES=time REPS=1 LOADS=pingpong
+WARMUP=1 MEASURE=1` with the same wrapper and a new output path. The wrapper
+rejects samples with errors. The full reporter additionally checks both
+servers, transport modes, concurrency levels, measurement windows and
+repeat counts. A smoke test cannot fill the performance table.

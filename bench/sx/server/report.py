@@ -71,17 +71,26 @@ def main():
     if args.check_rows:
         return
     results = list(report(rows, args.cores))
-    print("| Cores | Mode | Load | Operation | pbrs/s | Tonic/s | Ratio | Wins "
-          "| p99 µs | Server CPU µs | Allocations | Bytes |")
-    print("| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    def pair(key, source):
+        return " / ".join(f"{r[key]:,}" for r in source)
+
+    print("| Cores | Mode | Load | Operation | pbrs/s | Tonic/s | Ratio | Repeat range | Wins | p99 µs |")
+    print("| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |")
     for cell, native, tonic, rate, wins in results:
-        def pair(key, source):
-            return " / ".join(f"{r[key]:,}" for r in source)
-        allocs = [rows[(*cell, p, "alloc", "1")] for p in PEERS]
+        ratios = [rows[(*cell, "pbrs", "time", rep)]["calls_per_s"] /
+                  rows[(*cell, "tonic", "time", rep)]["calls_per_s"] for rep in ("1", "2", "3")]
         print(f"| {' | '.join(cell)} | {native['calls_per_s']:,} | {tonic['calls_per_s']:,} "
-              f"| {rate:.2f}× | {wins}/3 | {pair('p99_us', [native, tonic])} "
-              f"| {pair('server_cpu_us_per_call', [native, tonic])} "
-              f"| {pair('allocs_per_call', allocs)} | {pair('alloc_bytes_per_call', allocs)} |")
+              f"| {rate:.2f}× | {min(ratios):.2f}–{max(ratios):.2f}× | {wins}/3 "
+              f"| {pair('p99_us', [native, tonic])} |")
+
+    print()
+    print("| Cores | Mode | Load | Operation | Server CPU µs | Allocations | Bytes | Peak RSS KiB |")
+    print("| --- | --- | --- | --- | ---: | ---: | ---: | ---: |")
+    for cell, native, tonic, _, _ in results:
+        allocs = [rows[(*cell, p, "alloc", "1")] for p in PEERS]
+        print(f"| {' | '.join(cell)} | {pair('server_cpu_us_per_call', [native, tonic])} "
+              f"| {pair('allocs_per_call', allocs)} | {pair('alloc_bytes_per_call', allocs)} "
+              f"| {pair('server_hwm_kb', [native, tonic])} |")
 
 
 if __name__ == "__main__":
