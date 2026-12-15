@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs` now [skips a large prefix](docs/evidence/sx-final-bytes/README.md)
+  when the last `bytes` field would otherwise require a new copy of
+  the full input slice. SX `Large` retained **98,376 fewer heap bytes**
+  after parsing. Shared input and existing backing buffers keep the
+  same behavior. Existing generated code gets the fix with a runtime update.
 - Regenerated `pbrs` bindings can [validate long runs of repeated strings](docs/evidence/sx-strings-runs/README.md)
   in one pass. Invalid UTF-8 still stops the merge at the first bad
   field. Update the generator and runtime together before regenerating

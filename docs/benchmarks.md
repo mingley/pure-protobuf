@@ -20,28 +20,25 @@ exchanges/s against Tonic's 28,622. In [six more pairs](evidence/sx-client-strea
 pbrs won three. Its median rate remained lower despite fewer client
 instructions in separate profiles. The native SX client remains untested.
 
-[pbrs at `a41a88d`](evidence/sx-strings-runs/README.md#standard-sx-results)
-led Prost 0.14.6 in **10 of 10 Rust codec cases and 60 of 60 paired
-repeats** across both driver orders. `Strings` decode took **3.20–3.26 µs**
-against Prost's **4.84–4.86 µs**. Its lead grew from
-[1.05×](evidence/sx-strings-decode/README.md#standard-sx-recheck) to
-**1.48–1.52×**. Checking long runs of strings together cut instructions
-by 30% with the [same allocation and retention totals](evidence/sx-strings-runs/README.md#costs-and-limits).
+[pbrs at `d2cd5c4`](evidence/sx-final-bytes/README.md#standard-sx-results)
+led Prost 0.14.6 in **10/10 Rust codec cases and 60/60 paired repeats**
+on [reconstructed SX inputs](evidence/sx-codec/README.md#reproduce-and-interpret).
+Both `Numbers` operations and `Large` encode reached **3×** by median
+in each order. `Large` encode barely cleared it at **3.003×** in
+reverse order and reached 3× in only three of six pairs. Encode
+reuses a parsed message and output buffer.
 
-The [1,024-byte slice control](evidence/sx-strings-runs/screen/README.md#what-changed-for-writes)
+`Large` decode took **227–229 µs** against Prost's **266–274 µs**
+(**1.17–1.19×**). [Skipping a copy](evidence/sx-final-bytes/README.md)
+cut live heap bytes from 551,704 to 453,328. On [individual calls](evidence/sx-final-bytes/README.md#reading-every-field),
+slice parse and drop favored pbrs at **240 vs 255 µs** p50. Reading
+every field favored Prost in **10/10 pairs on each input**. Slice
+p50 was **290 vs 266 µs**.
+
+`Strings` decode led by **1.53–1.59×**. The [earlier string change](evidence/sx-strings-runs/README.md)
+cut decode instructions by 30%. A [1,024-byte slice control](evidence/sx-strings-runs/screen/README.md#what-changed-for-writes)
 took about 6% longer to write in batches. The difference fell to
 0.05% or less when both parsers fed a single encoder.
-
-Only the two `Numbers` operations cleared 3× in both orders. Standard
-encode reuses the parsed message and output buffer. `Large` decode
-took **235–238 µs**, a **1.16–1.18×** lead. These local results use
-[reconstructed inputs](evidence/sx-codec/README.md#reproduce-and-interpret).
-
-[Reading every field in `Large`](evidence/sx-record-decode/README.md)
-favored Prost in **10/10 p50 pairs** on both slice and shared input.
-Slice p50 was **303 µs for pbrs vs 266 µs for Prost**. Keeping just
-the first record favored pbrs. This probe times individual calls.
-Even slice parse and drop favored Prost here at 260 vs 251 µs.
 
 [Editing `Large`](evidence/sx-record-edit/README.md) is a separate test.
 Parsing, summing, appending to every record and writing a new buffer

@@ -24052,6 +24052,63 @@
     "PK-33",
     "SB-34b"
    ],
+   "status": "done",
+   "evidence": [
+    "d2cd5c4713251ae0cab4e10566da7347b0a962ba vs d1417d4496d78481a71e4299627774afef9ef0bb. Replay python3 -B docs/evidence/sx-final-bytes/compare.py. An unbacked final private bytes field skips a large prefix. Original SX Large slice decode copies 98,370 fewer bytes into private wire, dropping retained heap from 551,704 to 453,328 bytes and instructions by 3.09%. Shared ownership and the 4 KiB sharing threshold are unchanged.",
+    "The regression test failed on the old runtime and passed on the new. The 56 controls matched allocation counts. Requested bytes fell in 15 operations. No live-byte increase on 34 input checks. Worst instruction change +0.028%. All 14 repository controls kept copy and allocation totals. Stable 407 tests including the offline consumer, Rust 1.85 394, embedded alloc-only, Clippy, regeneration and Google v35.1 conformance through Edition 2023 passed.",
+    "SX Large slice parse CPU fell from 276 to 250 µs, p50 from 260 to 239 and p99 from 507 to 394 across ten pairs. Longer controls kept a 0.71% eight-record read p50 loss and mixed p99 evidence. The standard driver led locked Prost in 60/60 local pairs. Three of ten cases reached 3× by median in both orders, with Large decode at 1.17–1.19×. In a separate full read Prost still won p50 in 10/10 pairs on each input. See docs/evidence/sx-final-bytes/README.md. Reconstructed inputs, no native SX or RPC claim."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-33j",
+   "title": "Measure short packed count storage in SX records",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-33i"
+   ],
+   "read": [
+    "docs/evidence/sx-final-bytes/",
+    "docs/evidence/sx-record-decode/",
+    "docs/evidence/sx-record-counts/",
+    "docs/evidence/packed-prefix-20261214/",
+    "docs/evidence/packed-small-storage-20261213/",
+    "docs/evidence/sx-record-cache/",
+    "src/packed.rs",
+    "src/lazy.rs",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/sx-count-storage/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Attribute the remaining SX Large read and retention gap to packed input windows, their first materialization and the strings and Leaf in each record. Test one small private storage experiment for the first validated packed run. Keep the public representation and writer unchanged for this investigation.",
+   "accept": [
+    "Measure the actual count payload distribution. Compare original, no-counts, counts-only and multiple-run records. Count live bytes before a read, after a read and on a detached first record. Check both slice and shared input and verify values and canonical bytes against locked Prost.",
+    "Compare allocation requests, CPU, instructions, p50 and p99 in both orders. Include empty, one-byte, two-byte, three-byte and wider runs, cached reads, clone, forward, edit and merge. Check both the next field and the final field. Keep the prototype out of the runtime if any control grows over 1% in instructions, memory or a repeatable tail regression appears, or the saving is below 2%."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5",
+    "A8",
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-33",
+    "PK-33c",
+    "PK-32",
+    "PK-14"
+   ],
    "status": "pending",
    "evidence": []
   },
