@@ -142,6 +142,72 @@ fn decoded_keys_must_be_unique_even_in_ignored_values() {
     );
 }
 
+fn google_pool() -> Arc<DescriptorPool> {
+    Arc::new(
+        DescriptorPool::from_file_descriptor_set(include_bytes!(
+            "../vendor/google/conformance_fds.bin"
+        ))
+        .unwrap(),
+    )
+}
+
+#[test]
+fn aliases_conflict_even_when_the_value_is_not_stored() {
+    let pool = google_pool();
+    let desc = pool
+        .get_message("protobuf_test_messages.proto3.TestAllTypesProto3")
+        .unwrap();
+    let read = |json: &str| {
+        DynamicMessage::from_json_with_pool(desc.clone(), Some(pool.clone()), json, true)
+    };
+    read(r#"{"optionalInt32":null,"optionalString":"ok"}"#).unwrap();
+    assert!(read(r#"{"optionalInt32":null,"optionalString":"ok","optional_int32":7}"#).is_err());
+
+    for (proto, json, value) in [
+        ("optional_int32", "optionalInt32", "null"),
+        ("optional_int32", "optionalInt32", "0"),
+        ("repeated_int32", "repeatedInt32", "[]"),
+        (
+            "optional_nested_enum",
+            "optionalNestedEnum",
+            r#""UNKNOWN_VALUE""#,
+        ),
+    ] {
+        for (a, b) in [(proto, json), (json, proto)] {
+            let single = format!(r#""{a}":{value},"unknown":1"#);
+            // Exercise both the first resolved field and a later one.
+            for prefix in ["", r#""fieldname1":1,"#] {
+                read(&format!("{{{prefix}{single}}}")).unwrap();
+                let input = format!(r#"{{{prefix}{single},"{b}":{value}}}"#);
+                assert!(pbrs::json::parse(&input).is_ok(), "{input}");
+                assert!(read(&input).is_err(), "{input}");
+            }
+        }
+    }
+}
+
+#[test]
+fn sparse_extensions_are_distinct_but_their_aliases_conflict() {
+    let pool = google_pool();
+    let parent = "protobuf_test_messages.proto2.TestAllTypesProto2";
+    let desc = pool
+        .get_message(&format!("{parent}.MessageSetCorrect"))
+        .unwrap();
+    let read = |json: &str| {
+        DynamicMessage::from_json_with_pool(desc.clone(), Some(pool.clone()), json, false)
+    };
+    let [a, b] =
+        [1, 2].map(|n| format!("{parent}.MessageSetCorrectExtension{n}.message_set_extension"));
+    let msg = read(&format!(r#"{{"[{a}]":{{}},"[{b}]":{{}}}}"#)).unwrap();
+    assert!(msg.has_extension(1_547_769));
+    assert!(msg.has_extension(4_135_312));
+    for key in [a, b] {
+        read(&format!(r#"{{"{key}":null}}"#)).unwrap();
+        let input = format!(r#"{{"[{key}]":null,"{key}":{{}}}}"#);
+        assert!(read(&input).is_err(), "{input}");
+    }
+}
+
 #[test]
 fn later_keys_and_large_numbers_survive_object_parsing() {
     let input =

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Dynamic JSON reads now track the first field number without allocating
+  a set. A second spelling of the same field still fails, even when the
+  first value was null or an empty list.
 - JSON parsing now checks for duplicate keys and inserts each new key in
   one map lookup. Escaped duplicates and duplicates inside ignored values
   still fail the read.

@@ -546,7 +546,10 @@ fn decode_message(
     if let Some(p) = pool.clone() {
         msg.set_pool(p);
     }
-    let mut seen = std::collections::BTreeSet::new();
+    // A null or empty value can leave no field in the message. Track the
+    // first resolved number here and allocate a set only for later fields.
+    let mut first = None;
+    let mut rest = std::collections::BTreeSet::new();
     for (key, val) in obj {
         let Some(field) = desc.field_by_name(key) else {
             if ignore_unknown {
@@ -554,8 +557,12 @@ fn decode_message(
             }
             return Err(ParseError::new("unknown json field"));
         };
-        if !seen.insert(field.number) {
-            return Err(ParseError::new("duplicate json field"));
+        if let Some(number) = first {
+            if number == field.number || !rest.insert(field.number) {
+                return Err(ParseError::new("duplicate json field"));
+            }
+        } else {
+            first = Some(field.number);
         }
         decode_into(&mut msg, field, val, ignore_unknown, pool.clone())?;
     }
