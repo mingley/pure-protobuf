@@ -209,6 +209,18 @@ fn sparse_extensions_are_distinct_but_their_aliases_conflict() {
 }
 
 #[test]
+fn malformed_and_trailing_json_keep_the_public_parse_error() {
+    for input in [r#"{"child":"#, r#"{"scalar":1} {}"#, r#"{"scalar":1}!"#] {
+        assert_eq!(
+            pbrs::json::parse(input).unwrap_err().to_string(),
+            "parse error"
+        );
+        assert_eq!(decode(input, true).unwrap_err().to_string(), "parse error");
+    }
+    assert!(decode("{\"scalar\":1} \r\n", false).is_ok());
+}
+
+#[test]
 fn later_keys_and_large_numbers_survive_object_parsing() {
     let input =
         r#"{"first":0,"large":18446744073709551616,"$serde_json::private::Number":"literal"}"#;

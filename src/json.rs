@@ -299,8 +299,9 @@ pub(crate) fn decode(
 
 fn parse_json_no_dup(s: &str) -> Result<Json, ParseError> {
     let mut de = serde_json::Deserializer::from_str(s);
-    let v = JsonNoDup::deserialize(&mut de).map_err(|e| ParseError::owned(e.to_string()))?;
-    de.end().map_err(|e| ParseError::owned(e.to_string()))?;
+    let v = JsonNoDup::deserialize(&mut de).map_err(|_| ParseError::new("invalid json"))?;
+    de.end()
+        .map_err(|_| ParseError::new("trailing json data"))?;
     Ok(v.0)
 }
 
