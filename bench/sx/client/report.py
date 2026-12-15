@@ -34,6 +34,8 @@ def positive(row, field):
 
 def validate(row, key, server):
     (transport, load, kind), client, phase, rep = key
+    if "client_thread" in row:
+        raise ValueError("keep scheduler diagnostics out of the main timing results")
     generated = client != "loadgen"
     conns, depth = (1, 1) if load == "pingpong" else (16, 8)
     expected = {

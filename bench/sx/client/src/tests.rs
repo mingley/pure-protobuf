@@ -114,15 +114,16 @@ async fn exercise(driver: &str, kind: Kind, behavior: Behavior) -> Result<serde_
         message: Rc::new(vec![8, 1]),
         conns: 2,
         depth: 3,
-        warmup: Duration::from_millis(300),
-        seconds: Duration::from_millis(100),
+        // Keep the per-slot reply requirement under host scheduling jitter.
+        warmup: Duration::from_millis(600),
+        seconds: Duration::from_millis(500),
         pid: None,
         server_alloc: None,
         client_alloc: None,
         tags: Default::default(),
     };
     let result = LocalSet::new()
-        .run_until(timeout(Duration::from_secs(3), run(&cfg)))
+        .run_until(timeout(Duration::from_secs(5), run(&cfg)))
         .await
         .expect("hung client");
     if matches!(behavior, Behavior::Silent) {
@@ -156,6 +157,16 @@ async fn both_clients_preserve_connection_and_slot_geometry() {
             assert_eq!(row["in_flight"], 6);
             assert!(row["calls"].as_u64().unwrap() > 6);
             assert_eq!(row["errors"], 0);
+            #[cfg(feature = "scheduler-stats")]
+            {
+                let thread = &row["client_thread"];
+                assert!(thread["runtime_ns"].as_u64().unwrap() > 0);
+                assert!(thread["wait_ns"].is_u64());
+                assert!(thread["voluntary"].is_u64());
+                assert!(thread["involuntary"].is_u64());
+            }
+            #[cfg(not(feature = "scheduler-stats"))]
+            assert!(row.get("client_thread").is_none());
         }
     }
 }

@@ -6,6 +6,10 @@ publish = false
 
 [workspace]
 
+[features]
+# Linux event-loop counters for standalone diagnostic runs.
+scheduler-stats = []
+
 [dependencies]
 pbrs = { path = "../../.." }
 pbrs-grpc = { path = "../../../pbrs-grpc" }

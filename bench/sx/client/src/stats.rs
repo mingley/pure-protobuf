@@ -1,4 +1,7 @@
 //! Linux process counters and a fixed-memory latency distribution.
+#[cfg(feature = "scheduler-stats")]
+mod scheduler;
+
 use crate::{Config, Result};
 use serde_json::{Value, json};
 use std::{fs, process::Command};
@@ -88,6 +91,8 @@ fn allocations(path: &str) -> Result<[u64; 2]> {
 }
 
 pub struct Snapshot {
+    #[cfg(feature = "scheduler-stats")]
+    thread: scheduler::ThreadStats,
     own: u64,
     server: Option<u64>,
     client_alloc: Option<[u64; 2]>,
@@ -97,6 +102,8 @@ pub struct Snapshot {
 impl Snapshot {
     pub fn take(cfg: &Config) -> Result<Self> {
         Ok(Self {
+            #[cfg(feature = "scheduler-stats")]
+            thread: scheduler::ThreadStats::take()?,
             own: ticks("self")?,
             server: cfg.pid.map(|p| ticks(&p.to_string())).transpose()?,
             client_alloc: cfg.client_alloc.as_deref().map(allocations).transpose()?,
@@ -121,6 +128,10 @@ impl Snapshot {
             "client_rss_kb": memory("self", "VmRSS:")?, "client_hwm_kb": memory("self", "VmHWM:")?,
             "payload_bytes": cfg.message.len(), "framed_bytes_per_direction": cfg.message.len() + 5
         });
+        #[cfg(feature = "scheduler-stats")]
+        {
+            row["client_thread"] = self.thread.delta(&end.thread)?;
+        }
         if let (Some(pid), Some(a), Some(b)) = (cfg.pid, self.server, end.server) {
             let cpu = (b - a) as f64 / hz;
             row["server_cpu_s"] = cpu.into();

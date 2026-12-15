@@ -63,7 +63,7 @@ class ReportTest(unittest.TestCase):
         for i, field, value in [
             (0, "client", "tonic"), (2, "client", "loadgen"), (0, "errors", 1),
             (0, "warmup", 0.3), (0, "seconds", 0.35), (0, "impl", "go"),
-            (0, "threads", 2), (0, "client_allocs_per_call", 3),
+            (0, "threads", 2), (0, "client_thread", {}), (0, "client_allocs_per_call", 3),
             (0, "payload_bytes", 53), (0, "framed_bytes_per_direction", 54),
             (6, "depth", 4), (6, "conns", 8), (6, "in_flight", 1),
             (0, "p99_us", 20), (0, "p50_us", float("nan")),
