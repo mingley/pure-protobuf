@@ -3821,6 +3821,95 @@ fn pk18_pool() -> DescriptorPool {
     DescriptorPool::from_file_descriptor_set(fds).expect("bundled reference FDS")
 }
 
+#[test]
+fn field_by_name_keeps_alias_precedence_and_tracks_mutations() {
+    let mut desc = MessageDescriptor::builder("example.Alias").build();
+    for (number, name) in [(1, "word"), (2, "other"), (3, "third")] {
+        desc.fields.insert(
+            number,
+            FieldDescriptor::new(
+                name,
+                number,
+                FieldType::String,
+                Cardinality::Optional,
+                Presence::Explicit,
+            ),
+        );
+    }
+    for (name, number) in [
+        ("word", 1),
+        ("Word", 2),
+        ("pkg.word", 3),
+        ("écho", 2),
+        ("", 3),
+    ] {
+        desc.fields_by_name.insert(name.into(), number);
+    }
+    desc.fields_by_json_name.insert("Word".into(), 3);
+    desc.fields_by_json_name.insert("WORD".into(), 2);
+    desc.fields_by_json_name.insert("jsonOnly".into(), 1);
+    for (key, expected) in [
+        ("Word", Some(2)), // Exact protobuf name beats JSON.
+        ("WORD", Some(2)), // JSON beats ASCII folding.
+        ("WoRD", Some(1)),
+        ("[PKG.Word]", Some(3)), // Fold the full name before trying a suffix.
+        ("unknown.Word", Some(2)), // Exact suffix beats folded suffix.
+        ("unknown.WORD", Some(1)), // A suffix only probes protobuf names.
+        ("unknown.jsonOnly", None),
+        ("[unknown.éCHO]", Some(2)),
+        ("ÉCHO", None),
+        ("[]", Some(3)),
+        ("pkg.", Some(3)),
+        ("[[word]]", None),
+        ("unresolved", None),
+    ] {
+        assert_eq!(desc.field_by_name(key).map(|f| f.number), expected, "{key}");
+    }
+    // A stale alias still shadows fallback names until the alias itself is removed.
+    desc.fields.remove(&2);
+    assert!(desc.field_by_name("Word").is_none());
+    assert!(desc.field_by_name("unknown.Word").is_none());
+    desc.fields_by_name.remove("Word");
+    assert_eq!(desc.field_by_name("Word").unwrap().number, 3);
+    assert_eq!(desc.field_by_name("unknown.Word").unwrap().number, 1);
+}
+
+#[test]
+fn field_by_name_resolves_qualified_extensions_and_group_aliases() {
+    let pool = pk18_pool();
+    let ty = "protobuf_test_messages.proto2.TestAllTypesProto2";
+    let message = pool.get_message(ty).unwrap();
+    assert_eq!(
+        message.field_by_name("MultiWordGroupField").unwrap().number,
+        204
+    );
+    let set = pool
+        .get_message(&format!("{ty}.MessageSetCorrect"))
+        .unwrap();
+    for (owner, number) in [(1, 1_547_769), (2, 4_135_312)] {
+        let key = format!("{ty}.MessageSetCorrectExtension{owner}.message_set_extension");
+        let (parent, field) = pool.get_extension(&key).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&set, &parent));
+        assert_eq!(field.number, number);
+        assert_eq!(
+            set.field_by_name(&format!("[{key}]")).unwrap().number,
+            number
+        );
+    }
+    let desc = edition2024_fds("overrides")
+        .get_message("edition2024.overrides.OverridesMessage")
+        .unwrap();
+    for name in [
+        "delimited_message",
+        "delimitedMessage",
+        "SubDelimited",
+        "subdelimited",
+    ] {
+        assert_eq!(desc.field_by_name(name).unwrap().number, 5, "{name}");
+    }
+    assert!(desc.field_by_name("SubJsonBestEffort").is_none());
+}
+
 fn pk18_tat(pool: &DescriptorPool) -> std::sync::Arc<MessageDescriptor> {
     let names = pool.collect_names();
     let name = names

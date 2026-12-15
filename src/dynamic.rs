@@ -319,15 +319,25 @@ impl MessageDescriptor {
         self.fields_by_name
             .get(name)
             .or_else(|| self.fields_by_json_name.get(name))
-            .or_else(|| self.fields_by_name.get(&name.to_ascii_lowercase()))
-            .or_else(|| {
-                name.rsplit('.').next().and_then(|short| {
-                    self.fields_by_name
-                        .get(short)
-                        .or_else(|| self.fields_by_name.get(&short.to_ascii_lowercase()))
-                })
-            })
+            .or_else(|| self.field_name_fallback(name))
             .and_then(|n| self.fields.get(n))
+    }
+
+    fn field_name_fallback(&self, name: &str) -> Option<&u32> {
+        // Only a qualified name has a distinct short form. Fold at most once,
+        // and keep the full name ahead of either short name.
+        let folded = name
+            .bytes()
+            .any(|byte| byte.is_ascii_uppercase())
+            .then(|| name.to_ascii_lowercase());
+        if let Some(number) = folded.as_ref().and_then(|key| self.fields_by_name.get(key)) {
+            return Some(number);
+        }
+        let (_, short) = name.rsplit_once('.')?;
+        self.fields_by_name.get(short).or_else(|| {
+            let (_, short) = folded.as_deref()?.rsplit_once('.')?;
+            self.fields_by_name.get(short)
+        })
     }
 
     pub fn is_reserved_name(&self, name: &str) -> bool {
