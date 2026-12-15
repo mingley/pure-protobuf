@@ -2261,6 +2261,41 @@ fn packed_merge_retains_only_complete_values_across_runs() {
 }
 
 #[test]
+fn packed_fixed_width_merge_stops_at_the_payload_boundary() {
+    for (kind, width) in [(FieldType::Fixed32, 4), (FieldType::Double, 8)] {
+        let desc = MessageDescriptor::builder("study.Sample")
+            .field(FieldDescriptor::new(
+                "samples",
+                1,
+                kind,
+                Cardinality::Repeated,
+                Presence::Implicit,
+            ))
+            .build();
+        let mut msg = DynamicMessage::new(std::sync::Arc::new(desc));
+        // Neither an oversized length nor an incomplete first value creates a field.
+        assert!(msg.merge_from_bytes(&[10, 127, 0]).is_err());
+        assert!(msg.merge_from_bytes(&[10, 1, 0]).is_err());
+        assert!(!msg.has(1));
+
+        let mut first = vec![10, width];
+        first.extend(0..width);
+        msg.merge_from_bytes(&first).unwrap();
+        let mut run = vec![10, 10 * width - 1];
+        run.extend(width..11 * width - 1);
+        // The next field's tag cannot supply the missing byte of the tenth value.
+        run.extend([16, 1]);
+        assert!(msg.merge_from_bytes(&run).is_err());
+        assert_eq!(msg.get_repeated(1).unwrap().len(), 10);
+        msg.merge_from_bytes(&first).unwrap();
+        let mut expected = vec![10, 11 * width];
+        expected.extend(0..10 * width);
+        expected.extend(0..width);
+        assert_eq!(msg.serialize().unwrap(), expected);
+    }
+}
+
+#[test]
 fn unpacked_fixed32_keeps_each_tag_after_parsing_a_packed_group() {
     let mut field = FieldDescriptor::new(
         "words",
@@ -2420,6 +2455,9 @@ fn packed_fixed_width_groups_preserve_bits_order_and_mixed_tails() {
             }
             assert_eq!(message.serialized_len(), expected.len());
             assert_eq!(message.serialize().unwrap(), expected);
+            // Preserve the sign of zero and the NaN payload across a read.
+            let parsed = DynamicMessage::parse_with(desc.clone(), &expected).unwrap();
+            assert_eq!(parsed.serialize().unwrap(), expected);
             let mut actual = vec![0; expected.len()];
             for split in 0..=expected.len() {
                 actual.fill(0xff);
@@ -2466,7 +2504,7 @@ fn pk18_packed_headers_follow_the_wire_length() {
             assert_reflected_output(&negative, &expected);
         }
 
-        let mut message = DynamicMessage::new(desc);
+        let mut message = DynamicMessage::new(desc.clone());
         message.push(801, value.clone());
         assert_reflected_output(&message, &[0x8a, 0x32, 1, byte]);
         for _ in 1..127 {
@@ -2478,6 +2516,8 @@ fn pk18_packed_headers_follow_the_wire_length() {
             expected.extend(std::iter::repeat_n(byte, len as usize));
             assert_eq!(message.serialized_len(), expected.len());
             assert_eq!(message.serialize().unwrap(), expected, "{kind:?}");
+            let parsed = DynamicMessage::parse_with(desc.clone(), &expected).unwrap();
+            assert_eq!(parsed.get_repeated(801), message.get_repeated(801));
             let mut out = vec![0x08, 1];
             message.encode(&mut out).unwrap();
             assert_eq!(out[..2], [0x08, 1]);

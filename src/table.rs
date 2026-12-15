@@ -1230,6 +1230,22 @@ fn divert_closed_unknown(
     true
 }
 
+// Skip intermediate Vec growth steps. Starting at the actual capacity
+// keeps the same headroom for a later run, even after cloning a short list.
+#[cfg(feature = "reflect")]
+fn reserve_fixed_run(values: &mut Vec<Value>, remaining: usize) {
+    let needed = values.len() + remaining;
+    let mut capacity = (values.capacity() * 2).max(4);
+    if needed <= capacity {
+        return;
+    }
+    while capacity < needed {
+        capacity *= 2;
+    }
+    // This is a hint. If it fails, let the usual pushes grow the vector.
+    values.try_reserve(capacity - values.len()).ok();
+}
+
 /// One accepted field occurrence, including packed acceptance independent of
 /// the `packed` flag.
 #[cfg(feature = "reflect")]
@@ -1276,9 +1292,7 @@ fn merge_dynamic_entry(
             let payload = read_len_bytes(data, pos)?;
             let mut item = 0;
             let leaf_wire = u32::from(entry.kind.native_wire());
-            let mut decode = |pos: &mut usize| {
-                decode_dynamic_leaf(ctx, table, index, entry, payload, pos, leaf_wire, depth)
-            };
+            let decode = |pos: &mut usize| decode_dynamic_number(entry.kind, payload, pos);
             while item < payload.len() {
                 let value = decode(&mut item)?;
                 if divert_closed_unknown(table, index, msg, number, &value) {
@@ -1295,13 +1309,24 @@ fn merge_dynamic_entry(
                 let crate::dynamic::FieldValue::Repeated(values) = field else {
                     return Err(ParseError::new("dynamic repeated storage mismatch"));
                 };
+                // For fixed-width fields, item is the width of the first value.
+                // Up to four fit after one growth. Ignore any partial tail here
+                // so decode still reports it after merging all complete values.
+                if payload.len() >= 5 * item && matches!(leaf_wire, WIRE_I32 | WIRE_I64) {
+                    let width = if leaf_wire == WIRE_I32 { 4 } else { 8 };
+                    reserve_fixed_run(values, (payload.len() - item) / width);
+                }
                 while item < payload.len() {
                     values.push(decode(&mut item)?);
                 }
             }
             return Ok(());
         }
-        let value = decode_dynamic_leaf(ctx, table, index, entry, data, pos, wire_type, depth)?;
+        let value = if entry.kind.is_packable() {
+            decode_dynamic_number(entry.kind, data, pos)?
+        } else {
+            decode_dynamic_leaf(ctx, table, index, entry, data, pos, wire_type, depth)?
+        };
         if divert_closed_unknown(table, index, msg, number, &value) {
             return Ok(());
         }
@@ -1392,6 +1417,19 @@ fn decode_dynamic_leaf(
             }
             Ok(Value::Bytes(ProtoBytes::from(read_len_bytes(data, pos)?)))
         }
+        kind => decode_dynamic_number(kind, data, pos),
+    }
+}
+
+// A packed scalar needs no message context, descriptor lookup or depth tracking.
+#[cfg(feature = "reflect")]
+#[inline]
+fn decode_dynamic_number(
+    kind: FieldKind,
+    data: &[u8],
+    pos: &mut usize,
+) -> Result<Value, ParseError> {
+    match kind {
         FieldKind::Double => Ok(Value::Double(f64::from_bits(read_fixed64(data, pos)?))),
         FieldKind::Float => Ok(Value::Float(f32::from_bits(read_fixed32(data, pos)?))),
         FieldKind::Fixed64 => Ok(Value::Uint64(read_fixed64(data, pos)?)),
@@ -1406,6 +1444,9 @@ fn decode_dynamic_leaf(
         FieldKind::Sint32 => Ok(Value::Int32(decode_zigzag32(decode_varint(data, pos)?))),
         FieldKind::Sint64 => Ok(Value::Int64(decode_zigzag64(decode_varint(data, pos)?))),
         FieldKind::Enum => Ok(Value::Enum(decode_varint(data, pos)? as i32)),
+        FieldKind::Group | FieldKind::Message | FieldKind::Bytes | FieldKind::String => {
+            Err(ParseError::new("non-numeric packed field"))
+        }
     }
 }
 
