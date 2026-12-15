@@ -1,0 +1,12 @@
+{"rep":"1","impl":"pbrs","shape":"numbers","op":"decode_packed","ns":3017.19,"min_ns":2934.59,"bytes":3672,"n":34014}
+{"rep":"1","impl":"pbrs","shape":"large","op":"decode_packed","ns":403349.70,"min_ns":339124.75,"bytes":114754,"n":278}
+{"rep":"1","impl":"prost","shape":"numbers","op":"decode_packed","ns":5823.54,"min_ns":4246.16,"bytes":3672,"n":17981}
+{"rep":"1","impl":"prost","shape":"large","op":"decode_packed","ns":376446.43,"min_ns":327075.20,"bytes":114754,"n":296}
+{"rep":"2","impl":"pbrs","shape":"numbers","op":"decode_packed","ns":4404.41,"min_ns":2854.02,"bytes":3672,"n":21313}
+{"rep":"2","impl":"pbrs","shape":"large","op":"decode_packed","ns":339584.25,"min_ns":321694.54,"bytes":114754,"n":298}
+{"rep":"2","impl":"prost","shape":"numbers","op":"decode_packed","ns":4187.05,"min_ns":3913.69,"bytes":3672,"n":25215}
+{"rep":"2","impl":"prost","shape":"large","op":"decode_packed","ns":290187.56,"min_ns":271033.40,"bytes":114754,"n":139}
+{"rep":"3","impl":"pbrs","shape":"numbers","op":"decode_packed","ns":3227.76,"min_ns":2941.63,"bytes":3672,"n":35044}
+{"rep":"3","impl":"pbrs","shape":"large","op":"decode_packed","ns":395301.42,"min_ns":376814.61,"bytes":114754,"n":245}
+{"rep":"3","impl":"prost","shape":"numbers","op":"decode_packed","ns":4074.57,"min_ns":3765.34,"bytes":3672,"n":23374}
+{"rep":"3","impl":"prost","shape":"large","op":"decode_packed","ns":298137.54,"min_ns":281373.67,"bytes":114754,"n":338}
