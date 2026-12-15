@@ -65,14 +65,37 @@ fn codec<T>(
     assert_eq!(output, input, "{name} {shape} changed the wire bytes");
 }
 
-fn check<T: Parse + Serialize, R: Message + Default>(bytes: &[u8]) {
+fn check<T: Parse + Serialize, R: Message + Default>(bytes: &[u8]) -> (T, R) {
     let mut output = Vec::with_capacity(bytes.len());
-    T::parse(bytes).unwrap().encode(&mut output).unwrap();
+    let pbrs = T::parse(bytes).unwrap();
+    pbrs.encode(&mut output).unwrap();
     assert_eq!(output, bytes, "pbrs round trip");
     let prost = R::decode(output.as_slice()).unwrap();
     output.clear();
     prost.encode(&mut output).unwrap();
     assert_eq!(output, bytes, "Prost round trip");
+    (pbrs, prost)
+}
+
+// Warm encode can reuse packed bytes without ever iterating the fields.
+// Check lengths, order and values independently of the timed checksums.
+fn check_packed(numbers: &[u8], large: &[u8]) {
+    let (p, r) = check::<native::Numbers, peer::Numbers>(numbers);
+    assert!(p.counts().iter().eq(r.counts));
+    assert!(p.deltas().iter().eq(r.deltas));
+    assert!(p.ids().iter().eq(r.ids));
+    assert!(
+        p.values()
+            .iter()
+            .map(f64::to_bits)
+            .eq(r.values.into_iter().map(f64::to_bits))
+    );
+
+    let (p, r) = check::<native::Large, peer::Large>(large);
+    assert_eq!(p.records().len(), r.records.len());
+    for (record, reference) in p.records().iter().zip(r.records) {
+        assert!(record.counts().iter().eq(reference.counts));
+    }
 }
 
 // A validated packed payload can still be encoded. Force every value to
@@ -132,9 +155,8 @@ fn main() {
     let large = load("large", 114754);
     check::<native::Small, peer::Small>(&small);
     check::<native::Nested, peer::Nested>(&nested);
-    check::<native::Numbers, peer::Numbers>(&numbers);
     check::<native::Strings, peer::Strings>(&strings);
-    check::<native::Large, peer::Large>(&large);
+    check_packed(&numbers, &large);
 
     let run = (control && !check_only).then_some(prost);
     packed(
@@ -200,4 +222,23 @@ fn main() {
     compare!(Numbers, numbers);
     compare!(Strings, strings);
     compare!(Large, large);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const NUMBERS: &[u8] = include_bytes!(concat!(env!("SX_GRPC_DIR"), "/codec/data/numbers.pb"));
+    const LARGE: &[u8] = include_bytes!(concat!(env!("SX_GRPC_DIR"), "/codec/data/large.pb"));
+
+    #[test]
+    fn packed_values_preserve_record_boundaries_order_and_float_bits() {
+        check_packed(NUMBERS, LARGE);
+    }
+
+    #[test]
+    fn both_decoders_reject_truncated_packed_payloads() {
+        let truncated = &NUMBERS[..NUMBERS.len() - 1];
+        assert!(native::Numbers::parse(truncated).is_err());
+        assert!(peer::Numbers::decode(truncated).is_err());
+    }
 }

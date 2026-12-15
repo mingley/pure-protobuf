@@ -1,0 +1,5 @@
+253b6e4feb77c091820710a057df8c8d43c48d1389a34472ea14196b50cbe1c2  codec/data/large.pb
+b3ef138e55613ea57183355cda2e4e939f2d4c8f61fcfdf5b63db2ddbf1b56dc  codec/data/nested.pb
+2ddd78efc88ae1ccf221c5d2e7b0d0bda91973b5d689200d2451987b4710aa6e  codec/data/numbers.pb
+7afe579f96243b80a5f411a9664b4aca14a8e77252dbb7035794d4ec14174efa  codec/data/small.pb
+bf08fb8a3d126841366a49ccd1326662b7555be64eef21b1e13f555a73044da4  codec/data/strings.pb
