@@ -98,7 +98,10 @@ fn recursive_and_imported_map_values_use_resolved_children() {
 #[test]
 fn nested_json_keeps_unknown_duplicate_oneof_and_enum_policies() {
     let unknown = r#"{"child":{"numbers":{"x":7},"extra":1}}"#;
-    assert!(decode(unknown, false).is_err());
+    assert_eq!(
+        decode(unknown, false).unwrap_err().to_string(),
+        "parse error"
+    );
     let ignored = decode(unknown, true).unwrap();
     let child = message(ignored.get_singular(1).unwrap());
     assert_eq!(map_value(child, 1, "x"), &Value::Int32(7));
@@ -113,10 +116,15 @@ fn nested_json_keeps_unknown_duplicate_oneof_and_enum_policies() {
 fn decoded_keys_must_be_unique_even_in_ignored_values() {
     for input in [
         r#"{"scalar":1,"extra":2,"scalar":3}"#,
+        r#"{"extra":{"x":null,"\u0078":2}}"#,
         r#"{"child":{"numbers":{"x":7,"y":8,"\u0078":9}}}"#,
         r#"{"scalar":7,"extra":[{"x":1,"\u0078":2}]}"#,
     ] {
-        assert!(pbrs::json::parse(input).is_err(), "{input}");
+        assert_eq!(
+            pbrs::json::parse(input).unwrap_err().to_string(),
+            "parse error",
+            "{input}"
+        );
         assert!(decode(input, true).is_err(), "{input}");
     }
     // Distinct spellings can still identify the same field after parsing.

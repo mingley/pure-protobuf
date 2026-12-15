@@ -364,17 +364,10 @@ impl<'de> Visitor<'de> for JsonNoDupVisitor {
         let mut obj = JsonMap::new();
         let first_v: JsonNoDup = map.next_value()?;
         obj.insert(first, first_v.0);
-        while let Some((k, JsonNoDup(v))) = map.next_entry::<String, _>()? {
-            match obj.entry(k) {
-                serde_json::map::Entry::Vacant(slot) => {
-                    slot.insert(v);
-                }
-                serde_json::map::Entry::Occupied(slot) => {
-                    return Err(de::Error::custom(format!(
-                        "duplicate json key {}",
-                        slot.key()
-                    )));
-                }
+        while let Some((k, JsonNoDup(v))) = map.next_entry()? {
+            // A duplicate discards the whole object, so we can check the replaced value.
+            if obj.insert(k, v).is_some() {
+                return Err(de::Error::custom("duplicate json key"));
             }
         }
         Ok(Json::Object(obj))
@@ -559,7 +552,7 @@ fn decode_message(
             if ignore_unknown {
                 continue;
             }
-            return Err(ParseError::owned(format!("unknown json field {key}")));
+            return Err(ParseError::new("unknown json field"));
         };
         if !seen.insert(field.number) {
             return Err(ParseError::new("duplicate json field"));
