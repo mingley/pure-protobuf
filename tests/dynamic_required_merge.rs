@@ -223,6 +223,10 @@ fn enforcing_an_empty_merge_checks_preexisting_partial_children() {
         .expect("partial parse");
     assert!(parsed.merge_from_bytes(&[]).is_err());
     assert!(parsed.merge_from_bytes_dont_enforce_required(&[]).is_ok());
+    // The new input resolves no nested types, but the old child is incomplete.
+    assert!(parsed.merge_from_bytes(&varint(4, 7)).is_err());
+    parsed.merge_from_bytes(&len(1, &varint(2, 2))).unwrap();
+    initialized(child(&parsed, 1));
 }
 
 #[test]
@@ -525,6 +529,7 @@ fn deferred_initialization_keeps_utf8_and_required_root_checks() {
             .build(),
     );
     assert!(DynamicMessage::parse_with(required_root.clone(), &[]).is_err());
+    assert!(DynamicMessage::parse_with(required_root.clone(), &varint(2, 7)).is_err());
     assert!(DynamicMessage::parse_with(required_root.clone(), &len(1, &[])).is_err());
     assert!(DynamicMessage::parse_with(required_root, &varint(1, 0)).is_ok());
 }
@@ -629,13 +634,24 @@ fn pooled_types_and_recursion_limits_follow_final_tree_validation() {
             .build(),
     );
     let pool = Arc::new(pool);
-    let parsed = DynamicMessage::parse_with_pool(
-        root,
-        Some(pool),
-        &joined(&[len(1, &varint(1, 1)), len(1, &varint(2, 2))]),
-    )
-    .unwrap();
-    initialized(child(&parsed, 1));
+    let wire = joined(&[len(1, &varint(1, 1)), len(1, &varint(2, 2))]);
+    let mut parsed = DynamicMessage::parse_with_pool(root, Some(pool.clone()), &wire).unwrap();
+    let check = |msg: &DynamicMessage| {
+        assert!(Arc::ptr_eq(&pool, msg.pool().unwrap()));
+        let nested = child(msg, 1);
+        assert!(Arc::ptr_eq(&pool, nested.pool().unwrap()));
+        initialized(nested);
+    };
+    check(&parsed);
+
+    // Resolution depends on the pool even after a failed merge removes
+    // a partially decoded child. A later merge must still find its type.
+    parsed.clear_field(1);
+    assert!(parsed.merge_from_bytes(&len(1, &[0x08, 0x80])).is_err());
+    assert!(!parsed.has(1));
+    assert!(Arc::ptr_eq(&pool, parsed.pool().unwrap()));
+    parsed.merge_from_bytes(&wire).unwrap();
+    check(&parsed);
 
     let (_, mut desc) = schema();
     let mut wire = joined(&[varint(1, 1), varint(2, 2)]);

@@ -960,10 +960,10 @@ struct ResolvedNested {
 /// keys (plain addresses) sound.
 #[cfg(feature = "reflect")]
 #[derive(Debug)]
-pub(crate) struct DynamicParseCtx {
+pub(crate) struct DynamicParseCtx<'a> {
     pool: Option<Arc<DescriptorPool>>,
-    /// Keep the first table inline. Leaf messages need no table-vector allocation.
-    first_table: Option<(usize, Arc<DynamicTable>)>,
+    /// The outer merge frame already owns the root for this entire parse.
+    root: &'a Arc<DynamicTable>,
     /// Additional compiled tables by descriptor address.
     tables: Vec<(usize, Arc<DynamicTable>)>,
     /// Resolved nested types by (parent table address, entry index).
@@ -971,38 +971,43 @@ pub(crate) struct DynamicParseCtx {
 }
 
 #[cfg(feature = "reflect")]
-impl DynamicParseCtx {
-    pub(crate) fn new(pool: Option<Arc<DescriptorPool>>) -> Self {
+impl<'a> DynamicParseCtx<'a> {
+    pub(crate) fn new(pool: Option<Arc<DescriptorPool>>, root: &'a Arc<DynamicTable>) -> Self {
         Self {
             pool,
-            first_table: None,
+            root,
             tables: Vec::new(),
             resolved: Vec::new(),
         }
     }
 
-    /// Table for `desc`, memoized per parse. Pool-owned descriptors share the
-    /// pool cache; foreign ones compile fresh.
-    pub(crate) fn table_for(&mut self, desc: &Arc<MessageDescriptor>) -> Arc<DynamicTable> {
-        let key = Arc::as_ptr(desc) as usize;
-        if let Some(hit) = self
-            .first_table
-            .iter()
-            .chain(&self.tables)
-            .find(|(k, _)| *k == key)
-        {
-            return hit.1.clone();
-        }
-        let table = match self.pool.as_ref() {
+    pub(crate) fn into_pool(self) -> Option<Arc<DescriptorPool>> {
+        self.pool
+    }
+
+    #[inline]
+    pub(crate) fn load_table(
+        pool: Option<&Arc<DescriptorPool>>,
+        desc: &Arc<MessageDescriptor>,
+    ) -> Arc<DynamicTable> {
+        match pool {
             Some(pool) => pool.parse_table_for(desc),
             None => Arc::new(compile_dynamic_table(desc)),
-        };
-        let entry = (key, table.clone());
-        if self.first_table.is_none() {
-            self.first_table = Some(entry);
-        } else {
-            self.tables.push(entry);
         }
+    }
+
+    /// Reuse the root on recursive reads. Keep other tables alive until the
+    /// end of the parse, including freshly compiled foreign descriptors.
+    fn table_for(&mut self, desc: &Arc<MessageDescriptor>) -> Arc<DynamicTable> {
+        if Arc::ptr_eq(desc, &self.root.desc) {
+            return self.root.clone();
+        }
+        let key = Arc::as_ptr(desc) as usize;
+        if let Some((_, table)) = self.tables.iter().find(|(k, _)| *k == key) {
+            return table.clone();
+        }
+        let table = Self::load_table(self.pool.as_ref(), desc);
+        self.tables.push((key, table.clone()));
         table
     }
 
@@ -1099,6 +1104,8 @@ pub(crate) fn merge_dynamic_loop(
     if depth > RECURSION_LIMIT {
         return Err(ParseError::new("recursion limit exceeded"));
     }
+    // A merge may have incomplete children even when this input has none.
+    let had_fields = !msg.raw_fields().is_empty();
     while *pos < data.len() {
         let (number, wire_type) = dyn_decode_tag(data, pos)?;
         if let Some(group) = until {
@@ -1134,7 +1141,10 @@ pub(crate) fn merge_dynamic_loop(
     if until.is_some() {
         return Err(ParseError::new("truncated group"));
     }
-    if enforce {
+    // Each child, group, map entry and MessageSet item goes through
+    // resolve_nested. An initially empty message without such a lookup
+    // has no children to validate, even for large repeated scalars.
+    if enforce && (had_fields || !table.required.is_empty() || !ctx.resolved.is_empty()) {
         check_dynamic_initialized(ctx, table, msg, depth)?;
     }
     Ok(())
@@ -3724,9 +3734,9 @@ mod tests {
             let table = table_for(entry);
             let snap = table.map_entry.as_ref().expect("direct snapshot");
             for payload in payloads {
-                let mut ctx = DynamicParseCtx::new(None);
+                let mut ctx = DynamicParseCtx::new(None, &table);
                 let temp = decode_dynamic_map_entry_temp(&mut ctx, &table, payload, 0);
-                let mut ctx = DynamicParseCtx::new(None);
+                let mut ctx = DynamicParseCtx::new(None, &table);
                 let direct = decode_dynamic_map_entry_direct(&mut ctx, &table, snap, payload, 0);
                 assert_eq!(direct, temp, "payload {payload:02x?}");
             }
@@ -3855,7 +3865,7 @@ mod tests {
         assert!(fallback.map_entry.is_none());
         assert!(
             decode_dynamic_map_entry(
-                &mut DynamicParseCtx::new(None),
+                &mut DynamicParseCtx::new(None, &fallback),
                 &fallback,
                 b"\x08\x03\x10\x05\x10\x01",
                 0,
@@ -3925,9 +3935,9 @@ mod tests {
         let table = table_for(exotic);
         assert!(table.map_entry.is_none());
         for payload in [&b"\x08\x01\x10\x02\x10\x03"[..], &b"\x08"[..]] {
-            let mut ctx = DynamicParseCtx::new(None);
+            let mut ctx = DynamicParseCtx::new(None, &table);
             let temp = decode_dynamic_map_entry_temp(&mut ctx, &table, payload, 0);
-            let mut ctx = DynamicParseCtx::new(None);
+            let mut ctx = DynamicParseCtx::new(None, &table);
             let dispatched = decode_dynamic_map_entry(&mut ctx, &table, payload, 0);
             assert_eq!(dispatched, temp, "payload {payload:02x?}");
         }

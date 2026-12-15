@@ -1325,6 +1325,7 @@ impl DynamicMessage {
         Self::parse_with_pool_depth(desc, pool, data, 0, true)
     }
 
+    #[inline]
     pub(crate) fn parse_with_pool_depth(
         desc: Arc<MessageDescriptor>,
         pool: Option<Arc<DescriptorPool>>,
@@ -1333,8 +1334,11 @@ impl DynamicMessage {
         enforce_required: bool,
     ) -> Result<Self, ParseError> {
         let mut msg = Self::new(desc);
-        msg.pool = pool;
-        msg.merge_bytes(data, enforce_required, depth)?;
+        if data.is_empty() && msg.accepts_empty(pool.is_some(), enforce_required, depth) {
+            msg.pool = pool;
+        } else {
+            msg.merge_in_pool(data, enforce_required, depth, pool)?;
+        }
         Ok(msg)
     }
 
@@ -1551,35 +1555,49 @@ impl DynamicMessage {
         self.fields.remove(&number);
     }
 
+    /// Without children to visit, only the root's required fields matter.
+    fn accepts_empty(&self, pooled: bool, enforce_required: bool, depth: u32) -> bool {
+        if !self.fields.is_empty() || depth > RECURSION_LIMIT {
+            return false;
+        }
+        // Scanning a wide schema can cost more than a pool cache hit. Without
+        // a pool we would compile the entire table on every call anyway.
+        const MAX_POOLED_SCAN: usize = 16;
+        let fields = &self.desc.fields;
+        !enforce_required
+            || ((!pooled || fields.len() <= MAX_POOLED_SCAN)
+                && fields
+                    .values()
+                    .all(|field| field.cardinality != Cardinality::Required))
+    }
+
     fn merge_bytes(
         &mut self,
         data: &[u8],
         enforce_required: bool,
         depth: u32,
     ) -> Result<(), ParseError> {
-        if data.is_empty() && self.fields.is_empty() && depth <= RECURSION_LIMIT {
-            // With no children to visit, only the root's required fields matter.
-            // Scanning a wide schema can cost more than a pool cache hit. Without
-            // a pool we would compile the entire table on every call anyway.
-            const MAX_POOLED_SCAN: usize = 16;
-            let fields = &self.desc.fields;
-            let scan = self.pool.is_none() || fields.len() <= MAX_POOLED_SCAN;
-            if !enforce_required
-                || (scan
-                    && fields
-                        .values()
-                        .all(|field| field.cardinality != Cardinality::Required))
-            {
-                return Ok(());
-            }
+        if data.is_empty() && self.accepts_empty(self.pool.is_some(), enforce_required, depth) {
+            return Ok(());
         }
+        // Keep the pool on an existing message even when a merge fails.
+        self.merge_in_pool(data, enforce_required, depth, self.pool.clone())
+    }
+
+    fn merge_in_pool(
+        &mut self,
+        data: &[u8],
+        enforce_required: bool,
+        depth: u32,
+        pool: Option<Arc<DescriptorPool>>,
+    ) -> Result<(), ParseError> {
         // PK-18: binary parsing runs on the shared table-driven engine. The
         // root table comes from the pool cache (or compiles fresh for
         // pool-less descriptors); nested types resolve through the per-parse
         // context, so no per-occurrence descriptor clones or pool lookups
         // remain on the hot path.
-        let mut ctx = DynamicParseCtx::new(self.pool.clone());
-        let table = ctx.table_for(&self.desc);
+        let table = DynamicParseCtx::load_table(pool.as_ref(), &self.desc);
+        let mut ctx = DynamicParseCtx::new(pool, &table);
         let mut pos = 0;
         merge_dynamic_loop(
             &mut ctx,
@@ -1590,7 +1608,11 @@ impl DynamicMessage {
             depth,
             enforce_required,
             None,
-        )
+        )?;
+        // Fresh reads move the caller's pool through the parser into the result.
+        // Only an in-place merge needs a second handle during the parse.
+        self.pool = ctx.into_pool();
+        Ok(())
     }
 
     /// Binary map entries and text fragments retain every supplied field,
