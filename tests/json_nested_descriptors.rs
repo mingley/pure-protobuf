@@ -125,7 +125,7 @@ fn decoded_keys_must_be_unique_even_in_ignored_values() {
         r#"{"by_name":{},"byName":{}}"#,
     ] {
         assert!(pbrs::json::parse(input).is_ok());
-        assert!(decode(input, true).is_err());
+        assert_eq!(decode(input, true).unwrap_err().to_string(), "parse error");
     }
     let input = r#"{"extra":[{"x":1},{"\u0078":2}],"scalar":7}"#;
     assert_eq!(

@@ -562,7 +562,7 @@ fn decode_message(
             return Err(ParseError::owned(format!("unknown json field {key}")));
         };
         if !seen.insert(field.number) {
-            return Err(ParseError::owned(format!("duplicate json field {key}")));
+            return Err(ParseError::new("duplicate json field"));
         }
         decode_into(&mut msg, field, val, ignore_unknown, pool.clone())?;
     }
