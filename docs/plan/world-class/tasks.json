@@ -1155,7 +1155,8 @@
     "PK-14a",
     "PK-33",
     "PK-33a",
-    "PK-33b"
+    "PK-33b",
+    "PK-33c"
    ]
   },
   {
@@ -23649,6 +23650,61 @@
    ],
    "relates": [
     "PK-14",
+    "PK-33"
+   ],
+   "status": "done",
+   "evidence": [
+    "26dd77a42a4de5b0948c677bca6f173457ec37a3 vs 1836d39ebed2a26d274c64f9ba2e1d699ac9fda9. See docs/evidence/sx-record-edit/README.md for the 23 operation profiles, two timing grids, v35.1 conformance, rejected reservation and replay. Run python3 -B bench/sx/report.py docs/evidence/sx-record-edit/sx-codec.jsonl for one of the two separate standard driver orders.",
+    "Local dev-loop. The first edited write of SX Large dropped from 1,985 requests to 1,014. Full edit dropped from 7,415 to 6,444 on a slice and 7,413 to 6,442 on shared input. Prost still uses 4,226 and 4,225 respectively. Untouched forward costs held steady in requests, bytes and instructions. The single-byte control added 0.44% instructions. The full edit used less paired CPU in 8 of 12 copied and 10 of 12 shared blocks but trailed Prost at p50. Cached writes and mixed-width edits lost CPU time. Recheck across independent builds. The separate SX score led Prost in 9/10 medians pbrs first and 10/10 Prost first. Both individual losses in 60 comparisons were Small decode. PK-33c covers the remaining edited write allocations. SB-34b covers other peers."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-33c",
+   "title": "Measure the cost of caching short packed fields after an edit",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-33b"
+   ],
+   "read": [
+    "docs/evidence/sx-record-edit/",
+    "docs/evidence/packed-small-storage-20261213/",
+    "docs/evidence/packed-cache-20261212/",
+    "src/packed.rs"
+   ],
+   "write": [
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/sx-record-cache/",
+    "CHANGELOG.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "The edited SX Large writer still allocates 1,000 packed payload buffers alongside 14 outer requests. Test whether short edited output can be cached within the existing field storage. Measure the tradeoff against untouched forwarding, first reads and repeated writes. Keep the current representation if other controls suffer.",
+   "accept": [
+    "Record size and retained bytes for empty fields, boxed storage, single and many records, and long payloads. Cover copied and shared inputs, canonical and nonminimal forms, signed and unsigned values, inline boundaries, edit after write, clones and concurrent readers. Preserve the public API and custom codecs.",
+    "Repeat PK-33b against Prost in both orders, including the unchanged SX driver and separated edit phases. Report allocations, bytes, instructions, CPU and tails. Require conformance and the dev-loop rule on short and long controls. Keep a failed experiment out of the runtime."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "devloop-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5",
+    "A13",
+    "A15"
+   ],
+   "relates": [
+    "PK-04ah",
     "PK-33"
    ],
    "status": "pending",

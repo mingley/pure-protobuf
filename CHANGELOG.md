@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Writing [edited packed `uint32` fields](docs/evidence/sx-record-edit/README.md)
+  now skips intermediate buffer growth when the first few values show
+  the output needs more than eight bytes. The first write after editing
+  all 1,000 records in SX `Large` used 1,014 allocation requests, down
+  from 1,985.
 - Forwarding a message with an unchanged [packed `uint32` field](docs/evidence/sx-record-forward/README.md)
   now reuses canonical bytes without allocating a value vector or
   a second payload. Out-of-range and overlong inputs still normalize.

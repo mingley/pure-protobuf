@@ -20,16 +20,19 @@ exchanges/s against Tonic's 28,622. In [six more pairs](evidence/sx-client-strea
 pbrs won three. Its median rate remained lower despite fewer client
 instructions in separate profiles. The native SX client remains untested.
 
-[pbrs at `3719c40`](evidence/sx-record-forward/README.md#standard-sx-codec-cases)
-had the lower median in **10 of 10 codec cases** against Prost 0.14.6 in both driver orders
-and won **58 of 60** individual comparisons. `Small` and `Large` decode
-each lost once. Only `Numbers` exceeded 3×. The standard encode test
-reuses the message and its output buffer.
+[pbrs at `26dd77a`](evidence/sx-record-edit/README.md#standard-sx-codec-cases)
+led Prost 0.14.6 in **9 of 10 codec medians** when pbrs ran first and
+**10 of 10** when Prost ran first. pbrs won **58 of 60** individual
+repeats and lost twice on `Small` decode. `Large` encode reached 2.95–2.97×. Only
+`Numbers` exceeded 3×. The standard encode test reuses the message and
+its output buffer.
 
-[Forwarding `Large`](evidence/sx-record-forward/README.md) with a fresh
-output buffer took **4,019 allocation requests, down from 6,819**.
-Prost used 3,826. In this separate measurement, pbrs led on p50 with
-shared input and trailed with copied input. Tail latency varied.
+[Editing `Large`](evidence/sx-record-edit/README.md) is a separate test.
+Parsing, summing, appending to every record and writing a new buffer
+took **6,444 allocation requests, down from 7,415**. Prost used 4,226.
+[Forwarding it untouched](evidence/sx-record-forward/README.md) still
+takes 4,019 requests against Prost's 3,826.
+
 [Previous codec results](evidence/sx-codec/README.md) ·
 [Cost of reading the packed counts](evidence/sx-record-counts/README.md)
 
