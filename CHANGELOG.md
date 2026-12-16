@@ -2,18 +2,15 @@
 
 ## Unreleased
 
-- The Google-generated Rust writer now encodes packed integers and enums
-  directly into the output buffer. Writing 120 mixed-width int64s in a
-  [local comparison](docs/evidence/kernel-packed-writes/varints/README.md)
-  took one allocation request instead of seven, with CPU time falling
-  from 336 to 297 ns. Mixed messages still trailed C upb.
-
-- The Google-generated Rust kernel skips empty collections in
-  `serialized_len()` and inlines the size calculation for each value.
-  In [local tests](docs/evidence/kernel-packed-writes/item-size/README.md)
-  across two builds, all 26 inputs used fewer instructions for sizing.
-  The test executables added 656 bytes of code.
-
+- The Google-generated Rust kernel writes packed integers and enums
+  directly into the output buffer. In a [local comparison](docs/evidence/kernel-packed-writes/int64-size/README.md)
+  with 120 int64s, allocation requests fell from seven to one and CPU
+  time fell from 337 to 297 ns. Mixed messages still trailed C upb.
+- `serialized_len()` skips empty collections and handles packed int64
+  values directly. [Sizing 120 values](docs/evidence/kernel-packed-writes/int64-size/README.md#size-without-writing)
+  took 131 ns per call in batches, down from 204 ns at `b4c4ea1`. The
+  [earlier change](docs/evidence/kernel-packed-writes/item-size/README.md)
+  reduced sizing instructions on all 26 profiled inputs.
 - The Google-generated Rust kernel skips empty collection slots when
   writing a message. On a [local test with 256 packed fixed32 values](docs/evidence/kernel-packed-writes/sparse/README.md),
   median write CPU fell from 144 to 127 ns. Reserving the first packed varint field

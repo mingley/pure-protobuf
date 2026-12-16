@@ -11503,9 +11503,12 @@
    "relates": [
     "UK-07"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex",
-   "evidence": []
+   "evidence": [
+    "Compare b4c4ea1 and 962a30f via docs/evidence/kernel-packed-writes/int64-size/README.md. Two builds on two logical CPUs cut batched size queries on 120 int64 values from 204 to 131 ns. Instructions fell from 3,196 to 2,382. The inline version slowed mixed queries and was set aside.",
+    "Fresh writes took 297 ns vs 341 ns with C upb. Including the clean replay, boolean writes cleared 1.5× C in 46 of 48 pairs. None cleared every pair. Check unsigned, ZigZag and enum workloads next. Focused tests 297, minimal 227 and shared 248 passed. Native conformance passed. The Google-generated runner retains the baseline skips and recommended UTF-8 failure."
+   ]
   },
   {
    "id": "UK-07k",

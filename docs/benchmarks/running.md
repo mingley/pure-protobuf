@@ -29,14 +29,16 @@ converts to microseconds and compares with pbrs in the same repeat.
 The raw driver sends prebuilt frames. CPU includes client codec work
 when the driver uses a codec.
 
-For a [Google-generated writer comparison](../evidence/kernel-packed-writes/varints/README.md#replay),
+For a [Google-generated writer comparison](../evidence/kernel-packed-writes/int64-size/README.md#replay),
 the following commands check the saved allocation and instruction counts,
-then replay 24 paired CPU comparisons against C upb for each of nine inputs.
+then replay both sets of 24 paired CPU comparisons against C upb per input.
 
 ```sh
-d=docs/evidence/kernel-packed-writes/varints
-python3 -B "$d/check.py"
-python3 -B "$d/timing.py"
+d=docs/evidence/kernel-packed-writes
+python3 -B "$d/int64-size/check.py"
+python3 -B "$d/item-size/short.py" "$d/int64-size"
+python3 -B "$d/varints/timing.py" "$d/int64-size/a"
+python3 -B "$d/varints/timing.py" "$d/int64-size/repeat/a"
 ```
 
 ## Replay the source measurements

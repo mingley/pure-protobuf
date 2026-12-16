@@ -190,10 +190,15 @@ def parse_pairs(label, runs):
         yield label, case, pairs, median(ns(r, "base") for r in rows)
 
 
-def kernel_writes():
-    folder = EVIDENCE / "kernel-packed-writes/varints"
-    harness = run_path(str(folder / "timing.py"))
-    rows = harness["read"](folder / "peers.jsonl", True)
+def kernel_writes(include_controls):
+    folder = EVIDENCE / "kernel-packed-writes"
+    harness = run_path(str(folder / "varints/timing.py"))
+    main = folder / "int64-size"
+    runs = [harness["read"](main / "a/peers.jsonl", True)]
+    if include_controls:
+        repeat = harness["read"](main / "repeat/a/peers.jsonl", True)
+        require(repeat != runs[0], "duplicate kernel write capture")
+        runs.append(repeat)
     labels = {
         "f2-256": "fixed32", "f3-256": "fixed64", "f6-256": "bool", "mixed-256": "mixed",
         "varint": "120 mixed-width int64s", "negative-first": "11 int64s, negative first",
@@ -202,7 +207,7 @@ def kernel_writes():
     }
     require(labels.keys() == harness["PEERS"].keys(), "unexpected C upb cases")
     for name, label in labels.items():
-        pairs = [(r["final"], r["upb"]) for r in rows[name, "cpu"]]
+        pairs = [(r["final"], r["upb"]) for run in runs for r in run[name, "cpu"]]
         yield name, label, pairs, harness["PEERS"][name]
 
 
@@ -228,7 +233,7 @@ def view_edits():
 def kernel():
     for label, case, pairs, _ in kernel_parses(include_controls=True):
         yield f"C upb 35.1 · {label}", "CPU", case, pairs
-    for _, label, pairs, _ in kernel_writes():
+    for _, label, pairs, _ in kernel_writes(include_controls=True):
         yield "C upb 35.1 · write", "CPU", label, pairs
     yield from indexed_set()
     yield from view_edits()
@@ -245,7 +250,7 @@ def kernel_tables():
               for suite, name, pairs, base in kernel_parses(include_controls=False)}
     print("| Packed input | Parse pbrs / C | Parse ratio | Write pbrs / C | Write ratio |")
     print("| --- | ---: | ---: | ---: | ---: |")
-    for name, kind, pairs, count in kernel_writes():
+    for name, kind, pairs, count in kernel_writes(include_controls=False):
         label = {"fixed32": "256 fixed32", "fixed64": "256 fixed64",
                  "bool": "256 booleans", "mixed": "Mixed, 256 per fixed field"}.get(kind, kind)
         (a, b, read), _ = parses["parse", name]

@@ -107,8 +107,8 @@ also remains open.
 | [Client upload buffer](evidence/cl-09a/README.md), default queue | 4,608 B | 1,152 B | Initial buffer only. Concurrent refill can cost one extra growth. |
 | [New upload / bidi RPC](evidence/sv-09a/README.md), server allocations | 8 / 9 | 7 / 8 | Poll frames grew by 704 / 3,856 B. Timing was inconclusive. |
 | [Closed upload](evidence/cl-09c/README.md), 16 queued 54-byte messages | 23 | 21 | Client allocation requests per upload. |
-| [Kernel re-encode](evidence/kernel-packed-writes/varints/README.md), 120 packed int64s | 336 ns | 297 ns | CPU per fresh write. C upb took 334 ns. Requested bytes fell from 667 to 163. |
-| [Kernel wire size](evidence/kernel-packed-writes/item-size/README.md), 120 packed int64s | 395 ns | 203 ns | Median CPU per `serialized_len()` in a batch of 1,024 calls. |
+| [Kernel re-encode](evidence/kernel-packed-writes/int64-size/README.md), 120 packed int64s | 337 ns | 297 ns | CPU per fresh write. C upb took 341 ns. Requested bytes fell from 667 to 163. |
+| [Kernel wire size](evidence/kernel-packed-writes/int64-size/README.md#size-without-writing), 120 packed int64s | 204 ns | 131 ns | Median CPU per `serialized_len()` in a batch of 1,024 calls, compared with `b4c4ea1`. |
 | [Cycle through 256 fixed64 values](evidence/kernel-indexed-set/held/README.md) | 4.20 ns | 2.00 ns | CPU per edit holding one mutable view. Typed C upb took 1.39 ns. |
 | [Replace the first of 256 fixed64](evidence/kernel-indexed-set/README.md) | 101.25 ns | 3.55 ns | CPU per edit through Google-generated bindings. Typed C upb took 1.63 ns. |
 | [Kernel parse](evidence/kernel-packed-decode/short-tail/README.md), 64 one-byte int64s | 259 ns | 201 ns | CPU per fresh parse and drop. C upb used 199 ns. At 256 values Rust reached 1.42× C. |

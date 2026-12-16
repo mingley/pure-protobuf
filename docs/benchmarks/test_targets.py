@@ -130,7 +130,8 @@ class Targets(unittest.TestCase):
         def truncate(f):
             return "\n".join(reader(f).splitlines()[:-1]) if f == path else reader(f)
 
-        for name in ("kernel-packed-writes/varints/peers.jsonl",
+        for name in ("kernel-packed-writes/int64-size/a/peers.jsonl",
+                     "kernel-packed-writes/int64-size/repeat/a/peers.jsonl",
                      "kernel-packed-decode/short-tail/timing.jsonl",
                      "kernel-packed-decode/short-tail/widths/timing.jsonl",
                      "kernel-empty-bytes/ordinary/timing.jsonl", "kernel-empty-bytes/ordinary/focus/timing.jsonl",
@@ -222,8 +223,13 @@ class Targets(unittest.TestCase):
         self.assertEqual(set(writes), {"fixed32", "fixed64", "bool", "mixed", "120 mixed-width int64s",
                                        "11 int64s, negative first", "2 wide int64s",
                                        "1 small and 2 wide int64s", "Mixed, one per fixed field"})
-        self.assertEqual({len(pairs) for pairs in writes.values()}, {24})
-        peers = (targets.EVIDENCE / "kernel-packed-writes/varints/peers.jsonl").read_text().splitlines()
+        self.assertEqual({len(pairs) for pairs in writes.values()}, {48})
+        study = targets.EVIDENCE / "kernel-packed-writes/int64-size"
+        main = (study / "a/peers.jsonl").read_text()
+        with patch.object(Path, "read_text", return_value=main):
+            with self.assertRaisesRegex(ValueError, "duplicate kernel write"):
+                list(targets.kernel_writes(include_controls=True))
+        peers = main.splitlines() + (study / "repeat/a/peers.jsonl").read_text().splitlines()
         self.assertEqual(writes["bool"], [(r["final"], r["upb"])
                                          for c, _, _, r in map(json.loads, peers) if c == "f6-256"])
         self.assertEqual(writes["120 mixed-width int64s"], [(r["final"], r["upb"])
