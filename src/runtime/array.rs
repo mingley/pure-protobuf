@@ -106,7 +106,7 @@ fn write_array_value<T: 'static>(
         } else if let Some(codec) = enum_codec {
             FieldKind::I32(codec.into_i32(value))
         } else {
-            adopt_owned_msg(value, arena, &arr.owner)
+            adopt_owned_msg(value, arena, || arr.owner())
         };
         if let Some(slot) = slot {
             *slot = item;

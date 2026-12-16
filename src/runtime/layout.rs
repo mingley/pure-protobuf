@@ -10,11 +10,11 @@ use crate::message::{Clear, CopyFrom};
 use crate::proxied::{AsView, View};
 use crate::string::ProtoStr;
 use crate::wire::UnknownFields;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt::Debug;
 use std::marker::PhantomData;
 use std::ptr::NonNull;
-use std::rc::Weak;
+use std::rc::{Rc, Weak};
 use std::slice;
 use std::sync::OnceLock;
 
@@ -108,11 +108,30 @@ impl FieldKind {
     }
 }
 
-#[derive(Debug)]
 pub struct RawArrayInner {
     pub items: RefCell<Vec<FieldKind>>,
     pub strs: RefCell<Vec<Box<Vec<u8>>>>,
-    pub(crate) owner: Weak<RefCell<ArenaInner>>,
+    pub(crate) owner: Cell<Weak<RefCell<ArenaInner>>>,
+}
+
+impl RawArrayInner {
+    // Fusion updates only the weak owner, never an entire pinned array.
+    // Restore it before calling any child adoption or fusion code.
+    pub(super) fn owner(&self) -> Option<Rc<RefCell<ArenaInner>>> {
+        let owner = self.owner.take();
+        let inner = owner.upgrade();
+        self.owner.set(owner);
+        inner
+    }
+}
+
+impl Debug for RawArrayInner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RawArrayInner")
+            .field("items", &self.items)
+            .field("strs", &self.strs)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug)]
@@ -737,7 +756,7 @@ struct OwnedMsgHead {
 pub(crate) fn adopt_owned_msg<T>(
     value: T,
     parent: Option<&Arena>,
-    owner: &Weak<RefCell<ArenaInner>>,
+    owner: impl FnOnce() -> Option<Rc<RefCell<ArenaInner>>>,
 ) -> FieldKind {
     if std::mem::size_of::<T>() < std::mem::size_of::<OwnedMsgHead>() {
         std::mem::forget(value);
@@ -752,7 +771,7 @@ pub(crate) fn adopt_owned_msg<T>(
         parent.fuse(&head.arena);
     } else {
         let parent = Arena {
-            inner: owner.upgrade().expect("raw collection outlived its arena"),
+            inner: owner().expect("raw collection outlived its arena"),
         };
         parent.fuse(&head.arena);
     }

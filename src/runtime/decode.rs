@@ -761,6 +761,45 @@ fn append_varints(
     Ok(())
 }
 
+// Commit only complete values. Stop before the next tag on malformed
+// input so the normal path reports the error after retaining the prefix.
+#[inline(never)]
+fn append_nonempty<'a>(
+    first: &'a [u8],
+    tag: u8,
+    buf: &'a [u8],
+    pos: &mut usize,
+    verify: bool,
+    items: &mut Vec<FieldKind>,
+    arena: &Arena,
+) {
+    const N: usize = super::arena::BYTE_BLOCK;
+    let mut values = [first; N];
+    let mut count = 1;
+    for next in values.iter_mut().skip(1) {
+        if buf.get(*pos) != Some(&tag) {
+            break;
+        }
+        let mut cursor = *pos + 1;
+        let Ok(payload) = read_string_bytes(buf, &mut cursor, verify) else {
+            break;
+        };
+        if payload.is_empty() {
+            break;
+        }
+        *pos = cursor;
+        *next = payload;
+        count += 1;
+    }
+    if count == N {
+        arena.append_byte_block(values, items);
+    } else {
+        for payload in values.into_iter().take(count) {
+            items.push(FieldKind::Bytes(arena.alloc_bytes(payload.to_vec())));
+        }
+    }
+}
+
 // Keep the string run out of the shared scalar and packed decoder.
 #[inline(never)]
 fn append_strings(
@@ -777,12 +816,28 @@ fn append_strings(
         // A repeated empty value needs a nonnull header for the getter,
         // but no owned buffer. Mutations replace the slot, never the header.
         static EMPTY: Vec<u8> = Vec::new();
-        let header: *const Vec<u8> = if payload.is_empty() {
-            &EMPTY
+        if payload.is_empty() {
+            // Count only complete canonical tag/zero-length pairs. The
+            // normal decoder still handles alternate encodings and tails.
+            let more = if tag < 128 {
+                buf[*pos..]
+                    .chunks_exact(2)
+                    .take_while(|pair| *pair == [tag as u8, 0])
+                    .count()
+            } else {
+                0
+            };
+            *pos += 2 * more;
+            items.resize(items.len() + 1 + more, FieldKind::Bytes(&EMPTY));
+        } else if tag < 128
+            && (buf.len() - *pos) / (super::arena::BYTE_BLOCK - 1) >= payload.len() + 2
+        {
+            // Use the first length plus a tag and length byte as an estimate.
+            // The block reader still checks every tag, length and payload.
+            append_nonempty(payload, tag as u8, buf, pos, verify_utf8, items, arena);
         } else {
-            arena.alloc_bytes(payload.to_vec())
-        };
-        items.push(FieldKind::Bytes(header));
+            items.push(FieldKind::Bytes(arena.alloc_bytes(payload.to_vec())));
+        }
         // Only consume an exact one-byte tag. Longer encodings and other
         // fields go through the ordinary tag decoder.
         if tag >= 128 || buf.get(*pos) != Some(&(tag as u8)) {

@@ -955,6 +955,47 @@ fn repeated_strings_validate_each_merge_and_retain_complete_values() {
         [10, 0, 10, 0, 10, 1, b'x', 10, 0]
     );
 
+    // The fast run ends before a different tag or an incomplete length.
+    let empty_run = [10, 0].repeat(17);
+    let next_field = len_field(33, b"other");
+    let switched = [empty_run.clone(), next_field].concat();
+    message.clear_and_parse(&switched).unwrap();
+    assert_eq!(message.serialize().unwrap(), switched);
+    message.clear_and_parse(&[]).unwrap();
+    let truncated = [empty_run.clone(), vec![10, 128]].concat();
+    assert!(message.merge_from_bytes(&truncated).is_err());
+    assert_eq!(message.serialize().unwrap(), empty_run);
+
+    // An earlier single header must survive adding a full block.
+    message.clear_and_parse(&[10, 1, b'z']).unwrap();
+    let block = [10, 1, b'q'].repeat(8);
+    message.merge_from_bytes(&block).unwrap();
+    assert_eq!(
+        message.serialize().unwrap(),
+        [vec![10, 1, b'z'], block].concat()
+    );
+
+    // Leave enough input for the lookahead to attempt the invalid value.
+    for n in [7, 8, 9, 15, 16, 17, 65] {
+        let prefix: Vec<_> = (0..n)
+            .flat_map(|i| len_field(1, &[b'a' + i % 26; 5]))
+            .collect();
+        for tail in [
+            vec![10, 127, 1, 2, 3, 4, 5, 6],
+            vec![10, 1, 255, 10, 4, 1, 2, 3, 4],
+        ] {
+            message.clear_and_parse(&[]).unwrap();
+            let invalid = [prefix.clone(), tail].concat();
+            assert!(message.merge_from_bytes(&invalid).is_err());
+            assert_eq!(message.serialize().unwrap(), prefix);
+            message.merge_from_bytes(&[10, 0, 10, 1, b'x']).unwrap();
+            assert_eq!(
+                message.serialize().unwrap(),
+                [prefix.clone(), vec![10, 0, 10, 1, b'x']].concat()
+            );
+        }
+    }
+
     for tail in [vec![10], vec![10, 128], vec![10, 2, 1], vec![10, 1, 255]] {
         message.clear_and_parse(&len_field(1, b"a")).unwrap();
         let broken = [len_field(1, b"b"), len_field(1, b"c"), tail].concat();

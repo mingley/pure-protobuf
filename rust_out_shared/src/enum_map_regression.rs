@@ -220,6 +220,38 @@ fn closed_sparse_enum_descriptor_accepts_all_named_signed_numbers() {
 }
 
 #[test]
+fn repeated_message_replacement_follows_the_array_after_fusion() {
+    use crate::unittest_rust_proto::{
+        NestedTestAllTypes, TestAllTypes, test_all_types::NestedMessage,
+    };
+
+    let mut donor = TestAllTypes::new();
+    donor.repeated_nested_message_mut().push_default().set_bb(1);
+    let mut root = NestedTestAllTypes::new();
+    root.set_payload(donor);
+
+    // The donor is gone. A raw repeated mutator must adopt the replacement
+    // into the arena that now owns the array.
+    let mut child = NestedMessage::new();
+    child.set_bb(42);
+    root.payload_mut()
+        .repeated_nested_message_mut()
+        .set(0, child);
+    let bytes = root.serialize().unwrap();
+    drop(root);
+    let restored = NestedTestAllTypes::parse(&bytes).unwrap();
+    assert_eq!(
+        restored
+            .payload()
+            .repeated_nested_message()
+            .get(0)
+            .unwrap()
+            .bb(),
+        42
+    );
+}
+
+#[test]
 fn repeated_set_keeps_neighbors_and_owns_replacements() {
     use crate::unittest_rust_proto::{
         TestAllTypes,

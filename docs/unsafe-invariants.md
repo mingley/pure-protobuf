@@ -120,7 +120,8 @@ Accessor rules:
 ```rust
 pub struct ArenaInner {
     msgs: MessageList,
-    arrays: Vec<Box<RawArrayInner>>,
+    arrays: StableList<RawArrayInner>,
+    byte_blocks: StableList<[Vec<u8>; BYTE_BLOCK]>,
     maps: Vec<Box<RawMapInner>>,
     bytes: Vec<Box<Vec<u8>>>,
 }
@@ -131,14 +132,26 @@ pub struct ArenaInner {
 Each message resides in a heap node containing its `MsgData` and a private
 link to the next node. The arena owns the chain through its head and tail.
 Growing or splicing the chain leaves the message at its original address.
-Arrays and maps reside in boxes whose allocations also remain stable as
-the owning vectors grow. [Arena implementation](../src/runtime/arena.rs)
+Each array and each full block of byte headers lives in a pinned node.
+The private node is `!Unpin`. The list can move its owning pins and update
+links through `Cell` without taking an exclusive reference to a live payload.
+It detaches each successor before dropping a node, so stack use stays
+bounded. Maps remain boxed in their owning vector.
+[Arena implementation](../src/runtime/arena.rs)
 
 #### String Header Stability
 
 `MsgData.strs` and raw map/repeated string stores hold boxed `Vec<u8>` headers, not movable headers in `Vec<Vec<u8>>`. Therefore, `FieldKind::Bytes` pointers remain valid after later field insertions or collection growth.
 
-Parsed repeated and map buffers live in `ArenaInner.bytes` and move with the arena during fusion. Empty values parsed in repeated bytes and string fields share a static, immutable `Vec<u8>` header. Each slot remains present. Map values and clones still use owned headers. Getters borrow it read-only, and mutation replaces the slot. Only boxes present in the collection’s own store can be released. `InnerProtoString::into_raw_parts` returns that owning arena with its `StringView` instead of leaking the buffer.
+The arena keeps individual parsed headers in `bytes`. For a run of
+nonempty repeated bytes or strings, `byte_blocks` can hold eight complete
+headers per node. Each header owns a distinct buffer. Once published, the
+headers remain immutable. Empty repeated values share a static `Vec<u8>`
+header and still occupy distinct slots. Changing a value replaces its slot.
+Only the collection's own store may release a box on replacement. Headers
+in arena storage stay live until the owning arena drops.
+
+`InnerProtoString::into_raw_parts` returns that owning arena with its `StringView` instead of leaking the buffer.
 
 #### Pointer Provenance Invariant
 
@@ -164,9 +177,11 @@ parent.arena.fuse(child.get_arena(Private));
 
 `fuse` transfers the donor's message chain in constant time by linking it
 to the recipient and clearing the donor's head and tail. The donor can then
-own newly allocated messages independently. Arrays, maps and byte buffers
-move with `Vec::append`, and the moved collections receive the recipient's
-weak owner link. The total cost of fusion also depends on these collections.
+own newly allocated messages independently. Arrays and header blocks
+transfer one pin at a time. Maps and individual byte headers move with
+`Vec::append`. Each transferred collection receives the recipient's weak
+owner link. An array restores its weak link before adopting another child.
+The total cost of fusion also depends on these collections.
 
 - **No use-after-free.** If the original child handle drops, its arena has already transferred heap ownership to the parent. The child data remains alive as long as the parent message lives.
 - **No memory leaks.** When the parent message drops, the parent's arena deallocates all child nodes transitively.
