@@ -11296,6 +11296,58 @@
    "relates": [
     "UK-07"
    ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Compare 2f75b7a and fc37454 with python3 -B docs/evidence/kernel-packed-writes/sizing/timers.py. The original lost and the size-only binary won on 120 int64s across both builds and both logical CPUs, even with one call per timer. All inputs checked lengths and output bytes.",
+    "Calls to serialized_len still cost 4,363 instructions without heap requests. The empty timer loop cost 52.6 to 55.2 ns CPU per block. Timer frequency alone cannot explain the discrepancy. Preserve both binaries as controls."
+   ]
+  },
+  {
+   "id": "UK-07s",
+   "title": "Remove the per-item size helper call for packed integers and scalars",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07r"
+   ],
+   "read": [
+    "src/runtime/encode.rs",
+    "src/runtime/layout.rs",
+    "docs/benchmark-contract.md",
+    "docs/evidence/kernel-packed-writes/"
+   ],
+   "write": [
+    "src/runtime/encode.rs",
+    "docs/evidence/kernel-packed-writes/item-size/",
+    "docs/benchmarks.md",
+    "docs/benchmarks/README.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Test whether exposing the field type to the sizing loop removes helper calls without slowing dense or tiny messages. Use both the general and size-only drivers.",
+   "accept": [
+    "Reduce instructions by at least 2% for 120 packed int64s and 64 populated scalar fields, with no control instruction loss over 1% or extra heap requests. Measure executable text size and retain the two-long-value control.",
+    "Recheck size, write, edited and unknown-field outputs, C upb wire equivalence and the shared and native gates. Preserve both timer modes and unchanged pairs across rebuilds."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
    "status": "pending",
    "evidence": []
   },
