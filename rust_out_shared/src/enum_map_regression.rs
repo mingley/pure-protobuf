@@ -403,17 +403,21 @@ fn empty_slots_in_long_runs_survive_fusion_and_edits() {
 
 #[test]
 fn distinct_and_paired_byte_buffers_belong_to_the_clone() {
+    check_cloned_buffers(false);
+    check_cloned_buffers(true);
+}
+
+fn check_cloned_buffers(paired: bool) {
     use crate::unittest_rust_proto::{TestRepeatedString, TestRepeatedStringMut};
     use pbrs::__internal::Private;
     use pbrs::runtime::{Arena, MessageMutInner, UpbGetArena, UpbGetMessagePtrMut};
 
-    // Fill the sample with different values sharing both endpoints.
-    // Then use adjacent pairs across the length-varint boundary and
-    // one unpaired tail, all through a one-byte field tag.
+    // Distinct values and offset pairs share both endpoints. The pairs
+    // cross block boundaries, followed by mixed lengths and a single tail.
     let mut expected = TestRepeatedString::new();
-    for i in 0..64 {
+    for i in 0..64u8 {
         let mut value = [0xff_u8; 8];
-        value[3] = i;
+        value[3] = if paired { i.div_ceil(2) } else { i };
         expected.repeated_bytes11_mut().push(value.as_slice());
     }
     for len in [1, 7, 8, 9, 15, 16, 127, 128] {
@@ -425,6 +429,19 @@ fn distinct_and_paired_byte_buffers_belong_to_the_clone() {
         expected.repeated_bytes11_mut().push([0xfd, i].as_slice());
     }
     expected.repeated_bytes11_mut().push(b"tail".as_slice());
+    if paired {
+        for i in 168..176 {
+            expected
+                .repeated_bytes11_mut()
+                .set(i, &[0xfc, (i / 2) as u8][..]);
+        }
+        for i in [255, 256] {
+            expected.repeated_bytes11_mut().set(i, b"edge".as_slice());
+        }
+        for i in [260, 261] {
+            expected.repeated_bytes11_mut().set(i, b"".as_slice());
+        }
+    }
 
     let mut copy = {
         let mut donor = TestRepeatedString::parse(&expected.serialize().unwrap()).unwrap();
@@ -433,8 +450,17 @@ fn distinct_and_paired_byte_buffers_belong_to_the_clone() {
             let old = donor.repeated_bytes11().get(i).unwrap();
             let new = copy.repeated_bytes11().get(i).unwrap();
             assert_eq!(old, new);
-            // Nonempty payloads must own independent destination storage.
-            assert_ne!(old.as_ptr(), new.as_ptr());
+            if !old.is_empty() {
+                assert_ne!(old.as_ptr(), new.as_ptr());
+            }
+        }
+        if paired {
+            let bytes = copy.repeated_bytes11();
+            for i in [1, 7, 61, 64, 70, 74, 168, 174, 255] {
+                let first = bytes.get(i).unwrap();
+                let second = bytes.get(i + 1).unwrap();
+                assert!(std::ptr::eq(first, second));
+            }
         }
         donor.repeated_bytes11_mut().set(63, b"donor".as_slice());
         assert_eq!(copy.serialize().unwrap(), expected.serialize().unwrap());

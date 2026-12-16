@@ -173,7 +173,12 @@ for a long run. The address of each header is taken only after inserting
 its owner. Neither a published slice nor its buffers can grow. List
 growth and fusion move owning pins, leaving headers and payloads at
 stable addresses. The separate `bytes` list stores single headers.
-No source arena header is transferred to the clone.
+When adjacent short values repeat in both samples, the copy checks
+each neighboring pair for equal length and contents. A match may reuse
+the previous destination header. The grouping flags live only in the
+unpublished destination slots. Each group owns a fresh buffer, and
+editing a slot replaces that slot alone. No source arena header is
+transferred to the clone.
 
 `InnerProtoString::into_raw_parts` returns that owning arena with its `StringView` instead of leaking the buffer.
 

@@ -578,6 +578,42 @@ fn reuse_cloned_bytes(source: &[FieldKind], items: &mut Vec<FieldKind>) {
 // the links saved outweigh the node holding the entire boxed slice.
 const MIN_BYTE_RUN: usize = 32 * BYTE_BLOCK;
 
+// Use the final slot vector for temporary group boundaries. Each group
+// starts with one fresh payload and can span any number of blocks.
+#[inline(never)]
+fn clone_byte_neighbors(
+    source: &[FieldKind],
+    arena: &Arena,
+    same: impl Fn(&[FieldKind]) -> bool,
+    copy: impl Fn(&FieldKind) -> Vec<u8>,
+) -> Vec<FieldKind> {
+    let mut items = Vec::with_capacity(source.len());
+    items.push(FieldKind::Bool(true));
+    let mut count = 1;
+    for pair in source.windows(2) {
+        let start = !same(pair);
+        count += usize::from(start);
+        items.push(FieldKind::Bool(start));
+    }
+    let mut values = Vec::with_capacity(count);
+    for (slot, start) in source.iter().zip(&items) {
+        if matches!(start, FieldKind::Bool(true)) {
+            values.push(copy(slot));
+        }
+    }
+    arena.with_byte_run(values.into_boxed_slice(), |headers| {
+        let mut headers = headers.iter();
+        let mut current = FieldKind::Empty;
+        for slot in &mut items {
+            if matches!(slot, FieldKind::Bool(true)) {
+                current = FieldKind::Bytes(headers.next().expect("one header per group"));
+            }
+            *slot = current;
+        }
+        items
+    })
+}
+
 #[inline(never)]
 fn clone_byte_run(source: &[FieldKind], arena: &Arena) -> Option<Vec<FieldKind>> {
     let payload = |slot: &FieldKind| {
@@ -598,11 +634,31 @@ fn clone_byte_run(source: &[FieldKind], arena: &Arena) -> Option<Vec<FieldKind>>
             return None;
         }
     }
+    // Two samples keep a short prefix of repeats from selecting the
+    // grouping pass on a mostly distinct run. The samples only choose
+    // the strategy. Every shared header requires a full byte match.
+    let same = |pair: &[FieldKind]| {
+        let left = payload(&pair[0]).expect("checked header");
+        !left.is_empty() && left.len() <= 32 && left == payload(&pair[1]).expect("checked header")
+    };
+    let clustered =
+        |block: &[FieldKind]| block.windows(2).filter(|pair| same(pair)).nth(2).is_some();
+    let middle = source.len() / 2;
+    if clustered(&source[..BYTE_BLOCK]) && clustered(&source[middle..middle + BYTE_BLOCK]) {
+        return Some(clone_byte_neighbors(source, arena, same, |slot| {
+            payload(slot).expect("checked header").clone()
+        }));
+    }
     let values = source
         .iter()
         .map(|slot| payload(slot).expect("checked header").clone())
         .collect();
-    Some(arena.store_byte_run(values))
+    Some(arena.with_byte_run(values, |headers| {
+        headers
+            .iter()
+            .map(|bytes| FieldKind::Bytes(bytes))
+            .collect()
+    }))
 }
 
 // Each repeated value normally owns a separate allocation for its header.

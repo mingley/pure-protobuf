@@ -259,13 +259,14 @@ impl Arena {
 
     // Transfer ownership before exposing pointers. Fusion relinks pinned
     // nodes without moving the boxed slice or growing the singles vector.
-    pub(super) fn store_byte_run(&self, values: Box<[Vec<u8>]>) -> Vec<FieldKind> {
+    pub(super) fn with_byte_run(
+        &self,
+        values: Box<[Vec<u8>]>,
+        publish: impl FnOnce(&[Vec<u8>]) -> Vec<FieldKind>,
+    ) -> Vec<FieldKind> {
         let mut owner = self.inner.borrow_mut();
         let run = owner.byte_blocks.insert(ByteHeaders::Run(values));
-        run.as_slice()
-            .iter()
-            .map(|bytes| FieldKind::Bytes(bytes))
-            .collect()
+        publish(run.as_slice())
     }
 
     pub(crate) fn alloc_map(&self) -> *const RawMapInner {
