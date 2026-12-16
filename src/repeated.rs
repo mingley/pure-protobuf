@@ -975,25 +975,49 @@ mod tests {
 
     #[test]
     #[cfg(pbrs_std)]
-    fn arena_backed_set_preserves_other_slots_and_rejects_invalid_indices() {
+    fn arena_backed_set_preserves_other_slots_and_survives_panics() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+
+        struct Owner;
+        impl AsRef<[u8]> for Owner {
+            fn as_ref(&self) -> &[u8] {
+                b"new"
+            }
+        }
+        impl Drop for Owner {
+            fn drop(&mut self) {
+                panic!("owner cleanup");
+            }
+        }
+
         let arena = crate::runtime::Arena::new();
         let raw = arena.alloc_array();
         // SAFETY: raw is owned by arena and exclusively borrowed by values,
         // whose lifetime ends before its arena is dropped.
-        let mut values: RepeatedMut<'_, i32> = unsafe { RepeatedMut::from_raw_inner(raw) };
+        let mut values: RepeatedMut<'_, crate::string::ProtoBytes> =
+            unsafe { RepeatedMut::from_raw_inner(raw) };
+        assert!(catch_unwind(AssertUnwindSafe(|| values.set(0, b"empty"))).is_err());
+        for bytes in [b"one", b"two", b"end"] {
+            values.push(bytes);
+        }
+        assert!(catch_unwind(AssertUnwindSafe(|| values.set(3, b"past"))).is_err());
         assert!(
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| values.set(0, 7))).is_err()
+            catch_unwind(AssertUnwindSafe(|| {
+                values.set(1, bytes::Bytes::from_owner(Owner));
+            }))
+            .is_err()
         );
-        values.extend([10, 20, 30, 40]);
-        values.set(0, 11);
-        values.set(2, 31);
-        values.set(3, 41);
-        assert_eq!(values.iter().collect::<Vec<_>>(), [11, 20, 31, 41]);
-
-        let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            values.set(4, 99);
-        }));
-        assert!(failed.is_err());
-        assert_eq!(values.iter().collect::<Vec<_>>(), [11, 20, 31, 41]);
+        assert_eq!(values.len(), 3);
+        assert!(
+            values
+                .iter()
+                .eq([b"one", b"two", b"end"].map(|s| s.as_slice()))
+        );
+        values.set(1, b"new");
+        assert!(
+            values
+                .iter()
+                .eq([b"one", b"new", b"end"].map(|s| s.as_slice()))
+        );
     }
 }

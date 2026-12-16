@@ -55,20 +55,20 @@ fn write_array_value<T: 'static>(
         let mut items = arr.items.borrow_mut();
         // Check bounds before converting an enum or adopting a child arena.
         let mut slot = index.map(|i| &mut items[i]);
-        let mut store_bytes = |bytes: &[u8]| {
+        let mut store_bytes = |bytes: Vec<u8>| {
             // Free any array-owned header before retaining the new one.
             // Otherwise a replacement could grow a full header vector.
             if let Some(old) = slot.as_deref_mut() {
                 release_bytes(&arr.strs, std::mem::replace(old, FieldKind::Empty));
             }
-            FieldKind::Bytes(retain_bytes(&arr.strs, bytes.to_vec()))
+            FieldKind::Bytes(retain_bytes(&arr.strs, bytes))
         };
         let item = if let Some(codec) = enum_codec {
             FieldKind::I32(codec.into_i32(value))
         } else if TypeId::of::<T>() == TypeId::of::<ProtoString>() {
             let s = std::ptr::read(&value as *const T as *const ProtoString);
             std::mem::forget(value);
-            store_bytes(s.as_bytes())
+            store_bytes(s.as_bytes().to_vec())
         } else if TypeId::of::<T>() == TypeId::of::<i32>() {
             let v = std::ptr::read(&value as *const T as *const i32);
             std::mem::forget(value);
@@ -84,7 +84,9 @@ fn write_array_value<T: 'static>(
         } else if TypeId::of::<T>() == TypeId::of::<ProtoBytes>() {
             let s = std::ptr::read(&value as *const T as *const ProtoBytes);
             std::mem::forget(value);
-            store_bytes(s.as_bytes())
+            // A Bytes owner can run user code in Drop. Finish the copy
+            // and release that owner before changing the destination.
+            store_bytes(s.into_vec())
         } else if TypeId::of::<T>() == TypeId::of::<u32>() {
             let v = std::ptr::read(&value as *const T as *const u32);
             std::mem::forget(value);
