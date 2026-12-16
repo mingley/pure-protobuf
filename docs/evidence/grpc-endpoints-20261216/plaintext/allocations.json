@@ -1,0 +1,1288 @@
+{
+  "mode": "allocations",
+  "source": {
+    "commit": "a1ee1658e206f6ec5997f416bcd3e9e9a7368f5e",
+    "tree": "0a209d663d8e8262c37e87958e0960e8819b9f2a",
+    "locks": {
+      "Cargo.lock": "8cd050208e255f73f6fcc843861053b8dc31d4389856f98dcf0bb7da4d1ac6e1",
+      "rpc-bench/Cargo.lock": "1b13241d594059a6da5ba4263cb3b4d2d34a3e21db108848ebb2796e0cdd1b70"
+    }
+  },
+  "tools": {
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)"
+  },
+  "binary_sha256": "9d944061ebbcd61c529343993372499ee595906137b6312525047cf28e362031",
+  "cargo_command": [
+    "cargo",
+    "build",
+    "--locked",
+    "--release",
+    "--manifest-path",
+    "rpc-bench/Cargo.toml",
+    "--features",
+    "allocation-counts",
+    "--message-format=json"
+  ],
+  "kernel": "6.18.64",
+  "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+  "affinity": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "clock_ticks_per_second": 100,
+  "cpu_quota_period": "400000 100000",
+  "cgroup_start": {
+    "usage_usec": 18219173391,
+    "user_usec": 16767653965,
+    "system_usec": 1451519426,
+    "nice_usec": 0,
+    "nr_periods": 70035,
+    "nr_throttled": 12938,
+    "throttled_usec": 867231524,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  },
+  "workload": {
+    "payload_bytes": 1024,
+    "compression": "identity",
+    "connections": 1,
+    "in_flight": 8,
+    "tls": false,
+    "codec": "prost",
+    "workers": 2,
+    "stream_messages": 4,
+    "response_channel_depth": 8
+  },
+  "cells": [
+    {
+      "tls": false,
+      "block": 1,
+      "client": "native",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 10739,
+          "includes_reallocations": true,
+          "requested_bytes": 11130080,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 8695,
+          "includes_reallocations": true,
+          "requested_bytes": 14138336,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 1,
+      "client": "native",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 23093,
+          "includes_reallocations": true,
+          "requested_bytes": 22398202,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 16665,
+          "includes_reallocations": true,
+          "requested_bytes": 28002039,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 1,
+      "client": "native",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 13990,
+          "includes_reallocations": true,
+          "requested_bytes": 11302469,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 38861,
+          "includes_reallocations": true,
+          "requested_bytes": 26672560,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 1,
+      "client": "native",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 26051,
+          "includes_reallocations": true,
+          "requested_bytes": 22353441,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 76977,
+          "includes_reallocations": true,
+          "requested_bytes": 53194692,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 1,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 39195,
+          "includes_reallocations": true,
+          "requested_bytes": 27505945,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 38867,
+          "includes_reallocations": true,
+          "requested_bytes": 26712796,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 1,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 76995,
+          "includes_reallocations": true,
+          "requested_bytes": 54843057,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 76981,
+          "includes_reallocations": true,
+          "requested_bytes": 53230792,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 1,
+      "client": "tonic",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 39236,
+          "includes_reallocations": true,
+          "requested_bytes": 27698725,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 16635,
+          "includes_reallocations": true,
+          "requested_bytes": 15162808,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 1,
+      "client": "tonic",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 77219,
+          "includes_reallocations": true,
+          "requested_bytes": 55234803,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 31607,
+          "includes_reallocations": true,
+          "requested_bytes": 29054398,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 1,
+      "client": "native",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 17510,
+          "includes_reallocations": true,
+          "requested_bytes": 13561399,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 18789,
+          "includes_reallocations": true,
+          "requested_bytes": 25818577,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 1,
+      "client": "native",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 33244,
+          "includes_reallocations": true,
+          "requested_bytes": 25104399,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 36139,
+          "includes_reallocations": true,
+          "requested_bytes": 51109699,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 1,
+      "client": "native",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 21099,
+          "includes_reallocations": true,
+          "requested_bytes": 14769388,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 47055,
+          "includes_reallocations": true,
+          "requested_bytes": 32697884,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 1,
+      "client": "native",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 40688,
+          "includes_reallocations": true,
+          "requested_bytes": 29817430,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 93357,
+          "includes_reallocations": true,
+          "requested_bytes": 65273648,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 1,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 44663,
+          "includes_reallocations": true,
+          "requested_bytes": 36168027,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 47052,
+          "includes_reallocations": true,
+          "requested_bytes": 32746069,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 1,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 87830,
+          "includes_reallocations": true,
+          "requested_bytes": 71798766,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 93356,
+          "includes_reallocations": true,
+          "requested_bytes": 65305557,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 1,
+      "client": "tonic",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 44540,
+          "includes_reallocations": true,
+          "requested_bytes": 35441965,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 24826,
+          "includes_reallocations": true,
+          "requested_bytes": 26201628,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 1,
+      "client": "tonic",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 87514,
+          "includes_reallocations": true,
+          "requested_bytes": 69432553,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 48363,
+          "includes_reallocations": true,
+          "requested_bytes": 52154857,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 2,
+      "client": "native",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 40947,
+          "includes_reallocations": true,
+          "requested_bytes": 30544980,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 93363,
+          "includes_reallocations": true,
+          "requested_bytes": 65282028,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 2,
+      "client": "native",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 21073,
+          "includes_reallocations": true,
+          "requested_bytes": 14313257,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 47051,
+          "includes_reallocations": true,
+          "requested_bytes": 32705928,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 2,
+      "client": "tonic",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 87255,
+          "includes_reallocations": true,
+          "requested_bytes": 69484616,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 49222,
+          "includes_reallocations": true,
+          "requested_bytes": 52212973,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 2,
+      "client": "tonic",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 44555,
+          "includes_reallocations": true,
+          "requested_bytes": 35299636,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 24600,
+          "includes_reallocations": true,
+          "requested_bytes": 26185624,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 2,
+      "client": "native",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 34091,
+          "includes_reallocations": true,
+          "requested_bytes": 27057123,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 36936,
+          "includes_reallocations": true,
+          "requested_bytes": 51038470,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 2,
+      "client": "native",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 18042,
+          "includes_reallocations": true,
+          "requested_bytes": 14001219,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 18970,
+          "includes_reallocations": true,
+          "requested_bytes": 25472402,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 2,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 87720,
+          "includes_reallocations": true,
+          "requested_bytes": 71488820,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 93369,
+          "includes_reallocations": true,
+          "requested_bytes": 65354964,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 2,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 44698,
+          "includes_reallocations": true,
+          "requested_bytes": 35943604,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 47059,
+          "includes_reallocations": true,
+          "requested_bytes": 32754396,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 2,
+      "client": "native",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 26284,
+          "includes_reallocations": true,
+          "requested_bytes": 22532916,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 76989,
+          "includes_reallocations": true,
+          "requested_bytes": 53252208,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 2,
+      "client": "native",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 13809,
+          "includes_reallocations": true,
+          "requested_bytes": 11163744,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 38853,
+          "includes_reallocations": true,
+          "requested_bytes": 26647824,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 2,
+      "client": "tonic",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 77268,
+          "includes_reallocations": true,
+          "requested_bytes": 55255978,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 31631,
+          "includes_reallocations": true,
+          "requested_bytes": 29751680,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 2,
+      "client": "tonic",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 39244,
+          "includes_reallocations": true,
+          "requested_bytes": 27611103,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 16587,
+          "includes_reallocations": true,
+          "requested_bytes": 15084518,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 2,
+      "client": "native",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 20748,
+          "includes_reallocations": true,
+          "requested_bytes": 21496956,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 16606,
+          "includes_reallocations": true,
+          "requested_bytes": 27573559,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 2,
+      "client": "native",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 11136,
+          "includes_reallocations": true,
+          "requested_bytes": 10881245,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 8752,
+          "includes_reallocations": true,
+          "requested_bytes": 13864907,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 2,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 76963,
+          "includes_reallocations": true,
+          "requested_bytes": 54767014,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 76977,
+          "includes_reallocations": true,
+          "requested_bytes": 53242932,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": false,
+      "block": 2,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 39310,
+          "includes_reallocations": true,
+          "requested_bytes": 27628018,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 38849,
+          "includes_reallocations": true,
+          "requested_bytes": 26642804,
+          "scope": "process_since_main"
+        }
+      }
+    }
+  ],
+  "cgroup_end": {
+    "usage_usec": 18225237025,
+    "user_usec": 16770986647,
+    "system_usec": 1454250377,
+    "nice_usec": 0,
+    "nr_periods": 70092,
+    "nr_throttled": 12938,
+    "throttled_usec": 867231524,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  }
+}

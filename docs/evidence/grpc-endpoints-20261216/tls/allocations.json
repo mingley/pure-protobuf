@@ -1,0 +1,1480 @@
+{
+  "mode": "allocations",
+  "source": {
+    "commit": "a1ee1658e206f6ec5997f416bcd3e9e9a7368f5e",
+    "tree": "0a209d663d8e8262c37e87958e0960e8819b9f2a",
+    "locks": {
+      "Cargo.lock": "8cd050208e255f73f6fcc843861053b8dc31d4389856f98dcf0bb7da4d1ac6e1",
+      "rpc-bench/Cargo.lock": "1b13241d594059a6da5ba4263cb3b4d2d34a3e21db108848ebb2796e0cdd1b70"
+    }
+  },
+  "tools": {
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)"
+  },
+  "binary_sha256": "9d944061ebbcd61c529343993372499ee595906137b6312525047cf28e362031",
+  "cargo_command": [
+    "cargo",
+    "build",
+    "--locked",
+    "--release",
+    "--manifest-path",
+    "rpc-bench/Cargo.toml",
+    "--features",
+    "allocation-counts",
+    "--message-format=json"
+  ],
+  "kernel": "6.18.64",
+  "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+  "affinity": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "clock_ticks_per_second": 100,
+  "cpu_quota_period": "400000 100000",
+  "cgroup_start": {
+    "usage_usec": 18219173391,
+    "user_usec": 16767653965,
+    "system_usec": 1451519426,
+    "nice_usec": 0,
+    "nr_periods": 70035,
+    "nr_throttled": 12938,
+    "throttled_usec": 867231524,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  },
+  "workload": {
+    "payload_bytes": 1024,
+    "compression": "identity",
+    "connections": 1,
+    "in_flight": 8,
+    "tls": true,
+    "codec": "prost",
+    "workers": 2,
+    "stream_messages": 4,
+    "response_channel_depth": 8
+  },
+  "cells": [
+    {
+      "tls": true,
+      "block": 1,
+      "client": "native",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "server_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "allocations": {
+        "client": {
+          "allocations": 13578,
+          "includes_reallocations": true,
+          "requested_bytes": 14336498,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 13160,
+          "includes_reallocations": true,
+          "requested_bytes": 17866974,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 1,
+      "client": "native",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "server_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "allocations": {
+        "client": {
+          "allocations": 27749,
+          "includes_reallocations": true,
+          "requested_bytes": 28889793,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 24719,
+          "includes_reallocations": true,
+          "requested_bytes": 35039499,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 1,
+      "client": "native",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 16762,
+          "includes_reallocations": true,
+          "requested_bytes": 15033655,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 43557,
+          "includes_reallocations": true,
+          "requested_bytes": 30578366,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 1,
+      "client": "native",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 30640,
+          "includes_reallocations": true,
+          "requested_bytes": 27686832,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 85962,
+          "includes_reallocations": true,
+          "requested_bytes": 60925164,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 1,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 43869,
+          "includes_reallocations": true,
+          "requested_bytes": 30907031,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 44694,
+          "includes_reallocations": true,
+          "requested_bytes": 30225380,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 1,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 86529,
+          "includes_reallocations": true,
+          "requested_bytes": 62225372,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 88447,
+          "includes_reallocations": true,
+          "requested_bytes": 60579812,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 1,
+      "client": "tonic",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "allocations": {
+        "client": {
+          "allocations": 42795,
+          "includes_reallocations": true,
+          "requested_bytes": 31700678,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 18850,
+          "includes_reallocations": true,
+          "requested_bytes": 17442756,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 1,
+      "client": "tonic",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "allocations": {
+        "client": {
+          "allocations": 84602,
+          "includes_reallocations": true,
+          "requested_bytes": 64249807,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 36403,
+          "includes_reallocations": true,
+          "requested_bytes": 36834772,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 1,
+      "client": "native",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "server_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "allocations": {
+        "client": {
+          "allocations": 22521,
+          "includes_reallocations": true,
+          "requested_bytes": 25559325,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 25582,
+          "includes_reallocations": true,
+          "requested_bytes": 32309961,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 1,
+      "client": "native",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "server_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "allocations": {
+        "client": {
+          "allocations": 41646,
+          "includes_reallocations": true,
+          "requested_bytes": 54606777,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 49242,
+          "includes_reallocations": true,
+          "requested_bytes": 63560203,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 1,
+      "client": "native",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 24797,
+          "includes_reallocations": true,
+          "requested_bytes": 24484958,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 52046,
+          "includes_reallocations": true,
+          "requested_bytes": 39873483,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 1,
+      "client": "native",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 47255,
+          "includes_reallocations": true,
+          "requested_bytes": 50117740,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 102817,
+          "includes_reallocations": true,
+          "requested_bytes": 79298787,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 1,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 50033,
+          "includes_reallocations": true,
+          "requested_bytes": 45059881,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 53246,
+          "includes_reallocations": true,
+          "requested_bytes": 39854754,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 1,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 98008,
+          "includes_reallocations": true,
+          "requested_bytes": 89914868,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 104926,
+          "includes_reallocations": true,
+          "requested_bytes": 78648199,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 1,
+      "client": "tonic",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "allocations": {
+        "client": {
+          "allocations": 50417,
+          "includes_reallocations": true,
+          "requested_bytes": 46289511,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 30269,
+          "includes_reallocations": true,
+          "requested_bytes": 32137097,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 1,
+      "client": "tonic",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "allocations": {
+        "client": {
+          "allocations": 99046,
+          "includes_reallocations": true,
+          "requested_bytes": 90871530,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 59178,
+          "includes_reallocations": true,
+          "requested_bytes": 64224678,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 2,
+      "client": "native",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 47561,
+          "includes_reallocations": true,
+          "requested_bytes": 49140942,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 102960,
+          "includes_reallocations": true,
+          "requested_bytes": 79204499,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 2,
+      "client": "native",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 24461,
+          "includes_reallocations": true,
+          "requested_bytes": 24144848,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 52045,
+          "includes_reallocations": true,
+          "requested_bytes": 39692547,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 2,
+      "client": "tonic",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "allocations": {
+        "client": {
+          "allocations": 98963,
+          "includes_reallocations": true,
+          "requested_bytes": 90394050,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 59980,
+          "includes_reallocations": true,
+          "requested_bytes": 65937723,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 2,
+      "client": "tonic",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "allocations": {
+        "client": {
+          "allocations": 50523,
+          "includes_reallocations": true,
+          "requested_bytes": 45346070,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 30195,
+          "includes_reallocations": true,
+          "requested_bytes": 32480015,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 2,
+      "client": "native",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "server_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "allocations": {
+        "client": {
+          "allocations": 42317,
+          "includes_reallocations": true,
+          "requested_bytes": 54546271,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 49183,
+          "includes_reallocations": true,
+          "requested_bytes": 62848127,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 2,
+      "client": "native",
+      "server": "native",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "server_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "allocations": {
+        "client": {
+          "allocations": 22461,
+          "includes_reallocations": true,
+          "requested_bytes": 25743258,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 25553,
+          "includes_reallocations": true,
+          "requested_bytes": 32349126,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 2,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 97627,
+          "includes_reallocations": true,
+          "requested_bytes": 89478979,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 104765,
+          "includes_reallocations": true,
+          "requested_bytes": 78514091,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 2,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "server_stream",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 50159,
+          "includes_reallocations": true,
+          "requested_bytes": 44759237,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 53404,
+          "includes_reallocations": true,
+          "requested_bytes": 39774435,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 2,
+      "client": "native",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 31895,
+          "includes_reallocations": true,
+          "requested_bytes": 29691778,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 86190,
+          "includes_reallocations": true,
+          "requested_bytes": 61151167,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 2,
+      "client": "native",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 16501,
+          "includes_reallocations": true,
+          "requested_bytes": 14530869,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 43578,
+          "includes_reallocations": true,
+          "requested_bytes": 30369603,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 2,
+      "client": "tonic",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "allocations": {
+        "client": {
+          "allocations": 83961,
+          "includes_reallocations": true,
+          "requested_bytes": 63268393,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 36670,
+          "includes_reallocations": true,
+          "requested_bytes": 35206082,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 2,
+      "client": "tonic",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "allocations": {
+        "client": {
+          "allocations": 43011,
+          "includes_reallocations": true,
+          "requested_bytes": 32066890,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 18829,
+          "includes_reallocations": true,
+          "requested_bytes": 18210234,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 2,
+      "client": "native",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "server_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "allocations": {
+        "client": {
+          "allocations": 27280,
+          "includes_reallocations": true,
+          "requested_bytes": 28672347,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 24817,
+          "includes_reallocations": true,
+          "requested_bytes": 35179194,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 2,
+      "client": "native",
+      "server": "native",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "server_tls": [
+        {
+          "alpn": "h2",
+          "cipher": "TLS13_AES_128_GCM_SHA256",
+          "version": "TLSv1.3"
+        }
+      ],
+      "allocations": {
+        "client": {
+          "allocations": 13852,
+          "includes_reallocations": true,
+          "requested_bytes": 14254537,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 13126,
+          "includes_reallocations": true,
+          "requested_bytes": 17775090,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 2,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 2048,
+      "outcomes": {
+        "attempted_rpcs": 2048,
+        "completed_rpcs": 2048,
+        "dispatched_rpcs": 2048,
+        "failed_rpcs": 0,
+        "offered_rpcs": 2048,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 2048,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 2048,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 86103,
+          "includes_reallocations": true,
+          "requested_bytes": 61788279,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 88023,
+          "includes_reallocations": true,
+          "requested_bytes": 60023149,
+          "scope": "process_since_main"
+        }
+      }
+    },
+    {
+      "tls": true,
+      "block": 2,
+      "client": "tonic",
+      "server": "tonic",
+      "shape": "unary",
+      "rpc_count": 1024,
+      "outcomes": {
+        "attempted_rpcs": 1024,
+        "completed_rpcs": 1024,
+        "dispatched_rpcs": 1024,
+        "failed_rpcs": 0,
+        "offered_rpcs": 1024,
+        "queue_overflows": 0,
+        "status_errors": {},
+        "successful_rpcs": 1024,
+        "timeouts": 0,
+        "unfinished_rpcs": 0,
+        "unstarted_rpcs": 0
+      },
+      "samples": 1024,
+      "client_tls": [],
+      "server_tls": [],
+      "allocations": {
+        "client": {
+          "allocations": 43692,
+          "includes_reallocations": true,
+          "requested_bytes": 30594746,
+          "scope": "process_since_main"
+        },
+        "server": {
+          "allocations": 44577,
+          "includes_reallocations": true,
+          "requested_bytes": 29893643,
+          "scope": "process_since_main"
+        }
+      }
+    }
+  ],
+  "cgroup_end": {
+    "usage_usec": 18225237025,
+    "user_usec": 16770986647,
+    "system_usec": 1454250377,
+    "nice_usec": 0,
+    "nr_periods": 70092,
+    "nr_throttled": 12938,
+    "throttled_usec": 867231524,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  }
+}
