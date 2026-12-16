@@ -18,6 +18,7 @@ use std::rc::{Rc, Weak};
 use std::slice;
 use std::sync::OnceLock;
 
+use super::arena::{BYTE_BLOCK, BYTE_SAMPLE};
 use super::{
     Arena, ArenaInner, AssociatedMiniTable, MiniField, MiniTablePtr, UpbGetArena, UpbGetMessagePtr,
     UpbGetMessagePtrMut,
@@ -483,17 +484,26 @@ fn clone_array(src: &RawArrayInner, arena: &Arena) -> FieldKind {
     FieldKind::Repeated(arena.alloc_array_with_items(items))
 }
 
+static EMPTY_BYTES: Vec<u8> = Vec::new();
+
 fn clone_array_items(source: &[FieldKind], arena: &Arena) -> Vec<FieldKind> {
     if matches!(source.first(), Some(FieldKind::Bytes(_))) {
-        if source.len() >= super::arena::BYTE_BLOCK {
+        if source.len() >= BYTE_BLOCK {
             return clone_byte_items(source, arena);
         }
         return source
             .iter()
             .map(|&item| match item {
                 FieldKind::Bytes(p) if !p.is_null() => {
-                    // SAFETY: the source holds the header through the copy.
-                    FieldKind::Bytes(arena.alloc_bytes(unsafe { (*p).clone() }))
+                    // SAFETY: the source keeps the header live through the copy.
+                    let payload = unsafe { &*p };
+                    // An empty value has no owned payload. Mutators replace
+                    // the slot, never writing through the shared header.
+                    if payload.is_empty() {
+                        FieldKind::Bytes(&EMPTY_BYTES)
+                    } else {
+                        FieldKind::Bytes(arena.alloc_bytes(payload.clone()))
+                    }
                 }
                 _ => clone_field_kind(item, arena),
             })
@@ -518,13 +528,50 @@ fn clone_array_items(source: &[FieldKind], arena: &Arena) -> Vec<FieldKind> {
     source.iter().map(|x| clone_field_kind(*x, arena)).collect()
 }
 
+// A long parsed run may refer to the same immutable headers more than
+// once. Map only exact source pointer matches to their already copied
+// destination slots. No pointer from the original array is retained.
+#[inline(never)]
+fn reuse_cloned_bytes(source: &[FieldKind], items: &mut Vec<FieldKind>) {
+    let (copied, tail) = source.split_at(items.len());
+    let Some(&FieldKind::Bytes(first)) = tail.first() else {
+        return;
+    };
+    if !copied
+        .iter()
+        .any(|x| matches!(x, FieldKind::Bytes(p) if *p == first))
+    {
+        return;
+    }
+
+    // The address only selects a bucket. A collision falls back to the
+    // normal deep copy even when two payloads have identical contents.
+    let key = |p: *const Vec<u8>| p.addr() / std::mem::align_of::<Vec<u8>>() % 256;
+    let mut index = [0u8; 256];
+    for (i, &item) in (0..BYTE_SAMPLE).zip(copied) {
+        let FieldKind::Bytes(p) = item else { return };
+        index[key(p)] = i;
+    }
+    for group in tail.chunks_exact(BYTE_BLOCK) {
+        let mut block = [FieldKind::Empty; BYTE_BLOCK];
+        for (dst, &item) in block.iter_mut().zip(group) {
+            let FieldKind::Bytes(p) = item else { return };
+            let at = usize::from(index[key(p)]);
+            if !matches!(copied[at], FieldKind::Bytes(prev) if p == prev) {
+                return;
+            }
+            *dst = items[at];
+        }
+        items.extend_from_slice(&block);
+    }
+}
+
 // Each repeated value normally owns a separate allocation for its header.
 // Reuse the decoded block layout for a fresh copy, even after the source
-// has been edited. The destination owns every nonempty byte independently.
+// has been edited. Nonempty payloads always belong to the destination arena.
 #[inline(never)]
 fn clone_byte_items(mut source: &[FieldKind], arena: &Arena) -> Vec<FieldKind> {
-    use super::arena::BYTE_BLOCK;
-    static EMPTY: Vec<u8> = Vec::new();
+    let original = source;
     let mut items = Vec::with_capacity(source.len());
     'blocks: while let Some((group, rest)) = source.split_first_chunk::<BYTE_BLOCK>() {
         let mut values: [&[u8]; BYTE_BLOCK] = [&[]; BYTE_BLOCK];
@@ -539,12 +586,16 @@ fn clone_byte_items(mut source: &[FieldKind], arena: &Arena) -> Vec<FieldKind> {
             };
             *value = bytes;
         }
-        if values.iter().all(|v| v.is_empty()) {
-            items.extend([FieldKind::Bytes(&EMPTY); BYTE_BLOCK]);
-        } else {
-            arena.append_byte_block(values, &mut items);
-        }
         source = rest;
+        if values.iter().all(|v| v.is_empty()) {
+            items.extend([FieldKind::Bytes(&EMPTY_BYTES); BYTE_BLOCK]);
+            continue;
+        }
+        arena.append_byte_block(values, &mut items);
+        if items.len() == usize::from(BYTE_SAMPLE) && rest.len() >= BYTE_BLOCK {
+            reuse_cloned_bytes(original, &mut items);
+            source = &original[items.len()..];
+        }
     }
     items.extend(source.iter().map(|item| clone_field_kind(*item, arena)));
     items
@@ -974,17 +1025,19 @@ mod tests {
         let first = Arena::new();
         let second = Arena::new();
         let empty = src.alloc_bytes(Vec::new());
-        let items = vec![FieldKind::Bytes(empty); crate::runtime::arena::BYTE_BLOCK];
-        let a = cloned_items(&src, &first, items.clone());
-        let b = cloned_items(&src, &second, items);
-        let FieldKind::Bytes(header) = a[0] else {
-            panic!("expected bytes");
-        };
-        assert_ne!(header, empty);
-        // SAFETY: the first destination remains live.
-        assert!(unsafe { header.as_ref() }.unwrap().is_empty());
-        for item in a.iter().chain(&b) {
-            assert!(matches!(item, FieldKind::Bytes(p) if *p == header));
+        for n in 1..=crate::runtime::arena::BYTE_BLOCK {
+            let items = vec![FieldKind::Bytes(empty); n];
+            let a = cloned_items(&src, &first, items.clone());
+            let b = cloned_items(&src, &second, items);
+            let FieldKind::Bytes(header) = a[0] else {
+                panic!("expected bytes");
+            };
+            assert_ne!(header, empty);
+            // SAFETY: the first destination remains live.
+            assert!(unsafe { header.as_ref() }.unwrap().is_empty());
+            for item in a.iter().chain(&b) {
+                assert!(matches!(item, FieldKind::Bytes(p) if *p == header));
+            }
         }
     }
 
@@ -1034,5 +1087,106 @@ mod tests {
         };
         assert_eq!(zero.to_bits(), (-0.0f32).to_bits());
         assert_eq!(value.to_bits(), nan);
+    }
+
+    #[test]
+    fn shared_clone_headers_survive_fusion_and_individual_replacement() {
+        use crate::runtime::{kernel_repeated_get, kernel_repeated_set};
+        use FieldKind::{Bytes, Repeated};
+
+        // A parsed constant run has 64 independent headers followed by
+        // slots referring to the last matching header in that sample.
+        let src = Arena::new();
+        let mut slots = Vec::new();
+        for _ in 0..8 {
+            src.append_byte_block([b"same".as_slice(); 8], &mut slots);
+        }
+        let Bytes(original) = slots[63] else {
+            panic!("expected bytes")
+        };
+        slots.resize(256, Bytes(original));
+        let raw = src.alloc_array_with_items(slots);
+        let dst = Arena::new();
+        let Repeated(copy) = clone_field_kind(Repeated(raw), &dst) else {
+            panic!("expected a cloned array");
+        };
+        // SAFETY: the live destination owns the new array.
+        let array = unsafe { copy.as_ref() }.unwrap();
+        let Bytes(cloned) = array.items.borrow()[128] else {
+            panic!("expected bytes")
+        };
+        assert_ne!(cloned, original);
+        assert!(matches!(array.items.borrow()[129], Bytes(p) if p == cloned));
+        assert!(array.strs.borrow().is_empty());
+        drop(src);
+
+        let parent = Arena::new();
+        parent.fuse(&dst);
+        drop(dst);
+        assert!(Rc::ptr_eq(&array.owner().unwrap(), &parent.inner));
+        // SAFETY: parent owns the array. No view spans either write.
+        unsafe {
+            for value in ["one", "two"] {
+                kernel_repeated_set(copy, 128, ProtoString::from(value), None);
+                let get = |i| kernel_repeated_get::<ProtoString>(copy, i, None).unwrap();
+                assert_eq!(get(128).as_bytes(), value.as_bytes());
+                assert_eq!(get(129).as_bytes(), b"same");
+            }
+        }
+        assert_eq!(array.strs.borrow().len(), 1);
+    }
+
+    #[test]
+    fn cloned_headers_require_an_exact_match_even_in_the_same_bucket() {
+        use FieldKind::Bytes;
+        let dst = Arena::new();
+        let copy = {
+            // Headers 256 elements apart have the same aligned address
+            // modulo the bucket count. The last sampled slot wins the bucket.
+            let mut headers = vec![Vec::new(); 257];
+            headers[0].push(1);
+            headers[256].push(2);
+            let mut source = vec![Bytes(&headers[0]); 72];
+            source[63] = Bytes(&headers[256]);
+            clone_array_items(&source, &dst)
+        };
+        for (i, item) in copy.into_iter().enumerate() {
+            let Bytes(p) = item else {
+                panic!("lost slot {i}")
+            };
+            // SAFETY: dst owns each copied header after the source drops.
+            assert_eq!(
+                unsafe { p.as_ref() }.unwrap(),
+                &[if i == 63 { 2 } else { 1 }]
+            );
+        }
+    }
+
+    #[test]
+    fn cloned_alias_run_stops_before_a_mixed_block() {
+        use FieldKind::{Bytes, Repeated};
+        let src = Arena::new();
+        let dst = Arena::new();
+        let value = src.alloc_bytes(vec![1]);
+        let child = src.alloc_array();
+        let mut items = vec![Bytes(value); 80];
+        // One full block after the 64-slot sample, then an in-block miss.
+        items[74] = Bytes(std::ptr::null());
+        items[75] = Repeated(child);
+        items[76] = Bytes(src.alloc_bytes(vec![2]));
+        let copy = cloned_items(&src, &dst, items);
+        assert!(matches!(copy[74], Bytes(p) if p.is_null()));
+        assert!(matches!(copy[75], Repeated(p) if p != child && !p.is_null()));
+        drop(src);
+        for i in [71, 72, 73, 76, 79] {
+            let Bytes(header) = copy[i] else {
+                panic!("lost slot {i}")
+            };
+            // SAFETY: the destination owns every cloned nonempty header.
+            assert_eq!(
+                unsafe { header.as_ref() }.unwrap(),
+                &[if i == 76 { 2 } else { 1 }]
+            );
+        }
     }
 }

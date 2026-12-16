@@ -304,3 +304,48 @@ fn repeated_set_keeps_neighbors_and_owns_replacements() {
         assert!(msg.repeated_bytes().iter().eq(names));
     }
 }
+
+#[test]
+fn cloned_repeated_bytes_and_strings_keep_edits_local() {
+    use crate::unittest_rust_proto::TestRepeatedString;
+
+    // The single-byte tags of fields 1 and 11 permit long-run reuse.
+    // Include a partial final block and an opaque bytes payload.
+    let mut wire = [10, 2, b'a', b'b'].repeat(145);
+    wire.extend([90u8, 2, 0xff, 0].repeat(145));
+    let mut source = TestRepeatedString::parse(&wire).unwrap();
+    drop(wire);
+    // Replace the original sampled header for strings and one alias for bytes.
+    source.repeated_string1_mut().set(63, "source");
+    source.repeated_bytes11_mut().set(117, b"source".as_slice());
+    let mut copy = source.clone();
+    let expected = source.serialize().unwrap();
+    source.repeated_bytes11_mut().set(117, b"later".as_slice());
+    drop(source);
+    assert_eq!(copy.serialize().unwrap(), expected);
+
+    for text in ["first", "again"] {
+        copy.repeated_string1_mut().set(64, text);
+        copy.repeated_bytes11_mut().set(63, text.as_bytes());
+    }
+    let parsed = TestRepeatedString::parse(&copy.serialize().unwrap()).unwrap();
+    for msg in [&copy, &parsed] {
+        for i in 0..145 {
+            let label = match i {
+                63 => "source",
+                64 => "again",
+                _ => "ab",
+            };
+            let bytes: &[u8] = match i {
+                63 => b"again",
+                117 => b"source",
+                _ => &[0xff, 0],
+            };
+            assert_eq!(
+                msg.repeated_string1().get(i).unwrap().as_bytes(),
+                label.as_bytes()
+            );
+            assert_eq!(msg.repeated_bytes11().get(i).unwrap(), bytes);
+        }
+    }
+}

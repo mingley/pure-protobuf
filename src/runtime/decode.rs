@@ -17,6 +17,7 @@ use crate::wire::{
 use std::collections::HashSet;
 use std::marker::PhantomData;
 
+use super::arena::BYTE_SAMPLE;
 use super::{
     Arena, AssociatedMiniTable, FieldKind, FieldType, MessagePtr, MiniField, MiniTablePtr, MsgData,
     RawMap, UpbGetArena, UpbGetMessagePtr, UpbGetMessagePtrMut,
@@ -811,8 +812,6 @@ fn append_nonempty<'a>(
 // field from this run, including its tag, length and verified payload.
 // A match copies an arena-owned slot. Overwrites replace individual slots
 // and never change their parsed headers. No input references escape.
-const BYTE_SAMPLE: u8 = 64;
-
 #[inline(never)]
 fn reuse_byte_slots(
     items: &mut Vec<FieldKind>,

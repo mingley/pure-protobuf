@@ -154,9 +154,13 @@ in arena storage stay live until the owning arena drops.
 
 Cloning an array copies a slice directly only after checking that every
 slot is a scalar or empty. A block of non-null byte slots gets fresh
-destination storage or the shared static empty header. A partial or mixed
-block falls back to copying individual slots, including nested messages.
-No source arena header is transferred to the clone.
+destination storage or the shared static empty header. A short clone can
+also reuse the static header. In a long run, the first 64 slots are copied
+before checking for aliases. A source address selects a bucket, and only
+an exact pointer match can reuse the corresponding **destination** slot.
+The entire block must match. A miss resumes ordinary copying, and a
+partial or mixed block falls back to copying individual slots, including
+nested messages. No source arena header is transferred to the clone.
 
 `InnerProtoString::into_raw_parts` returns that owning arena with its `StringView` instead of leaking the buffer.
 
