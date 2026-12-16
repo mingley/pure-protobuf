@@ -1061,6 +1061,32 @@ fn repeated_strings_validate_each_merge_and_retain_complete_values() {
     assert!(message.merge_from_bytes(&truncated).is_err());
     assert_eq!(message.serialize().unwrap(), empty_run);
 
+    // End the run at each position in a block, including when a
+    // noncanonical zero or a nonempty field is followed by more zeros.
+    for n in 1..=18 {
+        let prefix = [10, 0].repeat(n);
+        let tail = [10, 0].repeat(19);
+        for (raw, canonical) in [
+            (vec![10, 128, 0], vec![10, 0]),
+            (vec![10, 1, b'z'], vec![10, 1, b'z']),
+        ] {
+            message
+                .clear_and_parse(&[prefix.clone(), raw, tail.clone()].concat())
+                .unwrap();
+            assert_eq!(
+                message.serialize().unwrap(),
+                [prefix.clone(), canonical, tail.clone()].concat()
+            );
+        }
+        message.clear_and_parse(&[]).unwrap();
+        assert!(
+            message
+                .merge_from_bytes(&[prefix.clone(), vec![10, 128]].concat())
+                .is_err()
+        );
+        assert_eq!(message.serialize().unwrap(), prefix);
+    }
+
     // An earlier single header must survive adding a full block.
     message.clear_and_parse(&[10, 1, b'z']).unwrap();
     let block = [10, 1, b'q'].repeat(8);

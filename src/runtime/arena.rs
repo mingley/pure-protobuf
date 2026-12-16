@@ -209,6 +209,7 @@ impl Arena {
         self.alloc_array_with_items(Vec::new())
     }
 
+    #[inline]
     pub(super) fn alloc_array_with_items(&self, items: Vec<FieldKind>) -> *const RawArrayInner {
         self.inner.borrow_mut().arrays.insert(RawArrayInner {
             items: RefCell::new(items),

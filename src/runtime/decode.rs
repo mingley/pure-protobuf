@@ -864,6 +864,23 @@ fn reuse_byte_slots(
     }
 }
 
+// Match several complete empty values at a time. A partial block may
+// still contain a valid prefix before an unrelated or malformed field.
+fn empty_run(buf: &[u8], tag: u8) -> usize {
+    const N: usize = super::arena::BYTE_BLOCK;
+    let pair = [tag, 0];
+    let block = [pair; N];
+    let full = buf
+        .chunks_exact(N * 2)
+        .take_while(|group| *group == block.as_flattened())
+        .count()
+        * N;
+    full + buf[full * 2..]
+        .chunks_exact(2)
+        .take_while(|next| *next == pair)
+        .count()
+}
+
 // Keep the string run out of the shared scalar and packed decoder.
 #[inline(never)]
 fn append_strings(
@@ -887,10 +904,7 @@ fn append_strings(
             // Count only complete canonical tag/zero-length pairs. The
             // normal decoder still handles alternate encodings and tails.
             let more = if tag < 128 {
-                buf[*pos..]
-                    .chunks_exact(2)
-                    .take_while(|pair| *pair == [tag as u8, 0])
-                    .count()
+                empty_run(&buf[*pos..], tag as u8)
             } else {
                 0
             };
@@ -917,29 +931,33 @@ fn append_strings(
     }
 }
 
+#[inline(never)]
+fn read_long_string<'a>(buf: &'a [u8], pos: &mut usize) -> Result<&'a [u8], ParseError> {
+    if let [lo @ 128..=255, hi @ 0..=127, ref rest @ ..] = buf[*pos..] {
+        let n = usize::from(lo & 127) | (usize::from(hi) << 7);
+        if let Some(bytes) = rest.get(..n) {
+            *pos += 2 + n;
+            return Ok(bytes);
+        }
+    }
+    read_len_bytes(buf, pos)
+}
+
 #[inline]
 fn read_string_bytes<'a>(
     buf: &'a [u8],
     pos: &mut usize,
     verify: bool,
 ) -> Result<&'a [u8], ParseError> {
-    // Decode short lengths directly, including valid overlong encodings.
-    // Longer varints and truncated input retain the normal decoder's errors.
+    // Advance only after checking the entire field. On any miss, the
+    // general reader starts at the original position and handles errors.
     let payload = match buf[*pos..] {
-        [n @ 0..=127, ref rest @ ..] if usize::from(n) <= rest.len() => {
-            *pos += usize::from(n) + 1;
-            &rest[..usize::from(n)]
+        [len @ 0..=127, ref rest @ ..] if usize::from(len) <= rest.len() => {
+            let n = usize::from(len);
+            *pos += n + 1;
+            &rest[..n]
         }
-        [lo @ 128..=255, hi @ 0..=127, ref rest @ ..] => {
-            let n = usize::from(lo & 127) | (usize::from(hi) << 7);
-            if let Some(bytes) = rest.get(..n) {
-                *pos += 2 + n;
-                bytes
-            } else {
-                read_len_bytes(buf, pos)?
-            }
-        }
-        _ => read_len_bytes(buf, pos)?,
+        _ => read_long_string(buf, pos)?,
     };
     if verify && std::str::from_utf8(payload).is_err() {
         return Err(ParseError::new("utf8"));
