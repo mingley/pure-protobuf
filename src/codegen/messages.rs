@@ -1,7 +1,7 @@
 //! MX-01 split of `super`: messages (mechanical move, no behavior change).
 
 use super::*;
-use crate::dynamic::{Cardinality, FieldDescriptor, FieldType, MessageDescriptor};
+use crate::dynamic::{Cardinality, DescriptorPool, FieldDescriptor, FieldType, MessageDescriptor};
 use std::borrow::Cow;
 
 pub(crate) fn emit_fields_struct<'a>(
@@ -560,7 +560,12 @@ fn can_merge_implicit_scalars(desc: &MessageDescriptor) -> bool {
         })
 }
 
-pub(crate) fn emit_message(src: &mut String, desc: &MessageDescriptor, edition2024: bool) {
+pub(crate) fn emit_message(
+    src: &mut String,
+    desc: &MessageDescriptor,
+    edition2024: bool,
+    pool: &DescriptorPool,
+) {
     let boxed = runtime_path("::std::boxed::Box");
     let string = runtime_path("::std::string::String");
 
@@ -696,7 +701,7 @@ pub(crate) fn emit_message(src: &mut String, desc: &MessageDescriptor, edition20
     for f in desc.fields.values() {
         emit_accessors(src, desc, f, cold);
     }
-    emit_codec(src, desc, edition2024, cold);
+    emit_codec(src, desc, edition2024, cold, pool);
     if emit_json_enabled() || emit_text_enabled() {
         emit_json_text(src, desc);
     }

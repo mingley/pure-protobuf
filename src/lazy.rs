@@ -238,7 +238,7 @@ pub enum LazyStr {
 
 impl LazyStr {
     /// Always copy this much inline, even when a parent window exists.
-    const INLINE: usize = 23;
+    pub(crate) const INLINE: usize = 23;
     /// Strings at or below this size copy into exact [`ProtoString`]
     /// storage whenever they would otherwise pin a much larger parent
     /// frame; above it, payload-only [`Wire`] copies win (validate the hot

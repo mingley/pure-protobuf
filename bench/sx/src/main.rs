@@ -241,4 +241,61 @@ mod tests {
         assert!(native::Numbers::parse(truncated).is_err());
         assert!(peer::Numbers::decode(truncated).is_err());
     }
+
+    #[test]
+    fn nested_labels_keep_the_inline_boundary_across_merged_children() {
+        let mut initial = peer::Nested::default();
+        let left = initial.left.get_or_insert_default();
+        left.id = 7;
+        left.label = "old".into();
+        left.leaf.get_or_insert_default().x = -3;
+        for n in [23, 24] {
+            let label = format!("{}é", "x".repeat(n - 2));
+            let branch = peer::Branch {
+                label: label.clone(),
+                ..Default::default()
+            };
+            // These 25- and 26-byte children straddle the short-window guard.
+            assert_eq!(branch.encoded_len(), n + 2);
+            let mut wire = initial.encode_to_vec();
+            peer::Nested {
+                left: Some(branch.clone()),
+                children: vec![branch],
+                ..Default::default()
+            }
+            .encode(&mut wire)
+            .unwrap();
+            let frame = pbrs::rt::Bytes::from(wire);
+            let expected = peer::Nested::decode(frame.as_ref())
+                .unwrap()
+                .encode_to_vec();
+            let parsed = native::Nested::parse_bytes(frame.clone()).unwrap();
+            let offsets: Vec<_> = frame
+                .windows(n)
+                .enumerate()
+                .filter_map(|(i, bytes)| (bytes == label.as_bytes()).then_some(i))
+                .collect();
+            assert_eq!(offsets.len(), 2);
+            let child = parsed.children().get(0).unwrap();
+            let pointers = [
+                parsed.left().label().as_bytes().as_ptr(),
+                child.label().as_bytes().as_ptr(),
+            ];
+            for (ptr, offset) in pointers.into_iter().zip(offsets) {
+                assert_eq!(ptr == frame[offset..].as_ptr(), n == 24);
+                let mut bad = frame.to_vec();
+                bad[offset + n - 1] = 0xff;
+                assert!(peer::Nested::decode(bad.as_slice()).is_err());
+                assert!(native::Nested::parse(&bad).is_err());
+                assert!(native::Nested::parse_bytes(bad.into()).is_err());
+            }
+            assert_eq!(
+                native::Nested::parse(&frame).unwrap().serialize().unwrap(),
+                expected
+            );
+            drop(frame);
+            // The replacement label must coexist with the first occurrence's id and leaf.
+            assert_eq!(parsed.serialize().unwrap(), expected);
+        }
+    }
 }

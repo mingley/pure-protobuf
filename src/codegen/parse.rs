@@ -139,6 +139,7 @@ pub(crate) fn emit_codec(
     desc: &MessageDescriptor,
     edition2024: bool,
     cold: ColdPlacement,
+    pool: &DescriptorPool,
 ) {
     let runtime = runtime_crate_path();
     let initialize_tree = needs_initialization(&desc.full_name);
@@ -254,7 +255,7 @@ pub(crate) fn emit_codec(
         for f in &lights {
             let _ = writeln!(src, "            if n == {} {{", f.number);
             let _ = writeln!(src, "                match w {{");
-            emit_merge_arm(src, desc, f, edition2024, cold);
+            emit_merge_arm(src, desc, f, edition2024, cold, pool);
             let _ = writeln!(
                 src,
                 "                    _ => self.unknown.fields.push({runtime}::rt::capture_unknown_with_depth(data, pos, n, w, depth)?),"
@@ -284,7 +285,7 @@ pub(crate) fn emit_codec(
                 continue;
             }
             let _ = writeln!(src, "            {} => match w {{", f.number);
-            emit_merge_arm(src, desc, f, edition2024, cold);
+            emit_merge_arm(src, desc, f, edition2024, cold, pool);
             let _ = writeln!(
                 src,
                 "                _ => self.unknown.fields.push({runtime}::rt::capture_unknown_with_depth(data, pos, n, w, depth)?),"
@@ -321,7 +322,7 @@ pub(crate) fn emit_codec(
         let _ = writeln!(src, "        match n {{");
         for f in &heavies {
             let _ = writeln!(src, "            {} => match w {{", f.number);
-            emit_merge_arm(src, desc, f, edition2024, cold);
+            emit_merge_arm(src, desc, f, edition2024, cold, pool);
             let _ = writeln!(
                 src,
                 "                _ => self.unknown.fields.push({runtime}::rt::capture_unknown_with_depth(data, pos, n, w, depth)?),"
@@ -913,26 +914,89 @@ pub(crate) fn emit_repeated_len_run(src: &mut String, num: u32, st: &str, push: 
     );
 }
 
-// Eager scalar children decode directly from the subslice. Even unknown
-// fields copy from that slice, so a temporary parent window only changes
-// reference counts. Restrict this to types generated in the same file.
-fn scalar_child(parent: &MessageDescriptor, field: &FieldDescriptor) -> bool {
-    field.field_type == FieldType::Message
-        && !field.delimited
-        && !field.is_map
-        && field.extendee.is_none()
-        && field.message.as_deref().is_some_and(|child| {
-            !child.file_name.is_empty()
-                && child.file_name == parent.file_name
-                && !child.is_map_entry
-                && !child.message_set_wire_format
-                && child.extension_ranges.is_empty()
-                && !is_extern_type(&child.full_name)
-                && child
-                    .fields
-                    .values()
-                    .all(|f| f.cardinality != Cardinality::Repeated && f.field_type.is_packable())
+// Only reason about children with a known, local generated parser.
+fn local_child<'a>(
+    parent: &MessageDescriptor,
+    field: &'a FieldDescriptor,
+) -> Option<&'a MessageDescriptor> {
+    field.message.as_deref().filter(|child| {
+        field.field_type == FieldType::Message
+            && !field.delimited
+            && !field.is_map
+            && field.extendee.is_none()
+            && !child.file_name.is_empty()
+            && child.file_name == parent.file_name
+            && !child.is_map_entry
+            && !child.message_set_wire_format
+            && child.extension_ranges.is_empty()
+            && !is_extern_type(&child.full_name)
+    })
+}
+
+fn scalar_fields(message: &MessageDescriptor) -> bool {
+    message
+        .fields
+        .values()
+        .all(|f| f.cardinality != Cardinality::Repeated && f.field_type.is_packable())
+}
+
+fn child_input(
+    parent: &MessageDescriptor,
+    field: &FieldDescriptor,
+    cold: ColdPlacement,
+    pool: &DescriptorPool,
+) -> Cow<'static, str> {
+    let none = "::core::option::Option::None";
+    let window = "wire.as_ref().map(|source| source.window(s, e))";
+    if !matches!(field.field_type, FieldType::Message | FieldType::Group) {
+        return none.into();
+    }
+    if bytes_child_shares_wire(field) {
+        return window.into();
+    }
+    if !eager_message_field(field) {
+        return none.into();
+    }
+    // Keep cold storage unchanged. Skipping its windows slowed slice forwarding.
+    let Some(child) = local_child(parent, field).filter(|_| cold.stored_hot(field)) else {
+        return window.into();
+    };
+    // Scalars and unknown fields only need the borrowed subslice.
+    if scalar_fields(child) {
+        return none.into();
+    }
+    // Child links on fields are shallow. Resolve one level in the pool
+    // only for globally eager messages, never for a parent's boxed fields.
+    if OWNED_MESSAGE_FIELDS.with(|owned| owned.get())
+        && child
+            .fields
+            .values()
+            .any(|f| f.field_type == FieldType::String)
+        && pool.get_message(&child.full_name).is_some_and(|resolved| {
+            resolved.fields.values().all(|f| {
+                f.cardinality != Cardinality::Repeated
+                    && (f.field_type.is_packable()
+                        || f.field_type == FieldType::String
+                        || local_child(child, f).is_some_and(scalar_fields))
+            })
         })
+    {
+        // A string needs at least one tag byte and one length byte. In
+        // smaller payloads even the longest possible string is copied inline.
+        let limit = crate::lazy::LazyStr::INLINE + 2;
+        let runtime = runtime_crate_path();
+        return format!(
+            "wire.as_ref().and_then(|source| {{
+                #[inline(never)]
+                fn child_window(w: &{runtime}::rt::Wire, s: usize, e: usize) -> ::core::option::Option<{runtime}::rt::Wire> {{
+                    (e - s > {limit}).then(|| w.window(s, e))
+                }}
+                child_window(source, s, e)
+            }})"
+        )
+        .into();
+    }
+    window.into()
 }
 
 pub(crate) fn emit_merge_arm(
@@ -941,22 +1005,14 @@ pub(crate) fn emit_merge_arm(
     f: &FieldDescriptor,
     edition2024: bool,
     cold: ColdPlacement,
+    pool: &DescriptorPool,
 ) {
     let boxed = runtime_path("::std::boxed::Box");
 
     let runtime = runtime_crate_path();
     let st = cold.store_mut(f);
     let num = f.number;
-    // Keep the cold storage path unchanged. Skipping its window slowed
-    // forwarding and editing in slice-input controls.
-    let child_wire = if matches!(f.field_type, FieldType::Message | FieldType::Group)
-        && (bytes_child_shares_wire(f)
-            || (eager_message_field(f) && !(cold.stored_hot(f) && scalar_child(desc, f))))
-    {
-        "wire.as_ref().map(|source| source.window(s, e))"
-    } else {
-        "::core::option::Option::None"
-    };
+    let child_wire = child_input(desc, f, cold, pool);
     if f.is_map {
         let _ = writeln!(src, "                {runtime}::rt::WIRE_LEN => {{");
         let _ = writeln!(

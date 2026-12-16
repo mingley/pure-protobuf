@@ -878,6 +878,10 @@ fn eager_scalar_children_skip_temporary_wire_windows() {
            message BlobRoot { optional Payload child = 1; }
            message ListRoot { optional List child = 1; }
            message TextRoot { optional Text child = 1; }
+           message Branch { optional string label = 1; optional Leaf leaf = 2; }
+           message BranchRoot { repeated Branch children = 1; }
+           message Mixed { optional string label = 1; optional Payload payload = 2; }
+           message MixedRoot { optional Mixed child = 1; }
            message MapRoot { optional Dictionary child = 1; }
            message Foreign { optional External child = 1; }
         "#,
@@ -905,19 +909,28 @@ fn eager_scalar_children_skip_temporary_wire_windows() {
         let plain = merge("Plain");
         assert!(!plain.contains("source.window("), "{profile}");
         assert_eq!(plain.contains("from_validated_wire("), profile == "default");
+        for name in ["TextRoot", "BranchRoot"] {
+            assert_eq!(
+                merge(name).contains("e - s > 25"),
+                profile == "owned",
+                "{profile} {name}"
+            );
+        }
+        assert!(!merge("MixedRoot").contains("e - s > 25"), "{profile}");
         if profile != "default" {
             for name in [
                 "ColdRoot",
                 "BlobRoot",
                 "ListRoot",
                 "TextRoot",
+                "MixedRoot",
                 "Node",
                 "MapRoot",
                 "Foreign",
                 "ExtensionRoot",
                 "ImportedRoot",
             ] {
-                assert!(merge(name).contains("source.window("), "{profile} {name}");
+                assert!(merge(name).contains(".window("), "{profile} {name}");
             }
         }
     }
