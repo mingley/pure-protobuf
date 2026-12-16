@@ -1,0 +1,154 @@
+--- a/src/runtime/arena.rs
++++ b/src/runtime/arena.rs
+@@ -9 +9 @@
+-use std::cell::RefCell;
++use std::cell::{OnceCell, RefCell};
+@@ -16,3 +16,3 @@
+-struct MessageNode {
+-    data: MsgData,
+-    next: Option<NonNull<MessageNode>>,
++struct ArenaNode<T> {
++    data: T,
++    next: Option<NonNull<ArenaNode<T>>>,
+@@ -22,5 +22,5 @@
+-/// Generated message pointers refer only to `data`; links stay private.
+-#[derive(Debug, Default)]
+-struct MessageList {
+-    head: Option<NonNull<MessageNode>>,
+-    tail: Option<NonNull<MessageNode>>,
++/// Message pointers and byte headers refer only to `data`. Links stay private.
++#[derive(Debug)]
++struct ArenaList<T> {
++    head: Option<NonNull<ArenaNode<T>>>,
++    tail: Option<NonNull<ArenaNode<T>>>,
+@@ -29,3 +29,10 @@
+-impl MessageList {
+-    fn push(&mut self, data: MsgData) -> *mut MsgData {
+-        let node = Box::new(MessageNode {
++impl<T> ArenaList<T> {
++    fn new() -> Self {
++        Self {
++            head: None,
++            tail: None,
++        }
++    }
++
++    fn push(&mut self, data: T) -> *mut T {
++        let node = Box::new(ArenaNode {
+@@ -60 +67 @@
+-impl Drop for MessageList {
++impl<T> Drop for ArenaList<T> {
+@@ -71,0 +79,28 @@
++// Two headers share one link. The second stays empty until the next
++// allocation and is never replaced once a field points to it.
++#[derive(Debug)]
++struct ByteHeaders {
++    first: Vec<u8>,
++    second: OnceCell<Vec<u8>>,
++}
++
++impl ArenaList<ByteHeaders> {
++    fn push_bytes(&mut self, bytes: Vec<u8>) -> *const Vec<u8> {
++        if let Some(head) = self.head {
++            // SAFETY: the list owns the head. Initialize only its vacant
++            // second slot without reborrowing the first header mutably.
++            let slot = unsafe { &(*head.as_ptr()).data.second };
++            if slot.get().is_none() {
++                return slot.get_or_init(|| bytes);
++            }
++        }
++        let headers = self.push(ByteHeaders {
++            first: bytes,
++            second: OnceCell::new(),
++        });
++        // SAFETY: push transferred this node to the list before returning
++        // its stable data pointer. Neither header moves on growth or fusion.
++        unsafe { &raw const (*headers).first }
++    }
++}
++
+@@ -74 +109 @@
+-    msgs: MessageList,
++    msgs: ArenaList<MsgData>,
+@@ -85,5 +120,3 @@
+-    #[allow(
+-        clippy::vec_box,
+-        reason = "FieldKind::Bytes points to stable Vec headers owned across arena fusion"
+-    )]
+-    bytes: Vec<Box<Vec<u8>>>,
++    // FieldKind::Bytes points at the Vec header, which must stay fixed
++    // as the arena grows or transfers ownership to another arena.
++    bytes: ArenaList<ByteHeaders>,
+@@ -107 +140 @@
+-                msgs: MessageList::default(),
++                msgs: ArenaList::new(),
+@@ -110 +143 @@
+-                bytes: Vec::new(),
++                bytes: ArenaList::new(),
+@@ -174,8 +207,58 @@
+-        let mut owner = self.inner.borrow_mut();
+-        owner.bytes.push(Box::new(bytes));
+-        // Taking the pointer before moving the Box here would invalidate its provenance.
+-        owner
+-            .bytes
+-            .last()
+-            .expect("bytes were just inserted")
+-            .as_ref() as *const Vec<u8>
++        self.inner.borrow_mut().bytes.push_bytes(bytes)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::Arena;
++
++    #[test]
++    fn byte_headers_survive_growth_and_populated_fusions() {
++        let owner = Arena::new();
++        let donor = Arena::new();
++        let destination = Arena::new();
++
++        let first = owner.alloc_bytes(vec![11]);
++        // SAFETY: retain the first header across initialization of the
++        // second slot. Only the second slot and node links may change.
++        let first = unsafe { &*first };
++        let second = owner.alloc_bytes(vec![22]);
++        let third = donor.alloc_bytes(vec![33]);
++        let fourth = destination.alloc_bytes(vec![44]);
++        owner.fuse(&donor);
++        let reused = donor.alloc_bytes(vec![55]);
++        // SAFETY: the donor owns this new header independently.
++        assert_eq!(unsafe { &*reused }, &[55]);
++        drop(donor);
++        destination.fuse(&owner);
++        drop(owner);
++        let fifth = destination.alloc_bytes(vec![66]);
++        for i in 0..32 {
++            destination.alloc_bytes(vec![i]);
++        }
++
++        assert_eq!(first, &[11]);
++        // SAFETY: all four remaining headers belong to the destination.
++        for (ptr, value) in [(second, 22), (third, 33), (fourth, 44), (fifth, 66)] {
++            assert_eq!(unsafe { &*ptr }, &[value]);
++        }
++    }
++
++    #[test]
++    fn fused_byte_headers_drop_iteratively() {
++        let count = if cfg!(miri) { 16 } else { 32_769 };
++        std::thread::Builder::new()
++            .stack_size(64 * 1024)
++            .spawn(move || {
++                let owner = Arena::new();
++                let donor = Arena::new();
++                for arena in [&owner, &donor] {
++                    for _ in 0..count {
++                        arena.alloc_bytes(Vec::new());
++                    }
++                }
++                owner.fuse(&donor);
++            })
++            .unwrap()
++            .join()
++            .unwrap();
