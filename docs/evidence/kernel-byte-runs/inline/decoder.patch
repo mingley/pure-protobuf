@@ -1,0 +1,48 @@
+--- a/src/runtime/decode.rs
++++ b/src/runtime/decode.rs
+@@ -409,4 +409,18 @@
+-        let v = if f.ty == FieldType::Enum {
+-            if wire != WIRE_VARINT {
+-                skip_field_with_number_and_depth(buf, pos, f.number, wire, depth)?;
+-                return Ok(());
++        // SAFETY: the arena keeps this array live throughout parsing. Hold a
++        // mutable borrow across consecutive values only for leaf fields.
++        let items = unsafe { &(*arr).items };
++        if matches!(f.ty, FieldType::String | FieldType::Bytes) {
++            let verify = verify_string();
++            let tag = (f.number << 3) | WIRE_LEN;
++            let mut items = items.borrow_mut();
++            loop {
++                let payload = read_string_bytes(buf, pos, verify)?;
++                items.push(FieldKind::Bytes(
++                    context.arena.alloc_bytes(payload.to_vec()),
++                ));
++                // Only consume an exact one-byte tag. Longer encodings and
++                // other fields go through the ordinary tag decoder.
++                if tag >= 128 || buf.get(*pos) != Some(&(tag as u8)) {
++                    break;
++                }
++                *pos += 1;
+@@ -414,4 +427,0 @@
+-            let Some(v) = decode_enum(f, buf, pos, ptr)? else {
+-                return Ok(());
+-            };
+-            v
+@@ -419,4 +429,13 @@
+-            decode_one(f, buf, pos, wire, context, depth, verify_string())?
+-        };
+-        unsafe {
+-            (*arr).items.borrow_mut().push(v);
++            let v = if f.ty == FieldType::Enum {
++                if wire != WIRE_VARINT {
++                    skip_field_with_number_and_depth(buf, pos, f.number, wire, depth)?;
++                    return Ok(());
++                }
++                let Some(v) = decode_enum(f, buf, pos, ptr)? else {
++                    return Ok(());
++                };
++                v
++            } else {
++                decode_one(f, buf, pos, wire, context, depth, false)?
++            };
++            items.borrow_mut().push(v);

@@ -12,7 +12,7 @@
 | [gRPC over TLS · four replies, both ends](#grpc-with-the-same-codec) | 932 µs p99 | **741 µs** p99 Tonic | Tonic |
 | [SX server · one core](#grpc-server-vs-tonic-0149) | **7 wins** | 1 Tonic win | pbrs-grpc on all saturated cases |
 | [SX client · one core](#grpc-client-vs-tonic-0149) | **7 wins** | 1 Tonic win | Raw h2 also beat pbrs on 6 of 8 |
-| [Google kernel · parse 256 booleans](#google-wire-kernel) | **232 ns** | 544 ns C upb | 2.32× on paired CPU |
+| [Google kernel · parse 256 booleans](#google-wire-kernel) | **240 ns** | 558 ns C upb | 2.31× on paired CPU |
 | [Google kernel · write 256 fixed64](#google-wire-kernel) | 209 ns | **175 ns** C upb | C upb |
 | [Reflection · 16 ignored fields, p50](#reflection) | 2,729 ns | **1,242 ns** prost-reflect | prost-reflect |
 
@@ -39,7 +39,8 @@ Latency at equal load, throughput at a shared p99 limit and independent-host qua
 | Prost 0.14.4 · mutation | time | 0/4 | 0/4 | 0/12 | — |
 | Prost 0.14.4 · nested | CPU | 0/8 | 0/8 | 0/64 | — |
 | Prost 0.14.4 · packed IDs | CPU | 3/17 | 2/17 | 64/272 | — |
-| C upb 35.1 · parse | CPU | 0/21 | 0/21 | 47/696 | — |
+| C upb 35.1 · parse | CPU | 0/21 | 0/21 | 48/696 | — |
+| C upb 35.1 · bytes and strings | CPU | 0/23 | 0/23 | 0/792 | — |
 | C upb 35.1 · write | CPU | 0/4 | 0/4 | 0/48 | — |
 | prost-reflect 0.16.5 | p50 | 0/76 | 0/76 | 0/912 | 0/76 |
 | Tonic 0.14.6 · client | throughput | 0/8 | 0/8 | 0/32 | 0/8 |
@@ -153,24 +154,31 @@ The ratio is the median of paired C / Rust CPU times. Above 1 favors Rust.
 
 | Packed input | Parse pbrs / C | Parse ratio | Write pbrs / C | Write ratio |
 | --- | ---: | ---: | ---: | ---: |
-| 256 fixed32 | 220 / **92** | 0.41× | 145 / 148 | 1.01× |
-| 256 fixed64 | 223 / **99** | 0.44× | 209 / **175** | 0.82× |
-| 256 booleans | **232** / 544 | **2.32×** | **184** / 256 | 1.40× |
-| Mixed | 1,475 / **995** | 0.67× | 1,174 / **799** | 0.69× |
+| 256 fixed32 | 233 / **94** | 0.40× | 145 / 148 | 1.01× |
+| 256 fixed64 | 231 / **107** | 0.46× | 209 / **175** | 0.82× |
+| 256 booleans | **240** / 558 | **2.31×** | **184** / 256 | 1.40× |
+| Mixed | 1,452 / **1,044** | 0.72× | 1,174 / **799** | 0.69× |
 
-[Parse · `c49f0fb`](../evidence/kernel-packed-decode/by-value/README.md) uses
+[Parse · `77dfd2d`](../evidence/kernel-byte-runs/README.md) uses
 24 pairs per input from the 21-case run. Booleans cleared 2× in 23/24
-pairs and 47/48 including the focused repeat. Fixed64 parse improved
-1.23–1.25× over `141f243`. C still led on both fixed widths.
+pairs and 46/48 including the focused repeat. C led on both fixed widths.
 [Write · `0540385`](../evidence/kernel-packed-writes/README.md) uses 12
 pairs per input. The fixed32 interval spans 1× (0.95–1.02×).
 
-[Clone and field access](../scoreboard.md#wire-kernel) are separate.
+**Consecutive bytes and strings.** [One field lookup per run](../evidence/kernel-byte-runs/README.md#fresh-parse-and-drop)
+cut CPU by 28–29% for 32 eight-byte values. C upb led on every
+byte and string input. Here are three rows from the 23-case run.
 
-[Repeated bytes](../evidence/kernel-byte-headers/README.md) remain a loss.
-On 256 eight-byte values, stock Rust used 18,815 ns of CPU vs 3,979 ns
-for C upb. A faster experimental representation retained more memory
-after combining small messages and remains outside the runtime.
+| Fresh parse and drop | Earlier Rust ns | pbrs ns | C upb ns | C / pbrs CPU |
+| --- | ---: | ---: | ---: | ---: |
+| 32 × 8 B | 1,884 | 1,334 | **590** | 0.45× |
+| 256 × 8 B | 19,828 | 15,891 | **4,052** | 0.25× |
+| 8 × 12 B strings | 637 | 510 | **234** | 0.47× |
+
+[Clone and field access](../scoreboard.md#wire-kernel) are separate.
+An [earlier storage trial](../evidence/kernel-byte-headers/README.md)
+retained more memory after combining small messages and remains outside
+the runtime.
 
 ## Reflection
 

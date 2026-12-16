@@ -116,15 +116,18 @@ def packed_table():
 
 
 def kernel():
-    folder = EVIDENCE / "kernel-packed-decode"
-    reader = run_path(str(folder / "timing.py"))
-    sizes = reader["SIZES"]
-    folder = folder / "by-value/quiet"
-    runs = reader["read"](folder, sizes)
-    runs += reader["read"](folder / "focus", {k: sizes[k] for k in reader["FOCUS"]})
-    for case in sizes:
-        pairs = [(r["fast"][0], r["upb"][0]) for r in runs if r["case"] == case]
-        yield "C upb 35.1 · parse", "CPU", case, pairs
+    reader = run_path(str(EVIDENCE / "kernel-packed-decode/timing.py"))
+    strings = run_path(str(EVIDENCE / "kernel-byte-headers/bytes_timing.py"))
+    for name, label, sizes, focus in (
+        ("ordinary", "parse", reader["SIZES"], reader["FOCUS"]),
+        ("bytes", "bytes and strings", strings["timing"].SIZES, strings["FOCUS"]),
+    ):
+        folder = EVIDENCE / "kernel-byte-runs" / name
+        runs = reader["read"](folder, sizes)
+        runs += reader["read"](folder / "focus", {k: sizes[k] for k in focus})
+        for case in sizes:
+            pairs = [(r["fast"][0], r["upb"][0]) for r in runs if r["case"] == case]
+            yield f"C upb 35.1 · {label}", "CPU", case, pairs
 
     harness = run_path(str(EVIDENCE / "kernel-packed/upb-write/peer.py"))
     path = EVIDENCE / "kernel-packed-writes/final-peer.jsonl"

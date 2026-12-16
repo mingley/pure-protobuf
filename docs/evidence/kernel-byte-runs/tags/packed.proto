@@ -1,0 +1,9 @@
+syntax = "proto3";
+message Tags {
+  repeated string strings = 1;
+  repeated bytes values = 2;
+  repeated uint32 numbers = 3;
+  repeated bytes narrow = 15;
+  repeated bytes wide = 16;
+  repeated bytes aliases = 33;
+}

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs` resolves a repeated string or bytes field once for consecutive
+  one-byte tags in Google-generated messages. [Parsing 32 eight-byte
+  values](docs/evidence/kernel-byte-runs/README.md) used 28–29% less CPU
+  in two local comparisons with the previous Rust decoder. C upb still
+  led. Length and UTF-8 checks apply to each value.
 - `pbrs` batches packed fixed-width reads and writes for Google-generated
   messages and speeds up common packed boolean reads. The [kernel table](docs/benchmarks/README.md#google-wire-kernel)
   separates fresh parsing from writing a parsed message. Reading 256 fixed64
