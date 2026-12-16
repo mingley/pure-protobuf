@@ -992,3 +992,30 @@ fn packed_integer_merges_keep_complete_values_before_an_invalid_varint() {
         assert_eq!(message.serialize().unwrap(), kept);
     }
 }
+
+#[test]
+fn packed_integer_runs_preserve_boundaries_when_short_values_follow_wide_ones() {
+    let negative = [255, 255, 255, 255, 255, 255, 255, 255, 255, 1];
+    let short = [0, 1, 63, 127, 2, 3, 4, 5, 6, 7];
+    for count in [7, 8, 9, 10] {
+        // Start from a nonempty field and include a nonminimal encoded zero.
+        let mut message = Fixture::parse(&[64, 1]).unwrap();
+        let run = [&negative[..], &short[..count]].concat();
+        message.merge_from_bytes(&len_field(8, &run)).unwrap();
+        let second = [&[128, 0][..], &short].concat();
+        message.merge_from_bytes(&len_field(8, &second)).unwrap();
+        let expected = [&[1][..], &run, &[0], &short].concat();
+        assert_eq!(message.serialize().unwrap(), len_field(8, &expected));
+    }
+    for prefix in [&[][..], &[1, 2][..]] {
+        // Nine complete trailing bytes do not validate an overflowing
+        // varint before them. Merge must still keep the complete prefix.
+        let mut message = Fixture::parse(&[64, 7]).unwrap();
+        let invalid = [prefix, &[255; 10], &short].concat();
+        assert!(message.merge_from_bytes(&len_field(8, &invalid)).is_err());
+        assert_eq!(
+            message.serialize().unwrap(),
+            len_field(8, &[&[7][..], prefix].concat())
+        );
+    }
+}

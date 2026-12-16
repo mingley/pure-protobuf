@@ -722,6 +722,16 @@ fn append_packed_varints(
     items: &mut Vec<FieldKind>,
     payload: &[u8],
 ) -> Result<(), ParseError> {
+    // Nine terminators prove at least nine values, enough to avoid
+    // both the 4-to-8 and 8-to-16 growth steps. The first integer may
+    // still be wide. Prove the rest before reserving for the full run.
+    if payload.last_chunk::<9>().is_some_and(|end| end.is_ascii()) {
+        let mut pos = 0;
+        decode_varint(payload, &mut pos)?;
+        if payload[pos..].is_ascii() {
+            reserve_packed(items, 1 + payload.len() - pos);
+        }
+    }
     match ty {
         FieldType::Int32 => append_varints(items, payload, |value| FieldKind::I32(value as i32)),
         FieldType::Int64 => append_varints(items, payload, |value| FieldKind::I64(value as i64)),
