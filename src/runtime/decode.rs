@@ -807,6 +807,63 @@ fn append_nonempty<'a>(
     }
 }
 
+// Only examine long runs. Each candidate must exactly match an encoded
+// field from this run, including its tag, length and verified payload.
+// A match copies an arena-owned slot. Overwrites replace individual slots
+// and never change their parsed headers. No input references escape.
+const BYTE_SAMPLE: u8 = 64;
+
+#[inline(never)]
+fn reuse_byte_slots(
+    items: &mut Vec<FieldKind>,
+    tag: u8,
+    buf: &[u8],
+    start: usize,
+    pos: &mut usize,
+) {
+    const N: usize = super::arena::BYTE_BLOCK;
+    let (known, following) = buf[start..].split_at(*pos - start);
+    let len = known[1];
+    let width = usize::from(len) + 2;
+    if !(1..128).contains(&len)
+        || known.len() != usize::from(BYTE_SAMPLE) * width
+        || following.len() < width * N
+    {
+        return;
+    }
+
+    // One byte of stack space per bucket. Try just one candidate,
+    // even when every input hashes to the same bucket. An empty bucket
+    // tries slot zero. The byte comparison also checks the tag and length.
+    let key = |field: &[u8]| {
+        usize::from(field[2] ^ field[width - 2].rotate_left(3) ^ field[width - 1].rotate_left(5))
+    };
+    let mut slots = [0u8; 256];
+    for (index, field) in (0..BYTE_SAMPLE).zip(known.chunks_exact(width)) {
+        if field[..2] != [tag, len] {
+            return;
+        }
+        slots[key(field)] = index;
+    }
+
+    // Commit full blocks only. The usual path retains complete prefixes
+    // on a miss, a changed field or a malformed suffix.
+    let base = items.len() - usize::from(BYTE_SAMPLE);
+    for group in following.chunks_exact(width * N) {
+        let mut matches = [FieldKind::Empty; N];
+        for (slot, field) in matches.iter_mut().zip(group.chunks_exact(width)) {
+            let index = usize::from(slots[key(field)]);
+            let offset = width * index;
+            if field != &known[offset..offset + width] {
+                return;
+            }
+            *slot = items[base + index];
+        }
+        items.extend_from_slice(&matches);
+        *pos += group.len();
+    }
+}
+
 // Keep the string run out of the shared scalar and packed decoder.
 #[inline(never)]
 fn append_strings(
@@ -818,6 +875,9 @@ fn append_strings(
     verify_utf8: bool,
 ) -> Result<(), ParseError> {
     let tag = (number << 3) | WIRE_LEN;
+    // The outer decoder has already consumed the first tag.
+    let start = *pos - 1;
+    let sample_end = items.len() + usize::from(BYTE_SAMPLE);
     loop {
         let payload = read_string_bytes(buf, pos, verify_utf8)?;
         // A repeated empty value needs a nonnull header for the getter,
@@ -842,6 +902,9 @@ fn append_strings(
             // Use the first length plus a tag and length byte as an estimate.
             // The block reader still checks every tag, length and payload.
             append_nonempty(payload, tag as u8, buf, pos, verify_utf8, items, arena);
+            if items.len() == sample_end {
+                reuse_byte_slots(items, tag as u8, buf, start, pos);
+            }
         } else {
             items.push(FieldKind::Bytes(arena.alloc_bytes(payload.to_vec())));
         }
@@ -854,12 +917,30 @@ fn append_strings(
     }
 }
 
+#[inline]
 fn read_string_bytes<'a>(
     buf: &'a [u8],
     pos: &mut usize,
     verify: bool,
 ) -> Result<&'a [u8], ParseError> {
-    let payload = read_len_bytes(buf, pos)?;
+    // Decode short lengths directly, including valid overlong encodings.
+    // Longer varints and truncated input retain the normal decoder's errors.
+    let payload = match buf[*pos..] {
+        [n @ 0..=127, ref rest @ ..] if usize::from(n) <= rest.len() => {
+            *pos += usize::from(n) + 1;
+            &rest[..usize::from(n)]
+        }
+        [lo @ 128..=255, hi @ 0..=127, ref rest @ ..] => {
+            let n = usize::from(lo & 127) | (usize::from(hi) << 7);
+            if let Some(bytes) = rest.get(..n) {
+                *pos += 2 + n;
+                bytes
+            } else {
+                read_len_bytes(buf, pos)?
+            }
+        }
+        _ => read_len_bytes(buf, pos)?,
+    };
     if verify && std::str::from_utf8(payload).is_err() {
         return Err(ParseError::new("utf8"));
     }

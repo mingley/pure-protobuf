@@ -961,6 +961,66 @@ fn decoded_strings_keep_presence_and_replaced_oneof_rules() {
 }
 
 #[test]
+fn repeated_lengths_cross_varint_boundaries_and_preserve_the_valid_prefix() {
+    let mut message = Fixture::default();
+    let schema = Rc::new(table(
+        vec![MiniField {
+            repeated: true,
+            ..field(1, FieldType::Bytes)
+        }],
+        false,
+    ));
+    message.root.mt = MiniTablePtr(Rc::as_ptr(&schema));
+    message._tables.push(schema);
+    let mut prefix = Vec::new();
+    for n in [1, 127, 128, 255, 16_383, 16_384] {
+        let field = len_field(1, &vec![0xff; n]);
+        let mut truncated = field.clone();
+        truncated.pop();
+        message.clear_and_parse(&prefix).unwrap();
+        assert!(message.merge_from_bytes(&truncated).is_err());
+        assert_eq!(message.serialize().unwrap(), prefix);
+        message.merge_from_bytes(&field).unwrap();
+        prefix.extend(field);
+        assert_eq!(message.serialize().unwrap(), prefix);
+    }
+    for raw in [&[10, 129, 0, 42][..], &[10, 129, 128, 0, 42]] {
+        message.clear_and_parse(raw).unwrap();
+        assert_eq!(message.serialize().unwrap(), [10, 1, 42]);
+    }
+}
+
+#[test]
+fn repeated_label_collision_falls_back_to_exact_bytes() {
+    let mut message = Fixture::default();
+    let schema = Rc::new(table(
+        vec![MiniField {
+            repeated: true,
+            ..field(1, FieldType::String)
+        }],
+        false,
+    ));
+    message.root.mt = MiniTablePtr(Rc::as_ptr(&schema));
+    message._tables.push(schema);
+
+    // All labels select the same bucket. The newest entry matches an
+    // entire block. Then the oldest entry must not read the newest value.
+    let label = |i| len_field(1, &[b'<', b' ' + i, b'/', b'>']);
+    let mut wire: Vec<_> = (0u8..64).flat_map(label).collect();
+    wire.extend(label(63).repeat(8));
+    wire.extend(label(0).repeat(16));
+    message.clear_and_parse(&wire).unwrap();
+    assert_eq!(message.serialize().unwrap(), wire);
+
+    // Invalid UTF-8 in the colliding byte must still stop a merge.
+    let bad = [10, 4, b'<', 255, b'/', b'>'].repeat(8);
+    message.clear_and_parse(&[]).unwrap();
+    let kept = &wire[..72 * 6];
+    assert!(message.merge_from_bytes(&[kept, &bad].concat()).is_err());
+    assert_eq!(message.serialize().unwrap(), kept);
+}
+
+#[test]
 fn repeated_strings_validate_each_merge_and_retain_complete_values() {
     let mut message = Fixture::default();
     let repeated = |number, ty| MiniField {
@@ -1053,6 +1113,92 @@ fn repeated_strings_validate_each_merge_and_retain_complete_values() {
             [10, 1, b'a', 10, 1, b'b', 10, 1, b'c', 10, 0, 8, 7]
         );
     }
+}
+
+#[test]
+fn long_repeated_labels_keep_distinct_slots_and_validate_each_suffix() {
+    let mut message = Fixture::default();
+    let repeated = |number, ty| MiniField {
+        repeated: true,
+        ..field(number, ty)
+    };
+    let fields = vec![
+        repeated(1, FieldType::String),
+        repeated(2, FieldType::Bytes),
+    ];
+    let schema = Rc::new(table(fields, false));
+    message.root.mt = MiniTablePtr(Rc::as_ptr(&schema));
+    message._tables.push(schema);
+
+    // The order changes across the run. Several slots hold equal payloads.
+    let labels = [b"aa00", b"ba00", b"ca00", b"da00"];
+    let sequence = [0, 1, 2, 1, 3, 0, 1, 3, 2];
+    let label = |i: usize| labels[sequence[i % sequence.len()]];
+    let prefix: Vec<_> = (0..83).flat_map(|i| len_field(1, label(i))).collect();
+    let first = len_field(1, b"old");
+
+    for tail in [
+        vec![10],
+        vec![10, 128],
+        vec![10, 4, b'a', b'b', b'0'],
+        [10, 4, b'a', 255, b'0', b'0'].repeat(8),
+    ] {
+        message.clear_and_parse(&first).unwrap();
+        let invalid = [prefix.clone(), tail].concat();
+        assert!(message.merge_from_bytes(&invalid).is_err());
+        assert_eq!(
+            message.serialize().unwrap(),
+            [first.clone(), prefix.clone()].concat()
+        );
+    }
+
+    // The next value has the same prefix and suffix as a known value.
+    // A changed length, a non-minimal tag and a different field also
+    // terminate the shortcut without consuming any data.
+    for (raw, canonical) in [
+        (
+            [10, 4, b'a', b'z', b'0', b'0'].repeat(9),
+            len_field(1, b"az00").repeat(9),
+        ),
+        ([10, 0].repeat(25), [10, 0].repeat(25)),
+        (
+            [138, 0, 132, 0, b'a', b'b', b'0', b'0'].repeat(8),
+            len_field(1, b"ab00").repeat(8),
+        ),
+        (
+            len_field(2, b"ab00").repeat(8),
+            len_field(2, b"ab00").repeat(8),
+        ),
+    ] {
+        message
+            .clear_and_parse(&[prefix.clone(), raw].concat())
+            .unwrap();
+        assert_eq!(
+            message.serialize().unwrap(),
+            [prefix.clone(), canonical].concat()
+        );
+    }
+
+    message.clear_and_parse(&first).unwrap();
+    message.merge_from_bytes(&prefix).unwrap();
+    // SAFETY: this fixture exclusively owns a live repeated string
+    // array. Use the same mutator as a generated repeated field setter.
+    let mut names = unsafe {
+        let raw = message.get_ptr_mut(Private).get_array_at_index(0).unwrap();
+        pbrs::RepeatedMut::<pbrs::ProtoString>::from_raw_inner(raw)
+    };
+    names.set(64, "edited");
+    names.set(65, "also edited");
+    names.set(65, "again");
+    assert_eq!(names.get(0).unwrap().as_bytes(), b"old");
+    for i in 0..83 {
+        if i != 63 && i != 64 {
+            assert_eq!(names.get(i + 1).unwrap().as_bytes(), label(i));
+        }
+    }
+    names.clear();
+    names.push("new");
+    assert_eq!(message.serialize().unwrap(), len_field(1, b"new"));
 }
 
 #[test]

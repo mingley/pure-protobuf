@@ -145,8 +145,9 @@ bounded. Maps remain boxed in their owning vector.
 
 The arena keeps individual parsed headers in `bytes`. For a run of
 nonempty repeated bytes or strings, `byte_blocks` can hold eight complete
-headers per node. Each header owns a distinct buffer. Once published, the
-headers remain immutable. Empty repeated values share a static `Vec<u8>`
+headers per node. Different slots may share one of these headers after
+an exact match against an earlier validated field in the same run. Each
+header owns its buffer and stays immutable once published. Empty repeated values share a static `Vec<u8>`
 header and still occupy distinct slots. Changing a value replaces its slot.
 Only the collection's own store may release a box on replacement. Headers
 in arena storage stay live until the owning arena drops.
