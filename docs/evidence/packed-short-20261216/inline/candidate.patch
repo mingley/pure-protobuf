@@ -1,0 +1,25 @@
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -1062,8 +1062,20 @@
+             self.wire = None;
+             v
+         } else if let Some(w) = self.wire.take() {
+-            let mut v = Vec::new();
+-            C::decode(w.as_slice(), &mut v)?;
++            let first = w.as_slice();
++            // Two short runs of one-byte varints need exactly one slot
++            // per byte. Match the capacity scalar pushes would reach.
++            let mut v = if C::REUSE_CANONICAL_VARINTS
++                && first.len() < 16
++                && buf.len() < 16
++                && first.is_ascii()
++                && buf.is_ascii()
++            {
++                Vec::with_capacity((first.len() + buf.len()).max(4).next_power_of_two())
++            } else {
++                Vec::new()
++            };
++            C::decode(first, &mut v)?;
+             v
+         } else {
+             Vec::new()

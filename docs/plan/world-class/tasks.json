@@ -6142,6 +6142,48 @@
    "notes": "Track 3 implementation plan: switch PackedInner.encoded (src/packed.rs:192) from OnceLock<Vec<u8>> to OnceLock<ProtoBytes> (<=23B inline SSO) and borrow decoded slices directly on little-endian C::MEMCPY_SAFE fixed-width types instead of materializing a duplicate byte cache on fresh encode."
   },
   {
+   "id": "PK-14t",
+   "title": "Profile the first merge of two short packed int64 fields",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/packed-first-write-20261216/README.md"
+   ],
+   "write": [
+    "docs/evidence/packed-short-20261216/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Check whether the first merge of two small packed int64 runs can eliminate vector growth and reach Prost.",
+   "accept": [
+    "Run all 22 generated operations against Prost and check the original twice in longer controls.",
+    "Keep setup and measurement separate. Retain all adverse controls and hold changes that miss a limit."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Replayed b4c4ea1 with inline and separate reservation. Both removed two requests and 96 bytes, saving 26.7–26.9% CPU in 24/24 long blocks on two runs of eight. Both trailed Prost and slowed controls beyond 1%. No runtime change.",
+    "bash docs/evidence/packed-short-20261216/replay.sh checks 22 operations per variant, allocation and instruction pairs, short Prost comparisons and longer controls."
+   ]
+  },
+  {
    "id": "PK-14s",
    "title": "Avoid the first redundant growth when writing 9–16 packed int64 IDs",
    "lane": "PK",
