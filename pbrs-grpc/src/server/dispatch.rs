@@ -199,8 +199,9 @@ impl<S: Service> Dispatch for Single<S> {
                 rpc.call_cancel.deadline.set_binlog(logger);
             }
         }
-        let _deadline = rpc.deadline();
         if let Some(interceptor) = &self.interceptor {
+            // Snapshot the cap before an interceptor can edit the metadata.
+            let _deadline = rpc.deadline();
             if let Err(status) = interceptor.intercept(&mut rpc) {
                 rpc.reject(status);
                 return SingleDispatch::Done;

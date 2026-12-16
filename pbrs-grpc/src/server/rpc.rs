@@ -403,10 +403,13 @@ impl Rpc {
     /// Response interceptors see the same Instant as [`Request::deadline`] on [`crate::Response::deadline`].
     #[must_use]
     pub fn deadline(&self) -> Option<tokio::time::Instant> {
-        self.call_cancel.deadline.tighten(
-            self.effective_timeout()
-                .and_then(|d| self.accepted_at.checked_add(d)),
-        )
+        self.deadline_for_timeout(self.effective_timeout())
+    }
+
+    fn deadline_for_timeout(&self, timeout: Option<Duration>) -> Option<tokio::time::Instant> {
+        self.call_cancel
+            .deadline
+            .tighten(timeout.and_then(|d| self.accepted_at.checked_add(d)))
     }
 
     /// Effective message caps for this RPC.
@@ -1472,7 +1475,7 @@ impl InboundRpc {
         let peer_timeout = rpc.peer_timeout();
         let rpc_timeout = rpc.rpc_timeout();
         let timeout = rpc.effective_timeout();
-        let deadline = rpc.deadline();
+        let deadline = rpc.deadline_for_timeout(timeout);
         let authority = rpc
             .authority()
             .map(|value| HttpStr::adopt(value, crate::h2_backend::server::leaked_authority(value)));

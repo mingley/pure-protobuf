@@ -93,8 +93,11 @@ impl CallDeadline {
         if flags & Self::CLOSED != 0 {
             return self.at();
         }
-        if self.at().is_some_and(|previous| previous <= at) {
-            return self.at();
+        // An existing earlier cap is already the answer. Read it once
+        // under the state lock. A tighter cap still rechecks under lock below.
+        let previous = self.at();
+        if previous.is_some_and(|previous| previous <= at) {
+            return previous;
         }
         let result = {
             let mut state = self.inner.lock().unwrap_or_else(|p| p.into_inner());
@@ -842,6 +845,27 @@ mod tests {
         assert!(deadline.at().is_none());
         assert!(deadline.start(), "the next call owns a new lifecycle");
         assert!(deadline.end());
+    }
+
+    #[test]
+    fn only_an_earlier_deadline_wakes_the_registered_owner() {
+        let deadline = CallDeadline::new();
+        let earlier = Instant::now() + Duration::from_secs(1);
+        let at = earlier + Duration::from_secs(1);
+        assert_eq!(deadline.tighten(Some(at)), Some(at));
+
+        let count = Arc::new(WakeCount(AtomicUsize::new(0)));
+        let waker = Waker::from(Arc::clone(&count));
+        assert_eq!(deadline.poll_at(&Context::from_waker(&waker)), Some(at));
+        for cap in [None, Some(at), Some(at + Duration::from_secs(1))] {
+            assert_eq!(deadline.tighten(cap), Some(at));
+        }
+        assert_eq!(count.0.load(Ordering::Relaxed), 0);
+        assert_eq!(deadline.tighten(Some(earlier)), Some(earlier));
+        assert_eq!(count.0.load(Ordering::Relaxed), 1);
+        assert_eq!(deadline.tighten(Some(at)), Some(earlier));
+        deadline.close();
+        assert_eq!(deadline.tighten(Some(Instant::now())), Some(earlier));
     }
 
     #[test]
