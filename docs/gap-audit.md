@@ -185,7 +185,9 @@ The Go server used 97–98% of one core with pbrs.
 allocation to `Channel::unary`. The [held patch](evidence/cl-09i/smaller.patch)
 saved 1,296 bytes per call and passed the 256 KiB stack check. It lost
 7/8 throughput pairs at one in flight over TLS. Both runs had worse
-paired p99 on that workload. Main retains the original call layout.
+paired p99 on that workload. With [both drivers in both binaries](evidence/cl-09i/README.md#does-the-tls-loss-also-affect-tonic),
+the paired throughput ratio was 0.888× for pbrs and 1.002× for Tonic.
+The benchmark never sets a deadline. Main retains the original call layout.
 On three server cores for grpc-go and one per generated client, this
 revision led Tonic 0.14.9 in 16/16 throughput pairs. None reached 2×.
 

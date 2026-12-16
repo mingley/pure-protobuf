@@ -323,7 +323,9 @@ plaintext, the median p99 for pbrs was 4,011 µs vs 3,985 µs for Tonic.
 
 [A separate experiment](../evidence/cl-09i/README.md#what-changed-on-the-wire)
 saved 1,296 bytes per call but lost seven of eight throughput pairs against
-`af77c38` with one TLS call in flight. That patch remains out of main.
+`af77c38` with one TLS call in flight. A [four-way control](../evidence/cl-09i/README.md#does-the-tls-loss-also-affect-tonic)
+found 11.2% lower paired throughput for pbrs and a 0.2% increase for
+Tonic in the same binaries. The patch remains out of main.
 
 **Earlier run with one core for grpc-go.**
 

@@ -101,6 +101,30 @@ at equal latency and error limits before using the measurements for capacity
 planning. Next, test the forwarding function and response pinning separately
 on TLS, including a second server with spare CPU.
 
+## Does the TLS loss also affect Tonic?
+
+We ran both client drivers in both binaries against one warmed grpc-go
+server. With one call in flight, the smaller future lost 3 of 4 throughput
+pairs. The Tonic driver in the same binaries bypasses `Channel::unary`.
+Its paired throughput changed by only 0.2%.
+
+| TLS, 54-byte unary | Original | Experiment | Paired rate | Paired p99 | Paired client CPU/call |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| pbrs | 15,417/s | 14,375/s | 0.888× | 1.116× | 1.110× |
+| Tonic 0.14.9 | 11,188/s | 11,211/s | 1.002× | 0.979× | 0.913× |
+
+Rates are medians. Each ratio is the median of experiment divided by
+original within a block. Dividing each pbrs rate ratio by the corresponding
+Tonic ratio gives **0.941×** at the median, with a range of 0.811–1.078×.
+The loss persists on the median even after accounting for Tonic’s movement.
+The spread leaves the cause open. The driver sets no timeout, so these
+calls do not exercise the smaller deadline allocation.
+
+[All 425,140 replies](tls-control/rows.jsonl) passed verification with no
+errors or CPU throttling. The [binary and fixture hashes](tls-control/inputs.json)
+match the first comparison. Keep the smaller future on hold. Split the
+two code changes before repeating the [four-way control](running.md#repeat-the-tls-control).
+
 ## Compatibility
 
 [The focused tests](running.md#verify-behavior) cover dropping a call

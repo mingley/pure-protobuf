@@ -19441,7 +19441,8 @@
    ],
    "evidence": [
     "At af77c38, Channel::unary requested 5,176 bytes directly and through the generated stub. The held patch in docs/evidence/cl-09i/smaller.patch saved 1,296 bytes on both and passed the 256 KiB stack check.",
-    "docs/evidence/cl-09i/README.md and running.md record two full comparisons, a fixed grpc-go peer with three cores, same-host Tonic and interop. The candidate lost seven of eight single-call TLS throughput pairs and six of eight on p99. No runtime change shipped."
+    "docs/evidence/cl-09i/README.md and running.md record two full comparisons, a fixed grpc-go peer with three cores, same-host Tonic and interop. The candidate lost seven of eight single-call TLS throughput pairs and six of eight on p99. No runtime change shipped.",
+    "The TLS control in docs/evidence/cl-09i/control.py uses the same two clients and one warmed grpc-go peer. Across four balanced blocks, pbrs lost 3/4 throughput pairs at 0.888x paired median vs 1.002x with Tonic. 425,140 calls passed. No timeout was set."
    ],
    "notes": "Start with the TLS loss in the held experiment. Measure the forwarding wrapper and pinned future separately. Keep plaintext, concurrency, cancellation, peak stack, memory after drain and a second independent server. Compare p99 at a fixed offered load and throughput at matching p99 and error limits."
   },

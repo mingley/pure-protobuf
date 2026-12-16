@@ -5,6 +5,7 @@ offline. [Results](README.md) · [Published client tables](../../benchmarks/READ
 
 ```bash
 python3 -B docs/evidence/cl-09i/replay.py
+python3 -B docs/evidence/cl-09i/control.py docs/evidence/cl-09i/tls-control
 for arm in both tonic repeat current; do
     python3 -B docs/evidence/cl-09h/paired.py "docs/evidence/cl-09i/$arm"
 done
@@ -101,6 +102,23 @@ throughput at one in flight. We then measured the original against
 Tonic because the candidate remained slower in that case.
 The [same-codec comparison](../../benchmarks/README.md#grpc-with-the-same-codec)
 measures transport on its own recorded revision.
+
+## Repeat the TLS control
+
+The [control](control.py) starts one grpc-go process on three cores and
+runs 16 clients in sequence on the fourth. Each uses one connection, one
+outstanding unary request, 0.5 seconds of warmup and two seconds of timing.
+Each of the four driver/build combinations occupies each position once and
+follows each of the other three once within blocks. Reuse the binaries
+from the build section. `--rebuilt` permits different binary hashes for a
+new run. Omit it to verify the exact recorded builds. Both modes check
+the SX payload, TLS files, method and placement.
+
+```bash
+SCPU=0,1,2 CCPU=3 python3 -B "$d/control.py" "$out/tls-control" \
+    --capture "$out/base.client" "$out/both.client" --rebuilt
+python3 -B "$d/control.py" "$out/tls-control" --rebuilt
+```
 
 ## Verify behavior
 

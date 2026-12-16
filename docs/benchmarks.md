@@ -88,7 +88,7 @@ also remains open.
 | --- | ---: | ---: | --- |
 | [First encode of an empty message](evidence/typed-serialize-20261216/README.md) | 12.65 ns | 9.58 ns | Generated Rust, median CPU. Prost took 0.72 ns. |
 | [Build and serialize 16 IDs](evidence/packed-first-write-20261216/README.md) | 85.23 ns | 79.12 ns | Generated Rust, first write. Prost took 77.39 ns. |
-| [Unary call future](evidence/cl-09i/README.md) | 5,176 B | 5,176 B | Held the 3,880 B trial after single-call TLS lost 7/8 throughput pairs. |
+| [Unary call future](evidence/cl-09i/README.md) | 5,176 B | 5,176 B | Held the 3,880 B trial. Single-call TLS lost 7/8 pairs and 3/4 in the [Tonic control](evidence/cl-09i/README.md#does-the-tls-loss-also-affect-tonic). |
 | [Client upload buffer](evidence/cl-09a/README.md), default queue | 4,608 B | 1,152 B | Initial buffer only. Concurrent refill can cost one extra growth. |
 | [New upload / bidi RPC](evidence/sv-09a/README.md), server allocations | 8 / 9 | 7 / 8 | Poll frames grew by 704 / 3,856 B. Timing was inconclusive. |
 | [Closed upload](evidence/cl-09c/README.md), 16 queued 54-byte messages | 23 | 21 | Client allocation requests per upload. |
