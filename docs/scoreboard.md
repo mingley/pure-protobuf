@@ -275,6 +275,11 @@ ratios fell to 0.91× and 0.99×. With the pbrs client fixed, Tonic had
 lower four-reply p99 in all eight blocks.
 In a [separate test](evidence/grpc-endpoints-20261216/README.md#where-does-the-four-reply-gap-appear),
 Tonic led at first reply p99 in 15/16 plaintext blocks.
+[RX-10f](evidence/rx-10f/README.md) found a longer wait for response
+headers on pbrs with the default eight queue slots.
+[RX-10g](evidence/rx-10g/README.md) measured 1.14 vs 3.80 task polls
+per RPC on the server and 5.67 vs 4.46 on the same native client.
+The profiles cannot establish the cause of the delay.
 
 [December 14, `240cf1a`](evidence/grpc-endpoints-20261214/README.md) held the
 Tonic server fixed to compare clients and the native client fixed to compare
@@ -429,7 +434,7 @@ retains the detailed verdicts for the archived tables.
 
 ## Next evidence to produce
 
-1. For RX-10, separate RPC wakeups, channel handoffs and CPU on each side from generator activity. Start with the [existing spawn counts](evidence/rx-10a/README.md). Verify generator headroom before using any SB-22 rate. The [timer trial](evidence/grpc-constant-pacing-20261211/README.md) did not qualify either client.
+1. For RX-10, time request admission, first handler poll and header submission on both servers. Keep [socket timing](evidence/rx-10f/README.md) separate from [task profiles](evidence/rx-10g/README.md). Verify generator headroom before using any SB-22 rate. The [timer trial](evidence/grpc-constant-pacing-20261211/README.md) did not qualify either client.
 2. Complete the remaining SB-21/SB-24 accounting and peer-setting evidence, including observed TLS parameters, equivalent compression and rate limits. SB-23 already produced usable base/head pairs. SB-20 needs 30 compatible samples before selecting blocking thresholds.
 3. QG-05 delivered its recovery evidence. QG-06 still needs terminal current-backend resource and soak results. SB-15 and SB-22 require repeated matched x86_64 and arm64 campaigns with the actual corpora, declared concurrency, losses and intervals.
 4. Generate the SB-16 scoreboard from the qualified raw artifacts and link the correctness gates for each measured revision.

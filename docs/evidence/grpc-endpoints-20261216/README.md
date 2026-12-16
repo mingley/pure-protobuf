@@ -113,6 +113,10 @@ and one shared block reversed the first-reply ordering. This closed-loop
 diagnostic leaves the main tables unchanged. We discarded an earlier run
 that overlapped another benchmark. The repeat saw no cgroup throttling.
 
+To investigate that gap, compare [time to headers](../rx-10f/README.md)
+and [task polls by endpoint](../rx-10g/README.md). These separate runs use
+the same timing binary. Neither changes the endpoint comparison.
+
 ## Workload and limits
 
 Each cell starts new [client and server processes](../../../rpc-bench/src/main.rs)

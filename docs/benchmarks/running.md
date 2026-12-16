@@ -31,6 +31,10 @@ python3 -B docs/evidence/readme-20261214/summary.py --codec-only
 bash docs/evidence/packed-setter-20261216/replay.sh
 python3 -B docs/evidence/grpc-endpoints-20261216/report.py
 python3 -B docs/evidence/grpc-endpoints-20261216/test_delivery.py
+python3 -B docs/evidence/rx-10f/report.py
+python3 -B docs/evidence/rx-10f/test_delivery.py
+python3 -B docs/evidence/rx-10g/scheduler.py
+python3 -B docs/evidence/rx-10g/test_scheduler.py
 python3 -B docs/benchmarks/test_targets.py
 ```
 

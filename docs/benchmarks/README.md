@@ -124,6 +124,10 @@ had higher four-reply p99 for that client in all four plaintext and all
 four TLS blocks. These ratios use the median of paired runs. In a
 [separate plaintext run](../evidence/grpc-endpoints-20261216/README.md#where-does-the-four-reply-gap-appear),
 p99 was already higher at the first decoded reply in 15/16 blocks.
+The [server trace](../evidence/rx-10f/README.md) found a delay before
+response headers. [Task profiles](../evidence/rx-10g/README.md) counted
+fewer polls on the server and more on the client. Tracing shifted the
+tail, so the table excludes those runs.
 [Scheduled load](../evidence/grpc-endpoints-20261214/README.md#scheduled-load)
 remains a separate, open qualification.
 

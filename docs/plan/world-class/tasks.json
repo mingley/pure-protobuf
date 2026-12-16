@@ -6130,6 +6130,56 @@
    "notes": "Track 3 implementation plan: switch PackedInner.encoded (src/packed.rs:192) from OnceLock<Vec<u8>> to OnceLock<ProtoBytes> (<=23B inline SSO) and borrow decoded slices directly on little-endian C::MEMCPY_SAFE fixed-width types instead of materializing a duplicate byte cache on fresh encode."
   },
   {
+   "id": "PK-14p",
+   "title": "Initialize the private packed field in its box during generated setters",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "tests/runtime.rs"
+   ],
+   "write": [
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "tests/runtime.rs",
+    "docs/evidence/packed-setter-20261216/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Build and drop generated integer lists against the preceding runtime and Prost.",
+   "accept": [
+    "Build and drop generated integer lists against the preceding runtime and Prost.",
+    "Keep the empty, move, refill, split, parse, read, encode and fixed32 controls. Check the generated instructions and allocator traffic."
+   ],
+   "checks": [
+    "core-lib",
+    "regen-check",
+    "conformance",
+    "devloop-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "5fbe8bb93c4a7276a6652e670fb28e92c23618b6 removed a 104-byte stack copy in this Rust 1.100 build. Run bash docs/evidence/packed-setter-20261216/replay.sh and python3 -B docs/benchmarks/targets.py --packed.",
+    "Building 16 IDs fell from 45.23 to 31.82 ns, with the same three allocations. Prost took 8.54 ns and one allocation. For 256 IDs pbrs took 81.45 ns and Prost took 54.67. Refill time rose by just under 1% in the longer check. Only 3/17 workloads cleared 2× in every pair."
+   ]
+  },
+  {
    "id": "PK-14o",
    "title": "Initialize the packed value cache directly and discard encoded bytes on mutation",
    "lane": "PK",
@@ -10680,6 +10730,96 @@
     "A7"
    ],
    "relates": []
+  },
+  {
+   "id": "UK-07h",
+   "title": "Check a single packed varint read before conversion to each scalar type",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/kernel-packed-decode/varint/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Compare packed integer conversion through generated Google bindings with the unchanged decoder and C upb.",
+   "accept": [
+    "Compare packed integer conversion through generated Google bindings with the unchanged decoder and C upb.",
+    "Cover signed and unsigned limits, nonminimal booleans and truncation. Compare short and long integers separately."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Held on 5114f45. python3 -B docs/evidence/kernel-packed-decode/varint/check.py verifies 72 canonical wires, 189 split inputs and 21 instruction controls. bash docs/evidence/kernel-packed-decode/varint/replay.sh --check rebuilds the candidate.",
+    "120 integers used 8,894 instructions instead of 9,131 and reached 0.877× C upb. The list starting with −1 regressed twice and lost 42/48 elapsed-time comparisons."
+   ]
+  },
+  {
+   "id": "UK-07g",
+   "title": "Test whether scalar-only lists can skip checks for nested required fields",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/kernel-packed-decode/presence/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Time a private decoder candidate against unchanged Rust and C upb.",
+   "accept": [
+    "Time a private decoder candidate against unchanged Rust and C upb.",
+    "Control proto2 errors, split inputs and whole-parse cost. Repeat any slower short list with longer batches."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Held on 5114f45. python3 -B docs/evidence/kernel-packed-decode/presence/check.py covers 72 canonical wires, 189 split inputs, 21 instruction controls and six proto2 checks.",
+    "The candidate saved 42 instructions on a list starting with −1 but slowed that list in the full comparison, repeat and sixfold longer batches. Keep the existing checks."
+   ]
   },
   {
    "id": "UK-07f",
@@ -18188,6 +18328,86 @@
    ]
   },
   {
+   "id": "RX-10g",
+   "title": "Count task polls and wake calls on both sides of the same streaming RPC",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/rx-10g/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Profile native client and server separately while changing only the server under the same Prost workload.",
+   "accept": [
+    "Profile native client and server separately while changing only the server under the same Prost workload.",
+    "Subtract smaller runs, check task edges against totals and keep scheduler counts separate from observed latency."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "RX-10"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "python3 -B docs/evidence/rx-10g/scheduler.py and python3 -B docs/evidence/rx-10g/test_scheduler.py check the profiles from a1ee165. Four paired blocks use 32 and 256 calls with eight in flight.",
+    "Server task polls fell from 3.80 with Tonic to 1.14 with pbrs. On the native client they rose from 4.46 to 5.67. Both producers ran once per RPC. Do not infer tail latency from the profiles."
+   ]
+  },
+  {
+   "id": "RX-10f",
+   "title": "Separate the wait for response headers from the first streamed reply",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/rx-10f/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Compare both servers on the same first-reply binary and native client with queue depths eight and one.",
+   "accept": [
+    "Compare both servers on the same first-reply binary and native client with queue depths eight and one.",
+    "Validate stream and frame counts. Pair observer-on cells with observer-off cells and retain tails on the same streams."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "RX-10"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "python3 -B docs/evidence/rx-10f/report.py verified 262,144 successful RPCs in 32 cells without throttling at a1ee1658e206f6ec5997f416bcd3e9e9a7368f5e. Run python3 -B docs/evidence/rx-10f/test_delivery.py.",
+    "At depth eight, first decode p99 was 958 vs 431 µs without socket observation. The observed read to headers p99 was 671 vs 194 µs. Timing shifted under observation. Check first handler poll and header submission next."
+   ]
+  },
+  {
    "id": "SV-08",
    "title": "Dispatch short handlers inline with a fairness budget",
    "lane": "SV",
@@ -18561,6 +18781,49 @@
    ],
    "relates": [
     "SB-01"
+   ]
+  },
+  {
+   "id": "CL-09d",
+   "title": "Wake the current reader when a bidirectional reply arrives before trailers",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "pbrs-grpc/tests/policy_retry.rs"
+   ],
+   "write": [
+    "pbrs-grpc/tests/policy_retry.rs",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Drop a pending message future and poll the next one with a different waker while both halves stay open.",
+   "accept": [
+    "Drop a pending message future and poll the next one with a different waker while both halves stay open.",
+    "Require DATA to wake the new reader, verify the reply, close the upload and read final status and trailers with retries enabled and disabled."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "interop",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C1",
+    "C3",
+    "D1"
+   ],
+   "relates": [
+    "CL-09"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "d253c78546068af7a6fe9800353f4bf9bc71c50a. cargo test --offline --locked -p pbrs-grpc --test policy_retry bidi_response_data_wakes_the_replacement_reader_before_trailers -- --exact passed, plus 40 direct repeats of the integrated test executable.",
+    "This control protects future response polling changes. No client runtime change or speedup is implied."
    ]
   },
   {
