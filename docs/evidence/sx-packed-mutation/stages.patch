@@ -1,0 +1,56 @@
+--- a/probe.rs
++++ b/probe.rs
+@@ -5,7 +5,7 @@
+     }
+ }
+
+-fn sample<T>(n: usize, batch: usize, mut setup: impl FnMut() -> T, mut run: impl FnMut(&T)) {
++fn sample<T>(n: usize, batch: usize, mut setup: impl FnMut() -> T, mut run: impl FnMut(&mut T)) {
+     #[cfg(not(feature = "allocations"))]
+     let mut times = Vec::<u128>::with_capacity(n);
+     #[cfg(not(feature = "allocations"))]
+@@ -15,8 +15,8 @@
+     #[cfg(feature = "allocations")]
+     let mut bytes = 0u64;
+     for _ in 0..n {
+-        let prepared = setup();
+-        let mut op = || run(black_box(&prepared));
++        let mut prepared = setup();
++        let mut op = || run(black_box(&mut prepared));
+         #[cfg(feature = "allocations")]
+         count::start();
+         #[cfg(not(feature = "allocations"))]
+@@ -635,6 +635,33 @@
+ }
+
+ fn measure<T: Child + Clone>(input: &[u8], shared: bool, op: &str, n: usize) {
++    if let Some(stage) = op.strip_prefix("stage-") {
++        assert!(matches!(stage, "clone" | "append" | "write" | "drop"));
++        let owner = shared.then(|| Bytes::copy_from_slice(input));
++        let _keep = owner.clone();
++        return sample(n, 1, || {
++            let source = T::parse_input(black_box(input), black_box(owner.as_ref()));
++            black_box(source.read());
++            let mut copy = None;
++            if stage != "clone" {
++                let mut value = black_box(T::clone(&source));
++                if stage != "append" {
++                    value.edit_values();
++                }
++                if stage == "drop" {
++                    black_box(value.write());
++                }
++                copy = Some(value);
++            }
++            (source, copy)
++        }, |(source, copy)| match stage {
++            "clone" => { *copy = Some(black_box(T::clone(source))); },
++            "append" => { copy.as_mut().unwrap().edit_values(); },
++            "write" => { black_box(copy.as_ref().unwrap().write()); },
++            "drop" => { drop(copy.take().unwrap()); },
++            _ => unreachable!(),
++        });
++    }
+     if !matches!(op, "cached" | "forward" | "edit" | "clone" | "warm" | "clone-read" | "warm-read" | "warm-edit" | "warm-forward" | "cycle") {
+         return exercise::<T>(input, shared, op, n);
+     }

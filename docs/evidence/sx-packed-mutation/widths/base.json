@@ -1,0 +1,117 @@
+{
+  "parse": {
+    "calls": 4004,
+    "bytes": 453328,
+    "ir": 3079592.375
+  },
+  "read": {
+    "calls": 1000,
+    "bytes": 28800,
+    "ir": 560051.375
+  },
+  "append": {
+    "calls": 400,
+    "bytes": 19200,
+    "ir": 253153.5
+  },
+  "write": {
+    "calls": 1014,
+    "bytes": 270161,
+    "ir": 1209502.5
+  },
+  "rewrite": {
+    "calls": 14,
+    "bytes": 253929,
+    "ir": 450695.125
+  },
+  "edit": {
+    "calls": 6418,
+    "bytes": 771489,
+    "ir": 5414281.875
+  },
+  "first": {
+    "calls": 14,
+    "bytes": 253929,
+    "ir": 996643.625
+  },
+  "again": {
+    "calls": 14,
+    "bytes": 253929,
+    "ir": 466321.0
+  },
+  "forward": {
+    "calls": 4018,
+    "bytes": 707257,
+    "ir": 4080238.875
+  },
+  "shared-parse": {
+    "calls": 4003,
+    "bytes": 351248,
+    "ir": 3085776.5
+  },
+  "shared-read": {
+    "calls": 1000,
+    "bytes": 28800,
+    "ir": 565691.125
+  },
+  "shared-append": {
+    "calls": 400,
+    "bytes": 19200,
+    "ir": 355087.75
+  },
+  "shared-write": {
+    "calls": 1014,
+    "bytes": 270161,
+    "ir": 1219539.375
+  },
+  "shared-rewrite": {
+    "calls": 14,
+    "bytes": 253929,
+    "ir": 442785.75
+  },
+  "shared-edit": {
+    "calls": 6417,
+    "bytes": 669409,
+    "ir": 5382260.625
+  },
+  "shared-first": {
+    "calls": 14,
+    "bytes": 253929,
+    "ir": 981641.125
+  },
+  "shared-again": {
+    "calls": 14,
+    "bytes": 253929,
+    "ir": 458802.0
+  },
+  "shared-forward": {
+    "calls": 4017,
+    "bytes": 605177,
+    "ir": 4071495.25
+  },
+  "mixed": {
+    "calls": 7018,
+    "bytes": 768825,
+    "ir": 5735578.125
+  },
+  "long": {
+    "calls": 23,
+    "bytes": 123885,
+    "ir": 359526.625
+  },
+  "singles": {
+    "calls": 7018,
+    "bytes": 754345,
+    "ir": 5384129.125
+  },
+  "signed": {
+    "calls": 0,
+    "bytes": 0,
+    "ir": 25572.0
+  },
+  "prefilled": {
+    "calls": 0,
+    "bytes": 0,
+    "ir": 26061.0
+  }
+}
