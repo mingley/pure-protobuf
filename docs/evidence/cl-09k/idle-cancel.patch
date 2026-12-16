@@ -1,0 +1,52 @@
+--- a/pbrs-grpc/tests/policy_retry.rs
++++ b/pbrs-grpc/tests/policy_retry.rs
+@@ -919,6 +919,49 @@
+ }
+
+ #[tokio::test]
++async fn bidi_idle_upload_observes_cancel_after_repeated_exchanges() {
++    for retry in [false, true] {
++        let (channel, mut requests, _guard) = upload_peer().await;
++        let channel = if retry {
++            channel.service_config(&bidi_policy()).unwrap()
++        } else {
++            channel
++        };
++        tokio::time::timeout(CALL_BUDGET, async {
++            let (sender, call) =
++                channel.bidi::<HelloRequest, HelloReply>(STREAM_HELLO, Request::new(()));
++            let handle = call.handle();
++            sender.send(req("a")).await.unwrap();
++            let call = tokio::spawn(call);
++            let (mut request, respond) = requests.recv().await.unwrap();
++            read_first_upload(&mut request).await;
++            let mut send = bidi_headers(respond);
++            let mut stream = call.await.unwrap().unwrap().into_inner();
++            for reply in ["first", "second", "third"] {
++                bidi_reply(&mut send, reply);
++                assert_eq!(name_of(&stream.message().await.unwrap().unwrap()), reply);
++                sender.send(req("a")).await.unwrap();
++                read_first_upload(&mut request).await;
++            }
++
++            // Neither close the sender nor poll the response to drive the reset.
++            assert!(!sender.is_closed());
++            handle.cancel();
++            let reset = std::future::poll_fn(|cx| send.poll_reset(cx))
++                .await
++                .unwrap();
++            assert_eq!(reset, h2::Reason::CANCEL);
++            sender.closed().await;
++            assert_eq!(stream.message().await.unwrap_err().code(), Code::Cancelled);
++            assert!(channel.is_byte_budget_quiescent());
++        })
++        .await
++        .expect("idle bidi upload did not observe cancellation");
++        assert!(requests.try_recv().is_err());
++    }
++}
++
++#[tokio::test]
+ async fn bidi_cancel_after_headers_resets_a_flow_control_blocked_upload() {
+     let (channel, mut requests, _guard) = upload_peer().await;
+     let channel = channel
