@@ -48,8 +48,11 @@ fn typed_serialization_preflights_the_wire_size_before_allocating() {
         fn compute_size(&self) -> u64 {
             self.0
         }
-        fn write_to(&self, _: &mut impl pbrs::rt::WireOut) {
-            panic!("empty and oversized messages must not enter the writer");
+        fn write_to(&self, out: &mut impl pbrs::rt::WireOut) {
+            assert!(matches!(self.0, 2 | 5), "unexpected write");
+            out.push(10);
+            out.push(3);
+            out.extend_from_slice(b"abc");
         }
         fn check_required(&self) -> Result<(), pbrs::ParseError> {
             Ok(())
@@ -79,6 +82,20 @@ fn typed_serialization_preflights_the_wire_size_before_allocating() {
     assert!(large.as_view().serialize().is_err());
     assert!(large.as_mut().serialize().is_err());
     assert!(SizeProbe::default().serialize().unwrap().is_empty());
+
+    // A handwritten writer can underestimate its size. The slice still
+    // has to fit even if the two header bytes used the entire reservation.
+    for size in [2, 5] {
+        #[cfg(feature = "copy-counts")]
+        let before = pbrs::copy_counts::copy_counts();
+        assert_eq!(SizeProbe(size).serialize().unwrap(), b"\x0a\x03abc");
+        #[cfg(feature = "copy-counts")]
+        {
+            let after = pbrs::copy_counts::copy_counts();
+            assert!(after.emit_calls > before.emit_calls);
+            assert!(after.emit_bytes - before.emit_bytes >= 3);
+        }
+    }
 }
 
 #[test]

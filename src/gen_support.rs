@@ -801,6 +801,48 @@ mod dynamic_support {
 #[cfg(feature = "reflect")]
 pub use dynamic_support::*;
 
+// A generated owned encode can append directly to its private vector.
+// Keep caller-provided BufMut and shared sinks on their existing paths.
+#[doc(hidden)]
+pub struct OwnedOutput(crate::__alloc::vec::Vec<u8>);
+
+impl crate::WireOut for OwnedOutput {
+    #[inline]
+    fn put_u8(&mut self, byte: u8) {
+        self.0.push(byte);
+    }
+
+    #[inline]
+    fn put_slice(&mut self, data: &[u8]) {
+        // Generated sizes normally cover every append. Keep reallocation
+        // out of that path, but still grow for a writer that underestimates.
+        #[cold]
+        #[inline(never)]
+        fn grow(out: &mut crate::__alloc::vec::Vec<u8>, data: &[u8]) {
+            out.extend_from_slice(data);
+        }
+        crate::copy_counts::note_emit(data.len());
+        if data.len() <= self.0.capacity() - self.0.len() {
+            self.0.extend_from_slice(data);
+        } else {
+            grow(&mut self.0, data);
+        }
+    }
+}
+
+// Keep allocation and writing out of the zero-size return path.
+#[doc(hidden)]
+pub fn serialize_nonempty(
+    size: u64,
+    write: impl FnOnce(&mut OwnedOutput),
+) -> Result<crate::__alloc::vec::Vec<u8>, crate::SerializeError> {
+    let len = crate::rt::check_size(size)?;
+    let mut out = OwnedOutput(crate::__alloc::vec::Vec::with_capacity(len as usize));
+    write(&mut out);
+    crate::rt::check_size(out.0.len() as u64)?;
+    Ok(out.0)
+}
+
 /// Trait impls for field-wise generated messages (`merge_bytes` / `write_to` / `compute_size`).
 #[macro_export]
 macro_rules! impl_typed_message {
@@ -933,16 +975,11 @@ macro_rules! impl_typed_message {
 
             #[inline]
             fn serialize(&self) -> ::core::result::Result<$crate::__alloc::vec::Vec<u8>, $crate::SerializeError> {
-                // Check the full wire size before narrowing to usize or allocating.
                 let size = self.compute_size();
                 if size == 0 {
                     return ::core::result::Result::Ok($crate::__alloc::vec::Vec::new());
                 }
-                $crate::rt::check_size(size)?;
-                let mut out = $crate::__alloc::vec::Vec::with_capacity(size as usize);
-                self.write_to(&mut out);
-                $crate::rt::check_size(out.len() as u64)?;
-                ::core::result::Result::Ok(out)
+                $crate::gen_support::serialize_nonempty(size, |out| self.write_to(out))
             }
             fn serialized_len(&self) -> usize {
                 self.compute_size() as usize
@@ -953,7 +990,7 @@ macro_rules! impl_typed_message {
                     $Owned::$shared_len(self)
                 }
             )?
-            #[inline]
+            #[inline(always)]
             fn encode(
                 &self,
                 out: &mut impl $crate::rt::WireOut,
