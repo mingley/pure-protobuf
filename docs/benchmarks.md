@@ -11,7 +11,7 @@
 | [Reflection vs prost-reflect](benchmarks/README.md#reflection) | 16 ignored fields took 2,729 vs 1,242 ns p50 |
 | [Setup costs](benchmarks/README.md#changes-since-the-endpoint-benchmarks) | [Repeated unary calls](evidence/cl-09e/README.md) used 13.43 → 12.03 client allocations per RPC at eight in flight |
 
-[**2× coverage by peer**](benchmarks/README.md#target-coverage) · [Parse](evidence/kernel-packed-decode/by-value/README.md) · [Write](evidence/kernel-packed-writes/README.md) · [Packed IDs](evidence/packed-push-20261216/README.md) · [Nested builders](evidence/child-setters/README.md) · [Upload buffers](evidence/cl-09c/README.md)
+[**2× coverage by peer**](benchmarks/README.md#target-coverage) · [Parse](evidence/kernel-packed-decode/by-value/README.md) · [Write](evidence/kernel-packed-writes/README.md) · [Packed IDs](evidence/packed-push-20261216/README.md) · [Setter tradeoff](evidence/packed-inline-20261216/README.md) · [Nested builders](evidence/child-setters/README.md) · [Upload buffers](evidence/cl-09c/README.md)
 
 ## SX results
 

@@ -100,6 +100,11 @@ each study.
 | Build 16 IDs from a constant range | 31.38 | **8.32** | 0.26× |
 | Push one ID into a fresh message | 24.10 | **20.11** | 0.85× |
 
+**Why keep the current setter?** [Inlining it](../evidence/packed-inline-20261216/README.md)
+cut 16-ID construction from 31.65 to 22.89 ns. In two application
+builds the same change made parsing 16 IDs cost 4.43% and 3.80% more
+CPU. The trial stays out of the generator.
+
 **Building a nested message.** In a [separate eight-case comparison](../evidence/child-setters/README.md)
 on `8c5b24b`, generated setters reduced median CPU for building a
 depth-four message from 133 to 89 ns. Prost 0.14.4 took 28 ns.

@@ -1,0 +1,32 @@
+{
+  "parse_loop": {
+    "start": "0x2c1f0",
+    "size": 279,
+    "instructions": 66,
+    "normalized_sha256": "c8dd2019f33b08dc57b6a90071f5784e3f2a8bc6664f2e4017063d7334fb60d2"
+  },
+  "merge": {
+    "start": "0x37cb0",
+    "size": 3804,
+    "instructions": 851,
+    "normalized_sha256": "b2e9103fe46530e7a341ce6fa9865d4ee9cdbe755e1b6c08ec5661a4a5e46e34"
+  },
+  "wire": {
+    "start": "0x24ea0",
+    "size": 341,
+    "instructions": 82,
+    "normalized_sha256": "f4a225832625da71a339383f0da324feb20c0597e09bee65702794ade5ce2c56"
+  },
+  "drop_ids": {
+    "start": "0x29fe0",
+    "size": 117,
+    "instructions": 36,
+    "normalized_sha256": "f908777064adaac07118c8f2ccc76583f7b0c4d97fbecd6e2aeccc09e496681f"
+  },
+  "drop_storage": {
+    "start": "0x29640",
+    "size": 238,
+    "instructions": 69,
+    "normalized_sha256": "b14a8209b51390a9411406ba7c6c9c1ece81026b5c44c0e2894fc62bf472899f"
+  }
+}

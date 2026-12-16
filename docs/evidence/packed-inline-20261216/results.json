@@ -1,0 +1,52 @@
+{
+  "base": {
+    "generated": "4ac9f0ffc3954099e1ecb05e2028aaa797000a122517252203babd9cd0afb91e",
+    "counting": "a2260bdac4b958b9715c0ed997028179448fe9b024e30b0c73d5fa979846cd18",
+    "other_setters": 22338,
+    "mixed": {
+      "file_sha256": "783b875fd5878a4963d86aa35aadbf8945d2c9c5472240c3196007776fd2187b",
+      "text_sha256": "b21871800393e4f74bc7eecfa803c110809a867c06e39b98a6d208fd19d12f6e",
+      "bytes": 353613
+    },
+    "suite": {
+      "file_sha256": "2918ea06965dab3ca0c8762dc1d537d3ee278663fcb8d61e969c694cc3daf9ed",
+      "text_sha256": "df470768960f4c04f78d1a58c5c2aa2ff246be689a8731f23a65154356e4473e",
+      "bytes": 352135
+    },
+    "default": {
+      "file_sha256": "4d7d3e4ba731ede54386ffc0bbd0103fb55bcf920b2b0ec8c25893dddf9e42a0",
+      "text_sha256": "c3e206b279b1c110d472501cf1ab21b9f847037da9b3f727a9c602d47dee4716",
+      "bytes": 353613
+    },
+    "isolated": {
+      "file_sha256": "4daff9af922af22892146e9570d587b79dda94ef6e43aed04d12cc5bc8959c76",
+      "text_sha256": "8f525695aba247ca625f7b4aed1299c3e1756d7e35a523a4bead01a64252541f",
+      "bytes": 277877
+    }
+  },
+  "natural": {
+    "generated": "7ee291ed5013c67ebe73bd1d560a03374aab71ed0d6fdccc7c75dffa7e017c1d",
+    "counting": "c356ad177fd3b072110b6623a11829b624214f77403778f7a9e49776100a7cf0",
+    "other_setters": 22338,
+    "mixed": {
+      "file_sha256": "a6e14da388b4ba4a13a66aadf20498a4e82732a7963e0ff64038417fa1b60a41",
+      "text_sha256": "89015bffb5c7364ea416980fb8e6440cd4667ff4e2f05c03a39cd8a34735ab52",
+      "bytes": 356301
+    },
+    "suite": {
+      "file_sha256": "975a96fe67535198b617650d6e2d2e8c7fbd035768f77f993a4f07358e776707",
+      "text_sha256": "1cf8574548532555d6203f9fa7c7326356e1f8286f2f85b78964739db9e3a642",
+      "bytes": 352295
+    },
+    "default": {
+      "file_sha256": "5ac8fdc9500ecb4f724ea56aa1f77127e31e584fd783c1ab89ff78dc7bb058f4",
+      "text_sha256": "944cb4771b117156148c9d0cc4d02f32a15f5a14b53c55d1a2bc49a499d516a4",
+      "bytes": 356301
+    },
+    "isolated": {
+      "file_sha256": "4daff9af922af22892146e9570d587b79dda94ef6e43aed04d12cc5bc8959c76",
+      "text_sha256": "8f525695aba247ca625f7b4aed1299c3e1756d7e35a523a4bead01a64252541f",
+      "bytes": 277877
+    }
+  }
+}

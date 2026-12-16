@@ -1,0 +1,12 @@
+--- a/src/codegen/messages.rs
++++ b/src/codegen/messages.rs
+@@ -861,6 +861,9 @@
+                  {st} = {runtime}::rt::Packed::from_repeated(values); }}"
+             );
+         } else if is_packed_scalar(f) {
++            // Expose the iterator length and the previous field state at the
++            // call site, especially when constructing a fresh message.
++            let _ = writeln!(src, "    #[inline]");
+             let _ = writeln!(
+                 src,
+                 "    pub fn set_{m}(&mut self, v: impl ::core::iter::IntoIterator<Item = {t}>) {{ self.cached_size.dirty(); {st} = {runtime}::rt::Packed::from_repeated(v.into_iter().collect()); }}"
