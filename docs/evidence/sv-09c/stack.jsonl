@@ -1,0 +1,8 @@
+{"mode": "stack", "role": "base", "op": "bidi", "width": 54, "calls": 40, "future": 3360, "stack_size": 131072, "repetition": 0, "stack_bytes": 125448}
+{"mode": "stack", "role": "shared", "op": "bidi", "width": 54, "calls": 40, "future": 3344, "stack_size": 131072, "repetition": 0, "stack_bytes": 110328}
+{"mode": "stack", "role": "base", "op": "upload", "width": 54, "calls": 40, "future": 3408, "stack_size": 131072, "repetition": 0, "stack_bytes": 125448}
+{"mode": "stack", "role": "shared", "op": "upload", "width": 54, "calls": 40, "future": 3408, "stack_size": 131072, "repetition": 0, "stack_bytes": 110328}
+{"mode": "stack", "role": "base", "op": "unary", "width": 54, "calls": 40, "future": 3408, "stack_size": 131072, "repetition": 0, "stack_bytes": 125448}
+{"mode": "stack", "role": "shared", "op": "unary", "width": 54, "calls": 40, "future": 3408, "stack_size": 131072, "repetition": 0, "stack_bytes": 110328}
+{"mode": "stack", "role": "base", "op": "download", "width": 54, "calls": 40, "future": 4344, "stack_size": 131072, "repetition": 0, "stack_bytes": 125448}
+{"mode": "stack", "role": "shared", "op": "download", "width": 54, "calls": 40, "future": 4344, "stack_size": 131072, "repetition": 0, "stack_bytes": 110328}

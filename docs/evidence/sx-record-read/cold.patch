@@ -1,0 +1,25 @@
+--- a/src/codegen/parse.rs
++++ b/src/codegen/parse.rs
+@@ -950,2 +950,7 @@
+-    // Keep the cold storage path unchanged. Skipping its window slowed
+-    // forwarding and editing in slice-input controls.
++    // Eager singular fields in cold storage can merge through a single
++    // borrow of the slot. Only same-file scalar children can discard the
++    // wire owner. Repeated cold fields retain their original input path.
++    let cold_scalar = cold.stored_cold(f)
++        && f.cardinality != Cardinality::Repeated
++        && eager_message_field(f)
++        && scalar_child(desc, f);
+@@ -954 +959 @@
+-            || (eager_message_field(f) && !(cold.stored_hot(f) && scalar_child(desc, f))))
++            || (eager_message_field(f) && !(cold_scalar || (cold.stored_hot(f) && scalar_child(desc, f)))))
+@@ -1090,0 +1096,6 @@
++                let slot = if cold_scalar {
++                    let _ = writeln!(src, "                    let slot = &mut {st};");
++                    "*slot"
++                } else {
++                    &st
++                };
+@@ -1093 +1104 @@
+-                    "                    match &mut {st} {{ ::core::option::Option::Some(existing) => {{ let mut ip = 0; let mut sw = {child_wire}; existing.merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, {enforce}, ::core::option::Option::None)?; }} ::core::option::Option::None => {{ let mut inner = {t}::default(); let mut ip = 0; let mut sw = {child_wire}; inner.merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, {enforce}, ::core::option::Option::None)?; {st} = ::core::option::Option::Some({boxed}::new(inner)); }} }}"
++                    "                    match &mut {slot} {{ ::core::option::Option::Some(existing) => {{ let mut ip = 0; let mut sw = {child_wire}; existing.merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, {enforce}, ::core::option::Option::None)?; }} ::core::option::Option::None => {{ let mut inner = {t}::default(); let mut ip = 0; let mut sw = {child_wire}; inner.merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, {enforce}, ::core::option::Option::None)?; {slot} = ::core::option::Option::Some({boxed}::new(inner)); }} }}"

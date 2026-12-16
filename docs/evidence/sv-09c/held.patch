@@ -1,0 +1,198 @@
+--- a/pbrs-grpc/src/server/rpc.rs
++++ b/pbrs-grpc/src/server/rpc.rs
+@@ -1373,0 +1374 @@
++    #[inline(never)]
+@@ -1383,3 +1384,2 @@
+-        // Move the request record before constructing the read future. An
+-        // async fn would retain another Rpc-sized argument slot until its
+-        // first poll even though the live state already belongs on the heap.
++        // Keep the record and the reader borrowing it in one pinned allocation.
++        // Construct the record first so the future never stores the larger Rpc.
+@@ -1388,4 +1388,2 @@
+-        async move {
+-            // Box the read here, in a synchronous helper, so this future stores
+-            // a pointer instead of the read state machine.
+-            let outcome = read_unary_fut(&mut inbound, handler, retain_path).await;
++        Box::pin(async move {
++            let outcome = inbound.read_unary(handler, retain_path).await;
+@@ -1393 +1391 @@
+-        }
++        })
+@@ -1396,0 +1395 @@
++    #[inline(never)]
+@@ -1403,3 +1402 @@
+-        // `Rpc` is 960 bytes. An `async fn` keeps that argument in the
+-        // generator and the connection task copies it on every resume.
+-        // Move it into the heap before the future is built.
++        // As for unary, the dispatch future holds only a pointer to the read.
+@@ -1408,4 +1405,2 @@
+-        async move {
+-            let outcome = read_streaming_fut(&mut inbound, handler, retain_path).await;
+-            // The writer consumes the result immediately. Keep the read future
+-            // boxed but avoid allocating another box for the handoff.
++        Box::pin(async move {
++            let outcome = inbound.read_streaming(handler, retain_path).await;
+@@ -1413 +1408 @@
+-        }
++        })
+@@ -1417,5 +1412 @@
+-/// Request fields that used to live in the RPC future across every await.
+-///
+-/// Keeping them behind a pointer is what makes dispatch futures small enough
+-/// to poll on the connection task without copying a multi-kilobyte state
+-/// machine onto the heap for each call.
++/// State owned by the pinned read future until the writer takes over.
+@@ -1455,2 +1445,0 @@
+-    prefer_gzip: bool,
+-    limits: MessageLimits,
+@@ -1463 +1452 @@
+-    fn from_rpc(rpc: Rpc) -> Box<Self> {
++    fn from_rpc(rpc: Rpc) -> Self {
+@@ -1550,3 +1538,0 @@
+-        // Take the body before the inbound struct is built. Leaving the
+-        // request inside that literal copied all 248 bytes into the
+-        // aggregate and then again into the box.
+@@ -1554,2 +1539,0 @@
+-        let limits = config.limits();
+-        let prefer_gzip = config.compresses_outbound();
+@@ -1557,48 +1541,35 @@
+-        // The record is 624 bytes. `Box::new` built it on the stack and
+-        // copied it. Each field is written into the allocation instead.
+-        #[allow(unsafe_code, reason = "initialize the call record in its allocation")]
+-        let boxed = {
+-            let mut boxed = Box::<Self>::new_uninit();
+-            let ptr = std::mem::MaybeUninit::as_mut_ptr(&mut *boxed);
+-            // SAFETY: every field is written before `assume_init`. The
+-            // writes move initialized values; none of them panics.
+-            unsafe {
+-                std::ptr::addr_of_mut!((*ptr).respond).write(respond);
+-                std::ptr::addr_of_mut!((*ptr).config).write(config);
+-                std::ptr::addr_of_mut!((*ptr).recv).write(recv);
+-                std::ptr::addr_of_mut!((*ptr).remote_addr).write(remote_addr);
+-                std::ptr::addr_of_mut!((*ptr).local_addr).write(local_addr);
+-                std::ptr::addr_of_mut!((*ptr).peer_identity).write(peer_identity);
+-                std::ptr::addr_of_mut!((*ptr).peer_cred).write(peer_cred);
+-                std::ptr::addr_of_mut!((*ptr).extensions).write(extensions);
+-                std::ptr::addr_of_mut!((*ptr).metadata).write(metadata);
+-                std::ptr::addr_of_mut!((*ptr).diagnostic_config).write(diagnostic_config);
+-                std::ptr::addr_of_mut!((*ptr).byte_budget).write(byte_budget);
+-                std::ptr::addr_of_mut!((*ptr).binlog).write(binlog);
+-                std::ptr::addr_of_mut!((*ptr).authority).write(authority);
+-                std::ptr::addr_of_mut!((*ptr).scheme).write(scheme);
+-                std::ptr::addr_of_mut!((*ptr).path).write(path);
+-                std::ptr::addr_of_mut!((*ptr).timeout).write(timeout);
+-                std::ptr::addr_of_mut!((*ptr).peer_timeout).write(peer_timeout);
+-                std::ptr::addr_of_mut!((*ptr).rpc_timeout).write(rpc_timeout);
+-                std::ptr::addr_of_mut!((*ptr).peer_accepts_gzip).write(peer_accepts_gzip);
+-                std::ptr::addr_of_mut!((*ptr).peer_accepts_deflate).write(peer_accepts_deflate);
+-                #[cfg(feature = "zstd")]
+-                std::ptr::addr_of_mut!((*ptr).peer_accepts_zstd).write(peer_accepts_zstd);
+-                std::ptr::addr_of_mut!((*ptr).request_codec).write(request_codec);
+-                std::ptr::addr_of_mut!((*ptr).encoding).write(encoding);
+-                std::ptr::addr_of_mut!((*ptr).observer).write(observer);
+-                std::ptr::addr_of_mut!((*ptr).channelz_server).write(channelz_server);
+-                std::ptr::addr_of_mut!((*ptr).channelz_socket).write(channelz_socket);
+-                #[cfg(feature = "grpc-web")]
+-                std::ptr::addr_of_mut!((*ptr).web).write(web);
+-                std::ptr::addr_of_mut!((*ptr).call_start).write(call_start);
+-                std::ptr::addr_of_mut!((*ptr).owned_labels).write(owned_labels);
+-                std::ptr::addr_of_mut!((*ptr).deadline).write(deadline);
+-                std::ptr::addr_of_mut!((*ptr).prefer_gzip).write(prefer_gzip);
+-                std::ptr::addr_of_mut!((*ptr).limits).write(limits);
+-                std::ptr::addr_of_mut!((*ptr).cancel_tx).write(cancel_tx);
+-                boxed.assume_init()
+-            }
+-        };
+-        boxed
++        Self {
++            respond,
++            config,
++            recv,
++            remote_addr,
++            local_addr,
++            peer_identity,
++            peer_cred,
++            extensions,
++            metadata,
++            diagnostic_config,
++            byte_budget,
++            binlog,
++            authority,
++            scheme,
++            path,
++            timeout,
++            peer_timeout,
++            rpc_timeout,
++            peer_accepts_gzip,
++            peer_accepts_deflate,
++            #[cfg(feature = "zstd")]
++            peer_accepts_zstd,
++            request_codec,
++            encoding,
++            observer,
++            channelz_server,
++            channelz_socket,
++            #[cfg(feature = "grpc-web")]
++            web,
++            call_start,
++            owned_labels,
++            deadline,
++            cancel_tx,
++        }
+@@ -1607,2 +1577,0 @@
+-    // Take the existing box so the writer can move out the response fields
+-    // without first copying the entire inbound record onto the poll stack.
+@@ -1610 +1579 @@
+-    fn into_prepared<T>(self: Box<Self>, outcome: Result<T, Status>) -> Prepared<T> {
++    fn into_prepared<T>(self, outcome: Result<T, Status>) -> Prepared<T> {
+@@ -1636 +1605 @@
+-            prefer_gzip: self.prefer_gzip,
++            prefer_gzip: self.config.compresses_outbound(),
+@@ -1680 +1649 @@
+-        req.set_limits(self.limits);
++        req.set_limits(self.config.limits());
+@@ -1684 +1653 @@
+-        req.set_compresses_outbound(self.prefer_gzip);
++        req.set_compresses_outbound(self.config.compresses_outbound());
+@@ -1739 +1708 @@
+-        let limits = self.limits;
++        let limits = self.config.limits();
+@@ -1780 +1749 @@
+-            self.limits,
++            self.config.limits(),
+@@ -1807,13 +1775,0 @@
+-fn read_unary_fut<'a, Req, T: 'a, F, Fut>(
+-    inbound: &'a mut InboundRpc,
+-    handler: F,
+-    retain_path: bool,
+-) -> std::pin::Pin<Box<impl Future<Output = Result<T, Status>> + 'a>>
+-where
+-    Req: CodecMessage + 'a,
+-    F: FnOnce(Request<Req>) -> Fut + 'a,
+-    Fut: Future<Output = Result<T, Status>> + 'a,
+-{
+-    Box::pin(inbound.read_unary(handler, retain_path))
+-}
+-
+@@ -1846,13 +1801,0 @@
+-}
+-
+-fn read_streaming_fut<'a, Req, T: 'a, F, Fut>(
+-    inbound: &'a mut InboundRpc,
+-    handler: F,
+-    retain_path: bool,
+-) -> std::pin::Pin<Box<impl Future<Output = Result<T, Status>> + 'a>>
+-where
+-    Req: CodecMessage + Send + 'static,
+-    F: FnOnce(Request<Streaming<Req>>) -> Fut + 'a,
+-    Fut: Future<Output = Result<T, Status>> + 'a,
+-{
+-    Box::pin(inbound.read_streaming(handler, retain_path))
+--- a/pbrs-grpc/src/server/connection.rs
++++ b/pbrs-grpc/src/server/connection.rs
+@@ -422,0 +423,3 @@
++// Forward the connection future in place. A separate return slot in these
++// wrappers can put another full HTTP/2 state machine on the accept stack.
++#[inline(always)]
+@@ -438,0 +442 @@
++#[inline(always)]

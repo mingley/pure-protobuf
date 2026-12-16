@@ -1,0 +1,14 @@
+{"mode": "cg", "role": "base", "op": "unary", "width": 54, "calls": 72, "measured_rpc": 64, "messages": 1, "repetition": 0, "ir": 2065073}
+{"mode": "cg", "role": "candidate", "op": "unary", "width": 54, "calls": 72, "measured_rpc": 64, "messages": 1, "repetition": 0, "ir": 2065769}
+{"mode": "cg", "role": "base", "op": "download", "width": 54, "calls": 72, "measured_rpc": 64, "messages": 1, "repetition": 0, "ir": 2230930}
+{"mode": "cg", "role": "candidate", "op": "download", "width": 54, "calls": 72, "measured_rpc": 64, "messages": 1, "repetition": 0, "ir": 2231598}
+{"mode": "cg", "role": "base", "op": "live", "width": 54, "calls": 72, "measured_rpc": 64, "messages": 1, "repetition": 0, "ir": 3805788}
+{"mode": "cg", "role": "candidate", "op": "live", "width": 54, "calls": 72, "measured_rpc": 64, "messages": 1, "repetition": 0, "ir": 3801138}
+{"mode": "cg", "role": "base", "op": "upload", "width": 54, "calls": 72, "measured_rpc": 64, "messages": 1, "repetition": 0, "ir": 2057850}
+{"mode": "cg", "role": "candidate", "op": "upload", "width": 54, "calls": 72, "measured_rpc": 64, "messages": 1, "repetition": 0, "ir": 2055260}
+{"mode": "cg", "role": "base", "op": "bidi", "width": 54, "calls": 72, "measured_rpc": 64, "messages": 1, "repetition": 0, "ir": 2368617}
+{"mode": "cg", "role": "candidate", "op": "bidi", "width": 54, "calls": 72, "measured_rpc": 64, "messages": 1, "repetition": 0, "ir": 2361210}
+{"mode": "cg", "role": "base", "op": "upload", "width": 54, "calls": 72, "measured_rpc": 64, "messages": 16, "repetition": 0, "ir": 3795256}
+{"mode": "cg", "role": "candidate", "op": "upload", "width": 54, "calls": 72, "measured_rpc": 64, "messages": 16, "repetition": 0, "ir": 3755876}
+{"mode": "cg", "role": "base", "op": "bidi", "width": 54, "calls": 72, "measured_rpc": 64, "messages": 16, "repetition": 0, "ir": 6617081}
+{"mode": "cg", "role": "candidate", "op": "bidi", "width": 54, "calls": 72, "measured_rpc": 64, "messages": 16, "repetition": 0, "ir": 6587623}
