@@ -319,10 +319,13 @@ impl<T> MessagePtr<T> {
     }
     pub unsafe fn set_base_field_string_at_index(self, index: u32, value: StringView) {
         let bytes = unsafe { value.as_ref() }.to_vec();
+        self.set_slot(index, self.store_string(bytes), true);
+    }
+
+    pub(super) fn store_string(self, bytes: Vec<u8>) -> FieldKind {
         let d = self.data_mut();
         d.strs.push(Box::new(bytes));
-        let p = d.strs.last().expect("string was just inserted").as_ref() as *const Vec<u8>;
-        self.set_slot(index, FieldKind::Bytes(p), true);
+        FieldKind::Bytes(d.strs.last().expect("string was just inserted").as_ref())
     }
 
     pub unsafe fn has_field_at_index(self, index: u32) -> bool {

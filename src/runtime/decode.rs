@@ -19,7 +19,7 @@ use std::marker::PhantomData;
 
 use super::{
     Arena, AssociatedMiniTable, FieldKind, FieldType, MessagePtr, MiniField, MiniTablePtr, MsgData,
-    RawMap, StringView, UpbGetArena, UpbGetMessagePtr, UpbGetMessagePtrMut,
+    RawMap, UpbGetArena, UpbGetMessagePtr, UpbGetMessagePtrMut,
 };
 
 fn descend(depth: u32) -> Result<u32, ParseError> {
@@ -469,9 +469,8 @@ fn decode_field(
     }
     if matches!(f.ty, FieldType::String | FieldType::Bytes) {
         let payload = read_string_bytes(buf, pos, verify_string())?;
-        unsafe {
-            ptr.set_base_field_string_at_index(idx as u32, StringView::from(payload));
-        }
+        let value = ptr.store_string(payload.to_vec());
+        ptr.set_decoded_slot(idx, f, value);
         return Ok(());
     }
     let v = if f.ty == FieldType::Enum {

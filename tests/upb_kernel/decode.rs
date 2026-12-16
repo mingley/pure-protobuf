@@ -926,6 +926,41 @@ fn null_group_tables_keep_payloads_inert_but_validate_group_framing() {
 }
 
 #[test]
+fn decoded_strings_keep_presence_and_replaced_oneof_rules() {
+    let mut message = Fixture::default();
+    let fields = vec![
+        MiniField {
+            proto3_singular: true,
+            ..field(1, FieldType::String)
+        },
+        field(2, FieldType::Bytes),
+        MiniField {
+            oneof_group: 1,
+            ..field(3, FieldType::String)
+        },
+        MiniField {
+            oneof_group: 1,
+            ..field(4, FieldType::Bytes)
+        },
+    ];
+    let schema = Rc::new(table(fields, false));
+    message.root.mt = MiniTablePtr(Rc::as_ptr(&schema));
+    message._tables.push(schema);
+    message
+        .clear_and_parse(&[10, 1, b'a', 26, 1, b'b'])
+        .unwrap();
+    message.merge_from_bytes(&[10, 0, 18, 0, 34, 0]).unwrap();
+    assert_eq!(&message.root.has[..4], &[false, true, false, true]);
+    assert_eq!(message.serialize().unwrap(), [18, 0, 34, 0]);
+
+    // Validate the replacement before removing the previous case.
+    assert!(message.merge_from_bytes(&[26, 1, 255]).is_err());
+    assert_eq!(message.serialize().unwrap(), [18, 0, 34, 0]);
+    message.merge_from_bytes(&[26, 0]).unwrap();
+    assert_eq!(message.serialize().unwrap(), [18, 0, 26, 0]);
+}
+
+#[test]
 fn repeated_strings_validate_each_merge_and_retain_complete_values() {
     let mut message = Fixture::default();
     let repeated = |number, ty| MiniField {
