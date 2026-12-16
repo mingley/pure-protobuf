@@ -162,8 +162,9 @@ class Targets(unittest.TestCase):
             self.assertNotEqual(nt, nn)
 
     def test_tables_are_current_and_reject_a_previous_revision(self):
-        overview = subprocess.check_output([sys.executable, "-B", targets.__file__, "--overview"], text=True)
-        self.assertIn(overview.strip(), Path("docs/benchmarks/README.md").read_text())
+        for flag in ("--summary", "--overview"):
+            table = subprocess.check_output([sys.executable, "-B", targets.__file__, flag], text=True)
+            self.assertIn(table.strip(), Path("docs/benchmarks/README.md").read_text())
         folder = targets.EVIDENCE / "grpc-endpoints-20261216"
         rpc = run_path(str(folder / "report.py"))
         with self.assertRaisesRegex(ValueError, "wrong source"):
@@ -245,7 +246,7 @@ class Targets(unittest.TestCase):
                         list(targets.array_owner_parses(include_controls=False))
 
     def test_payloads_use_two_builds_and_all_additional_pairs(self):
-        folder = targets.EVIDENCE / "kernel-distinct-payloads"
+        folder = targets.EVIDENCE / "kernel-payload-lifetime"
         plain = list(targets.payloads(include_controls=False))
         self.assertEqual(len(plain), 2 * (21 + 23 + 13))
         self.assertEqual({len(p) for _, _, p, _ in plain}, {48})
@@ -267,7 +268,8 @@ class Targets(unittest.TestCase):
         self.assertEqual(expected, actual)
         # Historical and current comparisons must never pool records.
         kernel = list(targets.kernel())
-        for rev, name in (("b50394a", "kernel-distinct-payloads"),
+        for rev, name in (("80f64fe", "kernel-payload-lifetime"),
+                          ("b50394a", "kernel-distinct-payloads"),
                           ("df02f89", "kernel-split-values"),
                           ("fd2a25f", "kernel-independent-bytes"),
                           ("71f38e3", "kernel-byte-payloads")):
@@ -278,7 +280,7 @@ class Targets(unittest.TestCase):
                 self.assertEqual([r for r in kernel if r[0].endswith(" · " + rev)], expected_rows)
 
     def test_allocator_controls_reject_truncated_or_reused_capture(self):
-        folder = targets.EVIDENCE / "kernel-distinct-payloads"
+        folder = targets.EVIDENCE / "kernel-payload-lifetime"
         path = folder / "repeat/jemalloc/timing.jsonl"
         read = Path.read_text
         for invalid in (read(folder / "first/jemalloc/timing.jsonl"),
@@ -289,7 +291,7 @@ class Targets(unittest.TestCase):
                     list(targets.payloads(include_controls=True))
 
     def test_payloads_reject_bad_clocks_duplicates_and_missing_controls(self):
-        folder = targets.EVIDENCE / "kernel-distinct-payloads"
+        folder = targets.EVIDENCE / "kernel-payload-lifetime"
         read = Path.read_text
         for phase in ("repeat", "longer"):
             path = folder / phase / "clone/extras/timing.jsonl"

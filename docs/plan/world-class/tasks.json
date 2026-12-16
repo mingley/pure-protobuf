@@ -6394,6 +6394,54 @@
    "relates": [
     "PK-14"
    ],
+   "status": "done",
+   "evidence": [
+    "At 5b2f316 docs/evidence/sx-packed-write-traffic/ isolated 14 destination requests and 1,000 first-use cache allocations. Exact destination sizing removed the 14, leaving 16,232 B in packed caches. The two-word uint32 trial saved 942 requests and 14,376 live bytes. Source ownership and canonical bytes held in the local consumer.",
+    "53 operations, eight stages and 23 width controls per arm, with 24 timing blocks against two baseline runs and Prost. Combined CPU at 0.995× and 0.999× Prost. Cached writes increased instructions 5.33–6.82%. Trial retained only as evidence, no runtime or standard SX change."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-14z",
+   "title": "Preserve cached packed writes while reducing first-use allocations",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-14y"
+   ],
+   "read": [
+    "docs/evidence/sx-packed-write-traffic/",
+    "docs/evidence/sx-packed-mutation/",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/sx-packed-copy/"
+   ],
+   "write": [
+    "docs/evidence/sx-packed-cached-write/",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Profile cache lookup and replay on the 5b2f316 baseline and PK-14y trial. Separate unrelated uint64 dispatch from short uint32 marker decoding. Prefer a private representation without a new public PackedCodec method.",
+   "accept": [
+    "Keep the 53 operations, eight stages and 23 widths, including short and just-over-capacity runs. Preserve both input types, repeated edits, canonical output, Send-only codecs, concurrent reads, alloc-only and owner release.",
+    "Check unrelated uint64, untouched and post-edit cached write instructions before timing. Only retain an improvement with lower combined requests, CPU and elapsed time beyond identical-control spread and no material loss on ordinary writes. Keep standard SX separate."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14",
+    "PK-14y"
+   ],
    "status": "pending",
    "evidence": []
   },
@@ -12459,7 +12507,7 @@
   },
   {
    "id": "UK-07ac",
-   "title": "Reduce the cost of independently owned byte payloads",
+   "title": "Confirm byte payload ownership costs on independent hardware",
    "lane": "UK",
    "milestone": "M4",
    "priority": "P0",
@@ -12493,7 +12541,7 @@
     "README.md",
     "CHANGELOG.md"
    ],
-   "deliverable": "Measure allocation and drop of the remaining 1,024 independent buffers and compare with the cyclic and split cases. Test an ownership change only if compatible with the public Vec header type, generated field access, individual mutation, donor drop and arena fusion.",
+   "deliverable": "Repeat the 80f64fe local comparison against 5b2f316 and C upb 35.1 on an independent host. Include the second clone, 140 transfers, both allocators, short inputs and ordinary blocks. Check the cost of distinct buffers separately from equal neighbors. Retain generated Vec headers, independent slot edits, donor drop and fusion.",
    "accept": [
     "Keep the same two fresh builds with direct C upb, repeated controls, glibc and jemalloc, 57 parses and 57 clones, short strings, sparse controls and the 120 parent transfers. Check peak and retained allocation sizes and stack use. Repeat on independent hardware.",
     "Require no new API or conformance failures, Miri, malformed merge prefix checks, strict UTF-8, source independence, alias checks and no regression on ordinary blocks. Record every timing pair including losses."
@@ -12513,6 +12561,72 @@
    ],
    "relates": [
     "UK-07"
+   ],
+   "status": "pending",
+   "evidence": [
+    "Implemented at 80f64fe. docs/evidence/kernel-payload-lifetime/ records two clean builds on one host. The 512-pair clone used 520 vs 1,032 requests, 19.17 vs 30.39 µs CPU and 6.60 µs for C. Ratios to prior Rust and C were 1.58× and 0.34× on glibc, 1.43× and 0.51× on jemalloc. Distinct clones still need 1,032 requests.",
+    "Across 94 two-generation checks, ffb4c61 regressed on 48 second clones. Starting a fresh group at the sample boundary fixed all 48. All 20 paired transfers improved, the other 120 tied. No primary case used more requested bytes. Includes short-input timing losses and stack prologues.",
+    "Native conformance through Edition 2023, 248 shared cases, strict Miri, MSRV and thumb checks passed. The generated extension failure and skips remain. Only 5/57 parses and 10/57 clones reached 1.5× C in every local pair. Independent hardware and whole-task stack still open."
+   ]
+  },
+  {
+   "id": "UK-07ad",
+   "title": "Explain the 32-value dictionary cliff on deep copies",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07ab"
+   ],
+   "read": [
+    "docs/evidence/kernel-payload-lifetime/",
+    "docs/evidence/kernel-distinct-payloads/",
+    "docs/unsafe-invariants.md",
+    "src/runtime/arena.rs",
+    "src/runtime/layout.rs",
+    "src/runtime/decode.rs",
+    "docs/evidence/kernel-byte-payloads/"
+   ],
+   "write": [
+    "docs/evidence/kernel-dictionary-clones/",
+    "src/runtime/arena.rs",
+    "src/runtime/layout.rs",
+    "src/runtime/decode.rs",
+    "tests/upb_kernel/decode.rs",
+    "rust_out_shared/src/enum_map_regression.rs",
+    "docs/unsafe-invariants.md",
+    "docs/gap-audit.md",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/benchmarks/running.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "README.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Trace where reuse stops for draw32 at 80f64fe. Compare sample coverage, pointer identity and the all-eight lookup against draw16. Distinguish failure to reuse during parse from failure to copy an existing alias. Try a bounded change only after measuring the cause.",
+   "accept": [
+    "Reproduce 1,131 requests for draw32 vs 78 for draw16. Vary seeds, alphabet size, placement, edits, source lifetime and pointer collisions. Test both copy generations. Keep the 94 offsets, cyclic and all-distinct cases and all transfer controls.",
+    "Require exact matching, unchanged public types, full wire checks, Miri, no conformance regression and bounded stack. Record every matched CPU pair on fresh builds for Rust, its identical repeat and C. Check short lists and both allocators before changing defaults."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07",
+    "UK-07ac"
    ],
    "status": "pending",
    "evidence": []
@@ -20559,7 +20673,7 @@
   },
   {
    "id": "RX-10v",
-   "title": "Test server wake cadence against the streaming tail",
+   "title": "Separate server dispatch delay from client wake and decode",
    "lane": "RX",
    "milestone": "M2",
    "priority": "P0",
@@ -20583,7 +20697,7 @@
     "docs/benchmarks/README.md",
     "rpc-bench/src/load.rs"
    ],
-   "deliverable": "Compare the pinned Tokio event interval and a shorter interval on each server in the benchmark driver. Preserve the same Prost client. Separate server dispatch delay from client queue, task wake, poll and decode, using the two RX-10u cohorts.",
+   "deliverable": "Continue from the completed interval experiment. Correlate the two RX-10u cohorts per stream with server dispatch, worker CPU, writes, cancellation and client task wake, poll and decode. Match traced and untraced versions of both servers against the same native Prost client. Establish generator headroom before any matched-rate claim.",
    "accept": [
     "Retain identical uninstrumented repeats, matching Tonic settings, one and eight slots, burst and paced traffic, per-stream correlation and all offers. Show worker CPU, writes, first and final p99, cancellations and goodput.",
     "Reject schedule misses, losses and observer effects. No runtime default change until the same p99 and error budgets qualify without tracing on independent hosts."
@@ -20602,7 +20716,10 @@
     "RX-10"
    ],
    "status": "pending",
-   "evidence": []
+   "evidence": [
+    "docs/evidence/rx-10v/ used one benchmark-only build on 5b2f316. Tokio 1.53.1 default 61 vs 16, Tonic 0.14.6 and pbrs, 256 launches with two captures per mode. Of 9,216 fixed-rate offers, 30 were rejected and no workload qualified twice. Zero quota throttles.",
+    "All 135,168 closed-loop calls succeeded. At eight slots, native burst first p99 rose from 702 to 1,155 µs then fell from 876 to 710 µs. Six replay tests passed. No default change. Correlated dispatch, worker CPU, cancellations, writes and matching latency budgets remain open."
+   ]
   },
   {
    "id": "RX-10k",
@@ -21735,7 +21852,7 @@
   },
   {
    "id": "CL-09p",
-   "title": "Compare timed handoff over shared memory and datagrams",
+   "title": "Repeat generator admission checks on isolated cores",
    "lane": "CL",
    "milestone": "M2",
    "priority": "P1",
@@ -21755,7 +21872,7 @@
     "pbrs-grpc/src/client/call.rs",
     "docs/gap-audit.md"
    ],
-   "deliverable": "On isolated cores, check whether an independent fixed-rate generator has enough headroom before repeating CL-09m. Compare the current timestamped datagrams with a bounded shared-memory handoff, using the same receiver and accounting for all offers.",
+   "deliverable": "Replay the CL-09p queue and datagram handoff with physical isolation. Separate wake and scheduling delay from queue admission, retain rejected offers and check CPU duty before repeating CL-09m. The original command and limits are in docs/evidence/cl-09p/.",
    "accept": [
     "Require CPU isolation, throttle counters, randomized windows of at least 10,000 offers, repeated controls, CPU per offer and lag at submit and admission. Report rejected and delayed offers even if the generator alone fails.",
     "Only time RPCs if the generator passes. Recompute lag against each matching RPC p50, keep both deadline policies and all four directions, and verify timeout, cancellation, CPU, stack and retained bytes."
@@ -21771,7 +21888,10 @@
    "relates": [
     "CL-09"
    ],
-   "evidence": [],
+   "evidence": [
+    "The 5b2f316 shared-host control retained 90,000 attempts and measured submission and admission separately. The queue rejected 45 during a 26.524 ms gap. The original and identical datagram controls admitted 60,000/60,000. All nine windows missed the submission p99 limit before handoff. No quota throttles.",
+    "Six queue replay tests and nine original controls passed. docs/evidence/cl-09p/ has all attempts and the reproduction commands. Pinned CPUs were shared. No deadline RPC, Tonic or timeout claim. Isolation and downstream checks remain open."
+   ],
    "status": "pending"
   },
   {

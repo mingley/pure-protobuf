@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Large Google-generated message clones can now share equal neighboring
+  byte strings within the copy. For [512 adjacent pairs](docs/evidence/kernel-payload-lifetime/README.md)
+  allocation requests fell from 1,032 to 520 and local CPU time fell from
+  30.39 to 19.17 µs. C upb took 6.60 µs. Edits remain independent, including
+  when cloning a second time after dropping the source.
 - Google-generated Rust messages now group owned byte and string headers
   during large independent clones. For [1,024 distinct values](docs/evidence/kernel-distinct-payloads/README.md),
   allocation requests fell from 1,158 to 1,032 and local clone-and-drop

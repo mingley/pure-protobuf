@@ -18,14 +18,15 @@
 | [SX client · earlier full set against grpc-go](#grpc-go-server) | **7 paired medians** | 1 Tonic paired median | 15/24 pairs vs Tonic, 3/8 paired medians vs raw h2 |
 | [Google kernel · write 120 int64s](#google-wire-kernel) | **297 ns** | 341 ns C upb | 1.15× on paired CPU |
 | [Google kernel · write a mixed message](#google-wire-kernel) | 1,007 ns | **852 ns** C upb | 0.84× on paired CPU |
-| [Google kernel · parse 256 booleans](#google-wire-kernel) | **213 ns** | 508 ns C upb | 2.39× on paired CPU |
-| [Google kernel · parse 1,024 empty byte strings](../evidence/kernel-distinct-payloads/table.md) | **518 ns** | 9,822 ns C upb | 18.90× on paired CPU |
-| [Google kernel · parse 1,024 × 8 B, 26 distinct](../evidence/kernel-distinct-payloads/README.md) | **5.59 µs** | 10.10 µs C upb | 1.82× on paired CPU |
-| [Google kernel · parse 1,024 × 8 B, all distinct](../evidence/kernel-distinct-payloads/README.md) | 21.84 µs | **10.05 µs** C upb | 0.46× on paired CPU |
-| [Google kernel · parse 1,024 values, every eighth empty](../evidence/kernel-distinct-payloads/README.md) | 20.12 µs | **10.12 µs** C upb | 0.51× on paired CPU |
-| [Google kernel · clone 256 fixed64](#google-wire-kernel) | **179 ns** | 949 ns C upb | 5.26× on paired CPU |
-| [Google kernel · clone 1,024 × 8 B, 26 distinct](../evidence/kernel-distinct-payloads/README.md) | **3.31 µs** | 6.55 µs C upb | 1.97× on paired CPU |
-| [Google kernel · clone 1,024 × 8 B, all distinct](../evidence/kernel-distinct-payloads/README.md) | 30.51 µs | **6.63 µs** C upb | 0.22× on paired CPU |
+| [Google kernel · parse 256 booleans](#google-wire-kernel) | **213 ns** | 515 ns C upb | 2.39× on paired CPU |
+| [Google kernel · parse 1,024 empty byte strings](../evidence/kernel-payload-lifetime/table.md) | **0.52 µs** | 9.76 µs C upb | 18.63× on paired CPU |
+| [Google kernel · parse 1,024 × 8 B, 26 distinct](../evidence/kernel-payload-lifetime/README.md) | **5.54 µs** | 10.10 µs C upb | 1.81× on paired CPU |
+| [Google kernel · parse 1,024 × 8 B, all distinct](../evidence/kernel-payload-lifetime/README.md) | 21.86 µs | **10.07 µs** C upb | 0.46× on paired CPU |
+| [Google kernel · parse 1,024 values, every eighth empty](../evidence/kernel-payload-lifetime/README.md) | 20.13 µs | **10.26 µs** C upb | 0.50× on paired CPU |
+| [Google kernel · clone 256 fixed64](#google-wire-kernel) | **176 ns** | 944 ns C upb | 5.37× on paired CPU |
+| [Google kernel · clone 1,024 × 8 B, 26 distinct](../evidence/kernel-payload-lifetime/README.md) | **3.29 µs** | 6.54 µs C upb | 1.98× on paired CPU |
+| [Google kernel · clone 1,024 × 8 B, all distinct](../evidence/kernel-payload-lifetime/README.md) | 29.95 µs | **6.58 µs** C upb | 0.22× on paired CPU |
+| [Google kernel · clone 1,024 × 8 B, 512 adjacent pairs](../evidence/kernel-payload-lifetime/README.md) | 19.17 µs | **6.60 µs** C upb | 0.34× on paired CPU |
 | [Google kernel · write 256 fixed64](#google-wire-kernel) | 160 ns | 159 ns C upb | Near even |
 | [Google kernel · replace first of 256 fixed64](#google-wire-kernel) | 3.55 ns | **1.63 ns** typed C upb | C upb |
 | [Reflection · 16 ignored fields, p50](#reflection) | 2,729 ns | **1,242 ns** prost-reflect | prost-reflect |
@@ -38,10 +39,24 @@ rates and lower times are better. No workload has completed the
 
 ## Target coverage
 
-Use [the report](targets.py) to find the biggest gaps. Run
-`python3 -B docs/benchmarks/targets.py --overview` to rebuild this table.
-Omit the flag for operations or use `--cases` for the slowest cases first.
+Run `python3 -B docs/benchmarks/targets.py --summary` to reproduce this table.
+Use [`--overview`](targets.py) for all comparisons or `--cases` for the slowest cases first.
 The minimum is **1.5× on every matching workload**. We also track 2× and 3× as stretch goals.
+
+These cases cleared **1.5× in every local repeat**, including applicable
+controls. A median win alone can still miss this target.
+
+| Comparison | Measure | Cases at target |
+| --- | --- | ---: |
+| [Google kernel vs C upb 35.1](#google-wire-kernel) | Parse CPU | 5/57 |
+| [Google kernel vs C upb 35.1](#google-wire-kernel) | Deep clone CPU | 10/57 |
+| [Rust bindings vs Prost 0.14.4](#generated-rust) | Time | 33/140 |
+| [Server vs Tonic 0.14.6](#grpc-with-the-same-codec) | Throughput | 0/8 |
+| [Client vs Tonic 0.14.6](#grpc-with-the-same-codec) | Throughput | 0/8 |
+| [SX vs Prost 0.14.6](#sx-workloads) | Time | 6/10 |
+
+<details>
+<summary>All comparisons, including individual pairs, historical builds, p99 and stretch goals</summary>
 
 Local results only. Throughput uses pbrs / peer. Time, latency and CPU use peer / pbrs.
 The target is 1.5× in every repeat before rounding. Pair counts show individual repeats.
@@ -55,6 +70,12 @@ RPC p99 uses each endpoint's achieved rate. Equal-load latency, throughput at a 
 | Prost 0.14.4 · packed IDs | CPU | 6/22 | 96/352 | — | 3/22 | 2/22 |
 | Prost 0.14.4 · small messages | CPU | 0/14 | 6/672 | — | 0/14 | 0/14 |
 | Prost 0.14.4 · string setters | CPU | 0/24 | 15/2304 | — | 0/24 | 0/24 |
+| C upb 35.1 · parse · numeric · 80f64fe | CPU | 1/21 | 73/1320 | — | 1/21 | 0/21 |
+| C upb 35.1 · parse · bytes · 80f64fe | CPU | 1/23 | 141/1272 | — | 1/23 | 1/23 |
+| C upb 35.1 · parse · extras · 80f64fe | CPU | 3/13 | 287/696 | — | 2/13 | 1/13 |
+| C upb 35.1 · clone · numeric · 80f64fe | CPU | 5/21 | 264/1176 | — | 5/21 | 2/21 |
+| C upb 35.1 · clone · bytes · 80f64fe | CPU | 2/23 | 101/1248 | — | 1/23 | 1/23 |
+| C upb 35.1 · clone · extras · 80f64fe | CPU | 3/13 | 526/1320 | — | 1/13 | 1/13 |
 | C upb 35.1 · parse · numeric · b50394a | CPU | 1/21 | 48/1080 | — | 1/21 | 0/21 |
 | C upb 35.1 · parse · bytes · b50394a | CPU | 1/23 | 140/1272 | — | 1/23 | 1/23 |
 | C upb 35.1 · parse · extras · b50394a | CPU | 3/13 | 237/648 | — | 2/13 | 1/13 |
@@ -102,6 +123,8 @@ RPC p99 uses each endpoint's achieved rate. Equal-load latency, throughput at a 
 | SX · Tonic 0.14.9 → grpc-go · three server cores | throughput | 0/4 | 1/16 | 0/4 | 0/4 | 0/4 |
 
 In the three owned-output runs, 36/140, 36/140 and 36/140 comparisons reached 1.5×.
+
+</details>
 
 The [Prost survey](#generated-rust) includes one handwritten control.
 Mutation reuses a buffer. [Reflection](#reflection) covers the 76 inputs
@@ -244,14 +267,13 @@ These instruction counts do not update the throughput results.
 [Scheduled load](../evidence/grpc-endpoints-20261214/README.md#scheduled-load)
 remains a separate, open qualification.
 
-**Streaming and deadlines.** The [fixed-rate comparison](../evidence/rx-10s/README.md)
-rejected 103 offers and the [instrumented repeat](../evidence/rx-10t/README.md)
-rejected six. Neither qualified. In [closed-loop traces](../evidence/rx-10u/README.md)
-18 slow calls spent over half their first-reply time after HTTP/2 queue
-delivery. Separately, [109 of 121 deferred handlers](../evidence/rx-10u/deferred/README.md)
-spent over half that time in connection polls before wake dispatch.
-The [deadline generator](../evidence/cl-09o/README.md) missed its
-scheduling budget even with no RPCs. The endpoint numbers above stand.
+**Streaming and deadlines.** [Changing the server polling interval](../evidence/rx-10v/README.md)
+gave mixed results. The fixed-rate driver rejected 30 of 9,216 calls.
+No workload met the timing and rate budgets in both runs. See the
+[earlier wake traces](../evidence/rx-10u/deferred/README.md).
+The [deadline generator](../evidence/cl-09p/README.md) missed its
+scheduling budget in 9/9 windows without RPCs. The endpoint numbers
+above remain on the last measured builds.
 
 **Metadata costs.** [15 public API operations](../evidence/grpc-empty-metadata/README.md)
 on the previous and updated pbrs runtime show empty clones falling from
@@ -260,7 +282,7 @@ Populated text lookups were flat. The endpoint table predates this change.
 
 ## Google wire kernel
 
-[**57 parses and 57 deep clones**](../evidence/kernel-distinct-payloads/table.md) · [Longer controls](../evidence/kernel-distinct-payloads/longer.md) · [jemalloc](../evidence/kernel-distinct-payloads/allocator.md) · [Rebuild and verify](../evidence/kernel-distinct-payloads/README.md)
+[**57 parses and 57 deep clones**](../evidence/kernel-payload-lifetime/table.md) · [Longer controls](../evidence/kernel-payload-lifetime/longer.md) · [jemalloc](../evidence/kernel-payload-lifetime/allocator.md) · [Rebuild and verify](../evidence/kernel-payload-lifetime/README.md)
 
 Google-generated Rust bindings vs direct C upb 35.1, December 16.
 These are **CPU ns per operation**. Each parse creates and drops a fresh
@@ -270,24 +292,22 @@ Rebuild the tables with `python3 -B docs/benchmarks/targets.py --kernel`.
 
 | Packed input | Parse pbrs / C | Parse ratio | Write pbrs / C | Write ratio |
 | --- | ---: | ---: | ---: | ---: |
-| 256 fixed32 | 204 / 78 | 0.38× | 127 / 130 | 1.02× |
-| 256 fixed64 | 207 / 96 | 0.46× | 160 / 159 | 1.00× |
-| 256 booleans | 213 / 508 | 2.39× | 168 / 299 | 1.82× |
-| Mixed, 256 per fixed field | 1,297 / 897 | 0.69× | 1,007 / 852 | 0.84× |
-| 120 mixed-width int64s | 325 / 410 | 1.27× | 297 / 341 | 1.15× |
-| 11 int64s, negative first | 141 / 72 | 0.51× | 56 / 60 | 1.08× |
+| 256 fixed32 | 207 / 78 | 0.38× | 127 / 130 | 1.02× |
+| 256 fixed64 | 207 / 96 | 0.47× | 160 / 159 | 1.00× |
+| 256 booleans | 213 / 515 | 2.39× | 168 / 299 | 1.82× |
+| Mixed, 256 per fixed field | 1,310 / 897 | 0.69× | 1,007 / 852 | 0.84× |
+| 120 mixed-width int64s | 326 / 411 | 1.28× | 297 / 341 | 1.15× |
+| 11 int64s, negative first | 140 / 72 | 0.52× | 56 / 60 | 1.08× |
 | 2 wide int64s | 118 / 51 | 0.43× | 40 / 56 | 1.39× |
 | 1 small and 2 wide int64s | 121 / 53 | 0.44× | 43 / 58 | 1.36× |
-| Mixed, one per fixed field | 459 / 149 | 0.33× | 172 / 132 | 0.77× |
+| Mixed, one per fixed field | 460 / 151 | 0.33× | 172 / 132 | 0.77× |
 
-[Parse and clone · `b50394a`](../evidence/kernel-distinct-payloads/README.md)
-use two clean builds and 48 paired runs per input on glibc.
-**5/57 parse cases and 10/57 clone cases** reached 1.5× on every
-CPU pair, including [longer controls](../evidence/kernel-distinct-payloads/longer.md)
-and [13 clone inputs with jemalloc](../evidence/kernel-distinct-payloads/allocator.md)
+[Parse and clone · `80f64fe`](../evidence/kernel-payload-lifetime/README.md)
+use two clean builds and 48 pairs per input on glibc. The target counts
+also include [longer controls](../evidence/kernel-payload-lifetime/longer.md)
+and [13 clone inputs on jemalloc](../evidence/kernel-payload-lifetime/allocator.md)
 where available. One empty input appears twice as a control.
-[Earlier measurements](../evidence/kernel-split-values/README.md) stay
-under their original revisions.
+[Earlier measurements](../evidence/kernel-distinct-payloads/README.md) remain separate.
 
 [Write · `962a30f`](../evidence/kernel-packed-writes/int64-size/README.md)
 uses the main run for medians. The 120-ID writer went from seven
@@ -322,10 +342,10 @@ in the general run. None of 672 pairs reached 2×. The 64-value
 ratio rounds to 1.00× from 0.9951×.
 
 **Repeated values.** Parsing 1,024 eight-byte values reached
-1.82× C upb with 26 distinct payloads and 0.46× with all values
-distinct. The [split case](../evidence/kernel-distinct-payloads/table.md)
+1.81× C upb with 26 distinct payloads and 0.46× with all values
+distinct. The [split case](../evidence/kernel-payload-lifetime/table.md)
 has 128 empty fields and still takes 1,031 allocation requests.
-Earlier Rust is `384891a` except for the first three rows from the
+Earlier Rust is `5b2f316` except for the first three rows from the
 [packed int64 study](../evidence/kernel-packed-decode/short-tail/README.md).
 
 | Fresh parse and drop | Earlier Rust ns | pbrs ns | C upb ns | C / pbrs CPU |
@@ -333,40 +353,41 @@ Earlier Rust is `384891a` except for the first three rows from the
 | 16 one-byte int64s | 182 | 146 | 81 | 0.55× |
 | 64 one-byte int64s | 259 | 201 | 199 | 1.00× |
 | 256 one-byte int64s | 501 | 474 | 683 | 1.42× |
-| 1 empty byte string | 111 | 109 | 43 | 0.40× |
-| 16 empty byte strings | 122 | 120 | 202 | 1.70× |
-| 1,024 empty byte strings | 522 | 518 | 9,822 | 18.90× |
-| 32 × 8 B, 26 distinct | 771 | 771 | 392 | 0.51× |
-| 256 × 8 B, 26 distinct | 2,355 | 2,321 | 2,651 | 1.14× |
-| 1,024 × 8 B, 26 distinct | 5,558 | 5,589 | 10,101 | 1.82× |
-| 8 × 12 B strings | 300 | 293 | 173 | 0.59× |
-| 1,024 × 8 B, all distinct | 22,076 | 21,837 | 10,051 | 0.46× |
-| 1,024 values, every eighth empty | 20,659 | 20,125 | 10,123 | 0.51× |
-| 1,024 strings, 16 distinct | 5,936 | 5,992 | 19,522 | 3.30× |
+| 1 empty byte string | 108 | 107 | 43 | 0.40× |
+| 16 empty byte strings | 119 | 121 | 203 | 1.69× |
+| 1,024 empty byte strings | 520 | 519 | 9,757 | 18.63× |
+| 32 × 8 B, 26 distinct | 756 | 759 | 388 | 0.51× |
+| 256 × 8 B, 26 distinct | 2,343 | 2,372 | 2,641 | 1.12× |
+| 1,024 × 8 B, 26 distinct | 5,628 | 5,537 | 10,105 | 1.81× |
+| 8 × 12 B strings | 288 | 292 | 171 | 0.59× |
+| 1,024 × 8 B, all distinct | 21,961 | 21,861 | 10,069 | 0.46× |
+| 1,024 values, every eighth empty | 20,402 | 20,127 | 10,258 | 0.50× |
+| 1,024 strings, 16 distinct | 6,026 | 5,979 | 19,734 | 3.30× |
 
-**Deep clone.** Copying 1,024 distinct values into a fresh arena and
-dropping it went from 36.20 to 30.51 µs. C upb took 6.63 µs.
-Batching headers saved 126 requests. [Allocating and freeing](../evidence/kernel-distinct-payloads/profile/README.md)
-still accounts for 83% of simulated instructions. A cycle of 26 values
-uses 78 requests and reaches 1.97× C. See the [additional allocator](../evidence/kernel-distinct-payloads/allocator.md)
-for the distinct, paired and split inputs.
+**Deep clone.** For 512 adjacent pairs, [sharing immutable headers
+within the copy](../evidence/kernel-payload-lifetime/README.md) saved
+512 allocation requests and reduced CPU from 30.39 to 19.17 µs.
+That is 1.58× earlier Rust and 0.34× C upb. All-distinct inputs still need
+1,032 requests. A [second clone](../evidence/kernel-payload-lifetime/final.txt)
+kept the same allocation count in all 94 length and offset checks.
 
 | Deep clone and drop | Earlier Rust ns | pbrs ns | C upb ns | C / pbrs CPU |
 | --- | ---: | ---: | ---: | ---: |
-| 1 fixed32 | 101 | 98 | 39 | 0.40× |
-| 256 fixed32 | 182 | 179 | 651 | 3.63× |
-| 256 fixed64 | 182 | 179 | 949 | 5.26× |
-| 256 booleans | 187 | 184 | 603 | 3.24× |
-| Mixed, 256 per fixed field | 1,156 | 1,161 | 5,508 | 4.71× |
-| 1 empty byte string | 98 | 96 | 36 | 0.37× |
-| 1 × 8 B | 131 | 131 | 35 | 0.27× |
-| 1,024 empty byte strings | 866 | 800 | 6,213 | 7.72× |
-| 256 × 8 B, 26 distinct | 2,481 | 2,419 | 1,737 | 0.71× |
-| 1,024 × 8 B, 26 distinct | 3,301 | 3,309 | 6,552 | 1.97× |
-| 256 × 8 B, all distinct | 9,237 | 7,810 | 1,753 | 0.22× |
-| 1,024 × 8 B, all distinct | 36,198 | 30,510 | 6,628 | 0.22× |
-| 1,024 values, every eighth empty | 32,702 | 27,884 | 6,785 | 0.24× |
-| 1,024 strings, 16 distinct | 3,382 | 3,333 | 6,625 | 2.00× |
+| 1 fixed32 | 99 | 99 | 39 | 0.40× |
+| 256 fixed32 | 178 | 177 | 647 | 3.66× |
+| 256 fixed64 | 179 | 176 | 944 | 5.37× |
+| 256 booleans | 186 | 183 | 594 | 3.26× |
+| Mixed, 256 per fixed field | 1,151 | 1,154 | 5,446 | 4.75× |
+| 1 empty byte string | 94 | 94 | 35 | 0.37× |
+| 1 × 8 B | 127 | 126 | 34 | 0.27× |
+| 1,024 empty byte strings | 990 | 786 | 6,150 | 7.69× |
+| 256 × 8 B, 26 distinct | 2,427 | 2,402 | 1,710 | 0.71× |
+| 1,024 × 8 B, 26 distinct | 3,290 | 3,292 | 6,542 | 1.98× |
+| 256 × 8 B, all distinct | 7,843 | 7,732 | 1,724 | 0.22× |
+| 1,024 × 8 B, all distinct | 30,307 | 29,948 | 6,580 | 0.22× |
+| 1,024 × 8 B, 512 adjacent pairs | 30,392 | 19,175 | 6,595 | 0.34× |
+| 1,024 values, every eighth empty | 27,340 | 26,891 | 6,666 | 0.25× |
+| 1,024 strings, 16 distinct | 3,312 | 3,402 | 6,675 | 1.97× |
 
 [Field access](../scoreboard.md#wire-kernel) has separate costs.
 
@@ -439,6 +460,10 @@ took 5.19% less median elapsed time for slice input and 4.91% less for
 shared input than at `48b547a`. On paired CPU the isolated write reached
 1.416× and 1.419× Prost 0.14.6. Including clone, append and drop, it
 reached 0.982× and 0.969×. This operation is separate from standard SX.
+
+A [packed ID cache experiment](../evidence/sx-packed-write-traffic/README.md)
+cut first-write allocation requests from 1,014 to 72. Cached writes used
+5.33–6.82% more instructions, so the library keeps the existing cache.
 
 ### Reading every SX field
 

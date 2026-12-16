@@ -14,6 +14,7 @@ from statistics import median
 EVIDENCE = Path("docs/evidence")
 SX = Path("bench/sx")
 PROST = "Prost 0.14.4"
+LATEST_KERNEL = ("80f64fe", "kernel-payload-lifetime")
 
 
 def require(ok, message):
@@ -209,15 +210,16 @@ def array_owner_parses(include_controls):
         yield from parse_pairs(label, rows)
 
 
-def payloads(include_controls, folder="kernel-distinct-payloads"):
+def payloads(include_controls, folder=LATEST_KERNEL[1]):
     """Combine the two fresh builds and optionally include longer and allocator controls."""
     reader = run_path(str(EVIDENCE / "kernel-byte-payloads/table.py"))
     folder = EVIDENCE / folder
     extra = {}
     if include_controls:
         extra = {(mode, suite): data for mode, suite, _, data in reader["controls"](folder)}
-        if folder.name == "kernel-distinct-payloads":
-            extra["clone", "extras"] += run_path(str(folder / "allocator.py"))["extra"](folder)
+        if folder.name in ("kernel-distinct-payloads", "kernel-payload-lifetime"):
+            allocator = run_path(str(EVIDENCE / "kernel-distinct-payloads/allocator.py"))
+            extra["clone", "extras"] += allocator["extra"](folder)
     for mode, suite, _, rows in reader["captures"](folder):
         rows += extra.get((mode, suite), [])
         yield from parse_pairs(f"{mode} · {suite}", rows)
@@ -264,7 +266,8 @@ def view_edits():
 
 
 def kernel():
-    for revision, folder in (("b50394a", "kernel-distinct-payloads"),
+    for revision, folder in (LATEST_KERNEL,
+                             ("b50394a", "kernel-distinct-payloads"),
                              ("df02f89", "kernel-split-values"),
                              ("fd2a25f", "kernel-independent-bytes"),
                              ("71f38e3", "kernel-byte-payloads")):
@@ -335,6 +338,7 @@ def kernel_tables():
         ("bytes", "b1024-8", "1,024 × 8 B, 26 distinct"),
         ("extras", "unique256", "256 × 8 B, all distinct"),
         ("extras", "unique1024", "1,024 × 8 B, all distinct"),
+        ("extras", "pairs1024", "1,024 × 8 B, 512 adjacent pairs"),
         ("extras", "split1024", "1,024 values, every eighth empty"),
         ("extras", "labels16", "1,024 strings, 16 distinct"),
     ):
@@ -564,6 +568,28 @@ def hits(values, threshold):
     return f"{sum(v >= threshold for v in values)}/{len(values)}"
 
 
+def summary(results):
+    """Count each workload once, using its weakest repeat and all applicable controls."""
+    print("| Comparison | Measure | Cases at target |")
+    print("| --- | --- | ---: |")
+
+    def row(label, anchor, measure, groups):
+        floors = [min(pairs) for cases in groups for pairs in cases.values()]
+        require(floors, f"missing {label} {measure}")
+        print(f"| [{label}](#{anchor}) | {measure} | {hits(floors, TARGET)} |")
+
+    for op, measure in (("parse", "Parse CPU"), ("clone", "Deep clone CPU")):
+        groups = [results[f"C upb 35.1 · {op} · {suite} · {LATEST_KERNEL[0]}", "CPU"]
+                  for suite in ("numeric", "bytes", "extras")]
+        row("Google kernel vs C upb 35.1", "google-wire-kernel", measure, groups)
+    row(f"Rust bindings vs {PROST}", "generated-rust", "Time",
+        [cases for (title, _), cases in results.items() if title == PROST])
+    for side in ("server", "client"):
+        row(f"{side.title()} vs Tonic 0.14.6", "grpc-with-the-same-codec", "Throughput",
+            [results[f"Tonic 0.14.6 · {side}", "throughput"]])
+    row("SX vs Prost 0.14.6", "sx-workloads", "Time", [results["SX · Prost 0.14.6", "Time"]])
+
+
 def overview(results):
     print("| Comparison | Measure | ≥1.5× every repeat | ≥1.5× pairs | p99 ≤ ⅔ every repeat "
           "| ≥2× every repeat | ≥3× every repeat |")
@@ -607,6 +633,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     view = parser.add_mutually_exclusive_group()
     view.add_argument("--cases", action="store_true", help="include every case, worst repeat first")
+    view.add_argument("--summary", action="store_true", help="headline target counts for current builds")
     view.add_argument("--overview", action="store_true", help="compact Markdown for the benchmark overview")
     view.add_argument("--packed", action="store_true", help="packed ID timings and paired CPU ratios")
     view.add_argument("--kernel", action="store_true", help="Google-generated Rust and C upb CPU tables")
@@ -630,6 +657,9 @@ if __name__ == "__main__":
         kernel_tables()
         raise SystemExit
     results = scores()
+    if args.summary:
+        summary(results)
+        raise SystemExit
     print("Local results only. Throughput uses pbrs / peer. Time, latency and CPU use peer / pbrs.")
     print("The target is 1.5× in every repeat before rounding. Pair counts show individual repeats.")
     print("RPC p99 uses each endpoint's achieved rate. Equal-load latency, throughput at a shared p99 limit "

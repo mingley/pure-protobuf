@@ -15,14 +15,15 @@ and the HTTP/2 transport independently.
 | --- | ---: | ---: |
 | [Encode 256 packed IDs after parsing](docs/benchmarks/README.md#generated-rust) | **76 ns** | 969 ns Prost |
 | [Build 256 packed IDs from a range](docs/benchmarks/README.md#generated-rust) | 81 ns | **53 ns** Prost |
-| [Parse 256 booleans, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | **213 ns** | 508 ns C upb |
-| [Parse 1,024 empty byte strings](docs/evidence/kernel-distinct-payloads/table.md) | **518 ns** | 9,822 ns C upb |
-| [Parse 1,024 × 8 B, 26 distinct](docs/evidence/kernel-distinct-payloads/README.md) | **5.59 µs** | 10.10 µs C upb |
-| [Parse 1,024 × 8 B, all distinct](docs/evidence/kernel-distinct-payloads/README.md) | 21.84 µs | **10.05 µs** C upb |
-| [Parse 1,024 values, every eighth empty](docs/evidence/kernel-distinct-payloads/README.md) | 20.12 µs | **10.12 µs** C upb |
-| [Clone 256 fixed64 values](docs/benchmarks/README.md#google-wire-kernel) | **179 ns** | 949 ns C upb |
-| [Clone 1,024 × 8 B, 26 distinct](docs/evidence/kernel-distinct-payloads/README.md) | **3.31 µs** | 6.55 µs C upb |
-| [Clone 1,024 × 8 B, all distinct](docs/evidence/kernel-distinct-payloads/README.md) | 30.51 µs | **6.63 µs** C upb |
+| [Parse 256 booleans, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | **213 ns** | 515 ns C upb |
+| [Parse 1,024 empty byte strings](docs/evidence/kernel-payload-lifetime/table.md) | **0.52 µs** | 9.76 µs C upb |
+| [Parse 1,024 × 8 B, 26 distinct](docs/evidence/kernel-payload-lifetime/README.md) | **5.54 µs** | 10.10 µs C upb |
+| [Parse 1,024 × 8 B, all distinct](docs/evidence/kernel-payload-lifetime/README.md) | 21.86 µs | **10.07 µs** C upb |
+| [Parse 1,024 values, every eighth empty](docs/evidence/kernel-payload-lifetime/README.md) | 20.13 µs | **10.26 µs** C upb |
+| [Clone 256 fixed64 values](docs/benchmarks/README.md#google-wire-kernel) | **176 ns** | 944 ns C upb |
+| [Clone 1,024 × 8 B, 26 distinct](docs/evidence/kernel-payload-lifetime/README.md) | **3.29 µs** | 6.54 µs C upb |
+| [Clone 1,024 × 8 B, all distinct](docs/evidence/kernel-payload-lifetime/README.md) | 29.95 µs | **6.58 µs** C upb |
+| [Clone 1,024 × 8 B, 512 adjacent pairs](docs/evidence/kernel-payload-lifetime/README.md) | 19.17 µs | **6.60 µs** C upb |
 | [Write 120 packed int64s, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | **297 ns** | 341 ns C upb |
 | [Write a mixed message, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | 1,007 ns | **852 ns** C upb |
 | [Parse 256 fixed64, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | 207 ns | **96 ns** C upb |

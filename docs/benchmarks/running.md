@@ -2,7 +2,7 @@
 
 [**Performance at a glance**](README.md) · [Detailed results](../benchmarks.md) · [Measurement rules](../benchmark-contract.md)
 
-[Rebuild the Google kernel comparison](../evidence/kernel-distinct-payloads/README.md#rebuild-the-comparison) · [57 parses and 57 deep clones](../evidence/kernel-distinct-payloads/table.md)
+[Rebuild the Google kernel comparison](../evidence/kernel-payload-lifetime/README.md#rebuild-the-comparison) · [57 parses and 57 deep clones](../evidence/kernel-payload-lifetime/table.md)
 
 ## Find the largest gaps
 
@@ -11,6 +11,7 @@ with Python 3.12. These commands read the pinned captures locally without
 building crates or sending requests.
 
 ```sh
+python3 -B docs/benchmarks/targets.py --summary
 python3 -B docs/benchmarks/targets.py --overview
 python3 -B docs/benchmarks/targets.py --packed
 python3 -B docs/benchmarks/targets.py --kernel
@@ -46,28 +47,31 @@ python3 -B "$d/varints/timing.py" "$d/int64-size/repeat/a"
 
 ## Replay the source measurements
 
-For the [latest Google-generated parse and clone comparison](../evidence/kernel-distinct-payloads/README.md),
-check the two fresh builds, longer controls, extra allocator, heap
-records, profiles and transfers. The [reply timing](../evidence/rx-10u/README.md),
-[deferred handlers](../evidence/rx-10u/deferred/README.md),
-[offer generator](../evidence/cl-09o/README.md) and
-[packed edits](../evidence/sx-packed-mutation/README.md) have separate
-diagnostic tests below. They leave the standard SX and RPC scores unchanged.
+For the [latest Google-generated parse and clone comparison](../evidence/kernel-payload-lifetime/README.md),
+check both builds, the second clone, longer and allocator controls,
+profiles and transfers. The [server interval](../evidence/rx-10v/README.md),
+[offer generator](../evidence/cl-09p/README.md) and
+[packed edits](../evidence/sx-packed-write-traffic/README.md) also
+have offline replays. Their diagnostic results leave the standard SX
+and RPC scores unchanged.
 
 ```sh
 d=docs/evidence/kernel-byte-payloads
-p=docs/evidence/kernel-distinct-payloads
+p=docs/evidence/kernel-payload-lifetime
 python3 -B "$d/verify.py" "$p"
 python3 -B "$d/check_ownership.py" "$p/ownership"
 python3 -B "$p/memory.py" "$p"
-python3 -B "$p/memory.py" "$p/initial" initial
-python3 -B "$p/costs.py" | diff -u "$p/profile/README.md" -
-python3 -B "$p/allocator.py" "$p" | diff -u "$p/allocator.md" -
+python3 -B "$p/reclone.py"
+python3 -B "$p/widths.py" "$p/widths.jsonl" | diff -u "$p/widths.md" -
+python3 -B "$p/allocation.py" | diff -u "$p/allocation.md" -
+python3 -B "$p/test_allocation.py"
+python3 -B docs/evidence/kernel-distinct-payloads/allocator.py "$p" | diff -u "$p/allocator.md" -
 python3 -B "$d/table.py" "$p" | diff -u "$p/table.md" -
 python3 -B "$d/longer.py" "$p" | diff -u "$p/longer.md" -
-python3 -B docs/evidence/rx-10u/test_delivery.py
-python3 -B docs/evidence/rx-10u/deferred/test_deferred.py
-python3 -B docs/evidence/cl-09o/test_report.py
+python3 -B docs/evidence/rx-10v/test_cadence.py
+python3 -B docs/evidence/rx-10v/results.py | diff -u docs/evidence/rx-10v/results.md -
+python3 -B docs/evidence/cl-09p/test_compare.py
+python3 -B docs/evidence/sx-packed-write-traffic/check_traffic.py docs/evidence/sx-packed-write-traffic
 python3 -B docs/evidence/sx-packed-mutation/test_timing.py
 ```
 
