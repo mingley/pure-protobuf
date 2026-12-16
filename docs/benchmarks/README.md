@@ -38,6 +38,7 @@ Latency at equal load, throughput at a shared p99 limit and independent-host qua
 | Prost 0.14.4 | time | 12/140 | 7/140 | 42/420 | — |
 | Prost 0.14.4 · mutation | time | 0/4 | 0/4 | 0/12 | — |
 | Prost 0.14.4 · nested | CPU | 0/8 | 0/8 | 0/64 | — |
+| Prost 0.14.4 · packed IDs | CPU | 2/17 | 1/17 | 61/272 | — |
 | C upb 35.1 · parse | CPU | 0/21 | 0/21 | 47/696 | — |
 | C upb 35.1 · write | CPU | 0/4 | 0/4 | 0/48 | — |
 | prost-reflect 0.16.5 | p50 | 0/76 | 0/76 | 0/912 | 0/76 |
@@ -79,9 +80,18 @@ the first encode took **76 vs 969 ns**, decode and sum took **248 vs
 767 ns**, and building from scratch took **100 vs 57 ns**. pbrs can
 reuse packed data after parsing. A fresh build cannot.
 
-**Building a packed field.** A [newer setter test](../evidence/packed-split-20261216/README.md)
-measured **44.92 vs 8.53 ns** CPU for 16 IDs against Prost. That is
-1.32× faster than the previous pbrs setter at 60.31 ns. Prost still leads.
+**Packed IDs.** A [newer 17-case test](../evidence/packed-split-20261216/README.md)
+compares the setter in `0f4ce1f` with Prost 0.14.4. pbrs can defer reading
+values. Both parse rows met 2× in all 16 pairs. Construction
+still favors Prost. Building 16 IDs took 60.31 ns in the previous pbrs
+version. Ratios below use paired CPU times.
+
+| Operation | pbrs ns | Prost ns | Prost / pbrs |
+| --- | ---: | ---: | ---: |
+| Parse 256 IDs and drop | **73.06** | 720.13 | 9.87× |
+| Parse and sum all 256 IDs | **241.04** | 761.49 | 3.13× |
+| Build 256 IDs from a constant range | 96.47 | **55.13** | 0.57× |
+| Build 16 IDs from a constant range | 44.92 | **8.53** | 0.19× |
 
 **Building a nested message.** In a [separate eight-case comparison](../evidence/child-setters/README.md)
 on `8c5b24b`, generated setters reduced median CPU for building a

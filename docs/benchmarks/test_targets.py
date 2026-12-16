@@ -35,6 +35,21 @@ class Targets(unittest.TestCase):
             targets.overview(data)
         self.assertIn("| peer | throughput | 1/2 | 0/2 | 5/6 | 0/2 |", output.getvalue())
 
+    def test_setters_only_compare_matching_work_in_the_new_build(self):
+        header = "mode,block,case,variant,peer,iters,cpu_ns\n"
+        pbrs = "cpu,0,set,new,pbrs,16,19\n"
+        prost = "cpu,0,set,new,prost,16,11\n"
+
+        def read(rows):
+            return list(targets.setter_pairs(StringIO(header + rows), {"set": 16}, 1, "test"))
+
+        rows = pbrs + prost + pbrs.replace("new", "base") + prost.replace("cpu", "alloc")
+        self.assertEqual(read(rows)[0][-1], [(19, 11)])
+        for invalid in (pbrs, rows + pbrs, rows.replace("16,11", "32,11"),
+                        rows.replace("0,set,new,prost", "1,set,new,prost")):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                read(invalid)
+
     def test_truncated_kernel_and_repeated_codec_order(self):
         reader = Path.read_text
 

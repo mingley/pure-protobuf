@@ -60,24 +60,30 @@ def prost():
                 yield suite, title, " ".join(key).strip(), pairs
 
 
-def children():
-    folder = EVIDENCE / "child-setters"
-    cases = run_path(str(folder / "capture.py"))["cases"]
+def setter_pairs(samples, cases, blocks, suite):
     counts = {}
-    with (folder / "samples.csv").open() as f:
-        for row in csv.DictReader(f):
-            if row["mode"] != "cpu" or row["variant"] != "new":
-                continue
-            case = row["case"]
-            key = (case, int(row["block"]), row["peer"])
-            require(key not in counts and int(row["iters"]) == cases[case],
-                    "unexpected child comparison")
-            counts[key] = int(row["cpu_ns"])
-    require(len(counts) == len(cases) * 8 * 2, "incomplete child comparisons")
+    for row in csv.DictReader(samples):
+        if row["mode"] != "cpu" or row["variant"] != "new":
+            continue
+        case, block, peer = row["case"], int(row["block"]), row["peer"]
+        key = (case, block, peer)
+        require(key not in counts and block in range(blocks) and peer in ("pbrs", "prost")
+                and cases.get(case) == int(row["iters"]), f"unexpected {suite} comparison")
+        counts[key] = int(row["cpu_ns"])
+    require(len(counts) == len(cases) * blocks * 2, f"incomplete {suite} comparisons")
     for case in cases:
-        pairs = [(counts[case, b, "pbrs"], counts[case, b, "prost"]) for b in range(8)]
-        yield f"{PROST} · nested", "CPU", case, pairs
+        pairs = [(counts[case, b, "pbrs"], counts[case, b, "prost"]) for b in range(blocks)]
+        yield f"{PROST} · {suite}", "CPU", case, pairs
 
+
+def setters():
+    folder = EVIDENCE / "child-setters"
+    with (folder / "samples.csv").open() as f:
+        yield from setter_pairs(f, run_path(str(folder / "capture.py"))["cases"], 8, "nested")
+    folder = EVIDENCE / "packed-split-20261216"
+    measure = run_path(str(folder / "common.py"))["measure"]
+    with gzip.open(folder / "paired.csv.gz", "rt") as f:
+        yield from setter_pairs(f, measure.CASES, 16, "packed IDs")
 
 def kernel():
     folder = EVIDENCE / "kernel-packed-decode"
@@ -191,7 +197,7 @@ def sx():
 
 def scores():
     result = defaultdict(dict)
-    for suite in (prost, children, kernel, reflection, endpoints, sx):
+    for suite in (prost, setters, kernel, reflection, endpoints, sx):
         for title, metric, case, pairs in suite():
             group = result[title, metric]
             require(case not in group, f"duplicate case {case}")
