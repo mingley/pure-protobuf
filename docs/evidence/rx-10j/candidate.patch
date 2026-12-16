@@ -1,0 +1,52 @@
+--- a/pbrs-grpc/src/stream.rs
++++ b/pbrs-grpc/src/stream.rs
+@@ -741,6 +741,13 @@
+         Some(out)
+     }
+
++    /// After closure, every queued item or outstanding send permit still
++    /// occupies capacity. A reserved send may arrive even after receiver close.
++    pub(crate) fn response_channel_drained(&self) -> bool {
++        matches!(&self.source, Source::Channel(rx)
++            if rx.is_closed() && rx.capacity() == rx.max_capacity() && rx.is_empty())
++    }
++
+     /// Whether the producer is gone, so a scheduling yield cannot refill the queue.
+     ///
+     /// A wire-backed stream has no separate producer task.
+--- a/pbrs-grpc/src/server/drain.rs
++++ b/pbrs-grpc/src/server/drain.rs
+@@ -1021,11 +1021,14 @@
+     let mut items = Vec::with_capacity(stream.initial_batch_capacity(OutBatch::BURST));
+     let mut batch_permit = crate::limits::BytePermit::empty();
+     let mut interactive = false;
++    let mut charged_batch = false;
+     loop {
+         super::deadline::before_commit(call).await;
+         items.clear();
+         let initial_taken = stream.try_recv_many(&mut items, OutBatch::BURST);
+         let initial_taken = if initial_taken > 0 {
++            // try_recv_many may have used its uncharged fallback.
++            charged_batch = false;
+             initial_taken
+         } else {
+             // A client RST while we wait for the next message must abort: a
+@@ -1037,11 +1040,18 @@
+                     drop(reset);
+                     return Err(DrainError::Transport);
+                 }
++                // A positive channel receive already spent a cooperative turn.
++                // Keep reset priority and the normal wait on budget exhaustion.
++                () = std::future::ready(()), if charged_batch
++                    && !web
++                    && tokio::task::coop::has_budget_remaining()
++                    && stream.response_channel_drained() => break,
+                 n = stream.recv_many(&mut items, OutBatch::BURST) => n,
+             };
+             if n == 0 {
+                 break;
+             }
++            charged_batch = true;
+             n
+         };
+         if initial_taken > 1 {

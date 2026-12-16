@@ -1,0 +1,63 @@
+--- a/pbrs-grpc/src/stream.rs
++++ b/pbrs-grpc/src/stream.rs
+@@ -1051,6 +1051,36 @@
+         }
+     }
+
++    #[tokio::test]
++    async fn response_eof_waits_for_reserved_sends_after_close() {
++        for send_error in [false, true] {
++            let (tx, mut stream) = Streaming::channel(2);
++            tx.send(reply("first")).await.expect("queue message");
++            let mut messages = Vec::new();
++            assert_eq!(stream.recv_many(&mut messages, 2).await, 1);
++            // All capacity is free, but a live producer can still send.
++            assert!(!stream.response_channel_drained());
++
++            let permit = tx.tx.reserve().await.expect("reserve final send");
++            if let super::Source::Channel(rx) = &mut stream.source {
++                rx.close();
++            }
++            assert!(!stream.response_channel_drained());
++            if send_error {
++                permit.send(Err(Box::new(super::ItemError::SenderFailure(
++                    Status::aborted("late"),
++                ))));
++                assert!(!stream.response_channel_drained());
++                let error = stream.message().await.expect_err("read final status");
++                assert_eq!(error.code(), Code::Aborted);
++                assert_eq!(error.message(), "late");
++            } else {
++                drop(permit);
++            }
++            assert!(stream.response_channel_drained());
++        }
++    }
++
+     async fn exhaust_task_budget() {
+         for _ in 0..256 {
+             if !tokio::task::coop::has_budget_remaining() {
+--- a/pbrs-grpc/tests/sv09_streaming.rs
++++ b/pbrs-grpc/tests/sv09_streaming.rs
+@@ -126,6 +126,21 @@
+ }
+
+ #[tokio::test]
++async fn live_four_reply_bursts_keep_the_terminal_status() {
++    for capacity in [1, 8] {
++        for fail in [false, true] {
++            check_burst(Burst {
++                replies: 4,
++                capacity,
++                fail,
++                finish_before_headers: false,
++            })
++            .await;
++        }
++    }
++}
++
++#[tokio::test]
+ async fn live_producers_keep_refilling_small_bounded_channels() {
+     for capacity in [1, 4, 8, 64] {
+         check_burst(Burst {
