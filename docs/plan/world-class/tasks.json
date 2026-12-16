@@ -6348,6 +6348,52 @@
    "relates": [
     "PK-14"
    ],
+   "status": "done",
+   "evidence": [
+    "At 384891a docs/evidence/sx-packed-mutation/ compared with 48b547a, its identical repeat and Prost 0.14.6. All 53 profiles, eight stage profiles and 23 width controls per arm, consumer tests, 76 repeated storage tests and five timing tests passed. First edited write p50 improved 5.19% for slice and 4.91% for shared input in 24 balanced blocks.",
+    "Combined clone, append, write and drop CPU reached 0.982× and 0.969× Prost. The CPU changes are within repeated baseline variation. The standard SX score is unchanged."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-14y",
+   "title": "Reduce temporary buffers when serializing edited packed IDs",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-14x"
+   ],
+   "read": [
+    "docs/evidence/sx-packed-mutation/",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/sx-packed-copy/"
+   ],
+   "write": [
+    "docs/evidence/sx-packed-write-traffic/",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Determine why a shared, warmed SX Large clone, append, write and drop requests 6,017 allocations vs 4,004 for Prost. Isolate the 1,014 first-write requests before changing output sizing or ownership.",
+   "accept": [
+    "Retain the slice, shared and read-only controls, all 53 operations, eight stages and 23 widths. Check canonical bytes, independent edits, Send-only elements, owner release and peak and retained memory.",
+    "Require instruction and allocation improvements before timing. Compare combined CPU and elapsed time with randomized repeats, an identical baseline and Prost. Keep standard SX separate."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14"
+   ],
    "status": "pending",
    "evidence": []
   },
@@ -12387,6 +12433,70 @@
    "accept": [
     "Keep all 57 parse and deep clone inputs, two clean builds, longer pairs, split and sparse cases, peak and retained donor bytes, allocator rounding and stack checks. Report the fraction of time or instructions outside allocation as well as total CPU.",
     "Require generated API and mutation tests, UTF-8 and malformed prefixes, collision checks, source drop, Miri and no new conformance failures. Retain both historical arms and C upb. Additional allocators and hosts remain required before broader claims."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "evidence": [
+    "At b50394a docs/evidence/kernel-distinct-payloads/ compares 384891a and C upb 35.1 in two fresh builds, 57 parse and 57 deep clone inputs, longer controls and 13 allocator repeats. Distinct 1,024-value clone requests fell from 1,158 to 1,032. Paired CPU reached 1.19× prior Rust and 0.22× C on glibc, 1.10× prior Rust with jemalloc.",
+    "The first ownership design grew retained requests in nine of 120 transfers. The revised design avoided this growth. Replay memory.py, costs.py and allocator.py, including 835 sparse inputs per build. Focused Miri and all 20 shared suites passed. Native conformance passed through Edition 2023. The Google-generated runner retains the same recommended extension failure and exclusions. Additional hosts, stack peaks and a full conformance pass remain open."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "UK-07ac",
+   "title": "Reduce the cost of independently owned byte payloads",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07ab"
+   ],
+   "read": [
+    "docs/evidence/kernel-distinct-payloads/",
+    "docs/unsafe-invariants.md",
+    "src/runtime/arena.rs",
+    "src/runtime/layout.rs",
+    "src/runtime/decode.rs",
+    "docs/evidence/kernel-byte-payloads/"
+   ],
+   "write": [
+    "docs/evidence/kernel-payload-lifetime/",
+    "src/runtime/arena.rs",
+    "src/runtime/layout.rs",
+    "src/runtime/decode.rs",
+    "tests/upb_kernel/decode.rs",
+    "rust_out_shared/src/enum_map_regression.rs",
+    "docs/unsafe-invariants.md",
+    "docs/gap-audit.md",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/benchmarks/running.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "README.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure allocation and drop of the remaining 1,024 independent buffers and compare with the cyclic and split cases. Test an ownership change only if compatible with the public Vec header type, generated field access, individual mutation, donor drop and arena fusion.",
+   "accept": [
+    "Keep the same two fresh builds with direct C upb, repeated controls, glibc and jemalloc, 57 parses and 57 clones, short strings, sparse controls and the 120 parent transfers. Check peak and retained allocation sizes and stack use. Repeat on independent hardware.",
+    "Require no new API or conformance failures, Miri, malformed merge prefix checks, strict UTF-8, source independence, alias checks and no regression on ordinary blocks. Record every timing pair including losses."
    ],
    "checks": [
     "core-lib",
@@ -20440,6 +20550,57 @@
    "relates": [
     "RX-10"
    ],
+   "status": "done",
+   "evidence": [
+    "Replaying both captures at 525860a, docs/evidence/rx-10u/delivery.py places over half of first-reply latency after HTTP/2 queue delivery in all 18 previously flagged nondeferred calls. Another RPC confirms 16. Wake to repoll vs decoding remains unresolved.",
+    "docs/evidence/rx-10u/deferred/deferred.py finds same-thread connection polls before wake dispatch span over half of first-reply latency on 109/121 later deferred calls, compared with zero from dispatch to service repoll. Both replay test suites, server-wake-check and server-budget-check passed. Six rejections traced vs 103 untraced still disqualify the previous fixed-rate result. No runtime change."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "RX-10v",
+   "title": "Test server wake cadence against the streaming tail",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "RX-10u"
+   ],
+   "read": [
+    "docs/evidence/rx-10u/",
+    "rpc-bench/",
+    "pbrs-grpc/src/server/drain.rs",
+    "docs/benchmark-contract.md",
+    "rpc-bench/src/load.rs",
+    "docs/evidence/rx-10t/reader/",
+    "docs/evidence/rx-10s/"
+   ],
+   "write": [
+    "docs/evidence/rx-10v/",
+    "docs/gap-audit.md",
+    "docs/benchmarks/README.md",
+    "rpc-bench/src/load.rs"
+   ],
+   "deliverable": "Compare the pinned Tokio event interval and a shorter interval on each server in the benchmark driver. Preserve the same Prost client. Separate server dispatch delay from client queue, task wake, poll and decode, using the two RX-10u cohorts.",
+   "accept": [
+    "Retain identical uninstrumented repeats, matching Tonic settings, one and eight slots, burst and paced traffic, per-stream correlation and all offers. Show worker CPU, writes, first and final p99, cancellations and goodput.",
+    "Reject schedule misses, losses and observer effects. No runtime default change until the same p99 and error budgets qualify without tracing on independent hosts."
+   ],
+   "checks": [
+    "server-wake-check",
+    "server-budget-check",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D1",
+    "D2",
+    "D3"
+   ],
+   "relates": [
+    "RX-10"
+   ],
    "status": "pending",
    "evidence": []
   },
@@ -21554,6 +21715,50 @@
    "accept": [
     "Confirm CPU isolation, record throttle counts and preserve every delayed or missed offer. Keep an identical baseline repeat. If a producer alone misses the limit, retain that result as a failed load control.",
     "Require randomized windows of at least 10,000 offers, all four directions, five-second and uncapped calls, native stack peaks, retained memory after drain, timeout and cancellation correctness, CPU and tails before a default change."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C3",
+    "C5",
+    "C8"
+   ],
+   "relates": [
+    "CL-09"
+   ],
+   "evidence": [
+    "At 48b547a docs/evidence/cl-09o/report.py retained 90,000 measured offers and 576 warmups. The 80 µs guard cost 3.23× CPU and 28,264/30,000 handoffs alone exceeded 16.6236 µs. Nine replay tests passed. CPU affinity held with no quota throttling. CPU isolation was unavailable. No RPC window qualified and the deadline watcher stays unchanged."
+   ],
+   "status": "done",
+   "implementer": "Codex"
+  },
+  {
+   "id": "CL-09p",
+   "title": "Compare timed handoff over shared memory and datagrams",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "CL-09o"
+   ],
+   "read": [
+    "docs/evidence/cl-09o/",
+    "docs/benchmark-contract.md",
+    "pbrs-grpc/src/client/call.rs",
+    "docs/evidence/cl-09m/"
+   ],
+   "write": [
+    "docs/evidence/cl-09p/",
+    "pbrs-grpc/src/client/call.rs",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "On isolated cores, check whether an independent fixed-rate generator has enough headroom before repeating CL-09m. Compare the current timestamped datagrams with a bounded shared-memory handoff, using the same receiver and accounting for all offers.",
+   "accept": [
+    "Require CPU isolation, throttle counters, randomized windows of at least 10,000 offers, repeated controls, CPU per offer and lag at submit and admission. Report rejected and delayed offers even if the generator alone fails.",
+    "Only time RPCs if the generator passes. Recompute lag against each matching RPC p50, keep both deadline policies and all four directions, and verify timeout, cancellation, CPU, stack and retained bytes."
    ],
    "checks": [
     "docs-contract"

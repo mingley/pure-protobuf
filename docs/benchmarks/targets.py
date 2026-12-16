@@ -209,13 +209,15 @@ def array_owner_parses(include_controls):
         yield from parse_pairs(label, rows)
 
 
-def payloads(include_controls, folder="kernel-split-values"):
-    """Combine the two fresh builds and optionally include every longer control."""
+def payloads(include_controls, folder="kernel-distinct-payloads"):
+    """Combine the two fresh builds and optionally include longer and allocator controls."""
     reader = run_path(str(EVIDENCE / "kernel-byte-payloads/table.py"))
     folder = EVIDENCE / folder
     extra = {}
     if include_controls:
         extra = {(mode, suite): data for mode, suite, _, data in reader["controls"](folder)}
+        if folder.name == "kernel-distinct-payloads":
+            extra["clone", "extras"] += run_path(str(folder / "allocator.py"))["extra"](folder)
     for mode, suite, _, rows in reader["captures"](folder):
         rows += extra.get((mode, suite), [])
         yield from parse_pairs(f"{mode} · {suite}", rows)
@@ -262,7 +264,8 @@ def view_edits():
 
 
 def kernel():
-    for revision, folder in (("df02f89", "kernel-split-values"),
+    for revision, folder in (("b50394a", "kernel-distinct-payloads"),
+                             ("df02f89", "kernel-split-values"),
                              ("fd2a25f", "kernel-independent-bytes"),
                              ("71f38e3", "kernel-byte-payloads")):
         for label, case, pairs, _ in payloads(include_controls=True, folder=folder):
@@ -330,6 +333,7 @@ def kernel_tables():
         ("bytes", "b1024-0", "1,024 empty byte strings"),
         ("bytes", "b256-8", "256 × 8 B, 26 distinct"),
         ("bytes", "b1024-8", "1,024 × 8 B, 26 distinct"),
+        ("extras", "unique256", "256 × 8 B, all distinct"),
         ("extras", "unique1024", "1,024 × 8 B, all distinct"),
         ("extras", "split1024", "1,024 values, every eighth empty"),
         ("extras", "labels16", "1,024 strings, 16 distinct"),

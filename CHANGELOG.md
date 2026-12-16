@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Google-generated Rust messages now group owned byte and string headers
+  during large independent clones. For [1,024 distinct values](docs/evidence/kernel-distinct-payloads/README.md),
+  allocation requests fell from 1,158 to 1,032 and local clone-and-drop
+  CPU fell from 36.20 to 30.51 µs. C upb took 6.63 µs.
+  Each copied buffer stays independent after source edits and arena fusion.
+- The native packed `uint32` encoder constructs its initial buffer
+  directly when writing to a fresh vector. For a [first write after
+  appending](docs/evidence/sx-packed-mutation/README.md), median elapsed
+  time fell 5.19% on slice input and 4.91% on shared input. Including
+  clone, append and drop, Prost still led on CPU.
+
 - Google-generated Rust messages now batch repeated byte and string
   headers across isolated empty values. With [every eighth value empty](docs/evidence/kernel-split-values/README.md),
   parsing and dropping 1,024 values used 1,031 allocation requests

@@ -2,7 +2,7 @@
 
 [**Performance at a glance**](README.md) · [Detailed results](../benchmarks.md) · [Measurement rules](../benchmark-contract.md)
 
-[Rebuild the Google kernel comparison](../evidence/kernel-split-values/README.md#rebuild-the-comparison) · [57 parses and 57 deep clones](../evidence/kernel-split-values/table.md)
+[Rebuild the Google kernel comparison](../evidence/kernel-distinct-payloads/README.md#rebuild-the-comparison) · [57 parses and 57 deep clones](../evidence/kernel-distinct-payloads/table.md)
 
 ## Find the largest gaps
 
@@ -46,21 +46,29 @@ python3 -B "$d/varints/timing.py" "$d/int64-size/repeat/a"
 
 ## Replay the source measurements
 
-For the [latest Google-generated parse and clone comparison](../evidence/kernel-split-values/README.md),
-the same scripts validate both clean builds and the longer controls.
-The [admission trace](../evidence/rx-10t/README.md), [client read
-trace](../evidence/rx-10t/reader/README.md), [offer timing](../evidence/cl-09n/README.md)
-and [SX edit experiment](../evidence/sx-packed-edit/README.md)
-remain diagnostics outside the target counts.
+For the [latest Google-generated parse and clone comparison](../evidence/kernel-distinct-payloads/README.md),
+check the two fresh builds, longer controls, extra allocator, heap
+records, profiles and transfers. The [reply timing](../evidence/rx-10u/README.md),
+[deferred handlers](../evidence/rx-10u/deferred/README.md),
+[offer generator](../evidence/cl-09o/README.md) and
+[packed edits](../evidence/sx-packed-mutation/README.md) have separate
+diagnostic tests below. They leave the standard SX and RPC scores unchanged.
 
 ```sh
 d=docs/evidence/kernel-byte-payloads
-p=docs/evidence/kernel-split-values
+p=docs/evidence/kernel-distinct-payloads
 python3 -B "$d/verify.py" "$p"
 python3 -B "$d/check_ownership.py" "$p/ownership"
-python3 -B "$p/shapes.py" "$p"
+python3 -B "$p/memory.py" "$p"
+python3 -B "$p/memory.py" "$p/initial" initial
+python3 -B "$p/costs.py" | diff -u "$p/profile/README.md" -
+python3 -B "$p/allocator.py" "$p" | diff -u "$p/allocator.md" -
 python3 -B "$d/table.py" "$p" | diff -u "$p/table.md" -
 python3 -B "$d/longer.py" "$p" | diff -u "$p/longer.md" -
+python3 -B docs/evidence/rx-10u/test_delivery.py
+python3 -B docs/evidence/rx-10u/deferred/test_deferred.py
+python3 -B docs/evidence/cl-09o/test_report.py
+python3 -B docs/evidence/sx-packed-mutation/test_timing.py
 ```
 
 Check the [December 14 Prost survey](README.md#generated-rust) and
