@@ -1,0 +1,37 @@
+--- a/pbrs-grpc/src/server/connection.rs
++++ b/pbrs-grpc/src/server/connection.rs
+@@ -810,12 +810,34 @@
+                     let _deadline = rpc.deadline();
+                     super::deadline::serve::<R, _>(dispatch, rpc).await;
+                 });
++                if steady {
++                    yield_depleted_admission().await;
++                }
+             }
+         }
+     }
+     Ok(())
+ }
+
++// Keep the new RPC on the ready list when the parent has no budget.
++// Wake the connection once. A second poll in the same turn must make
++// progress even if the budget is still empty.
++async fn yield_depleted_admission() {
++    if tokio::task::coop::has_budget_remaining() {
++        return;
++    }
++    let mut first = true;
++    std::future::poll_fn(|cx| {
++        if std::mem::take(&mut first) {
++            cx.waker().wake_by_ref();
++            Poll::Pending
++        } else {
++            Poll::Ready(())
++        }
++    })
++    .await
++}
++
+ /// Poll newly admitted or woken RPCs. Each completion returns to the connection
+ /// loop to refresh idle accounting; unrelated parked handlers stay asleep.
+ fn poll_admitted<F: Future<Output = ()>>(

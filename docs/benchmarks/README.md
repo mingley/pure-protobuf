@@ -194,7 +194,9 @@ that a larger buffer reduced socket calls but lost three of four throughput
 pairs at eight slots. The server keeps the 4 KiB threshold.
 [Following each wake](../evidence/rx-10l/README.md) found 396 delayed
 handlers waiting through a connection poll before Tokio delivered their wake.
-The probe affected p99. The production scheduler is unchanged.
+The probe affected p99. [Yielding after admission](../evidence/rx-10m/README.md)
+cut the number of delayed handlers, but completion p99 improved in only
+6 of 12 untraced pairs at eight slots. The production scheduler is unchanged.
 [Scheduled load](../evidence/grpc-endpoints-20261214/README.md#scheduled-load)
 remains a separate, open qualification.
 

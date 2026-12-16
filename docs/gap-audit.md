@@ -213,10 +213,16 @@ handlers. For 396, the connection finished another poll with budget left
 before Tokio dispatched their wake. No complete connection poll intervened
 after insertion into the ready queue. The observer increased eight-slot p99.
 
-**Next check.** RX-10m should test whether a depleted handler can resume
-on the next connection poll with budget. Preserve early metadata, cancellation
-and cooperative scheduling. Require untraced repeats with unary, streaming at
-both channel depths and two connections before comparing at matched load.
+[RX-10m at `6892ee6`](evidence/rx-10m/README.md) tried yielding once after
+admission. The trial cut eight-slot handler delays from 1,003 to 156 in
+two traced orders. Completion p99 improved in only 6/12 untraced pairs.
+The trial stays out of production.
+
+**Next check.** RX-10n should isolate the 155 cases where a different
+stream consumed the last unit of budget before the new RPC's first poll.
+Test two ready children. Measure the delay from HTTP/2 queueing to headers,
+the first decoded reply and completion. Protect pending writes, unary
+progress and both stream depths before testing at matched load.
 
 [CL-09h · `071d571`](evidence/cl-09h/README.md) removed both metadata
 boxes and most map clones seen in [CL-09g](evidence/cl-09g/README.md).

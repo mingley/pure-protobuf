@@ -19095,6 +19095,54 @@
    "relates": [
     "RX-10"
    ],
+   "status": "done",
+   "evidence": [
+    "6892ee6. docs/evidence/rx-10m/README.md records an isolated trial. Moving a depleted admission to a later poll reduced eight-slot handler delays from 1,003 to 156. First-reply p99 improved in 8/12 pairs and completion p99 in just 6/12. Retain the stock runtime.",
+    "1,920,000 untraced and 65,536 traced calls succeeded, plus both mixed-load smokes and post-drain probes. The trial passed 962 library cases, 35 integration and four resource controls. Run python3 -B docs/evidence/rx-10m/pairs.py and python3 -B docs/evidence/rx-10m/test_admission.py. Closed loop only. Matched-load and separate Tonic comparisons remain open."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "RX-10n",
+   "title": "Keep a ready sibling from spending the last unit before a new RPC starts",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "RX-10m"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/rx-10m/README.md",
+    "pbrs-grpc/src/server/coalesced.rs",
+    "pbrs-grpc/src/server/connection.rs",
+    "pbrs-grpc/src/server/drain.rs"
+   ],
+   "write": [
+    "docs/evidence/rx-10n/",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Reproduce the last-budget-unit case in the real ready set. Queue a child that drains the budget and parks ahead of another that is ready. Compare with a single ready child. Track the HTTP/2 queue, first poll, headers and first decoded reply.",
+   "accept": [
+    "Do not bypass cooperative scheduling, starve peers, spin while depleted or wait to collect the full response. Keep early headers, cancellation, status, deadlines, backpressure and a small server stack.",
+    "Measure both policy orders with RX-10m and untraced A/A and A/B pairs. Require both tails, throughput and mixed progress at both depths, two connections and unary. Reject shifting work into the accept queue or delaying pending writes."
+   ],
+   "checks": [
+    "server-wake-check",
+    "server-budget-check",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "RX-10"
+   ],
    "status": "pending",
    "evidence": []
   },
