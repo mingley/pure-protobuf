@@ -10929,6 +10929,51 @@
    "relates": []
   },
   {
+   "id": "UK-07m",
+   "title": "Check deferred root storage against nonempty Google parses",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/kernel-packed-decode/read.rs",
+    "src/runtime/arena.rs",
+    "src/runtime/layout.rs",
+    "src/runtime/decode.rs"
+   ],
+   "write": [
+    "docs/evidence/kernel-packed-decode/empty-root/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Use the v35.1 Batch bindings to measure empty and nonempty parse and drop in isolation.",
+   "accept": [
+    "Use the v35.1 Batch bindings to measure empty and nonempty parse and drop in isolation.",
+    "Check required fields, mutation, clone, unknowns and canonical round trips. Preserve current storage on any material scalar loss."
+   ],
+   "checks": [
+    "upb-kernel",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "On 1929fd8 the isolated trial cut empty heap requests 4 to 2 and instructions 1159.6 to 733.3. One scalar rose 3.3% to 1373.5 instructions. All seven nonempty profiles rose. No runtime change.",
+    "bash docs/evidence/kernel-packed-decode/empty-root/screen.sh repeats the generated proto2 application, 72 canonical heap checks and eight profiles. Keep raw root compatibility and improve nonempty storage before another C upb comparison."
+   ]
+  },
+  {
    "id": "UK-07l",
    "title": "Check per-element arena borrowing in repeated byte strings",
    "lane": "UK",

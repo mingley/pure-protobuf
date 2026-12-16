@@ -88,6 +88,7 @@ also remains open.
 | --- | ---: | ---: | --- |
 | [First encode of an empty message](evidence/typed-serialize-20261216/empty/README.md) | 9.12 ns | 1.71 ns | Median CPU, 48/48 improvements. Prost took 0.69 ns. |
 | [First encode and immediate access to 80 bytes](evidence/typed-serialize-20261216/empty/README.md#reading-the-bytes-immediately) | 13.17 ns | 13.81 ns | Paired CPU rose 3.2%. Prost took 19.51 ns. |
+| [Google-generated empty parse](evidence/kernel-packed-decode/empty-root/README.md) | 4 requests | 4 requests | Held the two-request trial after a scalar took 3.3% more instructions. |
 | [Build and serialize 16 IDs](evidence/packed-first-write-20261216/README.md) | 85.23 ns | 79.12 ns | Generated Rust, first write. Prost took 77.39 ns. |
 | [Unary call future](evidence/cl-09i/README.md) | 5,176 B | 5,176 B | Held the 3,880 B trial. Single-call TLS lost 7/8 pairs and 3/4 in the [Tonic control](evidence/cl-09i/README.md#does-the-tls-loss-also-affect-tonic). |
 | [Client upload buffer](evidence/cl-09a/README.md), default queue | 4,608 B | 1,152 B | Initial buffer only. Concurrent refill can cost one extra growth. |

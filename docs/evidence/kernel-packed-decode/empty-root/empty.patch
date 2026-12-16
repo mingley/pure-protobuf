@@ -1,0 +1,75 @@
+--- a/src/runtime/arena.rs
++++ b/src/runtime/arena.rs
+@@ -137,0 +138,5 @@
++        self.alloc_msg_with_slots(mt, n)
++    }
++
++    #[inline]
++    pub(super) fn alloc_msg_with_slots(&self, mt: MiniTablePtr, n: usize) -> *mut MsgData {
+--- a/src/runtime/layout.rs
++++ b/src/runtime/layout.rs
+@@ -137,0 +138,10 @@
++impl MsgData {
++    // Empty roots have no slot storage. Initialize both vectors together
++    // before a nonempty decode or on the first direct field assignment.
++    pub(super) fn initialize_slots(&mut self, len: usize) {
++        debug_assert!(self.slots.is_empty());
++        self.slots = vec![FieldKind::Empty; len];
++        self.has = vec![false; len];
++    }
++}
++
+@@ -427,4 +436,0 @@
+-        if i >= d.slots.len() {
+-            d.slots.resize(i + 1, FieldKind::Empty);
+-            d.has.resize(i + 1, false);
+-        }
+@@ -432,0 +439,3 @@
++                if d.slots.is_empty() {
++                    d.initialize_slots(mt.fields.len().max(i + 1));
++                }
+@@ -446,0 +456,7 @@
++        if i >= d.slots.len() {
++            if matches!(v, FieldKind::Empty) && !has {
++                return;
++            }
++            d.slots.resize(i + 1, FieldKind::Empty);
++            d.has.resize(i + 1, false);
++        }
+@@ -506,2 +522,7 @@
+-        d.has.clone_from(&s.has);
+-        d.slots.clone_from(&s.slots);
++        if d.slots.is_empty() {
++            d.has = s.has.clone();
++            d.slots = s.slots.clone();
++        } else {
++            d.has.clone_from(&s.has);
++            d.slots.clone_from(&s.slots);
++        }
+@@ -555 +576,6 @@
+-        let ptr = MessagePtr::new(&arena).expect("alloc");
++        // An absent slot reads as its default. A root needs neither vector
++        // until it receives a nonempty input or a direct field assignment.
++        let ptr = MessagePtr {
++            raw: arena.alloc_msg_with_slots(T::mini_table(), 0),
++            _phantom: PhantomData,
++        };
+--- a/src/runtime/decode.rs
++++ b/src/runtime/decode.rs
+@@ -132,2 +132,6 @@
+-    let mt = unsafe { (*data).mt };
+-    if mt.0.is_null() {
++    let message = MessagePtr::<()> {
++        raw: data,
++        _phantom: PhantomData,
++    };
++    // SAFETY: the linked MiniTable outlives its arena-backed message.
++    let Some(table) = (unsafe { message.data().mt.0.as_ref() }) else {
+@@ -135 +139 @@
+-    }
++    };
+@@ -139 +143,3 @@
+-    let table = unsafe { &*mt.0 };
++    if !buf.is_empty() && message.data().slots.is_empty() {
++        message.data_mut().initialize_slots(table.fields.len());
++    }
