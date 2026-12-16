@@ -6,6 +6,7 @@
 | --- | ---: | ---: | --- |
 | [Generated Rust · 140 comparisons](#generated-rust) | **70 wins** | 60 Prost wins | 10 varied across runs |
 | [SX codec · 10 operations](#sx-workloads) | **10 wins** | 0 Prost wins | pbrs in both driver orders |
+| [SX · parse and read every field](#reading-every-sx-field) | 1 faster median | **3 faster medians** for Prost | Nested and Large, shared inputs and slices |
 | [gRPC client · unary against Tonic](#grpc-with-the-same-codec) | **58,188/s** | 47,400/s Tonic | pbrs-grpc |
 | [gRPC server · unary with a pbrs client](#grpc-with-the-same-codec) | **82,023/s** | 58,188/s Tonic | pbrs-grpc |
 | [gRPC server · four replies with a pbrs client](#grpc-with-the-same-codec) | 39,075/s | **48,645/s** Tonic | Tonic |
@@ -340,7 +341,9 @@ pbrs at [`853f2df`](../evidence/sx-child-windows/README.md#standard-sx-results) 
 
 Decode parses and drops the message. Encode reuses a buffer and an unchanged message. Numbers can forward packed bytes without reading each value.
 
-**What if I read every field?** [Regenerated bindings at `f85ece5`](../evidence/sx-inline-strings/README.md) took 671 ns to parse and read a shared Nested message, down from 861.5 ns.
+### Reading every SX field
+
+[Regenerated bindings at `f85ece5`](../evidence/sx-inline-strings/README.md) took 671 ns to parse and read a shared Nested message, down from 861.5 ns.
 
 Each of the [six driver orders](../evidence/sx-inline-strings/times.jsonl) measured
 4,001 reads of Nested and 1,001 of Large on one host. The table shows median

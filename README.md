@@ -18,6 +18,7 @@ and the HTTP/2 transport independently.
 | [Parse 256 booleans, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | **234 ns** | 556 ns C upb |
 | [Parse 256 fixed64, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | 226 ns | **102 ns** C upb |
 | [SX protobuf, both driver orders](docs/benchmarks/README.md#sx-workloads) | **10 wins** | 0 Prost wins |
+| [SX Large, parse a slice and read every field](docs/benchmarks/README.md#reading-every-sx-field) | 289.5 µs | **285.7 µs** Prost |
 | [Unary gRPC, both endpoints](docs/benchmarks/README.md#grpc-with-the-same-codec) | **82,023 RPC/s** | 47,400 RPC/s Tonic |
 | [Unary gRPC, p99](docs/benchmarks/README.md#grpc-with-the-same-codec) | **259 µs** | 456 µs Tonic |
 | [Four replies, both endpoints](docs/benchmarks/README.md#grpc-with-the-same-codec) | 39,075 RPC/s | **43,048 RPC/s** Tonic |
