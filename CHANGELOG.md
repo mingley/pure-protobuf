@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Generated `pbrs` string setters now reuse `Box<str>` and exact-capacity
+  `Cow::Owned` buffers longer than 26 bytes. This saves one allocation.
+  [Local measurements](docs/evidence/owned-string-inputs/README.md)
+  show 39% less CPU for an 80-byte box and 5.8% more for a borrowed
+  26-byte `Cow`. Oversized buffers still release their spare capacity.
+
 - `pbrs-grpc` now creates a header map on the first write to new
   metadata. Cloning untouched metadata saves one 96-byte allocation
   on the [measured build](docs/evidence/grpc-empty-metadata/README.md).
