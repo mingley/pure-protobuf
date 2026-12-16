@@ -2149,7 +2149,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Sets the value of `optional_nested_message`.
         pub fn set_optional_nested_message(&mut self, v: NestedMessage) {
             self.cached_size.dirty();
-            self.optional_nested_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.optional_nested_message.set_owned(v);
         }
         /// Returns a mutable reference to `optional_nested_message`, initializing it with default values if unset.
         pub fn optional_nested_message_mut(&mut self) -> &mut NestedMessage {
@@ -2188,7 +2188,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Sets the value of `optional_foreign_message`.
         pub fn set_optional_foreign_message(&mut self, v: ForeignMessageEdition2023) {
             self.cached_size.dirty();
-            self.optional_foreign_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.optional_foreign_message.set_owned(v);
         }
         /// Returns a mutable reference to `optional_foreign_message`, initializing it with default values if unset.
         pub fn optional_foreign_message_mut(&mut self) -> &mut ForeignMessageEdition2023 {
@@ -2335,7 +2335,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Sets the value of `recursive_message`.
         pub fn set_recursive_message(&mut self, v: TestAllTypesEdition2023) {
             self.cached_size.dirty();
-            self.recursive_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.recursive_message.set_owned(v);
         }
         /// Returns a mutable reference to `recursive_message`, initializing it with default values if unset.
         pub fn recursive_message_mut(&mut self) -> &mut TestAllTypesEdition2023 {
@@ -3797,7 +3797,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             self.oneof_float = ::core::option::Option::None;
             self.oneof_double = ::core::option::Option::None;
             self.oneof_enum = ::core::option::Option::None;
-            self.oneof_nested_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.oneof_nested_message.set_owned(v);
         }
         /// Returns a mutable reference to `oneof_nested_message`, initializing it with default values if unset.
         pub fn oneof_nested_message_mut(&mut self) -> &mut NestedMessage {
@@ -12463,7 +12463,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         /// Sets the value of `corecursive`.
         pub fn set_corecursive(&mut self, v: TestAllTypesEdition2023) {
             self.cached_size.dirty();
-            self.corecursive = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.corecursive.set_owned(v);
         }
         /// Returns a mutable reference to `corecursive`, initializing it with default values if unset.
         pub fn corecursive_mut(&mut self) -> &mut TestAllTypesEdition2023 {

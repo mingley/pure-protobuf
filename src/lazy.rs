@@ -1055,6 +1055,24 @@ impl<T> LazyMsg<T> {
         }
     }
 
+    /// Replace this field with an owned child and forget any cached wire.
+    /// Generated setters use this after clearing conflicting oneof members.
+    #[doc(hidden)]
+    // Keep allocation and drop work off the stack of recursive builders,
+    // including leaf calls that never set a child.
+    #[inline(never)]
+    pub fn set_owned(&mut self, msg: T) {
+        let owned = LazyInner {
+            parsed: crate::rt::MemoCell::from(msg),
+            wire: None,
+            prevalidated: false,
+        };
+        match &mut self.inner {
+            Some(inner) => **inner = owned,
+            None => self.inner = Some(Box::new(owned)),
+        }
+    }
+
     pub fn from_owned(msg: T) -> Self {
         let parsed = crate::rt::MemoCell::new();
         let _ = parsed.set(msg);

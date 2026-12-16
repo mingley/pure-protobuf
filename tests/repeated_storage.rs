@@ -89,6 +89,50 @@ fn measure_storage<R>(action: impl FnOnce() -> R) -> (R, usize, usize) {
 
 #[cfg(feature = "conformance")]
 #[test]
+fn replacing_generated_children_preserves_presence_and_reuses_storage()
+-> Result<(), Box<dyn std::error::Error>> {
+    use pbrs::gencode::{NestedMessage, TestAllTypesProto3 as Message};
+    use pbrs::prelude::*;
+
+    let mut old = Message::new();
+    old.optional_nested_message_mut().set_a(7);
+    old.optional_int32_wrapper_mut().set_value(9);
+    old.set_oneof_uint32(1);
+    let wire = old.serialize()?;
+    for touch in [false, true] {
+        let mut msg = Message::parse_bytes(wire.clone().into())?;
+        if touch {
+            assert_eq!(msg.optional_nested_message().a(), 7);
+            assert_eq!(msg.optional_int32_wrapper().value(), 9);
+        }
+        assert_eq!(msg.serialize()?, wire);
+        let mut child = NestedMessage::new();
+        child.set_a(128);
+        let mut cold = old.optional_int32_wrapper().clone();
+        cold.set_value(256);
+        let (_, calls) = measure(|| {
+            msg.set_optional_nested_message(child);
+            msg.set_optional_int32_wrapper(cold);
+        });
+        assert_eq!(calls, 0, "replacement needs no new child boxes");
+        msg.set_oneof_nested_message(NestedMessage::new());
+        let updated = Message::parse(&msg.serialize()?)?;
+        assert!(!updated.has_oneof_uint32());
+        assert!(updated.has_oneof_nested_message());
+        assert_eq!(updated.optional_nested_message().a(), 128);
+        assert_eq!(updated.optional_int32_wrapper().value(), 256);
+
+        let (_, calls) = measure(|| msg.set_optional_nested_message(NestedMessage::new()));
+        assert_eq!(calls, 0);
+        let cleared = Message::parse(&msg.serialize()?)?;
+        assert!(cleared.has_optional_nested_message());
+        assert_eq!(cleared.optional_nested_message().a(), 0);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "conformance")]
+#[test]
 fn merging_implicit_scalars_does_not_allocate_wire_storage() {
     use pbrs::gencode::Timestamp;
     use pbrs::prelude::*;

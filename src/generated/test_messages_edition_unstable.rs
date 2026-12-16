@@ -1075,7 +1075,7 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         /// Sets the value of `optional_foreign_message`.
         pub fn set_optional_foreign_message(&mut self, v: ForeignMessageEditionUnstable) {
             self.cached_size.dirty();
-            self.cold_mut().optional_foreign_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().optional_foreign_message.set_owned(v);
         }
         /// Returns a mutable reference to `optional_foreign_message`, initializing it with default values if unset.
         pub fn optional_foreign_message_mut(&mut self) -> &mut ForeignMessageEditionUnstable {
@@ -1146,7 +1146,7 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
         /// Sets the value of `recursive_message`.
         pub fn set_recursive_message(&mut self, v: TestAllTypesEditionUnstable) {
             self.cached_size.dirty();
-            self.cold_mut().recursive_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().recursive_message.set_owned(v);
         }
         /// Returns a mutable reference to `recursive_message`, initializing it with default values if unset.
         pub fn recursive_message_mut(&mut self) -> &mut TestAllTypesEditionUnstable {

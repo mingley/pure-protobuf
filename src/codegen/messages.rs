@@ -922,7 +922,7 @@ pub(crate) fn emit_accessors(
         let _ = writeln!(src, "        self.cached_size.dirty();");
         emit_oneof_clear(src, desc, f, cold);
         if is_lazy_msg(f) {
-            let _ = writeln!(src, "        {st} = {runtime}::rt::LazyMsg::from_owned(v);");
+            let _ = writeln!(src, "        {st}.set_owned(v);");
         } else {
             let _ = writeln!(
                 src,

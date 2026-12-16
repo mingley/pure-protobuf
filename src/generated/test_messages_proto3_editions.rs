@@ -6829,7 +6829,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             self.cold_mut().string_value = ::core::option::Option::None;
             self.bool_value = ::pbrs::rt::OptBool::NONE;
             self.cold_mut().list_value = ::core::default::Default::default();
-            self.cold_mut().struct_value = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().struct_value.set_owned(v);
         }
         /// Returns a mutable reference to `struct_value`, initializing it with default values if unset.
         pub fn struct_value_mut(&mut self) -> &mut Struct {
@@ -6875,7 +6875,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             self.cold_mut().string_value = ::core::option::Option::None;
             self.bool_value = ::pbrs::rt::OptBool::NONE;
             self.cold_mut().struct_value = ::core::default::Default::default();
-            self.cold_mut().list_value = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().list_value.set_owned(v);
         }
         /// Returns a mutable reference to `list_value`, initializing it with default values if unset.
         pub fn list_value_mut(&mut self) -> &mut ListValue {
@@ -9055,7 +9055,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `optional_nested_message`.
         pub fn set_optional_nested_message(&mut self, v: NestedMessage) {
             self.cached_size.dirty();
-            self.optional_nested_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.optional_nested_message.set_owned(v);
         }
         /// Returns a mutable reference to `optional_nested_message`, initializing it with default values if unset.
         pub fn optional_nested_message_mut(&mut self) -> &mut NestedMessage {
@@ -9091,7 +9091,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `optional_foreign_message`.
         pub fn set_optional_foreign_message(&mut self, v: ForeignMessage) {
             self.cached_size.dirty();
-            self.optional_foreign_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.optional_foreign_message.set_owned(v);
         }
         /// Returns a mutable reference to `optional_foreign_message`, initializing it with default values if unset.
         pub fn optional_foreign_message_mut(&mut self) -> &mut ForeignMessage {
@@ -9190,7 +9190,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `recursive_message`.
         pub fn set_recursive_message(&mut self, v: TestAllTypesProto3) {
             self.cached_size.dirty();
-            self.recursive_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.recursive_message.set_owned(v);
         }
         /// Returns a mutable reference to `recursive_message`, initializing it with default values if unset.
         pub fn recursive_message_mut(&mut self) -> &mut TestAllTypesProto3 {
@@ -10650,7 +10650,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             self.oneof_double = ::core::option::Option::None;
             self.oneof_enum = ::core::option::Option::None;
             self.oneof_null_value = ::core::option::Option::None;
-            self.oneof_nested_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.oneof_nested_message.set_owned(v);
         }
         /// Returns a mutable reference to `oneof_nested_message`, initializing it with default values if unset.
         pub fn oneof_nested_message_mut(&mut self) -> &mut NestedMessage {
@@ -10974,7 +10974,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `optional_bool_wrapper`.
         pub fn set_optional_bool_wrapper(&mut self, v: BoolValue) {
             self.cached_size.dirty();
-            self.cold_mut().optional_bool_wrapper = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().optional_bool_wrapper.set_owned(v);
         }
         /// Returns a mutable reference to `optional_bool_wrapper`, initializing it with default values if unset.
         pub fn optional_bool_wrapper_mut(&mut self) -> &mut BoolValue {
@@ -11015,7 +11015,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `optional_int32_wrapper`.
         pub fn set_optional_int32_wrapper(&mut self, v: Int32Value) {
             self.cached_size.dirty();
-            self.cold_mut().optional_int32_wrapper = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().optional_int32_wrapper.set_owned(v);
         }
         /// Returns a mutable reference to `optional_int32_wrapper`, initializing it with default values if unset.
         pub fn optional_int32_wrapper_mut(&mut self) -> &mut Int32Value {
@@ -11056,7 +11056,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `optional_int64_wrapper`.
         pub fn set_optional_int64_wrapper(&mut self, v: Int64Value) {
             self.cached_size.dirty();
-            self.cold_mut().optional_int64_wrapper = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().optional_int64_wrapper.set_owned(v);
         }
         /// Returns a mutable reference to `optional_int64_wrapper`, initializing it with default values if unset.
         pub fn optional_int64_wrapper_mut(&mut self) -> &mut Int64Value {
@@ -11097,7 +11097,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `optional_uint32_wrapper`.
         pub fn set_optional_uint32_wrapper(&mut self, v: UInt32Value) {
             self.cached_size.dirty();
-            self.cold_mut().optional_uint32_wrapper = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().optional_uint32_wrapper.set_owned(v);
         }
         /// Returns a mutable reference to `optional_uint32_wrapper`, initializing it with default values if unset.
         pub fn optional_uint32_wrapper_mut(&mut self) -> &mut UInt32Value {
@@ -11138,7 +11138,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `optional_uint64_wrapper`.
         pub fn set_optional_uint64_wrapper(&mut self, v: UInt64Value) {
             self.cached_size.dirty();
-            self.cold_mut().optional_uint64_wrapper = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().optional_uint64_wrapper.set_owned(v);
         }
         /// Returns a mutable reference to `optional_uint64_wrapper`, initializing it with default values if unset.
         pub fn optional_uint64_wrapper_mut(&mut self) -> &mut UInt64Value {
@@ -11179,7 +11179,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `optional_float_wrapper`.
         pub fn set_optional_float_wrapper(&mut self, v: FloatValue) {
             self.cached_size.dirty();
-            self.cold_mut().optional_float_wrapper = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().optional_float_wrapper.set_owned(v);
         }
         /// Returns a mutable reference to `optional_float_wrapper`, initializing it with default values if unset.
         pub fn optional_float_wrapper_mut(&mut self) -> &mut FloatValue {
@@ -11220,7 +11220,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `optional_double_wrapper`.
         pub fn set_optional_double_wrapper(&mut self, v: DoubleValue) {
             self.cached_size.dirty();
-            self.cold_mut().optional_double_wrapper = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().optional_double_wrapper.set_owned(v);
         }
         /// Returns a mutable reference to `optional_double_wrapper`, initializing it with default values if unset.
         pub fn optional_double_wrapper_mut(&mut self) -> &mut DoubleValue {
@@ -11261,7 +11261,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `optional_string_wrapper`.
         pub fn set_optional_string_wrapper(&mut self, v: StringValue) {
             self.cached_size.dirty();
-            self.cold_mut().optional_string_wrapper = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().optional_string_wrapper.set_owned(v);
         }
         /// Returns a mutable reference to `optional_string_wrapper`, initializing it with default values if unset.
         pub fn optional_string_wrapper_mut(&mut self) -> &mut StringValue {
@@ -11302,7 +11302,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `optional_bytes_wrapper`.
         pub fn set_optional_bytes_wrapper(&mut self, v: BytesValue) {
             self.cached_size.dirty();
-            self.cold_mut().optional_bytes_wrapper = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().optional_bytes_wrapper.set_owned(v);
         }
         /// Returns a mutable reference to `optional_bytes_wrapper`, initializing it with default values if unset.
         pub fn optional_bytes_wrapper_mut(&mut self) -> &mut BytesValue {
@@ -11541,7 +11541,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `optional_duration`.
         pub fn set_optional_duration(&mut self, v: Duration) {
             self.cached_size.dirty();
-            self.cold_mut().optional_duration = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().optional_duration.set_owned(v);
         }
         /// Returns a mutable reference to `optional_duration`, initializing it with default values if unset.
         pub fn optional_duration_mut(&mut self) -> &mut Duration {
@@ -11582,7 +11582,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `optional_timestamp`.
         pub fn set_optional_timestamp(&mut self, v: Timestamp) {
             self.cached_size.dirty();
-            self.cold_mut().optional_timestamp = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().optional_timestamp.set_owned(v);
         }
         /// Returns a mutable reference to `optional_timestamp`, initializing it with default values if unset.
         pub fn optional_timestamp_mut(&mut self) -> &mut Timestamp {
@@ -11623,7 +11623,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `optional_field_mask`.
         pub fn set_optional_field_mask(&mut self, v: FieldMask) {
             self.cached_size.dirty();
-            self.cold_mut().optional_field_mask = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().optional_field_mask.set_owned(v);
         }
         /// Returns a mutable reference to `optional_field_mask`, initializing it with default values if unset.
         pub fn optional_field_mask_mut(&mut self) -> &mut FieldMask {
@@ -11664,7 +11664,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `optional_struct`.
         pub fn set_optional_struct(&mut self, v: Struct) {
             self.cached_size.dirty();
-            self.cold_mut().optional_struct = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().optional_struct.set_owned(v);
         }
         /// Returns a mutable reference to `optional_struct`, initializing it with default values if unset.
         pub fn optional_struct_mut(&mut self) -> &mut Struct {
@@ -11701,7 +11701,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `optional_any`.
         pub fn set_optional_any(&mut self, v: Any) {
             self.cached_size.dirty();
-            self.cold_mut().optional_any = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().optional_any.set_owned(v);
         }
         /// Returns a mutable reference to `optional_any`, initializing it with default values if unset.
         pub fn optional_any_mut(&mut self) -> &mut Any {
@@ -11740,7 +11740,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `optional_value`.
         pub fn set_optional_value(&mut self, v: PbValue) {
             self.cached_size.dirty();
-            self.cold_mut().optional_value = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().optional_value.set_owned(v);
         }
         /// Returns a mutable reference to `optional_value`, initializing it with default values if unset.
         pub fn optional_value_mut(&mut self) -> &mut PbValue {
@@ -11790,7 +11790,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `optional_empty`.
         pub fn set_optional_empty(&mut self, v: Empty) {
             self.cached_size.dirty();
-            self.cold_mut().optional_empty = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().optional_empty.set_owned(v);
         }
         /// Returns a mutable reference to `optional_empty`, initializing it with default values if unset.
         pub fn optional_empty_mut(&mut self) -> &mut Empty {
@@ -22978,7 +22978,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         /// Sets the value of `corecursive`.
         pub fn set_corecursive(&mut self, v: TestAllTypesProto3) {
             self.cached_size.dirty();
-            self.corecursive = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.corecursive.set_owned(v);
         }
         /// Returns a mutable reference to `corecursive`, initializing it with default values if unset.
         pub fn corecursive_mut(&mut self) -> &mut TestAllTypesProto3 {

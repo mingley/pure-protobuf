@@ -3425,7 +3425,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         /// Sets the value of `required_nested_message`.
         pub fn set_required_nested_message(&mut self, v: NestedMessage) {
             self.cached_size.dirty();
-            self.required_nested_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.required_nested_message.set_owned(v);
         }
         /// Returns a mutable reference to `required_nested_message`, initializing it with default values if unset.
         pub fn required_nested_message_mut(&mut self) -> &mut NestedMessage {
@@ -3464,7 +3464,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         /// Sets the value of `required_foreign_message`.
         pub fn set_required_foreign_message(&mut self, v: ForeignMessageProto2) {
             self.cached_size.dirty();
-            self.required_foreign_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.required_foreign_message.set_owned(v);
         }
         /// Returns a mutable reference to `required_foreign_message`, initializing it with default values if unset.
         pub fn required_foreign_message_mut(&mut self) -> &mut ForeignMessageProto2 {
@@ -3610,7 +3610,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         /// Sets the value of `recursive_message`.
         pub fn set_recursive_message(&mut self, v: TestAllRequiredTypesProto2) {
             self.cached_size.dirty();
-            self.recursive_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.recursive_message.set_owned(v);
         }
         /// Returns a mutable reference to `recursive_message`, initializing it with default values if unset.
         pub fn recursive_message_mut(&mut self) -> &mut TestAllRequiredTypesProto2 {
@@ -3649,7 +3649,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         /// Sets the value of `optional_recursive_message`.
         pub fn set_optional_recursive_message(&mut self, v: TestAllRequiredTypesProto2) {
             self.cached_size.dirty();
-            self.optional_recursive_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.optional_recursive_message.set_owned(v);
         }
         /// Returns a mutable reference to `optional_recursive_message`, initializing it with default values if unset.
         pub fn optional_recursive_message_mut(&mut self) -> &mut TestAllRequiredTypesProto2 {
@@ -5978,7 +5978,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         /// Sets the value of `message_set_extension`.
         pub fn set_message_set_extension(&mut self, v: MessageSetCorrectExtension1) {
             self.cached_size.dirty();
-            self.message_set_extension = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.message_set_extension.set_owned(v);
         }
         /// Returns a mutable reference to `message_set_extension`, initializing it with default values if unset.
         pub fn message_set_extension_mut(&mut self) -> &mut MessageSetCorrectExtension1 {
@@ -6017,7 +6017,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         /// Sets the value of `message_set_extension`.
         pub fn set_message_set_extension_4135312(&mut self, v: MessageSetCorrectExtension2) {
             self.cached_size.dirty();
-            self.message_set_extension_4135312 = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.message_set_extension_4135312.set_owned(v);
         }
         /// Returns a mutable reference to `message_set_extension`, initializing it with default values if unset.
         pub fn message_set_extension_4135312_mut(&mut self) -> &mut MessageSetCorrectExtension2 {
@@ -7378,7 +7378,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         /// Sets the value of `corecursive`.
         pub fn set_corecursive(&mut self, v: TestAllRequiredTypesProto2) {
             self.cached_size.dirty();
-            self.corecursive = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.corecursive.set_owned(v);
         }
         /// Returns a mutable reference to `corecursive`, initializing it with default values if unset.
         pub fn corecursive_mut(&mut self) -> &mut TestAllRequiredTypesProto2 {
@@ -7417,7 +7417,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         /// Sets the value of `optional_corecursive`.
         pub fn set_optional_corecursive(&mut self, v: TestAllRequiredTypesProto2) {
             self.cached_size.dirty();
-            self.optional_corecursive = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.optional_corecursive.set_owned(v);
         }
         /// Returns a mutable reference to `optional_corecursive`, initializing it with default values if unset.
         pub fn optional_corecursive_mut(&mut self) -> &mut TestAllRequiredTypesProto2 {
@@ -8725,7 +8725,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         /// Sets the value of `optional_nested_message`.
         pub fn set_optional_nested_message(&mut self, v: TestAllTypesProto2NestedMessage) {
             self.cached_size.dirty();
-            self.optional_nested_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.optional_nested_message.set_owned(v);
         }
         /// Returns a mutable reference to `optional_nested_message`, initializing it with default values if unset.
         pub fn optional_nested_message_mut(&mut self) -> &mut TestAllTypesProto2NestedMessage {
@@ -8764,7 +8764,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         /// Sets the value of `optional_foreign_message`.
         pub fn set_optional_foreign_message(&mut self, v: ForeignMessageProto2) {
             self.cached_size.dirty();
-            self.optional_foreign_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.optional_foreign_message.set_owned(v);
         }
         /// Returns a mutable reference to `optional_foreign_message`, initializing it with default values if unset.
         pub fn optional_foreign_message_mut(&mut self) -> &mut ForeignMessageProto2 {
@@ -8913,7 +8913,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         /// Sets the value of `recursive_message`.
         pub fn set_recursive_message(&mut self, v: TestAllTypesProto2) {
             self.cached_size.dirty();
-            self.recursive_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.recursive_message.set_owned(v);
         }
         /// Returns a mutable reference to `recursive_message`, initializing it with default values if unset.
         pub fn recursive_message_mut(&mut self) -> &mut TestAllTypesProto2 {
@@ -10359,7 +10359,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             self.oneof_float = ::core::option::Option::None;
             self.oneof_double = ::core::option::Option::None;
             self.oneof_enum = ::core::option::Option::None;
-            self.oneof_nested_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.oneof_nested_message.set_owned(v);
         }
         /// Returns a mutable reference to `oneof_nested_message`, initializing it with default values if unset.
         pub fn oneof_nested_message_mut(&mut self) -> &mut TestAllTypesProto2NestedMessage {
@@ -11643,7 +11643,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         /// Sets the value of `message_set_correct`.
         pub fn set_message_set_correct(&mut self, v: TestAllTypesProto2MessageSetCorrect) {
             self.cached_size.dirty();
-            self.message_set_correct = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.message_set_correct.set_owned(v);
         }
         /// Returns a mutable reference to `message_set_correct`, initializing it with default values if unset.
         pub fn message_set_correct_mut(&mut self) -> &mut TestAllTypesProto2MessageSetCorrect {
@@ -21383,7 +21383,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             v: TestAllTypesProto2MessageSetCorrectExtension1,
         ) {
             self.cached_size.dirty();
-            self.message_set_extension = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.message_set_extension.set_owned(v);
         }
         /// Returns a mutable reference to `message_set_extension`, initializing it with default values if unset.
         pub fn message_set_extension_mut(
@@ -21431,7 +21431,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             v: TestAllTypesProto2MessageSetCorrectExtension2,
         ) {
             self.cached_size.dirty();
-            self.message_set_extension_4135312 = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.message_set_extension_4135312.set_owned(v);
         }
         /// Returns a mutable reference to `message_set_extension`, initializing it with default values if unset.
         pub fn message_set_extension_4135312_mut(
@@ -21470,7 +21470,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         /// Sets the value of `extension_with_oneof`.
         pub fn set_extension_with_oneof(&mut self, v: ExtensionWithOneof) {
             self.cached_size.dirty();
-            self.extension_with_oneof = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.extension_with_oneof.set_owned(v);
         }
         /// Returns a mutable reference to `extension_with_oneof`, initializing it with default values if unset.
         pub fn extension_with_oneof_mut(&mut self) -> &mut ExtensionWithOneof {
@@ -22575,7 +22575,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         /// Sets the value of `sub_msg`.
         pub fn set_sub_msg(&mut self, v: TestAllTypesProto2MessageSetCorrect) {
             self.cached_size.dirty();
-            self.sub_msg = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.sub_msg.set_owned(v);
         }
         /// Returns a mutable reference to `sub_msg`, initializing it with default values if unset.
         pub fn sub_msg_mut(&mut self) -> &mut TestAllTypesProto2MessageSetCorrect {
@@ -23512,7 +23512,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         /// Sets the value of `corecursive`.
         pub fn set_corecursive(&mut self, v: TestAllTypesProto2) {
             self.cached_size.dirty();
-            self.corecursive = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.corecursive.set_owned(v);
         }
         /// Returns a mutable reference to `corecursive`, initializing it with default values if unset.
         pub fn corecursive_mut(&mut self) -> &mut TestAllTypesProto2 {
@@ -23981,7 +23981,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             self.a3 = ::core::default::Default::default();
             self.a4 = ::core::default::Default::default();
             self.a5 = ::core::default::Default::default();
-            self.a1 = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.a1.set_owned(v);
         }
         /// Returns a mutable reference to `a1`, initializing it with default values if unset.
         pub fn a1_mut(&mut self) -> &mut A1 {
@@ -24023,7 +24023,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             self.a3 = ::core::default::Default::default();
             self.a4 = ::core::default::Default::default();
             self.a5 = ::core::default::Default::default();
-            self.a2 = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.a2.set_owned(v);
         }
         /// Returns a mutable reference to `a2`, initializing it with default values if unset.
         pub fn a2_mut(&mut self) -> &mut A2 {
@@ -24065,7 +24065,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             self.a2 = ::core::default::Default::default();
             self.a4 = ::core::default::Default::default();
             self.a5 = ::core::default::Default::default();
-            self.a3 = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.a3.set_owned(v);
         }
         /// Returns a mutable reference to `a3`, initializing it with default values if unset.
         pub fn a3_mut(&mut self) -> &mut A3 {
@@ -24107,7 +24107,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             self.a2 = ::core::default::Default::default();
             self.a3 = ::core::default::Default::default();
             self.a5 = ::core::default::Default::default();
-            self.a4 = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.a4.set_owned(v);
         }
         /// Returns a mutable reference to `a4`, initializing it with default values if unset.
         pub fn a4_mut(&mut self) -> &mut A4 {
@@ -24149,7 +24149,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             self.a2 = ::core::default::Default::default();
             self.a3 = ::core::default::Default::default();
             self.a4 = ::core::default::Default::default();
-            self.a5 = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.a5.set_owned(v);
         }
         /// Returns a mutable reference to `a5`, initializing it with default values if unset.
         pub fn a5_mut(&mut self) -> &mut A5 {
@@ -26670,7 +26670,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         /// Sets the value of `nested_message`.
         pub fn set_nested_message(&mut self, v: ForeignMessageProto2) {
             self.cached_size.dirty();
-            self.cold_mut().nested_message = ::pbrs::rt::LazyMsg::from_owned(v);
+            self.cold_mut().nested_message.set_owned(v);
         }
         /// Returns a mutable reference to `nested_message`, initializing it with default values if unset.
         pub fn nested_message_mut(&mut self) -> &mut ForeignMessageProto2 {
