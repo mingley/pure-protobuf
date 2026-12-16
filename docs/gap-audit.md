@@ -198,17 +198,19 @@ The [scoreboard](scoreboard.md#current-standing) indexes all 52 categories: A1â€
 
 ### Local compatibility checks on December 16
 
-On [`8282bf9`](https://github.com/mingley/pure-protobuf/commit/8282bf904fac5975ccac1f9be327d743db251c6b),
-[Google v35.1 conformance](evidence/kernel-packed-decode/by-value/conformance.json)
+On [`d253c78`](https://github.com/mingley/pure-protobuf/commit/d253c78546068af7a6fe9800353f4bf9bc71c50a),
+[Google v35.1 conformance](evidence/packed-setter-20261216/conformance.json)
 passed 5,631 binary/JSON and 909 text cases in each of three runs through
 Edition 2023. The same runtime passed 248 tests in 19 upstream Rust suites
 and one local suite with [seven documented exclusions](../scripts/test-rust-out-shared.sh).
 
-[Live gRPC checks](evidence/grpc-endpoints-20261216/interop.json) used
+[Live gRPC checks](evidence/packed-setter-20261216/interop.json) used
 debug binaries on that runtime. These counts include repeated cases
 across directions. No run failed or needed a retry. Unsupported cases
 cover compression and Tonic client cancellation after the first reply.
 The broader 69-case registry above remains a separate requirement.
+The [prior conformance](evidence/kernel-packed-decode/by-value/conformance.json)
+and [interop](evidence/grpc-endpoints-20261216/interop.json) records cover `8282bf9`.
 
 | Peer profile | Passed | Unsupported |
 | --- | ---: | ---: |
