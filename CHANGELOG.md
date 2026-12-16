@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs` saves a buffer growth on the [first write of 9–16 short packed
+  int64 values](docs/evidence/packed-first-write-20261216/README.md).
+  Building and serializing 16 small IDs used five allocation requests,
+  down from six. Existing output buffers keep their current growth policy.
+
 - `scripts/conformance.sh --testee rust-out` now runs Google's generated
   Rust program and records a separate result. The selector previously
   ran the native program. [Compare coverage and known failures](docs/evidence/kernel-byte-runs/conformance.md).

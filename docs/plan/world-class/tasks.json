@@ -6134,6 +6134,56 @@
    "notes": "Track 3 implementation plan: switch PackedInner.encoded (src/packed.rs:192) from OnceLock<Vec<u8>> to OnceLock<ProtoBytes> (<=23B inline SSO) and borrow decoded slices directly on little-endian C::MEMCPY_SAFE fixed-width types instead of materializing a duplicate byte cache on fresh encode."
   },
   {
+   "id": "PK-14s",
+   "title": "Avoid the first redundant growth when writing 9–16 packed int64 IDs",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/packed.rs",
+    "src/packed/wire_tests.rs"
+   ],
+   "write": [
+    "src/packed.rs",
+    "src/packed/wire_tests.rs",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks/running.md",
+    "docs/evidence/packed-first-write-20261216/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Check the first generated int64 write at the eight- and sixteen-byte boundaries. Match scalar growth with no change to the wire or caller-supplied buffers.",
+   "accept": [
+    "Check the first generated int64 write at the eight- and sixteen-byte boundaries. Match scalar growth with no change to the wire or caller-supplied buffers.",
+    "Check negative, nine-byte and mixed IDs. Compare the same generated consumer with Prost, including parse and append controls and repeated baselines."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "68e6b13 from 574b01d. bash docs/evidence/packed-first-write-20261216/replay.sh checks both trials. The first slowed down nine-byte values and was held. The retained writer passed the scalar growth and wire test across 8,640 splits, widths and lengths.",
+    "16 small IDs used 5 allocation requests instead of 6. First write took 79.12 ns against 77.39 ns for Prost. The runtime setter alone still takes 31.36 vs 10.53 ns. All 23 longer controls stayed below +1%. Keep PK-14 open for cached and large writes."
+   ]
+  },
+  {
    "id": "PK-14r",
    "title": "Check whether inlining generated packed setters helps the surrounding application",
    "lane": "PK",
@@ -19067,6 +19117,47 @@
    ],
    "relates": [
     "SB-01"
+   ]
+  },
+  {
+   "id": "CL-09g",
+   "title": "Locate allocation sites on a minimal unary response from grpc-go",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/cl-09g/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure generated Rust unary calls against the SX grpc-go server on plaintext and TLS. Independently decode response headers and trailers.",
+   "accept": [
+    "Measure generated Rust unary calls against the SX grpc-go server on plaintext and TLS. Independently decode response headers and trailers.",
+    "Validate payloads and status. Count header map and metadata allocations across the full process lifetime. Exclude profiled rates from endpoint comparisons."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C1",
+    "C3",
+    "D1"
+   ],
+   "relates": [
+    "CL-09"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "python3 -B docs/evidence/cl-09g/replay.py validates three responses per protocol and replay of both allocation profiles from the d4465f7 client, unchanged through 574b01d. Across 2,164 plaintext and 6,631 TLS frames the client allocated two 48-byte metadata boxes per call, plus four header map clone allocations per call after the first.",
+    "The map reuse patch is an unbuilt experiment. Isolate initial fields from trailers and test retained memory, worker handoff, metadata variation and malformed peers before measuring speed."
    ]
   },
   {

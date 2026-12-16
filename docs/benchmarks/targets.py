@@ -83,20 +83,29 @@ def setters():
     yield from packed()
 
 
-def packed_sizes():
+def packed_runs():
     suite = EVIDENCE / "packed-split-20261216"
-    return run_path(str(suite / "common.py"))["measure"].CASES
+    old = run_path(str(suite / "common.py"))["measure"].CASES
+    recent = EVIDENCE / "packed-first-write-20261216"
+    sizes = run_path(str(recent / "times.py"))["CASES"]
+    require(len(old.keys() | sizes.keys()) == 22 and len(sizes) == 14, "changed packed workloads")
+    return ((EVIDENCE / "packed-push-20261216/paired.csv.gz", old),
+            (recent / "refined/paired.csv.gz", sizes))
 
 
 def packed():
-    path = EVIDENCE / "packed-push-20261216/paired.csv.gz"
-    with gzip.open(path, "rt") as f:
-        yield from setter_pairs(f, packed_sizes(), 16, "packed IDs")
+    # Validate both runs in full. Use only the latest complete pairs per case.
+    current = {}
+    for path, sizes in packed_runs():
+        with gzip.open(path, "rt") as f:
+            for row in setter_pairs(f, sizes, 16, "packed IDs"):
+                current[row[2]] = row
+    yield from current.values()
 
 
 def packed_table():
     """Use the same population for the headline table and the per-case targets."""
-    sizes = packed_sizes()
+    sizes = {k: n for _, run in packed_runs() for k, n in run.items()}
     data = {case: pairs for _, _, case, pairs in packed()}
     print("| Operation | pbrs ns | Prost ns | Prost / pbrs |")
     print("| --- | ---: | ---: | ---: |")
@@ -104,7 +113,9 @@ def packed_table():
                         ("read256", "Parse and sum all 256 IDs"),
                         ("constset256", "Build 256 IDs from a constant range"),
                         ("constset16", "Build 16 IDs from a constant range"),
-                        ("push1", "Push one ID into a fresh message")):
+                        ("push1", "Push one ID into a fresh message"),
+                        ("first9", "Build and serialize 9 IDs"),
+                        ("first16", "Build and serialize 16 IDs")):
         samples = data[case]
         a, b = (median(series) / sizes[case] for series in zip(*samples, strict=True))
         faster = "**{:.2f}**"

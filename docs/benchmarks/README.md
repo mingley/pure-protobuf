@@ -39,7 +39,7 @@ Latency at equal load, throughput at a shared p99 limit and independent-host qua
 | Prost 0.14.4 | time | 12/140 | 7/140 | 42/420 | — |
 | Prost 0.14.4 · mutation | time | 0/4 | 0/4 | 0/12 | — |
 | Prost 0.14.4 · nested | CPU | 0/8 | 0/8 | 0/64 | — |
-| Prost 0.14.4 · packed IDs | CPU | 3/17 | 2/17 | 64/272 | — |
+| Prost 0.14.4 · packed IDs | CPU | 3/22 | 2/22 | 81/352 | — |
 | C upb 35.1 · parse | CPU | 0/21 | 0/21 | 48/696 | — |
 | C upb 35.1 · bytes and strings | CPU | 0/23 | 0/23 | 0/792 | — |
 | C upb 35.1 · write | CPU | 0/4 | 0/4 | 0/48 | — |
@@ -84,25 +84,27 @@ the first encode took **76 vs 969 ns**, decode and sum took **248 vs
 767 ns**, and building from scratch took **100 vs 57 ns**. pbrs can
 reuse packed data after parsing. A fresh build cannot.
 
-**Packed IDs.** The [17-case run at `e251466`](../evidence/packed-push-20261216/README.md)
-compares generated messages with Prost 0.14.4. Pushing the first ID
-fell from 26.99 to 24.10 ns. A separate runtime-sized 256-ID setter
-took 1.62% more CPU in a longer check. Both parse rows and repeated
-encoding of 16 IDs reached 2× in all 16 pairs. The second row forces
-a full read of the decoded values.
+**Packed IDs.** [Building and serializing 16 IDs](../evidence/packed-first-write-20261216/README.md)
+now takes five allocations, down from six. Prost is still slightly faster
+on that operation. Parsing and dropping the message skips most of the
+work of reading its IDs, so the second row also sums every value.
 
-This build omits bundled conformance messages. It uses the same generated
-sources as the [default build](../evidence/packed-setter-20261216/README.md).
-Only the first push changed in this test. Compare the two builds within
-each study.
+For each operation, the table uses the latest complete set of 16 pairs
+against Prost 0.14.4. [`68e6b13`](../evidence/packed-first-write-20261216/README.md)
+covers 14 operations including first writes, parsing and the 16-ID build.
+[`e251466`](../evidence/packed-push-20261216/README.md) supplies the other
+eight, including the sum, the 256-ID build and the first push. Both
+studies use generated Rust without bundled conformance messages.
 
 | Operation | pbrs ns | Prost ns | Prost / pbrs |
 | --- | ---: | ---: | ---: |
-| Parse 256 IDs and drop | **72.01** | 896.63 | 12.39× |
+| Parse 256 IDs and drop | **70.69** | 914.00 | 12.66× |
 | Parse and sum all 256 IDs | **239.75** | 908.16 | 3.76× |
 | Build 256 IDs from a constant range | 80.79 | **52.88** | 0.66× |
-| Build 16 IDs from a constant range | 31.38 | **8.32** | 0.26× |
+| Build 16 IDs from a constant range | 31.70 | **8.21** | 0.26× |
 | Push one ID into a fresh message | 24.10 | **20.11** | 0.85× |
+| Build and serialize 9 IDs | 73.33 | **52.75** | 0.72× |
+| Build and serialize 16 IDs | 79.12 | **77.39** | 0.98× |
 
 **Why keep the current setter?** [Inlining it](../evidence/packed-inline-20261216/README.md)
 cut 16-ID construction from 31.65 to 22.89 ns. In two application

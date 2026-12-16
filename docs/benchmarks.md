@@ -79,6 +79,7 @@ also remains open.
 
 | Operation | Previous pbrs | Updated pbrs | What to watch |
 | --- | ---: | ---: | --- |
+| [Build and serialize 16 IDs](evidence/packed-first-write-20261216/README.md) | 85.23 ns | 79.12 ns | Generated Rust, first write. Prost took 77.39 ns. |
 | [Client upload buffer](evidence/cl-09a/README.md), default queue | 4,608 B | 1,152 B | Initial buffer only. Concurrent refill can cost one extra growth. |
 | [New upload / bidi RPC](evidence/sv-09a/README.md), server allocations | 8 / 9 | 7 / 8 | Poll frames grew by 704 / 3,856 B. Timing was inconclusive. |
 | [Closed upload](evidence/cl-09c/README.md), 16 queued 54-byte messages | 23 | 21 | Client allocation requests per upload. |
@@ -91,6 +92,11 @@ led on booleans at 2.31× for parse and 1.40× for write. Fixed32 writes
 were close. C still led on fixed64 and mixed messages. The target is
 2× on each. Server setup savings occur once per RPC. SX counts exchanges
 on open streams, so setup savings cannot explain its throughput results.
+
+[Client allocations against grpc-go](evidence/cl-09g/README.md) include
+two metadata boxes per successful unary call on both plaintext and TLS.
+The [SX timings](benchmarks/README.md#sx-workloads) use separate runs with
+profiling off.
 
 ## Prost and Tonic results
 

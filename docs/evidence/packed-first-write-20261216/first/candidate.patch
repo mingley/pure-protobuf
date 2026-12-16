@@ -1,0 +1,46 @@
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -83,5 +83,13 @@
+     const INITIAL: usize = 8;
+-    // For short one-byte runs the estimate can cost more than the one
+-    // growth it avoids. Leave existing buffers to their caller too.
+-    if elems.len() <= 2 * INITIAL || out.capacity() != 0 {
++    if elems.len() <= INITIAL || out.capacity() != 0 {
++        return;
++    }
++    if elems.len() <= 2 * INITIAL {
++        // Nine values must outgrow eight bytes. If none of the first
++        // nine needs more than eight bytes, that first growth always
++        // goes to sixteen. Skip the smaller allocation in that case.
++        let bits = elems[..=INITIAL].iter().fold(0, |bits, &v| bits | v);
++        if (bits as u64) < 1 << 56 {
++            out.reserve(2 * INITIAL);
++        }
+         return;
+--- a/src/packed/wire_tests.rs
++++ b/src/packed/wire_tests.rs
+@@ -899,2 +899,24 @@
+ #[test]
++fn short_int64_reservation_matches_scalar_growth() {
++    // Eight single-byte IDs followed by a nine- or ten-byte value grow
++    // directly to 17 or 18 bytes. Reserving 16 would overshoot to 32.
++    for len in 8..=17 {
++        for index in 0..len {
++            for value in [127, 128, (1 << 56) - 1, 1 << 56, -1, i64::MIN] {
++                let mut ids = vec![127; len];
++                ids[index] = value;
++                let mut expected = Vec::new();
++                for &v in &ids {
++                    encode_varint(&mut expected, v as u64);
++                }
++                let mut actual = Vec::new();
++                VarintI64::encode(&ids, &mut actual);
++                assert_eq!(actual, expected, "{ids:?}");
++                assert_eq!(actual.capacity(), expected.capacity(), "{ids:?}");
++            }
++        }
++    }
++}
++
++#[test]
+ fn short_uint32_runs_match_scalar_growth_and_partial_errors() {

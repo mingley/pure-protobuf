@@ -4,6 +4,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from runpy import run_path
+import gzip
 import subprocess
 import sys
 import unittest
@@ -50,6 +51,16 @@ class Targets(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 read(invalid)
 
+    def test_overlapping_packed_reads_use_only_the_latest_complete_run(self):
+        old, recent = targets.packed_runs()
+        rows = list(targets.packed())
+        self.assertEqual(len(rows), 22)
+        by_case = {name: pairs for _, _, name, pairs in rows}
+        for case, (path, sizes) in (("parse256", recent), ("first9", recent), ("read256", old)):
+            with gzip.open(path, "rt") as f:
+                samples = {k: v for _, _, k, v in targets.setter_pairs(f, sizes, 16, "packed IDs")}
+            self.assertEqual(by_case[case], samples[case])
+
     def test_truncated_kernel_and_repeated_codec_order(self):
         reader = Path.read_text
 
@@ -92,7 +103,6 @@ class Targets(unittest.TestCase):
     def test_published_packed_comparison(self):
         table = subprocess.check_output([sys.executable, "-B", targets.__file__, "--packed"], text=True)
         self.assertIn(table.strip(), Path("docs/benchmarks/README.md").read_text())
-        self.assertEqual(len(list(targets.packed())), 17)
 
     def test_published_kernel_comparisons(self):
         tables = subprocess.check_output([sys.executable, "-B", targets.__file__, "--kernel"], text=True)
