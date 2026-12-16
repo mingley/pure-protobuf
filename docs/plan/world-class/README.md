@@ -1,10 +1,13 @@
 # gRPC performance plan
 
 Use the [per-case report](../../benchmarks/README.md) to find the biggest
-losses. The [minimum target](../../scoreboard.md#product-goals) is **2×**
-C upb and Prost on equivalent operations and **2×** Tonic throughput with
-half the latency for the client and server independently. The stretch goal
-for Prost and Tonic is 3×. A win on one workload cannot offset another loss.
+losses. Prioritize the Google-generated kernel and gRPC server, then the
+client. Keep independent work on bindings, reflection and interoperability
+moving in parallel. The [minimum target](../../scoreboard.md#product-goals)
+is **1.5× in every case** against C upb, Prost and Tonic. Measure client
+and server independently. Require 1.5× successful throughput at the same
+p99 and error limits and at most two thirds of Tonic’s p50 and p99 at equal
+offered load. Keep 2× and 3× as stretch goals.
 Measure CPU and allocations, preserve protocol behavior and resource limits,
 and publish the workload, peers and results, including losses.
 

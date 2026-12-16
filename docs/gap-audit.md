@@ -1,8 +1,10 @@
 # Performance and functional gap audit
 
-**December 16, 2026** · The [2× target](benchmarks/README.md#target-coverage)
+**December 16, 2026** · The [1.5× target](benchmarks/README.md#target-coverage)
 remains open for the Google kernel, generated Rust, reflection and both
-gRPC endpoints. The tables below give the measured losses, the next
+gRPC endpoints. Prioritize the kernel and server, followed by the client.
+Keep the independent Rust bindings and interoperability work in parallel.
+The tables below give the measured losses, the next
 experiment and the checks a change must pass.
 
 <details>
@@ -46,9 +48,9 @@ same-codec transport results use `a1ee165`.
 
 | Surface | Product target | Current standing |
 | --- | --- | --- |
-| Google-generated protobuf wire kernel | At least 2× direct C upb and 1.5× generated C++ for every applicable equivalent operation. | Simple known fields and five clone shapes miss the target. Some official API and field semantics still differ. |
-| Native Rust bindings | At least 2× Prost per generated operation, with native descriptors and reflection. Compare dynamic operations with `prost-reflect`. | At `754d694`, [12 of 140 comparisons](benchmarks/README.md#generated-rust) reached 2× in all three processes and seven reached 3×. Prost won 60, including 23 construction cases. Several generated schema shapes and migration APIs are incomplete. |
-| Native gRPC client **and** server | Each endpoint sustains at least 2× Tonic's successful throughput at the same tail/error budget and at most half of its p50 and p99 at the same offered load. | [Neither endpoint reached 2× throughput alone](evidence/grpc-endpoints-20261216/README.md). The streaming server has measured losses. Production/parity and independent-host comparisons remain open. |
+| Google-generated protobuf wire kernel | At least 1.5× direct C upb and 1.5× generated C++ for every applicable equivalent operation. | Simple known fields and five clone shapes miss the target. Some official API and field semantics still differ. |
+| Native Rust bindings | At least 1.5× Prost per generated operation, with native descriptors and reflection. Compare dynamic operations with `prost-reflect`. | At `754d694`, [33 of 140 comparisons](benchmarks/README.md#target-coverage) reached 1.5× in all three processes. Twelve reached 2× and seven reached 3×. Prost won 60, including 23 construction cases. Several generated schema shapes and migration APIs are incomplete. |
+| Native gRPC client **and** server | Each endpoint sustains at least 1.5× Tonic's successful throughput at the same tail/error budget and at most two thirds of its p50 and p99 at the same offered load. | In the [same-codec comparison](evidence/grpc-endpoints-20261216/README.md), 0/8 client and 0/8 server workloads reached 1.5× throughput on every repeat. The streaming server has measured losses. Production/parity and independent-host comparisons remain open. |
 
 In the tables, **tested** means a named consumer or peer passed the stated scope. **Partial** means a subset has evidence. **Missing** means there is a source-level absence or a concrete counterexample. **Unmeasured** covers a comparison without qualifying evidence. **Boundary** records an explicit product or upstream scope decision. A skipped case or absent artifact remains visible. The dated references distinguish an executed observation from source inspection.
 
@@ -57,13 +59,13 @@ In the tables, **tested** means a named consumer or peer passed the stated scope
 [Replay the Rust comparisons](../bench/sx/README.md) before changing
 the runtime. [SX's pinned benchmark](https://git.swipelab.com/sx/sx/src/commit/a120d8b1b4f27cb8e48ce96fc52770d29e4b3e1e/bench/BENCH-GRPC.md)
 scores 50 cases by their best competitor. The goal is to lead each case,
-with the 2× minimum and 3× stretch goal tracked separately for Prost and Tonic. All current
+with the 1.5× minimum and 2× and 3× stretch goals tracked separately for Prost and Tonic. All current
 measurements are local dev-loop data.
 
 | SX cases | Evidence | Next test |
 | --- | --- | --- |
 | 10 codec | **Partial.** [`853f2df`](evidence/sx-child-windows/README.md#standard-sx-results) led Prost 0.14.6 in 60/60 pairs on reconstructed inputs. 17/60 reached 3×. Only Numbers decode and encode did so by median in both orders. Large decode was closest at 1.10–1.18×. | [PK-33q](evidence/sx-inline-strings/README.md) brought shared Nested full reads to 1.03× Prost. Measure child allocations and borrowed forwarding next. Keep [split runs](evidence/sx-count-read/README.md#which-results-repeated) and [long string writes](evidence/sx-strings-runs/screen/README.md#what-changed-for-writes) in scope. SB-34b needs pinned SX, upb, C++ and Go on one host. |
-| 16 server | **Partial.** [SB-34a at `3f13d5a`](evidence/sx-server/README.md) covers eight one-core workloads against Tonic 0.14.9. At 128 in flight, paired median throughput led by 1.54–2.66×. None reached 2× in all three repeats. Single-flight TLS streaming trails. | [RX-13](evidence/sx-frame-growth/README.md) traced 54-byte buffer growth to the next read. Reclaiming before handoff hurt throughput. Measure copy cost before revisiting. Repeat latency losses in both server orders. [The six-server reporter](../bench/sx/README.md#score-all-six-servers) accepts upstream records and requires a complete fresh grid. SB-34b needs one and four cores against all peers with independent load cores. |
+| 16 server | **Partial.** [SB-34a at `3f13d5a`](evidence/sx-server/README.md) covers eight one-core workloads against Tonic 0.14.9. Across both loads, 3/8 cases reached 1.5× in every repeat. At 128 in flight, paired median throughput led by 1.54–2.66×. None reached 2× in all three repeats. Single-flight TLS streaming trails. | [RX-13](evidence/sx-frame-growth/README.md) traced 54-byte buffer growth to the next read. Reclaiming before handoff hurt throughput. Measure copy cost before revisiting. Repeat latency losses in both server orders. [The six-server reporter](../bench/sx/README.md#score-all-six-servers) accepts upstream records and requires a complete fresh grid. SB-34b needs one and four cores against all peers with independent load cores. |
 | 24 client | **Partial.** On [Tonic](evidence/sx-client/README.md), `c360bdf` led Tonic in 7/8 medians and raw h2 in 2/8. [RX-10e](evidence/sx-client-stream/README.md) split six additional single-stream pairs evenly. With [grpc-go as server](evidence/sx-client-go/README.md), `d4465f7` led Tonic in 7/8 paired medians (15/24 pairs) and raw h2 in 4/8 medians. [SB-34j](benchmarks/running.md#find-the-largest-gaps) found lower client CPU than raw h2 in 6/24 Tonic-server pairs and 7/24 grpc-go pairs. [CL-09h](evidence/cl-09h/README.md) adds 12/16 throughput wins against Tonic on unary at `071d571`. [CL-09i](evidence/cl-09i/README.md) recorded 16/16 at `af77c38` with three server cores and one client core. [The report](benchmarks/targets.py) scores each run independently. | RX-10. Instrument client and server wake-to-run time on isolated cores. Repeat the same revision across both servers and require load-generator headroom. SB-34c still needs the eight C++ callback cases, the native SX client and the standard load-generator layout. |
 
 SB-34d tracks independent verification and one upstream submission

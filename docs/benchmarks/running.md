@@ -4,7 +4,7 @@
 
 ## Find the largest gaps
 
-From the repository root, replay the [2× target table](README.md#target-coverage)
+From the repository root, replay the [1.5× target table](README.md#target-coverage)
 with Python 3.12. These commands read the pinned captures locally without
 building crates or sending requests.
 
@@ -19,8 +19,8 @@ python3 -B docs/benchmarks/targets.py --cases
 ```
 
 The last command ranks each operation by its worst repeat. Start with a
-ratio below 1 to investigate a loss. A ratio of 2 means half the time or
-twice the successful throughput, depending on the metric. Compare latency
+ratio below 1 to investigate a loss. A ratio of 1.5 means two thirds of
+the peer's time or 50% more successful throughput, depending on the metric. Compare latency
 and throughput separately.
 
 For SX client CPU, filter the last report with `grep 'raw h2.*CPU'`.

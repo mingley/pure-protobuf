@@ -1,6 +1,6 @@
 # Performance at a glance
 
-**December 16, 2026** · [2× target](#target-coverage) · [Reproduce](running.md) · [SX commands](../../bench/sx/README.md) · [All studies](../benchmarks.md) · [Open gaps](../gap-audit.md)
+**December 16, 2026** · [1.5× target](#target-coverage) · [Reproduce](running.md) · [SX commands](../../bench/sx/README.md) · [All studies](../benchmarks.md) · [Open gaps](../gap-audit.md)
 
 | What you run | pbrs | Comparison | Result |
 | --- | ---: | ---: | --- |
@@ -32,41 +32,41 @@ rates and lower times are better. No workload has completed the
 Use [the report](targets.py) to find the biggest gaps. Run
 `python3 -B docs/benchmarks/targets.py --overview` to rebuild this table.
 Omit the flag for operations or use `--cases` for the slowest cases first.
-The minimum is 2× on every matching workload. We also track 3× as a stretch goal.
+The minimum is **1.5× on every matching workload**. We also track 2× and 3× as stretch goals.
 
 Local results only. Throughput uses pbrs / peer. Time, latency and CPU use peer / pbrs.
-A case counts only if every repeat meets the target before rounding. Pair counts show individual repeats.
-Latency at equal load, throughput at a shared p99 limit and independent-host qualification remain open.
+The target is 1.5× in every repeat before rounding. Pair counts show individual repeats.
+RPC p99 uses each endpoint's achieved rate. Equal-load latency, throughput at a shared p99 limit and independent-host qualification remain open.
 
-| Comparison | Measure | ≥2× every repeat | ≥3× every repeat | ≥2× pairs | p99 ≤ half every repeat |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Prost 0.14.4 | time | 12/140 | 7/140 | 42/420 | — |
-| Prost 0.14.4 · mutation | time | 0/4 | 0/4 | 0/12 | — |
-| Prost 0.14.4 · nested | CPU | 0/8 | 0/8 | 0/64 | — |
-| Prost 0.14.4 · packed IDs | CPU | 3/22 | 2/22 | 81/352 | — |
-| Prost 0.14.4 · small messages | CPU | 0/14 | 0/14 | 1/672 | — |
-| Prost 0.14.4 · string setters | CPU | 0/24 | 0/24 | 2/2304 | — |
-| C upb 35.1 · parse | CPU | 0/25 | 0/25 | 71/1104 | — |
-| C upb 35.1 · bytes and strings | CPU | 0/23 | 0/23 | 48/1080 | — |
-| C upb 35.1 · packed int64 | CPU | 0/24 | 0/24 | 0/672 | — |
-| C upb 35.1 · write | CPU | 0/4 | 0/4 | 4/96 | — |
-| C upb 35.1 · indexed set | CPU | 0/13 | 0/13 | 0/208 | — |
-| C upb 35.1 · mutable views | CPU | 0/4 | 0/4 | 1/192 | — |
-| prost-reflect 0.16.5 | p50 | 0/76 | 0/76 | 0/912 | 0/76 |
-| Tonic 0.14.6 · client | throughput | 0/8 | 0/8 | 0/32 | 0/8 |
-| Tonic 0.14.6 · server | throughput | 0/8 | 0/8 | 0/32 | 0/8 |
-| Tonic 0.14.6 · both | throughput | 0/4 | 0/4 | 3/16 | 0/4 |
-| SX · Prost 0.14.6 | time | 4/10 | 2/10 | 24/60 | — |
-| SX · Prost 0.14.6 · full reads | p50 | 0/4 | 0/4 | 0/24 | — |
-| SX · Tonic 0.14.9 server | throughput | 0/8 | 0/8 | 6/24 | 0/8 |
-| SX · Tonic 0.14.9 client → Tonic | throughput | 0/8 | 0/8 | 0/24 | 0/8 |
-| SX · raw h2 → Tonic | throughput | 0/8 | 0/8 | 0/24 | 0/8 |
-| SX · Tonic 0.14.9 client → grpc-go | throughput | 0/8 | 0/8 | 0/24 | 0/8 |
-| SX · raw h2 → grpc-go | throughput | 0/8 | 0/8 | 0/24 | 0/8 |
-| SX · Tonic 0.14.9 → grpc-go · unary follow-up | throughput | 0/4 | 0/4 | 0/16 | 0/4 |
-| SX · Tonic 0.14.9 → grpc-go · three server cores | throughput | 0/4 | 0/4 | 0/16 | 0/4 |
+| Comparison | Measure | ≥1.5× every repeat | ≥1.5× pairs | p99 ≤ ⅔ every repeat | ≥2× every repeat | ≥3× every repeat |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Prost 0.14.4 | time | 33/140 | 108/420 | — | 12/140 | 7/140 |
+| Prost 0.14.4 · mutation | time | 3/4 | 9/12 | — | 0/4 | 0/4 |
+| Prost 0.14.4 · nested | CPU | 0/8 | 0/64 | — | 0/8 | 0/8 |
+| Prost 0.14.4 · packed IDs | CPU | 6/22 | 96/352 | — | 3/22 | 2/22 |
+| Prost 0.14.4 · small messages | CPU | 0/14 | 6/672 | — | 0/14 | 0/14 |
+| Prost 0.14.4 · string setters | CPU | 0/24 | 15/2304 | — | 0/24 | 0/24 |
+| C upb 35.1 · parse | CPU | 1/25 | 74/1104 | — | 0/25 | 0/25 |
+| C upb 35.1 · bytes and strings | CPU | 1/23 | 54/1080 | — | 0/23 | 0/23 |
+| C upb 35.1 · packed int64 | CPU | 0/24 | 24/672 | — | 0/24 | 0/24 |
+| C upb 35.1 · write | CPU | 1/4 | 25/96 | — | 0/4 | 0/4 |
+| C upb 35.1 · indexed set | CPU | 0/13 | 0/208 | — | 0/13 | 0/13 |
+| C upb 35.1 · mutable views | CPU | 0/4 | 1/192 | — | 0/4 | 0/4 |
+| prost-reflect 0.16.5 | p50 | 0/76 | 0/912 | 0/76 | 0/76 | 0/76 |
+| Tonic 0.14.6 · client | throughput | 0/8 | 6/32 | 0/8 | 0/8 | 0/8 |
+| Tonic 0.14.6 · server | throughput | 0/8 | 4/32 | 0/8 | 0/8 | 0/8 |
+| Tonic 0.14.6 · both | throughput | 1/4 | 8/16 | 0/4 | 0/4 | 0/4 |
+| SX · Prost 0.14.6 | time | 6/10 | 42/60 | — | 4/10 | 2/10 |
+| SX · Prost 0.14.6 · full reads | p50 | 0/4 | 0/24 | — | 0/4 | 0/4 |
+| SX · Tonic 0.14.9 server | throughput | 3/8 | 12/24 | 0/8 | 0/8 | 0/8 |
+| SX · Tonic 0.14.9 client → Tonic | throughput | 0/8 | 1/24 | 1/8 | 0/8 | 0/8 |
+| SX · raw h2 → Tonic | throughput | 0/8 | 1/24 | 0/8 | 0/8 | 0/8 |
+| SX · Tonic 0.14.9 client → grpc-go | throughput | 0/8 | 0/24 | 0/8 | 0/8 | 0/8 |
+| SX · raw h2 → grpc-go | throughput | 0/8 | 0/24 | 0/8 | 0/8 | 0/8 |
+| SX · Tonic 0.14.9 → grpc-go · unary follow-up | throughput | 0/4 | 0/16 | 0/4 | 0/4 | 0/4 |
+| SX · Tonic 0.14.9 → grpc-go · three server cores | throughput | 0/4 | 1/16 | 0/4 | 0/4 | 0/4 |
 
-In the three owned-output runs, 14/140, 15/140 and 13/140 comparisons reached 2×.
+In the three owned-output runs, 36/140, 36/140 and 36/140 comparisons reached 1.5×.
 
 The [Prost survey](#generated-rust) includes one handwritten control.
 Mutation reuses a buffer. [Reflection](#reflection) covers the 76 inputs

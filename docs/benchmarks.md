@@ -11,7 +11,7 @@
 | [Reflection vs prost-reflect](benchmarks/README.md#reflection) | 16 ignored fields took 2,729 vs 1,242 ns p50 |
 | [Setup costs](benchmarks/README.md#changes-since-the-endpoint-benchmarks) | [Repeated unary calls](evidence/cl-09e/README.md) used 13.43 → 12.03 client allocations per RPC at eight in flight |
 
-[**2× coverage by peer**](benchmarks/README.md#target-coverage) · [Parse](evidence/kernel-empty-bytes/README.md) · [Write](evidence/kernel-packed-writes/sparse/README.md) · [Packed IDs](evidence/packed-first-write-20261216/README.md) · [Setter tradeoff](evidence/packed-inline-20261216/README.md) · [Nested builders](evidence/child-setters/README.md) · [Upload buffers](evidence/cl-09c/README.md)
+[**1.5× coverage by peer**](benchmarks/README.md#target-coverage) · [Parse](evidence/kernel-empty-bytes/README.md) · [Write](evidence/kernel-packed-writes/sparse/README.md) · [Packed IDs](evidence/packed-first-write-20261216/README.md) · [Setter tradeoff](evidence/packed-inline-20261216/README.md) · [Nested builders](evidence/child-setters/README.md) · [Upload buffers](evidence/cl-09c/README.md)
 
 ## SX results
 
@@ -119,7 +119,7 @@ Against [C upb 35.1](benchmarks/README.md#google-wire-kernel), pbrs
 led on booleans at 2.37× for parse and 1.77× for write. Both fixed-width
 writes were close. C led on mixed messages.
 [Six fixed64 loops](evidence/kernel-fixed-storage/fixed64/README.md)
-lost every pair against the existing Rust loop. The target is 2× on each.
+lost every pair against the existing Rust loop. The minimum target is 1.5× on each.
 Server setup savings occur once per RPC. SX counts exchanges
 on open streams, so setup savings cannot explain its throughput results.
 

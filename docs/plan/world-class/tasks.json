@@ -26589,6 +26589,57 @@
    "implementer": "Codex"
   },
   {
+   "id": "SB-34k",
+   "title": "Track the 1.5× minimum per operation and endpoint",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/benchmarks/targets.py"
+   ],
+   "write": [
+    "README.md",
+    "TODO.md",
+    "docs/ROADMAP.md",
+    "docs/benchmark-contract.md",
+    "docs/scoreboard.md",
+    "docs/plan/README.md",
+    "docs/plan/world-class/README.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks/running.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Score 1.5× before rounding on every repeat. Keep the 2× and 3× counts, separate endpoint results and mark missing equal-load qualification.",
+   "accept": [
+    "Test the boundary at exactly 1.5×, including inverse p99 ratios. Verify the public table against local archives.",
+    "Prioritize the Google-generated kernel and the server, then the client. Keep features, conformance and multi-host gates."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5"
+   ],
+   "relates": [
+    "SB-34"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "python3 -B docs/benchmarks/test_targets.py passed 22 tests. cargo test --locked --offline -p pbrs --test documentation passed 29 tests.",
+    "At the new floor, 33/140 in the Prost survey, 3/8 SX server and 0/8 each for matched-codec Tonic server and client cleared every throughput or time repeat. The listed rates do not qualify matched-latency claims."
+   ]
+  },
+  {
    "id": "SB-34j",
    "title": "Compare raw h2 client CPU with pbrs in the SX tables",
    "lane": "SB",

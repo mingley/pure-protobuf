@@ -475,13 +475,17 @@ def scores():
     return result
 
 
+TARGET = 1.5
+
+
 def hits(values, threshold):
     return f"{sum(v >= threshold for v in values)}/{len(values)}"
 
 
 def overview(results):
-    print("| Comparison | Measure | ≥2× every repeat | ≥3× every repeat | ≥2× pairs | p99 ≤ half every repeat |")
-    print("| --- | --- | ---: | ---: | ---: | ---: |")
+    print("| Comparison | Measure | ≥1.5× every repeat | ≥1.5× pairs | p99 ≤ ⅔ every repeat "
+          "| ≥2× every repeat | ≥3× every repeat |")
+    print("| --- | --- | ---: | ---: | ---: | ---: | ---: |")
     for title in dict.fromkeys(t for t, _ in results):
         metrics = {m: cases for (t, m), cases in results.items() if t == title}
         key = next((m for m in ("throughput", "p50", "CPU") if m in metrics), None)
@@ -489,26 +493,30 @@ def overview(results):
         values = [pairs for cases in groups for pairs in cases.values()]
         floors = list(map(min, values))
         pairs = [v for row in values for v in row]
-        tails = hits(list(map(min, metrics["p99"].values())), 2) if "p99" in metrics else "—"
-        print(f"| {title} | {key or 'time'} | {hits(floors, 2)} | {hits(floors, 3)} | {hits(pairs, 2)} | {tails} |")
+        tails = hits(list(map(min, metrics["p99"].values())), TARGET) if "p99" in metrics else "—"
+        print(f"| {title} | {key or 'time'} | {hits(floors, TARGET)} | {hits(pairs, TARGET)} | "
+              f"{tails} | {hits(floors, 2)} | {hits(floors, 3)} |")
 
 
 def table(results, details):
     if details:
-        print("| Peer | Metric | Case | Paired median | Range | Faster pairs | ≥2× pairs | ≥3× pairs |")
+        print("| Peer | Metric | Case | Paired median | Range | Faster pairs | ≥1.5× pairs | ≥2× pairs | ≥3× pairs |")
+        print("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |")
     else:
-        print("| Peer | Metric | Cases | Faster in all | ≥2× in all | ≥3× in all | ≥2× pairs | ≥3× pairs |")
-    print("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |")
+        print("| Peer | Metric | Cases | Faster in all | ≥1.5× in all | ≥1.5× pairs "
+              "| ≥2× in all | ≥3× in all | ≥2× pairs | ≥3× pairs |")
+        print("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
     for (title, metric), cases in results.items():
         if details:
             for case, values in sorted(cases.items(), key=lambda item: min(item[1])):
                 print(f"| {title} | {metric} | {case} | {median(values):.3f}× | "
                       f"{min(values):.3f}–{max(values):.3f}× | {sum(r > 1 for r in values)}/{len(values)} "
-                      f"| {hits(values, 2)} | {hits(values, 3)} |")
+                      f"| {hits(values, TARGET)} | {hits(values, 2)} | {hits(values, 3)} |")
         else:
             floors = [min(values) for values in cases.values()]
             pairs = [r for values in cases.values() for r in values]
             print(f"| {title} | {metric} | {len(cases)} | {sum(r > 1 for r in floors)} | "
+                  f"{sum(r >= TARGET for r in floors)} | {hits(pairs, TARGET)} | "
                   f"{sum(r >= 2 for r in floors)} | {sum(r >= 3 for r in floors)} | "
                   f"{hits(pairs, 2)} | {hits(pairs, 3)} |")
 
@@ -541,12 +549,13 @@ if __name__ == "__main__":
         raise SystemExit
     results = scores()
     print("Local results only. Throughput uses pbrs / peer. Time, latency and CPU use peer / pbrs.")
-    print("A case counts only if every repeat meets the target before rounding. Pair counts show individual repeats.")
-    print("Latency at equal load, throughput at a shared p99 limit and independent-host qualification remain open.\n")
+    print("The target is 1.5× in every repeat before rounding. Pair counts show individual repeats.")
+    print("RPC p99 uses each endpoint's achieved rate. Equal-load latency, throughput at a shared p99 limit "
+          "and independent-host qualification remain open.\n")
     if args.overview:
         overview(results)
         survey = [row for (title, _), cases in results.items() if title == PROST for row in cases.values()]
-        counts = [hits(col, 2) for col in zip(*survey, strict=True)]
-        print(f"\nIn the three owned-output runs, {counts[0]}, {counts[1]} and {counts[2]} comparisons reached 2×.")
+        counts = [hits(col, TARGET) for col in zip(*survey, strict=True)]
+        print(f"\nIn the three owned-output runs, {counts[0]}, {counts[1]} and {counts[2]} comparisons reached {TARGET}×.")
     else:
         table(results, args.cases)

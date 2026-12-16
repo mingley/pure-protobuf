@@ -31,12 +31,21 @@ class Targets(unittest.TestCase):
                 targets.ratios("CPU", bad)
 
     def test_thresholds_precede_rounding_and_keep_p99_separate(self):
-        data = {("peer", "throughput"): {"near": [1.9999, 3, 3], "exact": [2, 2, 2]},
-                ("peer", "p99"): {"near": [1, 1, 1], "exact": [3, 1, 3]}}
+        # 1.4999 rounds to 1.500 for display. Exact 3/2 qualifies in either direction.
+        near = targets.ratios("throughput", [(1.4999, 1), (2, 1), (3, 1)])
+        exact = targets.ratios("throughput", [(3, 2)] * 3)
+        tails = targets.ratios("p99", [(2, 3), (2, 3), (2, 3)])
+        data = {("peer", "throughput"): {"near": near, "exact": exact},
+                ("peer", "p99"): {"near": tails, "exact": tails}}
         output = StringIO()
         with redirect_stdout(output):
             targets.overview(data)
-        self.assertIn("| peer | throughput | 1/2 | 0/2 | 5/6 | 0/2 |", output.getvalue())
+        self.assertIn("| peer | throughput | 1/2 | 5/6 | 2/2 | 0/2 | 0/2 |", output.getvalue())
+        data["peer", "p99"]["exact"] = targets.ratios("p99", [(2.0001, 3), (2, 3), (2, 3)])
+        output = StringIO()
+        with redirect_stdout(output):
+            targets.overview(data)
+        self.assertIn("| peer | throughput | 1/2 | 5/6 | 1/2 | 0/2 | 0/2 |", output.getvalue())
 
     def test_setters_only_compare_matching_work_in_the_new_build(self):
         header = "mode,block,case,variant,peer,iters,cpu_ns\n"
@@ -332,24 +341,24 @@ class Targets(unittest.TestCase):
             groups[name, metric].append([tuple(map(int, text.split("/"))) for text in tallies])
         summary = report()
         self.assertEqual(len(groups), len(summary))
-        for name, metric, cases, faster, two, three, pairs2, pairs3 in summary:
+        for name, metric, cases, faster, target, pairs, two, three, pairs2, pairs3 in summary:
             hits = groups[name, metric]
             self.assertEqual(len(hits), int(cases))
-            for counts, expected in zip(zip(*hits), (faster, two, three), strict=True):
+            for counts, expected in zip(zip(*hits), (faster, target, two, three), strict=True):
                 self.assertEqual(sum(n == d for n, d in counts), int(expected))
-            for idx, expected in ((1, pairs2), (2, pairs3)):
+            for idx, expected in enumerate((pairs, pairs2, pairs3), 1):
                 totals = [sum(col) for col in zip(*(row[idx] for row in hits))]
                 self.assertEqual("/".join(map(str, totals)), expected)
         overview = report("--overview")
         self.assertEqual({name for name, _ in groups}, {row[0] for row in overview})
-        for name, metric, two, three, pairs, tail in overview:
+        for name, metric, target, pairs, tail, two, three in overview:
             selected = [r for r in summary if r[0] == name and (metric == "time" or r[1] == metric)]
             self.assertTrue(selected)
             total = sum(int(r[2]) for r in selected)
-            for i, actual in ((4, two), (5, three)):
+            for i, actual in ((4, target), (6, two), (7, three)):
                 self.assertEqual(actual, f"{sum(int(r[i]) for r in selected)}/{total}")
             # No cross-metric pooling. Each cell contributes only to its own peer and metric.
-            pair_counts = [sum(col) for col in zip(*(map(int, r[6].split("/")) for r in selected))]
+            pair_counts = [sum(col) for col in zip(*(map(int, r[5].split("/")) for r in selected))]
             self.assertEqual(pairs, "/".join(map(str, pair_counts)))
             p99 = groups.get((name, "p99"))
             if p99:

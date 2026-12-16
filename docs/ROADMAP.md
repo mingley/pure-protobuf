@@ -22,13 +22,14 @@ live task status. Use the two [task plans](plan/README.md) and
 ## Goal and next milestone
 
 The [current measurements](benchmarks/README.md) show where each target
-remains open. Track 3× as a stretch goal for the bindings and gRPC.
+remains open. Prioritize the Google-generated kernel and gRPC server, then the client.
+Track 2× and 3× as stretch goals for each operation.
 
 | Product | Target for every applicable case | Production evidence |
 | --- | --- | --- |
-| Pure-Rust protobuf kernel | ≥2× Google C upb and ≥1.5× generated C++ at equivalent wire operations. | Applicable official conformance, unmodified Google-generated Rust consumers, and validated ownership and memory behavior. |
-| Generated Rust bindings | ≥2× Prost speed per equivalent generated operation, with native descriptors and reflection. | Generated consumers and independent round trips. Compare dynamic workloads with `prost-reflect`. |
-| Native gRPC client and server | Each endpoint sustains ≥2× Tonic's successful throughput at the same p99 and error budget. At equal offered load, both p50 and p99 must be at most half of Tonic's. | Tonic migration, applicable gRFCs, official cross-language interop, cancellation, recovery and sustained-load qualification. |
+| Pure-Rust protobuf kernel | ≥1.5× Google C upb and ≥1.5× generated C++ at equivalent wire operations. | Applicable official conformance, unmodified Google-generated Rust consumers, and validated ownership and memory behavior. |
+| Generated Rust bindings | ≥1.5× Prost speed per equivalent generated operation, with native descriptors and reflection. | Generated consumers and independent round trips. Compare dynamic workloads with `prost-reflect`. |
+| Native gRPC client and server | Each endpoint sustains ≥1.5× Tonic's successful throughput at the same p99 and error budget. At equal offered load, both p50 and p99 must be at most two thirds of Tonic's. | Tonic migration, applicable gRFCs, official cross-language interop, cancellation, recovery and sustained-load qualification. |
 
 The [benchmark contract](benchmark-contract.md#product-performance-targets)
 defines the ratios, comparable work and required evidence. The [scoreboard](scoreboard.md#product-goals)

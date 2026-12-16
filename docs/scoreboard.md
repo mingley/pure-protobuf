@@ -22,15 +22,15 @@ latest commit or CI run.
 ## Product goals
 
 Every workload must meet its own target. The [measurement tables](benchmarks/README.md)
-separate the 2× minimum from the 3× stretch goal for bindings and gRPC.
+separate the 1.5× minimum from the 2× and 3× stretch goals.
 Each target is open. The [benchmark contract](benchmark-contract.md#product-performance-targets)
 requires matched operations and workloads. A broad ranking also needs an independent host.
 
 | Target | Measured example | Remaining qualification |
 | --- | --- | --- |
-| Pure-Rust wire kernel ≥2× C upb and ≥1.5× generated C++ | A dense late-field parse took 283 ns in Rust, 126 ns in C/upb and 139 ns in C++. | C++ decode allocations, generated extension handling and the per-operation CPU target. [Kernel results](#wire-kernel) |
-| Generated bindings ≥2× Prost | On `754d694`, pbrs won 70 of 140 comparisons in all three processes and reached 2× in 12 and 3× in seven. Prost won 60 and 10 varied. | Owned decode, full reads, map ownership, reflection and duplicate children still have losses. [Bindings results](#generated-bindings-and-reflection) |
-| Each gRPC endpoint ≥2× Tonic's successful throughput and at most half of its p50 and p99 latency | On `a1ee165` native unary throughput reached 1.20× for the client and 1.36× for the server in paired plaintext runs. Neither endpoint met the throughput target in any single swap. | Compare sustained throughput at the same p99 and error budget and latency at equal offered load on independent hosts. [Transport results](#grpc-client-and-server) |
+| Pure-Rust wire kernel ≥1.5× C upb and ≥1.5× generated C++ | A dense late-field parse took 283 ns in Rust, 126 ns in C/upb and 139 ns in C++. | C++ decode allocations, generated extension handling and the per-operation CPU target. [Kernel results](#wire-kernel) |
+| Generated bindings ≥1.5× Prost | On `754d694`, pbrs won 70 of 140 comparisons in all three processes and reached 1.5× in 33, 2× in 12 and 3× in seven. Prost won 60 and 10 varied. | Owned decode, full reads, map ownership, reflection and duplicate children still have losses. [Bindings results](#generated-bindings-and-reflection) |
+| Each gRPC endpoint ≥1.5× Tonic's successful throughput and at most two thirds of its p50 and p99 latency | On `a1ee165` native unary throughput reached 1.20× for the client and 1.36× for the server in paired plaintext runs. Neither endpoint met the throughput target in any single swap. | Compare sustained throughput at the same p99 and error budget and latency at equal offered load on independent hosts. [Transport results](#grpc-client-and-server) |
 
 ### Wire kernel
 

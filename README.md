@@ -9,7 +9,7 @@ and the HTTP/2 transport independently.
 <a id="performance-and-stack-selection"></a>
 ## Benchmarks
 
-[**All results, versions and raw data**](docs/benchmarks/README.md) · [2× target](docs/benchmarks/README.md#target-coverage) · [Reproduce](docs/benchmarks/running.md) · [Performance gaps](docs/gap-audit.md)
+[**All results, versions and raw data**](docs/benchmarks/README.md) · [1.5× target](docs/benchmarks/README.md#target-coverage) · [Reproduce](docs/benchmarks/running.md) · [Performance gaps](docs/gap-audit.md)
 
 | Local measurements · Dec 14–16, 2026 | pbrs | Peer |
 | --- | ---: | ---: |
@@ -27,8 +27,8 @@ and the HTTP/2 transport independently.
 The gRPC rows use Prost on both sides, 1 KiB messages and eight calls in
 flight. All RPCs use plaintext unless marked TLS. SX uses reconstructed inputs. In the
 [broader 140-case survey](docs/benchmarks/README.md#generated-rust),
-pbrs led in 70 cases, Prost in 60, and 10 varied across runs. Only 12
-cleared 2× in all three runs.
+pbrs led in 70 cases, Prost in 60, and 10 varied across runs.
+**33 of 140** cleared 1.5× in all three runs. Twelve cleared 2×.
 
 [Against grpc-go on three cores](docs/benchmarks/README.md#unary-client-update),
 the generated pbrs client delivered **1.11–1.42× Tonic’s throughput**

@@ -1,10 +1,11 @@
 # What to work on next
 
 Start with the [per-case benchmarks](docs/benchmarks/README.md). Our
-[minimum target](docs/scoreboard.md#product-goals) is **2× in every case**
-against C upb, Prost and Tonic. Measure the gRPC client and server separately.
-Keep feature parity and conformance in scope, with 3× as the stretch goal
-for bindings and gRPC. The
+[minimum target](docs/scoreboard.md#product-goals) is **1.5× in every case**
+against C upb, Prost and Tonic. Prioritize the Google-generated kernel
+and gRPC server, then the client. Run independent work in parallel,
+including generated bindings, feature parity and conformance. Measure the
+two endpoints separately. Track 2× and 3× as stretch goals. The
 [living gap audit](docs/gap-audit.md) links each priority to its evidence and next test. The
 [performance program](docs/plan/world-class/README.md) defines the required
 comparisons and checks; [task cards](docs/plan/world-class/tasks.json) carry
