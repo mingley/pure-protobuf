@@ -79,6 +79,10 @@ the first encode took **76 vs 969 ns**, decode and sum took **248 vs
 767 ns**, and building from scratch took **100 vs 57 ns**. pbrs can
 reuse packed data after parsing. A fresh build cannot.
 
+**Building a packed field.** A [newer setter test](../evidence/packed-split-20261216/README.md)
+measured **44.92 vs 8.53 ns** CPU for 16 IDs against Prost. That is
+1.32× faster than the previous pbrs setter at 60.31 ns. Prost still leads.
+
 **Building a nested message.** In a [separate eight-case comparison](../evidence/child-setters/README.md)
 on `8c5b24b`, generated setters reduced median CPU for building a
 depth-four message from 133 to 89 ns. Prost 0.14.4 took 28 ns.
