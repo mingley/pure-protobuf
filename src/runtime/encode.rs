@@ -380,24 +380,45 @@ fn encode_packed(f: &MiniField, items: &[FieldKind], out: &mut Vec<u8>) {
     }
 }
 
-// Keep temporary storage for variable-width fields out of scalar and fixed writes.
+// Select the conversion once per field. Sizing and writing use the same
+// conversion so the payload can go directly into the destination.
 #[inline(never)]
 fn encode_packed_varints(f: &MiniField, items: &[FieldKind], out: &mut Vec<u8>) {
-    let mut payload = Vec::new();
-    for &item in items {
-        let value = match f.ty {
-            FieldType::SInt32 => crate::wire::encode_zigzag32(slot_i32(item)),
-            FieldType::SInt64 => crate::wire::encode_zigzag64(slot_i64(item)),
-            FieldType::Int32 | FieldType::Enum => slot_i32(item) as i64 as u64,
-            FieldType::UInt32 => u64::from(slot_u32(item)),
-            FieldType::Int64 => slot_i64(item) as u64,
-            FieldType::UInt64 => slot_u64(item),
-            _ => return,
-        };
-        encode_varint(&mut payload, value);
+    fn write(
+        number: u32,
+        items: &[FieldKind],
+        out: &mut Vec<u8>,
+        value: impl Fn(FieldKind) -> u64,
+    ) {
+        let len = items
+            .iter()
+            .map(|&item| crate::wire::varint_len(value(item)))
+            .sum();
+        reserve_packed(out, number, len);
+        crate::wire::encode_len_header(out, number, len);
+        // Match the growth of extend_from_slice after the header, even
+        // when the destination already holds other fields.
+        out.reserve(len as usize);
+        for &item in items {
+            encode_varint(out, value(item));
+        }
     }
-    reserve_packed(out, f.number, payload.len() as u64);
-    encode_len_field(out, f.number, &payload);
+
+    match f.ty {
+        FieldType::SInt32 => write(f.number, items, out, |item| {
+            crate::wire::encode_zigzag32(slot_i32(item))
+        }),
+        FieldType::SInt64 => write(f.number, items, out, |item| {
+            crate::wire::encode_zigzag64(slot_i64(item))
+        }),
+        FieldType::Int32 | FieldType::Enum => {
+            write(f.number, items, out, |item| slot_i32(item) as i64 as u64)
+        }
+        FieldType::UInt32 => write(f.number, items, out, |item| u64::from(slot_u32(item))),
+        FieldType::Int64 => write(f.number, items, out, |item| slot_i64(item) as u64),
+        FieldType::UInt64 => write(f.number, items, out, slot_u64),
+        _ => {}
+    }
 }
 
 fn encode_scalar_slot(f: &MiniField, slot: FieldKind, out: &mut Vec<u8>) {
@@ -746,6 +767,49 @@ mod length_tests {
             let mut encoded = Vec::new();
             encode_packed(&f, items, &mut encoded);
             assert_eq!(encoded, expected, "{ty:?}");
+        }
+    }
+
+    #[test]
+    fn packed_varints_keep_the_growth_of_a_single_payload_append() {
+        use FieldKind::{I32, I64, U32, U64};
+        let cases = [
+            (FieldType::Int32, U32(u32::MAX), u64::MAX),
+            (FieldType::Enum, I32(-1), u64::MAX),
+            (FieldType::Int64, I64(i64::MIN), 1 << 63),
+            (FieldType::UInt32, I32(-1), u64::from(u32::MAX)),
+            (FieldType::UInt64, U64(u64::MAX), u64::MAX),
+            (FieldType::SInt32, I32(i32::MIN), u64::from(u32::MAX)),
+            (FieldType::SInt64, I64(i64::MIN), u64::MAX),
+        ];
+        for (ty, wide, value) in cases {
+            let f = MiniField {
+                number: 7,
+                repeated: true,
+                packed: true,
+                ..field(ty)
+            };
+            let mut payload = vec![0];
+            encode_varint(&mut payload, value);
+            payload.push(0);
+            for (capacity, used) in [(0, 0), (8, 6), (8, 7), (8, 8), (16, 8), (64, 15)] {
+                let prefix = || {
+                    let mut bytes = Vec::with_capacity(capacity);
+                    bytes.resize(used, 42);
+                    bytes
+                };
+                let mut expected = prefix();
+                reserve_packed(&mut expected, f.number, payload.len() as u64);
+                encode_len_field(&mut expected, f.number, &payload);
+                let mut actual = prefix();
+                encode_packed(&f, &[I32(0), wide, I32(0)], &mut actual);
+                assert_eq!(actual, expected, "{ty:?}");
+                assert_eq!(
+                    actual.capacity(),
+                    expected.capacity(),
+                    "{ty:?} {used}/{capacity}"
+                );
+            }
         }
     }
 
