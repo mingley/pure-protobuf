@@ -35,6 +35,12 @@ python3 -B docs/evidence/rx-10f/report.py
 python3 -B docs/evidence/rx-10f/test_delivery.py
 python3 -B docs/evidence/rx-10g/scheduler.py
 python3 -B docs/evidence/rx-10g/test_scheduler.py
+python3 -B docs/evidence/rx-10h/stages.py
+python3 -B docs/evidence/rx-10h/test_stages.py
+python3 -B docs/evidence/cl-09e/compare.py
+python3 -B docs/evidence/cl-09e/recheck.py
+python3 -B docs/evidence/cl-09e/test_compare.py
+python3 -B docs/evidence/kernel-byte-headers/check.py
 python3 -B docs/benchmarks/test_targets.py
 ```
 

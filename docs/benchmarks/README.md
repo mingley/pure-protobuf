@@ -131,8 +131,11 @@ four TLS blocks. These ratios use the median of paired runs. In a
 p99 was already higher at the first decoded reply in 15/16 blocks.
 The [server trace](../evidence/rx-10f/README.md) found a delay before
 response headers. [Task profiles](../evidence/rx-10g/README.md) counted
-fewer polls on the server and more on the client. Tracing shifted the
-tail, so the table excludes those runs.
+fewer polls on the server and more on the client.
+[Per-stream timing](../evidence/rx-10h/README.md) found longer waits
+for HTTP/2 acceptance (458 vs 141 µs p99) and from first poll to header
+submission (376 vs 82 µs). Tracing shifted the tail, so the table excludes
+those runs.
 [Scheduled load](../evidence/grpc-endpoints-20261214/README.md#scheduled-load)
 remains a separate, open qualification.
 
