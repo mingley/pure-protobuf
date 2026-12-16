@@ -1,0 +1,78 @@
+--- a/src/runtime/encode.rs
++++ b/src/runtime/encode.rs
+@@ -92,5 +92,4 @@
+-        length += slot_len(
+-            field,
+-            data.slots.get(index).copied().unwrap_or(FieldKind::Empty),
+-            remaining,
+-        )?;
++        let slot = data.slots.get(index).copied().unwrap_or(FieldKind::Empty);
++        if !matches!(slot, FieldKind::Empty) {
++            length += slot_len(field, slot, remaining)?;
++        }
+@@ -140,4 +139,5 @@
+-                items
+-                    .iter()
+-                    .map(|item| slot_len(&element, *item, remaining))
+-                    .sum::<Result<u64, _>>()?
++                let mut length = 0;
++                for &item in items.iter() {
++                    length += slot_len(&element, item, remaining)?;
++                }
++                length
+@@ -315,0 +316,17 @@
++// Amortize the Vec length and capacity checks across four slots. Preserve
++// the exact little-endian bits even for floats and the final partial block.
++fn append_fixed<const N: usize>(
++    mut items: &[FieldKind],
++    out: &mut Vec<u8>,
++    bytes: impl Fn(FieldKind) -> [u8; N],
++) {
++    while let Some((block, tail)) = items.split_first_chunk::<4>() {
++        let words = block.map(&bytes);
++        out.extend_from_slice(words.as_flattened());
++        items = tail;
++    }
++    for &item in items {
++        out.extend_from_slice(&bytes(item));
++    }
++}
++
+@@ -326,3 +343 @@
+-                for &item in items {
+-                    out.extend_from_slice(&slot_u32(item).to_le_bytes());
+-                }
++                append_fixed(items, out, |item| slot_u32(item).to_le_bytes());
+@@ -331,3 +346 @@
+-                for &item in items {
+-                    out.extend_from_slice(&slot_u64(item).to_le_bytes());
+-                }
++                append_fixed(items, out, |item| slot_u64(item).to_le_bytes());
+@@ -610,0 +624,27 @@
++    }
++
++    #[test]
++    fn packed_fixed_writes_preserve_order_across_blocks_and_tails() {
++        for (ty, width) in [(FieldType::Fixed32, 4), (FieldType::Fixed64, 8)] {
++            let f = MiniField {
++                repeated: true,
++                packed: true,
++                ..field(ty)
++            };
++            let mut items = Vec::new();
++            let mut payload = Vec::new();
++            for i in 1..=11 {
++                let bits = 0x8070_6050_4030_2010_u64 + i;
++                items.push(if width == 4 {
++                    FieldKind::U32(bits as u32)
++                } else {
++                    FieldKind::U64(bits)
++                });
++                payload.extend_from_slice(&bits.to_le_bytes()[..width]);
++                let mut expected = vec![8, 1];
++                encode_len_field(&mut expected, f.number, &payload);
++                let mut actual = vec![8, 1];
++                encode_packed(&f, &items, &mut actual);
++                assert_eq!(actual, expected, "{ty:?} {i}");
++            }
++        }

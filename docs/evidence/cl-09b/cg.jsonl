@@ -1,0 +1,6 @@
+{"mode": "cg", "role": "base", "op": "unary", "width": 54, "calls": 72, "measured_rpc": 64, "timeout_us": 0, "repetition": 0, "ir": 2060688}
+{"mode": "cg", "role": "candidate", "op": "unary", "width": 54, "calls": 72, "measured_rpc": 64, "timeout_us": 0, "repetition": 0, "ir": 2059813}
+{"mode": "cg", "role": "base", "op": "unary", "width": 54, "calls": 72, "measured_rpc": 64, "timeout_us": 5000000, "repetition": 0, "ir": 2566524}
+{"mode": "cg", "role": "candidate", "op": "unary", "width": 54, "calls": 72, "measured_rpc": 64, "timeout_us": 5000000, "repetition": 0, "ir": 2551423}
+{"mode": "cg", "role": "base", "op": "unary", "width": 54, "calls": 72, "measured_rpc": 64, "timeout_us": 12345678, "repetition": 0, "ir": 2598005}
+{"mode": "cg", "role": "candidate", "op": "unary", "width": 54, "calls": 72, "measured_rpc": 64, "timeout_us": 12345678, "repetition": 0, "ir": 2560935}

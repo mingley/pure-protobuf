@@ -1,0 +1,17 @@
+
+running 13 tests
+test tests::deadline_helpers_track_remaining_budget ... ok
+test tests::every_unit_round_trips ... ok
+test tests::inexact_timeouts_round_up_at_every_unit_boundary ... ok
+test tests::long_digit_runs_are_accepted_when_they_fit ... ok
+test tests::malformed_values_are_none_not_panics ... ok
+test tests::nanosecond_precision_survives_when_no_coarser_unit_is_exact ... ok
+test tests::overflowing_minutes_and_hours_are_none ... ok
+test tests::oversized_seconds_use_minutes_without_shortening_the_timeout ... ok
+test tests::preferred_exact_unit_wins ... ok
+test tests::timeout_encoding_only_saturates_above_the_wire_maximum ... ok
+test tests::timeout_headers_match_public_encoding_without_padding ... ok
+test tests::unrepresentable_deadlines_are_checked_instead_of_panicking ... ok
+test wire_unchanged_from_base ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s

@@ -1,0 +1,11 @@
+{} accepted=true err=<nil>
+{"healthCheckConfig":null} accepted=true err=<nil>
+{"healthCheckConfig":{}} accepted=true err=<nil>
+{"healthCheckConfig":{"serviceName":""}} accepted=true err=<nil>
+{"healthCheckConfig":{"serviceName":null}} accepted=true err=<nil>
+{"healthCheckConfig":{"serviceName":"ready","future":true}} accepted=true err=<nil>
+{"healthCheckConfig":"ready"} accepted=false err=grpc: the provided default service config is invalid: json: cannot unmarshal string into Go struct field jsonSC.HealthCheckConfig of type grpc.healthCheckConfig
+{"healthCheckConfig":false} accepted=false err=grpc: the provided default service config is invalid: json: cannot unmarshal bool into Go struct field jsonSC.HealthCheckConfig of type grpc.healthCheckConfig
+{"healthCheckConfig":7} accepted=false err=grpc: the provided default service config is invalid: json: cannot unmarshal number into Go struct field jsonSC.HealthCheckConfig of type grpc.healthCheckConfig
+{"healthCheckConfig":[]} accepted=false err=grpc: the provided default service config is invalid: json: cannot unmarshal array into Go struct field jsonSC.HealthCheckConfig of type grpc.healthCheckConfig
+{"healthCheckConfig":{"serviceName":7}} accepted=false err=grpc: the provided default service config is invalid: json: cannot unmarshal number into Go struct field healthCheckConfig.HealthCheckConfig.ServiceName of type string
