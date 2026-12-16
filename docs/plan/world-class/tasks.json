@@ -6259,6 +6259,50 @@
    "relates": [
     "PK-14"
    ],
+   "status": "done",
+   "evidence": [
+    "Held at 2ead65b. docs/evidence/sx-packed-copy/sx_cost.py checked 159 profiles with public consumer checks in both builds. The inline trial saved 600 requests and 10.43% of simulated instructions on a warmed shared clone, added 8,000 bytes to unread clones and 2.56% more instructions to clone, append and write. No elapsed-time result."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-14w",
+   "title": "Reduce warmed SX Large clone cost without growing unread messages",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-14v"
+   ],
+   "read": [
+    "docs/evidence/sx-packed-copy/",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/sx-packed-clone/"
+   ],
+   "write": [
+    "docs/evidence/sx-packed-edit/",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Profile first edits on decoded short packed fields and avoid redundant element copies within the existing unread layout. Compare shared and slice messages and preserve the public generic element bounds.",
+   "accept": [
+    "Repeat the 53 input and operation combinations against Prost with heap and elapsed-time controls. Keep independent edits, original wire output when clean, owner release and retention, small and 64-bit fields and Send-only element coverage."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14"
+   ],
    "status": "pending",
    "evidence": []
   },
@@ -12170,6 +12214,70 @@
    "accept": [
     "Compare against 71f38e3 and C upb on the full set, including mixed widths, short strings, collisions, bytes and all distinct, repeated and split controls. Verify both batch sizes on short losses and quantify retained, cleared and peak heap.",
     "Preserve public ABI, immutable headers and independent edits. Require the donor and split probes, generated tests, Miri and no new conformance failures. Document any ABI limit explicitly."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "evidence": [
+    "At fd2a25f docs/evidence/kernel-independent-bytes/table.md compares two clean builds against 2ead65b and C upb 35.1. The 1,024 × 8 B cycling clone reached 2.02× C, 46/48 pairs at 1.5×. All-distinct clone remains 0.18× C and split parse 0.19× C. Including longer controls 6/57 parses and 7/57 clones met the floor on this host.",
+    "The original 078ddfe pilot had a second-build scalar loss. Group checks and a pointer-pair lookup fixed the observed loss on long arrays. Across 122 inputs 14 clone cases used fewer requests with none higher. 72 donor and 189 packed split controls matched. The ABI still requires independent Vec headers for distinct payloads.",
+    "Default 252 library, 57 upb_kernel, one fuzz_parse, 248 shared integration and nine shared unit tests passed. Sixteen strict-provenance Miri tests and two generated probes passed. Native conformance passed, rust-out retained the documented recommended extension failure and skips. No multi-host qualification."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "UK-07aa",
+   "title": "Reduce parse allocations when empty values split short payload runs",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07z"
+   ],
+   "read": [
+    "docs/evidence/kernel-independent-bytes/",
+    "docs/unsafe-invariants.md",
+    "src/runtime/arena.rs",
+    "src/runtime/layout.rs",
+    "src/runtime/decode.rs"
+   ],
+   "write": [
+    "docs/evidence/kernel-split-values/",
+    "src/runtime/arena.rs",
+    "src/runtime/layout.rs",
+    "src/runtime/decode.rs",
+    "tests/upb_kernel/decode.rs",
+    "rust_out_shared/src/enum_map_regression.rs",
+    "docs/unsafe-invariants.md",
+    "docs/gap-audit.md",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/benchmarks/running.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "README.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure split1024 with lengths around the eight-header boundary. Compare full and partial blocks of independently owned headers before considering a public representation change. Quantify the buffer, header and slot costs, glibc usable bytes and retained donor memory.",
+   "accept": [
+    "Include the original 57 parse and clone inputs on two clean builds, longer controls, distinct and repeated labels, collision and mixed-slot edits, singleton, empty and malformed suffixes. Use 2ead65b and fd2a25f as history and keep C upb pinned.",
+    "Require generated tests, donor fusion, source drop, Miri and no new conformance differences. Avoid retaining the source to make clones cheap. Record stack, heap and additional host limits before broader claims."
    ],
    "checks": [
     "core-lib",
@@ -20122,6 +20230,56 @@
    "relates": [
     "RX-10"
    ],
+   "status": "done",
+   "evidence": [
+    "At 525860a docs/evidence/rx-10s/replay.py validated 25,241/25,344 successes and 103 rejected offers at 500/s burst and 50/s paced combined. No timing cell qualified. Separate probe completed 5,184 calls. All seven replay tests passed.",
+    "writer/writer.py joined both RX-10q captures. On 100 later slow native calls without handler deferral, 35 saw earlier DATA on other streams. 41 spent over half their first-decode latency after the first server write completed. Three trace tests passed. No transport change."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "RX-10t",
+   "title": "Separate stream admission delay from client response delivery",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "RX-10s"
+   ],
+   "read": [
+    "docs/evidence/rx-10s/",
+    "rpc-bench/",
+    "pbrs-grpc/src/server/drain.rs",
+    "docs/benchmark-contract.md",
+    "rpc-bench/src/load.rs",
+    "docs/evidence/rx-10s/writer/"
+   ],
+   "write": [
+    "docs/evidence/rx-10t/",
+    "docs/gap-audit.md",
+    "docs/benchmarks/README.md",
+    "rpc-bench/src/load.rs"
+   ],
+   "deliverable": "Capture per-offer scheduling, start, in-flight and completion events on the full 640-call bursts. Use the two RX-10s rates and one fixed peer before trying an independent clock. On the separate eight-slot closed-loop trace, split first client read, driver delivery and decode from handler deferral.",
+   "accept": [
+    "Keep every failed or late offer in the denominator, both response capacities, burst and paced production, an identical baseline repeat, Tonic, uninstrumented CPU and first/completion tails. Check the lag, error and achieved-rate limits for complete runs.",
+    "Prove trace completeness with per-stream joins and match uninstrumented behavior before changing runtime policy. Keep server and client roles independent."
+   ],
+   "checks": [
+    "server-wake-check",
+    "server-budget-check",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D1",
+    "D2",
+    "D3"
+   ],
+   "relates": [
+    "RX-10"
+   ],
    "status": "pending",
    "evidence": []
   },
@@ -21149,6 +21307,49 @@
    "deliverable": "Use the CL-09l candidate with a fixed peer, all streaming directions and no-deadline controls. Include timeout, cancellation and simultaneous completion.",
    "accept": [
     "Report A/A spread, CPU, p99, errors, actual peak stack and memory after drain. Require matched offered load and unchanged correctness before considering the trial."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C3",
+    "C5",
+    "C8"
+   ],
+   "relates": [
+    "CL-09"
+   ],
+   "evidence": [
+    "Held eaf9495 deadline trial. docs/evidence/cl-09m/report.py replayed 147,456 calls with zero errors in 144 windows, six tests and 16 Massif stack samples. Under a five-second cap the unary trial / baseline CPU ratios were 0.995 paced and 1.005 closed. All 72 paced windows missed the lag budget. No qualified p99 or native peak-stack result."
+   ],
+   "status": "done",
+   "implementer": "Codex"
+  },
+  {
+   "id": "CL-09n",
+   "title": "Separate deadline CPU and tail costs from offer scheduling",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "CL-09m"
+   ],
+   "read": [
+    "docs/evidence/cl-09m/",
+    "docs/benchmark-contract.md",
+    "pbrs-grpc/src/client/call.rs",
+    "docs/evidence/cl-09l/"
+   ],
+   "write": [
+    "docs/evidence/cl-09n/",
+    "pbrs-grpc/src/client/call.rs",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "First establish generator headroom without changing deadline behavior. Separate wake-up lag, call CPU and memory after drain under the standard release profile, retaining the smaller waiter as an isolated trial.",
+   "accept": [
+    "Run randomized matched-rate windows with at least 10,000 samples each, an identical repeat, no deadline and five-second caps in all four directions. Record native stack peaks, memory after drain, success totals, timeouts and cancellation priority. Qualify tail and CPU results before changing defaults."
    ],
    "checks": [
     "docs-contract"

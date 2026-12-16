@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The Google-generated Rust kernel now reuses independently copied
+  headers for repeated bytes and strings. In [two local builds](docs/evidence/kernel-independent-bytes/README.md),
+  cloning 1,024 eight-byte values cycling through 26 payloads fell
+  from 35.84 to 3.36 µs of CPU. All-distinct values still took
+  36.06 µs vs 6.53 µs for C upb. The temporary lookup table
+  uses 4 KiB on 64-bit targets. Public field types stay unchanged.
+- Scalar clones check groups of eight before copying. [Cloning 256
+  fixed64 values](docs/evidence/kernel-independent-bytes/table.md)
+  took 183 ns vs 220 ns before. Empty runs can copy the shared
+  static header. Clones remain independently editable after source drop.
+
 - The Google-generated Rust kernel now reuses immutable headers for
   exact matches in long repeated string and byte runs and scans empty
   values in blocks. On [1,024 eight-byte values](docs/evidence/kernel-byte-payloads/README.md),

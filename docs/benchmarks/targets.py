@@ -209,10 +209,10 @@ def array_owner_parses(include_controls):
         yield from parse_pairs(label, rows)
 
 
-def payloads(include_controls):
+def payloads(include_controls, folder="kernel-independent-bytes"):
     """Combine the two fresh builds and optionally include every longer control."""
-    folder = EVIDENCE / "kernel-byte-payloads"
-    reader = run_path(str(folder / "table.py"))
+    reader = run_path(str(EVIDENCE / "kernel-byte-payloads/table.py"))
+    folder = EVIDENCE / folder
     extra = {}
     if include_controls:
         extra = {(mode, suite): data for mode, suite, _, data in reader["controls"](folder)}
@@ -262,8 +262,10 @@ def view_edits():
 
 
 def kernel():
-    for label, case, pairs, _ in payloads(include_controls=True):
-        yield f"C upb 35.1 · {label} · 71f38e3", "CPU", case, pairs
+    for revision, folder in (("fd2a25f", "kernel-independent-bytes"),
+                             ("71f38e3", "kernel-byte-payloads")):
+        for label, case, pairs, _ in payloads(include_controls=True, folder=folder):
+            yield f"C upb 35.1 · {label} · {revision}", "CPU", case, pairs
     for label, case, pairs, _ in array_owner_parses(include_controls=True):
         yield f"C upb 35.1 · {label} · df454c0", "CPU", case, pairs
     for label, case, pairs, _ in kernel_parses(include_controls=True):
@@ -321,9 +323,14 @@ def kernel_tables():
         ("numeric", "f3-256", "256 fixed64"),
         ("numeric", "f6-256", "256 booleans"),
         ("numeric", "mixed-256", "Mixed, 256 per fixed field"),
+        ("bytes", "b1-0", "1 empty byte string"),
+        ("bytes", "b1-8", "1 × 8 B"),
         ("bytes", "b1024-0", "1,024 empty byte strings"),
+        ("bytes", "b256-8", "256 × 8 B, 26 distinct"),
         ("bytes", "b1024-8", "1,024 × 8 B, 26 distinct"),
         ("extras", "unique1024", "1,024 × 8 B, all distinct"),
+        ("extras", "split1024", "1,024 values, every eighth empty"),
+        ("extras", "labels16", "1,024 strings, 16 distinct"),
     ):
         (a, b, clone), base = parses[f"clone · {suite}", name]
         print(f"| {label} | {base:,.0f} | {a} | {b} | {clone} |")

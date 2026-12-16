@@ -245,7 +245,7 @@ class Targets(unittest.TestCase):
                         list(targets.array_owner_parses(include_controls=False))
 
     def test_payloads_use_two_builds_and_all_additional_pairs(self):
-        folder = targets.EVIDENCE / "kernel-byte-payloads"
+        folder = targets.EVIDENCE / "kernel-independent-bytes"
         plain = list(targets.payloads(include_controls=False))
         self.assertEqual(len(plain), 2 * (21 + 23 + 13))
         self.assertEqual({len(p) for _, _, p, _ in plain}, {48})
@@ -260,9 +260,18 @@ class Targets(unittest.TestCase):
                             (r["fast"][0]/n, r["upb"][0]/n))
         actual = {(s, c): p for s, c, p, _ in targets.payloads(include_controls=True)}
         self.assertEqual(expected, actual)
+        # Historical and current comparisons must never pool records.
+        kernel = list(targets.kernel())
+        for rev, name in (("fd2a25f", "kernel-independent-bytes"),
+                          ("71f38e3", "kernel-byte-payloads")):
+            with self.subTest(rev=rev):
+                expected_rows = [(f"C upb 35.1 · {s} · {rev}", "CPU", c, p)
+                                 for s, c, p, _ in targets.payloads(True, name)]
+                self.assertEqual(len(expected_rows), 114)
+                self.assertEqual([r for r in kernel if r[0].endswith(" · " + rev)], expected_rows)
 
     def test_payloads_reject_bad_clocks_duplicates_and_missing_controls(self):
-        folder = targets.EVIDENCE / "kernel-byte-payloads"
+        folder = targets.EVIDENCE / "kernel-independent-bytes"
         read = Path.read_text
         for phase in ("repeat", "longer"):
             path = folder / phase / "clone/extras/timing.jsonl"
