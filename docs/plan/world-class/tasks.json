@@ -22611,6 +22611,62 @@
    "notes": "Pinpointed from Track 3 codec benchmark audit after 7caa502e: Repeated<T>(Option<Box<Vec<T>>>) in src/repeated.rs:19 allocates both a 24B Box<Vec<T>> and the Vec backing buffer on first push (driving query.d4.b4.owned_decode to 171 allocs vs prost 86 and repeated.n64.owned_decode to 130 allocs vs prost 65), and src/codegen/messages.rs:105-110 boxes every optional/oneof LazyStr and LazyBytes on Dense messages."
   },
   {
+   "id": "PK-32p",
+   "title": "Guard the owned output allocation and skip the writer for zero bytes",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/gen_support.rs",
+    "src/wire.rs",
+    "tests/runtime.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "src/gen_support.rs",
+    "src/wire.rs",
+    "tests/runtime.rs",
+    "tests/proof/codec_benchmark/",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks/running.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "docs/evidence/typed-serialize-20261216/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Check the full wire size before reserving the owned output vector and retain the written-length check.",
+   "accept": [
+    "Check the full wire size before reserving the owned output vector and retain the written-length check.",
+    "Cover explicit defaults, unknown fields, mutation, views and oversized reports without a large allocation.",
+    "Compare first and cached writes with paired generated Prost controls. Keep construction, allocation and instruction counts separate."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A3",
+    "A14"
+   ],
+   "relates": [
+    "PK-32"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "At f80b93b the runtime, MSRV and native v35.1 conformance checks passed. tests/runtime.rs covers reject-before-write, empty output and edits.",
+    "docs/evidence/typed-serialize-20261216/README.md records 48 paired runs. First empty encode fell from 12.65 to 9.58 ns vs 0.72 ns for Prost. The first three-byte name used 1% more paired CPU. No case sustained 2×."
+   ]
+  },
+  {
    "id": "CH-03a",
    "title": "Select an A2 service config from DNS TXT choices",
    "lane": "CH",

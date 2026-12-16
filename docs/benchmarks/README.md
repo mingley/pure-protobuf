@@ -41,6 +41,7 @@ Latency at equal load, throughput at a shared p99 limit and independent-host qua
 | Prost 0.14.4 · mutation | time | 0/4 | 0/4 | 0/12 | — |
 | Prost 0.14.4 · nested | CPU | 0/8 | 0/8 | 0/64 | — |
 | Prost 0.14.4 · packed IDs | CPU | 3/22 | 2/22 | 81/352 | — |
+| Prost 0.14.4 · small messages | CPU | 0/14 | 0/14 | 2/672 | — |
 | C upb 35.1 · parse | CPU | 0/25 | 0/25 | 71/1104 | — |
 | C upb 35.1 · bytes and strings | CPU | 0/23 | 0/23 | 48/1080 | — |
 | C upb 35.1 · write | CPU | 0/4 | 0/4 | 0/48 | — |
@@ -85,6 +86,12 @@ For [256 packed IDs](../evidence/readme-20261214/README.md#protobuf-with-owned-o
 the first encode took **76 vs 969 ns**, decode and sum took **248 vs
 767 ns**, and building from scratch took **100 vs 57 ns**. pbrs can
 reuse packed data after parsing. A fresh build cannot.
+
+**Small messages.** [First encode after parsing](../evidence/typed-serialize-20261216/README.md)
+took 9.58 ns of CPU for an empty message, down from 12.65 ns. Prost took
+0.72 ns. For an ID of 7, pbrs took 19.93 ns vs 9.80 ns for Prost. For an
+80-byte name, pbrs led at 23.40 ns vs 29.30 ns. These 48-repeat local
+comparisons use a separate driver from the 140-case survey.
 
 **Packed IDs.** [Building and serializing 16 IDs](../evidence/packed-first-write-20261216/README.md)
 now takes five allocations, down from six. Prost is still slightly faster

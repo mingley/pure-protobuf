@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Generated `pbrs` messages now check the wire size before reserving
+  memory in `serialize()` and skip the writer for zero bytes. In the
+  [small-message benchmark](docs/evidence/typed-serialize-20261216/README.md),
+  the first empty encode took 9.58 ns of CPU, down from 12.65 ns.
+
 - `pbrs-grpc` now preserves custom response metadata across repeated
   HTTP/2 replies and invalidates cached headers when the HPACK table
   changes. Never-indexed regular header values retain their sensitive flag.

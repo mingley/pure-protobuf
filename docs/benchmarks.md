@@ -81,6 +81,7 @@ also remains open.
 
 | Operation | Previous pbrs | Updated pbrs | What to watch |
 | --- | ---: | ---: | --- |
+| [First encode of an empty message](evidence/typed-serialize-20261216/README.md) | 12.65 ns | 9.58 ns | Generated Rust, median CPU. Prost took 0.72 ns. |
 | [Build and serialize 16 IDs](evidence/packed-first-write-20261216/README.md) | 85.23 ns | 79.12 ns | Generated Rust, first write. Prost took 77.39 ns. |
 | [Client upload buffer](evidence/cl-09a/README.md), default queue | 4,608 B | 1,152 B | Initial buffer only. Concurrent refill can cost one extra growth. |
 | [New upload / bidi RPC](evidence/sv-09a/README.md), server allocations | 8 / 9 | 7 / 8 | Poll frames grew by 704 / 3,856 B. Timing was inconclusive. |

@@ -5,6 +5,7 @@ from io import StringIO
 from pathlib import Path
 from runpy import run_path
 import gzip
+import json
 import subprocess
 import sys
 import unittest
@@ -104,6 +105,21 @@ class Targets(unittest.TestCase):
         with redirect_stdout(tables):
             rpc["tables"]()
         self.assertIn(tables.getvalue().strip(), (folder / "README.md").read_text())
+
+    def test_small_messages_pair_the_updated_build_with_its_own_prost(self):
+        folder = targets.EVIDENCE / "typed-serialize-20261216"
+        summary = folder / "summary.py"
+        table = subprocess.check_output([sys.executable, "-B", summary], text=True)
+        self.assertIn(table.strip(), (folder / "README.md").read_text())
+        cases = {case: pairs for _, _, case, pairs in targets.small_messages()}
+        self.assertEqual(len(cases), 14)
+        self.assertTrue(all(len(pairs) == 48 for pairs in cases.values()))
+        for file, index in (("cpu", 0), ("longer", 12)):
+            rows = json.loads((folder / (file + ".json")).read_text())["rows"]
+            row = next(r for r in rows if r["case"] == "first.empty")
+            peers = row["values"]["candidate"]
+            self.assertEqual(cases["first.empty"][index],
+                             tuple(peers[p][0] / row["n"] for p in ("pbrs", "prost")))
 
     def test_published_packed_comparison(self):
         table = subprocess.check_output([sys.executable, "-B", targets.__file__, "--packed"], text=True)

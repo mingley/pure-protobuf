@@ -83,6 +83,13 @@ def setters():
     yield from packed()
 
 
+def small_messages():
+    measured = run_path(str(EVIDENCE / "typed-serialize-20261216/summary.py"))["measured"]
+    for name, rows in measured().items():
+        # Compare the two peers in the same executable. The old build is a separate control.
+        yield f"{PROST} · small messages", "CPU", name, [(new, prost) for _, new, prost in rows]
+
+
 def packed_runs():
     suite = EVIDENCE / "packed-split-20261216"
     old = run_path(str(suite / "common.py"))["measure"].CASES
@@ -355,7 +362,7 @@ def sx():
 
 def scores():
     result = defaultdict(dict)
-    for suite in (prost, setters, kernel, reflection, endpoints, sx):
+    for suite in (prost, setters, small_messages, kernel, reflection, endpoints, sx):
         for title, metric, case, pairs in suite():
             group = result[title, metric]
             require(case not in group, f"duplicate case {case}")

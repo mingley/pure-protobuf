@@ -100,6 +100,7 @@ does not establish a win.
 | Mixed packed and unpacked integers | **Partial.** [PK-04h at `18d81da`](evidence/packed-unpacked-20261212/README.md) checks ten inputs against Prost, protoc and Python upb. All accepted both mixed orders. PK-04j resolved the two tag differences. Both allocation experiments saved 4,096 requested bytes when reading 256 mixed IDs. Both slowed other cases and stayed out of the generator. | Run [the shared fixture](evidence/packed-unpacked-20261212/README.md#check-compatibility), then [isolate the unpacked path](evidence/packed-unpacked-20261212/README.md#next-experiment) and retain the 1% guard on packed controls. |
 | Split packed fields | **Partial.** [PK-14m](evidence/packed-wire-merge-20261212/README.md) reduced parse requests from 20 to 5 for 256 fixed32 values in eight runs. [PK-14n](benchmarks.md#forward-a-packed-field) also avoids allocating when sizing and writing them into a reusable buffer on little-endian targets. [PK-04n](benchmarks.md#read-packed-integers-from-a-complete-message) reduced allocation requests from 12 to 5 on 16 mixed int64s in eight runs in `Ids`. This still reached only 0.53–0.54× Prost. Both Rust entry points matched protoc on [nested and truncated runs](evidence/packed-varint-merge-20261212/README.md#nested-messages). | Run `cargo test --locked -p pbrs --test repeated_storage split_` and `cargo test --locked -p pbrs --test runtime packed_varint`. Extend [the timing comparison](evidence/packed-fixed-view-20261212/README.md#replay) to uneven runs and 64-bit fixed values. Keep negative int64, [isolated unpacked ID](evidence/packed-unpacked-20261212/README.md) and cached-read controls. |
 | Packed integer fields | **Mixed.** [Overlapping windows and field reuse](evidence/packed-validate-20261212/README.md#comparison-with-prost) reached median 3× in two full reads, one-byte and sequential IDs. Five- to nine-byte values reached 7.48–7.53× Prost for parse and 0.78–0.79× for a full read. [PK-04o](evidence/packed-wide-payload-20261212/README.md) reached 1.13× Prost for the full read in an experiment. Three split-field losses kept it out. [PK-04f](evidence/packed-reserve-20261211/README.md) ruled out four reserve changes. [PK-04z](evidence/packed-mask-20261213/README.md) added a [generated storage regression at `cdd87b7`](../tests/repeated_storage.rs). The last two pushes can hide a 72-byte first-read loss. | [Check tenth bytes](evidence/packed-ten-byte-20261212/README.md#compatibility) with `bash docs/evidence/packed-ten-byte-20261212/peer.sh`. pbrs and Prost reject overflow. C++ protoc 35.1 and Python upb 7.35.1 truncate the excess bit. [Pick a wire type for new signed deltas](benchmarks.md#choose-a-packed-integer-type-for-signed-deltas). Recheck the [first read](evidence/packed-boundaries-20261211/README.md) on Arm and retain the [setter controls](evidence/packed-construction-20261211/README.md). |
+| [Owned output for small messages](evidence/typed-serialize-20261216/README.md) | PK-32p at `f80b93b` checks the wire size before allocation and skips writing a zero-byte message. First empty encode fell from 12.65 to 9.58 ns vs 0.72 ns for Prost. The three-byte name used 1% more paired CPU than before. None of 14 cases sustained 2×. | Isolate size-cache and unknown-field checks for empty and single-field messages. Keep explicit defaults, edited values, unknown data, long strings and oversize rejection as controls. |
 | [First write of packed IDs](evidence/packed-first-write-20261216/README.md) | PK-14s at `68e6b13` brought 16 IDs from 85.23 to 79.12 ns vs 77.39 ns for Prost. Nine IDs still take 73.33 vs 52.75 ns. All 23 longer controls stayed within 1% of the prior CPU cost or improved. | Measure the first write into reused output. Separate setter and output growth from the encoded cache and check capacity at width transitions. |
 | [Building packed fields](evidence/packed-push-20261216/README.md) | PK-14q reduced first-push CPU by 12%, still 24.10 vs 20.11 ns for Prost. [PK-14p](evidence/packed-setter-20261216/README.md) reduced 16-ID construction from 45.23 to 31.82 ns. [PK-14r](evidence/packed-inline-20261216/README.md) held inlining. It saved 26% on default 16-ID construction but added 3.80% to parsing in that application and 4.43% in a second build. Isolated parser binaries matched byte for byte. | Separate field and vector allocation costs. Keep construction, runtime counts, refill and parse controls together on both feature sets. The 140-case survey remains independent. |
 | [Building nested messages](evidence/child-setters/README.md) | PK-19j at `8c5b24b` reduced depth-four and depth-eight build CPU about 33%. Prost still leads by about 3×. | Separate first child allocation from replacement, verify recursive stack bounds and compare equal output on both runtimes. |
@@ -246,17 +247,19 @@ The [scoreboard](scoreboard.md#current-standing) indexes all 52 categories: A1�
 
 ### Local compatibility checks on December 16
 
-On [`b0aa4ac`](https://github.com/mingley/pure-protobuf/commit/b0aa4ac8f543dcbbb5c347433bc76ea19c314771),
-[native conformance with Google's v35.1 runner](evidence/kernel-empty-bytes/conformance.json)
+On [`f80b93b`](https://github.com/mingley/pure-protobuf/commit/f80b93bb96fca43a2619dd0f8dc0478d48f8d715),
+[native conformance with Google's v35.1 runner](evidence/typed-serialize-20261216/conformance.json)
 passed 5,631 binary/JSON and 909 text cases in each of three runs through
-Edition 2023. The same runtime passed 248 tests in 19 upstream Rust suites
-and one local suite with [seven documented exclusions](../scripts/test-rust-out-shared.sh).
+Edition 2023, matching [`b0aa4ac`](evidence/kernel-empty-bytes/conformance.json).
 
-The [Google-generated run](evidence/kernel-empty-bytes/README.md#compatibility-on-the-combined-revision)
-has its own results. The strict command exits 1 on this revision.
+The [Google-generated run on `b0aa4ac`](evidence/kernel-empty-bytes/README.md#compatibility-on-the-combined-revision)
+passed 248 tests in 19 upstream Rust suites and one local suite with
+[seven documented exclusions](../scripts/test-rust-out-shared.sh).
+The separate strict conformance command exited 1 on that revision.
 
-[Live gRPC checks](evidence/cl-09h/interop.json) used debug
-binaries on `071d571`, matching the [earlier results](evidence/kernel-byte-runs/interop.json). These counts include repeated cases
+[Live gRPC checks](evidence/typed-serialize-20261216/interop.json) used debug
+binaries on `f80b93b`, matching [`071d571`](evidence/cl-09h/interop.json)
+and [earlier results](evidence/kernel-byte-runs/interop.json). These counts include repeated cases
 across directions. No run failed or needed a retry. Unsupported cases
 cover compression and Tonic client cancellation after the first reply.
 The broader 69-case registry above remains a separate requirement.
