@@ -343,3 +343,60 @@ async fn check_cloned_timeout(routed: bool) {
         peer.recovery().await;
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn binary_log_overrun_skips_single_service_interceptor() {
+    check_binary_log_overrun(false).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn binary_log_overrun_skips_router_interceptor() {
+    check_binary_log_overrun(true).await;
+}
+
+async fn check_binary_log_overrun(routed: bool) {
+    use pbrs_grpc::binlog::{BinaryLogFilter, BinaryLogger, EventType, LogRecord, Sink};
+
+    #[derive(Debug, Default)]
+    struct ExpireOnHeader(Mutex<Vec<EventType>>);
+
+    impl Sink for ExpireOnHeader {
+        fn emit(&self, record: &LogRecord) {
+            self.0.lock().unwrap().push(record.entry.event);
+            if record.entry.event == EventType::ClientHeader {
+                // The sink runs synchronously. Advance the paused clock during
+                // this callback without yielding to the service deadline task.
+                let before = tokio::time::Instant::now();
+                let elapsed = Duration::from_millis(21);
+                let mut advance = std::pin::pin!(tokio::time::advance(elapsed));
+                let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+                let _advanced = advance.as_mut().poll(&mut cx);
+                assert_eq!(tokio::time::Instant::now(), before + elapsed);
+            }
+        }
+    }
+
+    let sink = Arc::new(ExpireOnHeader::default());
+    let filter = BinaryLogFilter::parse("deadline.Probe/Hold").unwrap();
+    let logger = BinaryLogger::new(filter, sink.clone());
+    let intercepted = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&intercepted);
+    let mut peer = Peer::configured(routed, |server| {
+        server.binary_logger(logger).intercept(move |_: &mut Rpc| {
+            count.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        })
+    })
+    .await;
+
+    let response = peer.request("Hold", true).await;
+    assert_eq!(status(response).await, ("4".to_owned(), 0));
+    assert_eq!(
+        *sink.0.lock().unwrap(),
+        [EventType::ClientHeader, EventType::ServerTrailer]
+    );
+    assert!(!peer.probe.entered.load(Ordering::SeqCst));
+    assert_eq!(intercepted.load(Ordering::SeqCst), 0);
+    peer.recovery().await;
+    assert_eq!(intercepted.load(Ordering::SeqCst), 1);
+}

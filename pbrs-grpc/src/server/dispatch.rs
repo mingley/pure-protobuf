@@ -198,6 +198,12 @@ impl<S: Service> Dispatch for Single<S> {
             if let Some(logger) = &rpc.binlog {
                 rpc.call_cancel.deadline.set_binlog(logger);
             }
+            // A synchronous log sink can spend the remaining budget before
+            // the interceptor runs. The check below covers calls without an interceptor.
+            if self.interceptor.is_some() && rpc.call_cancel.deadline.expired() {
+                rpc.reject(crate::Status::deadline_exceeded());
+                return SingleDispatch::Done;
+            }
         }
         // Admission captured the cap. Only an interceptor can have edited the RPC.
         let deadline = if let Some(interceptor) = &self.interceptor {
