@@ -468,6 +468,80 @@ async fn bidi_replays_preclosed_and_gated_input_before_returning_the_winning_str
 }
 
 #[tokio::test]
+async fn bidi_response_data_wakes_the_replacement_reader_before_trailers() {
+    use futures_util::FutureExt;
+    use std::task::{Context, Wake, Waker};
+
+    #[derive(Default)]
+    struct Reader(tokio::sync::Notify);
+
+    impl Wake for Reader {
+        fn wake(self: Arc<Self>) {
+            self.0.notify_one();
+        }
+    }
+
+    for retry in [false, true] {
+        let (channel, mut requests, _guard) = upload_peer().await;
+        let channel = if retry {
+            channel.service_config(&bidi_policy()).unwrap()
+        } else {
+            channel
+        };
+        tokio::time::timeout(CALL_BUDGET, async {
+            let (sender, call) =
+                channel.bidi::<HelloRequest, HelloReply>(STREAM_HELLO, Request::new(()));
+            sender.send(req("a")).await.unwrap();
+            let call = tokio::spawn(call);
+            let (mut request, respond) = requests.recv().await.unwrap();
+            read_first_upload(&mut request).await;
+            let mut send = bidi_headers(respond);
+            let mut stream = call.await.unwrap().unwrap().into_inner();
+
+            // A select branch loses while waiting for the first reply. Keep
+            // the stream and resume reading it from a different task.
+            let old = Arc::new(Reader::default());
+            {
+                let waker = Waker::from(old.clone());
+                let mut read = std::pin::pin!(stream.message());
+                assert!(
+                    read.as_mut()
+                        .poll(&mut Context::from_waker(&waker))
+                        .is_pending()
+                );
+            }
+            let current = Arc::new(Reader::default());
+            {
+                let waker = Waker::from(current.clone());
+                let mut read = std::pin::pin!(stream.message());
+                assert!(
+                    read.as_mut()
+                        .poll(&mut Context::from_waker(&waker))
+                        .is_pending()
+                );
+                assert!(current.0.notified().now_or_never().is_none());
+
+                // Keep both halves open. DATA alone must wake the new reader
+                // without the surrounding test future polling it again.
+                bidi_reply(&mut send, "first");
+                current.0.notified().await;
+                assert!(old.0.notified().now_or_never().is_none());
+                assert_eq!(name_of(&read.await.unwrap().unwrap()), "first");
+            }
+
+            sender.close();
+            assert!(upload_body(request).await.is_empty());
+            finish_bidi(&mut send, "0");
+            assert!(stream.message().await.unwrap().is_none());
+            assert_eq!(stream.trailers().await.unwrap().get("x-end"), Some("done"));
+        })
+        .await
+        .expect("pending bidi reader stalled");
+        assert!(requests.try_recv().is_err());
+    }
+}
+
+#[tokio::test]
 async fn bidi_publishes_headers_and_replies_before_a_terminal_error() {
     for early_reply in [false, true] {
         let (channel, mut requests, _guard) = upload_peer().await;
