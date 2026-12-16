@@ -190,7 +190,7 @@ def parse_pairs(label, runs):
         yield label, case, pairs, median(ns(r, "base") for r in rows)
 
 
-def current_parses(include_controls):
+def array_owner_parses(include_controls):
     """Keep both fresh-parse captures separate from the earlier parser controls."""
     folder = EVIDENCE / "kernel-array-owner"
     reader = run_path(str(EVIDENCE / "kernel-packed-decode/timing.py"))
@@ -207,6 +207,18 @@ def current_parses(include_controls):
             longer = {k: 4 * n for k, n in sizes.items() if k in keys}
             rows += reader["read"](folder / "controls" / name, longer)
         yield from parse_pairs(label, rows)
+
+
+def payloads(include_controls):
+    """Combine the two fresh builds and optionally include every longer control."""
+    folder = EVIDENCE / "kernel-byte-payloads"
+    reader = run_path(str(folder / "table.py"))
+    extra = {}
+    if include_controls:
+        extra = {(mode, suite): data for mode, suite, _, data in reader["controls"](folder)}
+    for mode, suite, _, rows in reader["captures"](folder):
+        rows += extra.get((mode, suite), [])
+        yield from parse_pairs(f"{mode} · {suite}", rows)
 
 
 def kernel_writes(include_controls):
@@ -250,7 +262,9 @@ def view_edits():
 
 
 def kernel():
-    for label, case, pairs, _ in current_parses(include_controls=True):
+    for label, case, pairs, _ in payloads(include_controls=True):
+        yield f"C upb 35.1 · {label} · 71f38e3", "CPU", case, pairs
+    for label, case, pairs, _ in array_owner_parses(include_controls=True):
         yield f"C upb 35.1 · {label} · df454c0", "CPU", case, pairs
     for label, case, pairs, _ in kernel_parses(include_controls=True):
         revision = "a1d77f9" if label == "packed int64" else "b0aa4ac"
@@ -272,13 +286,13 @@ def kernel_tables():
               for suite, name, pairs, base in kernel_parses(include_controls=False)
               if suite == "packed int64"}
     parses.update({(suite, name): (compare(pairs, 1), base)
-                   for suite, name, pairs, base in current_parses(include_controls=False)})
+                   for suite, name, pairs, base in payloads(include_controls=False)})
     print("| Packed input | Parse pbrs / C | Parse ratio | Write pbrs / C | Write ratio |")
     print("| --- | ---: | ---: | ---: | ---: |")
     for name, kind, pairs, count in kernel_writes(include_controls=False):
         label = {"fixed32": "256 fixed32", "fixed64": "256 fixed64",
                  "bool": "256 booleans", "mixed": "Mixed, 256 per fixed field"}.get(kind, kind)
-        (a, b, read), _ = parses["parse", name]
+        (a, b, read), _ = parses["parse · numeric", name]
         c, d, write = compare(pairs, count)
         print(f"| {label} | {a} / {b} | {read} | {c} / {d} | {write} |")
     print()
@@ -289,11 +303,30 @@ def kernel_tables():
         (a, b, read), base = parses["packed int64", name]
         print(f"| {label} | {base:,.0f} | {a} | {b} | {read} |")
     for name, label in (("b1-0", "1 empty byte string"), ("b16-0", "16 empty byte strings"),
-                        ("b1024-0", "1,024 empty byte strings"), ("b32-8", "32 × 8 B"),
-                        ("b256-8", "256 × 8 B"), ("b1024-8", "1,024 × 8 B"),
+                        ("b1024-0", "1,024 empty byte strings"), ("b32-8", "32 × 8 B, 26 distinct"),
+                        ("b256-8", "256 × 8 B, 26 distinct"), ("b1024-8", "1,024 × 8 B, 26 distinct"),
                         ("s8-12", "8 × 12 B strings")):
-        (a, b, read), base = parses["bytes and strings", name]
+        (a, b, read), base = parses["parse · bytes", name]
         print(f"| {label} | {base:,.0f} | {a} | {b} | {read} |")
+    for name, label in (("unique1024", "1,024 × 8 B, all distinct"),
+                        ("labels16", "1,024 strings, 16 distinct")):
+        (a, b, read), base = parses["parse · extras", name]
+        print(f"| {label} | {base:,.0f} | {a} | {b} | {read} |")
+    print()
+    print("| Deep clone and drop | Earlier Rust ns | pbrs ns | C upb ns | C / pbrs CPU |")
+    print("| --- | ---: | ---: | ---: | ---: |")
+    for suite, name, label in (
+        ("numeric", "f2-1", "1 fixed32"),
+        ("numeric", "f2-256", "256 fixed32"),
+        ("numeric", "f3-256", "256 fixed64"),
+        ("numeric", "f6-256", "256 booleans"),
+        ("numeric", "mixed-256", "Mixed, 256 per fixed field"),
+        ("bytes", "b1024-0", "1,024 empty byte strings"),
+        ("bytes", "b1024-8", "1,024 × 8 B, 26 distinct"),
+        ("extras", "unique1024", "1,024 × 8 B, all distinct"),
+    ):
+        (a, b, clone), base = parses[f"clone · {suite}", name]
+        print(f"| {label} | {base:,.0f} | {a} | {b} | {clone} |")
 
 
 def reflection():

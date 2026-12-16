@@ -223,11 +223,11 @@ class Targets(unittest.TestCase):
                 for row in map(json.loads, lines):
                     n = 256 * row["n"]
                     expected[group, row["case"]].append((row["fast"][0] / n, row["upb"][0] / n))
-        rows = list(targets.current_parses(include_controls=False))
+        rows = list(targets.array_owner_parses(include_controls=False))
         self.assertEqual(len(rows), 44)
         self.assertEqual({len(pairs) for _, _, pairs, _ in rows}, {48})
         self.assertEqual({(group, case): pairs for group, case, pairs, _ in rows}, expected)
-        complete = list(targets.current_parses(include_controls=True))
+        complete = list(targets.array_owner_parses(include_controls=True))
         longer = {(group, case) for group, case, pairs, _ in complete if len(pairs) == 72}
         self.assertEqual(longer, {("parse", "scalar"), ("parse", "blob"), ("parse", "empty"),
                                   ("bytes and strings", "empty"), ("bytes and strings", "single")})
@@ -242,12 +242,43 @@ class Targets(unittest.TestCase):
             for invalid in (main, "\n".join(read(path).splitlines()[:-1])):
                 with patch.object(Path, "read_text", lambda p: invalid if p == path else read(p)):
                     with self.subTest(name=name), self.assertRaises(ValueError):
-                        list(targets.current_parses(include_controls=False))
+                        list(targets.array_owner_parses(include_controls=False))
+
+    def test_payloads_use_two_builds_and_all_additional_pairs(self):
+        folder = targets.EVIDENCE / "kernel-byte-payloads"
+        plain = list(targets.payloads(include_controls=False))
+        self.assertEqual(len(plain), 2 * (21 + 23 + 13))
+        self.assertEqual({len(p) for _, _, p, _ in plain}, {48})
+        expected = defaultdict(list)
+        for phase in ("first", "repeat", "longer"):
+            for mode in ("parse", "clone"):
+                for suite in ("numeric", "bytes", "extras"):
+                    path = folder / phase / mode / suite / "timing.jsonl"
+                    for r in map(json.loads, path.read_text().splitlines()):
+                        n = 256 * r["n"]
+                        expected[f"{mode} · {suite}", r["case"]].append(
+                            (r["fast"][0]/n, r["upb"][0]/n))
+        actual = {(s, c): p for s, c, p, _ in targets.payloads(include_controls=True)}
+        self.assertEqual(expected, actual)
+
+    def test_payloads_reject_bad_clocks_duplicates_and_missing_controls(self):
+        folder = targets.EVIDENCE / "kernel-byte-payloads"
+        read = Path.read_text
+        for phase in ("repeat", "longer"):
+            path = folder / phase / "clone/extras/timing.jsonl"
+            rows = read(path).splitlines()
+            bad = json.loads(rows[0])
+            bad["fast"][0] = True
+            for invalid in (read(folder / "first/clone/extras/timing.jsonl"),
+                            "\n".join(rows[:-1]), "\n".join([json.dumps(bad), *rows[1:]])):
+                with patch.object(Path, "read_text", lambda p: invalid if p == path else read(p)):
+                    with self.assertRaises(ValueError):
+                        list(targets.payloads(include_controls=True))
 
     def test_published_kernel_comparisons(self):
         tables = subprocess.check_output([sys.executable, "-B", targets.__file__, "--kernel"], text=True)
         published = Path("docs/benchmarks/README.md").read_text()
-        self.assertEqual(len(tables.strip().split("\n\n")), 2)
+        self.assertEqual(len(tables.strip().split("\n\n")), 3)
         for table in tables.strip().split("\n\n"):
             self.assertIn(table, published)
         rows = {(name, case): pairs for name, _, case, pairs in targets.kernel()}

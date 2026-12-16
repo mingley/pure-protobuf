@@ -22,7 +22,7 @@ keeps complete prefixes on malformed input and respects oneof presence.
 After the initial change, small scalar controls were slower. The final
 decoder reads presence only for required or nested fields during
 initialization checks. It also uses the field it already resolved
-when storing singular strings and bytes. The [ownership rules in `2.3](../../unsafe-invariants.md)
+when storing singular strings and bytes. The [ownership rules in section 2.3](../../unsafe-invariants.md)
 cover fusion, replacement and pointer stability.
 
 | Input | Allocation requests before → after | Requested bytes | Callgrind instructions |

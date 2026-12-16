@@ -6184,6 +6184,85 @@
    ]
   },
   {
+   "id": "PK-14u",
+   "title": "Profile SX Large clones before and after packed fields are read",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-14t"
+   ],
+   "read": [
+    "docs/evidence/sx-codec/",
+    "src/packed.rs"
+   ],
+   "write": [
+    "docs/evidence/sx-packed-clone/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Compare a packed cache initialization change with identical clone, edit and read contracts.",
+   "accept": [
+    "Keep both read states, pair with Prost and check the encoded result. Separate instruction counts and allocation requests from CPU timing."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Held at eaf9495. docs/evidence/sx-packed-clone/sx_cost.py matched 17 cases. Cache initialization saved no instructions or requests. Reading the packed fields before cloning cost 1,000 additional requests and 24,000 bytes."
+   ]
+  },
+  {
+   "id": "PK-14v",
+   "title": "Avoid redundant copies of decoded packed values when cloning SX Large",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-14u"
+   ],
+   "read": [
+    "docs/evidence/sx-packed-clone/",
+    "src/packed.rs",
+    "tests/repeated_storage.rs"
+   ],
+   "write": [
+    "docs/evidence/sx-packed-copy/",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Measure decoded vector copies and evaluate an ownership change that preserves independent edits for the source and its clone.",
+   "accept": [
+    "Compare reads, mutation, encoded output, source drop and retention, warmed and unread clones with Prost. Include small packed fields, 64-bit values and parse-through-read time."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14"
+   ],
+   "status": "pending",
+   "evidence": []
+  },
+  {
    "id": "PK-14s",
    "title": "Avoid the first redundant growth when writing 9–16 packed int64 IDs",
    "lane": "PK",
@@ -11973,6 +12052,134 @@
    ],
    "scoreboard": [
     "A3",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "evidence": [
+    "An exact match against 64 validated fields permits immutable header reuse. Parsing 1,024 eight-byte values with 26 distinct payloads reached 1.80× C, all-distinct only 0.44×. Allocations on the cycling input fell from 1,165 to 85.",
+    "71f38e3 vs eaf9495, docs/evidence/kernel-byte-payloads/README.md. Both builds in all 24 orders for parse and clone, C upb 35.1, repeated baseline, 44 legacy inputs plus 13 distribution controls. table.py, verify.py, longer.py and check_ownership.py replay from the repository root.",
+    "cargo test --locked -p pbrs --lib --test upb_kernel --test fuzz_parse passed 248 + 57 + 1. Strict-provenance Miri passed 12 focused tests and a generated mutation, clone and fusion probe. scripts/test-rust-out-shared.sh passed 19 upstream suites and one local suite. Native conformance passed through Edition 2023. The original rust-out program still skips 2,796 binary/JSON and 909 text cases and fails the known recommended string extension check."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "UK-07y",
+   "title": "Copy repeated byte and string values into stable header blocks",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07w"
+   ],
+   "read": [
+    "docs/evidence/kernel-array-owner/",
+    "src/runtime/arena.rs",
+    "src/runtime/layout.rs",
+    "docs/unsafe-invariants.md",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/kernel-byte-payloads/",
+    "src/runtime/arena.rs",
+    "src/runtime/layout.rs",
+    "src/runtime/decode.rs",
+    "tests/upb_kernel/decode.rs",
+    "rust_out_shared/src/enum_map_regression.rs",
+    "docs/unsafe-invariants.md",
+    "docs/gap-audit.md",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/benchmarks/running.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "README.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure clone and drop of generated repeated fields against C upb deep clone. Test whether the storage already used for parsed values also reduces per-header allocations on copy.",
+   "accept": [
+    "Compare the same source and fresh destination lifetime with the previous Rust kernel, an identical repeat and C upb in balanced orders. Keep empty, one-element, strings, nonempty bytes and scalar controls. Report CPU, heap, instructions and retained memory after clear.",
+    "Keep copied values independent through mutation, fusion, source drop, clone and clear. Preserve null handling and the public ABI. Require shared tests, Miri and no new conformance failures before integrating."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "evidence": [
+    "Generated clone and drop reached paired C / Rust CPU ratios of 2.90× on 256 fixed32 and 4.23× on 256 fixed64 values. Eight-byte payload clones with 1,024 distinct values still reach just 0.18× C. Preserve short controls, including the singleton clone loss.",
+    "71f38e3 vs eaf9495, docs/evidence/kernel-byte-payloads/README.md. Both builds in all 24 orders for parse and clone, C upb 35.1, repeated baseline, 44 legacy inputs plus 13 distribution controls. table.py, verify.py, longer.py and check_ownership.py replay from the repository root.",
+    "cargo test --locked -p pbrs --lib --test upb_kernel --test fuzz_parse passed 248 + 57 + 1. Strict-provenance Miri passed 12 focused tests and a generated mutation, clone and fusion probe. scripts/test-rust-out-shared.sh passed 19 upstream suites and one local suite. Native conformance passed through Edition 2023. The original rust-out program still skips 2,796 binary/JSON and 909 text cases and fails the known recommended string extension check."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "UK-07z",
+   "title": "Reduce the cost of independent byte payloads in generated repeated fields",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07y"
+   ],
+   "read": [
+    "docs/evidence/kernel-byte-payloads/",
+    "docs/unsafe-invariants.md",
+    "src/runtime/arena.rs",
+    "src/runtime/layout.rs",
+    "src/runtime/decode.rs"
+   ],
+   "write": [
+    "docs/evidence/kernel-independent-bytes/",
+    "src/runtime/arena.rs",
+    "src/runtime/layout.rs",
+    "src/runtime/decode.rs",
+    "tests/upb_kernel/decode.rs",
+    "rust_out_shared/src/enum_map_regression.rs",
+    "docs/unsafe-invariants.md",
+    "docs/gap-audit.md",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/benchmarks/running.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "README.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Start with unique1024, split1024 and b1-8 in the two-build parse and clone comparison. Separate allocator and header costs from array construction. Test a small change to independent ownership or short clones before considering a representation change.",
+   "accept": [
+    "Compare against 71f38e3 and C upb on the full set, including mixed widths, short strings, collisions, bytes and all distinct, repeated and split controls. Verify both batch sizes on short losses and quantify retained, cleared and peak heap.",
+    "Preserve public ABI, immutable headers and independent edits. Require the donor and split probes, generated tests, Miri and no new conformance failures. Document any ABI limit explicitly."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
     "A13",
     "F1",
     "F6"
@@ -19826,6 +20033,95 @@
    "relates": [
     "RX-10"
    ],
+   "status": "done",
+   "evidence": [
+    "docs/evidence/rx-10q/README.md at 525860a. Two captures join producer, channel, HTTP/2 and socket observations. Receive to submission occupied most of the interval in 159/189 selected one-slot pbrs calls. Tonic won first p99 in all 24 eight-slot untraced comparisons. No pair met 1.5× throughput.",
+    "test_channel.py, check_results.py and both channel.py replays passed, as did rx-10l/test_wakes.py and rx-10j/test_budget.py. Instrumentation and A/A variability limit conclusions."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "RX-10r",
+   "title": "Check the first refill yield on a one-slot response channel",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "RX-10q"
+   ],
+   "read": [
+    "docs/evidence/rx-10q/",
+    "pbrs-grpc/src/server/drain.rs"
+   ],
+   "write": [
+    "docs/evidence/rx-10r/",
+    "docs/gap-audit.md",
+    "docs/benchmarks/README.md"
+   ],
+   "deliverable": "Measure skipping the first optional yield when an immediate refill did not produce a second reply.",
+   "accept": [
+    "Keep baseline, repeat and Tonic. Require content and status checks, write counts, burst and paced traffic, and independent fixed-rate confirmation before adopting."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D1",
+    "D2",
+    "D3"
+   ],
+   "relates": [
+    "RX-10"
+   ],
+   "status": "done",
+   "evidence": [
+    "Held eaf9495 trial. docs/evidence/rx-10r/check.py validated 67,584 closed-loop successes, 5,120 socket-probe successes and both failed fixed-rate pilots. Four replay tests passed. More writes, inconclusive first p99 and rejected offers on both base and trial."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "RX-10s",
+   "title": "Establish a stable offered rate for streaming replies before changing batching",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "RX-10r"
+   ],
+   "read": [
+    "docs/evidence/rx-10q/",
+    "docs/evidence/rx-10r/",
+    "rpc-bench/",
+    "pbrs-grpc/src/server/drain.rs",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/rx-10s/",
+    "docs/gap-audit.md",
+    "docs/benchmarks/README.md"
+   ],
+   "deliverable": "Profile client queue overflow in the two failed RX-10r captures. Establish repeatable client headroom at a prespecified lower fixed rate. Then isolate work for other streams between first DATA submission and the first write with eight response slots.",
+   "accept": [
+    "Preserve rejected offers and fail comparisons on unstarted, failed or late calls. Keep baseline and its identical repeat, Tonic, both slot counts, burst and paced traffic. Report uninstrumented throughput, first and completion p99, CPU, writes and errors at matched rates.",
+    "Do not change dispatch before independent repeats at the same offered load and under the ordinary release profile. Keep both peer roles separate."
+   ],
+   "checks": [
+    "server-wake-check",
+    "server-budget-check",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D1",
+    "D2",
+    "D3"
+   ],
+   "relates": [
+    "RX-10"
+   ],
    "status": "pending",
    "evidence": []
   },
@@ -20788,6 +21084,85 @@
    ],
    "status": "done",
    "implementer": "Codex"
+  },
+  {
+   "id": "CL-09l",
+   "title": "Isolate deadline watcher allocation on live client calls",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "CL-09k"
+   ],
+   "read": [
+    "docs/evidence/cl-09i/",
+    "pbrs-grpc/src/client/call.rs"
+   ],
+   "write": [
+    "docs/evidence/cl-09l/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Check boxing the timer and cancellation waiter separately from the operation.",
+   "accept": [
+    "Compare all four RPC shapes with and without a cap. Verify call layout, priority and cancellation. Hold until CPU and p99 controls pass."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C3",
+    "C5",
+    "C8"
+   ],
+   "relates": [
+    "CL-09"
+   ],
+   "evidence": [
+    "At eaf9495 docs/evidence/cl-09l/check.py saved replayed 96 pairs and 15,360 counted calls. Under a five-second cap the trial saved 2,400 bytes on unary and 208 on server streaming. Counts unchanged. cargo test --locked -p pbrs-grpc --lib -- deadline cancel timeout passed 127 on the candidate. Held for CPU, p99 and peak stack."
+   ],
+   "status": "done",
+   "implementer": "Codex"
+  },
+  {
+   "id": "CL-09m",
+   "title": "Measure CPU, tail latency and peak stack of the deadline watcher",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "CL-09l"
+   ],
+   "read": [
+    "docs/evidence/cl-09l/",
+    "docs/benchmark-contract.md",
+    "pbrs-grpc/src/client/call.rs"
+   ],
+   "write": [
+    "docs/evidence/cl-09m/",
+    "pbrs-grpc/src/client/call.rs",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Use the CL-09l candidate with a fixed peer, all streaming directions and no-deadline controls. Include timeout, cancellation and simultaneous completion.",
+   "accept": [
+    "Report A/A spread, CPU, p99, errors, actual peak stack and memory after drain. Require matched offered load and unchanged correctness before considering the trial."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C3",
+    "C5",
+    "C8"
+   ],
+   "relates": [
+    "CL-09"
+   ],
+   "evidence": [],
+   "status": "pending"
   },
   {
    "id": "CL-09f",

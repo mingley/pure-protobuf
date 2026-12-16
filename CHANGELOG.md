@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- The Google-generated Rust kernel now reuses immutable headers for
+  exact matches in long repeated string and byte runs and scans empty
+  values in blocks. On [1,024 eight-byte values](docs/evidence/kernel-byte-payloads/README.md),
+  parse CPU fell from 25.0 to 5.7 µs with 26 distinct payloads and from
+  24.7 to 22.8 µs with all values distinct.
+- Deep clones bulk-copy scalar arrays and group owned byte headers.
+  [Cloning 256 fixed64 values](docs/evidence/kernel-byte-payloads/table.md)
+  fell from 761 to 222 ns of CPU. Some small clones took longer,
+  including a single 512-byte value.
+
 - The Google-generated Rust kernel groups repeated byte and string headers
   and avoids allocating a separate vector to own arrays. In [two local
   builds](docs/evidence/kernel-array-owner/README.md), parsing 1,024 empty

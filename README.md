@@ -15,12 +15,14 @@ and the HTTP/2 transport independently.
 | --- | ---: | ---: |
 | [Encode 256 packed IDs after parsing](docs/benchmarks/README.md#generated-rust) | **76 ns** | 969 ns Prost |
 | [Build 256 packed IDs from a range](docs/benchmarks/README.md#generated-rust) | 81 ns | **53 ns** Prost |
-| [Parse 256 booleans, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | **222 ns** | 519 ns C upb |
-| [Parse 1,024 empty byte strings](docs/evidence/kernel-array-owner/table.md) | **748 ns** | 10,148 ns C upb |
-| [Parse 1,024 eight-byte strings](docs/evidence/kernel-array-owner/table.md) | 26.5 µs | **10.3 µs** C upb |
+| [Parse 256 booleans, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | **216 ns** | 511 ns C upb |
+| [Parse 1,024 empty byte strings](docs/evidence/kernel-byte-payloads/table.md) | **521 ns** | 9,752 ns C upb |
+| [Parse 1,024 × 8 B, 26 distinct](docs/evidence/kernel-byte-payloads/README.md) | **5.71 µs** | 10.19 µs C upb |
+| [Parse 1,024 × 8 B, all distinct](docs/evidence/kernel-byte-payloads/README.md) | 22.79 µs | **10.14 µs** C upb |
+| [Clone 256 fixed64 values](docs/benchmarks/README.md#google-wire-kernel) | **222 ns** | 940 ns C upb |
 | [Write 120 packed int64s, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | **297 ns** | 341 ns C upb |
 | [Write a mixed message, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | 1,007 ns | **852 ns** C upb |
-| [Parse 256 fixed64, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | 218 ns | **97 ns** C upb |
+| [Parse 256 fixed64, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | 211 ns | **97 ns** C upb |
 | [SX protobuf, both driver orders](docs/benchmarks/README.md#sx-workloads) | **10 wins** | 0 Prost wins |
 | [SX Large, parse a slice and read every field](docs/benchmarks/README.md#reading-every-sx-field) | 289.5 µs | **285.7 µs** Prost |
 | [Unary gRPC, both endpoints](docs/benchmarks/README.md#grpc-with-the-same-codec) | **82,023 RPC/s** | 47,400 RPC/s Tonic |

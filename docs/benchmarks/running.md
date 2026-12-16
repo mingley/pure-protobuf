@@ -2,7 +2,7 @@
 
 [**Performance at a glance**](README.md) · [Detailed results](../benchmarks.md) · [Measurement rules](../benchmark-contract.md)
 
-[Rebuild the Google kernel comparison](../evidence/kernel-array-owner/README.md#rebuild-the-comparison) · [See all 44 parse cases](../evidence/kernel-array-owner/table.md)
+[Rebuild the Google kernel comparison](../evidence/kernel-byte-payloads/README.md#rebuild-the-comparison) · [57 parses and 57 deep clones](../evidence/kernel-byte-payloads/table.md)
 
 ## Find the largest gaps
 
