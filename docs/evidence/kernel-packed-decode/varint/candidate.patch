@@ -1,0 +1,21 @@
+--- a/src/runtime/decode.rs
++++ b/src/runtime/decode.rs
+@@ -703,10 +703,11 @@
+ fn decode_packed_item(ty: FieldType, buf: &[u8], pos: &mut usize) -> Result<FieldKind, ParseError> {
++    let value = decode_varint(buf, pos)?;
+     match ty {
+-        FieldType::Int32 | FieldType::Enum => Ok(FieldKind::I32(decode_varint(buf, pos)? as i32)),
+-        FieldType::Int64 => Ok(FieldKind::I64(decode_varint(buf, pos)? as i64)),
+-        FieldType::UInt32 => Ok(FieldKind::U32(decode_varint(buf, pos)? as u32)),
+-        FieldType::UInt64 => Ok(FieldKind::U64(decode_varint(buf, pos)?)),
+-        FieldType::SInt32 => Ok(FieldKind::I32(decode_zigzag32(decode_varint(buf, pos)?))),
+-        FieldType::SInt64 => Ok(FieldKind::I64(decode_zigzag64(decode_varint(buf, pos)?))),
+-        FieldType::Bool => Ok(FieldKind::Bool(decode_varint(buf, pos)? != 0)),
++        FieldType::Int32 | FieldType::Enum => Ok(FieldKind::I32(value as i32)),
++        FieldType::Int64 => Ok(FieldKind::I64(value as i64)),
++        FieldType::UInt32 => Ok(FieldKind::U32(value as u32)),
++        FieldType::UInt64 => Ok(FieldKind::U64(value)),
++        FieldType::SInt32 => Ok(FieldKind::I32(decode_zigzag32(value))),
++        FieldType::SInt64 => Ok(FieldKind::I64(decode_zigzag64(value))),
++        FieldType::Bool => Ok(FieldKind::Bool(value != 0)),
+         _ => Err(ParseError::new("bad packed type")),

@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+message Numbers {
+  repeated int32 ints = 1;
+  repeated int64 longs = 2;
+  repeated uint32 words = 3;
+  repeated uint64 wides = 4;
+  repeated sint32 zig32 = 5;
+  repeated sint64 zig64 = 6;
+  repeated bool flags = 7;
+}
