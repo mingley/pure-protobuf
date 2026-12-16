@@ -83,6 +83,7 @@ def kernel():
     folder = EVIDENCE / "kernel-packed-decode"
     reader = run_path(str(folder / "timing.py"))
     sizes = reader["SIZES"]
+    folder = folder / "by-value/quiet"
     runs = reader["read"](folder, sizes)
     runs += reader["read"](folder / "focus", {k: sizes[k] for k in reader["FOCUS"]})
     for case in sizes:

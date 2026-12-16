@@ -1,0 +1,82 @@
+{
+  ".": {
+    "pre": {
+      "nr_throttled": 12976,
+      "throttled_usec": 867407464
+    },
+    "mid": {
+      "nr_throttled": 13056,
+      "throttled_usec": 867919873
+    },
+    "post": {
+      "nr_throttled": 13060,
+      "throttled_usec": 867934260
+    }
+  },
+  "repeat": {
+    "pre": {
+      "nr_throttled": 13060,
+      "throttled_usec": 867934260
+    },
+    "mid": {
+      "nr_throttled": 13061,
+      "throttled_usec": 867935484
+    },
+    "post": {
+      "nr_throttled": 13087,
+      "throttled_usec": 868037892
+    }
+  },
+  "shared": {
+    "pre": {
+      "nr_throttled": 13087,
+      "throttled_usec": 868037892
+    },
+    "mid": {
+      "nr_throttled": 13089,
+      "throttled_usec": 868066558
+    },
+    "post": {
+      "nr_throttled": 13090,
+      "throttled_usec": 868070026
+    }
+  },
+  "concurrent": {
+    "pre": {
+      "nr_throttled": 13113,
+      "throttled_usec": 868164480
+    },
+    "mid": {
+      "nr_throttled": 13113,
+      "throttled_usec": 868164480
+    },
+    "post": {
+      "nr_throttled": 13113,
+      "throttled_usec": 868164480
+    }
+  },
+  "quiet": {
+    "pre": {
+      "nr_throttled": 13113,
+      "throttled_usec": 868164480
+    },
+    "mid": {
+      "nr_throttled": 13113,
+      "throttled_usec": 868164480
+    },
+    "post": {
+      "nr_throttled": 13113,
+      "throttled_usec": 868164480
+    }
+  },
+  "controls": {
+    "pre": {
+      "nr_throttled": 13113,
+      "throttled_usec": 868164480
+    },
+    "post": {
+      "nr_throttled": 13113,
+      "throttled_usec": 868164480
+    }
+  }
+}

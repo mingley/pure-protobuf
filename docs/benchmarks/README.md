@@ -12,7 +12,7 @@
 | [gRPC over TLS · four replies, both ends](#grpc-with-the-same-codec) | 932 µs p99 | **741 µs** p99 Tonic | Tonic |
 | [SX server · one core](#grpc-server-vs-tonic-0149) | **7 wins** | 1 Tonic win | pbrs-grpc on all saturated cases |
 | [SX client · one core](#grpc-client-vs-tonic-0149) | **7 wins** | 1 Tonic win | Raw h2 also beat pbrs on 6 of 8 |
-| [Google kernel · parse 256 booleans](#google-wire-kernel) | **242 ns** | 576 ns C upb | 2.33× on paired CPU |
+| [Google kernel · parse 256 booleans](#google-wire-kernel) | **232 ns** | 544 ns C upb | 2.32× on paired CPU |
 | [Google kernel · write 256 fixed64](#google-wire-kernel) | 209 ns | **175 ns** C upb | C upb |
 | [Reflection · 16 ignored fields, p50](#reflection) | 2,729 ns | **1,242 ns** prost-reflect | prost-reflect |
 
@@ -38,7 +38,7 @@ Latency at equal load, throughput at a shared p99 limit and independent-host qua
 | Prost 0.14.4 | time | 12/140 | 7/140 | 42/420 | — |
 | Prost 0.14.4 · mutation | time | 0/4 | 0/4 | 0/12 | — |
 | Prost 0.14.4 · nested | CPU | 0/8 | 0/8 | 0/64 | — |
-| C upb 35.1 · parse | CPU | 0/21 | 0/21 | 41/696 | — |
+| C upb 35.1 · parse | CPU | 0/21 | 0/21 | 47/696 | — |
 | C upb 35.1 · write | CPU | 0/4 | 0/4 | 0/48 | — |
 | prost-reflect 0.16.5 | p50 | 0/76 | 0/76 | 0/912 | 0/76 |
 | Tonic 0.14.6 · client | throughput | 0/8 | 0/8 | 0/32 | 0/8 |
@@ -105,7 +105,9 @@ Latency includes final status. A stream counts as one RPC.
 1.20× the unary throughput on plaintext. With a pbrs client, switching
 servers gave 1.36× on unary and 0.80× on four replies. The pbrs server
 had higher four-reply p99 for that client in all four plaintext and all
-four TLS blocks. These ratios use the median of paired runs.
+four TLS blocks. These ratios use the median of paired runs. In a
+[separate plaintext run](../evidence/grpc-endpoints-20261216/README.md#where-does-the-four-reply-gap-appear),
+p99 was already higher at the first decoded reply in 15/16 blocks.
 [Scheduled load](../evidence/grpc-endpoints-20261214/README.md#scheduled-load)
 remains a separate, open qualification.
 
@@ -118,17 +120,18 @@ The ratio is the median of paired C / Rust CPU times. Above 1 favors Rust.
 
 | Packed input | Parse pbrs / C | Parse ratio | Write pbrs / C | Write ratio |
 | --- | ---: | ---: | ---: | ---: |
-| 256 fixed32 | 244 / **93** | 0.37× | 145 / 148 | 1.01× |
-| 256 fixed64 | 284 / **105** | 0.36× | 209 / **175** | 0.82× |
-| 256 booleans | **242** / 576 | **2.33×** | **184** / 256 | 1.40× |
-| Mixed | 1,597 / **987** | 0.62× | 1,174 / **799** | 0.69× |
+| 256 fixed32 | 220 / **92** | 0.41× | 145 / 148 | 1.01× |
+| 256 fixed64 | 223 / **99** | 0.44× | 209 / **175** | 0.82× |
+| 256 booleans | **232** / 544 | **2.32×** | **184** / 256 | 1.40× |
+| Mixed | 1,475 / **995** | 0.67× | 1,174 / **799** | 0.69× |
 
-[Parse · `96a1c6a`](../evidence/kernel-packed-decode/README.md) uses
-24 focused comparisons per input. Booleans cleared 2× in 22/24 pairs
-and 41/48 across both screens. The target table counts **both** screens.
+[Parse · `c49f0fb`](../evidence/kernel-packed-decode/by-value/README.md) uses
+24 pairs per input from the 21-case run. Booleans cleared 2× in 23/24
+pairs and 47/48 including the focused repeat. Fixed64 parse improved
+1.23–1.25× over `141f243`. C still led on both fixed widths.
 [Write · `0540385`](../evidence/kernel-packed-writes/README.md) uses 12
 pairs per input. The fixed32 interval spans 1× (0.95–1.02×).
-Each experiment changes just the named operation from `c1637bc`.
+
 [Clone and field access](../scoreboard.md#wire-kernel) are separate.
 
 ## Reflection

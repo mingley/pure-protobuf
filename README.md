@@ -15,8 +15,8 @@ and the HTTP/2 transport independently.
 | --- | ---: | ---: |
 | [Encode 256 packed IDs after parsing](docs/benchmarks/README.md#generated-rust) | **76 ns** | 969 ns Prost |
 | [Build those IDs from scratch](docs/benchmarks/README.md#generated-rust) | 100 ns | **57 ns** Prost |
-| [Parse 256 booleans, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | **242 ns** | 576 ns C upb |
-| [Parse 256 fixed64, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | 284 ns | **105 ns** C upb |
+| [Parse 256 booleans, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | **232 ns** | 544 ns C upb |
+| [Parse 256 fixed64, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | 223 ns | **99 ns** C upb |
 | [SX protobuf, both driver orders](docs/benchmarks/README.md#sx-workloads) | **10 wins** | 0 Prost wins |
 | [Unary gRPC, both endpoints](docs/benchmarks/README.md#grpc-with-the-same-codec) | **82,023 RPC/s** | 47,400 RPC/s Tonic |
 | [Unary gRPC, p99](docs/benchmarks/README.md#grpc-with-the-same-codec) | **259 µs** | 456 µs Tonic |

@@ -41,8 +41,8 @@ class Targets(unittest.TestCase):
         def truncate(f):
             return "\n".join(reader(f).splitlines()[:-1]) if f == path else reader(f)
 
-        for name in ("kernel-packed-writes/final-peer.jsonl", "kernel-packed-decode/timing.jsonl",
-                     "kernel-packed-decode/focus/timing.jsonl"):
+        for name in ("kernel-packed-writes/final-peer.jsonl", "kernel-packed-decode/by-value/quiet/timing.jsonl",
+                     "kernel-packed-decode/by-value/quiet/focus/timing.jsonl"):
             path = targets.EVIDENCE / name
             with self.subTest(path=path), patch.object(Path, "read_text", truncate):
                 with self.assertRaisesRegex(ValueError, "shorter than|longer than"):

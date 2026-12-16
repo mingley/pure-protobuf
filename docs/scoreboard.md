@@ -35,8 +35,8 @@ requires matched operations and workloads. A broad ranking also needs an indepen
 ### Wire kernel
 
 [December 16 packed parse and write results](benchmarks/README.md#google-wire-kernel)
-compare individual changes to `c1637bc` against C upb 35.1. Boolean parse
-cleared 2× in 41/48 pairs. Fixed-width and mixed parsing remain behind C.
+compare Rust with C upb 35.1. [The new parser](evidence/kernel-packed-decode/by-value/README.md)
+cleared 2× in 47/48 boolean pairs. Fixed-width and mixed parsing remain behind C.
 
 - Reusing descriptor lookups for eight occurrences of field 64 in a 68-field
   message cut Rust parse/read/drop time from 502 to 283 ns. A sparse control
@@ -273,6 +273,8 @@ Prost constant across 16 endpoint combinations. Paired whole-stack throughput
 was 1.74× on plaintext unary and 1.95× on TLS unary. At four replies the
 ratios fell to 0.91× and 0.99×. With the pbrs client fixed, Tonic had
 lower four-reply p99 in all eight blocks.
+In a [separate test](evidence/grpc-endpoints-20261216/README.md#where-does-the-four-reply-gap-appear),
+Tonic led at first reply p99 in 15/16 plaintext blocks.
 
 [December 14, `240cf1a`](evidence/grpc-endpoints-20261214/README.md) held the
 Tonic server fixed to compare clients and the native client fixed to compare
