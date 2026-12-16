@@ -390,21 +390,17 @@ fn decode_field(
                     items.extend(payload.iter().map(|&v| FieldKind::Bool(v != 0)));
                     return Ok(());
                 }
-                _ => {}
+                FieldType::Enum => {
+                    let mut p = 0;
+                    while p < payload.len() {
+                        if let Some(v) = decode_enum(f, payload, &mut p, ptr)? {
+                            items.push(v);
+                        }
+                    }
+                    return Ok(());
+                }
+                ty => return append_packed_varints(ty, &mut items, payload),
             }
-            let mut p = 0usize;
-            while p < payload.len() {
-                let v = if f.ty == FieldType::Enum {
-                    let Some(v) = decode_enum(f, payload, &mut p, ptr)? else {
-                        continue;
-                    };
-                    v
-                } else {
-                    decode_packed_item(f.ty, payload, &mut p)?
-                };
-                items.push(v);
-            }
-            return Ok(());
         }
         // SAFETY: the arena keeps this array live throughout parsing. Only
         // borrow across consecutive values for nonrecursive leaf fields.
@@ -713,17 +709,41 @@ fn append_fixed<const N: usize>(
     Ok(())
 }
 
-fn decode_packed_item(ty: FieldType, buf: &[u8], pos: &mut usize) -> Result<FieldKind, ParseError> {
+// Dispatch once per packed field. Keep the specialized loops out of the
+// shared decoder used for fixed-width and non-repeated fields.
+#[inline(never)]
+fn append_packed_varints(
+    ty: FieldType,
+    items: &mut Vec<FieldKind>,
+    payload: &[u8],
+) -> Result<(), ParseError> {
     match ty {
-        FieldType::Int32 | FieldType::Enum => Ok(FieldKind::I32(decode_varint(buf, pos)? as i32)),
-        FieldType::Int64 => Ok(FieldKind::I64(decode_varint(buf, pos)? as i64)),
-        FieldType::UInt32 => Ok(FieldKind::U32(decode_varint(buf, pos)? as u32)),
-        FieldType::UInt64 => Ok(FieldKind::U64(decode_varint(buf, pos)?)),
-        FieldType::SInt32 => Ok(FieldKind::I32(decode_zigzag32(decode_varint(buf, pos)?))),
-        FieldType::SInt64 => Ok(FieldKind::I64(decode_zigzag64(decode_varint(buf, pos)?))),
-        FieldType::Bool => Ok(FieldKind::Bool(decode_varint(buf, pos)? != 0)),
+        FieldType::Int32 => append_varints(items, payload, |value| FieldKind::I32(value as i32)),
+        FieldType::Int64 => append_varints(items, payload, |value| FieldKind::I64(value as i64)),
+        FieldType::UInt32 => append_varints(items, payload, |value| FieldKind::U32(value as u32)),
+        FieldType::UInt64 => append_varints(items, payload, FieldKind::U64),
+        FieldType::SInt32 => append_varints(items, payload, |value| {
+            FieldKind::I32(decode_zigzag32(value))
+        }),
+        FieldType::SInt64 => append_varints(items, payload, |value| {
+            FieldKind::I64(decode_zigzag64(value))
+        }),
+        FieldType::Bool => append_varints(items, payload, |value| FieldKind::Bool(value != 0)),
         _ => Err(ParseError::new("bad packed type")),
     }
+}
+
+#[inline]
+fn append_varints(
+    items: &mut Vec<FieldKind>,
+    payload: &[u8],
+    convert: impl Fn(u64) -> FieldKind,
+) -> Result<(), ParseError> {
+    let mut pos = 0;
+    while pos < payload.len() {
+        items.push(convert(decode_varint(payload, &mut pos)?));
+    }
+    Ok(())
 }
 
 // Keep the string run out of the shared scalar and packed decoder.
@@ -739,7 +759,15 @@ fn append_strings(
     let tag = (number << 3) | WIRE_LEN;
     loop {
         let payload = read_string_bytes(buf, pos, verify_utf8)?;
-        items.push(FieldKind::Bytes(arena.alloc_bytes(payload.to_vec())));
+        // A repeated empty value needs a nonnull header for the getter,
+        // but no owned buffer. Mutations replace the slot, never the header.
+        static EMPTY: Vec<u8> = Vec::new();
+        let header: *const Vec<u8> = if payload.is_empty() {
+            &EMPTY
+        } else {
+            arena.alloc_bytes(payload.to_vec())
+        };
+        items.push(FieldKind::Bytes(header));
         // Only consume an exact one-byte tag. Longer encodings and other
         // fields go through the ordinary tag decoder.
         if tag >= 128 || buf.get(*pos) != Some(&(tag as u8)) {

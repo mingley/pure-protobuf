@@ -947,6 +947,14 @@ fn repeated_strings_validate_each_merge_and_retain_complete_values() {
         [switched[1].clone(), switched[0].clone()].concat()
     );
 
+    // Empty repeated values remain distinct entries, including across merges.
+    message.clear_and_parse(&[10, 0, 10, 0]).unwrap();
+    message.merge_from_bytes(&[10, 1, b'x', 10, 0]).unwrap();
+    assert_eq!(
+        message.serialize().unwrap(),
+        [10, 0, 10, 0, 10, 1, b'x', 10, 0]
+    );
+
     for tail in [vec![10], vec![10, 128], vec![10, 2, 1], vec![10, 1, 255]] {
         message.clear_and_parse(&len_field(1, b"a")).unwrap();
         let broken = [len_field(1, b"b"), len_field(1, b"c"), tail].concat();
@@ -968,5 +976,19 @@ fn repeated_strings_validate_each_merge_and_retain_complete_values() {
             message.serialize().unwrap(),
             [10, 1, b'a', 10, 1, b'b', 10, 1, b'c', 10, 0, 8, 7]
         );
+    }
+}
+
+#[test]
+fn packed_integer_merges_keep_complete_values_before_an_invalid_varint() {
+    // Field 8 starts with an unpacked 1 and a packed 128. A second run
+    // adds -1 followed by a truncated or overflowing varint.
+    let negative = [255, 255, 255, 255, 255, 255, 255, 255, 255, 1];
+    for tail in [&[128][..], &[255; 10]] {
+        let mut message = Fixture::parse(&[64, 1, 66, 2, 128, 1]).unwrap();
+        let broken = len_field(8, &[&negative[..], tail].concat());
+        assert!(message.merge_from_bytes(&broken).is_err());
+        let kept = len_field(8, &[&[1, 128, 1][..], &negative].concat());
+        assert_eq!(message.serialize().unwrap(), kept);
     }
 }

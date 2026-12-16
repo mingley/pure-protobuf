@@ -138,7 +138,7 @@ the owning vectors grow. [Arena implementation](../src/runtime/arena.rs)
 
 `MsgData.strs` and raw map/repeated string stores hold boxed `Vec<u8>` headers, not movable headers in `Vec<Vec<u8>>`. Therefore, `FieldKind::Bytes` pointers remain valid after later field insertions or collection growth.
 
-Bytes produced by raw parsing or cloning live in `ArenaInner.bytes` and move with the arena during fusion. `InnerProtoString::into_raw_parts` returns that owning arena with its `StringView` instead of leaking the buffer.
+Parsed repeated and map buffers live in `ArenaInner.bytes` and move with the arena during fusion. Empty values parsed in repeated bytes and string fields share a static, immutable `Vec<u8>` header. Each slot remains present. Map values and clones still use owned headers. Getters borrow it read-only, and mutation replaces the slot. Only boxes present in the collection’s own store can be released. `InnerProtoString::into_raw_parts` returns that owning arena with its `StringView` instead of leaking the buffer.
 
 #### Pointer Provenance Invariant
 
@@ -198,7 +198,7 @@ On fusion, moved collections' weak links are updated to the new owner without cr
 `kernel_fieldkind_to_view`, `kernel_msg_ptr_to_view`/`kernel_msg_ptr_to_mut`, and `kernel_bytes_to_view` build generated-API views with `transmute_copy`, gated on `TypeId` or size equality:
 
 - **Scalar views are identity copies.** `View<'msg, i32>` is `i32` (`src/proxied.rs`), so `transmute_copy(&v)` for the `i32`/`i64`/`u32`/`u64`/`bool`/`f32`/`f64` arms copies the same type. Sound provided the `TypeId` gate matches the arm's type exactly.
-- **String/bytes views are reference copies.** `View<'msg, ProtoString>` is `&'msg ProtoStr` and `View<'msg, ProtoBytes>` is `&'msg [u8]` (`src/string.rs`); the transmutes copy the fat pointer bit-for-bit. The referent must be arena-owned (`FieldKind::Bytes` points at a boxed `Vec<u8>`; see §2.3) and the caller must keep the arena alive for `'msg`.
+- **String/bytes views are reference copies.** `View<'msg, ProtoString>` is `&'msg ProtoStr` and `View<'msg, ProtoBytes>` is `&'msg [u8]` (`src/string.rs`); the transmutes copy the fat pointer bit-for-bit. The header must be static or retained by the live message or arena (see §2.3) and the caller must keep the arena alive for `'msg`.
 - **Message views are layout-gated copies.** `kernel_msg_ptr_to_view` builds a `MessageViewInner<'msg, ()>` and transmutes only when `size_of::<View<'msg, T>>()` equals `size_of::<MessageViewInner>()` or `size_of::<*mut MsgData>()`. This assumes generated message view wrappers share that layout; a wrapper with extra fields or a different representation would be misread. Same-size is necessary, not sufficient — reviewers must check the generated wrapper layout, not just the gate.
 - **Typed collection enum codec (QG-05).** The unsafe raw map/repeated constructors dispatch on the original generator's `EntityType::Tag`. `EnumTag` requires `__internal::Enum`, `TryFrom<i32>`, and `for<'a> Proxied<View<'a> = Self>`. A private `KernelEnumCodec<V>` constructor captures typed `TryFrom` and `Into<i32>` callbacks. Open enums preserve unknown numbers; closed enums reject them before constructing a value. Its sole representation copy moves a successfully constructed `V` into `View<'a, V>`: the constructor proves these are exactly the same `Copy` type for every lifetime. It does not reinterpret integer bytes, infer enum membership from size, or depend on the enum's representation. The callbacks capture no references, `V` is `'static`, and every view/reborrow carries the codec unchanged; the existing arena lifetime remains attached to the collection view. Both former four-byte insertion heuristics and the removed four-byte view fallback are absent. The raw mutable constructors require `unsafe` because callers must prove typed arena ownership, lifetime, and exclusive access. See [recovery evidence](evidence/shared-map-recovery.md).
 - **Lifetime contract.** All three helpers are `pub(crate) unsafe fn`; callers must ensure the arena (or `bytes` slice) outlives `'msg`. Exclusive `Mut` casts additionally require no outstanding view borrows of the same message.
@@ -334,9 +334,9 @@ enum WireInner {
 
 Raw map keys are borrowed from the arena-owned entry for the immutable view's lifetime. They are not cloned into permanently leaked allocations on every iteration.
 
-Values inserted into raw map/repeated collections own stable `Box<Vec<u8>>` headers. Overwritten and removed values are released. `clear()` and arena drop reclaim the remaining values.
+Values inserted through raw map and repeated mutators use stable `Box<Vec<u8>>` headers. Overwritten and removed values are released. `clear()` and arena drop reclaim the remaining values.
 
-Values parsed or cloned through raw message paths are owned by the arena instead of leaked. Allocation pointers are derived only after boxes enter their owners.
+The arena owns parsed and cloned buffers. A repeated empty value can point to the shared immutable header. Allocation pointers are derived only after boxes enter their owners.
 
 Returning a view while unsafely mutating the same raw collection would violate the view's exclusive borrow contract. Safe generated APIs prevent that pattern.
 

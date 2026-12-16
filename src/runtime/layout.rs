@@ -100,8 +100,8 @@ impl FieldKind {
             // Negative zero is a nondefault wire value.
             Self::F32(value) => value.to_bits() == 0,
             Self::F64(value) => value.to_bits() == 0,
-            // SAFETY: setters and the decoder retain these boxed buffers in
-            // the message or its arena for the lifetime of the slot.
+            // SAFETY: the header is static or retained by the message or its
+            // arena for the lifetime of the slot.
             Self::Bytes(raw) => unsafe { raw.as_ref() }.is_none_or(Vec::is_empty),
             _ => false,
         }
