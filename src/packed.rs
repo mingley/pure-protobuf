@@ -251,7 +251,9 @@ fn reserve_packed_u32(elems: &[u32], out: &mut Vec<u8>) {
     // A u32 slice fits in isize::MAX bytes, so the addition and rounding fit.
     let minimum = elems.len() + extra;
     if minimum > 8 {
-        out.reserve(minimum.next_power_of_two());
+        // This output has no allocation yet. Construct the first buffer
+        // directly and keep the growth bound of the scalar writer.
+        *out = Vec::with_capacity(minimum.next_power_of_two());
     }
 }
 
