@@ -183,6 +183,42 @@ Freeze schema, compression, ownership mode, build flags, transport settings, end
 
 The [scoreboard](scoreboard.md#current-standing) indexes all 52 categories: A1–A15 codec/representation, B1–B9 build and tooling, C1–C8 client, D1–D8 server, E1–E5 deployment and F1–F7 correctness gates. As audited, 44 of the 45 A–E categories are labelled `unmeasured` at full qualification and A12 dynamic decode is `partial`. Many have valuable local results. The release rehearsal, a working official worker or a green Quick job establishes its stated scope. Whole-product parity, production promotion and a universal speed ranking all remain open. [Category definitions, comparators and corpora](../bench/scoreboard/categories.json) · [Product promotion criteria](ROADMAP.md#product-scope-and-promotion)
 
+### Local compatibility checks on December 16
+
+On [`8282bf9`](https://github.com/mingley/pure-protobuf/commit/8282bf904fac5975ccac1f9be327d743db251c6b),
+[Google v35.1 conformance](evidence/kernel-packed-decode/by-value/conformance.json)
+passed 5,631 binary/JSON and 909 text cases in each of three runs through
+Edition 2023. The same runtime passed 248 tests in 19 upstream Rust suites
+and one local suite with [seven documented exclusions](../scripts/test-rust-out-shared.sh).
+
+[Live gRPC checks](evidence/grpc-endpoints-20261216/interop.json) used
+debug binaries on that runtime. These counts include repeated cases
+across directions. No run failed or needed a retry. Unsupported cases
+cover compression and Tonic client cancellation after the first reply.
+The broader 69-case registry above remains a separate requirement.
+
+| Peer profile | Passed | Unsupported |
+| --- | ---: | ---: |
+| Native and grpc-go, plaintext | 46 | 8 |
+| Native and grpc-go, TLS | 46 | 8 |
+| Native self-test, mutual TLS | 18 | 0 |
+| Tonic mixed peers | 54 | 18 |
+
+For a fresh run with the pinned [Go peer](../tests/interop/go/go.mod),
+use the following entry points. The gRPC scripts build release binaries
+by default. The [health tests](../pbrs-grpc/tests/lb_health.rs) exercise
+the A17 fallback separately.
+
+```sh
+bash scripts/conformance.sh
+PROTOC="$PWD/target/conformance-build/protoc" bash scripts/test-rust-out-shared.sh
+cargo test --locked -p pbrs-grpc --test lb_health
+bash scripts/grpc-interop.sh
+bash scripts/grpc-interop.sh --use-tls --skip-build
+bash scripts/grpc-interop.sh --self-only --use-mtls --skip-build
+bash scripts/grpc-interop-tonic.sh
+```
+
 ## Reproduce and maintain this audit
 
 Run these commands at the repository root to check the plan and replay the saved measurements. The [December 7 Prost survey](benchmarks/running.md#replay-the-prost-survey) needs `--prost-target 3` for this audit. Without the flag it reports the historical 2× results. The scripts read archived samples and do not time your checkout.
