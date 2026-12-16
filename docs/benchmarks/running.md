@@ -10,6 +10,7 @@ building crates or sending requests.
 
 ```sh
 python3 -B docs/benchmarks/targets.py --overview
+python3 -B docs/benchmarks/targets.py --packed
 python3 -B docs/benchmarks/targets.py
 python3 -B docs/benchmarks/targets.py --cases
 ```
@@ -27,14 +28,14 @@ a Rust build. Use the same commands after refreshing the tables.
 
 ```sh
 python3 -B docs/evidence/readme-20261214/summary.py --codec-only
-bash docs/evidence/packed-split-20261216/replay.sh
+bash docs/evidence/packed-setter-20261216/replay.sh
 python3 -B docs/evidence/grpc-endpoints-20261216/report.py
 python3 -B docs/evidence/grpc-endpoints-20261216/test_delivery.py
 python3 -B docs/benchmarks/test_targets.py
 ```
 
 To collect fresh results, use the [Prost survey](../evidence/readme-20261214/README.md#rerun-locally),
-[packed ID controls](../evidence/packed-split-20261216/README.md#replay),
+[packed ID controls](../evidence/packed-setter-20261216/README.md#replay),
 [Google-generated parser](../evidence/kernel-packed-decode/by-value/README.md#replay)
 and the [gRPC comparison with Tonic](../evidence/grpc-endpoints-20261216/README.md#reproduce).
 Each has a separate source revision and build procedure. The tests check

@@ -10,7 +10,7 @@
 - `pbrs-grpc` now emits a Channelz error and a tracing error when a backend
   returns `UNIMPLEMENTED` for Health Watch. The connection stays available
   and the [client stops checking it](pbrs-grpc/tests/lb_health.rs).
-- `pbrs` reduces the cost of [building packed fields](docs/evidence/packed-split-20261216/README.md)
+- `pbrs` reduces the cost of [building packed fields](docs/evidence/packed-setter-20261216/README.md)
   and skips rebuilding an empty encoding cache on mutation. Existing
   generated bindings pick up the change with a runtime update.
 - `pbrs` generated [child setters](docs/guides/codegen.md#replace-a-child-message)

@@ -88,6 +88,11 @@ class Targets(unittest.TestCase):
             rpc["tables"]()
         self.assertIn(tables.getvalue().strip(), (folder / "README.md").read_text())
 
+    def test_published_packed_comparison(self):
+        table = subprocess.check_output([sys.executable, "-B", targets.__file__, "--packed"], text=True)
+        self.assertIn(table.strip(), Path("docs/benchmarks/README.md").read_text())
+        self.assertEqual(len(list(targets.packed())), 17)
+
     def test_archive_round_trip(self):
         # Reconstruct every summary count from the unaggregated CLI output.
         groups = defaultdict(list)

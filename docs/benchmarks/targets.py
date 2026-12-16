@@ -80,10 +80,39 @@ def setters():
     folder = EVIDENCE / "child-setters"
     with (folder / "samples.csv").open() as f:
         yield from setter_pairs(f, run_path(str(folder / "capture.py"))["cases"], 8, "nested")
-    folder = EVIDENCE / "packed-split-20261216"
-    measure = run_path(str(folder / "common.py"))["measure"]
-    with gzip.open(folder / "paired.csv.gz", "rt") as f:
-        yield from setter_pairs(f, measure.CASES, 16, "packed IDs")
+    yield from packed()
+
+
+def packed_sizes():
+    suite = EVIDENCE / "packed-split-20261216"
+    return run_path(str(suite / "common.py"))["measure"].CASES
+
+
+def packed():
+    path = EVIDENCE / "packed-setter-20261216/paired.csv.gz"
+    with gzip.open(path, "rt") as f:
+        yield from setter_pairs(f, packed_sizes(), 16, "packed IDs")
+
+
+def packed_table():
+    """Use the same population for the headline table and the per-case targets."""
+    sizes = packed_sizes()
+    data = {case: pairs for _, _, case, pairs in packed()}
+    print("| Operation | pbrs ns | Prost ns | Prost / pbrs |")
+    print("| --- | ---: | ---: | ---: |")
+    for case, label in (("parse256", "Parse 256 IDs and drop"),
+                        ("read256", "Parse and sum all 256 IDs"),
+                        ("constset256", "Build 256 IDs from a constant range"),
+                        ("constset16", "Build 16 IDs from a constant range")):
+        samples = data[case]
+        a, b = (median(series) / sizes[case] for series in zip(*samples, strict=True))
+        faster = "**{:.2f}**"
+        regular = "{:.2f}"
+        ours = (faster if a < b else regular).format(a)
+        peer = (faster if b < a else regular).format(b)
+        ratio = median(ratios("CPU", samples))
+        print(f"| {label} | {ours} | {peer} | {ratio:.2f}× |")
+
 
 def kernel():
     folder = EVIDENCE / "kernel-packed-decode"
@@ -248,7 +277,11 @@ if __name__ == "__main__":
     view = parser.add_mutually_exclusive_group()
     view.add_argument("--cases", action="store_true", help="include every case, worst repeat first")
     view.add_argument("--overview", action="store_true", help="compact Markdown for the benchmark overview")
+    view.add_argument("--packed", action="store_true", help="packed ID timings and paired CPU ratios")
     args = parser.parse_args()
+    if args.packed:
+        packed_table()
+        raise SystemExit
     results = scores()
     print("Local results only. Throughput uses pbrs / peer. Time, latency and CPU use peer / pbrs.")
     print("A case counts only if every repeat meets the target before rounding. Pair counts show individual repeats.")

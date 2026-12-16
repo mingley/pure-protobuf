@@ -14,7 +14,7 @@ and the HTTP/2 transport independently.
 | Local measurements · Dec 14–16, 2026 | pbrs | Peer |
 | --- | ---: | ---: |
 | [Encode 256 packed IDs after parsing](docs/benchmarks/README.md#generated-rust) | **76 ns** | 969 ns Prost |
-| [Build 256 packed IDs from a range](docs/benchmarks/README.md#generated-rust) | 96 ns | **55 ns** Prost |
+| [Build 256 packed IDs from a range](docs/benchmarks/README.md#generated-rust) | 81 ns | **55 ns** Prost |
 | [Parse 256 booleans, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | **232 ns** | 544 ns C upb |
 | [Parse 256 fixed64, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | 223 ns | **99 ns** C upb |
 | [SX protobuf, both driver orders](docs/benchmarks/README.md#sx-workloads) | **10 wins** | 0 Prost wins |
