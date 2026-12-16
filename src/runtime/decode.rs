@@ -359,6 +359,39 @@ fn decode_field(
         // Protobuf readers accept both forms regardless of the packed option.
         if packable && wire == WIRE_LEN {
             let payload = read_len_bytes(buf, pos)?;
+            // The arena owns this array for the entire parse. Packed items
+            // cannot recurse or access the array through another field.
+            let mut items = unsafe { (*arr).items.borrow_mut() };
+            match f.ty {
+                FieldType::Fixed32 | FieldType::SFixed32 => {
+                    return append_fixed(&mut items, payload, |b| {
+                        FieldKind::U32(u32::from_le_bytes(b))
+                    });
+                }
+                FieldType::Fixed64 | FieldType::SFixed64 => {
+                    return append_fixed(&mut items, payload, |b| {
+                        FieldKind::U64(u64::from_le_bytes(b))
+                    });
+                }
+                FieldType::Float => {
+                    return append_fixed(&mut items, payload, |b| {
+                        FieldKind::F32(f32::from_le_bytes(b))
+                    });
+                }
+                FieldType::Double => {
+                    return append_fixed(&mut items, payload, |b| {
+                        FieldKind::F64(f64::from_le_bytes(b))
+                    });
+                }
+                FieldType::Bool if payload.len() > 1 && payload.is_ascii() => {
+                    // Every byte terminates its own varint. Other valid bool
+                    // encodings still go through the full varint reader below.
+                    reserve_packed(&mut items, payload.len());
+                    items.extend(payload.iter().map(|&v| FieldKind::Bool(v != 0)));
+                    return Ok(());
+                }
+                _ => {}
+            }
             let mut p = 0usize;
             while p < payload.len() {
                 let v = if f.ty == FieldType::Enum {
@@ -369,9 +402,7 @@ fn decode_field(
                 } else {
                     decode_packed_item(f.ty, payload, &mut p)?
                 };
-                unsafe {
-                    (*arr).items.borrow_mut().push(v);
-                }
+                items.push(v);
             }
             return Ok(());
         }
@@ -633,6 +664,45 @@ fn decode_map_entry(
     Ok(Some((key, val)))
 }
 
+// Match the geometric growth of individual pushes. Reserving exactly
+// seven slots, for example, makes an eighth value in a later wire run
+// grow the array to fourteen slots instead of eight.
+fn reserve_packed(items: &mut Vec<FieldKind>, additional: usize) {
+    let total = items.len() + additional;
+    if total > items.capacity() {
+        items.reserve(total.next_power_of_two() - items.len());
+    }
+}
+
+// A fixed-width payload gives the exact number of slots. Vec can
+// grow once for the whole run, even after earlier occurrences of the field.
+fn append_fixed<const N: usize>(
+    items: &mut Vec<FieldKind>,
+    payload: &[u8],
+    decode: impl Fn([u8; N]) -> FieldKind,
+) -> Result<(), ParseError> {
+    if let Ok(single) = payload.try_into() {
+        items.push(decode(single));
+        return Ok(());
+    }
+    let mut chunks = payload.chunks_exact(N);
+    reserve_packed(items, chunks.len());
+    items.extend(
+        chunks
+            .by_ref()
+            .map(|b| decode(b.try_into().expect("exact chunk"))),
+    );
+    // Preserve all complete values in a partially successful merge.
+    if !chunks.remainder().is_empty() {
+        return Err(ParseError::new(if N == 4 {
+            "truncated fixed32"
+        } else {
+            "truncated fixed64"
+        }));
+    }
+    Ok(())
+}
+
 fn decode_packed_item(ty: FieldType, buf: &[u8], pos: &mut usize) -> Result<FieldKind, ParseError> {
     match ty {
         FieldType::Int32 | FieldType::Enum => Ok(FieldKind::I32(decode_varint(buf, pos)? as i32)),
@@ -642,10 +712,6 @@ fn decode_packed_item(ty: FieldType, buf: &[u8], pos: &mut usize) -> Result<Fiel
         FieldType::SInt32 => Ok(FieldKind::I32(decode_zigzag32(decode_varint(buf, pos)?))),
         FieldType::SInt64 => Ok(FieldKind::I64(decode_zigzag64(decode_varint(buf, pos)?))),
         FieldType::Bool => Ok(FieldKind::Bool(decode_varint(buf, pos)? != 0)),
-        FieldType::Fixed32 | FieldType::SFixed32 => Ok(FieldKind::U32(read_fixed32(buf, pos)?)),
-        FieldType::Fixed64 | FieldType::SFixed64 => Ok(FieldKind::U64(read_fixed64(buf, pos)?)),
-        FieldType::Float => Ok(FieldKind::F32(f32::from_bits(read_fixed32(buf, pos)?))),
-        FieldType::Double => Ok(FieldKind::F64(f64::from_bits(read_fixed64(buf, pos)?))),
         _ => Err(ParseError::new("bad packed type")),
     }
 }

@@ -156,6 +156,11 @@ impl Fixture {
                     sub: parent_ptr,
                     ..field(15, FieldType::Group)
                 },
+                MiniField {
+                    repeated: true,
+                    packed: true,
+                    ..field(16, FieldType::Bool)
+                },
             ]);
             parent
         });
@@ -508,6 +513,49 @@ fn packed_floats_keep_the_same_typed_values_as_unpacked_floats() {
     assert!(Fixture::parse_dont_enforce_required(&len_field(9, &[0, 0, 0])).is_err());
     assert!(Fixture::parse_dont_enforce_required(&len_field(10, &[0; 7])).is_err());
 }
+#[test]
+fn packed_fixed_merges_keep_complete_values_before_a_truncated_tail() {
+    // Two packed runs and one unpacked occurrence. Include a NaN payload and
+    // negative zero to verify bitwise retention without float comparisons.
+    let prior = [77, 0, 0, 0, 128];
+    let values = [0xcd, 0xab, 0xc0, 0x7f, 0, 0, 0x80, 0x3f];
+    for tail in 1..4 {
+        let mut message = Fixture::parse(&prior).unwrap();
+        message.merge_from_bytes(&len_field(9, &values)).unwrap();
+        let partial = [&values[..], &values[..tail]].concat();
+        assert!(message.merge_from_bytes(&len_field(9, &partial)).is_err());
+        let retained = [&prior[1..], &values, &values].concat();
+        assert_eq!(message.serialize().unwrap(), len_field(9, &retained));
+    }
+    // Field 10 writes expanded values even when they arrived packed.
+    let value = (-2.25f64).to_le_bytes();
+    for tail in 1..8 {
+        let mut message = Fixture::default();
+        let partial = [&value[..], &value, &value[..tail]].concat();
+        assert!(
+            message
+                .merge_from_bytes_dont_enforce_required(&len_field(10, &partial))
+                .is_err()
+        );
+        let item = [&[81][..], &value].concat();
+        assert_eq!(message.serialize().unwrap(), item.repeat(2));
+    }
+}
+
+#[test]
+fn packed_bools_use_varint_semantics_across_runs() {
+    let mut message = Fixture::parse(&len_field(16, &[0, 1, 2, 127])).unwrap();
+    // Non-minimal zero and 128. A continuation byte is not a separate true.
+    message
+        .merge_from_bytes(&len_field(16, &[128, 0, 128, 1]))
+        .unwrap();
+    assert!(message.merge_from_bytes(&len_field(16, &[7, 128])).is_err());
+    assert_eq!(
+        message.serialize().unwrap(),
+        len_field(16, &[0, 1, 1, 1, 0, 1, 1])
+    );
+}
+
 #[test]
 fn dont_enforce_rejects_bad_wire_and_excessive_depth() {
     for malformed in [vec![10, 1, 8], vec![10, 5], vec![0x1b, 0x24]] {
