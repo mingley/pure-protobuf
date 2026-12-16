@@ -40,6 +40,8 @@ python3 -B docs/evidence/rx-10h/test_stages.py
 python3 -B docs/evidence/cl-09e/compare.py
 python3 -B docs/evidence/cl-09e/recheck.py
 python3 -B docs/evidence/cl-09e/test_compare.py
+python3 -B docs/evidence/cl-09f/warm.py
+python3 -B docs/evidence/cl-09f/test_warm.py
 python3 -B docs/evidence/kernel-byte-headers/check.py
 python3 -B docs/benchmarks/test_targets.py
 ```

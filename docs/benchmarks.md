@@ -105,6 +105,8 @@ With Prost at both ends and eight calls in flight on plaintext loopback,
 pbrs-grpc completed 82,023 unary RPC/s at 259 µs p99. Tonic 0.14.6 completed
 47,400 at 456 µs p99. The native client saw lower four-reply p99 with
 the Tonic server in all eight plaintext and TLS blocks.
+A [separate client test](evidence/cl-09f/README.md) with a fixed Tonic
+server measured 1.25× paired TLS throughput for pbrs across 12 blocks.
 [First reply timing](evidence/rx-10f/README.md) and
 [task polls by endpoint](evidence/rx-10g/README.md) narrow the search
 to the delay before response headers and the first message.

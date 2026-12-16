@@ -57,7 +57,8 @@ of the six ratios and the absolute variation between identical builds.
 | TLS | 0.91× | 7% | 0.75× | 9% |
 | Pool | 1.11× | 28% | 1.13× | 28% |
 
-TLS is an open timing concern. Two blocks favored the change for
+A [longer follow-up](../cl-09f/README.md) varied all four client
+positions and added warmups. TLS is an open timing concern. Two blocks favored the change for
 both measures and four favored the original client. A preliminary
 split run overlapped a report replay at startup and was excluded.
 Repeat on a quieter host at matched offered load and report p99

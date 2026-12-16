@@ -177,9 +177,15 @@ reuse their standard headers. Against a fixed Tonic server, instructions
 fell 2.1–5.8% on five profiles. Longer heap checks reported fewer
 allocations in 12/12 pairs. Timing varied and the TLS follow-up reached
 0.91× throughput and 0.75× inverse p99 relative to the prior client.
-Repeat TLS and the 16-connection case with competing methods and origins
-on a quieter host. Keep serial requests and the 128-byte cache limit as
-controls.
+[CL-09f](evidence/cl-09f/README.md) added Tonic, rotated all four client
+positions and measured 32,768 calls after 256 warmups per process.
+The new client reached 1.25× Tonic throughput over TLS. Relative to
+the previous pbrs client, median ratios were 1.04× over TLS and 0.94× on
+plaintext, within the variation between identical builds. The earlier
+TLS loss remains unresolved. The [independent HTTP/2 test](../pbrs-grpc/tests/endpoint_origin.rs)
+now exercises reuse across fresh TLS connections after a change of
+scheme and authority. Repeat timing with 16 connections and competing
+routes. Keep serial requests and the 128-byte cache limit as controls.
 
 [CL-09c · `a1ee165`](evidence/cl-09c/README.md) saved two client allocations
 and 864 requested bytes for 16 queued uploads or bidirectional messages.

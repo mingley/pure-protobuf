@@ -194,9 +194,11 @@ message with a warm descriptor pool. The [borrowed-name trial](../evidence/refle
 | [Server stack](../evidence/sv-09b/README.md) | 11,016 → 4,088 B | Compiled bidirectional poll frame on x86-64 |
 
 The [client profiles](../evidence/cl-09e/README.md) measured 2.1–5.8%
-fewer instructions with header reuse. Throughput and p99 varied.
-These checks isolate individual changes. The endpoint runs above measure
-unary and server streaming. They do not exercise upload buffering.
+fewer instructions with header reuse. A [longer unary comparison](../evidence/cl-09f/README.md)
+against one Tonic server found **1.34× plaintext and 1.25× TLS throughput**
+for the pbrs client vs Tonic. These are medians of paired ratios over
+12 blocks per transport. The change in elapsed time from header reuse
+alone varied. Upload buffering needs separate tests.
 
 ## SX workloads
 

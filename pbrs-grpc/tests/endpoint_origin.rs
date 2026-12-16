@@ -486,16 +486,22 @@ fn require_secure_transport(call: &mut pbrs_grpc::Outgoing<'_>) -> Result<(), St
 
 #[tokio::test]
 async fn origin_does_not_change_tls_sni_verification_or_security_context() {
-    for scheme in ["http", "custom", "https"] {
+    // In isolation HTTPS seeds the process-wide stock POST cache. Each
+    // peer has a new TLS connection and a cold HPACK encoder. Change the
+    // scheme or authority, then return to the original route.
+    const ORIGINAL: &str = "not-in-certificate.example";
+    for (scheme, authority) in [
+        ("https", ORIGINAL),
+        ("http", ORIGINAL),
+        ("custom", ORIGINAL),
+        ("https", "alt-in-certificate.example"),
+        ("https", ORIGINAL),
+    ] {
         let (server, client) = tls_configs();
         let mut peer = Peer::start(Some(server)).await;
         let endpoint = Endpoint::from_shared(format!("https://localhost:{}", peer.addr.port()))
             .unwrap()
-            .origin(
-                format!("{scheme}://not-in-certificate.example/ignored")
-                    .parse()
-                    .unwrap(),
-            );
+            .origin(format!("{scheme}://{authority}/ignored").parse().unwrap());
         let addr = peer.addr;
         let channel = endpoint
             .connect_with_connector(move |uri| async move {
@@ -514,14 +520,13 @@ async fn origin_does_not_change_tls_sni_verification_or_security_context() {
             .intercept(require_secure_transport);
         assert_eq!(channel.scheme(), "https");
         assert_eq!(channel.request_scheme().unwrap(), scheme);
-        assert_eq!(channel.authority(), "not-in-certificate.example");
+        assert_eq!(channel.authority(), authority);
         all_native_shapes(&channel).await;
         assert_eq!(
             (&mut peer.server_name).await.unwrap().as_deref(),
             Some("localhost")
         );
-        peer.assert_requests(scheme, "not-in-certificate.example", 4)
-            .await;
+        peer.assert_requests(scheme, authority, 4).await;
         drop(channel);
         peer.stop().await;
     }
