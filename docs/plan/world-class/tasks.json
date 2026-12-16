@@ -10995,6 +10995,62 @@
    ]
   },
   {
+   "id": "UK-07o",
+   "title": "Resolve scalar type before enum conversion for repeated writes",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07n"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/repeated.rs",
+    "src/runtime/array.rs",
+    "docs/evidence/kernel-packed/",
+    "docs/evidence/kernel-indexed-set/",
+    "src/runtime/map.rs",
+    "src/internal.rs"
+   ],
+   "write": [
+    "src/runtime/array.rs",
+    "docs/evidence/kernel-indexed-set/held/",
+    "docs/benchmarks.md",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "docs/gap-audit.md",
+    "docs/upb.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Avoid consulting an optional enum codec on scalar push and set when a caller holds a mutable view.",
+   "accept": [
+    "Measure fresh and held access with cyclic and fixed indices in Google-generated Rust output and a bounds-checked typed C upb caller. Compare encoded bytes and all values.",
+    "Keep push, parse, serialization, reads and indexed writes as controls. Test generated enum and message paths and compare both conformance programs to their previous results."
+   ],
+   "checks": [
+    "indexed-set-check",
+    "upb-kernel",
+    "core-lib",
+    "shared-out",
+    "upb-conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex",
+   "evidence": []
+  },
+  {
    "id": "UK-07m",
    "title": "Check deferred root storage against nonempty Google parses",
    "lane": "UK",

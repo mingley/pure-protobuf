@@ -63,9 +63,9 @@ fn write_array_value<T: 'static>(
             }
             FieldKind::Bytes(retain_bytes(&arr.strs, bytes))
         };
-        let item = if let Some(codec) = enum_codec {
-            FieldKind::I32(codec.into_i32(value))
-        } else if TypeId::of::<T>() == TypeId::of::<ProtoString>() {
+        // Primitive mutators always have a PrimitiveTag. Resolve these
+        // types before consulting a codec on an opaque repeated view.
+        let item = if TypeId::of::<T>() == TypeId::of::<ProtoString>() {
             let s = std::ptr::read(&value as *const T as *const ProtoString);
             std::mem::forget(value);
             store_bytes(s.as_bytes().to_vec())
@@ -103,6 +103,8 @@ fn write_array_value<T: 'static>(
             let v = std::ptr::read(&value as *const T as *const f64);
             std::mem::forget(value);
             FieldKind::F64(v)
+        } else if let Some(codec) = enum_codec {
+            FieldKind::I32(codec.into_i32(value))
         } else {
             adopt_owned_msg(value, arena, &arr.owner)
         };
