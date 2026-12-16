@@ -11,7 +11,7 @@
 | [Reflection vs prost-reflect](benchmarks/README.md#reflection) | 16 ignored fields took 2,729 vs 1,242 ns p50 |
 | [Setup costs](benchmarks/README.md#changes-since-the-endpoint-benchmarks) | [Repeated unary calls](evidence/cl-09e/README.md) used 13.43 → 12.03 client allocations per RPC at eight in flight |
 
-[**2× coverage by peer**](benchmarks/README.md#target-coverage) · [Parse](evidence/kernel-empty-bytes/README.md) · [Write](evidence/kernel-packed-writes/README.md) · [Packed IDs](evidence/packed-first-write-20261216/README.md) · [Setter tradeoff](evidence/packed-inline-20261216/README.md) · [Nested builders](evidence/child-setters/README.md) · [Upload buffers](evidence/cl-09c/README.md)
+[**2× coverage by peer**](benchmarks/README.md#target-coverage) · [Parse](evidence/kernel-empty-bytes/README.md) · [Write](evidence/kernel-packed-writes/sparse/README.md) · [Packed IDs](evidence/packed-first-write-20261216/README.md) · [Setter tradeoff](evidence/packed-inline-20261216/README.md) · [Nested builders](evidence/child-setters/README.md) · [Upload buffers](evidence/cl-09c/README.md)
 
 ## SX results
 
@@ -99,7 +99,7 @@ also remains open.
 | [Client upload buffer](evidence/cl-09a/README.md), default queue | 4,608 B | 1,152 B | Initial buffer only. Concurrent refill can cost one extra growth. |
 | [New upload / bidi RPC](evidence/sv-09a/README.md), server allocations | 8 / 9 | 7 / 8 | Poll frames grew by 704 / 3,856 B. Timing was inconclusive. |
 | [Closed upload](evidence/cl-09c/README.md), 16 queued 54-byte messages | 23 | 21 | Client allocation requests per upload. |
-| [Kernel re-encode](evidence/kernel-packed-writes/README.md), 256 packed fixed32 | 330 ns | 160 ns | Wall p50 of a fresh write on an already parsed message. |
+| [Kernel re-encode](evidence/kernel-packed-writes/sparse/README.md), 256 packed fixed32 | 144 ns | 127 ns | CPU per fresh write on a parsed message. C upb took 131 ns. |
 | [Cycle through 256 fixed64 values](evidence/kernel-indexed-set/held/README.md) | 4.20 ns | 2.00 ns | CPU per edit holding one mutable view. Typed C upb took 1.39 ns. |
 | [Replace the first of 256 fixed64](evidence/kernel-indexed-set/README.md) | 101.25 ns | 3.55 ns | CPU per edit through Google-generated bindings. Typed C upb took 1.63 ns. |
 | [Kernel parse](evidence/kernel-packed-decode/short-tail/README.md), 64 one-byte int64s | 259 ns | 201 ns | CPU per fresh parse and drop. C upb used 199 ns. At 256 values Rust reached 1.42× C. |
@@ -107,8 +107,8 @@ also remains open.
 | [Kernel parse](evidence/kernel-packed-decode/by-value/README.md), 256 fixed64 | 275 ns | 223 ns | CPU per fresh parse and drop. |
 
 Against [C upb 35.1](benchmarks/README.md#google-wire-kernel), pbrs
-led on booleans at 2.37× for parse and 1.40× for write. Fixed32 writes
-were close. C still led on fixed64 and mixed messages.
+led on booleans at 2.37× for parse and 1.77× for write. Both fixed-width
+writes were close. C led on mixed messages.
 [Six fixed64 loops](evidence/kernel-fixed-storage/fixed64/README.md)
 lost every pair against the existing Rust loop. The target is 2× on each.
 Server setup savings occur once per RPC. SX counts exchanges

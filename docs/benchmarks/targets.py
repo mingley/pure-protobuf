@@ -191,18 +191,14 @@ def parse_pairs(label, runs):
 
 
 def kernel_writes():
-    harness = run_path(str(EVIDENCE / "kernel-packed/upb-write/peer.py"))
-    path = EVIDENCE / "kernel-packed-writes/final-peer.jsonl"
-    pairs = defaultdict(list)
-    for line, (name, first) in zip(path.read_text().splitlines(), harness["schedule"](), strict=True):
-        r = json.loads(line)
-        require((r["case"], r["first"], r["n"]) == (name, first, harness["CASES"][name]),
-                "changed C upb schedule")
-        pairs[name].append((r["pbrs"], r["upb"]))
+    folder = EVIDENCE / "kernel-packed-writes/sparse"
+    harness = run_path(str(folder / "timing.py"))
+    rows = harness["read"](folder / "peers.jsonl", True)
     labels = {"f2-256": "fixed32", "f3-256": "fixed64", "f6-256": "bool", "mixed-256": "mixed"}
-    require(labels.keys() == pairs.keys(), "unexpected C upb cases")
+    require(labels.keys() == harness["PEERS"].keys(), "unexpected C upb cases")
     for name, label in labels.items():
-        yield name, label, pairs[name], harness["CASES"][name]
+        pairs = [(r["final"], r["upb"]) for r in rows[name, "cpu"]]
+        yield name, label, pairs, harness["PEERS"][name]
 
 
 def indexed_set():

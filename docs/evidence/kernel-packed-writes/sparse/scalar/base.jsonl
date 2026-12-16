@@ -1,0 +1,10 @@
+{"case": "all", "op": "write", "requests": 6.0, "bytes": 504.0, "frees": 1.0, "instructions": 12496.5}
+{"case": "all", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 6887.0}
+{"case": "alternate", "op": "write", "requests": 5.0, "bytes": 248.0, "frees": 1.0, "instructions": 7232.25}
+{"case": "alternate", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 4055.0}
+{"case": "empty", "op": "write", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 965.0}
+{"case": "empty", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 1217.0}
+{"case": "first", "op": "write", "requests": 1.0, "bytes": 8.0, "frees": 1.0, "instructions": 1321.0}
+{"case": "first", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 1301.0}
+{"case": "last", "op": "write", "requests": 1.0, "bytes": 8.0, "frees": 1.0, "instructions": 1328.0}
+{"case": "last", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 1307.0}

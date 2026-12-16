@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The Google-generated Rust kernel skips empty collection slots when
+  writing a message. On a [local test with 256 packed fixed32 values](docs/evidence/kernel-packed-writes/sparse/README.md),
+  median write CPU fell from 144 to 127 ns. Reserving the first packed varint field
+  also saved one allocation request on 112 of 132 integer inputs.
+
 - The Google-generated Rust kernel now reserves packed integer storage
   once when it can prove the element count. For [256 one-byte int64s](docs/evidence/kernel-packed-decode/short-tail/README.md)
   allocation requests fell from 13 to 7. A malformed merge still

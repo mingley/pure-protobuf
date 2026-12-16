@@ -11204,6 +11204,102 @@
    ]
   },
   {
+   "id": "UK-07q",
+   "title": "Skip absent collection slots when writing Google-generated messages",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07d"
+   ],
+   "read": [
+    "src/runtime/encode.rs",
+    "src/runtime/layout.rs",
+    "docs/benchmark-contract.md",
+    "docs/evidence/kernel-packed-writes/"
+   ],
+   "write": [
+    "src/runtime/encode.rs",
+    "docs/evidence/kernel-packed-writes/sparse/",
+    "docs/benchmarks.md",
+    "docs/benchmarks/README.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py"
+   ],
+   "deliverable": "Avoid walking the full encoder for unpopulated fields without changing slot storage, presence rules or generated APIs.",
+   "accept": [
+    "Use the same generated writer for both builds. Compare fresh output with pinned C upb and include empty, sparse, dense, edited, unknown and scalar-only controls.",
+    "Require at least a 2% instruction improvement on the targeted sparse writes, no control regression over 1% in instructions, no allocation increase or reproducible timing loss. Check shared and native behavior."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "fc37454 from 2f75b7a. Replay docs/evidence/kernel-packed-writes/sparse/README.md. All 26 writes used fewer instructions. All 26 size controls had unchanged instruction counts. Heap checks include 72 canonical messages, 5 scalar controls, 139 suffixes and 132 integer cases. The last set saved one allocation on 112 cases.",
+    "24 paired orders per C upb comparison. CPU ratios 1.03x fixed32, 0.98x fixed64, 1.77x bool and 0.79x mixed. No case reached 2x in every repeat. Per-call varint size p50 regressed while the isolated size-only batches improved on two builds. Keep the sizing discrepancy open.",
+    "295 focused Rust tests, 248 shared tests with seven documented exclusions, native v35.1 through Edition 2023 passed. Strict Google-generated conformance still has the existing extension UTF-8 failure and skips."
+   ]
+  },
+  {
+   "id": "UK-07r",
+   "title": "Compare single-call and batched varint sizing in one binary",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07q"
+   ],
+   "read": [
+    "src/runtime/encode.rs",
+    "src/runtime/layout.rs",
+    "docs/benchmark-contract.md",
+    "docs/evidence/kernel-packed-writes/"
+   ],
+   "write": [
+    "docs/evidence/kernel-packed-writes/sizing/",
+    "docs/gap-audit.md",
+    "docs/benchmarks.md"
+   ],
+   "deliverable": "Explain why time per call to serialized_len rose in one executable while its instruction counts stayed fixed and batched CPU in a second executable fell.",
+   "accept": [
+    "Share generated code and the size call within one binary. Compare per-call samples with timed batches. Rotate process order with unchanged controls across two rebuilds, include dense scalar fields, suffixes, signed and mixed values.",
+    "Verify all serialized lengths and wire bytes and record instructions, CPU, allocation requests and timer overhead. Report variation between builds before proposing a runtime change."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "pending",
+   "evidence": []
+  },
+  {
    "id": "UK-07k",
    "title": "Choose the packed integer conversion once and share repeated empty headers",
    "lane": "UK",

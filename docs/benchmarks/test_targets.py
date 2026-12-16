@@ -121,7 +121,7 @@ class Targets(unittest.TestCase):
         def truncate(f):
             return "\n".join(reader(f).splitlines()[:-1]) if f == path else reader(f)
 
-        for name in ("kernel-packed-writes/final-peer.jsonl",
+        for name in ("kernel-packed-writes/sparse/peers.jsonl",
                      "kernel-packed-decode/short-tail/timing.jsonl",
                      "kernel-packed-decode/short-tail/widths/timing.jsonl",
                      "kernel-empty-bytes/ordinary/timing.jsonl", "kernel-empty-bytes/ordinary/focus/timing.jsonl",
@@ -208,6 +208,13 @@ class Targets(unittest.TestCase):
         rows = {(name, case): pairs for name, _, case, pairs in targets.kernel()}
         for case, count in (("f6-256", 72), ("varint", 48), ("f4-256", 48), ("mixed-256", 96)):
             self.assertEqual(len(rows["C upb 35.1 · parse", case]), count)
+        writes = {case: pairs for (label, case), pairs in rows.items()
+                  if label == "C upb 35.1 · write"}
+        self.assertEqual(set(writes), {"fixed32", "fixed64", "bool", "mixed"})
+        self.assertEqual({len(pairs) for pairs in writes.values()}, {24})
+        peers = (targets.EVIDENCE / "kernel-packed-writes/sparse/peers.jsonl").read_text().splitlines()
+        self.assertEqual(writes["bool"], [(r["final"], r["upb"])
+                                         for c, _, _, r in map(json.loads, peers) if c == "f6-256"])
         integers = {case: len(pairs) for (label, case), pairs in rows.items()
                     if label == "C upb 35.1 · packed int64"}
         self.assertEqual(len(integers), 24)

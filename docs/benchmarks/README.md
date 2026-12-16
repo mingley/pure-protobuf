@@ -16,7 +16,7 @@
 | [SX unary client · grpc-go on one core](#unary-client-update) | **12 wins** | 4 Tonic wins | 0.995–1.266× paired median throughput |
 | [SX client · earlier full set against grpc-go](#grpc-go-server) | **8 medians** | 0 Tonic medians | 15/24 pairs vs Tonic, 4/8 medians vs raw h2 |
 | [Google kernel · parse 256 booleans](#google-wire-kernel) | **234 ns** | 556 ns C upb | 2.37× on paired CPU |
-| [Google kernel · write 256 fixed64](#google-wire-kernel) | 209 ns | **175 ns** C upb | C upb |
+| [Google kernel · write 256 fixed64](#google-wire-kernel) | 162 ns | **158 ns** C upb | Near even |
 | [Google kernel · replace first of 256 fixed64](#google-wire-kernel) | 3.55 ns | **1.63 ns** typed C upb | C upb |
 | [Reflection · 16 ignored fields, p50](#reflection) | 2,729 ns | **1,242 ns** prost-reflect | prost-reflect |
 
@@ -48,7 +48,7 @@ Latency at equal load, throughput at a shared p99 limit and independent-host qua
 | C upb 35.1 · parse | CPU | 0/25 | 0/25 | 71/1104 | — |
 | C upb 35.1 · bytes and strings | CPU | 0/23 | 0/23 | 48/1080 | — |
 | C upb 35.1 · packed int64 | CPU | 0/24 | 0/24 | 0/672 | — |
-| C upb 35.1 · write | CPU | 0/4 | 0/4 | 0/48 | — |
+| C upb 35.1 · write | CPU | 0/4 | 0/4 | 4/96 | — |
 | C upb 35.1 · indexed set | CPU | 0/13 | 0/13 | 0/208 | — |
 | C upb 35.1 · mutable views | CPU | 0/4 | 0/4 | 1/192 | — |
 | prost-reflect 0.16.5 | p50 | 0/76 | 0/76 | 0/912 | 0/76 |
@@ -217,17 +217,18 @@ Rebuild both tables with `python3 -B docs/benchmarks/targets.py --kernel`.
 
 | Packed input | Parse pbrs / C | Parse ratio | Write pbrs / C | Write ratio |
 | --- | ---: | ---: | ---: | ---: |
-| 256 fixed32 | 231 / 92 | 0.41× | 145 / 148 | 1.01× |
-| 256 fixed64 | 226 / 102 | 0.45× | 209 / 175 | 0.82× |
-| 256 booleans | 234 / 556 | 2.37× | 184 / 256 | 1.40× |
-| Mixed | 1,460 / 1,032 | 0.69× | 1,174 / 799 | 0.69× |
+| 256 fixed32 | 231 / 92 | 0.41× | 127 / 131 | 1.03× |
+| 256 fixed64 | 226 / 102 | 0.45× | 162 / 158 | 0.98× |
+| 256 booleans | 234 / 556 | 2.37× | 171 / 302 | 1.77× |
+| Mixed | 1,460 / 1,032 | 0.69× | 1,103 / 858 | 0.79× |
 
 [Parse · `b0aa4ac`](../evidence/kernel-empty-bytes/README.md) uses
 24 pairs per input from the main run. The coverage table also counts
 every longer control and repeat, including four extra fixed-width cases.
 The 256-boolean case cleared 2× in 71/72 pairs. C led on both fixed widths.
-[Write · `0540385`](../evidence/kernel-packed-writes/README.md) uses 12
-pairs per input. The fixed32 interval spans 1× (0.95–1.02×).
+[Write · `fc37454`](../evidence/kernel-packed-writes/sparse/README.md) uses
+24 pairs per input. Skipping empty fields cut fixed32 write CPU from 144 to
+127 ns. Both fixed-width intervals span 1×. Only four boolean writes reached 2×.
 [Six fixed64 loops](../evidence/kernel-fixed-storage/fixed64/README.md)
 each lost all 12 pairs against the current loop.
 
