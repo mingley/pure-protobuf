@@ -1,13 +1,13 @@
-use super::{header::BytesStr, huffman, Header};
+use super::{Header, header::BytesStr, huffman};
 use crate::h2_backend::ext::Protocol;
 use crate::h2_backend::frame;
 use crate::h2_backend::tracing;
 
 use bytes::{Buf, Bytes, BytesMut};
+use http::HeaderMap;
 use http::header;
 use http::method::{self, Method};
 use http::status::{self, StatusCode};
-use http::HeaderMap;
 
 use std::cmp;
 use std::collections::VecDeque;
@@ -55,18 +55,15 @@ fn block_kind(decoded: &SavedHeaders) -> BlockKind {
         && decoded.authority.is_none()
         && decoded.path.is_none()
         && decoded.protocol.is_none()
-        && decoded.status.is_some()
-        && decoded.fields.len() == 2
+        && decoded.status == Some(StatusCode::OK)
         && decoded.stock_facts.is_some_and(|facts| facts.classified)
     {
-        // Classified responses use the standard accept-encoding. The only
-        // remaining difference is the content-type token.
-        let grpc_proto = decoded
-            .fields
-            .iter()
-            .next()
-            .is_some_and(|(_, value)| value.as_bytes() == b"application/grpc+proto");
-        return BlockKind::Response(grpc_proto);
+        // StockFacts describes compression. A Date or user metadata can
+        // coexist with those facts, so check the complete field set.
+        if let Some(grpc_proto) = crate::h2_backend::header_pool::is_stock_response(&decoded.fields)
+        {
+            return BlockKind::Response(grpc_proto);
+        }
     }
     if decoded.method.is_none()
         && decoded.scheme.is_none()
@@ -113,12 +110,10 @@ struct HuffCache {
 
 const HUFF_CACHE: usize = 128;
 
-/// True when every instruction only reads the dynamic table.
-///
-/// Indexed fields and literals that are not added to the table leave it
-/// unchanged, so a repeated copy of this block decodes to the same headers.
-pub fn block_leaves_table_unchanged(block: &[u8]) -> bool {
-    if block.is_empty() {
+/// A replay candidate must leave the dynamic table unchanged and contain
+/// no never-indexed fields. The size bound also avoids copying large blocks.
+pub fn cacheable_block(block: &[u8]) -> bool {
+    if block.is_empty() || block.len() > 256 {
         return false;
     }
     let mut i = 0;
@@ -128,8 +123,8 @@ pub fn block_leaves_table_unchanged(block: &[u8]) -> bool {
             if skip_int(block, &mut i, 7).is_none() {
                 return false;
             }
-        } else if b & 0xc0 == 0x40 || b & 0xe0 == 0x20 {
-            // Incremental indexing, or a dynamic table size update.
+        } else if b & 0xf0 != 0 {
+            // Incremental indexing, a table size update, or never indexed.
             return false;
         } else {
             let name_index = match skip_int(block, &mut i, 4) {
@@ -354,7 +349,7 @@ impl Decoder {
 
     /// Remember `decoded` for a later identical `raw` block.
     pub(crate) fn store_block(&mut self, raw: Vec<u8>, decoded: SavedHeaders) {
-        if raw.len() > 256 || self.saved.iter().any(|block| block.raw == raw) {
+        if self.saved.iter().any(|block| block.raw == raw) {
             return;
         }
         let kind = block_kind(&decoded);
@@ -419,7 +414,8 @@ impl Decoder {
                     can_resize = false;
                     let entry = self.decode_literal(src, true)?;
 
-                    // Insert the header into the table
+                    // The same wire index can now name a different field.
+                    self.saved.clear();
                     self.table.insert(entry.clone());
                     consume(src);
 
@@ -439,11 +435,15 @@ impl Decoder {
                 LiteralNeverIndexed => {
                     tracing::trace!(rem = src.remaining(), kind = %"LiteralNeverIndexed");
                     can_resize = false;
-                    let entry = self.decode_literal(src, false)?;
+                    let decoded = self.decode_literal(src, false);
+                    self.huff = None;
+                    let mut entry = decoded?;
+                    // RFC 7541 section 6.2.3. Keep the hint on regular fields even
+                    // when the literal reused a name from the table.
+                    if let Header::Field { value, .. } = &mut entry {
+                        value.set_sensitive(true);
+                    }
                     consume(src);
-
-                    // TODO: Track that this should never be indexed
-
                     if f(entry).is_break() {
                         break;
                     }
@@ -477,6 +477,8 @@ impl Decoder {
             "Decoder changed max table size"
         );
 
+        // A smaller table can evict an index in a saved block.
+        self.saved.clear();
         self.table.set_max_size(new_size);
 
         Ok(())
@@ -1069,14 +1071,43 @@ mod test {
     use super::*;
 
     #[test]
-    fn repeated_indexed_block_does_not_change_the_table() {
+    fn only_short_replayable_blocks_are_cached() {
         // Static index 2 (:method GET) and 8 (:status 200), one byte each.
-        assert!(block_leaves_table_unchanged(&[0x82, 0x88]));
+        assert!(cacheable_block(&[0x82, 0x88]));
         // Literal with incremental indexing.
-        assert!(!block_leaves_table_unchanged(&[0x40]));
+        assert!(!cacheable_block(&[0x40]));
         // Dynamic table size update.
-        assert!(!block_leaves_table_unchanged(&[0x20]));
-        assert!(!block_leaves_table_unchanged(&[]));
+        assert!(!cacheable_block(&[0x20]));
+        assert!(!cacheable_block(&[]));
+        assert!(cacheable_block(&[0x88; 256]));
+        assert!(!cacheable_block(&[0x88; 257]));
+        // The same literal, without indexing and never indexed.
+        assert!(cacheable_block(b"\x00\x01x\x01a"));
+        assert!(!cacheable_block(b"\x10\x01x\x01a"));
+    }
+
+    #[test]
+    fn never_indexed_fields_preserve_sensitivity_for_both_name_forms() {
+        let mut decoder = Decoder::default();
+        let mut buf = BytesMut::from(&b"\x10\x01x\x01a\x1f\x10\x01b\x0f\x10\x01c"[..]);
+        let mut seen = Vec::new();
+        decoder
+            .decode(&mut Cursor::new(&mut buf), |field| {
+                if let Header::Field { name, value } = field {
+                    seen.push((name, value.is_sensitive()));
+                }
+                ControlFlow::Continue(())
+            })
+            .unwrap();
+        assert_eq!(
+            seen,
+            [
+                (header::HeaderName::from_static("x"), true),
+                (header::CONTENT_TYPE, true),
+                (header::CONTENT_TYPE, false),
+            ]
+        );
+        assert_eq!(decoder.table.size(), 0);
     }
 
     #[test]

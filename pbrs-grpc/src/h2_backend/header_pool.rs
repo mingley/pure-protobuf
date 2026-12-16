@@ -95,7 +95,7 @@ pub(crate) fn is_bare_ok_trailer(fields: &HeaderMap) -> bool {
         return false;
     };
     let bytes = value.as_bytes();
-    name.as_str() == "grpc-status" && bytes.len() == 1 && bytes[0] == b'0'
+    name.as_str() == "grpc-status" && !value.is_sensitive() && bytes == b"0"
 }
 
 thread_local! {
@@ -140,7 +140,10 @@ pub(crate) fn is_stock_response(fields: &HeaderMap) -> Option<bool> {
     if name != http::header::CONTENT_TYPE || accept.as_str() != "grpc-accept-encoding" {
         return None;
     }
-    if accept_value.as_bytes() != STOCK_ACCEPT {
+    if value.is_sensitive()
+        || accept_value.is_sensitive()
+        || accept_value.as_bytes() != STOCK_ACCEPT
+    {
         return None;
     }
     let proto = if bytes == b"application/grpc" {
@@ -366,6 +369,16 @@ pub(crate) fn take_stock_https() -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stock_response_excludes_sensitive_fields() {
+        for name in ["content-type", "grpc-accept-encoding"] {
+            let mut map = make_stock(Slot::Response);
+            assert_eq!(is_stock_response(&map), Some(false));
+            map.get_mut(name).unwrap().set_sensitive(true);
+            assert_eq!(is_stock_response(&map), None, "{name}");
+        }
+    }
 
     #[derive(Clone, Copy)]
     enum Reenter {

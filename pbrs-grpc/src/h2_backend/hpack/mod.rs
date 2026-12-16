@@ -10,9 +10,7 @@ mod table;
 #[cfg(any())]
 mod test;
 
-pub use self::decoder::{
-    block_leaves_table_unchanged, Decoder, DecoderError, NeedMore, SavedHeaders,
-};
 pub(crate) use self::decoder::BlockKind;
+pub use self::decoder::{Decoder, DecoderError, NeedMore, SavedHeaders, cacheable_block};
 pub use self::encoder::Encoder;
 pub use self::header::{BytesStr, Header};

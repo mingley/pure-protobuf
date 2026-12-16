@@ -2024,6 +2024,9 @@ impl StandardMap {
 }
 
 fn standard_header_bit(name: &HeaderName, value: &HeaderValue) -> u8 {
+    if value.is_sensitive() {
+        return 0;
+    }
     let bytes = value.as_bytes();
     if name == header::CONTENT_TYPE && bytes == b"application/grpc" {
         CT
@@ -2407,9 +2410,7 @@ impl HeaderBlock {
         decoder: &mut hpack::Decoder,
         fresh: bool,
     ) -> Result<(), Error> {
-        let neutral = fresh && hpack::block_leaves_table_unchanged(src);
-        let record = neutral;
-        let raw = if record { Some(src.to_vec()) } else { None };
+        let raw = (fresh && hpack::cacheable_block(src)).then(|| src.to_vec());
 
         let mut reg = !self.fields.is_empty();
         let mut malformed = false;
@@ -2792,6 +2793,55 @@ mod test {
     use super::*;
     use crate::h2_backend::frame;
     use crate::h2_backend::hpack::{Encoder, huffman};
+
+    // Indexed :status 200 and a literal content-type without indexing.
+    const BARE_RESPONSE: &[u8] = b"\x88\x0f\x10\x10application/grpc";
+
+    fn decode_response(raw: &[u8], decoder: &mut hpack::Decoder) -> Box<Headers> {
+        let head = Head::new(Kind::Headers, END_HEADERS, StreamId::from(1));
+        let (mut frame, mut payload) = Headers::load(head, BytesMut::from(raw)).unwrap();
+        frame.load_hpack(&mut payload, 4096, decoder).unwrap();
+        frame
+    }
+
+    #[test]
+    fn saved_response_requires_exact_fields_and_status() {
+        for (name, value, status) in [
+            ("date", b"now".as_slice(), StatusCode::OK),
+            ("x-context", b"kept", StatusCode::OK),
+            ("x-context-bin", b"YWJj", StatusCode::OK),
+            ("grpc-status", b"0", StatusCode::OK),
+            ("content-type", b"application/grpc", StatusCode::OK),
+            (
+                "grpc-accept-encoding",
+                ACCEPT_VALUE,
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+        ] {
+            let mut raw = BARE_RESPONSE.to_vec();
+            if status != StatusCode::OK {
+                raw[0] = 0x8e; // :status 500
+            }
+            raw.extend_from_slice(&[0, u8::try_from(name.len()).unwrap()]);
+            raw.extend_from_slice(name.as_bytes());
+            raw.push(u8::try_from(value.len()).unwrap());
+            raw.extend_from_slice(value);
+
+            let mut decoder = hpack::Decoder::new(4096);
+            let first = decode_response(&raw, &mut decoder);
+            assert!(first.stock_facts().unwrap().classified);
+            assert_eq!(
+                decoder.lookup_saved(&raw).unwrap().0,
+                hpack::BlockKind::Other,
+                "{name}"
+            );
+            let again = decode_response(&raw, &mut decoder);
+            assert!(!again.is_stock_response());
+            assert_eq!(again.pseudo().status, Some(status));
+            assert_eq!(again.fields(), first.fields());
+            assert_eq!(again.stock_facts(), first.stock_facts());
+        }
+    }
 
     #[test]
     fn cache_stock_markers_survive_thread_handoff_without_warm_encoder() {
@@ -3302,6 +3352,45 @@ mod test {
         let changed_again = encode_block(&mut encoder, path, "application/grpc+proto");
         let changed_stable = encode_block(&mut encoder, path, "application/grpc+proto");
         assert_eq!(&changed_again[9..], &changed_stable[9..]);
+    }
+
+    #[test]
+    fn repeated_response_index_tracks_insertions_and_table_resize() {
+        let mut encoder = Encoder::default();
+        let mut decoder = hpack::Decoder::new(4096);
+        let mut repeated = |value: &'static str| {
+            let mut raw = BytesMut::new();
+            // Insert the field, decode its index, then replay the indexed block.
+            for _ in 0..3 {
+                raw.clear();
+                encoder.encode(
+                    [
+                        hpack::Header::Status(StatusCode::OK),
+                        hpack::Header::Field {
+                            name: Some(header::CONTENT_TYPE),
+                            value: HeaderValue::from_static(value),
+                        },
+                    ],
+                    &mut raw,
+                );
+                let frame = decode_response(&raw, &mut decoder);
+                assert_eq!(frame.fields()[header::CONTENT_TYPE], value);
+            }
+            raw
+        };
+
+        // The newest entry has the same wire index after either insertion.
+        let indexed = repeated("application/grpc");
+        assert_eq!(repeated("application/grpc+proto"), indexed);
+        assert!(decoder.lookup_saved(&indexed).is_some());
+
+        // A status-only response carries the size update without another insertion.
+        encoder.update_max_size(0);
+        let mut reset = BytesMut::new();
+        encoder.encode([hpack::Header::Status(StatusCode::OK)], &mut reset);
+        let frame = decode_response(&reset, &mut decoder);
+        assert_eq!(frame.pseudo().status, Some(StatusCode::OK));
+        assert!(decoder.lookup_saved(&indexed).is_none());
     }
 
     fn encode_frame(encoder: &mut Encoder, frame: Headers) {

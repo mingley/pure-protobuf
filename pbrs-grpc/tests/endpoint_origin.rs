@@ -66,23 +66,29 @@ impl Peer {
             let mut replies = JoinSet::new();
             while let Some(Ok((request, mut respond))) = connection.accept().await {
                 let (head, mut body) = request.into_parts();
+                let variant = head.headers.get("x-test-reply").cloned();
                 sent.send((head.uri, head.headers)).unwrap();
                 replies.spawn(async move {
                     while let Some(chunk) = body.data().await {
                         let chunk = chunk.unwrap();
                         body.flow_control().release_capacity(chunk.len()).unwrap();
                     }
-                    let response = http::Response::builder()
-                        .status(200)
-                        .header(http::header::CONTENT_TYPE, "application/grpc")
-                        .body(())
-                        .unwrap();
-                    let mut stream = respond.send_response(response, false).unwrap();
+                    let variant = variant.as_ref().and_then(|v| v.to_str().ok());
+                    let (response, trailers) = peer_reply(variant);
+                    let end = !response.status().is_success();
+                    let mut stream = respond.send_response(response, end).unwrap();
+                    if end {
+                        return;
+                    }
+                    if variant == Some("open") {
+                        std::future::poll_fn(|cx| stream.poll_reset(cx))
+                            .await
+                            .unwrap();
+                        return;
+                    }
                     stream
                         .send_data(Bytes::from_static(&[0, 0, 0, 0, 0]), false)
                         .unwrap();
-                    let mut trailers = HeaderMap::new();
-                    trailers.insert("grpc-status", HeaderValue::from_static("0"));
                     stream.send_trailers(trailers).unwrap();
                 });
             }
@@ -275,6 +281,137 @@ async fn warm_stock_posts_keep_method_authority_and_metadata_separate() {
     })
     .await
     .expect("all interleaved requests reached the peer");
+    peer.stop().await;
+}
+
+fn peer_reply(variant: Option<&str>) -> (http::Response<()>, HeaderMap) {
+    let mut response = http::Response::builder()
+        .header(http::header::CONTENT_TYPE, "application/grpc")
+        .body(())
+        .unwrap();
+    let mut trailers = HeaderMap::new();
+    trailers.insert("grpc-status", HeaderValue::from_static("0"));
+    let fields = response.headers_mut();
+    match variant {
+        Some("single") => {
+            fields.insert("x-only", HeaderValue::from_static("one"));
+        }
+        Some("custom") => {
+            fields.append("x-tag", HeaderValue::from_static("first"));
+            fields.append("x-tag", HeaderValue::from_static("last"));
+            fields.insert("x-id-bin", HeaderValue::from_static("AP8"));
+            let mut private = HeaderValue::from_static("never-index");
+            private.set_sensitive(true);
+            fields.insert("x-private", private);
+            trailers.insert("x-end", HeaderValue::from_static("custom"));
+        }
+        Some("stock") => {
+            let accept = if cfg!(feature = "zstd") {
+                "identity,gzip,deflate,zstd"
+            } else {
+                "identity,gzip,deflate"
+            };
+            fields.insert("grpc-accept-encoding", HeaderValue::from_static(accept));
+        }
+        Some("gzip") => {
+            fields.insert("grpc-encoding", HeaderValue::from_static("gzip"));
+        }
+        Some("forbidden") => *response.status_mut() = http::StatusCode::FORBIDDEN,
+        Some("denied") => {
+            trailers.insert("grpc-status", HeaderValue::from_static("7"));
+            trailers.insert("grpc-message", HeaderValue::from_static("denied"));
+        }
+        _ => {}
+    }
+    (response, trailers)
+}
+
+fn reply_request(variant: &str) -> Request<HelloRequest> {
+    let mut request = Request::new(HelloRequest::new());
+    request
+        .metadata_mut()
+        .insert("x-test-reply", variant)
+        .unwrap();
+    request
+}
+
+#[tokio::test]
+async fn warm_bare_replies_preserve_status_encoding_and_per_call_metadata() {
+    let peer = Peer::start(None).await;
+    tokio::time::timeout(BOUND, async {
+        let channel = peer.endpoint().connect().await.unwrap();
+        let client = pbrs_grpc::GreeterClient::new(channel.clone());
+        // One connection and one runtime thread. Keep the custom reply alive
+        // through hits on both the bare and the stock response paths.
+        for _ in 0..3 {
+            let reply = client.say_hello(reply_request("bare")).await.unwrap();
+            assert!(reply.metadata().is_empty());
+        }
+        let held = client.say_hello(reply_request("custom")).await.unwrap();
+        let single = client.say_hello(reply_request("single")).await.unwrap();
+        for variant in [
+            "single",
+            "single",
+            "stock",
+            "stock",
+            "stock",
+            "single",
+            "bare",
+            "single",
+            "gzip",
+            "bare",
+            "forbidden",
+            "bare",
+            "denied",
+            "bare",
+        ] {
+            let result = client.say_hello(reply_request(variant)).await;
+            if matches!(variant, "forbidden" | "denied") {
+                let status = result.err().unwrap();
+                assert_eq!(status.code(), Code::PermissionDenied);
+                if variant == "denied" {
+                    assert_eq!(status.message(), "denied");
+                }
+                continue;
+            }
+            let reply = result.unwrap();
+            if variant == "single" {
+                assert_eq!(reply.metadata().len(), 1);
+                assert_eq!(reply.metadata().get("x-only"), Some("one"));
+            } else {
+                assert!(reply.metadata().is_empty(), "{variant}");
+            }
+            assert!(reply.trailers().is_empty(), "{variant}");
+            assert_eq!(reply.encoding(), (variant == "gzip").then_some("gzip"));
+            assert!(!reply.compressed());
+        }
+
+        assert_eq!(single.metadata().get("x-only"), Some("one"));
+
+        // Drop a live stream after its bare headers, then finish a unary call
+        // on another thread while the original runtime drives this connection.
+        drop(client.server_hello(reply_request("open")).await.unwrap());
+        let other = tokio::task::spawn_blocking(move || {
+            let client = pbrs_grpc::GreeterClient::new(channel);
+            tokio::runtime::Handle::current().block_on(client.say_hello(reply_request("bare")))
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(other.metadata().is_empty());
+        assert!(other.trailers().is_empty());
+
+        let fields = held.metadata();
+        assert_eq!(fields.len(), 4);
+        assert!(fields.get_all("x-tag").eq(["first", "last"]));
+        assert_eq!(fields.get_bin("x-id-bin"), Some(vec![0, 255]));
+        let private = fields.get_raw("x-private").unwrap();
+        assert!(private.is_sensitive());
+        assert_eq!(private.as_bytes(), b"never-index");
+        assert_eq!(held.trailers().get("x-end"), Some("custom"));
+    })
+    .await
+    .expect("interleaved replies on a single connection");
     peer.stop().await;
 }
 
