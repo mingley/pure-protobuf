@@ -11810,6 +11810,180 @@
    ]
   },
   {
+   "id": "UK-07v",
+   "title": "Expand fresh packed fixed-width fields in groups of four",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07f"
+   ],
+   "read": [
+    "src/runtime/decode.rs",
+    "tests/upb_kernel/decode.rs",
+    "docs/evidence/kernel-packed-decode/by-value/",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/kernel-packed-decode/groups/",
+    "src/runtime/decode.rs",
+    "tests/upb_kernel/decode.rs",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "README.md",
+    "CHANGELOG.md",
+    "docs/gap-audit.md",
+    "docs/benchmarks.md",
+    "docs/benchmarks/README.md"
+   ],
+   "deliverable": "Measure whether groups of four complete fixed-width values can fill the same allocation with less work. Check against C upb for fresh parse and retain partial-merge semantics.",
+   "accept": [
+    "Compare fixed32, fixed64 and mixed with the same generated consumer. Check split runs, malformed suffixes and unrelated short controls.",
+    "Measure all 24 driver orders with an unchanged repeat. Preserve the public slot representation. Record adverse controls and hold if regressions repeat."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A13"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "docs/evidence/kernel-packed-decode/groups/README.md records both schedules, unchanged controls, malformed and split tests. The grouped mixed decoder retired 3.70% fewer instructions but beat prior Rust on CPU in only 5/24 pairs on each core. Held the patch.",
+    "The isolated run passed 174 library and 54 kernel tests. The offline replay checked both patch sets and all 696 orders."
+   ]
+  },
+  {
+   "id": "UK-07w",
+   "title": "Keep stable array addresses without a second ownership allocation",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07v"
+   ],
+   "read": [
+    "src/runtime/arena.rs",
+    "src/runtime/layout.rs",
+    "src/runtime/array.rs",
+    "docs/evidence/kernel-packed-decode/groups/",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "src/runtime/arena.rs",
+    "src/runtime/array.rs",
+    "src/runtime/map.rs",
+    "src/runtime/layout.rs",
+    "src/runtime/decode.rs",
+    "tests/upb_kernel/decode.rs",
+    "rust_out_shared/src/enum_map_regression.rs",
+    "docs/unsafe-invariants.md",
+    "docs/evidence/kernel-array-owner/",
+    "docs/gap-audit.md",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "docs/benchmarks/running.md",
+    "README.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Pin repeated arrays in an arena-owned chain and share header storage across decoded byte strings. Preserve stable handles, child adoption, field presence, partial merges and iterative teardown. Recheck scalar controls after avoiding redundant presence and field lookups.",
+   "accept": [
+    "Check for fewer allocations on real generated input and no primary instruction regressions. Check split runs, donor growth and empty controls.",
+    "Compare ordinary and byte payloads with C upb and an identical repeat. Qualify the changed kernel with Miri, shared suites, conformance and replayable measurements."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "404cf8b, 32311df and df454c0. docs/evidence/kernel-array-owner/README.md and table.md compare 44 shapes over 48 same-host pairs each. Parsing 1,024 eight-byte values improved 2.33× over 61b9ac3 and still runs at 0.39× C upb. Only 256 booleans and 1,024 empty values cleared 1.5× C every time.",
+    "109 canonical, 189 split and 54 donor allocation controls plus 45 instruction checks passed on both builds. Six donor cases increased usable bytes by at most 0.67%. The bytes-schema empty message measured 0.985× the old Rust, 0.996× its unchanged repeat in longer batches.",
+    "Core, upb_kernel, fuzz_parse, shared Google tests, focused strict-provenance Miri, Rust 1.85 and alloc-only thumb checks passed. Native conformance passed through Edition 2023. The rust-out runner still skips 2,796 binary/JSON and 909 text cases and fails one recommended UTF-8 extension test, matching the baseline."
+   ]
+  },
+  {
+   "id": "UK-07x",
+   "title": "Measure the remaining payload cost for repeated bytes and strings",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07w"
+   ],
+   "read": [
+    "docs/evidence/kernel-array-owner/",
+    "src/runtime/arena.rs",
+    "src/runtime/decode.rs",
+    "docs/unsafe-invariants.md",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/kernel-byte-payloads/",
+    "src/runtime/arena.rs",
+    "src/runtime/decode.rs",
+    "tests/upb_kernel/decode.rs",
+    "rust_out_shared/src/enum_map_regression.rs",
+    "docs/unsafe-invariants.md",
+    "docs/gap-audit.md",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "README.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Profile individual payload allocations and copies separately from header and slot costs. Compare with df454c0 and C upb on the same generated consumer before choosing a representation.",
+   "accept": [
+    "Retain the public ABI, owned getters, replacement, clear, clone, malformed prefix, fusion and donor drop semantics. Require Miri, shared tests and no new conformance failures for any runtime change.",
+    "Repeat all 44 parse shapes with unchanged controls. Report CPU, instructions, requests, requested and glibc usable bytes, peak and retained memory, including short controls, split runs and all 54 donor cases."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "pending",
+   "evidence": []
+  },
+  {
    "id": "UK-07e",
    "title": "Reduce the cost of reading packed fixed-width fields and booleans",
    "lane": "UK",
@@ -19596,8 +19770,58 @@
     "docs-contract"
    ],
    "scoreboard": [
-    "C5",
-    "D4"
+    "D1",
+    "D2",
+    "D3"
+   ],
+   "relates": [
+    "RX-10"
+   ],
+   "status": "done",
+   "evidence": [
+    "docs/evidence/rx-10p/README.md and GUIDE.md reconstruct both probes with 525860a, including the first eight streams and untraced A/A. The client-write run completed 147,456 calls. Across both runs, zero of 24 untraced eight-slot throughput pairs reached 1.5× Tonic.",
+    "Only 6/50 later slow calls with no handler deferral overlapped an older deferred stream, versus 1,333/11,661 outside the tail. At one slot the later tail took 99.9 µs from both producer entry and HEADERS start to first DATA write, versus 12.9 µs for Tonic. RX-10q will split this interval.",
+    "test_overlap.py, check_results.py and offline regeneration from both traces passed, along with the wake and budget checks. No scheduling change."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "RX-10q",
+   "title": "Find where the first streaming reply waits before DATA reaches the socket",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "RX-10p"
+   ],
+   "read": [
+    "docs/evidence/rx-10p/",
+    "docs/benchmark-contract.md",
+    "pbrs-grpc/src/server/",
+    "rpc-bench/src/"
+   ],
+   "write": [
+    "docs/evidence/rx-10q/",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Separate producer work, channel waits, HTTP/2 DATA submission and transport flush for the first reply with one and eight response slots. Compare the same Prost client against both servers.",
+   "accept": [
+    "Join by connection and stream. Record first send completion, receive, DATA submission and socket write bounds. Keep overlapping stages separate and document missing events and probe cost.",
+    "Use identical queue depths, payloads, success checks, worker budgets, untraced A/A and paired Tonic throughput, errors, first and final p99. Require independent repeats before changing scheduling."
+   ],
+   "checks": [
+    "server-wake-check",
+    "server-budget-check",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D1",
+    "D2",
+    "D3"
    ],
    "relates": [
     "RX-10"
@@ -20007,6 +20231,62 @@
    "evidence": [
     "Held the patch. On 141f243 with native client, server and Prost the redundant operations cost 0.79% of the depth-eight burst and 0.58% at depth one. No heap or measured future-size change. 20 stack runs and 20 existing integration tests passed.",
     "Run (cd docs/evidence/sv-09d && python3 -B gate.py). Investigate time before the first reply in SB-27r. No endpoint latency claim."
+   ]
+  },
+  {
+   "id": "SV-09e",
+   "title": "Measure redundant deadline reads during service dispatch",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "SV-09d"
+   ],
+   "read": [
+    "pbrs-grpc/src/server/deadline.rs",
+    "pbrs-grpc/src/server/dispatch.rs",
+    "pbrs-grpc/src/server/rpc.rs",
+    "docs/evidence/sv-09d/",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/sv-09e/",
+    "pbrs-grpc/src/server/deadline.rs",
+    "pbrs-grpc/src/server/dispatch.rs",
+    "pbrs-grpc/src/server/rpc.rs",
+    "CHANGELOG.md",
+    "docs/gap-audit.md",
+    "docs/benchmarks.md",
+    "docs/benchmarks/README.md"
+   ],
+   "deliverable": "Compare the same service with and without a finite request deadline. Preserve router expiry and interceptor clock checks.",
+   "accept": [
+    "Keep the client, queue depth, schema and validated payloads fixed within each pair. Compare instructions and allocations per RPC for unary and streaming shapes.",
+    "Exercise tightening, cancellation and gRPC-Web deadline behavior on the trial. Check public transport gates before accepting a runtime change."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "native-serving",
+    "interop",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "SV-09"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "24df802. docs/evidence/sv-09e/README.md and both.jsonl record a 3.52% drop in unary instructions and 2.20% for four replies with eight slots using Server::new and a five-second client deadline. Allocation counts held. Router retained both expiry checks. No Tonic or throughput claim.",
+    "The matched source passed 18 unit, 57 deadline and gRPC-Web, 101 transport and 1,099 serving tests. The new test covers equal, later, tighter and closed caps with a registered waker.",
+    "docs/evidence/sv-09e/interop.json records plaintext and TLS checks with grpc-go (46 passed each), self mTLS (18), Tonic (54) and local HTTP/2 adapters (8 client, 2 server). The unsupported sets match the previous run. Original upstream HTTP/2, C++ and h2spec remain open."
    ]
   },
   {
@@ -20456,6 +20736,55 @@
    "evidence": [
     "On b4c4ea1 the forwarding-only and pin-only changes requested 4,816 and 4,240 bytes at call construction versus 5,176. Each won 2/4 single-call TLS throughput pairs. Paired client CPU rose 4.0% and 4.9%. Both changes held.",
     "bash docs/evidence/cl-09i/split/replay.sh validates 839,873 replies across two four-arm schedules with zero errors and no additional cgroup throttles. Broader gates remain with CL-09i."
+   ],
+   "status": "done",
+   "implementer": "Codex"
+  },
+  {
+   "id": "CL-09k",
+   "title": "Reuse the cancellation waiter across idle intervals of a live upload",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "CL-09j"
+   ],
+   "read": [
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/tests/policy_retry.rs",
+    "docs/evidence/sv-09e/",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/cl-09k/",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/tests/policy_retry.rs",
+    "CHANGELOG.md",
+    "docs/gap-audit.md",
+    "docs/benchmarks.md",
+    "docs/benchmarks/README.md"
+   ],
+   "deliverable": "Measure interactive bidirectional exchanges against an unchanged peer. Preserve buffered uploads and cancellation with retries enabled and disabled.",
+   "accept": [
+    "Compare client work on interactive exchanges with bulk and preclosed controls. Include allocated bytes and validate every reply.",
+    "Run policy_retry including cancellation after multiple exchanges. Keep the trial private if it misses the instruction or allocation gate."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C3",
+    "C5",
+    "C8"
+   ],
+   "relates": [
+    "CL-09"
+   ],
+   "evidence": [
+    "docs/evidence/cl-09k/README.md records 60 rows, 12 summaries and 90 passing policy_retry tests on the trial. Offline replay reproduced the summaries and checked the patch inputs.",
+    "Reusing the waiter saved 0.715% interactive client instructions. Open-stream allocations were unchanged and the closed control had unstable timing. Held the patch below the 2% resource gate."
    ],
    "status": "done",
    "implementer": "Codex"
@@ -28258,7 +28587,7 @@
     "docs/benchmarks.md",
     "docs/gap-audit.md"
    ],
-   "deliverable": "Recheck the current upstream harness, the exact candidate revision and direct checkout on a common host. Keep the SX benchmark goal separate from the product's per-operation 3× targets.",
+   "deliverable": "Recheck the current upstream harness, the exact candidate revision and direct checkout on a common host. Track SX wins separately from the product’s 1.5× minimum per operation and its 2× and 3× stretch goals.",
    "accept": [
     "Compare every codec, server and client row to its fastest peer. Include uncertainties, losses and near ties. Reproduce clear wins independently with matching semantics, no errors and complete raw evidence.",
     "Michael requested a single upstream PR or issue with results only after verified wins. Do not send preliminary numbers, cross-machine ratios or a near tie as a win. Check for an existing thread, include reproduction steps and raw data, and record the link if submitted."

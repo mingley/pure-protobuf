@@ -2,6 +2,8 @@
 
 [**Performance at a glance**](README.md) · [Detailed results](../benchmarks.md) · [Measurement rules](../benchmark-contract.md)
 
+[Rebuild the Google kernel comparison](../evidence/kernel-array-owner/README.md#rebuild-the-comparison) · [See all 44 parse cases](../evidence/kernel-array-owner/table.md)
+
 ## Find the largest gaps
 
 From the repository root, replay the [1.5× target table](README.md#target-coverage)
@@ -12,6 +14,7 @@ building crates or sending requests.
 python3 -B docs/benchmarks/targets.py --overview
 python3 -B docs/benchmarks/targets.py --packed
 python3 -B docs/benchmarks/targets.py --kernel
+python3 -B docs/benchmarks/targets.py --sx-reads
 python3 -B docs/benchmarks/targets.py --sx-server
 python3 -B docs/benchmarks/targets.py --sx-clients
 python3 -B docs/benchmarks/targets.py
@@ -319,16 +322,16 @@ PURE_PROTOBUF_CHECKED_V4=1 cargo run --locked --release \
 python3 tonic-bench/summary.py "$bench_output/survey.txt" --losses
 ```
 
-Check those samples against the 3× generated-bindings goal.
+Check those samples against the 1.5× minimum. Use 2 or 3 for the stretch goals.
 
 ```sh
-python3 tonic-bench/summary.py "$bench_output/survey.txt" --prost-target 3 --losses
+python3 tonic-bench/summary.py "$bench_output/survey.txt" --prost-target 1.5 --losses
 ```
 
 For each operation, the target report divides Prost's median time by pbrs's
 median time on each fixture. It counts every ratio at or above the target as
 meeting it, includes marked holdouts, and names the lowest-ratio fixture.
-`--losses` lists all misses, including a pbrs win below 3×. Counts use
+`--losses` lists all misses, including a pbrs win below 1.5×. Counts use
 unrounded ratios. This survey measures generated-message APIs. Wire-kernel
 comparisons require separate measurements, and mutation timings appear in
 their own table in the full report.

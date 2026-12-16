@@ -190,6 +190,25 @@ def parse_pairs(label, runs):
         yield label, case, pairs, median(ns(r, "base") for r in rows)
 
 
+def current_parses(include_controls):
+    """Keep both fresh-parse captures separate from the earlier parser controls."""
+    folder = EVIDENCE / "kernel-array-owner"
+    reader = run_path(str(EVIDENCE / "kernel-packed-decode/timing.py"))
+    strings = run_path(str(EVIDENCE / "kernel-byte-headers/bytes_timing.py"))["timing"].SIZES
+    for name, label, sizes in (("ordinary", "parse", reader["SIZES"]),
+                               ("bytes", "bytes and strings", strings)):
+        main, repeat = (reader["read"](folder / phase / name, sizes) for phase in ("run", "repeat"))
+        require(main != repeat, f"duplicate array owner capture for {name}")
+        rows = main + repeat
+        require(all(type(r["n"]) is int and all(type(v) is int for arm in reader["ARMS"] for v in r[arm])
+                    for r in rows), f"invalid array owner counters for {name}")
+        if include_controls:
+            keys = ("scalar", "empty", "blob") if name == "ordinary" else ("single", "empty")
+            longer = {k: 4 * n for k, n in sizes.items() if k in keys}
+            rows += reader["read"](folder / "controls" / name, longer)
+        yield from parse_pairs(label, rows)
+
+
 def kernel_writes(include_controls):
     folder = EVIDENCE / "kernel-packed-writes"
     harness = run_path(str(folder / "varints/timing.py"))
@@ -231,8 +250,11 @@ def view_edits():
 
 
 def kernel():
+    for label, case, pairs, _ in current_parses(include_controls=True):
+        yield f"C upb 35.1 · {label} · df454c0", "CPU", case, pairs
     for label, case, pairs, _ in kernel_parses(include_controls=True):
-        yield f"C upb 35.1 · {label}", "CPU", case, pairs
+        revision = "a1d77f9" if label == "packed int64" else "b0aa4ac"
+        yield f"C upb 35.1 · {label} · {revision}", "CPU", case, pairs
     for _, label, pairs, _ in kernel_writes(include_controls=True):
         yield "C upb 35.1 · write", "CPU", label, pairs
     yield from indexed_set()
@@ -247,7 +269,10 @@ def kernel_tables():
 
     # Keep table medians on the full run. Coverage includes every control.
     parses = {(suite, name): (compare(pairs, 1), base)
-              for suite, name, pairs, base in kernel_parses(include_controls=False)}
+              for suite, name, pairs, base in kernel_parses(include_controls=False)
+              if suite == "packed int64"}
+    parses.update({(suite, name): (compare(pairs, 1), base)
+                   for suite, name, pairs, base in current_parses(include_controls=False)})
     print("| Packed input | Parse pbrs / C | Parse ratio | Write pbrs / C | Write ratio |")
     print("| --- | ---: | ---: | ---: | ---: |")
     for name, kind, pairs, count in kernel_writes(include_controls=False):
@@ -260,13 +285,13 @@ def kernel_tables():
     print("| Fresh parse and drop | Earlier Rust ns | pbrs ns | C upb ns | C / pbrs CPU |")
     print("| --- | ---: | ---: | ---: | ---: |")
     for name, label in (("narrow-16", "16 one-byte int64s"), ("narrow-64", "64 one-byte int64s"),
-                        ("narrow-256", "256 one-byte int64s"), ("varint", "120 mixed-width int64s"),
-                        ("negative-first", "11 int64s starting with −1")):
+                        ("narrow-256", "256 one-byte int64s")):
         (a, b, read), base = parses["packed int64", name]
         print(f"| {label} | {base:,.0f} | {a} | {b} | {read} |")
     for name, label in (("b1-0", "1 empty byte string"), ("b16-0", "16 empty byte strings"),
                         ("b1024-0", "1,024 empty byte strings"), ("b32-8", "32 × 8 B"),
-                        ("b256-8", "256 × 8 B"), ("s8-12", "8 × 12 B strings")):
+                        ("b256-8", "256 × 8 B"), ("b1024-8", "1,024 × 8 B"),
+                        ("s8-12", "8 × 12 B strings")):
         (a, b, read), base = parses["bytes and strings", name]
         print(f"| {label} | {base:,.0f} | {a} | {b} | {read} |")
 

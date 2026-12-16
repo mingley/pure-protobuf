@@ -130,7 +130,9 @@ class Targets(unittest.TestCase):
         def truncate(f):
             return "\n".join(reader(f).splitlines()[:-1]) if f == path else reader(f)
 
-        for name in ("kernel-packed-writes/int64-size/a/peers.jsonl",
+        for name in ("kernel-array-owner/controls/ordinary/timing.jsonl",
+                     "kernel-array-owner/controls/bytes/timing.jsonl",
+                     "kernel-packed-writes/int64-size/a/peers.jsonl",
                      "kernel-packed-writes/int64-size/repeat/a/peers.jsonl",
                      "kernel-packed-decode/short-tail/timing.jsonl",
                      "kernel-packed-decode/short-tail/widths/timing.jsonl",
@@ -209,6 +211,39 @@ class Targets(unittest.TestCase):
         table = subprocess.check_output([sys.executable, "-B", targets.__file__, "--packed"], text=True)
         self.assertIn(table.strip(), Path("docs/benchmarks/README.md").read_text())
 
+    def test_array_owner_keeps_both_fresh_parse_schedules_separate(self):
+        folder = targets.EVIDENCE / "kernel-array-owner"
+        expected = defaultdict(list)
+        for name, label, count in (("ordinary", "parse", 21), ("bytes", "bytes and strings", 23)):
+            group = label
+            for phase in ("run", "repeat"):
+                path = folder / phase / name / "timing.jsonl"
+                lines = path.read_text().splitlines()
+                self.assertEqual(len(lines), count * 24)
+                for row in map(json.loads, lines):
+                    n = 256 * row["n"]
+                    expected[group, row["case"]].append((row["fast"][0] / n, row["upb"][0] / n))
+        rows = list(targets.current_parses(include_controls=False))
+        self.assertEqual(len(rows), 44)
+        self.assertEqual({len(pairs) for _, _, pairs, _ in rows}, {48})
+        self.assertEqual({(group, case): pairs for group, case, pairs, _ in rows}, expected)
+        complete = list(targets.current_parses(include_controls=True))
+        longer = {(group, case) for group, case, pairs, _ in complete if len(pairs) == 72}
+        self.assertEqual(longer, {("parse", "scalar"), ("parse", "blob"), ("parse", "empty"),
+                                  ("bytes and strings", "empty"), ("bytes and strings", "single")})
+        self.assertEqual(sum(len(pairs) for _, _, pairs, _ in complete), 44 * 48 + 5 * 24)
+
+    def test_array_owner_rejects_a_missing_block_or_duplicate_capture(self):
+        folder = targets.EVIDENCE / "kernel-array-owner"
+        read = Path.read_text
+        for name in ("ordinary", "bytes"):
+            path = folder / "repeat" / name / "timing.jsonl"
+            main = read(folder / "run" / name / "timing.jsonl")
+            for invalid in (main, "\n".join(read(path).splitlines()[:-1])):
+                with patch.object(Path, "read_text", lambda p: invalid if p == path else read(p)):
+                    with self.subTest(name=name), self.assertRaises(ValueError):
+                        list(targets.current_parses(include_controls=False))
+
     def test_published_kernel_comparisons(self):
         tables = subprocess.check_output([sys.executable, "-B", targets.__file__, "--kernel"], text=True)
         published = Path("docs/benchmarks/README.md").read_text()
@@ -217,7 +252,7 @@ class Targets(unittest.TestCase):
             self.assertIn(table, published)
         rows = {(name, case): pairs for name, _, case, pairs in targets.kernel()}
         for case, count in (("f6-256", 72), ("varint", 48), ("f4-256", 48), ("mixed-256", 96)):
-            self.assertEqual(len(rows["C upb 35.1 · parse", case]), count)
+            self.assertEqual(len(rows["C upb 35.1 · parse · b0aa4ac", case]), count)
         writes = {case: pairs for (label, case), pairs in rows.items()
                   if label == "C upb 35.1 · write"}
         self.assertEqual(set(writes), {"fixed32", "fixed64", "bool", "mixed", "120 mixed-width int64s",
@@ -235,13 +270,13 @@ class Targets(unittest.TestCase):
         self.assertEqual(writes["120 mixed-width int64s"], [(r["final"], r["upb"])
                                                             for c, _, _, r in map(json.loads, peers) if c == "varint"])
         integers = {case: len(pairs) for (label, case), pairs in rows.items()
-                    if label == "C upb 35.1 · packed int64"}
+                    if label == "C upb 35.1 · packed int64 · a1d77f9"}
         self.assertEqual(len(integers), 24)
         self.assertEqual(sum(integers.values()), 672)
         self.assertEqual(integers["narrow-256"], 24)
         self.assertEqual(integers["negative-first"], 48)
         for case, count in (("b1-0", 48), ("b16-0", 48), ("b1024-0", 48), ("b256-8", 72)):
-            self.assertEqual(len(rows["C upb 35.1 · bytes and strings", case]), count)
+            self.assertEqual(len(rows["C upb 35.1 · bytes and strings · b0aa4ac", case]), count)
 
     def test_sx_full_reads_pair_current_p50s_with_prost(self):
         table = subprocess.check_output([sys.executable, "-B", targets.__file__, "--sx-reads"], text=True)

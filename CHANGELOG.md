@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- The Google-generated Rust kernel groups repeated byte and string headers
+  and avoids allocating a separate vector to own arrays. In [two local
+  builds](docs/evidence/kernel-array-owner/README.md), parsing 1,024 empty
+  values used 6 allocations instead of 15. Parsing 1,024 eight-byte values
+  took 26.5 µs, down from 61.6 µs. Direct C upb took 10.3 µs.
+- `pbrs-grpc` reuses the effective timeout during dispatch and preserves
+  deadline checks around interceptors. With a five-second client deadline,
+  a [loopback profile](docs/evidence/sv-09e/README.md) counted 3.52% fewer
+  server instructions on unary calls through `Server::new`.
+
 - The Google-generated Rust kernel writes packed integers and enums
   directly into the output buffer. In a [local comparison](docs/evidence/kernel-packed-writes/int64-size/README.md)
   with 120 int64s, allocation requests fell from seven to one and CPU

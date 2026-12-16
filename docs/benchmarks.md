@@ -5,13 +5,13 @@
 | Comparison | Local result · December 14–16, 2026 |
 | --- | --- |
 | [Rust bindings vs Prost](benchmarks/README.md#generated-rust) | 70 pbrs wins, 60 Prost wins, 10 mixed |
-| [gRPC vs Tonic](benchmarks/README.md#grpc-with-the-same-codec) | Plain unary at eight in flight, 82,023 vs 47,400 RPC/s with p99 of 259 vs 456 µs |
+| [gRPC vs Tonic](benchmarks/README.md#grpc-with-the-same-codec) | Both endpoints, plaintext unary at eight in flight, 82,023 vs 47,400 RPC/s with p99 of 259 vs 456 µs |
 | [SX workloads](benchmarks/README.md#sx-workloads) | 34/50 measured against Rust peers, pending full same-host runs |
-| [Google kernel vs C upb](benchmarks/README.md#google-wire-kernel) | 2.37× for 256 booleans, 1.30× for 120 mixed-width integers and 0.45× for 256 fixed64 values |
+| [Google kernel · parse CPU vs C upb](benchmarks/README.md#google-wire-kernel) | 2.33× for 256 booleans, 1.25× for 120 mixed-width integers and 0.44× for 256 fixed64 values |
 | [Reflection vs prost-reflect](benchmarks/README.md#reflection) | 16 ignored fields took 2,729 vs 1,242 ns p50 |
 | [Setup costs](benchmarks/README.md#changes-since-the-endpoint-benchmarks) | [Repeated unary calls](evidence/cl-09e/README.md) used 13.43 → 12.03 client allocations per RPC at eight in flight |
 
-[**1.5× coverage by peer**](benchmarks/README.md#target-coverage) · [Parse](evidence/kernel-empty-bytes/README.md) · [Write](evidence/kernel-packed-writes/sparse/README.md) · [Packed IDs](evidence/packed-first-write-20261216/README.md) · [Setter tradeoff](evidence/packed-inline-20261216/README.md) · [Nested builders](evidence/child-setters/README.md) · [Upload buffers](evidence/cl-09c/README.md)
+[**1.5× coverage by peer**](benchmarks/README.md#target-coverage) · [44 fresh parses](evidence/kernel-array-owner/table.md) · [Write](evidence/kernel-packed-writes/int64-size/README.md) · [Packed IDs](evidence/packed-first-write-20261216/README.md) · [Setter tradeoff](evidence/packed-inline-20261216/README.md) · [Nested builders](evidence/child-setters/README.md) · [Upload buffers](evidence/cl-09c/README.md)
 
 ## SX results
 
@@ -19,21 +19,24 @@
 
 With 128 in flight on one server core, [pbrs-grpc at `3f13d5a`](evidence/sx-server/README.md)
 reached **1.54–2.66× Tonic 0.14.9's throughput** on the paired medians
-across unary and bidirectional echo, plaintext and TLS. None reached 2×
-in all three repeats. With one TLS stream in flight,
+across unary and bidirectional echo, plaintext and TLS. Across both
+loads, 3/8 reached 1.5× in every repeat. None reached 2× in every repeat.
+With one TLS stream in flight,
 Tonic led 24,084 to 23,233 exchanges/s. Both the codec and server vary.
 A [follow-up buffer experiment](evidence/sx-frame-growth/README.md)
 cut requested bytes but lost throughput in all four stream workloads.
 We kept the original decoder.
 
 [The pbrs-grpc client at `c360bdf`](evidence/sx-client/README.md)
-led the Tonic client in **7 of 8 throughput medians** against the same
-one-core Tonic server. It led the raw h2 generator in **2 of 8**.
+led Tonic in **7/8 paired throughput medians** and raw h2 in **3/8**
+against the same one-core Tonic server.
 One plaintext stream lost all three repeats, with a median of 24,027
 exchanges/s against Tonic's 28,622. In [six more pairs](evidence/sx-client-stream/README.md),
 pbrs won three. Its median rate remained lower despite fewer client
 instructions in separate profiles. With [grpc-go as the fixed server](evidence/sx-client-go/README.md),
 the client at `d4465f7` led Tonic in 7/8 paired medians and 15/24 pairs.
+It led raw h2 in 3/8 paired medians. Neither run reached 1.5× Tonic’s
+throughput in every repeat of any workload.
 The [CPU report](benchmarks/running.md#find-the-largest-gaps) covers 48
 pairs against raw h2. pbrs used less client CPU in 6/24 with Tonic as
 the server and 7/24 with grpc-go.
@@ -51,7 +54,8 @@ The native SX client remains untested.
 
 [pbrs at `853f2df`](evidence/sx-child-windows/README.md#standard-sx-results)
 led Prost 0.14.6 in **10/10 Rust codec cases and 60/60 paired repeats**
-on reconstructed SX inputs. **17/60 pairs reached 3×.** Only `Numbers`
+on reconstructed SX inputs. **6/10 cases reached 1.5× in every repeat.**
+Of 60 pairs, 42 reached 1.5× and 17 reached 3×. Only `Numbers`
 decode and encode did so by median in both orders. Its packed arrays
 can stay unread. `Large` encode measured **2.94–3.07×** on unchanged
 messages with a reusable buffer. `Large` decode was closest at
@@ -59,8 +63,9 @@ messages with a reusable buffer. `Large` decode was closest at
 
 [Reading every field at `f85ece5`](evidence/sx-inline-strings/README.md)
 changes the result. On shared `Nested` input, regenerated bindings
-cut p50 from **861.5 to 671 ns** vs **691 ns** for Prost. None of
-the six pairs reached 2×. Prost led the other three [full reads](benchmarks/README.md#sx-workloads),
+cut p50 from **861.5 to 671 ns** vs **691 ns** for Prost. Across the
+four [full reads](benchmarks/README.md#reading-every-sx-field), none of 24 pairs
+reached 1.5×. Prost led the other three cases,
 including `Large` from a slice at 285.7 µs vs 289.5 µs. Run
 `python3 -B docs/benchmarks/targets.py --sx-reads` to rebuild the table. The [cold child experiment](evidence/sx-record-read/README.md)
 stays on hold because it slowed slice forwarding.
@@ -112,11 +117,12 @@ also remains open.
 | [Cycle through 256 fixed64 values](evidence/kernel-indexed-set/held/README.md) | 4.20 ns | 2.00 ns | CPU per edit holding one mutable view. Typed C upb took 1.39 ns. |
 | [Replace the first of 256 fixed64](evidence/kernel-indexed-set/README.md) | 101.25 ns | 3.55 ns | CPU per edit through Google-generated bindings. Typed C upb took 1.63 ns. |
 | [Kernel parse](evidence/kernel-packed-decode/short-tail/README.md), 64 one-byte int64s | 259 ns | 201 ns | CPU per fresh parse and drop. C upb used 199 ns. At 256 values Rust reached 1.42× C. |
-| [Kernel parse](evidence/kernel-empty-bytes/README.md), 1,024 empty byte strings | 32,195 ns | 4,113 ns | C upb used 15,382 ns. C led for all nonempty byte strings. |
+| [Parse 1,024 empty byte strings](evidence/kernel-array-owner/README.md) | 4,240 ns | 748 ns | C upb used 10,148 ns. Rust led by 1.5× or more in 48/48 pairs. |
+| [Parse 1,024 eight-byte strings](evidence/kernel-array-owner/table.md) | 61,575 ns | 26,521 ns | C upb took 10,323 ns. Rust improved 2.33× over `61b9ac3`. |
 | [Kernel parse](evidence/kernel-packed-decode/by-value/README.md), 256 fixed64 | 275 ns | 223 ns | CPU per fresh parse and drop. |
 
 Against [C upb 35.1](benchmarks/README.md#google-wire-kernel), pbrs
-led on booleans at 2.37× for parse and 1.80× for write. Both fixed-width
+led on booleans at 2.33× for parse and 1.82× for write. Both fixed-width
 writes were close. C led on mixed messages.
 [Six fixed64 loops](evidence/kernel-fixed-storage/fixed64/README.md)
 lost every pair against the existing Rust loop. The minimum target is 1.5× on each.
@@ -162,11 +168,13 @@ eight-slot and two-connection latency checks.
 [Socket traces](evidence/rx-10k/README.md) matched all 30,956 stock grants
 to actual writes. A larger buffer reduced eight-slot calls from 17,416 to
 10,181 but missed the untraced throughput and p99 goals.
-[Matching first replies to server events](evidence/rx-10o/README.md)
-found a deferred handler in 32 of 126 slow calls at eight slots and
-none at one. Tonic delivered a lower first-reply p99 in 11 of 12
-untraced pairs at eight slots. The [scheduler trials](evidence/rx-10n/README.md)
-remain outside production.
+[Two traces of first replies](evidence/rx-10p/README.md) found
+little overlap between slow calls and deferred older streams.
+Tonic had the lower first-reply p99 in 20 of 24 untraced pairs at eight slots.
+[Reducing deadline checks](evidence/sv-09e/README.md) saved 3.52% of server
+instructions on unary calls with a five-second deadline. [Client waiter
+reuse](evidence/cl-09k/README.md) saved 0.715% and was held back.
+These instruction counts do not update the throughput results.
 [Compare CPU and allocations](evidence/grpc-endpoints-20261216/README.md#plaintext)
 or [check scheduling lag before using the earlier offered rates](evidence/grpc-endpoints-20261214/README.md#scheduled-load).
 
