@@ -51,13 +51,13 @@ for the different workloads and measurement limits.
 
 Run `bash scripts/conformance.sh` for native bindings. Run
 `bash scripts/conformance.sh --testee rust-out` for Google-generated
-bindings. Each writes its own summary. [Results and exact commands](evidence/kernel-byte-runs/conformance.md)
-explain why the second command exits 1 on `6375859`.
+bindings. The [latest paired check at `f8556fb`](evidence/kernel-indexed-set/README.md#conformance)
+used the official v35.1 runner through Edition 2023.
 
-| Public consumer | Official v35.1 runner result | Coverage |
+| Public consumer | Result | Coverage |
 | --- | --- | --- |
-| Native bindings from `protoc-gen-pbrs` | 5,631 binary/JSON and 909 text cases passed in both required runs and the recommended run. | The native executable exercises message and reflection paths through Edition 2023. [Native summary at 6375859](evidence/kernel-byte-runs/conformance.json) |
-| Google's unmodified `conformance_rust.rs` and generated Rust types, linked to the pure-Rust kernel at `6375859` | 2,834 successes and 2,796 skips in binary/JSON. The required run passed and skipped all 909 text cases. Recommended enforcement stopped on an Edition 2023 string extension. | The official Rust testee supports binary input and output. All 6,540 named response variants matched the Google Rust/C-upb reference. [Google-generated summary](evidence/kernel-byte-runs/rust-out.json) |
+| [Native bindings](evidence/kernel-indexed-set/new/native.json) from `protoc-gen-pbrs` | **Passed** both required runs and the recommended run. | Each passed 5,631 binary/JSON and 909 text cases. |
+| [Google's unmodified `conformance_rust.rs`](evidence/kernel-indexed-set/new/rust-out.json) with generated types linked to the pure-Rust kernel | **Fails the repository gate** (exit 1). The upstream runner accepted both required runs. Enforcing recommendations failed on a string extension. | Each required run had 2,834 successes, 2,796 binary/JSON skips and 909 text skips. All 6,540 named response categories matched Google Rust/C upb, including skips. |
 
 Extension 133 reproduces the recommendation with four bytes, `aa 08 01 ff`.
 The official C decoder rejects the invalid UTF-8 when given the extension's
@@ -194,24 +194,20 @@ so a `map<string, bytes>` can reject an invalid key and preserve the same
 byte sequence in a value. Explicit `NONE` strings can carry arbitrary bytes.
 [Editions UTF-8 feature](https://protobuf.dev/editions/features/#utf8_validation)
 
-With unmodified protoc 35.1 Rust output, 52 of 54 field and input
-combinations agreed with both Google's Rust runtime and direct C upb,
-up from 44 on `da798cc`. In a message whose strings mix `VERIFY` and
-`NONE`, a strict singular string and a strict repeated string still
-accept invalid input. Their linked map entries follow their own policy.
-The replay includes the exact two failing wire inputs and checks
-byte-for-byte reserialization on accepted inputs.
-[Schema, per-field results and replay](evidence/kernel-utf8-20261207/README.md)
+A single message can mix `VERIFY` and `NONE`. For example, `0a 01 ff`
+and `1a 01 ff` are rejected for the strict singular and repeated strings
+in the [mixed fixture](evidence/kernel-utf8-20261207/field-policy/wire.csv).
+Unchecked siblings still accept those bytes. The kernel at `33901a6`
+agreed with Google Rust and C upb on all 54 wire cases and all
+[72 field decisions](evidence/kernel-utf8-20261207/field-policy/typed.csv)
+using unmodified protoc 35.1 output.
 
-The generated descriptors `$1TE` and `$1ET` reverse which sibling must
-contain valid UTF-8. The current table builder gives both the same public
-MiniTable. Strict and partial parsing therefore expose invalid bytes through
-the typed string accessor in the two failing cases. The generated parser
-receives only the table pointer, so a repair must retain field-specific
-policy through linking and for the table's lifetime. Expanded tests across
-36 schemas matched 56 of 72 field decisions. A trial field-level flag
-matched all 72 and broke external struct literals. A versioned descriptor
-is the next compatibility gate. [Typed decisions and public ownership test](evidence/kernel-utf8-20261207/mixed-ownership/README.md)
+Use `MiniTable::verifies_utf8` to query a field's policy. Verified
+strings in mixed tables carry a marker in the existing `MiniField.sub`
+link. Uniform tables keep null string links. The [compatibility checks](evidence/kernel-utf8-20261207/field-policy/README.md)
+cover moved fields, address reuse and public struct literals.
+[Extension 133](#protobuf-conformance-by-rust-backend) still needs a
+registered descriptor for the decoder to recognize the field as a string.
 
 ### Reading a generated string as UTF-8
 
