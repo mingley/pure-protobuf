@@ -59,6 +59,34 @@ class ReportTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 report.read(rows, "tonic")
 
+    def test_whole_second_starts_allow_rounding_and_pauses(self):
+        self.rows[0].update(seconds=5.001, calls_per_s=self.rows[0]["calls"] / 5.001)
+        start = 10000
+        for row in self.rows:
+            row["start"] = str(start)
+            start += int(row["seconds"])
+        self.rows[-1]["start"] = start + 3600
+        self.assertEqual(len(report.read(self.rows, "tonic")), 88)
+
+    def test_rejects_raw_h2_samples_from_an_earlier_run(self):
+        for i, row in enumerate(self.rows):
+            # An SX server sweep can have the same workload tags on raw h2.
+            row["start"] = str(7 * i + (10000 if "client" in row else 1000))
+        with self.assertRaisesRegex(ValueError, "row 3: start precedes"):
+            report.read(self.rows, "tonic")
+
+    def test_rejects_partial_invalid_or_overlapping_starts(self):
+        for i, row in enumerate(self.rows):
+            row["start"] = 10000 + 7 * i
+        for value in (None, True, "1000\uff17", " 10007", 10007.5, -1, 10000, 10004):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "row 2: .*start"):
+                self.rows[1]["start"] = value
+                report.read(self.rows, "tonic")
+        self.rows[1]["start"] = 10007
+        self.rows[0].pop("start")
+        with self.assertRaisesRegex(ValueError, "row 1: missing or invalid start tag"):
+            report.read(self.rows, "tonic")
+
     def test_rejects_wrong_geometry_instrumentation_and_corrupted_samples(self):
         for i, field, value in [
             (0, "client", "tonic"), (2, "client", "loadgen"), (0, "errors", 1),

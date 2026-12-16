@@ -84,12 +84,25 @@ def read(rows, server):
     keys = list(schedule())
     if len(rows) != len(keys):
         raise ValueError(f"expected {len(keys)} rows, got {len(rows)}")
+    # Legacy exports can omit all starts. SX tags every client, including raw h2.
+    tagged = any(isinstance(row, dict) and "start" in row for row in rows)
+    earliest = 0
     data = {}
     for i, (key, row) in enumerate(zip(keys, rows), 1):
         if not isinstance(row, dict):
             raise ValueError(f"row {i} must be an object")
         try:
             validate(row, key, server)
+            if tagged:
+                tag = str(row.get("start", ""))
+                if not tag.isascii() or not tag.isdecimal():
+                    raise ValueError("missing or invalid start tag")
+                start = int(tag)
+                if start < earliest:
+                    raise ValueError("start precedes the end of the previous sample")
+                # run-call.sh uses date +%s. Count only whole measured seconds,
+                # allowing for rounding, warmup and arbitrary pauses between runs.
+                earliest = start + math.floor(row["seconds"])
         except ValueError as error:
             raise ValueError(f"row {i}: {error}") from error
         data[key] = row
