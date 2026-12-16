@@ -313,25 +313,45 @@ fn encode_i64_bits(out: &mut Vec<u8>, number: u32, bits: u64) {
     out.extend_from_slice(&bits.to_le_bytes());
 }
 
+// Extend once with an iterator over fixed-size byte arrays. The first slot
+// selects the common conversion, but it cannot dictate the others. A signed
+// fixed field may contain unsigned slots from parsing and signed slots from edits.
+macro_rules! fixed_words {
+    ($items:expr, $out:expr, $bits:ident, $width:literal, $($kind:ident),+) => {{
+        #[cold]
+        fn convert(item: FieldKind) -> [u8; $width] {
+            $bits(item).to_le_bytes()
+        }
+        match $items {
+            [only] => $out.extend_from_slice(&$bits(*only).to_le_bytes()),
+            $(
+                [FieldKind::$kind(_), ..] => $out.extend($items.iter().flat_map(|&item| {
+                    match item {
+                        FieldKind::$kind(value) => value.to_le_bytes(),
+                        other => convert(other),
+                    }
+                })),
+            )+
+            _ => $out.extend($items.iter().copied().flat_map(convert)),
+        }
+    }};
+}
+
 fn encode_packed(f: &MiniField, items: &[FieldKind], out: &mut Vec<u8>) {
     if items.is_empty() {
         return;
     }
     if let Some(width) = fixed_packing(f.ty) {
         let len = width as u64 * items.len() as u64;
+        // An eight-byte payload plus its header outgrows the initial Vec.
+        // Reserve once, retaining the usual room for a following field.
+        if out.capacity() == 0 && len >= 8 {
+            out.reserve(delimited_len(f.number, len).max(16) as usize);
+        }
         crate::wire::encode_len_header(out, f.number, len);
-        out.reserve(len as usize);
         match width {
-            FixedPacking::Bits32 => {
-                for &item in items {
-                    out.extend_from_slice(&slot_u32(item).to_le_bytes());
-                }
-            }
-            FixedPacking::Bits64 => {
-                for &item in items {
-                    out.extend_from_slice(&slot_u64(item).to_le_bytes());
-                }
-            }
+            FixedPacking::Bits32 => fixed_words!(items, out, slot_u32, 4, U32, I32, F32),
+            FixedPacking::Bits64 => fixed_words!(items, out, slot_u64, 8, U64, I64, F64),
             FixedPacking::Bool => {
                 out.extend(
                     items
@@ -608,6 +628,41 @@ mod length_tests {
         encode_map_key(FieldType::UInt32, &u32::MAX.to_le_bytes(), &mut encoded);
         assert_eq!(encoded, [8, 255, 255, 255, 255, 15]);
         assert_eq!(map_key_len(FieldType::UInt32, &u32::MAX.to_le_bytes()), 6);
+    }
+
+    #[test]
+    fn packed_signed_fixed_fields_mix_decoded_and_edited_slots() {
+        let cases: &[(FieldType, &[FieldKind], &[u8])] = &[
+            (
+                FieldType::SFixed32,
+                &[
+                    FieldKind::U32(0x1234_5678),
+                    FieldKind::I32(-1),
+                    FieldKind::U32(0),
+                ],
+                &[0x78, 0x56, 0x34, 0x12, 255, 255, 255, 255, 0, 0, 0, 0],
+            ),
+            (
+                FieldType::SFixed64,
+                &[
+                    FieldKind::I64(i64::MIN),
+                    FieldKind::U64(0x0102_0304_0506_0708),
+                ],
+                &[0, 0, 0, 0, 0, 0, 0, 0x80, 8, 7, 6, 5, 4, 3, 2, 1],
+            ),
+        ];
+        for &(ty, items, payload) in cases {
+            let f = MiniField {
+                repeated: true,
+                packed: true,
+                ..field(ty)
+            };
+            let mut expected = Vec::new();
+            encode_len_field(&mut expected, f.number, payload);
+            let mut encoded = Vec::new();
+            encode_packed(&f, items, &mut encoded);
+            assert_eq!(encoded, expected, "{ty:?}");
+        }
     }
 
     #[test]
