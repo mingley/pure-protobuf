@@ -548,16 +548,6 @@ fn clone_array_items(source: &[FieldKind], arena: &Arena) -> Vec<FieldKind> {
 #[inline(never)]
 fn reuse_cloned_bytes(source: &[FieldKind], items: &mut Vec<FieldKind>) {
     let (copied, tail) = source.split_at(items.len());
-    let Some(&FieldKind::Bytes(first)) = tail.first() else {
-        return;
-    };
-    if !copied
-        .iter()
-        .any(|x| matches!(x, FieldKind::Bytes(p) if *p == first))
-    {
-        return;
-    }
-
     // The address only selects a bucket. A collision falls back to the
     // normal deep copy even when two payloads have identical contents.
     // Keep this table (4 KiB on 64-bit) in this nonrecursive helper.
@@ -584,11 +574,53 @@ fn reuse_cloned_bytes(source: &[FieldKind], items: &mut Vec<FieldKind>) {
     }
 }
 
+// One link per eight headers normally costs one extra word. Only coalesce
+// long runs where those links outweigh the header and owner list entry.
+const MIN_BYTE_RUN: usize = 16 * BYTE_BLOCK;
+
+#[inline(never)]
+fn clone_byte_run(source: &[FieldKind], arena: &Arena) -> Option<Vec<FieldKind>> {
+    let payload = |slot: &FieldKind| {
+        let FieldKind::Bytes(p) = *slot else {
+            return None;
+        };
+        // SAFETY: the immutable source holds every non-null header for the copy.
+        unsafe { p.as_ref() }
+    };
+    // Check the entire run before allocating. An all-empty block needs no
+    // headers. Mixed arrays and null pointers take the ordinary copy path.
+    for group in source.chunks(BYTE_BLOCK) {
+        let mut nonempty = false;
+        for slot in group {
+            nonempty |= !payload(slot)?.is_empty();
+        }
+        if !nonempty {
+            return None;
+        }
+    }
+    let values = source
+        .iter()
+        .map(|slot| payload(slot).expect("checked header").clone())
+        .collect();
+    Some(arena.clone_byte_run(values))
+}
+
 // Each repeated value normally owns a separate allocation for its header.
 // Reuse the decoded block layout for a fresh copy, even after the source
 // has been edited. Nonempty payloads always belong to the destination arena.
 #[inline(never)]
 fn clone_byte_items(mut source: &[FieldKind], arena: &Arena) -> Vec<FieldKind> {
+    let sample = usize::from(BYTE_SAMPLE);
+    // Try the existing lookup when the first tail header is already in
+    // the sample. Otherwise a long independent copy can use one run.
+    let try_reuse = source.len() >= sample + BYTE_BLOCK
+        && matches!(source[sample], FieldKind::Bytes(next)
+            if source[..sample].iter().any(|v| matches!(v, FieldKind::Bytes(p) if *p == next)));
+    if !try_reuse && source.len() >= MIN_BYTE_RUN {
+        if let Some(items) = clone_byte_run(source, arena) {
+            return items;
+        }
+    }
     let original = source;
     let mut items = Vec::with_capacity(source.len());
     'blocks: while let Some((group, rest)) = source.split_first_chunk::<BYTE_BLOCK>() {
@@ -610,7 +642,7 @@ fn clone_byte_items(mut source: &[FieldKind], arena: &Arena) -> Vec<FieldKind> {
             continue;
         }
         arena.append_byte_block(values, &mut items);
-        if items.len() == usize::from(BYTE_SAMPLE) && rest.len() >= BYTE_BLOCK {
+        if try_reuse && items.len() == sample {
             reuse_cloned_bytes(original, &mut items);
             source = &original[items.len()..];
         }
@@ -1035,6 +1067,39 @@ mod tests {
         let slots = array.items.borrow();
         assert_eq!(slots.len(), len);
         slots.clone()
+    }
+
+    #[test]
+    fn long_byte_clones_preserve_null_mixed_and_empty_groups() {
+        use FieldKind::{Bytes, U64};
+
+        let data = (0..=MIN_BYTE_RUN)
+            .map(|i| vec![i as u8])
+            .collect::<Vec<_>>();
+        let mut slots = data.iter().map(|s| Bytes(s)).collect::<Vec<_>>();
+        let arena = Arena::new();
+        let last = MIN_BYTE_RUN;
+        for stop in [Bytes(std::ptr::null()), U64(42)] {
+            slots[last] = stop;
+            assert!(clone_byte_run(&slots, &arena).is_none());
+            let copy = clone_array_items(&slots, &arena);
+            assert_eq!(copy.len(), slots.len());
+            assert!(
+                matches!((stop, copy[last]),
+                    (Bytes(_), Bytes(p)) if p.is_null()
+                ) || matches!((stop, copy[last]), (U64(42), U64(42)))
+            );
+        }
+        slots[last] = Bytes(&data[last]);
+        slots[8..16].fill(Bytes(&EMPTY_BYTES));
+        assert!(clone_byte_run(&slots, &arena).is_none());
+        let copy = clone_array_items(&slots, &arena);
+        assert!(
+            copy[8..16]
+                .iter()
+                .all(|s| matches!(s, Bytes(p) if std::ptr::eq(*p, &EMPTY_BYTES)))
+        );
+        assert!(matches!(copy[last], Bytes(p) if !std::ptr::eq(p, &data[last])));
     }
 
     #[test]

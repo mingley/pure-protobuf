@@ -400,3 +400,62 @@ fn empty_slots_in_long_runs_survive_fusion_and_edits() {
         assert_eq!(copy.serialize().unwrap(), expected.serialize().unwrap());
     }
 }
+
+#[test]
+fn distinct_and_paired_byte_buffers_belong_to_the_clone() {
+    use crate::unittest_rust_proto::{TestRepeatedString, TestRepeatedStringMut};
+    use pbrs::__internal::Private;
+    use pbrs::runtime::{Arena, MessageMutInner, UpbGetArena, UpbGetMessagePtrMut};
+
+    // Fill the sample with different values sharing both endpoints.
+    // Then use adjacent pairs across the length-varint boundary and
+    // one unpaired tail, all through a one-byte field tag.
+    let mut expected = TestRepeatedString::new();
+    for i in 0..64 {
+        let mut value = [0xff_u8; 8];
+        value[3] = i;
+        expected.repeated_bytes11_mut().push(value.as_slice());
+    }
+    for len in [1, 7, 8, 9, 15, 16, 127, 128] {
+        let pair = vec![0xfe_u8; len];
+        expected.repeated_bytes11_mut().push(pair.as_slice());
+        expected.repeated_bytes11_mut().push(pair.as_slice());
+    }
+    for i in 0..=255u8 {
+        expected.repeated_bytes11_mut().push([0xfd, i].as_slice());
+    }
+    expected.repeated_bytes11_mut().push(b"tail".as_slice());
+
+    let mut copy = {
+        let mut donor = TestRepeatedString::parse(&expected.serialize().unwrap()).unwrap();
+        let mut copy = donor.clone();
+        for i in 0..expected.repeated_bytes11().len() {
+            let old = donor.repeated_bytes11().get(i).unwrap();
+            let new = copy.repeated_bytes11().get(i).unwrap();
+            assert_eq!(old, new);
+            // Nonempty payloads must own independent destination storage.
+            assert_ne!(old.as_ptr(), new.as_ptr());
+        }
+        donor.repeated_bytes11_mut().set(63, b"donor".as_slice());
+        assert_eq!(copy.serialize().unwrap(), expected.serialize().unwrap());
+        copy.repeated_bytes11_mut().set(64, b"first".as_slice());
+        assert_eq!(donor.repeated_bytes11().get(64).unwrap(), &[0xfe_u8]);
+        copy
+    };
+
+    expected.repeated_bytes11_mut().set(64, b"first".as_slice());
+    // Transfer ownership before mutating independently copied headers.
+    let parent = Arena::new();
+    let ptr = copy.get_ptr_mut(Private);
+    parent.fuse(copy.get_arena(Private));
+    drop(copy);
+    let mut copy = TestRepeatedStringMut::from(MessageMutInner {
+        ptr,
+        arena: &parent,
+    });
+    for i in [0, 7, 8, 63, 79, 80, 255, 256, 336] {
+        copy.repeated_bytes11_mut().set(i, b"edited".as_slice());
+        expected.repeated_bytes11_mut().set(i, b"edited".as_slice());
+    }
+    assert_eq!(copy.serialize().unwrap(), expected.serialize().unwrap());
+}

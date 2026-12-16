@@ -123,7 +123,7 @@ pub struct ArenaInner {
     arrays: StableList<RawArrayInner>,
     byte_blocks: StableList<[Vec<u8>; BYTE_BLOCK]>,
     maps: Vec<Box<RawMapInner>>,
-    bytes: Vec<Box<Vec<u8>>>,
+    bytes: Vec<Box<ByteStorage>>,
 }
 ```
 
@@ -157,12 +157,22 @@ slot is scalar or unset, or that every slot points to the same static
 empty header. The scalar check covers every lane of an eight-item group
 and each remaining slot. A block of non-null byte slots gets fresh
 destination storage or the shared static empty header. A short clone can
-also reuse the static header. In a long run, the first 64 slots are copied
-before checking for aliases. A source address selects a bucket, and only
-an exact pointer match can reuse the corresponding **destination** slot.
-The entire block must match. A miss resumes ordinary copying, and a
-partial or mixed block falls back to copying individual slots, including
-nested messages. No source arena header is transferred to the clone.
+also reuse the static header.
+
+For long byte arrays, a pointer match in the first 64 slots can trigger
+a lookup. An exact match reuses the corresponding **destination** header.
+The entire block must match. A miss resumes ordinary copying.
+
+Without a reuse candidate, `clone_byte_run` may instead copy at least 128
+values into one boxed slice of headers. Its pointer reads require the
+source array and its owners to remain live under the same immutable
+borrow during validation and copying. A null pointer, mixed field or
+all-empty group falls back before allocation. The arena's `bytes` list
+owns boxed `ByteStorage` entries for both single headers and slices.
+The address of each header is taken only after inserting its owner.
+Neither a published slice nor its buffers can grow. List growth and
+fusion move boxes, leaving the headers and payloads at stable addresses.
+No source arena header is transferred to the clone.
 
 `InnerProtoString::into_raw_parts` returns that owning arena with its `StringView` instead of leaking the buffer.
 
