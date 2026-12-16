@@ -399,6 +399,7 @@ pub(crate) fn incoming_rpc(
         web,
         extensions,
         metadata,
+        metadata_borrowed_mut: false,
         diagnostic_config: None,
         timeout: None,
         response_interceptor: None,

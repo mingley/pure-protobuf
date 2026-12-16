@@ -117,6 +117,13 @@ struct Peer {
 
 impl Peer {
     async fn new() -> Self {
+        Self::configured(false, |server| server).await
+    }
+
+    async fn configured(
+        routed: bool,
+        configure: impl FnOnce(Server<Delayed>) -> Server<Delayed>,
+    ) -> Self {
         let (gate, receiver) = watch::channel(false);
         let probe = Arc::new(Probe {
             entered: AtomicBool::new(false),
@@ -129,12 +136,17 @@ impl Peer {
         let service = Delayed {
             probe: Arc::clone(&probe),
         };
+        let server = configure(Server::new(service).max_concurrent_rpcs(1));
         let server = tokio::spawn(async move {
-            Server::new(service)
-                .max_concurrent_rpcs(1)
-                .serve_connection(server_io)
-                .await
-                .unwrap();
+            if routed {
+                server
+                    .into_router()
+                    .serve_connection(server_io)
+                    .await
+                    .unwrap();
+            } else {
+                server.serve_connection(server_io).await.unwrap();
+            }
         });
         let (send, connection) = drive(h2::client::handshake(client_io)).await.unwrap();
         let connection = tokio::spawn(async move {
@@ -279,4 +291,55 @@ async fn delayed_bidi_shape_first_poll_does_not_start_another_timeout() {
     );
     assert_eq!(status(response).await, ("4".to_owned(), 0));
     peer.recovery().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn cloned_metadata_tightens_a_stock_request() {
+    check_cloned_timeout(false).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn cloned_metadata_tightens_a_routed_stock_request() {
+    check_cloned_timeout(true).await;
+}
+
+async fn check_cloned_timeout(routed: bool) {
+    for edit in [true, false] {
+        let saved = Mutex::new(None);
+        let mut peer = Peer::configured(routed, |server| {
+            server
+                .timeout(Duration::from_secs(1))
+                .intercept(move |rpc: &mut Rpc| {
+                    if rpc.peer_timeout().is_some() {
+                        *saved.lock().unwrap() = Some(rpc.metadata().clone());
+                    } else if rpc.method() == "Hold" {
+                        *rpc.metadata_mut() = saved.lock().unwrap().take().unwrap();
+                        if edit {
+                            rpc.metadata_mut().insert("x-control", "yes")?;
+                        }
+                        assert_eq!(rpc.peer_timeout(), None);
+                    }
+                    Ok(())
+                })
+        })
+        .await;
+
+        // Save received metadata carrying a 20 ms timeout. The second
+        // request has ordinary gRPC headers and no timeout of its own.
+        assert_eq!(status(peer.request("Recovery", true).await).await.0, "0");
+        tokio::time::advance(Duration::from_millis(5)).await;
+        let accepted = tokio::time::Instant::now();
+        let response = peer.request("Hold", false).await;
+        peer.entered().await;
+        assert_eq!(
+            peer.probe.deadlines.lock().unwrap().as_slice(),
+            &[Some(accepted + Duration::from_millis(20))],
+            "routed={routed} extra_header_edit={edit}"
+        );
+        tokio::time::advance(Duration::from_millis(21)).await;
+        turn().await;
+        assert_eq!(peer.probe.dropped.load(Ordering::SeqCst), 1);
+        assert_eq!(status(response).await, ("4".to_owned(), 0));
+        peer.recovery().await;
+    }
 }

@@ -92,6 +92,9 @@ pub struct Rpc {
     pub(crate) web: Option<crate::web::WebContext>,
     pub(crate) extensions: crate::lazy_ext::LazyExt,
     pub(crate) metadata: Metadata,
+    // The map itself can be replaced with an unmodified clone of another
+    // request. Its own mutation flag cannot tell us whether that happened.
+    pub(super) metadata_borrowed_mut: bool,
     pub(crate) diagnostic_config: Option<DiagnosticConfig>,
     pub(crate) timeout: Option<Duration>,
     pub(crate) response_interceptor: Option<crate::interceptor::ResponseHook>,
@@ -294,10 +297,11 @@ impl Rpc {
     /// Mutate inbound metadata the handler will see.
     ///
     /// Insert, or strip with [`Metadata::remove`] / [`Metadata::remove_bin`].
-    /// Reserved keys (`grpc-*`, `content-type`, hop-by-hop headers, ...)
-    /// stay on the HTTP request for the kernel; they cannot be inserted or
-    /// removed here.
+    /// Individual reserved keys such as `grpc-timeout` cannot be inserted or
+    /// removed here. Replacing the entire map with a clone from another
+    /// request can tighten the deadline. It never changes [`Self::peer_timeout`].
     pub fn metadata_mut(&mut self) -> &mut Metadata {
+        self.metadata_borrowed_mut = true;
         &mut self.metadata
     }
 
@@ -370,7 +374,10 @@ impl Rpc {
     /// Response interceptors see the same duration on [`crate::Response::timeout`].
     #[must_use]
     pub fn effective_timeout(&self) -> Option<Duration> {
-        let base = if self.stock_facts.classified && !self.metadata.is_mutated() {
+        // Admission already parsed the original timeout. After mutable
+        // access, also check the current map and retain the original cap.
+        debug_assert!(self.metadata_borrowed_mut || !self.metadata.is_mutated());
+        let base = if !self.metadata_borrowed_mut {
             crate::wire::soonest(self.config.rpc_timeout(), self.accepted_peer_timeout)
         } else {
             crate::wire::soonest(
@@ -1540,6 +1547,7 @@ impl InboundRpc {
                 web: _,
             extensions,
             metadata,
+            metadata_borrowed_mut: _,
             diagnostic_config,
             timeout: _,
             response_interceptor: _,

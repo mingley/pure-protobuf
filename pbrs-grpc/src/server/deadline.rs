@@ -545,14 +545,14 @@ mod tests {
         );
         let mut replacement = http::HeaderMap::new();
         replacement.insert("grpc-timeout", http::HeaderValue::from_static("5m"));
-        rpc.metadata = Metadata::from_owned_headers(replacement);
+        *rpc.metadata_mut() = Metadata::from_owned_headers(replacement);
         assert_eq!(
             rpc.peer_timeout(),
             Some(Duration::from_millis(20)),
             "inspection preserves the actual received peer budget"
         );
         assert_eq!(rpc.deadline(), Some(accepted_at + Duration::from_millis(5)));
-        rpc.metadata = Metadata::new();
+        *rpc.metadata_mut() = Metadata::new();
         assert_eq!(
             rpc.effective_timeout(),
             Some(Duration::from_millis(5)),
