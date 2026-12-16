@@ -1,0 +1,21 @@
+{
+  "baseline": "eaf949585894c93a9e59e15edda4955ecea49b23",
+  "source": {
+    "base": "5e68cfa833473efb2a07d4f7840dcede94409bded215f85598da7fdf5816f22e",
+    "candidate": "6e39d68063eb4a145ef51e865075ee79ff8d9fcc909636111d3d8dd70b154bc2"
+  },
+  "probe": "2b41e79b34df9c58e285d06a32cfbb5576ecf0a6b8ad3c77276808a7361c77f4",
+  "executable": {
+    "base": "7053973e8457765acb0aead473521de309f2fbe00d11146da9a38cda8a935ddc",
+    "candidate": "5a4f37d5e00df49c40fde37ab1c17b144927d32767109d97c6fc14c567efb015"
+  },
+  "utc": "2026-12-16T19:57:15.655948+00:00",
+  "system": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "cpu_max": "400000 100000",
+  "server": 3,
+  "client": 4,
+  "blocks": 3,
+  "n": 1024,
+  "warm": 64,
+  "name_bytes": 54
+}
