@@ -12,6 +12,7 @@ building crates or sending requests.
 python3 -B docs/benchmarks/targets.py --overview
 python3 -B docs/benchmarks/targets.py --packed
 python3 -B docs/benchmarks/targets.py --kernel
+python3 -B docs/benchmarks/targets.py --sx-server
 python3 -B docs/benchmarks/targets.py --sx-clients
 python3 -B docs/benchmarks/targets.py
 python3 -B docs/benchmarks/targets.py --cases
@@ -21,6 +22,12 @@ The last command ranks each operation by its worst repeat. Start with a
 ratio below 1 to investigate a loss. A ratio of 2 means half the time or
 twice the successful throughput, depending on the metric. Compare latency
 and throughput separately.
+
+For SX client CPU, filter the last report with `grep 'raw h2.*CPU'`.
+It divides the raw driver's process CPU seconds by completed exchanges,
+converts to microseconds and compares with pbrs in the same repeat.
+The raw driver sends prebuilt frames. CPU includes client codec work
+when the driver uses a codec.
 
 ## Replay the source measurements
 

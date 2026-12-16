@@ -18,8 +18,9 @@
 **December 16, 2026 · local dev-loop · [Reproduce](../bench/sx/README.md) · [Coverage of all 50 cases](gap-audit.md#sx-benchmark-coverage)**
 
 With 128 in flight on one server core, [pbrs-grpc at `3f13d5a`](evidence/sx-server/README.md)
-handled **1.63–2.59× Tonic 0.14.9's throughput** across unary and
-bidirectional echo, plaintext and TLS. With one TLS stream in flight,
+reached **1.54–2.66× Tonic 0.14.9's throughput** on the paired medians
+across unary and bidirectional echo, plaintext and TLS. None reached 2×
+in all three repeats. With one TLS stream in flight,
 Tonic led 24,084 to 23,233 exchanges/s. Both the codec and server vary.
 A [follow-up buffer experiment](evidence/sx-frame-growth/README.md)
 cut requested bytes but lost throughput in all four stream workloads.
@@ -32,7 +33,10 @@ One plaintext stream lost all three repeats, with a median of 24,027
 exchanges/s against Tonic's 28,622. In [six more pairs](evidence/sx-client-stream/README.md),
 pbrs won three. Its median rate remained lower despite fewer client
 instructions in separate profiles. With [grpc-go as the fixed server](evidence/sx-client-go/README.md),
-the client at `d4465f7` led Tonic in 8/8 medians and 15/24 pairs.
+the client at `d4465f7` led Tonic in 7/8 paired medians and 15/24 pairs.
+The [CPU report](benchmarks/running.md#find-the-largest-gaps) covers 48
+pairs against raw h2. pbrs used less client CPU in 6/24 with Tonic as
+the server and 7/24 with grpc-go.
 The [unary follow-up at `071d571`](benchmarks/README.md#unary-client-update)
 led in 12/16 pairs and lost three of four plaintext comparisons at 128
 calls in flight.

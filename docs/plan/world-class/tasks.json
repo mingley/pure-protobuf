@@ -26502,6 +26502,51 @@
    "implementer": "Codex"
   },
   {
+   "id": "SB-34j",
+   "title": "Compare raw h2 client CPU with pbrs in the SX tables",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "bench/sx/client/report.py",
+    "docs/evidence/sx-client/",
+    "docs/evidence/sx-client-go/"
+   ],
+   "write": [
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks/running.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Report per-exchange CPU for the matched raw h2 exchanges and show where paired throughput and the ratio of medians disagree.",
+   "accept": [
+    "Validate both raw client runs and their 48 CPU pairs. Keep independent servers separate and use only timing passes.",
+    "Check the unrounded paired data against the public table and make the command discoverable."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5"
+   ],
+   "relates": [
+    "SB-34"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Replayed the pinned one-core SX schedules on b4c4ea1. At 128 in flight server throughput had paired medians of 1.542–2.663× Tonic. No case sustained 2× across three repeats.",
+    "python3 -B docs/benchmarks/targets.py --cases now includes 48 raw h2 CPU pairs. Run --sx-server and --sx-clients for the tables. Benchmark tracker (22), SX client (7) and SX server (4) tests passed. Multi-host, matched load and the complete SX peer set remain open."
+   ]
+  },
+  {
    "id": "SB-34i",
    "title": "Compare the two Rust clients and raw h2 with a fixed grpc-go server",
    "lane": "SB",

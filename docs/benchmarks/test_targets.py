@@ -240,6 +240,13 @@ class Targets(unittest.TestCase):
             with self.assertRaises(ValueError):
                 list(targets.sx_full_reads())
 
+    def test_sx_server_uses_matched_throughput_ratios(self):
+        table = subprocess.check_output([sys.executable, "-B", targets.__file__, "--sx-server"], text=True)
+        self.assertEqual(len(table.strip().splitlines()), 10)
+        # Dividing the separate median rates would give 2.262×.
+        self.assertIn("TLS · 128 · unary | 90,846 | 40,166 | 1.576×", table)
+        self.assertIn(table.strip(), Path("docs/benchmarks/README.md").read_text())
+
     def test_each_sx_client_table_uses_a_single_fixed_server(self):
         published = Path("docs/benchmarks/README.md").read_text()
         tables = subprocess.check_output([sys.executable, "-B", targets.__file__, "--sx-clients"], text=True)
@@ -259,6 +266,20 @@ class Targets(unittest.TestCase):
         tonic = (targets.EVIDENCE / "sx-client/one-core.jsonl").read_text()
         with patch.object(Path, "read_text", return_value=tonic), self.assertRaisesRegex(ValueError, "impl=go"):
             list(targets.sx_clients())
+
+    def test_sx_raw_cpu_uses_client_seconds_per_exchange(self):
+        costs = {(name, case): pairs for name, metric, case, pairs in targets.sx()
+                 if metric == "CPU" and "raw h2" in name}
+        self.assertEqual(len(costs), 16)
+        for endpoint, _, reporter, rows in targets.sx_clients():
+            name = "SX · raw h2 → " + ("Tonic" if endpoint == "tonic" else "grpc-go")
+            for case in reporter["CASES"]:
+                pairs = costs[name, " ".join(case)]
+                self.assertEqual(len(pairs), 3)
+                for rep, pair in enumerate(pairs, 1):
+                    for driver, cost in zip(("pbrs", "loadgen"), pair, strict=True):
+                        row = rows[case, driver, "time", str(rep)]
+                        self.assertAlmostEqual(cost * row["calls"] / 1e6, row["loadgen_cpu_s"])
 
     def test_server_cpu_set_never_includes_the_client(self):
         report = run_path(str(targets.EVIDENCE / "cl-09h/paired.py"))

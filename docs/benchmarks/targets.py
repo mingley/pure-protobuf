@@ -338,6 +338,26 @@ def sx_read_table():
         print(f"| {shape.title()} · {label} | {times} | {ratio:.2f}× |")
 
 
+def sx_server_rows():
+    server = run_path(str(SX / "server/report.py"))
+    rows = server["read"]((EVIDENCE / "sx-server/one-core.jsonl").read_text().splitlines())
+    # Validate the complete schedule. Score only the three matched timing repeats.
+    for key, a, b, *_ in server["report"](rows, ["1"]):
+        pairs = [[rows[(*key, p, "time", rep)] for p in ("pbrs", "tonic")] for rep in ("1", "2", "3")]
+        yield key[1:], a, b, pairs
+
+
+def sx_server_table():
+    print("| [Server workload](../evidence/sx-server/one-core.jsonl) | pbrs/s | Tonic/s | Paired median | Paired range | Wins | p99 µs |")
+    print("| --- | ---: | ---: | ---: | ---: | ---: | ---: |")
+    for (mode, _, kind), a, b, pairs in sx_server_rows():
+        label = f"{'TLS' if mode == 'tls' else mode} · {a['in_flight']} · {kind}"
+        paired = ratios("throughput", [(p["calls_per_s"], t["calls_per_s"]) for p, t in pairs])
+        print(f"| {label} | {a['calls_per_s']:,.0f} | {b['calls_per_s']:,.0f} | "
+              f"{median(paired):.3f}× | {min(paired):.3f}–{max(paired):.3f}× | "
+              f"{sum(x > 1 for x in paired)}/3 | {a['p99_us']:,.1f} / {b['p99_us']:,.1f} |")
+
+
 def sx_clients():
     """Each archive has one fixed server and its own matching client triplets."""
     report = run_path(str(SX / "client/report.py"))
@@ -367,7 +387,7 @@ def sx_unary(study="cl-09h"):
 def sx_client_tables():
     for endpoint, folder, report, rows in sx_clients():
         print(f"| [Client workload](../evidence/{folder}/one-core.jsonl) | pbrs/s | Tonic/s | Raw h2/s "
-              "| Ratio vs. Tonic | Paired range | Wins | p99 µs |")
+              "| Paired median vs. Tonic | Paired range | Wins | p99 µs |")
         print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
         for case in report["CASES"]:
             a, b, raw = (report["median"](rows, case, name) for name in report["CLIENTS"])
@@ -378,7 +398,7 @@ def sx_client_tables():
                                              rows[case, "tonic", "time", rep]["calls_per_s"])
                                             for rep in ("1", "2", "3")])
             print(f"| {label} | {rates[0]:,.0f} | {rates[1]:,.0f} | {rates[2]:,.0f} | "
-                  f"{rates[0]/rates[1]:.3f}× | {min(paired):.3f}–{max(paired):.3f}× | "
+                  f"{median(paired):.3f}× | {min(paired):.3f}–{max(paired):.3f}× | "
                   f"{sum(x > 1 for x in paired)}/3 | {a['p99_us']:,.2f} / {b['p99_us']:,.2f} |")
         print()
 
@@ -422,14 +442,8 @@ def sx():
 
     yield from sx_full_reads()
 
-    server = run_path(str(SX / "server/report.py"))
-    srv = server["read"]((EVIDENCE / "sx-server/one-core.jsonl").read_text().splitlines())
-    # The reporters validate the full timing and allocation schedules. Score only timing rows.
-    for key, *_ in server["report"](srv, ["1"]):
-        case = key[1:]
-        label = " ".join(case)
-        pairs = [[srv[(*key, p, "time", rep)] for p in ("pbrs", "tonic")] for rep in codec["REPS"]]
-        yield from rpc_pairs("SX · Tonic 0.14.9 server", label, pairs, "server", sx=True)
+    for case, _, _, pairs in sx_server_rows():
+        yield from rpc_pairs("SX · Tonic 0.14.9 server", " ".join(case), pairs, "server", sx=True)
 
     for endpoint, _, client, cli in sx_clients():
         server_name = {"go": "grpc-go", "tonic": "Tonic"}[endpoint]
@@ -438,6 +452,12 @@ def sx():
                 pairs = [[cli[case, p, "time", rep] for p in ("pbrs", peer)] for rep in codec["REPS"]]
                 group = f"SX · {title} → {server_name}"
                 yield from rpc_pairs(group, " ".join(case), pairs, "client" if peer == "tonic" else None, sx=True)
+                if peer == "loadgen":
+                    # Raw h2 publishes process CPU seconds and successful exchanges.
+                    yield group, "CPU", " ".join(case), [
+                        (a["client_cpu_us_per_call"], b["loadgen_cpu_s"] * 1e6 / b["calls"])
+                        for a, b in pairs
+                    ]
 
     for study, description in UNARY.items():
         for case, pairs, _ in sx_unary(study):
@@ -501,10 +521,14 @@ if __name__ == "__main__":
     view.add_argument("--packed", action="store_true", help="packed ID timings and paired CPU ratios")
     view.add_argument("--kernel", action="store_true", help="Google-generated Rust and C upb CPU tables")
     view.add_argument("--sx-reads", action="store_true", help="SX parse-and-read p50s by input type")
+    view.add_argument("--sx-server", action="store_true", help="SX server table with matched repeats")
     view.add_argument("--sx-clients", action="store_true", help="SX client tables by fixed server")
     args = parser.parse_args()
     if args.sx_reads:
         sx_read_table()
+        raise SystemExit
+    if args.sx_server:
+        sx_server_table()
         raise SystemExit
     if args.sx_clients:
         sx_client_tables()
