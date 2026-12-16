@@ -1,0 +1,8 @@
+000000000002d910 <pbrs::runtime::layout::clone_byte_items>:
+   2d910:	55                   	push   %rbp
+   2d911:	41 57                	push   %r15
+   2d913:	41 56                	push   %r14
+   2d915:	41 55                	push   %r13
+   2d917:	41 54                	push   %r12
+   2d919:	53                   	push   %rbx
+   2d91a:	48 81 ec 08 01 00 00 	sub    $0x108,%rsp

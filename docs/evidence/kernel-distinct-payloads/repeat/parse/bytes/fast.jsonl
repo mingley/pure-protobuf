@@ -1,0 +1,37 @@
+{"case": "b1-0", "op": "parse", "requests": 6.0, "bytes": 395.0, "frees": 6.0, "instructions": 1782.125}
+{"case": "b1-512", "op": "parse", "requests": 9.0, "bytes": 963.0, "frees": 9.0}
+{"case": "b1-8", "op": "parse", "requests": 9.0, "bytes": 459.0, "frees": 9.0, "instructions": 2311.625}
+{"case": "b1024-0", "op": "parse", "requests": 6.0, "bytes": 16715.0, "frees": 6.0, "instructions": 5685.25}
+{"case": "b1024-8", "op": "parse", "requests": 85.0, "bytes": 35083.0, "frees": 78.0, "instructions": 86865.125}
+{"case": "b16-0", "op": "parse", "requests": 6.0, "bytes": 587.0, "frees": 6.0, "instructions": 1928.5}
+{"case": "b16-8", "op": "parse", "requests": 25.0, "bytes": 1243.0, "frees": 24.0, "instructions": 7132.125}
+{"case": "b2-0", "op": "parse", "requests": 6.0, "bytes": 395.0, "frees": 6.0}
+{"case": "b2-8", "op": "parse", "requests": 11.0, "bytes": 491.0, "frees": 11.0, "instructions": 2733.625}
+{"case": "b256-0", "op": "parse", "requests": 6.0, "bytes": 4427.0, "frees": 6.0}
+{"case": "b256-8", "op": "parse", "requests": 83.0, "bytes": 10507.0, "frees": 78.0, "instructions": 38095.125}
+{"case": "b3-0", "op": "parse", "requests": 6.0, "bytes": 395.0, "frees": 6.0}
+{"case": "b3-8", "op": "parse", "requests": 13.0, "bytes": 523.0, "frees": 13.0}
+{"case": "b31-0", "op": "parse", "requests": 6.0, "bytes": 827.0, "frees": 6.0}
+{"case": "b31-8", "op": "parse", "requests": 51.0, "bytes": 2339.0, "frees": 48.0}
+{"case": "b32-0", "op": "parse", "requests": 6.0, "bytes": 843.0, "frees": 6.0}
+{"case": "b32-512", "op": "parse", "requests": 44.0, "bytes": 18411.0, "frees": 42.0, "instructions": 20860.25}
+{"case": "b32-8", "op": "parse", "requests": 44.0, "bytes": 2283.0, "frees": 42.0, "instructions": 12720.625}
+{"case": "b4-0", "op": "parse", "requests": 6.0, "bytes": 395.0, "frees": 6.0}
+{"case": "b4-8", "op": "parse", "requests": 15.0, "bytes": 555.0, "frees": 15.0}
+{"case": "b5-0", "op": "parse", "requests": 6.0, "bytes": 411.0, "frees": 6.0}
+{"case": "b5-8", "op": "parse", "requests": 19.0, "bytes": 779.0, "frees": 17.0}
+{"case": "b64-0", "op": "parse", "requests": 6.0, "bytes": 1355.0, "frees": 6.0}
+{"case": "b64-8", "op": "parse", "requests": 81.0, "bytes": 4363.0, "frees": 78.0}
+{"case": "b8-0", "op": "parse", "requests": 6.0, "bytes": 459.0, "frees": 6.0}
+{"case": "b8-512", "op": "parse", "requests": 15.0, "bytes": 4755.0, "frees": 15.0}
+{"case": "b8-8", "op": "parse", "requests": 15.0, "bytes": 723.0, "frees": 15.0, "instructions": 3961.625}
+{"case": "b9-0", "op": "parse", "requests": 6.0, "bytes": 475.0, "frees": 6.0}
+{"case": "b9-8", "op": "parse", "requests": 19.0, "bytes": 1043.0, "frees": 18.0}
+{"case": "empty", "op": "parse", "requests": 4.0, "bytes": 251.0, "frees": 4.0, "instructions": 1020.625}
+{"case": "labels1", "op": "parse", "requests": 13.0, "bytes": 639.0, "frees": 13.0}
+{"case": "labels32", "op": "parse", "requests": 84.0, "bytes": 4443.0, "frees": 80.0, "instructions": 29183.0}
+{"case": "labels8", "op": "parse", "requests": 26.0, "bytes": 1227.0, "frees": 26.0, "instructions": 8351.375}
+{"case": "s1-12", "op": "parse", "requests": 9.0, "bytes": 463.0, "frees": 9.0}
+{"case": "s32-12", "op": "parse", "requests": 44.0, "bytes": 2411.0, "frees": 42.0, "instructions": 16815.125}
+{"case": "s8-12", "op": "parse", "requests": 15.0, "bytes": 755.0, "frees": 15.0, "instructions": 4997.25}
+{"case": "single", "op": "parse", "requests": 7.0, "bytes": 435.0, "frees": 7.0, "instructions": 1841.875}

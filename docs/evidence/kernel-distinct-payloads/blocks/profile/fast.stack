@@ -1,0 +1,16 @@
+000000000002e060 <pbrs::runtime::layout::clone_byte_run>:
+   2e060:	41 57                	push   %r15
+   2e062:	41 56                	push   %r14
+   2e064:	53                   	push   %rbx
+   2e065:	48 83 ec 40          	sub    $0x40,%rsp
+   2e069:	48 89 f0             	mov    %rsi,%rax
+   2e06c:	49 89 d0             	mov    %rdx,%r8
+   2e06f:	eb 25                	jmp    2e096 <pbrs::runtime::layout::clone_byte_run+0x36>
+000000000002e210 <pbrs::runtime::layout::clone_byte_items>:
+   2e210:	55                   	push   %rbp
+   2e211:	41 57                	push   %r15
+   2e213:	41 56                	push   %r14
+   2e215:	41 55                	push   %r13
+   2e217:	41 54                	push   %r12
+   2e219:	53                   	push   %rbx
+   2e21a:	48 81 ec 08 01 00 00 	sub    $0x108,%rsp
