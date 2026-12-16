@@ -1,0 +1,74 @@
+--- a/probe.rs
++++ b/probe.rs
+@@ -1,3 +1 @@
+-use pbrs_grpc::{
+-    Channel, HelloRequest, Request, Response, Router, Rpc, Service, Status, Streaming,
+-};
++use pbrs_grpc::{Channel, Request, Response, Router, Rpc, Service, Status, Streaming};
+@@ -17 +15,21 @@
+-type Data = HelloRequest;
++#[derive(Clone, PartialEq, prost::Message)]
++struct DataPayload {
++    #[prost(bytes = "vec", tag = "2")]
++    body: Vec<u8>,
++}
++#[derive(Clone, PartialEq, prost::Message)]
++struct Envelope {
++    #[prost(message, optional, tag = "1")]
++    payload: Option<DataPayload>,
++}
++type Data = pbrs_grpc::codec::prost::Message<Envelope>;
++fn body(len: usize) -> Data {
++    Data::new(Envelope {
++        payload: Some(DataPayload {
++            body: vec![b'X'; len],
++        }),
++    })
++}
++fn check(data: &Data, template: &[u8]) {
++    assert_eq!(data.0.payload.as_ref().unwrap().body, template);
++}
+@@ -40,0 +59,16 @@
++            name @ ("Burst" | "Tight") => {
++                let depth = if name == "Burst" { 8 } else { 1 };
++                Box::pin(rpc.server_streaming(move |r: Request<Data>| async move {
++                    let request = r.into_inner();
++                    let len = request.0.payload.unwrap().body.len();
++                    let (tx, stream) = Streaming::channel(depth);
++                    tokio::spawn(async move {
++                        for _ in 0..4 {
++                            if tx.send(body(len)).await.is_err() {
++                                return;
++                            }
++                        }
++                    });
++                    Ok::<_, Status>(Response::new(stream))
++                }))
++            }
+@@ -102,2 +136 @@
+-        let mut m = Data::new();
+-        m.set_name(blob.as_str());
++        let m = body(width);
+@@ -126,0 +160,19 @@
++            "burst" | "tight" => {
++                let path = if op == "burst" {
++                    "/test.Echo/Burst"
++                } else {
++                    "/test.Echo/Tight"
++                };
++                let mut resp = ch
++                    .server_streaming::<Data, Data>(path, Request::new(m))
++                    .await
++                    .unwrap()
++                    .into_inner();
++                for _ in 0..3 {
++                    let got = resp.message().await.unwrap().unwrap();
++                    check(&got, blob.as_bytes());
++                }
++                let got = resp.message().await.unwrap().unwrap();
++                assert!(resp.message().await.unwrap().is_none());
++                got
++            }
+@@ -139 +191 @@
+-        assert_eq!(echo.name().as_bytes(), blob.as_bytes());
++        check(&echo, blob.as_bytes());

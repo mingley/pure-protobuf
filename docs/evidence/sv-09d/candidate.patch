@@ -1,0 +1,54 @@
+--- a/pbrs-grpc/src/stream.rs
++++ b/pbrs-grpc/src/stream.rs
+@@ -743,0 +744,7 @@
++    /// A closed queue can still hold messages or an outstanding send permit.
++    /// Only a fully returned capacity makes the next receive a certain EOF.
++    pub(crate) fn response_channel_drained(&self) -> bool {
++        matches!(&self.source, Source::Channel(rx)
++            if rx.is_closed() && rx.capacity() == rx.max_capacity() && rx.is_empty())
++    }
++
+@@ -1041,0 +1049,25 @@
++
++    #[tokio::test]
++    async fn response_end_waits_for_late_errors_and_outstanding_permits() {
++        let (tx, mut stream) = Streaming::<HelloReply>::channel(2);
++        assert!(!stream.response_channel_drained());
++        tx.send(reply("first")).await.expect("room in channel");
++        tx.fail(Status::internal("late")).await;
++        assert!(!stream.response_channel_drained());
++        assert!(stream.message().await.expect("first message").is_some());
++        assert!(!stream.response_channel_drained());
++        assert_eq!(
++            stream.message().await.expect_err("late failure").code(),
++            Code::Internal
++        );
++        assert!(stream.response_channel_drained());
++
++        let (tx, mut stream) = Streaming::<HelloReply>::channel(1);
++        let permit = tx.tx.reserve().await.expect("reserve one send");
++        if let super::Source::Channel(rx) = &mut stream.source {
++            rx.close();
++        }
++        assert!(!stream.response_channel_drained());
++        drop(permit);
++        assert!(stream.response_channel_drained());
++    }
+--- a/pbrs-grpc/src/server/drain.rs
++++ b/pbrs-grpc/src/server/drain.rs
+@@ -1153,0 +1154,15 @@
++            if !web && stream.response_channel_drained() {
++                // A final empty receive and flush would have nothing to write.
++                // Preserve the reset priority and cooperative scheduling point
++                // of the normal biased select and channel receive.
++                super::deadline::before_commit(call).await;
++                return poll_fn(|cx| {
++                    let turn = std::task::ready!(tokio::task::coop::poll_proceed(cx));
++                    if send.poll_reset(cx).is_ready() {
++                        return Poll::Ready(Err(DrainError::Transport));
++                    }
++                    turn.made_progress();
++                    Poll::Ready(Ok(()))
++                })
++                .await;
++            }

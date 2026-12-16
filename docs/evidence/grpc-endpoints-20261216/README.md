@@ -81,6 +81,38 @@ response delivery. The two-server comparison keeps the client constant.
 | Four replies | server | pbrs | 0.81 [0.52–1.16] | 0.90 | 0.58 | 0.89 |
 | Four replies | server | Tonic | 1.05 [0.95–1.14] | 1.01 | 1.03 | 1.08 |
 
+## Where does the four-reply gap appear?
+
+**SB-27r.** With the same pbrs client, the pbrs server's first decoded
+reply already arrived later at p99 in **15 of 16** paired plaintext blocks.
+Tonic also finished earlier at p99 in all 16 blocks with the observer off.
+Start by profiling the path to the first reply, including scheduling.
+These measurements cannot assign the delay to a server function.
+
+Each cell below shows **pbrs / Tonic** server times in µs, medians of four
+blocks. The final column averages the interval from the first response
+to stream completion in each block, then takes the median. For each block
+we subtract the two means over the same completed calls. Only the final
+three columns use the extra clock and sample recorder.
+
+| Placement or input | Completion p99, observer off | First p99 | Completion p99 | Mean after first |
+| --- | ---: | ---: | ---: | ---: |
+| Shared CPUs | 820 / 342 | 571 / 340 | 605 / 360 | 8.2 / 11.0 |
+| Split CPUs | 680 / 370 | 648 / 309 | 675 / 330 | 8.4 / 13.6 |
+| Shared, 32 warmups | 610 / 353 | 669 / 368 | 707 / 401 | 8.6 / 14.8 |
+| Shared, noise and full validation | 630 / 359 | 583 / 285 | 628 / 312 | 8.9 / 11.5 |
+
+The [64 new cells](delivery.json.gz) used the same timing binary and
+1,048,576 successful timed calls. The [driver](delivery.py) balances
+both servers and the observer's on/off positions. Split runs swap CPU
+pairs 0–1 and 2–3 between client and server. Warmups run sequentially.
+The last row changes both the payload and its validation. First delivery
+ends at the first decoded reply before the body check. Completion includes
+all four replies and final status. The observer can shift completion times,
+and one shared block reversed the first-reply ordering. This closed-loop
+diagnostic leaves the main tables unchanged. We discarded an earlier run
+that overlapped another benchmark. The repeat saw no cgroup throttling.
+
 ## Workload and limits
 
 Each cell starts new [client and server processes](../../../rpc-bench/src/main.rs)
@@ -110,6 +142,8 @@ exceeded the scheduling lag limit. Keep those results separate.
 
 Run `python3 -B docs/evidence/grpc-endpoints-20261216/report.py` at the
 repository root to verify the retained samples and print both tables.
+Use `python3 -B docs/evidence/grpc-endpoints-20261216/delivery.py` to see
+first-response and completion times for each profile and paired deltas.
 For a fresh comparison, use Rust 1.100.0 and Python 3.12 on a quiet Linux
 host with four available cores and `protoc` 35.1. Keep the results outside
 the checkout. The harness validates the source, lockfiles, binaries,
@@ -132,5 +166,7 @@ git worktree add --detach "$out/src" "$rev"
     done
 )
 python3 -B docs/evidence/grpc-endpoints-20261216/report.py "$out/times"
+python3 -B docs/evidence/grpc-endpoints-20261216/delivery.py \
+    --source "$out/src" --build "$out/clock" --data "$out/delivery.json.gz"
 git worktree remove "$out/src"
 ```

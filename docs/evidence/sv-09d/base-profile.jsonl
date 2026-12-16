@@ -1,0 +1,2 @@
+{"mode": "profile", "role": "base", "op": "burst", "width": 1024, "calls": 40, "future": 4272, "stack_size": 131072, "repetition": 0, "ir": 1799983}
+{"mode": "profile", "role": "base", "op": "tight", "width": 1024, "calls": 40, "future": 4272, "stack_size": 131072, "repetition": 0, "ir": 2544793}
