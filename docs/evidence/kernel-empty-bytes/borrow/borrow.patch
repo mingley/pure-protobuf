@@ -1,0 +1,43 @@
+--- a/src/runtime/arena.rs
++++ b/src/runtime/arena.rs
+@@ -171,11 +171,15 @@
+     }
+
+     pub(crate) fn alloc_bytes(&self, bytes: Vec<u8>) -> *const Vec<u8> {
+-        let mut owner = self.inner.borrow_mut();
+-        owner.bytes.push(Box::new(bytes));
++        self.inner.borrow_mut().alloc_bytes(bytes)
++    }
++}
++
++impl ArenaInner {
++    pub(crate) fn alloc_bytes(&mut self, bytes: Vec<u8>) -> *const Vec<u8> {
++        self.bytes.push(Box::new(bytes));
+         // Taking the pointer before moving the Box here would invalidate its provenance.
+-        owner
+-            .bytes
++        self.bytes
+             .last()
+             .expect("bytes were just inserted")
+             .as_ref() as *const Vec<u8>
+--- a/src/runtime/decode.rs
++++ b/src/runtime/decode.rs
+@@ -757,6 +757,9 @@
+     verify_utf8: bool,
+ ) -> Result<(), ParseError> {
+     let tag = (number << 3) | WIRE_LEN;
++    // This leaf loop cannot recurse into the arena. Borrow its header list
++    // once for the run, just as the caller does for the array slots.
++    let mut owner = arena.inner.borrow_mut();
+     loop {
+         let payload = read_string_bytes(buf, pos, verify_utf8)?;
+         // A repeated empty value needs a nonnull header for the getter,
+@@ -765,7 +768,7 @@
+         let header: *const Vec<u8> = if payload.is_empty() {
+             &EMPTY
+         } else {
+-            arena.alloc_bytes(payload.to_vec())
++            owner.alloc_bytes(payload.to_vec())
+         };
+         items.push(FieldKind::Bytes(header));
+         // Only consume an exact one-byte tag. Longer encodings and other

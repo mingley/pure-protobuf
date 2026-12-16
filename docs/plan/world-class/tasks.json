@@ -10929,6 +10929,53 @@
    "relates": []
   },
   {
+   "id": "UK-07l",
+   "title": "Check per-element arena borrowing in repeated byte strings",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/runtime/arena.rs",
+    "src/runtime/decode.rs",
+    "docs/evidence/kernel-empty-bytes/",
+    "docs/evidence/kernel-packed-decode/"
+   ],
+   "write": [
+    "src/runtime/arena.rs",
+    "src/runtime/decode.rs",
+    "docs/evidence/kernel-empty-bytes/",
+    "docs/evidence/kernel-packed-decode/",
+    "docs/evidence/kernel-empty-bytes/borrow/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Compare borrowing once per repeated string run with 1018564 in the Google-generated consumer. Keep singleton and empty controls.",
+   "accept": [
+    "Compare borrowing once per repeated string run with 1018564 in the Google-generated consumer. Keep singleton and empty controls."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "UK-07l held on 10185649e497f2b109dba410a88e9f3a23125645. bash docs/evidence/kernel-empty-bytes/borrow/screen.sh reproduced both instruction summaries and all 37 wire checks per arm. Under 1% fewer instructions for nonempty runs and small singleton losses. No allocator or lifetime change. Keep the existing decoder and prioritize per-value allocation counts."
+   ]
+  },
+  {
    "id": "UK-07k",
    "title": "Choose the packed integer conversion once and share repeated empty headers",
    "lane": "UK",
@@ -19300,12 +19347,73 @@
     "docs/benchmarks.md",
     "docs/gap-audit.md",
     "CHANGELOG.md",
-    "pbrs-grpc/tests/endpoint_origin.rs"
+    "pbrs-grpc/tests/endpoint_origin.rs",
+    "pbrs-grpc/src/h2_backend/hpack/mod.rs",
+    "docs/evidence/cl-09g/replay.py",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks/running.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "README.md"
    ],
    "deliverable": "Test the CL-09g prototype with generated unary calls against grpc-go and a separate peer with varying metadata. Track retained memory as well as allocations.",
    "accept": [
     "Check status, duplicate and sensitive headers, additional fields, compression variation, cancellation, reconnect and worker handoff. Never share per-call metadata.",
     "Compare all allocation sites and total requests on plaintext and TLS with one and many calls in flight. Measure with profiling off against fixed peers and both baseline orders. Keep p99, status and throughput matched."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "interop",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C1",
+    "C3",
+    "D1"
+   ],
+   "relates": [
+    "CL-09"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "CL-09h on 10185649e497f2b109dba410a88e9f3a23125645. All five regression checks failed on the original decoder, including a missing user field after a standard reply through the generated client. 7b695d4 fixes table changes, exact field classification and never-indexed regular values. 071d571 reuses one small response and one success trailer per worker across exact shapes.",
+    "docs/evidence/cl-09h/README.md and python3 -B docs/evidence/cl-09h/replay.py. At one in flight 10 to 3 plaintext and 13 to 6 TLS allocation requests. At 128 about 2.2 fewer. The response-only trial lost throughput at 128. Combined rate 0.974–1.051x and inverse p99 0.968–1.056x on paired medians against the previous driver. Record whole-client RSS separately from the capacity bound.",
+    "Four paired timings and two allocation pairs per shape on one host. Tonic 0.14.9 in the same executable lost 12/16 throughput pairs. None reached 2x. The fixed grpc-go peer used 97–98% of its core at 128 with pbrs. Equal-load tails and other hosts remain open.",
+    "The generated Greeter against h2, worker handoff, binary-log, reconnect, hostile, metadata, compression and status controls passed. Rust 1.85 checked the default library. See docs/evidence/cl-09h/running.md for commands."
+   ]
+  },
+  {
+   "id": "CL-09i",
+   "title": "Locate the remaining large allocation in a generated unary call",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "CL-09h"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "bench/sx/client/src/driver.rs",
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/tests/endpoint_origin.rs",
+    "docs/evidence/cl-09h/"
+   ],
+   "write": [
+    "bench/sx/client/src/driver.rs",
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "docs/evidence/cl-09i/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Attribute the 5,176-byte request under Client::drive to its owner in a generated call. Test an isolated change only after confirming it also occurs outside the benchmark.",
+   "accept": [
+    "Split driver, generated stub and channel storage. Report future sizes and worker stack headroom alongside allocation requests, retained bytes and client CPU.",
+    "Use both driver orders and servers with verified headroom, one and 128 calls in flight, TLS and plaintext, status-only and empty-message trailers, mixed headers, cancellation and reconnect. Compare p99 at matched offered load."
    ],
    "checks": [
     "native-rpc",

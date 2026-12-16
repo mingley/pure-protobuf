@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `pbrs-grpc` now preserves custom response metadata across repeated
+  HTTP/2 replies and invalidates cached headers when the HPACK table
+  changes. Never-indexed regular header values retain their sensitive flag.
+- `pbrs-grpc` reuses small maps for exact minimal response headers and
+  successful trailers with or without an empty `grpc-message`. In a
+  [generated client test against grpc-go](docs/evidence/cl-09h/README.md),
+  a single in-flight unary call used 3 allocation requests on plaintext
+  and 6 on TLS, down from 10 and 13.
+
 - Google-generated Rust bindings now pick the [packed integer
   conversion](docs/evidence/kernel-empty-bytes/README.md#packed-integers)
   once per field. Each empty repeated string or bytes value keeps its

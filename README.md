@@ -29,6 +29,10 @@ flight. All RPCs use plaintext unless marked TLS. SX uses reconstructed inputs. 
 pbrs led in 70 cases, Prost in 60, and 10 varied across runs. Only 12
 cleared 2× in all three runs.
 
+[Against grpc-go](docs/benchmarks/README.md#unary-client-update), the generated
+pbrs client used 39–49% less CPU per unary call than Tonic. Throughput
+ranged from 0.995× to 1.27× Tonic across four local workloads.
+
 <a id="quick-start-install-generate-use"></a>
 ## Quick start
 

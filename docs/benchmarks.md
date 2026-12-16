@@ -33,7 +33,9 @@ exchanges/s against Tonic's 28,622. In [six more pairs](evidence/sx-client-strea
 pbrs won three. Its median rate remained lower despite fewer client
 instructions in separate profiles. With [grpc-go as the fixed server](evidence/sx-client-go/README.md),
 the client at `d4465f7` led Tonic in 8/8 medians and 15/24 pairs.
-The native SX client remains untested.
+The [unary follow-up at `071d571`](benchmarks/README.md#unary-client-update)
+led in 12/16 pairs and lost three of four plaintext comparisons at 128
+calls in flight. The native SX client remains untested.
 
 [pbrs at `853f2df`](evidence/sx-child-windows/README.md#standard-sx-results)
 led Prost 0.14.6 in **10/10 Rust codec cases and 60/60 paired repeats**
@@ -94,10 +96,11 @@ were close. C still led on fixed64 and mixed messages. The target is
 2× on each. Server setup savings occur once per RPC. SX counts exchanges
 on open streams, so setup savings cannot explain its throughput results.
 
-[Client allocations against grpc-go](evidence/cl-09g/README.md) include
-two metadata boxes per successful unary call on both plaintext and TLS.
-The [SX timings](benchmarks/README.md#sx-workloads) use separate runs with
-profiling off.
+[Reusing minimal grpc-go replies](evidence/cl-09h/README.md)
+removed the [two metadata boxes](evidence/cl-09g/README.md) and most
+header map clones. At one in flight the client used 3 allocation requests
+per call on plaintext and 6 on TLS, down from 10 and 13. The [SX timings](benchmarks/README.md#sx-workloads)
+use separate runs with profiling off.
 
 ## Prost and Tonic results
 

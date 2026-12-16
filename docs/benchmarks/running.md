@@ -34,6 +34,7 @@ bash docs/evidence/packed-push-20261216/replay.sh
 bash docs/evidence/packed-inline-20261216/replay.sh
 bash docs/evidence/packed-first-write-20261216/replay.sh
 python3 -B docs/evidence/cl-09g/replay.py
+python3 -B docs/evidence/cl-09h/replay.py
 python3 -B docs/evidence/grpc-endpoints-20261216/report.py
 python3 -B docs/evidence/grpc-endpoints-20261216/test_delivery.py
 python3 -B docs/evidence/rx-10f/report.py

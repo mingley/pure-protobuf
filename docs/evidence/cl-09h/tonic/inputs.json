@@ -1,0 +1,15 @@
+{
+  "tonic": true,
+  "sha256": {
+    "base": "a24da60c26850d68006301fb780fbc88da4bfb79fd4dcd48a3d41b03acc4aebb",
+    "candidate": "a24da60c26850d68006301fb780fbc88da4bfb79fd4dcd48a3d41b03acc4aebb",
+    "small.pb": "7afe579f96243b80a5f411a9664b4aca14a8e77252dbb7035794d4ec14174efa",
+    "server-go": "896f560944a14f97afab61cc7856678cd9df2a2ccc187f92f62eecae19cd221d",
+    "alloc-count.so": "23a8360fe7345ea14846f9c2f937fc9f4cb2b6fe572a3d30b221f89e5057dcf4",
+    "server.crt": "88c451b95d68e4aa9c72cae2684d5b89ad823ccb39bb56836b06952b1d3fa3e2",
+    "server.key": "b00a9826c2dba5150da5ef9e58efd39957ef639cf6f5c1c49a8a81ced9448d36",
+    "ca.crt": "3c2eef86f2238d268ac3628b7b2d7acb6d67a9473968afa2d832ff4a7f6de995"
+  },
+  "server_cpu": "1",
+  "client_cpu": "3"
+}

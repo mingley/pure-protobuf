@@ -54,6 +54,10 @@ def profile(directory, mode, archived):
         blocks, size = point["tbk"], point["tb"]
         counts["total_allocs"] += blocks
         counts["total_bytes"] += size
+        if "recv_headers_general" in stack[0] and size == 176 * blocks:
+            counts["general_receive"] += blocks
+        if "driver::Client>::drive" in stack[0] and size == 5176 * blocks:
+            counts["driver"] += blocks
         if "SegSink>::reserve_new" in stack[0]:
             check(size == 59 * blocks, "unexpected frame size")
             counts["frames"] += blocks
@@ -73,6 +77,7 @@ def profile(directory, mode, archived):
         check(n == counts["metadata_from_response"] == counts["metadata_from_trailers"],
               "metadata count disagrees with frames")
     print(mode, "measured calls", report["calls"], "lifetime counts", dict(counts))
+    return counts
 
 
 def main(directory):

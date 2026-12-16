@@ -124,7 +124,7 @@ class Targets(unittest.TestCase):
     def test_each_sx_client_table_uses_a_single_fixed_server(self):
         published = Path("docs/benchmarks/README.md").read_text()
         tables = subprocess.check_output([sys.executable, "-B", targets.__file__, "--sx-clients"], text=True)
-        self.assertEqual(len(tables.strip().split("\n\n")), 2)
+        self.assertEqual(len(tables.strip().split("\n\n")), 3)
         for table in tables.strip().split("\n\n"):
             self.assertIn(table, published)
         records = list(targets.sx_clients())
@@ -140,6 +140,21 @@ class Targets(unittest.TestCase):
         tonic = (targets.EVIDENCE / "sx-client/one-core.jsonl").read_text()
         with patch.object(Path, "read_text", return_value=tonic), self.assertRaisesRegex(ValueError, "impl=go"):
             list(targets.sx_clients())
+
+    def test_unary_followup_keeps_paired_clients_and_profile_rows_separate(self):
+        groups = list(targets.sx_unary())
+        self.assertEqual(len(groups), 4)
+        for case, times, counts in groups:
+            self.assertEqual((len(times), len(counts)), (4, 2))
+            for phase, pairs in (("time", times), ("alloc", counts)):
+                for index, (a, b) in enumerate(pairs, 1):
+                    self.assertEqual((a["client"], b["client"]), ("pbrs", "tonic"))
+                    for row in (a, b):
+                        self.assertEqual((row["transport"], row["load"]), case)
+                        self.assertEqual((row["pass"], row["rep"]), (phase, str(index)))
+        report = run_path(str(targets.EVIDENCE / "cl-09h/paired.py"))
+        with self.assertRaisesRegex(ValueError, "wrong comparison"):
+            report["read"](targets.EVIDENCE / "cl-09h/both", expected_tonic=True)
 
     def test_archive_round_trip(self):
         # Reconstruct every summary count from the unaggregated CLI output.

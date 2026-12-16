@@ -272,6 +272,17 @@ def sx_clients():
         yield endpoint, folder, report, rows
 
 
+def sx_unary():
+    """Keep the updated unary comparison separate from the earlier three-driver suite."""
+    folder = EVIDENCE / "cl-09h"
+    report = run_path(str(folder / "paired.py"))
+    data = report["read"](folder / "tonic", expected_tonic=True)
+    for case in report["CASES"]:
+        def pairs(phase):
+            return list(zip(data[*case, phase, "candidate"], data[*case, phase, "base"], strict=True))
+        yield case, pairs("time"), pairs("alloc")
+
+
 def sx_client_tables():
     for endpoint, folder, report, rows in sx_clients():
         print(f"| [Client workload](../evidence/{folder}/one-core.jsonl) | pbrs/s | Tonic/s | Raw h2/s "
@@ -289,6 +300,20 @@ def sx_client_tables():
                   f"{rates[0]/rates[1]:.3f}× | {min(paired):.3f}–{max(paired):.3f}× | "
                   f"{sum(x > 1 for x in paired)}/3 | {a['p99_us']:,.2f} / {b['p99_us']:,.2f} |")
         print()
+
+    print("| [SX unary](../evidence/cl-09h/tonic/rows.jsonl) | pbrs/s | Tonic/s | Paired rate "
+          "| Wins | p99 µs | CPU µs/RPC | Allocations/RPC |")
+    print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    for (mode, _), runs, counts in sx_unary():
+        def medians(rows, key, spec):
+            return [format(median(row[key] for row in arm), spec) for arm in zip(*rows, strict=True)]
+        label = f"{'TLS' if mode == 'tls' else mode} · {runs[0][0]['in_flight']}"
+        a, b = medians(runs, "calls_per_s", ",.0f")
+        paired = ratios("throughput", [(x["calls_per_s"], y["calls_per_s"]) for x, y in runs])
+        costs = [" / ".join(medians(rows, key, ",.2f")) for rows, key in (
+            (runs, "p99_us"), (runs, "client_cpu_us_per_call"), (counts, "client_allocs_per_call"))]
+        print(f"| {label} | {a} | {b} | {median(paired):.3f}× | {sum(v > 1 for v in paired)}/{len(paired)} "
+              f"| {' | '.join(costs)} |")
 
 
 def sx():
@@ -322,6 +347,10 @@ def sx():
                 pairs = [[cli[case, p, "time", rep] for p in ("pbrs", peer)] for rep in codec["REPS"]]
                 group = f"SX · {title} → {server_name}"
                 yield from rpc_pairs(group, " ".join(case), pairs, "client" if peer == "tonic" else None, sx=True)
+
+    for case, pairs, _ in sx_unary():
+        yield from rpc_pairs("SX · Tonic 0.14.9 → grpc-go · unary follow-up", " ".join(case),
+                             pairs, "client", sx=True)
 
 
 def scores():
