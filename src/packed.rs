@@ -1014,16 +1014,26 @@ impl<C: PackedCodec> Packed<C> {
     }
 }
 
+impl<C: PackedCodec> Default for PackedInner<C> {
+    fn default() -> Self {
+        Self {
+            wire: None,
+            decoded: OnceLock::new(),
+            encoded: OnceLock::new(),
+        }
+    }
+}
+
 impl<C: PackedCodec> PackedInner<C> {
     // The complete vector is still private. Initialize its cache directly,
     // keeping allocation and cache construction out of the setter.
     #[inline(never)]
     fn from_values(values: Vec<C::Elem>) -> Box<Self> {
-        Box::new(Self {
-            wire: None,
-            decoded: OnceLock::from(values),
-            encoded: OnceLock::new(),
-        })
+        // Box::default can initialize the empty caches in place and
+        // avoid staging the entire field on the stack.
+        let mut inner = Box::<Self>::default();
+        inner.decoded = OnceLock::from(values);
+        inner
     }
 
     fn from_run(run: PackedRun) -> Box<Self> {

@@ -1,0 +1,37 @@
+{
+  "cpu": 1,
+  "sha256": {
+    "base.time": "d49aeab316520b9ff4359003439abb587e0719523b97df3d93fc3ea7588d3dc6",
+    "base.alloc": "4c4437924d3b802e901c9b187926d9e7d907879eb16b08bbb6cca167ab97aa36",
+    "new.time": "649890482d79758f9a29c205c6dc4c32840c67c4dbfae1ce78ad34e35347875c",
+    "new.alloc": "94ad97a53d1e9ad6a420296576a7acbc9399615e2b4bf72d641684685665b975"
+  },
+  "cgroup_delta": {
+    "usage_usec": 89228737,
+    "user_usec": 73744497,
+    "system_usec": 15484240,
+    "nice_usec": 0,
+    "nr_periods": 846,
+    "nr_throttled": 0,
+    "throttled_usec": 0,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  },
+  "source": {
+    "base": {
+      "src/tests/proof/codec_benchmark/src/main.rs": "4b85a1274b3616b922b915648714c58c6035f4062984e0d04d60124543482619",
+      "src/src/packed.rs": "77677b943637e3b4368dc2a74e8327dbd1ce767f6f2ac455b1d5431c32407176",
+      "src/tests/proof/codec_benchmark/Cargo.toml": "af5191b65b2307e3bd508ad6e72defd8eff229501484ef749f05d6b1c89d0cba",
+      "src/tests/proof/codec_benchmark/Cargo.lock": "fa409abe120e4fcc1b9cff4cca72b02e84de2bcf387d77e5d0dac9b4bb318898",
+      "src/tests/proof/codec_benchmark/src/bin/fixed.rs": "67c6404c8019444c1b0a7a2cffe95c06a436772fc1e93ebec20958c6299049d3"
+    },
+    "new": {
+      "src/tests/proof/codec_benchmark/src/main.rs": "4b85a1274b3616b922b915648714c58c6035f4062984e0d04d60124543482619",
+      "src/src/packed.rs": "e7ac23dc1c361ea081badca72f751344959afe57c6a22def1b15420c7a74a733",
+      "src/tests/proof/codec_benchmark/Cargo.toml": "af5191b65b2307e3bd508ad6e72defd8eff229501484ef749f05d6b1c89d0cba",
+      "src/tests/proof/codec_benchmark/Cargo.lock": "fa409abe120e4fcc1b9cff4cca72b02e84de2bcf387d77e5d0dac9b4bb318898",
+      "src/tests/proof/codec_benchmark/src/bin/fixed.rs": "67c6404c8019444c1b0a7a2cffe95c06a436772fc1e93ebec20958c6299049d3"
+    }
+  },
+  "cgroup_scope": "Cgroup counters also include a pause between CPU and instruction sampling. The empty recheck ran during this pause."
+}
