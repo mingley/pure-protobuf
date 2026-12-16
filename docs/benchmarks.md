@@ -157,7 +157,9 @@ to actual writes. A larger buffer reduced eight-slot calls from 17,416 to
 handlers waiting through a connection poll before Tokio delivered their wake.
 The probe affected p99. [Yielding after admission](evidence/rx-10m/README.md)
 cut the number of delayed handlers, but completion p99 improved in only
-6 of 12 untraced pairs at eight slots. The production scheduler is unchanged.
+6 of 12 untraced pairs at eight slots. [Waiting until the next poll](evidence/rx-10n/README.md)
+helped completion p99 in 5 of 12 pairs at eight slots and 3 of 12 at
+one. The production scheduler is unchanged.
 [Compare CPU and allocations](evidence/grpc-endpoints-20261216/README.md#plaintext)
 or [check scheduling lag before using the earlier offered rates](evidence/grpc-endpoints-20261214/README.md#scheduled-load).
 

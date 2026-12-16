@@ -19295,6 +19295,54 @@
    "relates": [
     "RX-10"
    ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "2f75b7a, docs/evidence/rx-10n/README.md and late.patch. The real ready set reproduces the final response-batch and end-of-stream charges. The private slot caught 111 of 111 losses between admission and first poll. In 765 of the other 766 delayed starts, budget was already empty at admission.",
+    "Keep production unchanged. 1,920,000 successful untraced calls, 65,536 instrumented and two mixed smokes. Completion p99 won 5/12 pairs at eight slots and 3/12 at one. Run python3 -B docs/evidence/rx-10n/test_slot.py and the replay commands before changing this policy."
+   ]
+  },
+  {
+   "id": "RX-10o",
+   "title": "Match first decoded replies to individual server waits",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "RX-10n"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/rx-10f/",
+    "docs/evidence/rx-10i/",
+    "docs/evidence/rx-10n/",
+    "rpc-bench/src/"
+   ],
+   "write": [
+    "docs/evidence/rx-10o/",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Match the slowest client calls by connection and HTTP/2 stream ID to server queue, budget, headers, first DATA write and decode. Quantify how many client tail calls actually waited for a deferred handler.",
+   "accept": [
+    "Measure the same client against both pbrs and Tonic servers with one and eight slots. Keep codec, validation, worker budgets, payload and call count fixed. Reject missing or ambiguous joins and keep headers independent of first DATA.",
+    "Use a common monotonic clock on one host, estimate observer cost against unchanged A/A and untraced A/B controls, and report both completion and first-decode p99. Do not infer client waits by subtracting percentiles."
+   ],
+   "checks": [
+    "server-wake-check",
+    "server-budget-check",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "RX-10"
+   ],
    "status": "pending",
    "evidence": []
   },

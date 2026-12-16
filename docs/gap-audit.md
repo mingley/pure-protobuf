@@ -220,11 +220,16 @@ admission. The trial cut eight-slot handler delays from 1,003 to 156 in
 two traced orders. Completion p99 improved in only 6/12 untraced pairs.
 The trial stays out of production.
 
-**Next check.** RX-10n should isolate the 155 cases where a different
-stream consumed the last unit of budget before the new RPC's first poll.
-Test two ready children. Measure the delay from HTTP/2 queueing to headers,
-the first decoded reply and completion. Protect pending writes, unary
-progress and both stream depths before testing at matched load.
+[RX-10n at `2f75b7a`](evidence/rx-10n/README.md) deferred all 111
+observed calls that lost budget between admission and first poll. Of the
+766 handler checks still delayed, 765 had no budget at admission.
+Completion p99 improved in 5/12 pairs at eight slots and 3/12 at one.
+Keep both scheduling trials out of production.
+
+**Next check.** RX-10o should match the slowest client calls to server
+events by connection and stream ID. Count how often a depleted handler
+actually delayed a first decoded reply. Preserve pending writes, early
+headers and untraced controls with the same client against both servers.
 
 [CL-09h · `071d571`](evidence/cl-09h/README.md) removed both metadata
 boxes and most map clones seen in [CL-09g](evidence/cl-09g/README.md).
