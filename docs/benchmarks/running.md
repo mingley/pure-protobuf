@@ -2,7 +2,7 @@
 
 [**Performance at a glance**](README.md) · [Detailed results](../benchmarks.md) · [Measurement rules](../benchmark-contract.md)
 
-[Rebuild the Google kernel comparison](../evidence/kernel-independent-bytes/README.md#rebuild-the-comparison) · [57 parses and 57 deep clones](../evidence/kernel-independent-bytes/table.md)
+[Rebuild the Google kernel comparison](../evidence/kernel-split-values/README.md#rebuild-the-comparison) · [57 parses and 57 deep clones](../evidence/kernel-split-values/table.md)
 
 ## Find the largest gaps
 
@@ -46,17 +46,19 @@ python3 -B "$d/varints/timing.py" "$d/int64-size/repeat/a"
 
 ## Replay the source measurements
 
-For the [latest Google-generated parse and clone comparison](../evidence/kernel-independent-bytes/README.md),
+For the [latest Google-generated parse and clone comparison](../evidence/kernel-split-values/README.md),
 the same scripts validate both clean builds and the longer controls.
-The first trial is separate. The [streaming pilot](../evidence/rx-10s/README.md)
-and [client deadline pilot](../evidence/cl-09m/README.md) missed their
-load checks and stay out of the target counts.
+The [admission trace](../evidence/rx-10t/README.md), [client read
+trace](../evidence/rx-10t/reader/README.md), [offer timing](../evidence/cl-09n/README.md)
+and [SX edit experiment](../evidence/sx-packed-edit/README.md)
+remain diagnostics outside the target counts.
 
 ```sh
 d=docs/evidence/kernel-byte-payloads
-p=docs/evidence/kernel-independent-bytes
+p=docs/evidence/kernel-split-values
 python3 -B "$d/verify.py" "$p"
 python3 -B "$d/check_ownership.py" "$p/ownership"
+python3 -B "$p/shapes.py" "$p"
 python3 -B "$d/table.py" "$p" | diff -u "$p/table.md" -
 python3 -B "$d/longer.py" "$p" | diff -u "$p/longer.md" -
 ```

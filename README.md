@@ -15,16 +15,17 @@ and the HTTP/2 transport independently.
 | --- | ---: | ---: |
 | [Encode 256 packed IDs after parsing](docs/benchmarks/README.md#generated-rust) | **76 ns** | 969 ns Prost |
 | [Build 256 packed IDs from a range](docs/benchmarks/README.md#generated-rust) | 81 ns | **53 ns** Prost |
-| [Parse 256 booleans, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | **218 ns** | 514 ns C upb |
-| [Parse 1,024 empty byte strings](docs/evidence/kernel-independent-bytes/table.md) | **523 ns** | 9,826 ns C upb |
-| [Parse 1,024 × 8 B, 26 distinct](docs/evidence/kernel-independent-bytes/README.md) | **5.72 µs** | 10.13 µs C upb |
-| [Parse 1,024 × 8 B, all distinct](docs/evidence/kernel-independent-bytes/README.md) | 22.92 µs | **10.20 µs** C upb |
-| [Clone 256 fixed64 values](docs/benchmarks/README.md#google-wire-kernel) | **183 ns** | 947 ns C upb |
-| [Clone 1,024 × 8 B, 26 distinct](docs/evidence/kernel-independent-bytes/README.md) | **3.36 µs** | 6.70 µs C upb |
-| [Clone 1,024 × 8 B, all distinct](docs/evidence/kernel-independent-bytes/README.md) | 36.06 µs | **6.53 µs** C upb |
+| [Parse 256 booleans, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | **215 ns** | 510 ns C upb |
+| [Parse 1,024 empty byte strings](docs/evidence/kernel-split-values/table.md) | **522 ns** | 9,752 ns C upb |
+| [Parse 1,024 × 8 B, 26 distinct](docs/evidence/kernel-split-values/README.md) | **5.67 µs** | 10.14 µs C upb |
+| [Parse 1,024 × 8 B, all distinct](docs/evidence/kernel-split-values/README.md) | 22.15 µs | **10.04 µs** C upb |
+| [Parse 1,024 values, every eighth empty](docs/evidence/kernel-split-values/README.md) | 20.63 µs | **10.05 µs** C upb |
+| [Clone 256 fixed64 values](docs/benchmarks/README.md#google-wire-kernel) | **182 ns** | 934 ns C upb |
+| [Clone 1,024 × 8 B, 26 distinct](docs/evidence/kernel-split-values/README.md) | **3.30 µs** | 6.52 µs C upb |
+| [Clone 1,024 × 8 B, all distinct](docs/evidence/kernel-split-values/README.md) | 36.20 µs | **6.57 µs** C upb |
 | [Write 120 packed int64s, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | **297 ns** | 341 ns C upb |
 | [Write a mixed message, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | 1,007 ns | **852 ns** C upb |
-| [Parse 256 fixed64, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | 214 ns | **96 ns** C upb |
+| [Parse 256 fixed64, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | 211 ns | **97 ns** C upb |
 | [SX protobuf, both driver orders](docs/benchmarks/README.md#sx-workloads) | **10 wins** | 0 Prost wins |
 | [SX Large, parse a slice and read every field](docs/benchmarks/README.md#reading-every-sx-field) | 289.5 µs | **285.7 µs** Prost |
 | [Unary gRPC, both endpoints](docs/benchmarks/README.md#grpc-with-the-same-codec) | **82,023 RPC/s** | 47,400 RPC/s Tonic |

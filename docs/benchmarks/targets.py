@@ -209,7 +209,7 @@ def array_owner_parses(include_controls):
         yield from parse_pairs(label, rows)
 
 
-def payloads(include_controls, folder="kernel-independent-bytes"):
+def payloads(include_controls, folder="kernel-split-values"):
     """Combine the two fresh builds and optionally include every longer control."""
     reader = run_path(str(EVIDENCE / "kernel-byte-payloads/table.py"))
     folder = EVIDENCE / folder
@@ -262,7 +262,8 @@ def view_edits():
 
 
 def kernel():
-    for revision, folder in (("fd2a25f", "kernel-independent-bytes"),
+    for revision, folder in (("df02f89", "kernel-split-values"),
+                             ("fd2a25f", "kernel-independent-bytes"),
                              ("71f38e3", "kernel-byte-payloads")):
         for label, case, pairs, _ in payloads(include_controls=True, folder=folder):
             yield f"C upb 35.1 · {label} · {revision}", "CPU", case, pairs
@@ -311,6 +312,7 @@ def kernel_tables():
         (a, b, read), base = parses["parse · bytes", name]
         print(f"| {label} | {base:,.0f} | {a} | {b} | {read} |")
     for name, label in (("unique1024", "1,024 × 8 B, all distinct"),
+                        ("split1024", "1,024 values, every eighth empty"),
                         ("labels16", "1,024 strings, 16 distinct")):
         (a, b, read), base = parses["parse · extras", name]
         print(f"| {label} | {base:,.0f} | {a} | {b} | {read} |")

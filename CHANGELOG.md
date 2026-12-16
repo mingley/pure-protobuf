@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Google-generated Rust messages now batch repeated byte and string
+  headers across isolated empty values. With [every eighth value empty](docs/evidence/kernel-split-values/README.md),
+  parsing and dropping 1,024 values used 1,031 allocation requests
+  instead of 1,815. Local CPU time fell from 53.19 to 20.63 µs.
+  C upb took 10.05 µs. Empty values remain editable after arena fusion.
 - The Google-generated Rust kernel now reuses independently copied
   headers for repeated bytes and strings. In [two local builds](docs/evidence/kernel-independent-bytes/README.md),
   cloning 1,024 eight-byte values cycling through 26 payloads fell
