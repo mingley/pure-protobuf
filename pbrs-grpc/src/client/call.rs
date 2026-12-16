@@ -563,8 +563,7 @@ fn refresh_admission_timeout(
     let remaining = outgoing_timeout(timeout, remaining_timeout(deadline)?);
     if let Some(remaining) = remaining {
         if *last_timeout != Some(remaining) {
-            let value = HeaderValue::from_str(&crate::timeout::encode_timeout(remaining))
-                .map_err(|error| Status::internal(error.to_string()))?;
+            let value = crate::timeout::timeout_header(remaining)?;
             if let Some(request) = admission.request_mut() {
                 request.headers_mut().insert("grpc-timeout", value);
                 *last_timeout = Some(remaining);

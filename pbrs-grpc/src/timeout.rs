@@ -56,6 +56,25 @@ const NANOS_PER_HOUR: u128 = 3_600 * NANOS_PER_SEC;
 /// timeout when that timeout fits the platform's monotonic clock.
 #[must_use]
 pub fn encode_timeout(d: Duration) -> String {
+    let (value, suffix) = timeout_parts(d);
+    format!("{value}{suffix}")
+}
+
+/// Format directly into the wire format's eight digits and one unit byte.
+/// Only the final HTTP header needs owned storage.
+pub(crate) fn timeout_header(d: Duration) -> Result<http::HeaderValue, Status> {
+    use std::io::Write as _;
+
+    let (value, suffix) = timeout_parts(d);
+    let mut buf = [0; 9];
+    let mut tail = buf.as_mut_slice();
+    write!(tail, "{value}{suffix}").map_err(|e| Status::internal(e.to_string()))?;
+    let unused = tail.len();
+    let (written, _) = buf.split_at(buf.len() - unused);
+    http::HeaderValue::from_bytes(written).map_err(|e| Status::internal(e.to_string()))
+}
+
+fn timeout_parts(d: Duration) -> (u128, char) {
     let nanos = d.as_nanos();
     for (per_unit, suffix) in [
         (NANOS_PER_SEC, 'S'),
@@ -68,7 +87,7 @@ pub fn encode_timeout(d: Duration) -> String {
         if nanos % per_unit == 0 {
             let value = nanos / per_unit;
             if value <= MAX_DIGITS_VALUE {
-                return format!("{value}{suffix}");
+                return (value, suffix);
             }
         }
     }
@@ -81,10 +100,10 @@ pub fn encode_timeout(d: Duration) -> String {
     ] {
         let value = nanos.div_ceil(per_unit);
         if value <= MAX_DIGITS_VALUE {
-            return format!("{value}{suffix}");
+            return (value, suffix);
         }
     }
-    format!("{MAX_DIGITS_VALUE}H")
+    (MAX_DIGITS_VALUE, 'H')
 }
 
 /// Parse a `grpc-timeout` header value, or `None` if it is not one.
@@ -190,6 +209,23 @@ mod tests {
         ] {
             let encoded = encode_timeout(d);
             assert_eq!(parse_timeout(&encoded), Some(d), "{encoded:?}");
+        }
+    }
+
+    #[test]
+    fn timeout_headers_match_public_encoding_without_padding() {
+        for d in [
+            Duration::ZERO,
+            Duration::from_secs(5),
+            Duration::from_millis(1_500),
+            Duration::from_micros(12_345_678),
+            Duration::from_nanos(99_999_999),
+            Duration::from_nanos(100_000_001),
+            Duration::from_secs(100_000_000),
+            Duration::MAX,
+        ] {
+            let header = super::timeout_header(d).unwrap();
+            assert_eq!(header.as_bytes(), encode_timeout(d).as_bytes(), "{d:?}");
         }
     }
 

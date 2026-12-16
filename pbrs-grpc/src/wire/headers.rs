@@ -376,9 +376,7 @@ fn grpc_request_miss(
         headers.insert(GRPC_ENCODING, encoding_value(codec));
     }
     if let Some(d) = timeout {
-        let val = HeaderValue::from_str(&crate::timeout::encode_timeout(d))
-            .map_err(|e| Status::internal(e.to_string()))?;
-        headers.insert(GRPC_TIMEOUT, val);
+        headers.insert(GRPC_TIMEOUT, crate::timeout::timeout_header(d)?);
     }
     md.write_to(headers)?;
     // After user metadata so a `user-agent` smuggled in metadata cannot win.

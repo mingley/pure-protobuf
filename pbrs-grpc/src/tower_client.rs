@@ -422,11 +422,10 @@ mod tonic_transport {
                 Err(error) => return Poll::Ready(Err(status(error))),
             };
             if let Some(remaining) = remaining {
-                let value =
-                    match http::HeaderValue::from_str(&crate::timeout::encode_timeout(remaining)) {
-                        Ok(value) => value,
-                        Err(error) => return Poll::Ready(Err(Status::internal(error.to_string()))),
-                    };
+                let value = match crate::timeout::timeout_header(remaining) {
+                    Ok(value) => value,
+                    Err(error) => return Poll::Ready(Err(status(error))),
+                };
                 if let Some(request) = admission.request_mut() {
                     request.headers_mut().insert("grpc-timeout", value);
                 }
