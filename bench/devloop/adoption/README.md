@@ -205,7 +205,13 @@ with `--map-defaults`. This mode sends no RPCs.
 ```sh
 cargo run --locked --manifest-path bench/devloop/adoption/Cargo.toml \
   --bin rpc-inventory -- --map-defaults
+cargo test --locked --manifest-path bench/devloop/adoption/Cargo.toml \
+  --test map_defaults
 ```
+
+The test asks `protoc` to decode each binding’s bytes, then re-encode
+the Prost result. With `protoc` 35.1 the six single entries match the
+pbrs encoding. This check leaves both workload inventories unchanged.
 
 - In `fixtures`, compare `original` with `current` for each size. Within
   each report `request_bytes` is the Prost length and `native_request_bytes`

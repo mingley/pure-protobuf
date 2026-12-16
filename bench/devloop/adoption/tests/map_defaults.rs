@@ -83,36 +83,43 @@ fn selected_defaults_and_empty_outer_entries_remain_distinguishable() {
 }
 
 #[test]
-fn protoc_reads_both_encodings_as_the_same_entry() {
+fn protoc_reads_both_encodings_and_writes_the_native_entry() {
     use std::io::Write;
     use std::process::Stdio;
 
     // Reuse the descriptor set from the standalone consumer's build. This
     // also works with a source-built protoc without an installed include tree.
-    let decode = |hex: &str| {
-        let bytes: Vec<_> = (0..hex.len())
+    let bytes = |hex: &str| {
+        (0..hex.len())
             .step_by(2)
             .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-            .collect();
+            .collect::<Vec<_>>()
+    };
+    let protoc = |mode: &str, input: &[u8]| {
         let mut child = Command::new(std::env::var_os("PROTOC").unwrap_or_else(|| "protoc".into()))
             .arg(concat!(
                 "--descriptor_set_in=",
                 env!("OUT_DIR"),
                 "/native-core.fds"
             ))
-            .arg("--decode=adoption.MapHeavy")
+            .arg(format!("--{mode}=adoption.MapHeavy"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        child.stdin.take().unwrap().write_all(&bytes).unwrap();
+        child.stdin.take().unwrap().write_all(input).unwrap();
         let result = child.wait_with_output().unwrap();
         assert!(result.status.success() && !result.stdout.is_empty());
         result.stdout
     };
     let report = diagnostic();
     for (name, pair) in report["wire_hex"].as_object().unwrap() {
-        let native = decode(pair["pbrs"].as_str().unwrap());
-        assert_eq!(native, decode(pair["prost"].as_str().unwrap()), "{name}");
+        let native = bytes(pair["pbrs"].as_str().unwrap());
+        let prost = bytes(pair["prost"].as_str().unwrap());
+        let text = protoc("decode", &prost);
+        assert_eq!(text, protoc("decode", &native), "{name}");
+        // One entry removes ordering ambiguity. Start from Prost's wire so
+        // protoc has to reconstruct any omitted key or value itself.
+        assert_eq!(protoc("encode", &text), native, "{name}");
     }
 }

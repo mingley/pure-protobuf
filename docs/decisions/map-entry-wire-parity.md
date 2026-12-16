@@ -41,10 +41,12 @@ covers different inputs. Its passing rows cannot replace those 24 results.
 
 `wire_hex` isolates one map entry at a time, so iteration order cannot
 affect the comparison. The [tests](../../bench/devloop/adoption/tests/map_defaults.rs)
-check both bindings' exact output and use `protoc --decode` to compare the
-resulting entries. With Rust 1.100.0, Prost 0.14.4 and the pbrs sources at
-[5667310](https://github.com/mingley/pure-protobuf/commit/566731060e51a6bf6ddeca96962058353e47dbfd),
-`protoc` 35.1 also re-encoded all six examples to the pbrs bytes.
+check both bindings' exact output and use `protoc --decode` to compare
+the entries. They then pass the text decoded from **Prost** to
+`protoc --encode`. This makes Google’s writer supply any omitted default
+itself. The [standalone test](../../bench/devloop/adoption/tests/map_defaults.rs)
+uses the consumer’s descriptor set, so it also works with a source-built
+compiler. With `protoc` 35.1, all six cases reproduce the pbrs bytes.
 
 | Single entry | Prost | pbrs and protoc 35.1 |
 | --- | --- | --- |
@@ -67,30 +69,6 @@ handling. [Protobuf's map guide](https://protobuf.dev/programming-guides/proto3/
 explains the language-dependent behavior for omitted values. [Map wire
 format](https://protobuf.dev/programming-guides/encoding/#maps) explains why
 whole-message byte equality would also depend on entry order.
-
-With protoc 35.1 and Python 3, repeat the independent re-encoding check
-from the repository root. The integration test above checks decoded
-equivalence. This extra step also checks the bytes emitted by protoc.
-
-```sh
-python3 - <<'PY'
-import json, os, pathlib, subprocess
-root = pathlib.Path("bench/devloop/adoption")
-cli = ["cargo", "run", "--locked", "--manifest-path", root / "Cargo.toml",
-       "--bin", "rpc-inventory", "--", "--map-defaults"]
-examples = json.loads(subprocess.check_output(cli))["wire_hex"]
-protoc = [os.environ.get("PROTOC", "protoc"), "-I", root / "proto"]
-wkt = pathlib.Path("third_party/protobuf/src")
-if (wkt / "google/protobuf/any.proto").exists():
-    protoc.extend(["-I", wkt])
-for name, encodings in examples.items():
-    raw = bytes.fromhex(encodings["prost"])
-    text = subprocess.check_output([*protoc, "--decode=adoption.MapHeavy", "adoption.proto"], input=raw)
-    wire = subprocess.check_output([*protoc, "--encode=adoption.MapHeavy", "adoption.proto"], input=text)
-    assert wire.hex() == encodings["pbrs"], name
-    print(name, wire.hex())
-PY
-```
 
 ## Proposed implementation boundary
 
