@@ -1003,12 +1003,13 @@ impl<C: PackedCodec> Packed<C> {
                 }
                 i
             }
-            // A fresh field has no wire data or cached encoding to invalidate.
-            empty @ None => empty.insert(Box::new(PackedInner {
-                wire: None,
-                decoded: OnceLock::from(Vec::new()),
-                encoded: OnceLock::new(),
-            })),
+            // A fresh field has no cached encoding or wire data. Initialize
+            // its empty vector in place, just as for a collected setter.
+            empty @ None => {
+                let inner = empty.insert(Box::default());
+                inner.decoded = OnceLock::from(Vec::new());
+                inner
+            }
         };
         i.decoded.get_mut().expect("packed decoded")
     }
