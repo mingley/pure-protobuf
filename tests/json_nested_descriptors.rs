@@ -245,6 +245,50 @@ fn oneof_null_and_ignored_enum_follow_the_same_order_at_every_depth() {
 }
 
 #[test]
+fn empty_root_matches_whitespace_and_still_rejects_trailing_input() {
+    let empty = pbrs::json::parse("{}").unwrap();
+    for input in ["{}", " { }\n"] {
+        assert_eq!(pbrs::json::parse(input).unwrap(), empty);
+        assert!(
+            decode(input, false)
+                .unwrap()
+                .serialize()
+                .unwrap()
+                .is_empty()
+        );
+    }
+    for input in ["{}{}", "{}0", "{}x"] {
+        assert!(pbrs::json::parse(input).is_err());
+        assert!(decode(input, true).is_err());
+    }
+}
+
+#[test]
+fn escaped_root_names_survive_lookahead_and_oneof_buffering() {
+    for input in [
+        r#"{"scal\u0061r":7,"by\u004eame":{},"child":{}}"#,
+        r#"{"by_name":{},"\u0063hild":{},"scalar":7}"#,
+    ] {
+        for ignore in [false, true] {
+            let msg = decode(input, ignore).unwrap();
+            assert_eq!(msg.get_singular(5), Some(&Value::Int32(7)));
+            assert!(msg.get_singular(1).is_some());
+        }
+    }
+    for input in [
+        r#"{"by\u004eame":{},"child":{},"by_name":{}}"#,
+        r#"{"by_name":{},"\u0063hild":{},"by\u004eame":{}}"#,
+        r#"{"é":0,"child":{},"\u00e9":1}"#,
+        r#"{"\u0024serde_json::private::Number":"42"}"#,
+        r#"{"scalar":7,"bad\uD800":1}"#,
+    ] {
+        for ignore in [false, true] {
+            assert!(decode(input, ignore).is_err(), "{input}");
+        }
+    }
+}
+
+#[test]
 fn ignored_keys_are_unique_after_unescaping_and_preserve_the_depth_limit() {
     for input in [
         r#"{"x":null,"y":{},"\u0078":3}"#,

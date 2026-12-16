@@ -12,6 +12,7 @@ use crate::error::{ParseError, SerializeError};
 use crate::string::{ProtoBytes, ProtoString};
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map as JsonMapInner, Number, Value as JsonInner};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
@@ -300,16 +301,19 @@ pub(crate) fn decode(
         return decode_message(desc, &parse_json_no_dup(json)?, ignore_unknown, pool);
     }
     let mut msg = DynamicMessage::new(desc.clone());
-    let mut de = serde_json::Deserializer::from_str(json);
-    de.deserialize_map(RootMessage {
-        desc: &desc,
-        msg: &mut msg,
-        ignore_unknown,
-        pool: pool.as_ref(),
-    })
-    .map_err(|_| ParseError::new("invalid json"))??;
-    de.end()
-        .map_err(|_| ParseError::new("trailing json data"))?;
+    // An empty object has no names to resolve or values to stream.
+    if json != "{}" {
+        let mut de = serde_json::Deserializer::from_str(json);
+        de.deserialize_map(RootMessage {
+            desc: &desc,
+            msg: &mut msg,
+            ignore_unknown,
+            pool: pool.as_ref(),
+        })
+        .map_err(|_| ParseError::new("invalid json"))??;
+        de.end()
+            .map_err(|_| ParseError::new("trailing json data"))?;
+    }
     if let Some(p) = pool {
         msg.set_pool(p);
     }
@@ -335,6 +339,34 @@ impl<T: Ord> SeenFields<T> {
     }
 }
 
+// serde_json can lend us unescaped names. It reuses the scratch buffer
+// for escaped names. Only own keys when inserting into a JSON object.
+struct FieldName;
+
+impl<'de> de::DeserializeSeed<'de> for FieldName {
+    type Value = Cow<'de, str>;
+
+    fn deserialize<D: Deserializer<'de>>(self, de: D) -> Result<Self::Value, D::Error> {
+        de.deserialize_str(self)
+    }
+}
+
+impl<'de> Visitor<'de> for FieldName {
+    type Value = Cow<'de, str>;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("a JSON field name")
+    }
+
+    fn visit_borrowed_str<E>(self, name: &'de str) -> Result<Self::Value, E> {
+        Ok(Cow::Borrowed(name))
+    }
+
+    fn visit_str<E>(self, name: &str) -> Result<Self::Value, E> {
+        Ok(Cow::Owned(name.to_owned()))
+    }
+}
+
 struct RootMessage<'a> {
     desc: &'a MessageDescriptor,
     msg: &'a mut DynamicMessage,
@@ -350,7 +382,7 @@ impl<'de> Visitor<'de> for RootMessage<'_> {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-        let Some(first) = map.next_key::<String>()? else {
+        let Some(first) = map.next_key_seed(FieldName)? else {
             return Ok(Ok(()));
         };
         if first == NUMBER_MARKER {
@@ -378,7 +410,7 @@ impl<'de> Visitor<'de> for RootMessage<'_> {
                         return Ok(Err(ParseError::new("duplicate json field")));
                     }
                     map.next_value::<IgnoredJson>()?;
-                    next = map.next_key()?;
+                    next = map.next_key_seed(FieldName)?;
                     continue;
                 };
                 Some(field)
@@ -386,7 +418,7 @@ impl<'de> Visitor<'de> for RootMessage<'_> {
                 None
             };
             let JsonNoDup(value) = map.next_value()?;
-            next = map.next_key()?;
+            next = map.next_key_seed(FieldName)?;
             // Fail on repeated names before constructing child messages.
             if next.as_ref().is_some_and(|k| *k == key) {
                 return Ok(Err(ParseError::new("duplicate json key")));
@@ -406,7 +438,7 @@ impl<'de> Visitor<'de> for RootMessage<'_> {
             }
             // Only oneof members can interact. Preserve their map order.
             if field.oneof_index.is_some() {
-                oneofs.insert(key, value);
+                oneofs.insert(key.into_owned(), value);
             } else if value.is_object() && next.is_some() {
                 pending = Some((field, value));
             } else if let Err(e) = decode(field, &value) {
@@ -434,6 +466,9 @@ impl<'de> Visitor<'de> for RootMessage<'_> {
 const NUMBER_MARKER: &str = "$serde_json::private::Number";
 
 fn parse_json_no_dup(s: &str) -> Result<Json, ParseError> {
+    if s == "{}" {
+        return Ok(Json::Object(JsonMap::new()));
+    }
     let mut de = serde_json::Deserializer::from_str(s);
     let v = JsonNoDup::deserialize(&mut de).map_err(|_| ParseError::new("invalid json"))?;
     de.end()
@@ -483,7 +518,7 @@ impl<'de> Visitor<'de> for IgnoredJson {
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self, A::Error> {
         let mut keys = SeenFields::default();
-        while let Some(key) = map.next_key::<String>()? {
+        while let Some(key) = map.next_key_seed(FieldName)? {
             if keys.first.is_none() && key == NUMBER_MARKER {
                 read_number(&mut map)?;
                 return Ok(self);
@@ -552,19 +587,15 @@ impl<'de> Visitor<'de> for JsonNoDupVisitor {
         Ok(Json::Array(arr))
     }
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Json, A::Error> {
-        let Some(first) = map.next_key::<String>()? else {
-            return Ok(Json::Object(JsonMap::new()));
-        };
-        if first == NUMBER_MARKER {
-            return read_number(&mut map).map(Json::Number);
-        }
         let mut obj = JsonMap::new();
-        let first_v: JsonNoDup = map.next_value()?;
-        obj.insert(first, first_v.0);
-        while let Some(k) = map.next_key::<String>()? {
+        while let Some(key) = map.next_key_seed(FieldName)? {
+            if obj.is_empty() && key == NUMBER_MARKER {
+                return read_number(&mut map).map(Json::Number);
+            }
+            let key = key.into_owned();
             let JsonNoDup(v) = map.next_value()?;
-            // A duplicate discards the whole object, so we can check the replaced value.
-            if obj.insert(k, v).is_some() {
+            // A duplicate discards the whole object, so we can replace it.
+            if obj.insert(key, v).is_some() {
                 return Err(de::Error::custom("duplicate json key"));
             }
         }
