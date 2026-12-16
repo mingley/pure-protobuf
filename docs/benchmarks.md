@@ -50,12 +50,12 @@ can stay unread. `Large` encode measured **2.94–3.07×** on unchanged
 messages with a reusable buffer. `Large` decode was closest at
 **1.10–1.18×**, followed by `Nested` decode at **1.17–1.18×**.
 
-[Reading every field](evidence/sx-child-windows/README.md#generated-api-results)
-changes the result. Skipping temporary shared views cut `Nested`
-full-read p50 by **9.46%** in two paired rechecks. In the separate
-three-driver screen pbrs still took **862 ns vs Prost's 691 ns**.
-The wider change slowed `Large` slice forwarding, so its parser
-retains the existing views.
+[Reading every field at `f85ece5`](evidence/sx-inline-strings/README.md)
+changes the result. On shared `Nested` input, regenerated bindings
+cut p50 from **861.5 to 671 ns** vs **691 ns** for Prost. None of
+the six pairs reached 2×. Prost led on slice reads and on shared
+`Large` reads. The [cold child experiment](evidence/sx-record-read/README.md)
+stays on hold because it slowed slice forwarding.
 
 The new [packed `uint32` reader](evidence/sx-count-read/README.md#where-the-requests-went)
 cut first-read requests from **1,025 to 1,000**. It lowered first-read

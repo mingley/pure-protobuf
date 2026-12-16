@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Regenerating with `owned_message_fields(true)` avoids temporary shared
+  input views for short children whose strings fit inline. On the
+  [SX Nested full read](docs/evidence/sx-inline-strings/README.md),
+  local p50 fell from 861.5 to 671 ns. Larger strings keep their
+  existing sharing behavior.
+
 - Google-generated Rust bindings now replace a repeated value without
   moving its neighbors. In a [local kernel benchmark](docs/evidence/kernel-indexed-set/README.md),
   changing the first of 256 fixed64 values took 3.55 ns of CPU, down from

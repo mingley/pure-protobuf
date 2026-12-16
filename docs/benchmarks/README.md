@@ -322,7 +322,15 @@ pbrs at [`853f2df`](../evidence/sx-child-windows/README.md#standard-sx-results) 
 | Large decode | 215,329.79 / 253,574.33 | 1.178× | 222,938.20 / 246,298.03 | 1.105× | 1.088–1.345× |
 | Large encode | 25,606.13 / 78,675.13 | 3.073× | 26,164.66 / 77,031.45 | 2.944× | 2.879–3.150× |
 
-Decode parses and drops the message. Encode reuses a buffer and an unchanged message. Numbers can forward packed bytes without reading each value. [Full reads](../evidence/sx-child-windows/README.md#generated-api-results) can favor Prost.
+Decode parses and drops the message. Encode reuses a buffer and an unchanged message. Numbers can forward packed bytes without reading each value.
+
+**What if I read every field?** [Regenerated bindings at `f85ece5`](../evidence/sx-inline-strings/README.md) took 671 ns to parse and read a shared Nested message, down from 861.5 ns. These are single-operation p50s from six driver orders on one host.
+
+| Parse and read | pbrs | Prost 0.14.6 | Ratio |
+| --- | ---: | ---: | ---: |
+| Nested · shared input | 671 ns | 691 ns | 1.03× |
+| Nested · slice | 656 ns | 641 ns | 0.98× |
+| Large · shared input | 286.4 µs | 275.5 µs | 0.96× |
 
 ### gRPC server vs. Tonic 0.14.9
 
