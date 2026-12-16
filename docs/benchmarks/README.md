@@ -80,20 +80,25 @@ the first encode took **76 vs 969 ns**, decode and sum took **248 vs
 767 ns**, and building from scratch took **100 vs 57 ns**. pbrs can
 reuse packed data after parsing. A fresh build cannot.
 
-**Packed IDs.** The [latest 17-case test](../evidence/packed-setter-20261216/README.md)
-compares `5fbe8bb` with Prost 0.14.4. Building 16 IDs fell from 45.23 to
-31.82 ns. pbrs can defer reading values, so the second row includes their
-sum. Both parse rows and repeated encoding of 16 IDs reached 2× in all 16
-pairs. The higher parse ratios since the [prior test](../evidence/packed-split-20261216/README.md)
-reflect slower Prost measurements. The setter change left pbrs parse
-instruction counts unchanged.
+**Packed IDs.** The [17-case run at `e251466`](../evidence/packed-push-20261216/README.md)
+compares generated messages with Prost 0.14.4. Pushing the first ID
+fell from 26.99 to 24.10 ns. A separate runtime-sized 256-ID setter
+took 1.62% more CPU in a longer check. Both parse rows and repeated
+encoding of 16 IDs reached 2× in all 16 pairs. The second row forces
+a full read of the decoded values.
+
+This build omits bundled conformance messages. It uses the same generated
+sources as the [default build](../evidence/packed-setter-20261216/README.md).
+Only the first push changed in this test. Compare the two builds within
+each study.
 
 | Operation | pbrs ns | Prost ns | Prost / pbrs |
 | --- | ---: | ---: | ---: |
-| Parse 256 IDs and drop | **72.28** | 890.24 | 12.39× |
-| Parse and sum all 256 IDs | **248.79** | 928.22 | 3.64× |
-| Build 256 IDs from a constant range | 81.45 | **54.67** | 0.67× |
-| Build 16 IDs from a constant range | 31.82 | **8.54** | 0.26× |
+| Parse 256 IDs and drop | **72.01** | 896.63 | 12.39× |
+| Parse and sum all 256 IDs | **239.75** | 908.16 | 3.76× |
+| Build 256 IDs from a constant range | 80.79 | **52.88** | 0.66× |
+| Build 16 IDs from a constant range | 31.38 | **8.32** | 0.26× |
+| Push one ID into a fresh message | 24.10 | **20.11** | 0.85× |
 
 **Building a nested message.** In a [separate eight-case comparison](../evidence/child-setters/README.md)
 on `8c5b24b`, generated setters reduced median CPU for building a

@@ -11,8 +11,9 @@
   returns `UNIMPLEMENTED` for Health Watch. The connection stays available
   and the [client stops checking it](pbrs-grpc/tests/lb_health.rs).
 - `pbrs` reduces the cost of [building packed fields](docs/evidence/packed-setter-20261216/README.md)
-  and skips rebuilding an empty encoding cache on mutation. Existing
-  generated bindings pick up the change with a runtime update.
+  and [pushing the first value](docs/evidence/packed-push-20261216/README.md).
+  Mutation skips rebuilding an empty encoding cache. Existing generated
+  bindings pick up these changes with a runtime update.
 - `pbrs` generated [child setters](docs/guides/codegen.md#replace-a-child-message)
   reuse storage on replacement. Update the runtime with the generator before
   regenerating checked-in code. Older generated code continues to work.

@@ -89,7 +89,7 @@ def packed_sizes():
 
 
 def packed():
-    path = EVIDENCE / "packed-setter-20261216/paired.csv.gz"
+    path = EVIDENCE / "packed-push-20261216/paired.csv.gz"
     with gzip.open(path, "rt") as f:
         yield from setter_pairs(f, packed_sizes(), 16, "packed IDs")
 
@@ -103,7 +103,8 @@ def packed_table():
     for case, label in (("parse256", "Parse 256 IDs and drop"),
                         ("read256", "Parse and sum all 256 IDs"),
                         ("constset256", "Build 256 IDs from a constant range"),
-                        ("constset16", "Build 16 IDs from a constant range")):
+                        ("constset16", "Build 16 IDs from a constant range"),
+                        ("push1", "Push one ID into a fresh message")):
         samples = data[case]
         a, b = (median(series) / sizes[case] for series in zip(*samples, strict=True))
         faster = "**{:.2f}**"
