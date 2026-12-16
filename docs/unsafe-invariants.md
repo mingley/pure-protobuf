@@ -152,6 +152,12 @@ header and still occupy distinct slots. Changing a value replaces its slot.
 Only the collection's own store may release a box on replacement. Headers
 in arena storage stay live until the owning arena drops.
 
+Cloning an array copies a slice directly only after checking that every
+slot is a scalar or empty. A block of non-null byte slots gets fresh
+destination storage or the shared static empty header. A partial or mixed
+block falls back to copying individual slots, including nested messages.
+No source arena header is transferred to the clone.
+
 `InnerProtoString::into_raw_parts` returns that owning arena with its `StringView` instead of leaking the buffer.
 
 #### Pointer Provenance Invariant

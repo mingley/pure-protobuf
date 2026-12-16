@@ -478,6 +478,78 @@ impl<T> MessagePtr<T> {
     }
 }
 
+fn clone_array(src: &RawArrayInner, arena: &Arena) -> FieldKind {
+    let items = clone_array_items(&src.items.borrow(), arena);
+    FieldKind::Repeated(arena.alloc_array_with_items(items))
+}
+
+fn clone_array_items(source: &[FieldKind], arena: &Arena) -> Vec<FieldKind> {
+    if matches!(source.first(), Some(FieldKind::Bytes(_))) {
+        if source.len() >= super::arena::BYTE_BLOCK {
+            return clone_byte_items(source, arena);
+        }
+        return source
+            .iter()
+            .map(|&item| match item {
+                FieldKind::Bytes(p) if !p.is_null() => {
+                    // SAFETY: the source holds the header through the copy.
+                    FieldKind::Bytes(arena.alloc_bytes(unsafe { (*p).clone() }))
+                }
+                _ => clone_field_kind(item, arena),
+            })
+            .collect();
+    }
+    // Do not shallow-copy any pointer variants, even in a mixed array.
+    if source.iter().all(|item| {
+        matches!(
+            item,
+            FieldKind::Empty
+                | FieldKind::I32(_)
+                | FieldKind::I64(_)
+                | FieldKind::U32(_)
+                | FieldKind::U64(_)
+                | FieldKind::F32(_)
+                | FieldKind::F64(_)
+                | FieldKind::Bool(_)
+        )
+    }) {
+        return source.to_vec();
+    }
+    source.iter().map(|x| clone_field_kind(*x, arena)).collect()
+}
+
+// Each repeated value normally owns a separate allocation for its header.
+// Reuse the decoded block layout for a fresh copy, even after the source
+// has been edited. The destination owns every nonempty byte independently.
+#[inline(never)]
+fn clone_byte_items(mut source: &[FieldKind], arena: &Arena) -> Vec<FieldKind> {
+    use super::arena::BYTE_BLOCK;
+    static EMPTY: Vec<u8> = Vec::new();
+    let mut items = Vec::with_capacity(source.len());
+    'blocks: while let Some((group, rest)) = source.split_first_chunk::<BYTE_BLOCK>() {
+        let mut values: [&[u8]; BYTE_BLOCK] = [&[]; BYTE_BLOCK];
+        for (slot, value) in group.iter().zip(&mut values) {
+            let FieldKind::Bytes(p) = *slot else {
+                break 'blocks;
+            };
+            // SAFETY: each header is static or held by the live source
+            // collection or its arena for the duration of the copy.
+            let Some(bytes) = (unsafe { p.as_ref() }) else {
+                break 'blocks;
+            };
+            *value = bytes;
+        }
+        if values.iter().all(|v| v.is_empty()) {
+            items.extend([FieldKind::Bytes(&EMPTY); BYTE_BLOCK]);
+        } else {
+            arena.append_byte_block(values, &mut items);
+        }
+        source = rest;
+    }
+    items.extend(source.iter().map(|item| clone_field_kind(*item, arena)));
+    items
+}
+
 fn clone_field_kind(fk: FieldKind, arena: &Arena) -> FieldKind {
     match fk {
         FieldKind::Bytes(p) if !p.is_null() => unsafe {
@@ -486,17 +558,8 @@ fn clone_field_kind(fk: FieldKind, arena: &Arena) -> FieldKind {
         },
         FieldKind::Msg(p) if !p.is_null() => FieldKind::Msg(kernel_clone_msg(p, arena)),
         FieldKind::Repeated(p) if !p.is_null() => {
-            let np = arena.alloc_array();
-            unsafe {
-                let items = (*p)
-                    .items
-                    .borrow()
-                    .iter()
-                    .map(|x| clone_field_kind(*x, arena))
-                    .collect();
-                *(*np).items.borrow_mut() = items;
-            }
-            FieldKind::Repeated(np)
+            // SAFETY: the source array stays live through the deep copy.
+            unsafe { clone_array(&*p, arena) }
         }
         FieldKind::Map(p) if !p.is_null() => {
             let np = arena.alloc_map();
@@ -551,7 +614,7 @@ fn copy_msg(dst: *mut MsgData, src: *mut MsgData, arena: &Arena) {
                     *slot = FieldKind::Msg(child);
                 }
                 FieldKind::Repeated(p) if !p.is_null() => {
-                    *slot = clone_field_kind(FieldKind::Repeated(p), arena);
+                    *slot = clone_array(&*p, arena);
                 }
                 FieldKind::Map(p) if !p.is_null() => {
                     *slot = clone_field_kind(FieldKind::Map(p), arena);
@@ -886,5 +949,90 @@ mod tests {
         let mut encoded = Vec::new();
         encode_slot(&string_field(true), kind, &mut encoded);
         assert_eq!(encoded, [0x0a, 4, b'b', b'e', b't', b'a']);
+    }
+
+    fn cloned_items(src: &Arena, dst: &Arena, items: Vec<FieldKind>) -> Vec<FieldKind> {
+        let raw = src.alloc_array();
+        let len = items.len();
+        // SAFETY: the fresh array is exclusively held and src owns all live handles.
+        unsafe { *(*raw).items.borrow_mut() = items };
+        let FieldKind::Repeated(copy) = clone_field_kind(FieldKind::Repeated(raw), dst) else {
+            panic!("expected a cloned array");
+        };
+        assert_ne!(copy, raw);
+        // SAFETY: the destination owns this array and its copied handles.
+        let array = unsafe { copy.as_ref() }.unwrap();
+        assert!(Rc::ptr_eq(&array.owner().unwrap(), &dst.inner));
+        let slots = array.items.borrow();
+        assert_eq!(slots.len(), len);
+        slots.clone()
+    }
+
+    #[test]
+    fn cloned_empty_blocks_share_one_header_across_arenas() {
+        let src = Arena::new();
+        let first = Arena::new();
+        let second = Arena::new();
+        let empty = src.alloc_bytes(Vec::new());
+        let items = vec![FieldKind::Bytes(empty); crate::runtime::arena::BYTE_BLOCK];
+        let a = cloned_items(&src, &first, items.clone());
+        let b = cloned_items(&src, &second, items);
+        let FieldKind::Bytes(header) = a[0] else {
+            panic!("expected bytes");
+        };
+        assert_ne!(header, empty);
+        // SAFETY: the first destination remains live.
+        assert!(unsafe { header.as_ref() }.unwrap().is_empty());
+        for item in a.iter().chain(&b) {
+            assert!(matches!(item, FieldKind::Bytes(p) if *p == header));
+        }
+    }
+
+    #[test]
+    fn cloning_an_incomplete_byte_block_preserves_the_whole_suffix() {
+        use crate::runtime::arena::BYTE_BLOCK as N;
+        use FieldKind::{Bytes, Repeated, U64};
+
+        for stop in [Bytes(std::ptr::null()), U64(u64::MAX)] {
+            let src = Arena::new();
+            let dst = Arena::new();
+            let child = src.alloc_array();
+            let payload = |i| if i == 0 { vec![] } else { vec![i as u8] };
+            let mut items: Vec<_> = (0..2 * N)
+                .map(|i| Bytes(src.alloc_bytes(payload(i))))
+                .collect();
+            items[N + 2] = stop;
+            items.push(Repeated(child));
+            let copy = cloned_items(&src, &dst, items);
+            assert!(matches!(copy[2 * N], Repeated(p) if p != child && !p.is_null()));
+            drop(src);
+            for (i, &slot) in copy[..2 * N].iter().enumerate() {
+                if i == N + 2 {
+                    match stop {
+                        Bytes(_) => assert!(matches!(slot, Bytes(p) if p.is_null())),
+                        _ => assert!(matches!(slot, U64(u64::MAX))),
+                    }
+                } else {
+                    let Bytes(p) = slot else {
+                        panic!("lost slot {i}")
+                    };
+                    // SAFETY: each header is static or owned by the live dst.
+                    assert_eq!(unsafe { p.as_ref() }.unwrap(), &payload(i));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cloned_scalar_slots_preserve_float_bits() {
+        use FieldKind::{Empty, F32, F64, I32};
+        let nan = 0x7ff8_0000_0000_0042;
+        let slots = vec![F32(-0.0), F64(f64::from_bits(nan)), I32(-7), Empty];
+        let copy = cloned_items(&Arena::new(), &Arena::new(), slots);
+        let [F32(zero), F64(value), I32(-7), Empty] = copy.as_slice() else {
+            panic!("unexpected scalar slots");
+        };
+        assert_eq!(zero.to_bits(), (-0.0f32).to_bits());
+        assert_eq!(value.to_bits(), nan);
     }
 }

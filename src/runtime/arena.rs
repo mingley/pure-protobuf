@@ -206,8 +206,12 @@ impl Arena {
     }
 
     pub(crate) fn alloc_array(&self) -> *const RawArrayInner {
+        self.alloc_array_with_items(Vec::new())
+    }
+
+    pub(super) fn alloc_array_with_items(&self, items: Vec<FieldKind>) -> *const RawArrayInner {
         self.inner.borrow_mut().arrays.insert(RawArrayInner {
-            items: RefCell::new(Vec::new()),
+            items: RefCell::new(items),
             strs: RefCell::new(Vec::new()),
             owner: Rc::downgrade(&self.inner).into(),
         })
