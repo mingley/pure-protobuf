@@ -708,16 +708,21 @@ fn clone_byte_run(source: &[FieldKind], arena: &Arena) -> Option<Vec<FieldKind>>
         // SAFETY: the immutable source holds every non-null header for the copy.
         unsafe { p.as_ref() }
     };
-    // Check the entire run before allocating. An all-empty block needs no
-    // headers. Mixed arrays and null pointers take the ordinary copy path.
-    for group in source.chunks(BYTE_BLOCK) {
+    // Check fixed-size blocks and then the tail before allocating.
+    // Mixed tags, nulls and entirely empty blocks need the fallback.
+    let check = |block: &[FieldKind]| {
         let mut nonempty = false;
-        for slot in group {
+        for slot in block {
             nonempty |= !payload(slot)?.is_empty();
         }
-        if !nonempty {
-            return None;
-        }
+        nonempty.then_some(())
+    };
+    let mut blocks = source.chunks_exact(BYTE_BLOCK);
+    for group in blocks.by_ref() {
+        check(group)?;
+    }
+    if !blocks.remainder().is_empty() {
+        check(blocks.remainder())?;
     }
     // Two samples keep a short prefix of repeats from selecting the
     // grouping pass on a mostly distinct run. The samples only choose
@@ -736,7 +741,21 @@ fn clone_byte_run(source: &[FieldKind], arena: &Arena) -> Option<Vec<FieldKind>>
     }
     let values = source
         .iter()
-        .map(|slot| payload(slot).expect("checked header").clone())
+        .map(|slot| {
+            let bytes = payload(slot).expect("checked header");
+            // A known length lets the compiler inline a short copy.
+            // Each destination still owns its own Vec, even when two
+            // distinct headers refer to equal bytes.
+            macro_rules! copy_short {
+                ($($len:literal),*) => {
+                    match bytes.len() {
+                        $($len => bytes.first_chunk::<$len>().expect("matched length").to_vec(),)*
+                        _ => bytes.clone(),
+                    }
+                };
+            }
+            copy_short!(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
+        })
         .collect();
     Some(arena.with_byte_run(values, |headers| {
         headers
@@ -1241,6 +1260,39 @@ mod tests {
                 .all(|s| matches!(s, Bytes(p) if std::ptr::eq(*p, &EMPTY_BYTES)))
         );
         assert!(matches!(copy[last], Bytes(p) if !std::ptr::eq(p, &data[last])));
+    }
+
+    #[test]
+    fn byte_run_copies_short_widths_and_validates_the_entire_last_block() {
+        use FieldKind::{Bytes, Repeated, U64};
+
+        // Exercise every width in complete blocks and in three partial tails.
+        for tail in [0..0, 0..6, 6..12, 12..18] {
+            let src = Arena::new();
+            let dst = Arena::new();
+            let mut slots = Vec::new();
+            let mut expected = Vec::new();
+            for len in (0..=17u8).cycle().take(MIN_BYTE_RUN).chain(tail) {
+                slots.push(Bytes(src.alloc_bytes((0..len).collect())));
+                expected.extend([10, len]);
+                expected.extend(0..len);
+            }
+            let copy = clone_byte_run(&slots, &dst).unwrap();
+            // Earlier nonempty values must not hide an invalid last slot.
+            let last = slots.len() - 1;
+            for stop in [Bytes(std::ptr::null()), U64(42)] {
+                slots[last] = stop;
+                assert!(clone_byte_run(&slots, &dst).is_none());
+            }
+            slots[last / BYTE_BLOCK * BYTE_BLOCK..].fill(Bytes(&EMPTY_BYTES));
+            assert!(clone_byte_run(&slots, &dst).is_none());
+
+            drop(src);
+            let kind = Repeated(dst.alloc_array_with_items(copy));
+            let mut encoded = Vec::new();
+            encode_slot(&string_field(true), kind, &mut encoded);
+            assert_eq!(encoded, expected);
+        }
     }
 
     #[test]
