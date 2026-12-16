@@ -10989,7 +10989,8 @@
    "evidence": [
     "6c5f9b290db469f08a4c1d2a6556ab7c768dd639 against 83af17c6c29a5597b75e1623f5946dbc2ed82c1d. Replay python3 -B docs/evidence/kernel-indexed-set/timing.py. Dev-loop 16 balanced blocks. First of 256 fixed64 values fell from 101.25 to 3.55 ns of CPU. Generic C upb 35.1 took 3.17 ns and checked typed C took 1.63 ns. No pair of 208 reached 2× typed C.",
     "All 52 wire comparisons matched. Replacing one word used 53 instructions at every fixed position with zero heap requests. All 72 wider parse heap controls and 21 instruction controls matched or improved. The initial mixed-1 increase was removed by reusing resolved field information on first array installation.",
-    "404 library and integration tests and all 248 shared output tests passed. Reproduced a hole when an external byte owner unwound during replacement, then verified unchanged wire on the same generated consumer. Preserve checked mutation and compare held vs fresh accessors next. Byte-header cleanup remains a separate cost."
+    "404 library and integration tests and all 248 shared output tests passed. Reproduced a hole when an external byte owner unwound during replacement, then verified unchanged wire on the same generated consumer. Preserve checked mutation and compare held vs fresh accessors next. Byte-header cleanup remains a separate cost.",
+    "At f8556fb00f47b50ee6c5919c052c0961af454785 native conformance passed 5,631 binary/JSON and 909 text cases per run. The strict Google-generated gate still fails for skips and recommended extension 133. All 6,540 case names and response categories agree with the 83af17c control and recorded peer. See docs/evidence/kernel-indexed-set/README.md#conformance. UK-12 remains open."
    ]
   },
   {

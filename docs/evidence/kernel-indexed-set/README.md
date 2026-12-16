@@ -93,6 +93,29 @@ All 21 profiled parse controls matched or improved. Heap request counts,
 requested bytes and frees matched on [all 72 fixtures before](base.jsonl)
 and [after](new.jsonl). Each fixture also round-tripped.
 
+## Conformance
+
+On [f8556fb](https://github.com/mingley/pure-protobuf/commit/f8556fb00f47b50ee6c5919c052c0961af454785),
+which has the same runtime as the timing build, the
+[native testee](new/native.json) passed 5,631 binary/JSON and 909 text
+cases in each of three runs.
+
+The strict Google-generated gate **still fails**. The
+[before](base/rust-out.json) and [after](new/rust-out.json) runs agreed on
+all counts and failure names. Both required runs passed upstream with
+2,834 successes, 2,796 binary/JSON skips and all 909 text cases skipped.
+The repository requires full coverage. Enforcing recommendations also
+failed on [invalid UTF-8 in extension 133](../../upb.md#protobuf-conformance-by-rust-backend).
+In verbose mode, all 6,540 case names and response categories on each
+revision matched the [recorded reference](../kernel-google-conformance-20261207/cases.csv.gz).
+Category agreement includes skips.
+
+```sh
+./scripts/test-rust-out-shared.sh
+./scripts/conformance.sh --testee native
+./scripts/conformance.sh --testee rust-out  # exits 1 on both revisions
+```
+
 ## Replay
 
 Local dev-loop run on December 16, 2026. Shared Linux x86-64 VM, AMD EPYC
