@@ -354,8 +354,13 @@ fn decode_field(
         return Ok(());
     }
     if f.repeated && !f.is_map {
-        let arr = unsafe { ptr.get_or_create_mutable_array_at_index(idx as u32, context.arena) }
-            .ok_or_else(|| ParseError::new("array alloc"))?;
+        // The decoder already resolved the field's presence rules. Reuse
+        // them when installing the first array, as for decoded scalars.
+        let arr = unsafe { ptr.get_array_at_index(idx as u32) }.unwrap_or_else(|| {
+            let arr = context.arena.alloc_array();
+            ptr.set_decoded_slot(idx, f, FieldKind::Repeated(arr));
+            arr
+        });
         // Protobuf readers accept both forms regardless of the packed option.
         if packable && wire == WIRE_LEN {
             let payload = read_len_bytes(buf, pos)?;

@@ -35,59 +35,79 @@ pub(crate) fn kernel_array_push<T: 'static>(
     arena: Option<&Arena>,
     enum_codec: Option<super::KernelEnumCodec<T>>,
 ) {
+    write_array_value(raw, value, arena, enum_codec, None);
+}
+
+#[inline]
+fn write_array_value<T: 'static>(
+    raw: RawRepeatedField,
+    value: T,
+    arena: Option<&Arena>,
+    enum_codec: Option<super::KernelEnumCodec<T>>,
+    index: Option<usize>,
+) {
     use std::any::TypeId;
+    // SAFETY: the repeated mutator keeps the array live and holds the
+    // exclusive borrow. Each pointer read checks the concrete type first
+    // and transfers ownership once, forgetting the original value.
     unsafe {
         let arr = &*raw;
-        if let Some(codec) = enum_codec {
-            arr.items
-                .borrow_mut()
-                .push(FieldKind::I32(codec.into_i32(value)));
+        let mut items = arr.items.borrow_mut();
+        // Check bounds before converting an enum or adopting a child arena.
+        let mut slot = index.map(|i| &mut items[i]);
+        let mut store_bytes = |bytes: &[u8]| {
+            // Free any array-owned header before retaining the new one.
+            // Otherwise a replacement could grow a full header vector.
+            if let Some(old) = slot.as_deref_mut() {
+                release_bytes(&arr.strs, std::mem::replace(old, FieldKind::Empty));
+            }
+            FieldKind::Bytes(retain_bytes(&arr.strs, bytes.to_vec()))
+        };
+        let item = if let Some(codec) = enum_codec {
+            FieldKind::I32(codec.into_i32(value))
         } else if TypeId::of::<T>() == TypeId::of::<ProtoString>() {
             let s = std::ptr::read(&value as *const T as *const ProtoString);
             std::mem::forget(value);
-            arr.items.borrow_mut().push(FieldKind::Bytes(retain_bytes(
-                &arr.strs,
-                s.as_bytes().to_vec(),
-            )));
+            store_bytes(s.as_bytes())
         } else if TypeId::of::<T>() == TypeId::of::<i32>() {
             let v = std::ptr::read(&value as *const T as *const i32);
             std::mem::forget(value);
-            arr.items.borrow_mut().push(FieldKind::I32(v));
+            FieldKind::I32(v)
         } else if TypeId::of::<T>() == TypeId::of::<i64>() {
             let v = std::ptr::read(&value as *const T as *const i64);
             std::mem::forget(value);
-            arr.items.borrow_mut().push(FieldKind::I64(v));
+            FieldKind::I64(v)
         } else if TypeId::of::<T>() == TypeId::of::<bool>() {
             let v = std::ptr::read(&value as *const T as *const bool);
             std::mem::forget(value);
-            arr.items.borrow_mut().push(FieldKind::Bool(v));
+            FieldKind::Bool(v)
         } else if TypeId::of::<T>() == TypeId::of::<ProtoBytes>() {
             let s = std::ptr::read(&value as *const T as *const ProtoBytes);
             std::mem::forget(value);
-            arr.items.borrow_mut().push(FieldKind::Bytes(retain_bytes(
-                &arr.strs,
-                s.as_bytes().to_vec(),
-            )));
+            store_bytes(s.as_bytes())
         } else if TypeId::of::<T>() == TypeId::of::<u32>() {
             let v = std::ptr::read(&value as *const T as *const u32);
             std::mem::forget(value);
-            arr.items.borrow_mut().push(FieldKind::U32(v));
+            FieldKind::U32(v)
         } else if TypeId::of::<T>() == TypeId::of::<u64>() {
             let v = std::ptr::read(&value as *const T as *const u64);
             std::mem::forget(value);
-            arr.items.borrow_mut().push(FieldKind::U64(v));
+            FieldKind::U64(v)
         } else if TypeId::of::<T>() == TypeId::of::<f32>() {
             let v = std::ptr::read(&value as *const T as *const f32);
             std::mem::forget(value);
-            arr.items.borrow_mut().push(FieldKind::F32(v));
+            FieldKind::F32(v)
         } else if TypeId::of::<T>() == TypeId::of::<f64>() {
             let v = std::ptr::read(&value as *const T as *const f64);
             std::mem::forget(value);
-            arr.items.borrow_mut().push(FieldKind::F64(v));
+            FieldKind::F64(v)
         } else {
-            arr.items
-                .borrow_mut()
-                .push(adopt_owned_msg(value, arena, &arr.owner));
+            adopt_owned_msg(value, arena, &arr.owner)
+        };
+        if let Some(slot) = slot {
+            *slot = item;
+        } else {
+            items.push(item);
         }
     }
 }
@@ -108,13 +128,7 @@ pub(crate) unsafe fn kernel_repeated_set<T: 'static>(
     value: T,
     enum_codec: Option<super::KernelEnumCodec<T>>,
 ) {
-    let arr = unsafe { &*raw };
-    let old = arr.items.borrow_mut().remove(index);
-    release_bytes(&arr.strs, old);
-    kernel_array_push(raw, value, None, enum_codec);
-    let mut items = arr.items.borrow_mut();
-    let last = items.pop().unwrap();
-    items.insert(index, last);
+    write_array_value(raw, value, None, enum_codec, Some(index));
 }
 
 pub(crate) unsafe fn kernel_repeated_get_mut<'msg, T: crate::proxied::MutProxied + 'static>(

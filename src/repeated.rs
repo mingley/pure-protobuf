@@ -974,14 +974,26 @@ mod tests {
     }
 
     #[test]
-    #[should_panic]
     #[cfg(pbrs_std)]
-    fn arena_backed_set_rejects_an_invalid_index() {
+    fn arena_backed_set_preserves_other_slots_and_rejects_invalid_indices() {
         let arena = crate::runtime::Arena::new();
         let raw = arena.alloc_array();
         // SAFETY: raw is owned by arena and exclusively borrowed by values,
         // whose lifetime ends before its arena is dropped.
         let mut values: RepeatedMut<'_, i32> = unsafe { RepeatedMut::from_raw_inner(raw) };
-        values.set(0, 7);
+        assert!(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| values.set(0, 7))).is_err()
+        );
+        values.extend([10, 20, 30, 40]);
+        values.set(0, 11);
+        values.set(2, 31);
+        values.set(3, 41);
+        assert_eq!(values.iter().collect::<Vec<_>>(), [11, 20, 31, 41]);
+
+        let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            values.set(4, 99);
+        }));
+        assert!(failed.is_err());
+        assert_eq!(values.iter().collect::<Vec<_>>(), [11, 20, 31, 41]);
     }
 }

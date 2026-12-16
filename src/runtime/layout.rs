@@ -363,6 +363,7 @@ impl<T> MessagePtr<T> {
         self.set_slot(index, FieldKind::Repeated(value), true);
     }
 
+    #[inline]
     pub unsafe fn get_or_create_mutable_array_at_index(
         self,
         index: u32,
@@ -371,9 +372,15 @@ impl<T> MessagePtr<T> {
         if let Some(p) = unsafe { self.get_array_at_index(index) } {
             return Some(p);
         }
+        Some(self.init_array_at_index(index, arena))
+    }
+
+    // Keep first allocation out of the generated accessor's populated path.
+    #[inline(never)]
+    fn init_array_at_index(self, index: u32, arena: &Arena) -> RawRepeatedField {
         let p = arena.alloc_array();
-        unsafe { self.set_array_at_index(index, p) };
-        Some(p)
+        self.set_slot(index, FieldKind::Repeated(p), true);
+        p
     }
 
     pub unsafe fn get_map_at_index(self, index: u32) -> Option<RawMap> {

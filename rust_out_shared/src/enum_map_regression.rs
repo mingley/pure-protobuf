@@ -218,3 +218,57 @@ fn closed_sparse_enum_descriptor_accepts_all_named_signed_numbers() {
         assert_eq!(msg.serialize().unwrap(), wire);
     }
 }
+
+#[test]
+fn repeated_set_keeps_neighbors_and_owns_replacements() {
+    use crate::unittest_rust_proto::{
+        TestAllTypes,
+        test_all_types::{NestedEnum as E, NestedMessage},
+    };
+
+    let mut seed = TestAllTypes::new();
+    for (index, name) in ["", "b", "c", "d", "e"].into_iter().enumerate() {
+        seed.repeated_fixed64_mut().push(index as u64);
+        seed.repeated_nested_enum_mut().push(E::Foo);
+        seed.repeated_string_mut().push(name);
+        seed.repeated_bytes_mut().push(name.as_bytes());
+        seed.repeated_nested_message_mut()
+            .push_default()
+            .set_bb(index as i32);
+    }
+
+    // Start with parsed slots, including the shared empty byte header.
+    let mut edited = TestAllTypes::parse(&seed.serialize().unwrap()).unwrap();
+    for (index, name) in [(0, "α"), (2, "γ"), (4, "ε")] {
+        let mut child = NestedMessage::new();
+        child.set_bb(10 + index as i32);
+        edited.repeated_fixed64_mut().set(index, 10 + index as u64);
+        edited.repeated_nested_enum_mut().set(index, E::Neg);
+        edited.repeated_string_mut().set(index, name);
+        edited.repeated_bytes_mut().set(index, name.as_bytes());
+        edited.repeated_nested_message_mut().set(index, child);
+    }
+
+    let wire = edited.serialize().unwrap();
+    let copy = edited.clone();
+    drop(edited);
+    let parsed = TestAllTypes::parse(&wire).unwrap();
+    for msg in [&copy, &parsed] {
+        let words = [10_u64, 1, 12, 3, 14];
+        assert!(msg.repeated_fixed64().iter().eq(words));
+        assert!(
+            msg.repeated_nested_message()
+                .iter()
+                .map(|m| m.bb())
+                .eq(words.map(|n| n as i32))
+        );
+        assert!(
+            msg.repeated_nested_enum()
+                .iter()
+                .eq([E::Neg, E::Foo, E::Neg, E::Foo, E::Neg])
+        );
+        let names = ["α", "b", "γ", "d", "ε"].map(str::as_bytes);
+        assert!(msg.repeated_string().iter().map(|s| s.as_bytes()).eq(names));
+        assert!(msg.repeated_bytes().iter().eq(names));
+    }
+}
