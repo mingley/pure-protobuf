@@ -9,21 +9,25 @@ and the HTTP/2 transport independently.
 <a id="performance-and-stack-selection"></a>
 ## Benchmarks
 
-[**All results, versions and raw data**](docs/benchmarks/README.md) · [Reproduce](docs/benchmarks/running.md) · [Performance gaps](docs/gap-audit.md)
+[**All results, versions and raw data**](docs/benchmarks/README.md) · [2× target](docs/benchmarks/README.md#target-coverage) · [Reproduce](docs/benchmarks/running.md) · [Performance gaps](docs/gap-audit.md)
 
 | Local measurements · Dec 14–16, 2026 | pbrs | Peer |
 | --- | ---: | ---: |
 | [Encode 256 packed IDs after parsing](docs/benchmarks/README.md#generated-rust) | **76 ns** | 969 ns Prost |
 | [Build those IDs from scratch](docs/benchmarks/README.md#generated-rust) | 100 ns | **57 ns** Prost |
+| [Parse 256 booleans, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | **242 ns** | 576 ns C upb |
+| [Parse 256 fixed64, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | 284 ns | **105 ns** C upb |
 | [SX protobuf, both driver orders](docs/benchmarks/README.md#sx-workloads) | **10 wins** | 0 Prost wins |
-| [Unary gRPC, both endpoints](docs/benchmarks/README.md#grpc-with-the-same-codec) | **57,691 RPC/s** | 34,222 RPC/s Tonic |
-| [Unary gRPC, p99](docs/benchmarks/README.md#grpc-with-the-same-codec) | **320 µs** | 508 µs Tonic |
-| [Four replies over TLS, p99](docs/benchmarks/README.md#grpc-with-the-same-codec) | 909 µs | **717 µs** Tonic |
+| [Unary gRPC, both endpoints](docs/benchmarks/README.md#grpc-with-the-same-codec) | **82,023 RPC/s** | 47,400 RPC/s Tonic |
+| [Unary gRPC, p99](docs/benchmarks/README.md#grpc-with-the-same-codec) | **259 µs** | 456 µs Tonic |
+| [Four replies, both endpoints](docs/benchmarks/README.md#grpc-with-the-same-codec) | 39,075 RPC/s | **43,048 RPC/s** Tonic |
+| [Four replies over TLS, p99](docs/benchmarks/README.md#grpc-with-the-same-codec) | 932 µs | **741 µs** Tonic |
 
 The gRPC rows use Prost on both sides, 1 KiB messages and eight calls in
-flight. Unary uses plaintext. SX uses reconstructed inputs. In the
+flight. All RPCs use plaintext unless marked TLS. SX uses reconstructed inputs. In the
 [broader 140-case survey](docs/benchmarks/README.md#generated-rust),
-pbrs led in 70 cases, Prost in 60, and 10 varied across runs.
+pbrs led in 70 cases, Prost in 60, and 10 varied across runs. Only 12
+cleared 2× in all three runs.
 
 <a id="quick-start-install-generate-use"></a>
 ## Quick start

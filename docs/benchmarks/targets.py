@@ -1,0 +1,255 @@
+"""Replay the local comparisons in docs/benchmarks/README.md from the repo root."""
+import argparse
+from collections import defaultdict
+import csv
+import gzip
+import hashlib
+from itertools import permutations, product
+import json
+import math
+from pathlib import Path
+from runpy import run_path
+from statistics import median
+
+EVIDENCE = Path("docs/evidence")
+SX = Path("bench/sx")
+PROST = "Prost 0.14.4"
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def ratios(metric, pairs):
+    """Ratios above one always favor pbrs. Pair before taking any summary."""
+    result = []
+    for ours, peer in pairs:
+        require(all(type(x) in (int, float) and math.isfinite(x) and x > 0 for x in (ours, peer)),
+                f"invalid {metric} pair")
+        value = ours / peer if metric == "throughput" else peer / ours
+        require(math.isfinite(value) and value > 0, "invalid ratio")
+        result.append(value)
+    require(result, "empty comparison")
+    return result
+
+
+def prost():
+    folder = EVIDENCE / "readme-20261214"
+    codec = run_path("tonic-bench/summary.py")
+    meta = json.loads((folder / "build-and-runs.json").read_text())
+    require(meta["commit"].startswith("754d694"), "unexpected survey revision")
+    runs = []
+    for n, job in zip(range(1, 4), meta["processes"], strict=True):
+        raw = gzip.decompress((folder / f"raw-{n}.json.gz").read_bytes())
+        require(n == job["repeat"] and hashlib.sha256(raw).hexdigest() == job["raw_sha256"],
+                "survey integrity check failed")
+        data = codec["read_report"](raw.decode())
+        require(data["allocation_counts"] is False and data["pbrs_prost_encode_output"] == "owned"
+                and data["pbrs_prost_mutation_output"] == "reused", "changed output contract")
+        rows = {(r["name"], r["detail"]): r for r in data["rows"]}
+        require(len(rows) == len(data["rows"]) == 32 and sum(not k[1] for k in rows) == 28
+                and (not runs or rows.keys() == runs[0].keys()), "incomplete Prost survey")
+        runs.append(rows)
+    for op, title in {**codec["OPERATIONS"], "mutated_enc": "Mutation + reuse"}.items():
+        for key in runs[0]:
+            if bool(key[1]) == (op == "mutated_enc"):
+                pairs = [[codec["sample_median"](run[key], f"{impl}_{op}") for impl in ("pbrs", "prost")]
+                         for run in runs]
+                suite = f"{PROST} · mutation" if key[1] else PROST
+                yield suite, title, " ".join(key).strip(), pairs
+
+
+def children():
+    folder = EVIDENCE / "child-setters"
+    cases = run_path(str(folder / "capture.py"))["cases"]
+    counts = {}
+    with (folder / "samples.csv").open() as f:
+        for row in csv.DictReader(f):
+            if row["mode"] != "cpu" or row["variant"] != "new":
+                continue
+            case = row["case"]
+            key = (case, int(row["block"]), row["peer"])
+            require(key not in counts and int(row["iters"]) == cases[case],
+                    "unexpected child comparison")
+            counts[key] = int(row["cpu_ns"])
+    require(len(counts) == len(cases) * 8 * 2, "incomplete child comparisons")
+    for case in cases:
+        pairs = [(counts[case, b, "pbrs"], counts[case, b, "prost"]) for b in range(8)]
+        yield f"{PROST} · nested", "CPU", case, pairs
+
+
+def kernel():
+    folder = EVIDENCE / "kernel-packed-decode"
+    reader = run_path(str(folder / "timing.py"))
+    sizes = reader["SIZES"]
+    runs = reader["read"](folder, sizes)
+    runs += reader["read"](folder / "focus", {k: sizes[k] for k in reader["FOCUS"]})
+    for case in sizes:
+        pairs = [(r["fast"][0], r["upb"][0]) for r in runs if r["case"] == case]
+        yield "C upb 35.1 · parse", "CPU", case, pairs
+
+    harness = run_path(str(EVIDENCE / "kernel-packed/upb-write/peer.py"))
+    path = EVIDENCE / "kernel-packed-writes/final-peer.jsonl"
+    pairs = defaultdict(list)
+    for line, (name, first) in zip(path.read_text().splitlines(), harness["schedule"](), strict=True):
+        r = json.loads(line)
+        require((r["case"], r["first"], r["n"]) == (name, first, harness["CASES"][name]),
+                "changed C upb schedule")
+        pairs[name].append((r["pbrs"], r["upb"]))
+    labels = {"f2-256": "fixed32", "f3-256": "fixed64", "f6-256": "bool", "mixed-256": "mixed"}
+    require(labels.keys() == pairs.keys(), "unexpected C upb cases")
+    for name, label in labels.items():
+        yield "C upb 35.1 · write", "CPU", label, pairs[name]
+
+
+def reflection():
+    folder = EVIDENCE / "reflection-json-keys"
+    blocks = []
+    keys = None
+    for path in (folder, folder / "repeat"):
+        data = json.loads(gzip.decompress((path / "data.json.gz").read_bytes()))
+        require(data["sources"][0].startswith("d42169f"), "unexpected reflection revision")
+        out = data["outcomes"]
+        valid = {k for k, v in out["before"].items() if v == out["peer"][k] != "err"}
+        require(len(out["before"]) == 89 and len(valid) == 76 and (keys is None or keys == valid),
+                "changed comparable outputs")
+        keys = valid
+        trial, = data["trials"]
+        for block, order in zip(trial["blocks"], permutations(("before", "after", "peer")), strict=True):
+            reads = block["reads"]
+            require(tuple(reads) == order and reads["peer"].keys() == keys, "changed reader schedule")
+            blocks.append(reads)
+    for case in sorted(keys):
+        for metric, idx in (("CPU", 1), ("p50", 3), ("p99", 4)):
+            pairs = []
+            for block in blocks:
+                a, b = (block[arm][case] for arm in ("before", "peer"))
+                require(a[0] == b[0] == 16384 and 0 < a[3] <= a[4] and 0 < b[3] <= b[4],
+                        "invalid reflection sample")
+                pairs.append((a[idx], b[idx]))
+            yield "prost-reflect 0.16.5", metric, case, pairs
+
+
+def rpc_pairs(group, name, rows, cpu=None, sx=False):
+    fields = {"throughput": "calls_per_s" if sx else "qps"}
+    fields.update({q: q + ("_us" if sx else "_ns") for q in ("p50", "p99")})
+    if cpu:
+        fields["CPU"] = cpu + ("_cpu_us_per_call" if sx else "_cpu_s")
+    for metric, field in fields.items():
+        yield group, metric, name, [(a[field], b[field]) for a, b in rows]
+
+
+def endpoints():
+    report = run_path(str(EVIDENCE / "grpc-endpoints-20261216/report.py"))
+    for mode, records, _ in report["load"]():
+        for shape in ("unary", "server_stream"):
+            for side, fixed in [*product(("client", "server"), ("tonic", "native")), ("both", None)]:
+                label = f"{mode} {shape}" + (f" fixed {fixed}" if fixed else "")
+                pairs = []
+                for block in range(1, 5):
+                    group = []
+                    for arm in ("native", "tonic"):
+                        client = fixed if side == "server" else arm
+                        server = fixed if side == "client" else arm
+                        group.append(records[block, shape, client, server, 16384])
+                    pairs.append(group)
+                yield from rpc_pairs(f"Tonic 0.14.6 · {side}", label, pairs, side if fixed else None)
+
+
+def sx():
+    codec = run_path(str(SX / "report.py"))
+    folder = EVIDENCE / "sx-child-windows/standard"
+    runs = []
+    for first in ("pbrs", "prost"):
+        lines = (folder / f"{first}-first.jsonl").read_text().splitlines()
+        for rep in codec["REPS"]:
+            order = [r["impl"] for r in map(json.loads, lines) if r["rep"] == rep]
+            require(len(order) == 20 and order[:10] == [first] * 10, "unexpected SX codec order")
+        runs.append(codec["read"](lines, "rust"))
+    for shape, op, _ in codec["cells"]("rust"):
+        pairs = [[run[shape, op, impl, rep] for impl in ("pbrs", "prost")]
+                 for run in runs for rep in codec["REPS"]]
+        yield "SX · Prost 0.14.6", "Time", f"{shape} {op}", pairs
+
+    server = run_path(str(SX / "server/report.py"))
+    client = run_path(str(SX / "client/report.py"))
+    srv = server["read"]((EVIDENCE / "sx-server/one-core.jsonl").read_text().splitlines())
+    cli = client["read"](list(map(json.loads, (EVIDENCE / "sx-client/one-core.jsonl").read_text().splitlines())),
+                         "tonic")
+    # The reporters validate the full timing and allocation schedules. Score only timing rows.
+    for key, *_ in server["report"](srv, ["1"]):
+        case = key[1:]
+        label = " ".join(case)
+        pairs = [[srv[(*key, p, "time", rep)] for p in ("pbrs", "tonic")] for rep in codec["REPS"]]
+        yield from rpc_pairs("SX · Tonic 0.14.9 server", label, pairs, "server", sx=True)
+        for peer, title in (("tonic", "Tonic 0.14.9 client"), ("loadgen", "raw h2")):
+            pairs = [[cli[case, p, "time", rep] for p in ("pbrs", peer)] for rep in codec["REPS"]]
+            yield from rpc_pairs(f"SX · {title}", label, pairs, "client" if peer == "tonic" else None, sx=True)
+
+
+def scores():
+    result = defaultdict(dict)
+    for suite in (prost, children, kernel, reflection, endpoints, sx):
+        for title, metric, case, pairs in suite():
+            group = result[title, metric]
+            require(case not in group, f"duplicate case {case}")
+            group[case] = ratios(metric, pairs)
+    return result
+
+
+def hits(values, threshold):
+    return f"{sum(v >= threshold for v in values)}/{len(values)}"
+
+
+def overview(results):
+    print("| Comparison | Measure | ≥2× every repeat | ≥3× every repeat | ≥2× pairs | p99 ≤ half every repeat |")
+    print("| --- | --- | ---: | ---: | ---: | ---: |")
+    for title in dict.fromkeys(t for t, _ in results):
+        metrics = {m: cases for (t, m), cases in results.items() if t == title}
+        key = next((m for m in ("throughput", "p50", "CPU") if m in metrics), None)
+        groups = [metrics[key]] if key else metrics.values()
+        values = [pairs for cases in groups for pairs in cases.values()]
+        floors = list(map(min, values))
+        pairs = [v for row in values for v in row]
+        tails = hits(list(map(min, metrics["p99"].values())), 2) if "p99" in metrics else "—"
+        print(f"| {title} | {key or 'time'} | {hits(floors, 2)} | {hits(floors, 3)} | {hits(pairs, 2)} | {tails} |")
+
+
+def table(results, details):
+    if details:
+        print("| Peer | Metric | Case | Paired median | Range | Faster pairs | ≥2× pairs | ≥3× pairs |")
+    else:
+        print("| Peer | Metric | Cases | Faster in all | ≥2× in all | ≥3× in all | ≥2× pairs | ≥3× pairs |")
+    print("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |")
+    for (title, metric), cases in results.items():
+        if details:
+            for case, values in sorted(cases.items(), key=lambda item: min(item[1])):
+                print(f"| {title} | {metric} | {case} | {median(values):.3f}× | "
+                      f"{min(values):.3f}–{max(values):.3f}× | {sum(r > 1 for r in values)}/{len(values)} "
+                      f"| {hits(values, 2)} | {hits(values, 3)} |")
+        else:
+            floors = [min(values) for values in cases.values()]
+            pairs = [r for values in cases.values() for r in values]
+            print(f"| {title} | {metric} | {len(cases)} | {sum(r > 1 for r in floors)} | "
+                  f"{sum(r >= 2 for r in floors)} | {sum(r >= 3 for r in floors)} | "
+                  f"{hits(pairs, 2)} | {hits(pairs, 3)} |")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    view = parser.add_mutually_exclusive_group()
+    view.add_argument("--cases", action="store_true", help="include every case, worst repeat first")
+    view.add_argument("--overview", action="store_true", help="compact Markdown for the benchmark overview")
+    args = parser.parse_args()
+    results = scores()
+    print("Local results only. Throughput uses pbrs / peer. Time, latency and CPU use peer / pbrs.")
+    print("A case counts only if every repeat meets the target before rounding. Pair counts show individual repeats.")
+    print("Latency at equal load, throughput at a shared p99 limit and independent-host qualification remain open.\n")
+    if args.overview:
+        overview(results)
+        survey = [row for (title, _), cases in results.items() if title == PROST for row in cases.values()]
+        counts = [hits(col, 2) for col in zip(*survey, strict=True)]
+        print(f"\nIn the three owned-output runs, {counts[0]}, {counts[1]} and {counts[2]} comparisons reached 2×.")
+    else:
+        table(results, args.cases)

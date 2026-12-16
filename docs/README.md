@@ -29,7 +29,7 @@ exercises unary, client-streaming, server-streaming and bidirectional calls.
 | Deploy and operate a service | [TLS, limits and shutdown](guides/production-service.md), [operations](guides/operations.md) |
 | Review runtime and generator changes | [Evidence guide](evidence/README.md) |
 | Check release readiness | [Release checklist](release-readiness.md), [recorded checks](status.md), [release policy](RELEASE.md), [changelog](../CHANGELOG.md) |
-| Compare native gRPC and Tonic with the same message codec | [Client and server results with Prost](evidence/grpc-endpoints-20261214/README.md), [benchmark commands](benchmarks/running.md), [all workloads including codec-only tests](benchmarks.md) |
+| Compare native gRPC and Tonic with the same message codec | [Client and server results with Prost](evidence/grpc-endpoints-20261216/README.md), [benchmark commands](benchmarks/running.md), [all workloads including codec-only tests](benchmarks.md) |
 | Evaluate the kernel, bindings or gRPC performance goals | [Targets and comparison rules](ROADMAP.md#goal-and-next-milestone), [measured results against upb, Prost and Tonic](scoreboard.md#product-goals), [current work queue](../TODO.md) |
 
 For exact API signatures, see [docs.rs/pbrs](https://docs.rs/pbrs),

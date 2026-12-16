@@ -1,18 +1,19 @@
 # Performance at a glance
 
-**December 16, 2026** · [Reproduce](running.md) · [SX commands](../../bench/sx/README.md) · [All studies](../benchmarks.md) · [Open gaps](../gap-audit.md)
+**December 16, 2026** · [2× target](#target-coverage) · [Reproduce](running.md) · [SX commands](../../bench/sx/README.md) · [All studies](../benchmarks.md) · [Open gaps](../gap-audit.md)
 
 | What you run | pbrs | Comparison | Result |
 | --- | ---: | ---: | --- |
 | [Generated Rust · 140 comparisons](#generated-rust) | **70 wins** | 60 Prost wins | 10 varied across runs |
 | [SX codec · 10 operations](#sx-workloads) | **10 wins** | 0 Prost wins | pbrs in both driver orders |
-| [gRPC client · unary against Tonic](#grpc-with-the-same-codec) | **44,151/s** | 34,222/s Tonic | pbrs-grpc |
-| [gRPC server · unary with a pbrs client](#grpc-with-the-same-codec) | **57,691/s** | 44,151/s Tonic | pbrs-grpc |
-| [gRPC server · four replies with a pbrs client](#grpc-with-the-same-codec) | 40,674/s | **40,792/s** Tonic | Tonic |
-| [gRPC over TLS · four replies, both ends](#grpc-with-the-same-codec) | 909 µs p99 | **717 µs** p99 Tonic | Tonic |
+| [gRPC client · unary against Tonic](#grpc-with-the-same-codec) | **58,188/s** | 47,400/s Tonic | pbrs-grpc |
+| [gRPC server · unary with a pbrs client](#grpc-with-the-same-codec) | **82,023/s** | 58,188/s Tonic | pbrs-grpc |
+| [gRPC server · four replies with a pbrs client](#grpc-with-the-same-codec) | 39,075/s | **48,645/s** Tonic | Tonic |
+| [gRPC over TLS · four replies, both ends](#grpc-with-the-same-codec) | 932 µs p99 | **741 µs** p99 Tonic | Tonic |
 | [SX server · one core](#grpc-server-vs-tonic-0149) | **7 wins** | 1 Tonic win | pbrs-grpc on all saturated cases |
 | [SX client · one core](#grpc-client-vs-tonic-0149) | **7 wins** | 1 Tonic win | Raw h2 also beat pbrs on 6 of 8 |
-| [Google wire kernel · packed writes](#google-wire-kernel) | 1 win | **3 C upb wins** | pbrs led on booleans |
+| [Google kernel · parse 256 booleans](#google-wire-kernel) | **242 ns** | 576 ns C upb | 2.33× on paired CPU |
+| [Google kernel · write 256 fixed64](#google-wire-kernel) | 209 ns | **175 ns** C upb | C upb |
 | [Reflection · 16 ignored fields, p50](#reflection) | 2,729 ns | **1,242 ns** prost-reflect | prost-reflect |
 
 Each row links to the last measured revision for that workload. These are
@@ -21,68 +22,114 @@ rates use plaintext and eight calls in flight. Higher
 rates and lower times are better. No workload has completed the
 [multi-host qualification](../benchmark-contract.md).
 
+## Target coverage
+
+Use [the report](targets.py) to find the biggest gaps. Run
+`python3 -B docs/benchmarks/targets.py --overview` to rebuild this table.
+Omit the flag for operations or use `--cases` for the slowest cases first.
+The minimum is 2× on every matching workload. We also track 3× as a stretch goal.
+
+Local results only. Throughput uses pbrs / peer. Time, latency and CPU use peer / pbrs.
+A case counts only if every repeat meets the target before rounding. Pair counts show individual repeats.
+Latency at equal load, throughput at a shared p99 limit and independent-host qualification remain open.
+
+| Comparison | Measure | ≥2× every repeat | ≥3× every repeat | ≥2× pairs | p99 ≤ half every repeat |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Prost 0.14.4 | time | 12/140 | 7/140 | 42/420 | — |
+| Prost 0.14.4 · mutation | time | 0/4 | 0/4 | 0/12 | — |
+| Prost 0.14.4 · nested | CPU | 0/8 | 0/8 | 0/64 | — |
+| C upb 35.1 · parse | CPU | 0/21 | 0/21 | 41/696 | — |
+| C upb 35.1 · write | CPU | 0/4 | 0/4 | 0/48 | — |
+| prost-reflect 0.16.5 | p50 | 0/76 | 0/76 | 0/912 | 0/76 |
+| Tonic 0.14.6 · client | throughput | 0/8 | 0/8 | 0/32 | 0/8 |
+| Tonic 0.14.6 · server | throughput | 0/8 | 0/8 | 0/32 | 0/8 |
+| Tonic 0.14.6 · both | throughput | 0/4 | 0/4 | 3/16 | 0/4 |
+| SX · Prost 0.14.6 | time | 4/10 | 2/10 | 24/60 | — |
+| SX · Tonic 0.14.9 server | throughput | 0/8 | 0/8 | 6/24 | 0/8 |
+| SX · Tonic 0.14.9 client | throughput | 0/8 | 0/8 | 0/24 | 0/8 |
+| SX · raw h2 | throughput | 0/8 | 0/8 | 0/24 | 0/8 |
+
+In the three owned-output runs, 14/140, 15/140 and 13/140 comparisons reached 2×.
+
+The [Prost survey](#generated-rust) includes one handwritten control.
+Mutation reuses a buffer. [Reflection](#reflection) covers the 76 inputs
+with matching output in both builds. [Endpoint swaps](#grpc-with-the-same-codec)
+keep the other endpoint and the codec fixed. Both means replacing the two
+endpoints together. [SX](#sx-workloads) uses reconstructed inputs. Raw h2
+sends a prebuilt frame.
+
 ## Generated Rust
 
 [December 14 · `754d694` · all 28 messages and 140 timings](../evidence/readme-20261214/README.md#all-28-message-fixtures) · [Reproduction](../evidence/readme-20261214/README.md#reproduce-the-comparison)
 
 A win means the same library was faster in all three processes. The last
-column counts pbrs wins by at least 3× in **each** process.
+two columns require the target margin in **each** process.
 
-| Operation | pbrs wins | Prost 0.14.4 wins | Mixed | ≥3× |
-| --- | ---: | ---: | ---: | ---: |
-| First encode after parsing | 18 | 8 | 2 | 3 |
-| Repeated encode | 16 | 8 | 4 | 1 |
-| Owned decode | 17 | 10 | 1 | 1 |
-| Decode and read all fields | 15 | 11 | 2 | 1 |
-| Build from scratch | 4 | 23 | 1 | 1 |
-| **Total** | **70** | **60** | **10** | **7** |
+| Operation | pbrs wins | Prost 0.14.4 wins | Mixed | ≥2× | ≥3× |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First encode after parsing | 18 | 8 | 2 | 4 | 3 |
+| Repeated encode | 16 | 8 | 4 | 2 | 1 |
+| Owned decode | 17 | 10 | 1 | 3 | 1 |
+| Decode and read all fields | 15 | 11 | 2 | 2 | 1 |
+| Build from scratch | 4 | 23 | 1 | 1 | 1 |
+| **Total** | **70** | **60** | **10** | **12** | **7** |
 
 For [256 packed IDs](../evidence/readme-20261214/README.md#protobuf-with-owned-output),
 the first encode took **76 vs 969 ns**, decode and sum took **248 vs
 767 ns**, and building from scratch took **100 vs 57 ns**. pbrs can
 reuse packed data after parsing. A fresh build cannot.
 
+**Building a nested message.** In a [separate eight-case comparison](../evidence/child-setters/README.md)
+on `8c5b24b`, generated setters reduced median CPU for building a
+depth-four message from 133 to 89 ns. Prost 0.14.4 took 28 ns.
+Depth eight fell from 294 to 202 ns against 65 ns for Prost.
+The original 140 comparisons above keep their own revision.
+
 ## gRPC with the same codec
 
-[December 14 · `240cf1a` · plaintext](../evidence/grpc-endpoints-20261214/README.md#plaintext) · [TLS](../evidence/grpc-endpoints-20261214/README.md#tls) · [All 16 endpoint combinations and resource counts](../evidence/grpc-endpoints-20261214/README.md)
+[December 16 · `a1ee165` · plaintext](../evidence/grpc-endpoints-20261216/README.md#plaintext) · [TLS](../evidence/grpc-endpoints-20261216/README.md#tls) · [All 16 endpoint pairings and resource counts](../evidence/grpc-endpoints-20261216/README.md)
 
-Both ends use Prost. The table compares two pbrs-grpc endpoints with
-two Tonic 0.14.6 endpoints. Each pair shows **pbrs / Tonic**. These
-are medians of four runs, with 1 KiB messages on one loopback
-connection, eight calls in flight. Latency includes final status.
+Both ends use Prost 0.14.4. Each pair below shows **pbrs-grpc / Tonic 0.14.6**
+when replacing both endpoints together. These are medians of four runs,
+with 1 KiB messages on one loopback connection and eight calls in flight.
+Latency includes final status. A stream counts as one RPC.
 
 | RPC | Successful RPC/s | p50 µs | p99 µs | Server CPU µs/RPC | Server allocations/RPC |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Plain unary | 57,691 / 34,222 | 133 / 210 | 320 / 508 | 7.9 / 37.8 | 7.7 / 37.2 |
-| Plain four replies | 40,674 / 32,536 | 174 / 230 | 580 / 576 | 25.3 / 37.8 | 16.9 / 45.2 |
-| TLS unary | 45,723 / 31,685 | 159 / 239 | 345 / 519 | 10.7 / 33.3 | 11.2 / 42.5 |
-| TLS four replies | 29,676 / 25,339 | 232 / 282 | 909 / 717 | 39.1 / 44.9 | 23.2 / 50.7 |
+| Plain unary | 82,023 / 47,400 | 87 / 144 | 259 / 456 | 7.6 / 24.7 | 7.7 / 37.2 |
+| Plain four replies | 39,075 / 43,048 | 159 / 166 | 828 / 470 | 28.1 / 28.4 | 17.2 / 45.2 |
+| TLS unary | 61,512 / 32,849 | 107 / 201 | 389 / 721 | 10.4 / 31.1 | 11.4 / 42.6 |
+| TLS four replies | 30,681 / 32,694 | 201 / 216 | 932 / 741 | 33.0 / 34.2 | 23.1 / 50.3 |
 
 **Changing one endpoint.** With a Tonic server, switching clients gave
-1.25× the unary throughput. With a pbrs client, switching servers gave
-1.51× on unary and 0.91× on four replies. These plaintext ratios are
-medians of paired runs, so they can differ from dividing the rates above.
+1.20× the unary throughput on plaintext. With a pbrs client, switching
+servers gave 1.36× on unary and 0.80× on four replies. The pbrs server
+had higher four-reply p99 for that client in all four plaintext and all
+four TLS blocks. These ratios use the median of paired runs.
 [Scheduled load](../evidence/grpc-endpoints-20261214/README.md#scheduled-load)
-did not establish equal-rate latency.
+remains a separate, open qualification.
 
 ## Google wire kernel
 
-[December 16 · `d42169f` · raw results](../evidence/kernel-fixed-storage/base-peer.jsonl) · [Build and replay](../evidence/kernel-fixed-storage/README.md)
+Google-generated Rust bindings vs direct C upb 35.1, December 16.
+These are **CPU ns per operation**. Each parse creates and drops a fresh
+message. Each write starts with a parsed message and a fresh output.
+The ratio is the median of paired C / Rust CPU times. Above 1 favors Rust.
 
-Google-generated Rust bindings and direct C upb 35.1 re-encoded the
-same parsed messages. These are median CPU nanoseconds per write in
-12 paired runs. The last column counts pairs with lower CPU for Rust.
+| Packed input | Parse pbrs / C | Parse ratio | Write pbrs / C | Write ratio |
+| --- | ---: | ---: | ---: | ---: |
+| 256 fixed32 | 244 / **93** | 0.37× | 145 / 148 | 1.01× |
+| 256 fixed64 | 284 / **105** | 0.36× | 209 / **175** | 0.82× |
+| 256 booleans | **242** / 576 | **2.33×** | **184** / 256 | 1.40× |
+| Mixed | 1,597 / **987** | 0.62× | 1,174 / **799** | 0.69× |
 
-| Packed message | pbrs ns | C upb ns | Rust wins |
-| --- | ---: | ---: | ---: |
-| 256 fixed32 | 320 | **143** | 0/12 |
-| 256 fixed64 | 427 | **169** | 0/12 |
-| 256 booleans | **205** | 247 | 11/12 |
-| Mixed | 2,180 | **774** | 0/12 |
-
-The [four-value writer experiment](../evidence/kernel-fixed-storage/README.md#why-hold-it)
-lost time on dense size queries. The table above uses the retained writer.
-[Decode, clone and field access](../scoreboard.md) have separate studies.
+[Parse · `96a1c6a`](../evidence/kernel-packed-decode/README.md) uses
+24 focused comparisons per input. Booleans cleared 2× in 22/24 pairs
+and 41/48 across both screens. The target table counts **both** screens.
+[Write · `0540385`](../evidence/kernel-packed-writes/README.md) uses 12
+pairs per input. The fixed32 interval spans 1× (0.95–1.02×).
+Each experiment changes just the named operation from `c1637bc`.
+[Clone and field access](../scoreboard.md#wire-kernel) are separate.
 
 ## Reflection
 
@@ -98,17 +145,19 @@ message with a warm descriptor pool. The [borrowed-name trial](../evidence/refle
 | 16 ignored integers | 2,729 / 1,242 | 3,335 / 1,357 | 39 / 18 |
 | Same input with escaped names | 2,850 / 1,512 | 4,242 / 2,213 | 41 / 20 |
 
-## Changes since the endpoint benchmarks
+<a id="changes-since-the-endpoint-benchmarks"></a>
+## Setup costs
 
 | Change | Before → after | Scope |
 | --- | ---: | --- |
 | [Client buffer](../evidence/cl-09a/README.md) | 4,608 → 1,152 B | Initial buffer on uploads and bidirectional calls |
 | [Deadline header](../evidence/cl-09b/README.md) | 10 → 9 allocations | Client side of a fresh unary call, 5 s timeout |
+| [Closed upload](../evidence/cl-09c/README.md) | 2 fewer allocations, 864 B saved | Client with 16 queued messages |
 | [Server handoff](../evidence/sv-09a/README.md) | 9 → 8 allocations | Opening a bidirectional RPC |
 | [Server stack](../evidence/sv-09b/README.md) | 11,016 → 4,088 B | Compiled bidirectional poll frame on x86-64 |
 
-These checks measure specific costs. A new same-host endpoint comparison
-is needed to establish the effect on throughput and tail latency.
+These checks isolate individual changes. The endpoint runs above measure
+unary and server streaming. They do not exercise upload buffering.
 
 ## SX workloads
 

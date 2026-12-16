@@ -18,9 +18,14 @@ SIZES = {
 }
 
 
-def schedule():
+FOCUS = ("f2-256", "f3-256", "f6-256", "mixed-256", "f6-1",
+                 "empty", "negative-first", "long-pair")
+
+
+def schedule(sizes=None):
+    sizes = SIZES if sizes is None else sizes
     rng = random.Random(SEED)
-    items = [(name, order) for order in permutations(ARMS) for name in SIZES]
+    items = [(name, order) for order in permutations(ARMS) for name in sizes]
     rng.shuffle(items)
     return items
 
@@ -40,14 +45,20 @@ def measure(root):
         print(json.dumps(row, separators=(",", ":")), flush=True)
 
 
-def report(root):
+def read(root, sizes):
     rows = [json.loads(s) for s in (root / "timing.jsonl").read_text().splitlines()]
-    for row, (name, order) in zip(rows, schedule(), strict=True):
-        assert row["case"] == name and row["n"] == SIZES[name]
-        assert list(row)[2:] == list(order)
+    for row, (name, order) in zip(rows, schedule(sizes), strict=True):
+        if row["case"] != name or row["n"] != sizes[name] or list(row)[2:] != list(order):
+            raise ValueError(f"unexpected decode measurement for {name}")
         for k in ARMS:
             cpu, p50, p99 = row[k]
-            assert cpu > 0 and 0 < p50 <= p99
+            if not (cpu > 0 and 0 < p50 <= p99):
+                raise ValueError(f"invalid {k} measurement for {name}")
+    return rows
+
+
+def report(root):
+    rows = read(root, SIZES)
     print("case, CPU ns before / repeat / after / C upb, paired repeat / before, "
           "before / after, C upb / after, wins vs before and C, 2x vs C, p50 and p99 wall ns per batch / n")
     for name, n in SIZES.items():
@@ -66,9 +77,7 @@ if __name__ == "__main__":
         raise SystemExit("Use Python without optimization")
     if "--focus" in sys.argv:
         sys.argv.remove("--focus")
-        names = ("f2-256", "f3-256", "f6-256", "mixed-256", "f6-1",
-                 "empty", "negative-first", "long-pair")
-        SIZES = {k: SIZES[k] for k in names}
+        SIZES = {k: SIZES[k] for k in FOCUS}
     if len(sys.argv) == 3 and sys.argv[1] == "measure":
         measure(Path(sys.argv[2]))
     else:

@@ -1,0 +1,110 @@
+"""Run from the repository root with python3 -B docs/benchmarks/test_targets.py."""
+from collections import defaultdict
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+from runpy import run_path
+import subprocess
+import sys
+import unittest
+from unittest.mock import patch
+
+import targets
+
+
+def report(*flags):
+    text = subprocess.check_output([sys.executable, "-B", targets.__file__, *flags], text=True)
+    rows = [line.strip("| ").split(" | ") for line in text.splitlines() if line.startswith("| ")]
+    return rows[2:]
+
+
+class Targets(unittest.TestCase):
+    def test_direction_and_rejected_values(self):
+        for metric in ("CPU", "p50", "p99", "Time"):
+            self.assertEqual(targets.ratios(metric, [(1, 2), (3, 1)]), [2, 1 / 3])
+        self.assertEqual(targets.ratios("throughput", [(1, 2), (3, 1)]), [0.5, 3])
+        for bad in ([], [(True, 1)], [(0, 1)], [(1, -2)], [(float("nan"), 1)], [(1, float("inf"))]):
+            with self.assertRaises(ValueError):
+                targets.ratios("CPU", bad)
+
+    def test_thresholds_precede_rounding_and_keep_p99_separate(self):
+        data = {("peer", "throughput"): {"near": [1.9999, 3, 3], "exact": [2, 2, 2]},
+                ("peer", "p99"): {"near": [1, 1, 1], "exact": [3, 1, 3]}}
+        output = StringIO()
+        with redirect_stdout(output):
+            targets.overview(data)
+        self.assertIn("| peer | throughput | 1/2 | 0/2 | 5/6 | 0/2 |", output.getvalue())
+
+    def test_truncated_kernel_and_repeated_codec_order(self):
+        reader = Path.read_text
+
+        def truncate(f):
+            return "\n".join(reader(f).splitlines()[:-1]) if f == path else reader(f)
+
+        for name in ("kernel-packed-writes/final-peer.jsonl", "kernel-packed-decode/timing.jsonl",
+                     "kernel-packed-decode/focus/timing.jsonl"):
+            path = targets.EVIDENCE / name
+            with self.subTest(path=path), patch.object(Path, "read_text", truncate):
+                with self.assertRaisesRegex(ValueError, "shorter than|longer than"):
+                    list(targets.kernel())
+        first = targets.EVIDENCE / "sx-child-windows/standard/pbrs-first.jsonl"
+        with patch.object(Path, "read_text", return_value=first.read_text()):
+            with self.assertRaisesRegex(ValueError, "codec order"):
+                list(targets.sx())
+
+    def test_fixed_server_pairs_and_whole_stack_are_distinct(self):
+        rows = {(title, metric, case): pairs for title, metric, case, pairs in targets.endpoints()}
+        fixed = rows["Tonic 0.14.6 · client", "throughput", "plaintext unary fixed tonic"]
+        both = rows["Tonic 0.14.6 · both", "throughput", "plaintext unary"]
+        server = rows["Tonic 0.14.6 · server", "throughput", "plaintext unary fixed native"]
+        for (nt, tt), (nn, control), (head, baseline) in zip(fixed, both, server, strict=True):
+            self.assertEqual((nt, tt, nn), (baseline, control, head))
+            self.assertNotEqual(nt, nn)
+
+    def test_tables_are_current_and_reject_a_previous_revision(self):
+        overview = subprocess.check_output([sys.executable, "-B", targets.__file__, "--overview"], text=True)
+        self.assertIn(overview.strip(), Path("docs/benchmarks/README.md").read_text())
+        folder = targets.EVIDENCE / "grpc-endpoints-20261216"
+        rpc = run_path(str(folder / "report.py"))
+        with self.assertRaisesRegex(ValueError, "wrong source"):
+            list(rpc["load"](targets.EVIDENCE / "grpc-endpoints-20261214"))
+        tables = StringIO()
+        with redirect_stdout(tables):
+            rpc["tables"]()
+        self.assertIn(tables.getvalue().strip(), (folder / "README.md").read_text())
+
+    def test_archive_round_trip(self):
+        # Reconstruct every summary count from the unaggregated CLI output.
+        groups = defaultdict(list)
+        for name, metric, case, _, _, *tallies in report("--cases"):
+            groups[name, metric].append([tuple(map(int, text.split("/"))) for text in tallies])
+        summary = report()
+        self.assertEqual(len(groups), len(summary))
+        for name, metric, cases, faster, two, three, pairs2, pairs3 in summary:
+            hits = groups[name, metric]
+            self.assertEqual(len(hits), int(cases))
+            for counts, expected in zip(zip(*hits), (faster, two, three), strict=True):
+                self.assertEqual(sum(n == d for n, d in counts), int(expected))
+            for idx, expected in ((1, pairs2), (2, pairs3)):
+                totals = [sum(col) for col in zip(*(row[idx] for row in hits))]
+                self.assertEqual("/".join(map(str, totals)), expected)
+        overview = report("--overview")
+        self.assertEqual({name for name, _ in groups}, {row[0] for row in overview})
+        for name, metric, two, three, pairs, tail in overview:
+            selected = [r for r in summary if r[0] == name and (metric == "time" or r[1] == metric)]
+            self.assertTrue(selected)
+            total = sum(int(r[2]) for r in selected)
+            for i, actual in ((4, two), (5, three)):
+                self.assertEqual(actual, f"{sum(int(r[i]) for r in selected)}/{total}")
+            # No cross-metric pooling. Each cell contributes only to its own peer and metric.
+            pair_counts = [sum(col) for col in zip(*(map(int, r[6].split("/")) for r in selected))]
+            self.assertEqual(pairs, "/".join(map(str, pair_counts)))
+            p99 = groups.get((name, "p99"))
+            if p99:
+                self.assertEqual(tail, f"{sum(row[1][0] == row[1][1] for row in p99)}/{total}")
+            else:
+                self.assertEqual(tail, "—")
+
+
+if __name__ == "__main__":
+    unittest.main()

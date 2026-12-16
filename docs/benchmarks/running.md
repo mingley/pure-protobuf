@@ -2,21 +2,39 @@
 
 [**Performance at a glance**](README.md) · [Detailed results](../benchmarks.md) · [Measurement rules](../benchmark-contract.md)
 
-To check the [December 14 Prost and Tonic tables](README.md#generated-rust) without a Rust
-build, run this command from the repository root with Python 3.12.
+## Find the largest gaps
+
+From the repository root, replay the [2× target table](README.md#target-coverage)
+with Python 3.12. These commands read the pinned captures locally without
+building crates or sending requests.
 
 ```sh
-python3 -B docs/evidence/readme-20261214/summary.py
+python3 -B docs/benchmarks/targets.py --overview
+python3 -B docs/benchmarks/targets.py
+python3 -B docs/benchmarks/targets.py --cases
 ```
 
-The report starts with 140 Prost comparisons, then shows gRPC throughput,
-latency, CPU and allocations for plaintext and TLS. Add `--codec-only`
-for just the Protobuf results or run
-`python3 -B docs/evidence/grpc-endpoints-20261214/report.py` for gRPC alone.
+The last command ranks each operation by its worst repeat. Start with a
+ratio below 1 to investigate a loss. A ratio of 2 means half the time or
+twice the successful throughput, depending on the metric. Compare latency
+and throughput separately.
+
+## Replay the source measurements
+
+Check the [December 14 Prost survey](README.md#generated-rust) and
+[December 16 Tonic comparison](README.md#grpc-with-the-same-codec) without
+a Rust build. Use the same commands after refreshing the tables.
+
+```sh
+python3 -B docs/evidence/readme-20261214/summary.py --codec-only
+python3 -B docs/evidence/grpc-endpoints-20261216/report.py
+python3 -B docs/benchmarks/test_targets.py
+```
 
 To collect fresh results, use the [Prost survey](../evidence/readme-20261214/README.md#rerun-locally)
-and the [gRPC comparison with Tonic](../evidence/grpc-endpoints-20261214/README.md#run-the-clients-and-servers).
-Each has a separate source revision and build procedure.
+and the [gRPC comparison with Tonic](../evidence/grpc-endpoints-20261216/README.md#reproduce).
+Each has a separate source revision and build procedure. The tests check
+the printed tables against the archived data.
 
 Run commands from the repository root with Rustup, Python 3 and `protoc`
 installed. Rustup selects Rust 1.100.0 for this checkout. When comparing

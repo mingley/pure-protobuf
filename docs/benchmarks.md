@@ -5,11 +5,13 @@
 | Comparison | Local result · December 14–16, 2026 |
 | --- | --- |
 | [Rust bindings vs Prost](benchmarks/README.md#generated-rust) | 70 pbrs wins, 60 Prost wins, 10 mixed |
-| [gRPC vs Tonic](benchmarks/README.md#grpc-with-the-same-codec) | Plain unary at eight in flight, 57,691 vs 34,222 RPC/s with p99 of 320 vs 508 µs |
+| [gRPC vs Tonic](benchmarks/README.md#grpc-with-the-same-codec) | Plain unary at eight in flight, 82,023 vs 47,400 RPC/s with p99 of 259 vs 456 µs |
 | [SX workloads](benchmarks/README.md#sx-workloads) | 26/50 measured against Rust peers, pending full same-host runs |
-| [Google kernel vs C upb](benchmarks/README.md#google-wire-kernel) | Rust won one of four packed writes |
+| [Google kernel vs C upb](benchmarks/README.md#google-wire-kernel) | 2.33× on boolean parse, 0.36× on fixed64 parse and 0.69× on mixed writes |
 | [Reflection vs prost-reflect](benchmarks/README.md#reflection) | 16 ignored fields took 2,729 vs 1,242 ns p50 |
 | [Setup costs](benchmarks/README.md#changes-since-the-endpoint-benchmarks) | Fewer deadline allocations and a smaller bidirectional poll frame |
+
+[**2× coverage by peer**](benchmarks/README.md#target-coverage) · [Parse](evidence/kernel-packed-decode/README.md) · [Write](evidence/kernel-packed-writes/README.md) · [Nested builders](evidence/child-setters/README.md) · [Upload buffers](evidence/cl-09c/README.md)
 
 ## SX results
 
@@ -77,13 +79,15 @@ also remains open.
 | --- | ---: | ---: | --- |
 | [Client upload buffer](evidence/cl-09a/README.md), default queue | 4,608 B | 1,152 B | Initial buffer only. Concurrent refill can cost one extra growth. |
 | [New upload / bidi RPC](evidence/sv-09a/README.md), server allocations | 8 / 9 | 7 / 8 | Poll frames grew by 704 / 3,856 B. Timing was inconclusive. |
-| [Kernel re-encode](evidence/kernel-packed/README.md), 256 packed fixed32 | 719 ns | 375 ns | CPU per write on a parsed Google-generated Rust message. |
+| [Closed upload](evidence/cl-09c/README.md), 16 queued 54-byte messages | 23 | 21 | Client allocation requests per upload. |
+| [Kernel re-encode](evidence/kernel-packed-writes/README.md), 256 packed fixed32 | 330 ns | 160 ns | Wall p50 of a fresh write on an already parsed message. |
+| [Kernel parse](evidence/kernel-packed-decode/README.md), 256 booleans | 1,005 ns | 242 ns | CPU per fresh parse and drop. |
 
-In a [separate timed run against C upb](evidence/kernel-packed/upb-write/README.md),
-the Rust kernel led on booleans at **1.19×**. C upb led on fixed32,
-fixed64 and mixed arrays. The target is 1.5× on each. The server
-allocation savings occur once per RPC. SX counts exchanges on open
-streams, so the setup savings cannot explain its throughput results.
+Against [C upb 35.1](benchmarks/README.md#google-wire-kernel), pbrs
+led on booleans at 2.33× for parse and 1.40× for write. Fixed32 writes
+were close. C still led on fixed64 and mixed messages. The target is
+2× on each. Server setup savings occur once per RPC. SX counts exchanges
+on open streams, so setup savings cannot explain its throughput results.
 
 ## Prost and Tonic results
 
@@ -95,16 +99,14 @@ of 140 comparisons. Prost won 60, and 10 varied. Decoding and summing
 reading a generated Person took 325 ns and 256 ns respectively.
 [All five operations and 28 fixtures](evidence/readme-20261214/README.md#all-28-message-fixtures)
 
-**gRPC · December 14, 2026** · [Source `240cf1a` and full matrix](evidence/grpc-endpoints-20261214/README.md)
+**gRPC · December 16, 2026** · [Source `a1ee165` and full matrix](evidence/grpc-endpoints-20261216/README.md)
 
 With Prost at both ends and eight calls in flight on plaintext loopback,
-pbrs-grpc completed 57,691 unary RPC/s at 320 µs p99. Tonic 0.14.6 completed
-34,222 at 508 µs p99. With the native client fixed and TLS enabled, the
-Tonic server had lower four-reply p99 in all four blocks. The
-[warmed comparison](evidence/grpc-endpoints-20261214/README.md#does-the-tls-delay-appear-before-the-first-reply)
-split four pairs each.
-[Compare endpoints, CPU and allocations](evidence/grpc-endpoints-20261214/README.md#plaintext)
-or [check scheduling lag before using the offered rates](evidence/grpc-endpoints-20261214/README.md#scheduled-load).
+pbrs-grpc completed 82,023 unary RPC/s at 259 µs p99. Tonic 0.14.6 completed
+47,400 at 456 µs p99. The native client saw lower four-reply p99 with
+the Tonic server in all eight plaintext and TLS blocks.
+[Compare CPU and allocations](evidence/grpc-endpoints-20261216/README.md#plaintext)
+or [check scheduling lag before using the earlier offered rates](evidence/grpc-endpoints-20261214/README.md#scheduled-load).
 
 **Runtime reflection · December 15, 2026** · [Real schemas at `2d78c9d`](evidence/reflection-field-maps/README.md) · [Parse controls at `073a4bf`](evidence/reflection-shared-cache/README.md)
 
