@@ -10,6 +10,27 @@
 use std::path::PathBuf;
 
 fn main() {
+    // The bench has its own workspace and version. Pin the crates actually
+    // selected by its lockfile, including the exact registry patch release.
+    println!("cargo:rerun-if-changed=Cargo.lock");
+    for (name, key) in [
+        ("pbrs", "RPC_BENCH_PBRS_VERSION"),
+        ("pbrs-grpc", "RPC_BENCH_PBRS_GRPC_VERSION"),
+        ("tonic", "RPC_BENCH_TONIC_VERSION"),
+    ] {
+        let package = format!("name = \"{name}\"");
+        let versions: Vec<_> = include_str!("Cargo.lock")
+            .split("[[package]]")
+            .filter(|entry| entry.lines().any(|line| line == package))
+            .flat_map(str::lines)
+            .filter_map(|line| line.strip_prefix("version = \"")?.strip_suffix('"'))
+            .collect();
+        let [version] = versions.as_slice() else {
+            panic!("expected exactly one {name} version in rpc-bench/Cargo.lock");
+        };
+        println!("cargo:rustc-env={key}={version}");
+    }
+
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let proto_dir = manifest.join("../proto");
     let testing = proto_dir.join("grpc/testing/test.proto");

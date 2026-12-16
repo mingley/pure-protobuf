@@ -28171,6 +28171,50 @@
    ]
   },
   {
+   "id": "SB-27s",
+   "title": "Report resolved library versions in RPC benchmark JSON",
+   "lane": "SB",
+   "milestone": "M0",
+   "size": "S",
+   "priority": "P1",
+   "executor": "small",
+   "status": "done",
+   "implementer": "Codex",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "rpc-bench/Cargo.lock",
+    "rpc-bench/src/report.rs",
+    "rpc-bench/tests/fairness.rs"
+   ],
+   "write": [
+    "rpc-bench/build.rs",
+    "rpc-bench/src/report.rs",
+    "rpc-bench/tests/fairness.rs",
+    "docs/benchmarks/running.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Report resolved pbrs, pbrs-grpc and Tonic versions alongside the tested transport, without hardcoding the registry patch or using the benchmark crate's version.",
+   "accept": [
+    "Reproduce on fairness --smoke before editing. Check the structured output for both transports against the locked dependencies. Keep historical artifacts intact."
+   ],
+   "checks": [
+    "rpc-bench-tests",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C1",
+    "D1"
+   ],
+   "relates": [
+    "BM-03"
+   ],
+   "evidence": [
+    "At 0196d06 the new assertion in the live --test fairness smoke failed on pbrs_version 0.1.0. SB-27s reads the three exact versions from rpc-bench/Cargo.lock when building. Older reports must use the corresponding lock and source SHA.",
+    "On dc54d01 with this change, native and Tonic server --port=0 plus client --shape=unary --quick produced four rows. Each transport and the native fairness --smoke source agreed with cargo metadata --locked --offline for pbrs 0.2.4, pbrs-grpc 0.1.3 and Tonic 0.14.6. The 226-test RPC harness suite and separate --no-default-features --test fairness passed. Version checks only, no speed claim."
+   ]
+  },
+  {
    "id": "PK-32i",
    "title": "Stabilize generated size calculations across code placements",
    "status": "done",

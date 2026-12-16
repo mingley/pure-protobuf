@@ -47,6 +47,18 @@ fn separate_process_mixed_load_preserves_outcomes_and_rejects_qualification() {
     assert_eq!(report["scenario_id"], "bulk_vs_small_streams");
     assert_eq!(report["mode"], "diagnostic_smoke");
     assert_eq!(report["peer_combination"], "native/native");
+    let source = &report["source"];
+    assert_eq!(source["peer_implementation"], "pbrs-grpc");
+    let lock = include_str!("../Cargo.lock").replace("\r\n", "\n");
+    for (name, field) in [
+        ("pbrs", "pbrs_version"),
+        ("pbrs-grpc", "peer_version"),
+        ("tonic", "tonic_version"),
+    ] {
+        let version = source[field].as_str().expect("reported crate version");
+        let entry = format!("[[package]]\nname = \"{name}\"\nversion = \"{version}\"");
+        assert!(lock.contains(&entry), "unexpected {field}: {version}");
+    }
     assert_eq!(report["qualification"]["qualified"], false);
     let contract: Value = serde_json::from_str(include_str!("../scenarios/fairness.json"))
         .expect("fairness contract");

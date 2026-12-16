@@ -87,9 +87,35 @@ cargo run --locked --release --manifest-path rpc-bench/Cargo.toml -- \
 
 Omit `--quick` to run the standard smoke benchmark. Both modes run the
 native and Tonic stacks in one process and print the tables and gate results.
-It saves the report even when a fairness or performance gate returns a failure.
-Short smoke timings are diagnostics; inspect the failing rows before drawing a
-performance conclusion.
+The harness saves the report even when a fairness or performance gate returns a failure.
+Inspect failing rows before drawing conclusions from short smoke timings.
+
+### Check which libraries ran
+
+The [benchmark lockfile](../../rpc-bench/Cargo.lock) selects the exact
+versions. Check `runs[].tool_pins` for the transport on each row. For
+`fairness --smoke` the same fields live under `source`. The native
+transport's `peer_version` is the version of `pbrs-grpc`. The Tonic
+transport reports the Tonic version. `pbrs_version` identifies the
+protobuf library in both cases.
+
+```sh
+python3 - "$bench_output/quick.json" <<'PYTHON'
+import json, sys
+with open(sys.argv[1]) as report:
+    pins = [row["tool_pins"] for row in json.load(report)["runs"]]
+for peer, version, pbrs in sorted({(p["peer_implementation"], p["peer_version"],
+                                    p["pbrs_version"]) for p in pins}):
+    print(f"{peer} {version}, pbrs {pbrs}")
+PYTHON
+```
+
+Earlier reports can show the benchmark executable's version in
+`pbrs_version` or stale transport versions. Check the lockfile at the
+recorded source revision when reading those archives.
+
+### Collect separate endpoint measurements
+
 Use separate endpoint processes for CPU attribution. The
 [official QPS runner](../../scripts/grpc-qps-interop.sh) additionally needs a
 Go or C++ driver and the pinned reference tools described in the RPC guide.

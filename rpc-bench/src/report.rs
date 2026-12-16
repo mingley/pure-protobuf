@@ -108,7 +108,7 @@ pub struct ToolPins {
     pub rustc_version: Option<String>,
     /// Peer implementation identifier (e.g. "pbrs-grpc", "tonic").
     pub peer_implementation: String,
-    /// Peer implementation version string (e.g. "0.1.0-alpha.1", "0.14.6").
+    /// Exact version of the selected transport crate.
     pub peer_version: String,
     /// In-tree `pbrs` crate version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -124,19 +124,20 @@ pub struct ToolPins {
 impl ToolPins {
     /// Detect available toolchain pins and peer versions.
     pub fn detect(transport: TransportMode, git_commit: impl Into<String>) -> Self {
+        let tonic = env!("RPC_BENCH_TONIC_VERSION");
         let (peer_implementation, peer_version) = match transport {
-            TransportMode::Native => ("pbrs-grpc".to_string(), "0.1.0-alpha.1".to_string()),
-            TransportMode::Tonic => ("tonic".to_string(), "0.14.6".to_string()),
+            TransportMode::Native => ("pbrs-grpc", env!("RPC_BENCH_PBRS_GRPC_VERSION")),
+            TransportMode::Tonic => ("tonic", tonic),
         };
 
         Self {
             git_commit: git_commit.into(),
             git_dirty: detect_git_dirty(),
             rustc_version: detect_rustc_version(),
-            peer_implementation,
-            peer_version,
-            pbrs_version: Some(env!("CARGO_PKG_VERSION").to_string()),
-            tonic_version: Some("0.14".to_string()),
+            peer_implementation: peer_implementation.to_string(),
+            peer_version: peer_version.to_string(),
+            pbrs_version: Some(env!("RPC_BENCH_PBRS_VERSION").to_string()),
+            tonic_version: Some(tonic.to_string()),
             profile: Some(
                 if cfg!(debug_assertions) {
                     "debug"

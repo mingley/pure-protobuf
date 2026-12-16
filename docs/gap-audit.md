@@ -142,6 +142,13 @@ Production transport uses the [in-tree backend derived from `h2` 0.4.19](../pbrs
 
 ### Endpoint performance
 
+**Verifying versions.** SB-27s fixes stale `rpc-bench` report fields
+identified in the [RX-10l smoke](evidence/rx-10l/README.md#how-much-did-the-observer-change).
+Native and Tonic clients now record the versions selected by the benchmark
+lockfile. Use [the JSON check](benchmarks/running.md#check-which-libraries-ran)
+and keep the source SHA with each result. For older runs consult the lock
+at the recorded SHA.
+
 [SB-27q · `a1ee165`](evidence/grpc-endpoints-20261216/README.md) completed
 1,048,576 timed and 98,304 allocation-counted RPCs without throttling.
 On plaintext, switching only the client against Tonic gave 1.20× unary
