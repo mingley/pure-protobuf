@@ -1,0 +1,92 @@
+--- a/pbrs-grpc/src/server/connection.rs
++++ b/pbrs-grpc/src/server/connection.rs
+@@ -371,6 +371,14 @@
+     } else {
+         crate::wire::timeout_from_headers(metadata.all_headers())
+     };
++    // Before dispatch, only the original header and the server cap can apply.
++    // Publish their minimum once, before dispatch sees the RPC.
++    let call_cancel = super::drain::CancelFlag::new();
++    if let Some(timeout) = crate::wire::soonest(accepted_peer_timeout, config.rpc_timeout()) {
++        let _deadline = call_cancel
++            .deadline
++            .tighten(accepted_at.checked_add(timeout));
++    }
+     // Native call shapes only need the URI and body. Metadata owns the
+     // admitted headers, and the optional tonic bridge uses the HTTP parts.
+     #[cfg(not(feature = "tonic"))]
+@@ -378,7 +386,7 @@
+     Rpc {
+         accepted_at,
+         accepted_peer_timeout,
+-        call_cancel: super::drain::CancelFlag::new(),
++        call_cancel,
+         request,
+         respond,
+         config,
+@@ -807,7 +815,6 @@
+                         facts,
+                         shared_headers,
+                     );
+-                    let _deadline = rpc.deadline();
+                     super::deadline::serve::<R, _>(dispatch, rpc).await;
+                 });
+             }
+--- a/pbrs-grpc/src/server/dispatch.rs
++++ b/pbrs-grpc/src/server/dispatch.rs
+@@ -199,18 +199,17 @@
+                 rpc.call_cancel.deadline.set_binlog(logger);
+             }
+         }
+-        if let Some(interceptor) = &self.interceptor {
+-            // Snapshot the cap before an interceptor can edit the metadata.
+-            let _deadline = rpc.deadline();
++        // Admission captured the cap. Only an interceptor can have edited the RPC.
++        let deadline = if let Some(interceptor) = &self.interceptor {
+             if let Err(status) = interceptor.intercept(&mut rpc) {
+                 rpc.reject(status);
+                 return SingleDispatch::Done;
+             }
+-        }
+-        if rpc
+-            .deadline()
+-            .is_some_and(|at| tokio::time::Instant::now() >= at)
+-        {
++            rpc.deadline()
++        } else {
++            rpc.call_cancel.deadline.at()
++        };
++        if deadline.is_some_and(|at| tokio::time::Instant::now() >= at) {
+             rpc.reject(crate::Status::deadline_exceeded());
+             return SingleDispatch::Done;
+         }
+--- a/pbrs-grpc/src/server/router.rs
++++ b/pbrs-grpc/src/server/router.rs
+@@ -1153,10 +1153,8 @@
+             rpc.binlog = Some(tap);
+         }
+         // Synchronous logging can consume the remaining budget too.
+-        if rpc
+-            .deadline()
+-            .is_some_and(|at| tokio::time::Instant::now() >= at)
+-        {
++        let mut deadline = rpc.call_cancel.deadline.at();
++        if deadline.is_some_and(|at| tokio::time::Instant::now() >= at) {
+             rpc.reject(Status::deadline_exceeded());
+             return RouterDispatch::Done;
+         }
+@@ -1165,11 +1163,10 @@
+                 rpc.reject(status);
+                 return RouterDispatch::Done;
+             }
++            // Re-evaluate edited metadata before checking the clock again.
++            deadline = rpc.deadline();
+         }
+-        if rpc
+-            .deadline()
+-            .is_some_and(|at| tokio::time::Instant::now() >= at)
+-        {
++        if deadline.is_some_and(|at| tokio::time::Instant::now() >= at) {
+             rpc.reject(Status::deadline_exceeded());
+             return RouterDispatch::Done;
+         }
