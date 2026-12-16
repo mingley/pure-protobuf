@@ -11,6 +11,10 @@ Google’s v35.1 runner drove its unchanged binary-only Rust test program agains
 
 The required runs exited 0 for both backends. The verbose repeats returned the same totals. Across binary/JSON and text, each produced 2,049 protobuf payloads, 786 parse errors and 3,705 skips. The official Rust test program skips non-protobuf input and non-protobuf output. Recommended enforcement exited 1 for both. No failure lists were supplied. [Per-run totals](suites.csv) · [Named cases and response variants](cases.csv.gz) · [pbrs required](logs/pbrs-required.txt) · [pbrs recommended](logs/pbrs-recommended.txt) · [Google required](logs/google-required.txt) · [Google recommended](logs/google-recommended.txt)
 
+The [December 16 rerun](../kernel-byte-runs/conformance.md) uses
+`bash scripts/conformance.sh --testee rust-out` for the current kernel.
+It reproduces the same skips and recommended failure.
+
 ## The recommended discrepancy
 
 For the `6cccf5a` core archive, the native testee passed all 6,540 cases in

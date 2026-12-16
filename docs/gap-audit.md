@@ -74,8 +74,8 @@ does not establish a win.
 
 | Scope | Result at the audited pins | Work remaining |
 | --- | --- | --- |
-| Native conformance test program | [QG-21](evidence/repeated-scalar-copy-20261212/README.md#conformance-with-a-partial-sdk) fixed missing Editions descriptors with partial SDKs. At [`c905720`](evidence/long-varint-20261212/conformance.json), the v35.1 runner passed all 6,540 cases on both required passes and the recommended pass. | Keep partial and complete SDK controls. Coverage stops at Edition 2023. Track the original Google test program separately below. |
-| Original Google conformance | The unmodified v35.1 Rust test program over the packaged kernel matched official Rust/C-upb on all 6,540 named response variants. Required binary/JSON had 2,834 successes and 2,796 skips. All 909 text cases were skipped. Recommended enforcement stopped on the Edition 2023 string-extension case. | UK-08/UK-12. The fixture's linked extension registry was empty. The same C decoder with the descriptor registered rejects the invalid string. Qualify registration, generated access and typed decode separately from native pbrs conformance. [Packaged results](evidence/kernel-google-conformance-20261207/candidate-6cccf5a.json) · [Registry controls](evidence/kernel-google-conformance-20261207/README.md) |
+| Native conformance test program | [QG-21](evidence/repeated-scalar-copy-20261212/README.md#conformance-with-a-partial-sdk) fixed missing Editions descriptors with partial SDKs. At [`6375859`](evidence/kernel-byte-runs/conformance.json), the v35.1 runner passed all 6,540 cases on both required passes and the recommended pass. | Keep partial and complete SDK controls. Coverage stops at Edition 2023. The Google-generated program has a separate result below. |
+| Original Google conformance | [UK-12a at `6375859`](evidence/kernel-byte-runs/conformance.md) runs the unmodified v35.1 Rust program. The new kernel matched official Rust/C-upb on all 6,540 response categories. Required binary/JSON had 2,834 successes and 2,796 skips. All 909 text cases were skipped. Recommended enforcement failed on an Edition 2023 string extension. | Run `bash scripts/conformance.sh --testee rust-out`. UK-08/UK-12 need generated extension registration and typed decode. The [C control](evidence/kernel-google-conformance-20261207/README.md) rejects the invalid string with its descriptor registered. Keep skips, recommended failures and native conformance separate. |
 | Per-field UTF-8 policy | **Tested for 35.1.** [UK-06a at `33901a6`](evidence/kernel-utf8-20261207/field-policy/README.md) matches Google Rust and C upb on 54/54 wires and 72/72 field decisions. Mixed string verification now travels with the field. Uniform string links stay null. | Keep same-address reconstruction, opposite map policies and external struct literals in the compatibility gate. Extend to newer generator pins before widening the support claim. |
 | Public API and release alignment | **Partial.** The archive and Google passed eight generated copy cases, including five previously broken cases. At `48df038`, the same v36.2 Google-generated string getter passed against both runtimes, including borrowing and malformed input. At `d8bc778`, [repeated-message iteration](upb.md#editing-repeated-messages) passed three original v36.2 tests and five additional cases on both runtimes. At `522198e`, [map membership](upb.md#checking-whether-a-map-has-a-key) passed Google’s integer test and two consumer tests on both runtimes. A missing key and a key set to zero now give different `contains_key` results. The local compatibility shim identifies as `protobuf 4.34.0-release` and the gencode version assertion has an empty body. Google requires an exact runtime/gencode match for Rust. | UK-11/UK-14/UK-19. Test ordinary applications with pinned compiler, generated sources, actual crate names and runtime versions. The v35.1 shared suite has Cargo adaptations. Keep original and adapted results distinct, and refresh ABI observations for v36.2. [Generated string getter](upb.md#reading-a-generated-string-as-utf-8) · [Copy controls](evidence/kernel-default-view-copy-20261207/README.md) · [Kernel compatibility](upb.md) · [Shim manifest](../grpc_remap/protobuf-shim/Cargo.toml) · [Version guard](../src/internal.rs) · [Google's runtime policy](https://protobuf.dev/support/cross-version-runtime-guarantee/#c-and-rust-specific-guarantees) · [Google release](https://github.com/protocolbuffers/protobuf/releases/tag/v36.2) |
 | Packed parse | [UK-07f · `c49f0fb`](evidence/kernel-packed-decode/by-value/README.md) improves 256 fixed64 CPU 1.23–1.25× over `141f243` but reaches just 0.44× C upb. Booleans cleared 2× C in 47/48 pairs then, [46/48 on `77dfd2d`](evidence/kernel-byte-runs/README.md). Both the [required-field shortcut](evidence/kernel-packed-decode/presence/README.md) and the [varint change](evidence/kernel-packed-decode/varint/README.md) slowed a list starting with −1. Both stayed out of the runtime. | Separate message setup from expanding fixed64 into 16-byte slots. Keep small inputs, split wires, malformed tails, field access, clone, edit and drop in the controls. |
@@ -231,18 +231,23 @@ The [scoreboard](scoreboard.md#current-standing) indexes all 52 categories: A1�
 
 ### Local compatibility checks on December 16
 
-On [`9c7aac7`](https://github.com/mingley/pure-protobuf/commit/9c7aac7e73a4ec1293f089a9eb5e0126dd9d8d27),
-[Google v35.1 conformance](evidence/cl-09e/conformance.json)
+On [`6375859`](https://github.com/mingley/pure-protobuf/commit/63758593405e5f7c3b908c608fbffb25bdfc23ed),
+[native conformance with Google's v35.1 runner](evidence/kernel-byte-runs/conformance.json)
 passed 5,631 binary/JSON and 909 text cases in each of three runs through
 Edition 2023. The same runtime passed 248 tests in 19 upstream Rust suites
 and one local suite with [seven documented exclusions](../scripts/test-rust-out-shared.sh).
 
-[Live gRPC checks](evidence/cl-09e/interop.json) used
+The [Google-generated run](evidence/kernel-byte-runs/conformance.md)
+has its own results. The strict command exits 1 on this revision.
+
+[Live gRPC checks](evidence/kernel-byte-runs/interop.json) used
 debug binaries on that runtime. These counts include repeated cases
 across directions. No run failed or needed a retry. Unsupported cases
 cover compression and Tonic client cancellation after the first reply.
 The broader 69-case registry above remains a separate requirement.
 Earlier runs cover
+[`9c7aac7` conformance](evidence/cl-09e/conformance.json)
+and [interop](evidence/cl-09e/interop.json),
 [`d253c78` conformance](evidence/packed-setter-20261216/conformance.json)
 and [interop](evidence/packed-setter-20261216/interop.json), plus
 [`8282bf9` conformance](evidence/kernel-packed-decode/by-value/conformance.json)

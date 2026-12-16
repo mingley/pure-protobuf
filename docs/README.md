@@ -11,7 +11,7 @@ exercises unary, client-streaming, server-streaming and bidirectional calls.
 |---|---|
 | Generate and use protobuf messages | [Generate your first message](guides/first-message.md) |
 | Send a protobuf update and apply it locally | [Encode once, reuse a buffer and merge typed or received data](guides/performance.md) |
-| Run Google's unmodified Rust bindings on a pure-Rust kernel | [Experimental kernel coverage](upb.md), [generated Rust, C upb and C++ comparisons](evidence/kernel-clone-20261207/README.md) |
+| Run Google's unmodified Rust bindings on a pure-Rust kernel | [Kernel coverage](upb.md), [conformance by backend](evidence/kernel-byte-runs/conformance.md), [C upb timings](benchmarks/README.md#google-wire-kernel) and [C++ comparison](evidence/kernel-clone-20261207/README.md) |
 | Read and edit protobuf at runtime from a descriptor set | [Native reflection with `DescriptorPool` and `DynamicMessage`](guides/codegen.md#read-and-edit-a-message-with-runtime-descriptors) |
 | Build a gRPC service | [Generated client and server guide](grpc.md) |
 | Use streaming calls | [RPC shapes](guides/rpc-shapes.md) |

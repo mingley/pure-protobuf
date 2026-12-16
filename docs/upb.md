@@ -49,10 +49,15 @@ for the different workloads and measurement limits.
 
 ## Protobuf conformance by Rust backend
 
+Run `bash scripts/conformance.sh` for native bindings. Run
+`bash scripts/conformance.sh --testee rust-out` for Google-generated
+bindings. Each writes its own summary. [Results and exact commands](evidence/kernel-byte-runs/conformance.md)
+explain why the second command exits 1 on `6375859`.
+
 | Public consumer | Official v35.1 runner result | Coverage |
 | --- | --- | --- |
-| Native bindings from `protoc-gen-pbrs` | 5,631 binary/JSON and 909 text cases passed in both required runs and the recommended run. | The native executable exercises message and reflection paths through Edition 2023. [Packaged core at 6cccf5a](evidence/kernel-google-conformance-20261207/candidate-6cccf5a.json) |
-| Google's unmodified `conformance_rust.rs` and generated Rust types, linked to the pure-Rust kernel at `6cccf5a` | 2,834 successes and 2,796 skips in binary/JSON. The required run passed and skipped all 909 text cases. Recommended enforcement stopped on an Edition 2023 string extension. | The official Rust testee supports binary input and output. All 6,540 named response variants matched the Google Rust/C-upb reference. [Exact runs and extension controls](evidence/kernel-google-conformance-20261207/README.md) |
+| Native bindings from `protoc-gen-pbrs` | 5,631 binary/JSON and 909 text cases passed in both required runs and the recommended run. | The native executable exercises message and reflection paths through Edition 2023. [Native summary at 6375859](evidence/kernel-byte-runs/conformance.json) |
+| Google's unmodified `conformance_rust.rs` and generated Rust types, linked to the pure-Rust kernel at `6375859` | 2,834 successes and 2,796 skips in binary/JSON. The required run passed and skipped all 909 text cases. Recommended enforcement stopped on an Edition 2023 string extension. | The official Rust testee supports binary input and output. All 6,540 named response variants matched the Google Rust/C-upb reference. [Google-generated summary](evidence/kernel-byte-runs/rust-out.json) |
 
 Extension 133 reproduces the recommendation with four bytes, `aa 08 01 ff`.
 The official C decoder rejects the invalid UTF-8 when given the extension's
@@ -361,7 +366,7 @@ an empty result. All 13 bundled bindings stayed byte-identical.
 
 ## Already matching rust_upb
 
-- Recommended conformance passes without rust_upb's skip list.
+- Native pbrs conformance passes without a skip list. The Google-generated program still skips JSON and text and fails one recommended extension case.
 - Plugin TestAllTypes is driven by the runner.
 - Recursion limit is 100, matching upb/prost/C++.
 - Unknown fields round-trip.

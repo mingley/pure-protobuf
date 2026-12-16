@@ -6134,6 +6134,46 @@
    "notes": "Track 3 implementation plan: switch PackedInner.encoded (src/packed.rs:192) from OnceLock<Vec<u8>> to OnceLock<ProtoBytes> (<=23B inline SSO) and borrow decoded slices directly on little-endian C::MEMCPY_SAFE fixed-width types instead of materializing a duplicate byte cache on fresh encode."
   },
   {
+   "id": "PK-14r",
+   "title": "Check whether inlining generated packed setters helps the surrounding application",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/packed-inline-20261216/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Try inlining the direct packed range setter. Check generated bindings with Prost and two feature sets.",
+   "accept": [
+    "Try inlining the direct packed range setter. Check generated bindings with Prost and two feature sets.",
+    "Keep parse and drop, refill, mutation, unrelated fields and retained input controls. Separate isolated parser executables from the mixed application."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "bash docs/evidence/packed-inline-20261216/replay.sh. On d4465f7 the trial cut CPU for 16-ID construction from 31.65 to 22.89 ns against 8.74 ns for Prost. The default build saved 26% on this setter.",
+    "Hold. Mixed applications used 4.43% and 3.80% more CPU for parsing 16 IDs. Parser-only binaries matched byte for byte. Investigate allocation cost before changing generated code."
+   ]
+  },
+  {
    "id": "PK-14q",
    "title": "Initialize an empty packed vector in place on the first push",
    "lane": "PK",
@@ -10786,6 +10826,59 @@
    "relates": []
   },
   {
+   "id": "UK-07j",
+   "title": "Resolve repeated bytes and strings once per one-byte tag run",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/runtime/decode.rs",
+    "tests/upb_kernel/decode.rs"
+   ],
+   "write": [
+    "src/runtime/decode.rs",
+    "tests/upb_kernel/decode.rs",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks/running.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "docs/evidence/kernel-byte-runs/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Use one field lookup and UTF-8 policy per run, validating every element before appending. Keep nonminimal tags and long field numbers on the generic path.",
+   "accept": [
+    "Use one field lookup and UTF-8 policy per run, validating every element before appending. Keep nonminimal tags and long field numbers on the generic path.",
+    "Check the Google-generated getter, failed merges, packed controls, allocations and retained bytes after fusion. Score fresh parses separately from writes."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "77dfd2d13cd88311bfc36c184c36307c307a539b. bash docs/evidence/kernel-byte-runs/replay.sh --check exercises the generated Rust and C upb probes. python3 -B docs/evidence/kernel-byte-runs/check.py checks 3,432 timing blocks across the helper and held inline loop. For 32 eight-byte values the helper used 28–29% less CPU, still 1,334 vs 590 ns for C. At 256 values there were still 532 allocation requests.",
+    "Both Miri borrow models passed the strict-provenance merge test. 63758593405e5f7c3b908c608fbffb25bdfc23ed passed 248 shared-consumer tests with seven documented exclusions and three Google v35.1 runs through Edition 2023. python3 -B docs/benchmarks/targets.py --kernel replays the primary CPU tables. No byte or string input reached 2×."
+   ]
+  },
+  {
    "id": "UK-07i",
    "title": "Compare storage for repeated bytes with C upb and test retention through arena fusion",
    "lane": "UK",
@@ -11382,6 +11475,58 @@
     "F1"
    ],
    "relates": []
+  },
+  {
+   "id": "UK-12a",
+   "title": "Run the selected Google-generated conformance program and report its gaps independently",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "scripts/conformance.sh",
+    "scripts/conformance-report.py",
+    "scripts/fetch-protobuf.sh",
+    "tests/rust_out_conformance/",
+    "tests/interop/test_conformance_summary.py"
+   ],
+   "write": [
+    "scripts/conformance.sh",
+    "scripts/conformance-report.py",
+    "scripts/fetch-protobuf.sh",
+    "tests/rust_out_conformance/",
+    "tests/interop/test_conformance_summary.py",
+    "docs/upb.md",
+    ".gitignore",
+    "docs/evidence/kernel-byte-runs/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Make --testee rust-out run the original Google Rust program with pinned protoc and pbrs. Keep the default native runner and separate summaries. Check the source checkout, executable and failed-build paths.",
+   "accept": [
+    "Make --testee rust-out run the original Google Rust program with pinned protoc and pbrs. Keep the default native runner and separate summaries. Check the source checkout, executable and failed-build paths.",
+    "Compare all response categories to the upstream Rust/C-upb executable. Report every skip and failure without promoting the strict UK-12 gate."
+   ],
+   "checks": [
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F1"
+   ],
+   "relates": [
+    "UK-12"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "On 63758593405e5f7c3b908c608fbffb25bdfc23ed, bash scripts/conformance.sh passed all three native runs. bash scripts/conformance.sh --testee rust-out exited 1 with one unexpected recommended extension failure, 2,796 binary/JSON skips and 909 text skips on the required runs. docs/evidence/kernel-byte-runs/conformance.md records the replay. Both Rust backends matched all 6,540 named response categories and eight controls.",
+    "At 733dd60c590c3029f447c4f1285a0161d9b464ec, python3 -B -m unittest tests.interop.test_conformance_summary covers distinct binaries, output paths, bad arguments and stale or edited cached Google sources. Both live programs reproduced their earlier counts. UK-12 remains open for extensions, format coverage and CI qualification."
+   ]
   },
   {
    "id": "UK-13",
@@ -18925,6 +19070,52 @@
    ]
   },
   {
+   "id": "CL-09f",
+   "title": "Recheck the unary header cache with a balanced order and fresh TLS connections",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "pbrs-grpc/tests/endpoint_origin.rs"
+   ],
+   "write": [
+    "pbrs-grpc/tests/endpoint_origin.rs",
+    "docs/evidence/cl-09f/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Check all four RPC shapes across fresh TLS connections, varying logical scheme and authority while preserving SNI and security context.",
+   "accept": [
+    "Check all four RPC shapes across fresh TLS connections, varying logical scheme and authority while preserving SNI and security context.",
+    "Rotate identical baselines, patched client and Tonic client with one fixed server. Preserve repeat variation and count failures."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "interop",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C1",
+    "C3",
+    "D1"
+   ],
+   "relates": [
+    "CL-09"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "212513a. cargo test --locked -p pbrs-grpc --test endpoint_origin checks five TLS connections. python3 -B docs/evidence/cl-09f/warm.py verifies 96 cells with the same executables as CL-09e. All 3,145,728 measured calls succeeded.",
+    "Paired unary throughput vs Tonic was 1.34× plaintext and 1.25× TLS. Versus the previous native client it was 0.94× and 1.04×, within typical identical-build variation. Keep matched-load tails and separate hosts open."
+   ]
+  },
+  {
    "id": "CL-09e",
    "title": "Seed reusable request headers from an eligible first POST with its own header map",
    "lane": "CL",
@@ -24956,6 +25147,52 @@
     "Against the full SX Rust lockfile and Prost 0.14.6, pbrs led every repeat on 8/10 codec rows. Small decode took 91.82 vs 84.94 ns, Strings took 5434.11 vs 5410.07 ns. The Numbers decode ratio fell from 8.52× to 1.30× after summing packed values. Large with counts read lost three more times. Run python3 -B bench/sx/report.py docs/evidence/sx-codec/locked-codec.jsonl --packed docs/evidence/sx-codec/locked-packed.jsonl."
    ],
    "implementer": "Codex"
+  },
+  {
+   "id": "SB-34i",
+   "title": "Compare the two Rust clients and raw h2 with a fixed grpc-go server",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/benchmarks/README.md",
+    "docs/benchmarks/running.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "bench/sx/README.md",
+    "docs/evidence/sx-client-go/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Capture the eight one-core grpc-go workloads with rotating clients. Include setup, hashes, raw output, allocations, CPU, tails and repeat ranges.",
+   "accept": [
+    "Capture the eight one-core grpc-go workloads with rotating clients. Include setup, hashes, raw output, allocations, CPU, tails and repeat ranges.",
+    "Regenerate both fixed-server client tables separately and reject mixed servers. Identify remaining peers and headroom constraints."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5"
+   ],
+   "relates": [
+    "SB-34"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "d4465f741da3aa18d80d0d60659437424d550126. IMPLS=go bash bench/sx/client/run.sh with the inputs in docs/evidence/sx-client-go/reproduce.md. 72 timing samples, 35,308,527 exchanges, 16 separate allocation samples and zero reported errors.",
+    "python3 -B docs/benchmarks/targets.py --sx-clients. pbrs led Tonic in 8/8 medians but only 15/24 pairs. Every workload had a Tonic win. Raw h2 led all four unary medians. At 128 in flight server CPU reached 94.8–99.6% at median rates. Reconstructed inputs and different client revisions limit comparison. Full checkout, C++ callback, native SX and independent hosts remain open."
+   ]
   },
   {
    "id": "SB-34h",

@@ -7,6 +7,9 @@ case. The kernel uses the same allocations and storage as before.
 
 [Baseline `d4465f7`](https://github.com/mingley/pure-protobuf/commit/d4465f741da3aa18d80d0d60659437424d550126) · [Decoder `77dfd2d`](https://github.com/mingley/pure-protobuf/commit/77dfd2d13cd88311bfc36c184c36307c307a539b) · [Earlier storage experiment](../kernel-byte-headers/README.md)
 
+[Google-generated and native conformance](conformance.md) separates
+the 6,540 response categories from the cases that actually passed.
+
 ## Fresh parse and drop
 
 The [Rust caller](../kernel-packed-decode/read.rs) parses a generated
