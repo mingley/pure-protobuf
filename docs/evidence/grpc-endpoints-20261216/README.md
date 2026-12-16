@@ -99,7 +99,7 @@ three columns use the extra clock and sample recorder.
 | --- | ---: | ---: | ---: | ---: |
 | Shared CPUs | 820 / 342 | 571 / 340 | 605 / 360 | 8.2 / 11.0 |
 | Split CPUs | 680 / 370 | 648 / 309 | 675 / 330 | 8.4 / 13.6 |
-| Shared, 32 warmups | 610 / 353 | 669 / 368 | 707 / 401 | 8.6 / 14.8 |
+| Shared, 32 warmups | 609 / 353 | 669 / 368 | 707 / 401 | 8.6 / 14.8 |
 | Shared, noise and full validation | 630 / 359 | 583 / 285 | 628 / 312 | 8.9 / 11.5 |
 
 The [64 new cells](delivery.json.gz) used the same timing binary and

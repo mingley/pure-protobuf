@@ -183,7 +183,21 @@ def summaries(rows):
                 yield profile, observe, peer, rate, latency
 
 
+def table(rows):
+    """Render the four paired rows of the published observer comparison."""
+    values = {(p, on, peer): stats for p, on, peer, _, stats in summaries(rows)}
+    labels = ("Shared CPUs", "Split CPUs", "Shared, 32 warmups", "Shared, noise and full validation")
+    for profile, label in zip(PROFILES, labels, strict=True):
+        pairs = []
+        # Each column uses the same set of blocks on both servers.
+        for observed, index, precision in ((False, 1, 0), (True, 3, 0), (True, 1, 0), (True, 4, 1)):
+            pairs.append(" / ".join(f"{values[profile, observed, peer][index]:.{precision}f}"
+                                    for peer in PEERS))
+        yield "| " + " | ".join([label, *pairs]) + " |"
+
+
 def report(rows):
+    print(*table(rows), sep="\n")
     print("Profile observer server RPC/s completion mean/p99, first mean/p99, after first mean (µs)")
     for profile, observe, peer, rate, values in summaries(rows):
         print(profile, "on" if observe else "off", peer, round(rate), *(round(v, 1) for v in values))

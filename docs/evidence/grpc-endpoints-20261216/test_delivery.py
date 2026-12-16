@@ -45,6 +45,14 @@ class Delivery(unittest.TestCase):
             with self.subTest(path=path), self.assertRaisesRegex(ValueError, reason):
                 d.check(row, job)
 
+    def test_published_table_and_paired_counts(self):
+        rows = {job: row["metrics"] for job, row in self.rows.items()}
+        self.assertIn("\n".join(d.table(rows)), (d.HERE / "README.md").read_text())
+        for observe, metric, later in [(False, "e2e", 16), (True, "first_response", 15)]:
+            pairs = [[rows[i, profile, peer, observe][metric + "_latency_nanos"]["p99_nanos"]
+                      for peer in d.PEERS] for profile in d.PROFILES for i in range(4)]
+            self.assertEqual(sum(native > tonic for native, tonic in pairs), later)
+
     def test_elapsed_after_first_uses_each_blocks_means(self):
         # Median of the per-block differences is 10, difference of medians is 55.
         rows = {job: deepcopy(row["metrics"]) for job, row in self.rows.items()}
