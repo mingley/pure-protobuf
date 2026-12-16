@@ -141,7 +141,7 @@ affinity or binary provenance. Archive those alongside the raw JSONL.
 
 ## Compare pbrs-grpc and Tonic clients
 
-[One-core results](../../docs/evidence/sx-client/README.md) · [Generated calls](client/src/driver.rs) · [Run wrapper](client/run.sh)
+[Tonic server](../../docs/evidence/sx-client/README.md) · [grpc-go server](../../docs/evidence/sx-client-go/README.md) · [Go setup](../../docs/evidence/sx-client-go/reproduce.md) · [Generated calls](client/src/driver.rs) · [Run wrapper](client/run.sh)
 
 Use the path exports and fixture check from the [codec setup](#compare-the-rust-codecs)
 and the Linux tools from the [server setup](#compare-pbrs-grpc-and-tonic-servers).

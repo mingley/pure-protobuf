@@ -12,6 +12,7 @@ building crates or sending requests.
 python3 -B docs/benchmarks/targets.py --overview
 python3 -B docs/benchmarks/targets.py --packed
 python3 -B docs/benchmarks/targets.py --kernel
+python3 -B docs/benchmarks/targets.py --sx-clients
 python3 -B docs/benchmarks/targets.py
 python3 -B docs/benchmarks/targets.py --cases
 ```
@@ -46,6 +47,8 @@ python3 -B docs/evidence/cl-09f/warm.py
 python3 -B docs/evidence/cl-09f/test_warm.py
 python3 -B docs/evidence/kernel-byte-headers/check.py
 python3 -B docs/evidence/kernel-byte-runs/check.py
+python3 -B bench/sx/client/report.py docs/evidence/sx-client/one-core.jsonl --server tonic
+python3 -B bench/sx/client/report.py docs/evidence/sx-client-go/one-core.jsonl --server go
 python3 -B docs/benchmarks/test_targets.py
 ```
 

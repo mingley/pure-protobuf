@@ -233,6 +233,34 @@ def endpoints():
                 yield from rpc_pairs(f"Tonic 0.14.6 · {side}", label, pairs, side if fixed else None)
 
 
+def sx_clients():
+    """Each archive has one fixed server and its own matching client triplets."""
+    report = run_path(str(SX / "client/report.py"))
+    for endpoint, folder in (("tonic", "sx-client"), ("go", "sx-client-go")):
+        sample = EVIDENCE / folder / "one-core.jsonl"
+        rows = report["read"](list(map(json.loads, sample.read_text().splitlines())), endpoint)
+        yield endpoint, folder, report, rows
+
+
+def sx_client_tables():
+    for endpoint, folder, report, rows in sx_clients():
+        print(f"| [Client workload](../evidence/{folder}/one-core.jsonl) | pbrs/s | Tonic/s | Raw h2/s "
+              "| Ratio vs. Tonic | Paired range | Wins | p99 µs |")
+        print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+        for case in report["CASES"]:
+            a, b, raw = (report["median"](rows, case, name) for name in report["CLIENTS"])
+            mode, _, kind = case
+            label = f"{'TLS' if mode == 'tls' else mode} · {a['in_flight']} · {kind}"
+            rates = [r["calls_per_s"] for r in (a, b, raw)]
+            paired = ratios("throughput", [(rows[case, "pbrs", "time", rep]["calls_per_s"],
+                                             rows[case, "tonic", "time", rep]["calls_per_s"])
+                                            for rep in ("1", "2", "3")])
+            print(f"| {label} | {rates[0]:,.0f} | {rates[1]:,.0f} | {rates[2]:,.0f} | "
+                  f"{rates[0]/rates[1]:.3f}× | {min(paired):.3f}–{max(paired):.3f}× | "
+                  f"{sum(x > 1 for x in paired)}/3 | {a['p99_us']:,.2f} / {b['p99_us']:,.2f} |")
+        print()
+
+
 def sx():
     codec = run_path(str(SX / "report.py"))
     folder = EVIDENCE / "sx-child-windows/standard"
@@ -249,19 +277,21 @@ def sx():
         yield "SX · Prost 0.14.6", "Time", f"{shape} {op}", pairs
 
     server = run_path(str(SX / "server/report.py"))
-    client = run_path(str(SX / "client/report.py"))
     srv = server["read"]((EVIDENCE / "sx-server/one-core.jsonl").read_text().splitlines())
-    cli = client["read"](list(map(json.loads, (EVIDENCE / "sx-client/one-core.jsonl").read_text().splitlines())),
-                         "tonic")
     # The reporters validate the full timing and allocation schedules. Score only timing rows.
     for key, *_ in server["report"](srv, ["1"]):
         case = key[1:]
         label = " ".join(case)
         pairs = [[srv[(*key, p, "time", rep)] for p in ("pbrs", "tonic")] for rep in codec["REPS"]]
         yield from rpc_pairs("SX · Tonic 0.14.9 server", label, pairs, "server", sx=True)
-        for peer, title in (("tonic", "Tonic 0.14.9 client"), ("loadgen", "raw h2")):
-            pairs = [[cli[case, p, "time", rep] for p in ("pbrs", peer)] for rep in codec["REPS"]]
-            yield from rpc_pairs(f"SX · {title}", label, pairs, "client" if peer == "tonic" else None, sx=True)
+
+    for endpoint, _, client, cli in sx_clients():
+        server_name = {"go": "grpc-go", "tonic": "Tonic"}[endpoint]
+        for case in client["CASES"]:
+            for peer, title in (("tonic", "Tonic 0.14.9 client"), ("loadgen", "raw h2")):
+                pairs = [[cli[case, p, "time", rep] for p in ("pbrs", peer)] for rep in codec["REPS"]]
+                group = f"SX · {title} → {server_name}"
+                yield from rpc_pairs(group, " ".join(case), pairs, "client" if peer == "tonic" else None, sx=True)
 
 
 def scores():
@@ -319,7 +349,11 @@ if __name__ == "__main__":
     view.add_argument("--overview", action="store_true", help="compact Markdown for the benchmark overview")
     view.add_argument("--packed", action="store_true", help="packed ID timings and paired CPU ratios")
     view.add_argument("--kernel", action="store_true", help="Google-generated Rust and C upb CPU tables")
+    view.add_argument("--sx-clients", action="store_true", help="SX client tables by fixed server")
     args = parser.parse_args()
+    if args.sx_clients:
+        sx_client_tables()
+        raise SystemExit
     if args.packed:
         packed_table()
         raise SystemExit

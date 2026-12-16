@@ -6,7 +6,7 @@
 | --- | --- |
 | [Rust bindings vs Prost](benchmarks/README.md#generated-rust) | 70 pbrs wins, 60 Prost wins, 10 mixed |
 | [gRPC vs Tonic](benchmarks/README.md#grpc-with-the-same-codec) | Plain unary at eight in flight, 82,023 vs 47,400 RPC/s with p99 of 259 vs 456 µs |
-| [SX workloads](benchmarks/README.md#sx-workloads) | 26/50 measured against Rust peers, pending full same-host runs |
+| [SX workloads](benchmarks/README.md#sx-workloads) | 34/50 measured against Rust peers, pending full same-host runs |
 | [Google kernel vs C upb](benchmarks/README.md#google-wire-kernel) | 2.31× on boolean parse, 0.46× on fixed64 parse and 0.69× on mixed writes |
 | [Reflection vs prost-reflect](benchmarks/README.md#reflection) | 16 ignored fields took 2,729 vs 1,242 ns p50 |
 | [Setup costs](benchmarks/README.md#changes-since-the-endpoint-benchmarks) | [Repeated unary calls](evidence/cl-09e/README.md) used 13.43 → 12.03 client allocations per RPC at eight in flight |
@@ -31,7 +31,9 @@ one-core Tonic server. It led the raw h2 generator in **2 of 8**.
 One plaintext stream lost all three repeats, with a median of 24,027
 exchanges/s against Tonic's 28,622. In [six more pairs](evidence/sx-client-stream/README.md),
 pbrs won three. Its median rate remained lower despite fewer client
-instructions in separate profiles. The native SX client remains untested.
+instructions in separate profiles. With [grpc-go as the fixed server](evidence/sx-client-go/README.md),
+the client at `d4465f7` led Tonic in 8/8 medians and 15/24 pairs.
+The native SX client remains untested.
 
 [pbrs at `853f2df`](evidence/sx-child-windows/README.md#standard-sx-results)
 led Prost 0.14.6 in **10/10 Rust codec cases and 60/60 paired repeats**

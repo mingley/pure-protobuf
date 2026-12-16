@@ -11,7 +11,8 @@
 | [gRPC server · four replies with a pbrs client](#grpc-with-the-same-codec) | 39,075/s | **48,645/s** Tonic | Tonic |
 | [gRPC over TLS · four replies, both ends](#grpc-with-the-same-codec) | 932 µs p99 | **741 µs** p99 Tonic | Tonic |
 | [SX server · one core](#grpc-server-vs-tonic-0149) | **7 wins** | 1 Tonic win | pbrs-grpc on all saturated cases |
-| [SX client · one core](#grpc-client-vs-tonic-0149) | **7 wins** | 1 Tonic win | Raw h2 also beat pbrs on 6 of 8 |
+| [SX client · Tonic server](#grpc-client-vs-tonic-0149) | **7 wins** | 1 Tonic win | Raw h2 beat pbrs on 6 of 8 |
+| [SX client · grpc-go server](#grpc-go-server) | **8 medians** | 0 Tonic medians | 15/24 pairs vs Tonic, 4/8 medians vs raw h2 |
 | [Google kernel · parse 256 booleans](#google-wire-kernel) | **240 ns** | 558 ns C upb | 2.31× on paired CPU |
 | [Google kernel · write 256 fixed64](#google-wire-kernel) | 209 ns | **175 ns** C upb | C upb |
 | [Reflection · 16 ignored fields, p50](#reflection) | 2,729 ns | **1,242 ns** prost-reflect | prost-reflect |
@@ -48,8 +49,10 @@ Latency at equal load, throughput at a shared p99 limit and independent-host qua
 | Tonic 0.14.6 · both | throughput | 0/4 | 0/4 | 3/16 | 0/4 |
 | SX · Prost 0.14.6 | time | 4/10 | 2/10 | 24/60 | — |
 | SX · Tonic 0.14.9 server | throughput | 0/8 | 0/8 | 6/24 | 0/8 |
-| SX · Tonic 0.14.9 client | throughput | 0/8 | 0/8 | 0/24 | 0/8 |
-| SX · raw h2 | throughput | 0/8 | 0/8 | 0/24 | 0/8 |
+| SX · Tonic 0.14.9 client → Tonic | throughput | 0/8 | 0/8 | 0/24 | 0/8 |
+| SX · raw h2 → Tonic | throughput | 0/8 | 0/8 | 0/24 | 0/8 |
+| SX · Tonic 0.14.9 client → grpc-go | throughput | 0/8 | 0/8 | 0/24 | 0/8 |
+| SX · raw h2 → grpc-go | throughput | 0/8 | 0/8 | 0/24 | 0/8 |
 
 In the three owned-output runs, 14/140, 15/140 and 13/140 comparisons reached 2×.
 
@@ -216,7 +219,7 @@ alone varied. Upload buffering needs separate tests.
 
 ## SX workloads
 
-**26 of 50 workloads have local Rust comparisons.** These December 15–16, 2026 runs used a shared host and [reconstructed inputs](../evidence/sx-codec/README.md#reproduce-and-interpret). [All 50](../gap-audit.md#sx-benchmark-coverage) still need same-host comparisons with the full peer set, including native SX.
+**34 of 50 workloads have local Rust comparisons.** These December 15–16, 2026 runs used a shared host and [reconstructed inputs](../evidence/sx-codec/README.md#reproduce-and-interpret). [All 50](../gap-audit.md#sx-benchmark-coverage) still need same-host comparisons with the full peer set, including native SX.
 Ratios above 1 favor pbrs. We divide Prost time by pbrs time for codecs and pbrs throughput by Tonic throughput for gRPC. Ratios compare medians. Ranges span paired repeats.
 
 ### Protobuf vs. Prost 0.14.6
@@ -241,7 +244,7 @@ Decode parses and drops the message. Encode reuses a buffer and an unchanged mes
 ### gRPC server vs. Tonic 0.14.9
 
 pbrs-grpc at [`3f13d5a`](../evidence/sx-server/README.md#one-server-core) led on **7/8 one-core medians**. Tonic ran first. The load generator used three CPUs. The eight four-core cases remain unmeasured.
-Both gRPC tables count unary RPCs or message pairs on open streams per second. Each exchange uses a 54-byte protobuf payload in each direction, with 1 or 128 exchanges in flight. p99 shows pbrs / Tonic at each median rate. Wins count faster repeats against Tonic.
+The gRPC tables count unary RPCs or message pairs on open streams per second. Each exchange uses a 54-byte protobuf payload in each direction, with 1 or 128 exchanges in flight. p99 shows pbrs / Tonic at each median rate. Wins count faster repeats against Tonic.
 
 | [Server workload](../evidence/sx-server/one-core.jsonl) | pbrs/s | Tonic/s | Ratio | Paired range | Wins | p99 µs |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -256,7 +259,7 @@ Both gRPC tables count unary RPCs or message pairs on open streams per second. E
 
 ### gRPC client vs. Tonic 0.14.9
 
-pbrs-grpc at [`c360bdf`](../evidence/sx-client/README.md#one-cpu-per-side) led Tonic on **7/8 medians** and preframed raw h2 on **2/8**. Each client used one CPU against a one-core Tonic server. The 16 cases against gRPC C++ callback and grpc-go remain unmeasured.
+pbrs-grpc at [`c360bdf`](../evidence/sx-client/README.md#one-cpu-per-side) led Tonic on **7/8 medians** and preframed raw h2 on **2/8**. Each client used one CPU against a one-core Tonic server. The eight cases against gRPC C++ callback remain unmeasured.
 
 | [Client workload](../evidence/sx-client/one-core.jsonl) | pbrs/s | Tonic/s | Raw h2/s | Ratio vs. Tonic | Paired range | Wins | p99 µs |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -269,4 +272,27 @@ pbrs-grpc at [`c360bdf`](../evidence/sx-client/README.md#one-cpu-per-side) led T
 | TLS · 128 · unary | 62,862 | 60,708 | 65,046 | 1.035× | 1.018–1.274× | 3/3 | 3,713.02 / 3,983.36 |
 | TLS · 128 · stream | 178,242 | 166,078 | 172,314 | 1.073× | 1.015–1.287× | 3/3 | 1,286.14 / 1,673.21 |
 
-In a [separate six-pair check](../evidence/sx-client-stream/README.md#six-timing-pairs) of one plaintext stream, each client won three times. Tonic retained the higher median. [Run the comparisons](../../bench/sx/README.md).
+In a [separate six-pair check](../evidence/sx-client-stream/README.md#six-timing-pairs) of one plaintext stream, each client won three times. Tonic retained the higher median.
+
+#### grpc-go server
+
+With [grpc-go 1.85.0](../evidence/sx-client-go/README.md) on one CPU and
+one CPU per client, [`d4465f7`](../evidence/sx-client-go/reproduce.md)
+led Tonic in **8/8 medians** and **15/24 pairs**. It led the raw h2
+driver in 4/8 medians. Every workload had at least one Tonic win.
+At 128 in flight the server used 94.8–99.6% of its CPU at the median rates.
+The two server runs used different client revisions.
+Compare drivers within each table.
+
+| [Client workload](../evidence/sx-client-go/one-core.jsonl) | pbrs/s | Tonic/s | Raw h2/s | Ratio vs. Tonic | Paired range | Wins | p99 µs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| h2c · 1 · unary | 15,883 | 13,389 | 17,650 | 1.186× | 0.951–1.186× | 2/3 | 237.18 / 256.77 |
+| h2c · 1 · stream | 26,520 | 26,070 | 25,640 | 1.017× | 0.957–1.023× | 1/3 | 114.05 / 120.13 |
+| h2c · 128 · unary | 70,680 | 66,471 | 72,948 | 1.063× | 0.909–1.340× | 2/3 | 4,182.02 / 4,591.61 |
+| h2c · 128 · stream | 294,148 | 271,381 | 288,307 | 1.084× | 0.987–1.118× | 2/3 | 1,799.17 / 2,015.23 |
+| TLS · 1 · unary | 14,189 | 12,957 | 15,874 | 1.095× | 0.991–1.203× | 2/3 | 206.85 / 215.81 |
+| TLS · 1 · stream | 24,554 | 23,885 | 24,254 | 1.028× | 0.899–1.078× | 2/3 | 107.58 / 125.69 |
+| TLS · 128 · unary | 67,894 | 66,953 | 70,890 | 1.014× | 0.984–1.104× | 2/3 | 3,948.54 / 4,485.12 |
+| TLS · 128 · stream | 303,368 | 276,543 | 287,901 | 1.097× | 0.975–1.119× | 2/3 | 1,768.45 / 1,897.47 |
+
+[Run the comparisons](../../bench/sx/README.md#compare-pbrs-grpc-and-tonic-clients) · [Replay both tables](running.md#find-the-largest-gaps).

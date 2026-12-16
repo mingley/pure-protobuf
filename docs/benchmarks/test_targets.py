@@ -104,6 +104,26 @@ class Targets(unittest.TestCase):
         self.assertEqual(len(rows["C upb 35.1 · parse", "f6-256"]), 48)
         self.assertEqual(len(rows["C upb 35.1 · bytes and strings", "b256-8"]), 48)
 
+    def test_each_sx_client_table_uses_a_single_fixed_server(self):
+        published = Path("docs/benchmarks/README.md").read_text()
+        tables = subprocess.check_output([sys.executable, "-B", targets.__file__, "--sx-clients"], text=True)
+        self.assertEqual(len(tables.strip().split("\n\n")), 2)
+        for table in tables.strip().split("\n\n"):
+            self.assertIn(table, published)
+        records = list(targets.sx_clients())
+        self.assertEqual([v[0] for v in records], ["tonic", "go"])
+        for endpoint, folder, reporter, rows in records:
+            self.assertEqual({r["impl"] for r in rows.values()}, {endpoint})
+            self.assertEqual(len(rows), 88)
+            full = StringIO()
+            with redirect_stdout(full):
+                reporter["report"](rows)
+                reporter["diagnostics"](rows)
+            self.assertIn(full.getvalue().strip(), (targets.EVIDENCE / folder / "README.md").read_text())
+        tonic = (targets.EVIDENCE / "sx-client/one-core.jsonl").read_text()
+        with patch.object(Path, "read_text", return_value=tonic), self.assertRaisesRegex(ValueError, "impl=go"):
+            list(targets.sx_clients())
+
     def test_archive_round_trip(self):
         # Reconstruct every summary count from the unaggregated CLI output.
         groups = defaultdict(list)
