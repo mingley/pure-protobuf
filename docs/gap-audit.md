@@ -1,6 +1,16 @@
 # Performance and functional gap audit
 
+**December 16, 2026** · The [2× target](benchmarks/README.md#target-coverage)
+remains open for the Google kernel, generated Rust, reflection and both
+gRPC endpoints. The tables below give the measured losses, the next
+experiment and the checks a change must pass.
+
+<details>
+<summary>Audit scope and earlier revisions</summary>
+
 Use this page to choose the next contribution on `main`. The review covers the pure-Rust kernel for Google's generated messages, native pbrs bindings and reflection, the gRPC client and server, and the gates for shipping each profile. The source baseline is [13f0a89](https://github.com/mingley/pure-protobuf/tree/13f0a893a6d573fb51bfd6cea948993f6b647e85), reviewed December 8, 2026 UTC. The audit baseline followed the `6cccf5a` local crate rehearsal. The [release record](release-readiness.md#published-versions) identifies the three published archives. The December 10 updates cover DNS policy ordering, a generated UTF-8 string getter, and schedule validation for the four-reply benchmark. The December 11 checks cover selected `pick_first` payloads, live routing after a policy change, DNS startup recovery, the workspace dependency audit and the [fixed-server client comparison](evidence/grpc-client-four-reply-20261211/README.md). Each row links its replay. Performance observations below carry their own revision and host. The review checked both task registries, the 52 performance and correctness categories, the 69-case official interop register, upstream A/G proposals and the public SDKs. The codec and reflection summaries were replayed from saved measurements.
+
+</details>
 
 [**Latest performance tables**](benchmarks/README.md) · [Reproduce](benchmarks/running.md) · [Feature coverage](grfc.md)
 
@@ -17,7 +27,7 @@ Use this page to choose the next contribution on `main`. The review covers the p
 | --- | --- | --- |
 | P1 · BM-03 / PK-14 / GN-02 · generated codec | [PK-04bp at `0df8133`](evidence/repeated-child-sibling-20261214/README.md#what-if-the-payload-ends-the-message) reduced requests from 49,488 to 528 bytes for five children before a final 4 KiB field. Prost requested 384. Checking for a final field added 3.6% more instructions on 5 + 16. Keep the current generator. | Run `python3 -B docs/evidence/repeated-child-sibling-20261214/compare.py --live` on committed code. Try reusing checked boundaries during the merge. Preserve [long-list edits](evidence/repeated-child-limit-20261214/README.md), [storage after clearing](evidence/repeated-child-clear-20261214/README.md) and [byte retention controls](evidence/detached-byte-runs-20261214/README.md). |
 | P0 · PK-30 · default map entries | [PK-30a at `d514ac6`](decisions/map-entry-wire-parity.md) reproduces the four-byte gap at 8, 64 and 512 entries. The current RPC fixture changes two defaults and all three read checksums. Google protoc 35.1 decoded both representations identically and re-encoded all six examples from Prost to the pbrs bytes (PK-30b, `774022d`). | Run [`rpc-inventory --map-defaults`](../bench/devloop/adoption/README.md#compare-default-map-entries). Review the byte-compatibility tradeoff before changing either writer. Keep all 24 original RPC cells blocked until they qualify on the original values. |
-| P0 · RX-10 · gRPC runtime scheduling | [SB-27o at `2cc5370`](../bench/stack-matrix/scenarios/README.md#check-scheduling-lag-before-comparing-timings) captured final generator CPU counters for seven dev-loop probes. All 5,002 calls completed. Every probe exceeded 10% lag and the host hid ancestor CPU quotas. The [earlier control](evidence/grpc-ready-admission/README.md#next-check-for-the-matrix) also found 29 of 72 RPC reports with excessive lag and no rejection or CPU flag. | Keep the [timer](evidence/grpc-driver-wakes/README.md) and [producer](evidence/rx-10d/README.md). On isolated cores with visible quotas, require verified spare generator CPU, equal admission counts and lag within budget before comparing rates. For four replies, follow [RX-10f](evidence/rx-10f/README.md) from request admission to response headers on both servers. |
+| P0 · RX-10 · gRPC runtime scheduling | [SB-27o at `2cc5370`](../bench/stack-matrix/scenarios/README.md#check-scheduling-lag-before-comparing-timings) captured final generator CPU counters for seven dev-loop probes. All 5,002 calls completed. Every probe exceeded 10% lag and the host hid ancestor CPU quotas. The [earlier control](evidence/grpc-ready-admission/README.md#next-check-for-the-matrix) also found 29 of 72 RPC reports with excessive lag and no rejection or CPU flag. | Keep the [timer](evidence/grpc-driver-wakes/README.md) and [producer](evidence/rx-10d/README.md). On isolated cores with visible quotas, require verified spare generator CPU, equal admission counts and lag within budget before comparing rates. For four replies, [RX-10h](evidence/rx-10h/README.md) points to HTTP/2 accept waits and work between first poll and header submission. Separate validation and producer startup. |
 | P1 · FL-09 · bound retries across concurrent calls | At `7f3f938`, [GF-07i](service-config.md#two-uploads-and-recovery) covers two overlapping native uploads and one shared replay slot. With cancellation or expiry, five calls opened six attempts. The peer read 48 bytes of request DATA. After a success the next call retried once. [GF-07ah at `75e3754`](service-config.md#can-retry-throttling-delay-an-accepted-unary-reply) keeps a unary success credit when the task exhausts its poll budget. The next call reached the server twice instead of once. [GF-07ai at `fc63f03`](service-config.md#why-did-a-server-refusal-affect-another-method) prevents an extra attempt when a caller drops a logged refusal. [GF-07al at `c701097`](service-config.md#which-retry-policy-applies-to-calls-already-in-flight) checks both forced orders from `e21b202` and releases two or three unary replies together after a DNS policy update. With three calls, every retry the earlier failures used left one fewer attempt after recovery. The next failure reached the server [once on native and three times on pinned grpc-go](evidence/grpc-a6-throttle-20261207/README.md#what-changes-when-the-retry-budget-is-refreshed). | Check both clients against one server, capture previous-attempt headers and add a second official SDK. Track handler starts, peak in-flight attempts per call, total wire bytes and recovery times. Compare explicit pushback with ordinary jittered backoff using the same offered load. Keep [single-call peer controls](evidence/grpc-a6-closed-upload-replay-20261207/README.md#when-the-server-rejects-an-open-upload). |
 | P1 · FL-09 · distinguish peer errors from local cancellation | [GF-07aa at `c7b6eca`](service-config.md#what-if-i-cancel-while-the-client-logs-a-response-message) preserves local cancellation during a valid response message on all four native RPC shapes. [After unary response headers](service-config.md#what-if-i-cancel-while-the-client-logs-a-trailer) a selected qualifying peer failure costs one token and never permits replay. Earlier controls cover [expiry](service-config.md#does-a-slow-logger-change-the-retry-budget) and direct refusals. | Run the [202 budget checks and call allocation comparison](evidence/grpc-message-cancel/README.md#check-the-next-call). [GF-07ab at `d5914f3`](evidence/grpc-message-cancel/decoder.md) checks cancellation during custom decoding across four shapes with a full or half-full retry budget. [GF-07ac at `3c60db6`](evidence/grpc-message-cancel/decoder.md#when-a-write-is-still-pending) covers 48 cases with an open sender and a blocked write. Both cancellation and a local decode error reset the upload. [GF-07ad at `889de44`](evidence/grpc-message-cancel/deadline.md) keeps saved trailers readable after expiry. A message with an unread final status can still time out. [GF-07ae at `f980f45`](evidence/grpc-message-cancel/deadline.md#when-the-response-ends-in-the-initial-headers) keeps a trailers-only OK accepted before expiry and credits it once. Next use one peer to hold or release final trailers during a slow decoder. Compare native, grpc-go and grpcio reads on both sides of the deadline and check the next call’s retry budget. |
 | P1 · GF-04 / FL-09 · A16 retry logging | [Sequential retries](evidence/grpc-a16-retry-20261212/README.md) and [hedges](evidence/grpc-a16-hedge-20261212/README.md) log one client request. [Live upload cancellation](evidence/grpc-a16-live-cancel-20261212/README.md#after-the-first-bidi-reply) at `0b27a78` covers both upload shapes before headers and bidi after the first reply. Native local cancellation logs `Cancel` while a peer `CANCELLED` logs `ServerTrailer`. An immediate Go read can log a trailer after local cancellation. [GF-07aj](evidence/grpc-message-cancel/README.md#when-trailers-cross-an-upload-reset) found that a selected trailer can follow `Cancel`. [GF-07ak on `112b5fc`](evidence/grpc-message-cancel/README.md#when-the-reset-falls-between-trailer-frames) checked 288 split-trailer cases. A reset between HEADERS and CONTINUATION produced no partial peer metadata, `ServerTrailer` or retry budget change. | Run `cargo test --locked -p pbrs-grpc --test streaming_final_status sender_logging`. Compare a pinned grpc-go client on the same peer with single and split trailers. Check the caller result, binary log and next call's retry headers. Keep the [open and buffered controls](evidence/grpc-message-cancel/README.md#when-final-trailers-arrive-before-the-first-read) and distinguish the bytes received before reset. |
@@ -149,11 +159,18 @@ the pbrs server (39,116 vs 60,756). The same client woke tasks more
 often (6.19 vs 4.69 times per RPC). These separate profiles cannot
 explain an individual slow call.
 
-**Next check.** Time admission, first handler poll and response header
-submission for the same streams on both servers. Preserve early metadata
-delivery. Compare with observation off and keep unary, backpressure,
-cancellation and smaller stacks as controls. Repeat at matched offered
-load once the generator has enough headroom.
+[RX-10h at `5dda141`](evidence/rx-10h/README.md) tracked the same streams
+through each stage. At eight slots, pending acceptance took 458 vs 141 µs
+p99 on pbrs and Tonic. Dispatch to first poll favored pbrs (31 vs 115 µs).
+For requests with final DATA already in memory, first poll to header
+submission still took 376 vs 51 µs. At one slot the order changed.
+With tracing off, Tonic led at first reply p99 in all four eight-slot blocks.
+
+**Next check.** Measure time spent validating the request and starting
+the producer before submitting headers. Preserve early metadata delivery.
+Compare with observation off and keep unary, backpressure, cancellation
+and smaller stacks as controls. Repeat at matched offered load once the
+generator has enough headroom.
 
 [CL-09e · `e497ac1`](evidence/cl-09e/README.md) lets repeated eligible POSTs
 reuse their standard headers. Against a fixed Tonic server, instructions
@@ -208,19 +225,22 @@ The [scoreboard](scoreboard.md#current-standing) indexes all 52 categories: A1�
 
 ### Local compatibility checks on December 16
 
-On [`d253c78`](https://github.com/mingley/pure-protobuf/commit/d253c78546068af7a6fe9800353f4bf9bc71c50a),
-[Google v35.1 conformance](evidence/packed-setter-20261216/conformance.json)
+On [`9c7aac7`](https://github.com/mingley/pure-protobuf/commit/9c7aac7e73a4ec1293f089a9eb5e0126dd9d8d27),
+[Google v35.1 conformance](evidence/cl-09e/conformance.json)
 passed 5,631 binary/JSON and 909 text cases in each of three runs through
 Edition 2023. The same runtime passed 248 tests in 19 upstream Rust suites
 and one local suite with [seven documented exclusions](../scripts/test-rust-out-shared.sh).
 
-[Live gRPC checks](evidence/packed-setter-20261216/interop.json) used
+[Live gRPC checks](evidence/cl-09e/interop.json) used
 debug binaries on that runtime. These counts include repeated cases
 across directions. No run failed or needed a retry. Unsupported cases
 cover compression and Tonic client cancellation after the first reply.
 The broader 69-case registry above remains a separate requirement.
-The [prior conformance](evidence/kernel-packed-decode/by-value/conformance.json)
-and [interop](evidence/grpc-endpoints-20261216/interop.json) records cover `8282bf9`.
+Earlier runs cover
+[`d253c78` conformance](evidence/packed-setter-20261216/conformance.json)
+and [interop](evidence/packed-setter-20261216/interop.json), plus
+[`8282bf9` conformance](evidence/kernel-packed-decode/by-value/conformance.json)
+and [interop](evidence/grpc-endpoints-20261216/interop.json).
 
 | Peer profile | Passed | Unsupported |
 | --- | ---: | ---: |

@@ -117,3 +117,11 @@ for script in compare recheck; do
   taskset -c 0-3 python3 -B "$d/$script.py" --capture "$out/before" "$out/after" --source "$out/src" --dir "$out"
 done
 ```
+
+## Compatibility of the combined changes
+
+[`9c7aac7`](https://github.com/mingley/pure-protobuf/commit/9c7aac7e73a4ec1293f089a9eb5e0126dd9d8d27)
+includes both the request cache and the [packed field change](../packed-push-20261216/README.md).
+The [conformance record](conformance.json) covers Google v35.1 through
+Edition 2023. The [interop record](interop.json) lists the peers, directions
+and cases, including unsupported operations. See [commands and limitations](../../gap-audit.md#local-compatibility-checks-on-december-16).

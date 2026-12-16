@@ -102,6 +102,10 @@
   "rpc-bench-tests": "cargo test --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench --test worker --test fairness",
   "rpc-wake-check": "cargo test --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench --features copy-counts native_prost::wakes:: -- --nocapture",
   "rpc-wait-check": "bash docs/evidence/rx-10c/run.sh",
+  "packed-push-compare": "bash docs/evidence/packed-push-20261216/replay.sh",
+  "server-stage-check": "python3 -B docs/evidence/rx-10h/test_stages.py && python3 -B docs/evidence/rx-10h/stages.py",
+  "client-reuse-check": "python3 -B docs/evidence/cl-09e/test_compare.py && python3 -B docs/evidence/cl-09e/compare.py && python3 -B docs/evidence/cl-09e/recheck.py",
+  "kernel-bytes-check": "python3 -B docs/evidence/kernel-byte-headers/check.py",
   "tonic-bench-tests": "PURE_PROTOBUF_CHECKED_V4=1 cargo test --locked --manifest-path tonic-bench/Cargo.toml --bin tonic-bench",
   "adoption-maps": "cargo test --locked --manifest-path bench/devloop/adoption/Cargo.toml --test map_defaults",
   "codegen-harness": "python3 -B -m unittest discover -s bench/codegen -p 'test_run.py' -q",
@@ -6130,6 +6134,56 @@
    "notes": "Track 3 implementation plan: switch PackedInner.encoded (src/packed.rs:192) from OnceLock<Vec<u8>> to OnceLock<ProtoBytes> (<=23B inline SSO) and borrow decoded slices directly on little-endian C::MEMCPY_SAFE fixed-width types instead of materializing a duplicate byte cache on fresh encode."
   },
   {
+   "id": "PK-14q",
+   "title": "Initialize an empty packed vector in place on the first push",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "tests/runtime.rs"
+   ],
+   "write": [
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "tests/runtime.rs",
+    "docs/evidence/packed-push-20261216/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Exercise generated mutation through ids_mut().push(1) and compare 17 operations with Prost.",
+   "accept": [
+    "Exercise generated mutation through ids_mut().push(1) and compare 17 operations with Prost.",
+    "Recheck unrelated slowdowns and record the feature set and compiler. Keep setter and parse results separate."
+   ],
+   "checks": [
+    "core-lib",
+    "regen-check",
+    "conformance",
+    "packed-push-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "e251466b793d811ae589d237a45eb208841b09dd. bash docs/evidence/packed-push-20261216/replay.sh checks the paired data. First push fell from 410 to 390 instructions and 26.99 to 24.10 ns. Prost took 20.11 ns. Timed builds omit conformance fixtures.",
+    "The longer check saved 12.03% CPU on first push. A runtime-sized setter for 256 IDs used 1.62% more CPU with identical instructions and allocations. Recheck that case on other hosts."
+   ]
+  },
+  {
    "id": "PK-14p",
    "title": "Initialize the private packed field in its box during generated setters",
    "lane": "PK",
@@ -10730,6 +10784,52 @@
     "A7"
    ],
    "relates": []
+  },
+  {
+   "id": "UK-07i",
+   "title": "Compare storage for repeated bytes with C upb and test retention through arena fusion",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/kernel-byte-headers/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Compare fresh generated parse and drop, field ownership and allocation size for single and paired byte headers.",
+   "accept": [
+    "Compare fresh generated parse and drop, field ownership and allocation size for single and paired byte headers.",
+    "Exercise small and large lists, fused messages, drop and stable pointers. Keep packed scalars and malformed splits as independent controls."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "kernel-bytes-check",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Held both candidates. python3 -B docs/evidence/kernel-byte-headers/check.py verifies 72 packed, 189 split, 37 bytes and 36 fusion controls at 5dda141. Pointer tests passed Miri strict provenance with Stacked and Tree Borrows.",
+    "Pairing reduced CPU on 256 repeated eight-byte values by 1.54–1.56× vs previous Rust but reached only 0.33× C upb. Joining 64 one-value donors retained 6.9% more usable bytes. Negative-first int64 and 32 floats also regressed."
+   ]
   },
   {
    "id": "UK-07h",
@@ -18328,6 +18428,47 @@
    ]
   },
   {
+   "id": "RX-10h",
+   "title": "Measure where four-reply server calls wait before sending headers",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/rx-10h/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Track pending HTTP/2 acceptance, RPC dispatch, first poll and response headers by stream on both servers.",
+   "accept": [
+    "Track pending HTTP/2 acceptance, RPC dispatch, first poll and response headers by stream on both servers.",
+    "Keep a fixed client and codec. Include queue depths one and eight and untraced controls. Check the final request DATA separately."
+   ],
+   "checks": [
+    "server-stage-check",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "RX-10"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "python3 -B docs/evidence/rx-10h/stages.py replays 131,072 successful calls on 5dda141. Untraced first reply p99 at depth eight was 860 vs 554 µs on pbrs and Tonic. The probe moved the tails.",
+    "At depth eight, pending accept p99 took 458 vs 141 µs and first poll to header submission took 376 vs 51 µs with the request already in memory. Measure producer startup and validation next."
+   ]
+  },
+  {
    "id": "RX-10g",
    "title": "Count task polls and wake calls on both sides of the same streaming RPC",
    "lane": "RX",
@@ -18781,6 +18922,55 @@
    ],
    "relates": [
     "SB-01"
+   ]
+  },
+  {
+   "id": "CL-09e",
+   "title": "Seed reusable request headers from an eligible first POST with its own header map",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "pbrs-grpc/src/h2_backend/frame/headers.rs",
+    "pbrs-grpc/tests/endpoint_origin.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/frame/headers.rs",
+    "pbrs-grpc/tests/endpoint_origin.rs",
+    "docs/evidence/cl-09e/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Keep first-request fields intact through admission and avoid rebuilding the map on later matching requests.",
+   "accept": [
+    "Keep first-request fields intact through admission and avoid rebuilding the map on later matching requests.",
+    "Check query, method, authority, metadata and address reuse. Hold the server and codec fixed across separate latency, heap and instruction profiles."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "interop",
+    "client-reuse-check",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C1",
+    "C3",
+    "D1"
+   ],
+   "relates": [
+    "CL-09"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "e497ac1505e3ad8c6f4144bc4d810a79c7d2b40a. cargo test --locked -p pbrs-grpc --lib cache_caller_validates_text_after_input_address_reuse failed before and passed with the change. Public endpoint_origin checks use an independent HTTP/2 peer.",
+    "python3 -B docs/evidence/cl-09e/compare.py and recheck.py compare the isolated patch to 5dda141. The client used 2.1–5.8% fewer instructions across five workloads with the original Tonic server. Timing variation prevents a general throughput claim."
    ]
   },
   {
@@ -24766,6 +24956,48 @@
     "Against the full SX Rust lockfile and Prost 0.14.6, pbrs led every repeat on 8/10 codec rows. Small decode took 91.82 vs 84.94 ns, Strings took 5434.11 vs 5410.07 ns. The Numbers decode ratio fell from 8.52× to 1.30× after summing packed values. Large with counts read lost three more times. Run python3 -B bench/sx/report.py docs/evidence/sx-codec/locked-codec.jsonl --packed docs/evidence/sx-codec/locked-packed.jsonl."
    ],
    "implementer": "Codex"
+  },
+  {
+   "id": "SB-34h",
+   "title": "Keep SX client samples from overlapping different runs",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "bench/sx/client/report.py",
+    "bench/sx/client/test_report.py"
+   ],
+   "write": [
+    "bench/sx/client/report.py",
+    "bench/sx/client/test_report.py",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Validate each measured interval on the sequential client schedule when SX supplies start times.",
+   "accept": [
+    "Validate each measured interval on the sequential client schedule when SX supplies start times.",
+    "Preserve all-untagged exports, both integer and decimal-text seconds and grouped server reports. Reject backwards or partial timestamps."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5"
+   ],
+   "relates": [
+    "SB-34"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "6aca0af. Replacing all 24 raw h2 time samples with earlier SX server rows used to change client wins vs raw h2 from 9/24 to 14/24. The CLI now exits 2 at row 3 without writing a score. Start order alone cannot authenticate the host.",
+    "python3 -B bench/sx/client/report.py docs/evidence/sx-client/one-core.jsonl emits byte-identical output on the original archive. Client, profile, server and codec tests pass."
+   ]
   },
   {
    "id": "SB-34g",
