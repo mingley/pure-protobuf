@@ -49,6 +49,8 @@ python3 -B docs/evidence/cl-09f/warm.py
 python3 -B docs/evidence/cl-09f/test_warm.py
 python3 -B docs/evidence/kernel-byte-headers/check.py
 python3 -B docs/evidence/kernel-byte-runs/check.py
+python3 -B docs/evidence/kernel-empty-bytes/check.py
+python3 -B docs/evidence/reflection-json-misses/check.py
 python3 -B bench/sx/client/report.py docs/evidence/sx-client/one-core.jsonl --server tonic
 python3 -B bench/sx/client/report.py docs/evidence/sx-client-go/one-core.jsonl --server go
 python3 -B docs/benchmarks/test_targets.py
@@ -56,7 +58,7 @@ python3 -B docs/benchmarks/test_targets.py
 
 To collect fresh results, use the [Prost survey](../evidence/readme-20261214/README.md#rerun-locally),
 [packed ID controls](../evidence/packed-push-20261216/README.md#build-and-replay),
-[Google-generated parser](../evidence/kernel-byte-runs/README.md#replay)
+[Google-generated parser](../evidence/kernel-empty-bytes/README.md#replay)
 and the [gRPC comparison with Tonic](../evidence/grpc-endpoints-20261216/README.md#reproduce).
 Each has a separate source revision and build procedure. The tests check
 the printed tables against the archived data.

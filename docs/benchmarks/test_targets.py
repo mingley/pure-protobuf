@@ -68,8 +68,13 @@ class Targets(unittest.TestCase):
             return "\n".join(reader(f).splitlines()[:-1]) if f == path else reader(f)
 
         for name in ("kernel-packed-writes/final-peer.jsonl",
-                     "kernel-byte-runs/ordinary/timing.jsonl", "kernel-byte-runs/ordinary/focus/timing.jsonl",
-                     "kernel-byte-runs/bytes/timing.jsonl", "kernel-byte-runs/bytes/focus/timing.jsonl"):
+                     "kernel-empty-bytes/ordinary/timing.jsonl", "kernel-empty-bytes/ordinary/focus/timing.jsonl",
+                     "kernel-empty-bytes/ordinary/wide/timing.jsonl",
+                     "kernel-empty-bytes/ordinary/repeat/timing.jsonl",
+                     "kernel-empty-bytes/ordinary/short/timing.jsonl",
+                     "kernel-empty-bytes/bytes/additional/timing.jsonl",
+                     "kernel-empty-bytes/bytes/controls/timing.jsonl",
+                     "kernel-empty-bytes/bytes/timing.jsonl", "kernel-empty-bytes/bytes/focus/timing.jsonl"):
             path = targets.EVIDENCE / name
             with self.subTest(path=path), patch.object(Path, "read_text", truncate):
                 with self.assertRaisesRegex(ValueError, "shorter than|longer than"):
@@ -111,8 +116,10 @@ class Targets(unittest.TestCase):
         for table in tables.strip().split("\n\n"):
             self.assertIn(table, published)
         rows = {(name, case): pairs for name, _, case, pairs in targets.kernel()}
-        self.assertEqual(len(rows["C upb 35.1 · parse", "f6-256"]), 48)
-        self.assertEqual(len(rows["C upb 35.1 · bytes and strings", "b256-8"]), 48)
+        for case, count in (("f6-256", 72), ("varint", 48), ("f4-256", 48), ("mixed-256", 96)):
+            self.assertEqual(len(rows["C upb 35.1 · parse", case]), count)
+        for case, count in (("b1-0", 48), ("b16-0", 48), ("b1024-0", 48), ("b256-8", 72)):
+            self.assertEqual(len(rows["C upb 35.1 · bytes and strings", case]), count)
 
     def test_each_sx_client_table_uses_a_single_fixed_server(self):
         published = Path("docs/benchmarks/README.md").read_text()

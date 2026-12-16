@@ -35,10 +35,10 @@ requires matched operations and workloads. A broad ranking also needs an indepen
 ### Wire kernel
 
 [December 16 packed parse and write results](benchmarks/README.md#google-wire-kernel)
-compare Rust with C upb 35.1. [The new parser](evidence/kernel-byte-runs/README.md)
-cleared 2× in 46/48 boolean pairs. Parsing 32 eight-byte values used
-28–29% less CPU than the previous Rust decoder. C led on fixed-width,
-mixed, bytes and string inputs.
+compare Rust with C upb 35.1. [The measured decoder](evidence/kernel-empty-bytes/README.md)
+cleared 2× in 71 of 72 boolean pairs and 47 of 48 pairs for 1,024
+empty byte strings. The 120-integer case reached 1.30×. C led on
+fixed widths, mixed numeric messages and all nonempty byte strings.
 
 - Reusing descriptor lookups for eight occurrences of field 64 in a 68-field
   message cut Rust parse/read/drop time from 502 to 283 ns. A sparse control

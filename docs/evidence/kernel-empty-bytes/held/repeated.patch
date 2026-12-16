@@ -1,0 +1,13 @@
+--- a/src/runtime/decode.rs
++++ b/src/runtime/decode.rs
+@@ -742 +742,9 @@
+-        items.push(FieldKind::Bytes(arena.alloc_bytes(payload.to_vec())));
++        // A repeated empty value needs a nonnull header for the getter,
++        // but no owned buffer. Mutations replace the slot, never the header.
++        static EMPTY: Vec<u8> = Vec::new();
++        let header: *const Vec<u8> = if payload.is_empty() {
++            &EMPTY
++        } else {
++            arena.alloc_bytes(payload.to_vec())
++        };
++        items.push(FieldKind::Bytes(header));

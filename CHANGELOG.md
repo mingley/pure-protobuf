@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Google-generated Rust bindings now pick the [packed integer
+  conversion](docs/evidence/kernel-empty-bytes/README.md#packed-integers)
+  once per field. Each empty repeated string or bytes value keeps its
+  own slot and shares an immutable header. Parsing 1,024 empty values
+  used 15 allocation requests, down from 1,048 in the local comparison.
+
 - `pbrs` saves a buffer growth on the [first write of 9–16 short packed
   int64 values](docs/evidence/packed-first-write-20261216/README.md).
   Building and serializing 16 small IDs used five allocation requests,

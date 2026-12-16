@@ -1,0 +1,27 @@
+--- a/src/runtime/arena.rs
++++ b/src/runtime/arena.rs
+@@ -172,0 +173,11 @@
++    /// A decoded slot only needs a stable, read-only header. Empty values
++    /// can share one without allocating or losing presence.
++    #[inline]
++    pub(crate) fn copy_bytes(&self, bytes: &[u8]) -> *const Vec<u8> {
++        static EMPTY: Vec<u8> = Vec::new();
++        if bytes.is_empty() {
++            return &EMPTY;
++        }
++        self.alloc_bytes(bytes.to_vec())
++    }
++
+--- a/src/runtime/decode.rs
++++ b/src/runtime/decode.rs
+@@ -646,3 +646 @@
+-            FieldType::String | FieldType::Bytes => {
+-                FieldKind::Bytes(context.arena.alloc_bytes(Vec::new()))
+-            }
++            FieldType::String | FieldType::Bytes => FieldKind::Bytes(context.arena.copy_bytes(&[])),
+@@ -742 +740 @@
+-        items.push(FieldKind::Bytes(arena.alloc_bytes(payload.to_vec())));
++        items.push(FieldKind::Bytes(arena.copy_bytes(payload)));
+@@ -793 +791 @@
+-            Ok(FieldKind::Bytes(context.arena.alloc_bytes(p.to_vec())))
++            Ok(FieldKind::Bytes(context.arena.copy_bytes(p)))

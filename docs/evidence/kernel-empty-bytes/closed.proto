@@ -1,0 +1,10 @@
+syntax = "proto2";
+
+enum Shade {
+  CLEAR = 0;
+  DARK = 1;
+}
+
+message Palette {
+  repeated Shade shades = 1 [packed = true];
+}

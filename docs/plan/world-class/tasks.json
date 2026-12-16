@@ -7546,8 +7546,61 @@
     "PK-16",
     "PK-18"
    ],
-   "status": "pending",
-   "evidence": []
+   "status": "done",
+   "evidence": [
+    "On 574b01d, python3 -B docs/evidence/reflection-json-misses/check.py verifies 89 cases, 76 common reads, 89 parser controls, seven lookups and the order-balanced rechecks. Both map orders agreed. Patched native conformance passed 6,540 cases three times.",
+    "Hold the trial. Lookup cost 47% of instructions with 16 ignored integers. A first-byte bound after two misses saved about 35% CPU, but FieldNameEscaped cost 7.79–8.16% more in 18 focused blocks with corrected input order. No runtime edit."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-16e",
+   "title": "Isolate the escaped JSON name regression after optimizing ignored keys",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-16d"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/json.rs",
+    "src/dynamic.rs",
+    "tests/json_nested_descriptors.rs",
+    "docs/evidence/reflection-json-misses/"
+   ],
+   "write": [
+    "src/json.rs",
+    "src/dynamic.rs",
+    "docs/evidence/reflection-json-escaped/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "tests/json_nested_descriptors.rs"
+   ],
+   "deliverable": "Compare the escaped known field with an unescaped equivalent on the PK-16d baseline. Isolate changes to generated machine code from lookup costs.",
+   "accept": [
+    "Include unknown names before, between and after declared fields, qualified names, aliases and extensions. Assert actual key order for default and preserve_order builds.",
+    "Repeat all PK-16d controls with two independent builds. Preserve duplicate rejection and wire results, and hold repeated CPU or tail regressions."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "json-text",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A10",
+    "A12",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-16"
+   ]
   },
   {
    "id": "PK-17",
@@ -10874,6 +10927,64 @@
     "A7"
    ],
    "relates": []
+  },
+  {
+   "id": "UK-07k",
+   "title": "Choose the packed integer conversion once and share repeated empty headers",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/runtime/decode.rs",
+    "src/runtime/layout.rs",
+    "tests/upb_kernel/decode.rs"
+   ],
+   "write": [
+    "src/runtime/decode.rs",
+    "src/runtime/layout.rs",
+    "tests/upb_kernel/decode.rs",
+    "docs/unsafe-invariants.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks/running.md",
+    "docs/scoreboard.md",
+    "README.md",
+    "docs/evidence/kernel-empty-bytes/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Compare repeated empty strings and bytes and packed integer parsing through the public Google-generated bindings against C upb 35.1. Keep ownership, malformed merges and closed enum behavior intact.",
+   "accept": [
+    "Compare repeated empty strings and bytes and packed integer parsing through the public Google-generated bindings against C upb 35.1. Keep ownership, malformed merges and closed enum behavior intact.",
+    "Check nonempty, mixed and negative-first inputs, wire splits and fused donors. Record all controls and keep the strict upstream conformance result separate."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "At 574b01d with only src/runtime/decode.rs from b0aa4ac, python3 -B docs/evidence/kernel-empty-bytes/check.py verifies 72 packed, 189 split, 37 byte and 54 donor checks, plus 2,184 process blocks. 120 mixed-width int64s reached 1.30× C upb. For 1,024 empty byte strings, requests fell from 1,048 to 15. 47/48 pairs reached 2× C. The 256-float control measured 0.965× stock then 0.992×. C still leads on nonempty byte strings.",
+    "Combined source b0aa4ac passed all 248 selected Rust tests and three native conformance passes. Two merge tests passed Miri under both borrow models. The strict Google testee still exits 1 for the recommended UTF-8 extension and matches the reference on 6,540 response categories and eight extension controls. UK-12 remains open."
+   ]
   },
   {
    "id": "UK-07j",
@@ -19158,6 +19269,57 @@
    "evidence": [
     "python3 -B docs/evidence/cl-09g/replay.py validates three responses per protocol and replay of both allocation profiles from the d4465f7 client, unchanged through 574b01d. Across 2,164 plaintext and 6,631 TLS frames the client allocated two 48-byte metadata boxes per call, plus four header map clone allocations per call after the first.",
     "The map reuse patch is an unbuilt experiment. Isolate initial fields from trailers and test retained memory, worker handoff, metadata variation and malformed peers before measuring speed."
+   ]
+  },
+  {
+   "id": "CL-09h",
+   "title": "Check the cost and safety of reusing a single content-type response map",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "CL-09g"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "pbrs-grpc/src/h2_backend/header_pool.rs",
+    "pbrs-grpc/src/h2_backend/hpack/decoder.rs",
+    "pbrs-grpc/src/h2_backend/frame/headers.rs",
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "pbrs-grpc/tests/endpoint_origin.rs",
+    "docs/evidence/cl-09g/"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/header_pool.rs",
+    "pbrs-grpc/src/h2_backend/hpack/decoder.rs",
+    "pbrs-grpc/src/h2_backend/frame/headers.rs",
+    "pbrs-grpc/src/wire/frame_reader.rs",
+    "docs/evidence/cl-09h/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "pbrs-grpc/tests/endpoint_origin.rs"
+   ],
+   "deliverable": "Test the CL-09g prototype with generated unary calls against grpc-go and a separate peer with varying metadata. Track retained memory as well as allocations.",
+   "accept": [
+    "Check status, duplicate and sensitive headers, additional fields, compression variation, cancellation, reconnect and worker handoff. Never share per-call metadata.",
+    "Compare all allocation sites and total requests on plaintext and TLS with one and many calls in flight. Measure with profiling off against fixed peers and both baseline orders. Keep p99, status and throughput matched."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "interop",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C1",
+    "C3",
+    "D1"
+   ],
+   "relates": [
+    "CL-09"
    ]
   },
   {

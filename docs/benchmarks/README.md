@@ -13,7 +13,7 @@
 | [SX server · one core](#grpc-server-vs-tonic-0149) | **7 wins** | 1 Tonic win | pbrs-grpc on all saturated cases |
 | [SX client · Tonic server](#grpc-client-vs-tonic-0149) | **7 wins** | 1 Tonic win | Raw h2 beat pbrs on 6 of 8 |
 | [SX client · grpc-go server](#grpc-go-server) | **8 medians** | 0 Tonic medians | 15/24 pairs vs Tonic, 4/8 medians vs raw h2 |
-| [Google kernel · parse 256 booleans](#google-wire-kernel) | **240 ns** | 558 ns C upb | 2.31× on paired CPU |
+| [Google kernel · parse 256 booleans](#google-wire-kernel) | **234 ns** | 556 ns C upb | 2.37× on paired CPU |
 | [Google kernel · write 256 fixed64](#google-wire-kernel) | 209 ns | **175 ns** C upb | C upb |
 | [Reflection · 16 ignored fields, p50](#reflection) | 2,729 ns | **1,242 ns** prost-reflect | prost-reflect |
 
@@ -40,8 +40,8 @@ Latency at equal load, throughput at a shared p99 limit and independent-host qua
 | Prost 0.14.4 · mutation | time | 0/4 | 0/4 | 0/12 | — |
 | Prost 0.14.4 · nested | CPU | 0/8 | 0/8 | 0/64 | — |
 | Prost 0.14.4 · packed IDs | CPU | 3/22 | 2/22 | 81/352 | — |
-| C upb 35.1 · parse | CPU | 0/21 | 0/21 | 48/696 | — |
-| C upb 35.1 · bytes and strings | CPU | 0/23 | 0/23 | 0/792 | — |
+| C upb 35.1 · parse | CPU | 0/25 | 0/25 | 71/1104 | — |
+| C upb 35.1 · bytes and strings | CPU | 0/23 | 0/23 | 48/1080 | — |
 | C upb 35.1 · write | CPU | 0/4 | 0/4 | 0/48 | — |
 | prost-reflect 0.16.5 | p50 | 0/76 | 0/76 | 0/912 | 0/76 |
 | Tonic 0.14.6 · client | throughput | 0/8 | 0/8 | 0/32 | 0/8 |
@@ -160,26 +160,34 @@ Rebuild both tables with `python3 -B docs/benchmarks/targets.py --kernel`.
 
 | Packed input | Parse pbrs / C | Parse ratio | Write pbrs / C | Write ratio |
 | --- | ---: | ---: | ---: | ---: |
-| 256 fixed32 | 233 / 94 | 0.40× | 145 / 148 | 1.01× |
-| 256 fixed64 | 231 / 107 | 0.46× | 209 / 175 | 0.82× |
-| 256 booleans | 240 / 558 | 2.31× | 184 / 256 | 1.40× |
-| Mixed | 1,452 / 1,044 | 0.72× | 1,174 / 799 | 0.69× |
+| 256 fixed32 | 231 / 92 | 0.41× | 145 / 148 | 1.01× |
+| 256 fixed64 | 226 / 102 | 0.45× | 209 / 175 | 0.82× |
+| 256 booleans | 234 / 556 | 2.37× | 184 / 256 | 1.40× |
+| Mixed | 1,460 / 1,032 | 0.69× | 1,174 / 799 | 0.69× |
 
-[Parse · `77dfd2d`](../evidence/kernel-byte-runs/README.md) uses
-24 pairs per input from the 21-case run. Booleans cleared 2× in 23/24
-pairs and 46/48 including the focused repeat. C led on both fixed widths.
+[Parse · `b0aa4ac`](../evidence/kernel-empty-bytes/README.md) uses
+24 pairs per input from the main run. The coverage table also counts
+every longer control and repeat, including four extra fixed-width cases.
+The 256-boolean case cleared 2× in 71/72 pairs. C led on both fixed widths.
 [Write · `0540385`](../evidence/kernel-packed-writes/README.md) uses 12
 pairs per input. The fixed32 interval spans 1× (0.95–1.02×).
 
-**Consecutive bytes and strings.** [One field lookup per run](../evidence/kernel-byte-runs/README.md#fresh-parse-and-drop)
-cut CPU by 28–29% for 32 eight-byte values. C upb led on every
-byte and string input. Here are three rows from the 23-case run.
+**Packed integers and repeated bytes.** The earlier Rust build uses
+`574b01d`. The timing build changes only the kernel decoder. Parsing
+1,024 empty values fell from 1,048 allocation requests to 15. This
+workload cleared 2× C in 47/48 pairs. With 256 eight-byte values,
+C upb still used about a quarter of the CPU time.
 
 | Fresh parse and drop | Earlier Rust ns | pbrs ns | C upb ns | C / pbrs CPU |
 | --- | ---: | ---: | ---: | ---: |
-| 32 × 8 B | 1,884 | 1,334 | 590 | 0.45× |
-| 256 × 8 B | 19,828 | 15,891 | 4,052 | 0.25× |
-| 8 × 12 B strings | 637 | 510 | 234 | 0.46× |
+| 120 mixed-width int64s | 495 | 344 | 449 | 1.30× |
+| 11 int64s starting with −1 | 200 | 183 | 95 | 0.52× |
+| 1 empty byte string | 147 | 128 | 57 | 0.45× |
+| 16 empty byte strings | 516 | 230 | 316 | 1.35× |
+| 1,024 empty byte strings | 32,195 | 4,113 | 15,382 | 3.74× |
+| 32 × 8 B | 1,310 | 1,324 | 588 | 0.45× |
+| 256 × 8 B | 15,842 | 15,772 | 4,062 | 0.26× |
+| 8 × 12 B strings | 505 | 504 | 231 | 0.46× |
 
 [Clone and field access](../scoreboard.md#wire-kernel) are separate.
 An [earlier storage trial](../evidence/kernel-byte-headers/README.md)
@@ -192,6 +200,8 @@ the runtime.
 
 Each cell shows **pbrs / prost-reflect 0.16.5** for a fresh dynamic
 message with a warm descriptor pool. The [borrowed-name trial](../evidence/reflection-json-keys/README.md#rechecks) regressed an escaped key. These numbers use the retained reader.
+A [later lookup trial](../evidence/reflection-json-misses/README.md)
+also slowed that field. Its timings stay separate.
 
 | JSON input | p50 ns | p99 ns | Allocations |
 | --- | ---: | ---: | ---: |

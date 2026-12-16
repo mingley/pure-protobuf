@@ -126,23 +126,37 @@ def packed_table():
         print(f"| {label} | {ours} | {peer} | {ratio:.2f}× |")
 
 
-def kernel_parses(include_focus):
+def kernel_parses(include_controls):
     reader = run_path(str(EVIDENCE / "kernel-packed-decode/timing.py"))
-    strings = run_path(str(EVIDENCE / "kernel-byte-headers/bytes_timing.py"))
+    strings = run_path(str(EVIDENCE / "kernel-empty-bytes/repeat.py"))
     for name, label, sizes, focus in (
         ("ordinary", "parse", reader["SIZES"], reader["FOCUS"]),
         ("bytes", "bytes and strings", strings["timing"].SIZES, strings["FOCUS"]),
     ):
-        folder = EVIDENCE / "kernel-byte-runs" / name
+        folder = EVIDENCE / "kernel-empty-bytes" / name
         runs = reader["read"](folder, sizes)
-        if include_focus:
+        if include_controls:
             runs += reader["read"](folder / "focus", {k: sizes[k] for k in focus})
-        # Each process reports CPU ns for 256 batches of n parses.
-        for case, n in sizes.items():
-            rows = [r for r in runs if r["case"] == case]
-            pairs = [(r["fast"][0], r["upb"][0]) for r in rows]
-            yield label, case, pairs, median(r["base"][0] for r in rows), 256 * n
-
+            for scope in ("controls", "additional", "short"):
+                sub = folder / scope
+                batches = json.loads((sub / "sizes.json").read_text())
+                scale = 3 if scope == "short" else 4
+                require(all(n == scale * sizes[k] for k, n in batches.items()), "changed kernel batch")
+                runs += reader["read"](sub, batches)
+            if name == "ordinary":
+                wide = {k: 384 for k in ("f4-256", "f5-256", "f16-256", "f2048-256")}
+                for scope in ("wide", "repeat"):
+                    runs += reader["read"](folder / scope, wide)
+            require(len(runs) == (1104 if name == "ordinary" else 1080), "missing kernel controls")
+        by_case = defaultdict(list)
+        for row in runs:
+            by_case[row["case"]].append(row)
+        for case, rows in by_case.items():
+            # Normalize longer blocks per operation before pooling them.
+            def ns(row, arm):
+                return row[arm][0] / (256 * row["n"])
+            pairs = [(ns(r, "fast"), ns(r, "upb")) for r in rows]
+            yield label, case, pairs, median(ns(r, "base") for r in rows)
 
 def kernel_writes():
     harness = run_path(str(EVIDENCE / "kernel-packed/upb-write/peer.py"))
@@ -160,7 +174,7 @@ def kernel_writes():
 
 
 def kernel():
-    for label, case, pairs, _, _ in kernel_parses(include_focus=True):
+    for label, case, pairs, _ in kernel_parses(include_controls=True):
         yield f"C upb 35.1 · {label}", "CPU", case, pairs
     for _, label, pairs, _ in kernel_writes():
         yield "C upb 35.1 · write", "CPU", label, pairs
@@ -172,9 +186,9 @@ def kernel_tables():
         ratio = median(ratios("CPU", pairs))
         return f"{ours:,.0f}", f"{peer:,.0f}", f"{ratio:.2f}×"
 
-    # The tables show the full balanced run. Coverage also includes focus repeats.
-    parses = {(suite, name): (compare(pairs, count), base / count)
-              for suite, name, pairs, base, count in kernel_parses(include_focus=False)}
+    # Keep table medians on the full run. Coverage includes every control.
+    parses = {(suite, name): (compare(pairs, 1), base)
+              for suite, name, pairs, base in kernel_parses(include_controls=False)}
     print("| Packed input | Parse pbrs / C | Parse ratio | Write pbrs / C | Write ratio |")
     print("| --- | ---: | ---: | ---: | ---: |")
     for name, kind, pairs, count in kernel_writes():
@@ -185,7 +199,12 @@ def kernel_tables():
     print()
     print("| Fresh parse and drop | Earlier Rust ns | pbrs ns | C upb ns | C / pbrs CPU |")
     print("| --- | ---: | ---: | ---: | ---: |")
-    for name, label in (("b32-8", "32 × 8 B"), ("b256-8", "256 × 8 B"), ("s8-12", "8 × 12 B strings")):
+    for name, label in (("varint", "120 mixed-width int64s"), ("negative-first", "11 int64s starting with −1")):
+        (a, b, read), base = parses["parse", name]
+        print(f"| {label} | {base:,.0f} | {a} | {b} | {read} |")
+    for name, label in (("b1-0", "1 empty byte string"), ("b16-0", "16 empty byte strings"),
+                        ("b1024-0", "1,024 empty byte strings"), ("b32-8", "32 × 8 B"),
+                        ("b256-8", "256 × 8 B"), ("s8-12", "8 × 12 B strings")):
         (a, b, read), base = parses["bytes and strings", name]
         print(f"| {label} | {base:,.0f} | {a} | {b} | {read} |")
 
