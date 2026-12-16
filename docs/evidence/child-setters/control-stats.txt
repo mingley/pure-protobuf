@@ -1,0 +1,1 @@
+{'usage_usec': 72625021, 'user_usec': 66986354, 'system_usec': 5638668, 'nice_usec': 0, 'nr_periods': 223, 'nr_throttled': 43, 'throttled_usec': 1305707, 'nr_bursts': 0, 'burst_usec': 0}

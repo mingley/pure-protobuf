@@ -1,0 +1,98 @@
+{
+  "node1": {
+    "arm": "new",
+    "peer": "pbrs",
+    "case": "node1",
+    "cpu_ns": 8.003557,
+    "wall_ns": 7.999484,
+    "instructions": 46.0,
+    "counts": [
+      52167,
+      102767
+    ]
+  },
+  "node4": {
+    "arm": "new",
+    "peer": "pbrs",
+    "case": "node4",
+    "cpu_ns": 82.925536,
+    "wall_ns": 83.027464,
+    "instructions": 673.0,
+    "counts": [
+      742181,
+      1482481
+    ]
+  },
+  "node8": {
+    "arm": "new",
+    "peer": "pbrs",
+    "case": "node8",
+    "cpu_ns": 198.43352,
+    "wall_ns": 198.47263333333333,
+    "instructions": 1509.0527272727272,
+    "counts": [
+      1662377,
+      3322335
+    ]
+  },
+  "envelope": {
+    "arm": "new",
+    "peer": "pbrs",
+    "case": "envelope",
+    "cpu_ns": 55.99816285714286,
+    "wall_ns": 55.999165714285716,
+    "instructions": 310.0,
+    "counts": [
+      342577,
+      683577
+    ]
+  },
+  "parse4": {
+    "arm": "new",
+    "peer": "pbrs",
+    "case": "parse4",
+    "cpu_ns": 74.512312,
+    "wall_ns": 74.519728,
+    "instructions": 1027.0263636363636,
+    "counts": [
+      1131282,
+      2261011
+    ]
+  },
+  "read4": {
+    "arm": "new",
+    "peer": "pbrs",
+    "case": "read4",
+    "cpu_ns": 206.9576,
+    "wall_ns": 206.980125,
+    "instructions": 2354.0,
+    "counts": [
+      2591335,
+      5180735
+    ]
+  },
+  "duplicate": {
+    "arm": "new",
+    "peer": "pbrs",
+    "case": "duplicate",
+    "cpu_ns": 94.30572,
+    "wall_ns": 94.26143,
+    "instructions": 1251.0527272727272,
+    "counts": [
+      1377679,
+      2753837
+    ]
+  },
+  "forward4": {
+    "arm": "new",
+    "peer": "pbrs",
+    "case": "forward4",
+    "cpu_ns": 110.68328,
+    "wall_ns": 129.97199,
+    "instructions": 1242.0527272727272,
+    "counts": [
+      1367783,
+      2734041
+    ]
+  }
+}
