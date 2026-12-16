@@ -1,0 +1,8 @@
+["large", "slice-stage-clone", 16012, 1248480, 8334998, 3705747, 3040147]
+["large", "slice-stage-append", 4000, 192000, 3993029, 0, 0]
+["large", "slice-stage-write", 288, 1023140, 8476689, 0, 0]
+["large", "slice-stage-drop", 0, 0, 4379568, 0, 0]
+["large", "shared-stage-clone", 16012, 1248480, 8448390, 3705600, 3040000]
+["large", "shared-stage-append", 4000, 192000, 3970365, 0, 0]
+["large", "shared-stage-write", 288, 1023140, 8379541, 0, 0]
+["large", "shared-stage-drop", 0, 0, 4459656, 0, 0]

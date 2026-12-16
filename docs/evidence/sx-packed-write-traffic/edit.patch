@@ -1,0 +1,236 @@
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -68,6 +68,12 @@
+     /// ```
+     fn decode(buf: &[u8], out: &mut Vec<Self::Elem>) -> Result<(), ParseError>;
+     fn encode(elems: &[Self::Elem], out: &mut Vec<u8>);
++
++    /// Expose unsigned values only when each encodes as a uint32 varint.
++    #[doc(hidden)]
++    fn uint32_values(_values: &[Self::Elem]) -> Option<&[u32]> {
++        None
++    }
+ }
+
+ /// Byte length of a fixed-width packed run, fail-closed on overflow
+@@ -268,7 +274,12 @@
+             type Elem = $elem;
+             const REUSE_CANONICAL_VARINTS: bool = $reuse;
+             $(const REUSE_CANONICAL_INT32: bool = $int32;)?
+-            $(const REUSE_CANONICAL_UINT32: bool = $uint32;)?
++            $(
++                const REUSE_CANONICAL_UINT32: bool = $uint32;
++                fn uint32_values(values: &[u32]) -> Option<&[u32]> {
++                    Some(values)
++                }
++            )?
+             fn validate(buf: &[u8]) -> Result<(), ParseError> {
+                 crate::wire::validate_varints(buf)
+             }
+@@ -547,7 +558,7 @@
+                     self.inner = Some(Box::new(PackedInner {
+                         wire: Some(PackedRun::Window(wire)),
+                         decoded: OnceLock::new(),
+-                        encoded: OnceLock::new(),
++                        encoded: EncodedCache::default(),
+                     }));
+                     return Ok(());
+                 };
+@@ -555,7 +566,7 @@
+                 u32::try_from(buf.len()).expect("Wire offset exceeds u32");
+                 if let Some(items) = inner.decoded.get_mut() {
+                     inner.wire = None;
+-                    inner.encoded = OnceLock::new();
++                    inner.encoded = EncodedCache::default();
+                     return $name::decode(buf, items);
+                 }
+                 let Some(first) = inner.wire.take() else {
+@@ -657,10 +668,84 @@
+     }
+ }
+
++// A short uint32 run fits in two words. Keep the current vector
++// allocation for longer runs and other codecs.
++const INLINE: usize = 2 * size_of::<usize>();
++enum Encoding {
++    Heap(Vec<u8>),
++    Short([u8; INLINE]),
++}
++
++impl Encoding {
++    #[inline]
++    fn as_slice(&self) -> &[u8] {
++        match self {
++            Self::Heap(bytes) => bytes,
++            Self::Short(bytes) => {
++                let last = bytes[INLINE - 1];
++                if last < 0x80 {
++                    bytes
++                } else {
++                    &bytes[..usize::from(last & 0x7f)]
++                }
++            }
++        }
++    }
++
++    fn short_uint32(values: &[u32]) -> Option<Self> {
++        let mut bytes = [0; INLINE];
++        let mut pos = 0;
++        for &value in values {
++            let value = u64::from(value);
++            let width = if value < 0x80 {
++                1
++            } else if value < 0x4000 {
++                2
++            } else {
++                crate::wire::varint_len(value) as usize
++            };
++            encode_varint(&mut bytes.get_mut(pos..pos + width)?, value);
++            pos += width;
++        }
++        // A full run must end in a terminator. With space to spare the
++        // high bit marks the last byte as a length, outside the payload.
++        if pos < INLINE {
++            bytes[INLINE - 1] = 0x80 | pos as u8;
++        }
++        Some(Self::Short(bytes))
++    }
++
++    fn encode<C: PackedCodec>(values: &[C::Elem]) -> Self {
++        if values.len() <= INLINE {
++            if let Some(short) = C::uint32_values(values).and_then(Self::short_uint32) {
++                return short;
++            }
++        }
++        let mut out = Vec::new();
++        C::encode(values, &mut out);
++        Self::Heap(out)
++    }
++}
++
++#[derive(Default)]
++struct EncodedCache(OnceLock<Encoding>);
++
++impl EncodedCache {
++    #[inline]
++    fn get(&self) -> Option<&[u8]> {
++        self.0.get().map(Encoding::as_slice)
++    }
++
++    #[inline]
++    fn get_or_init(&self, init: impl FnOnce() -> Vec<u8>) -> &[u8] {
++        self.0.get_or_init(|| Encoding::Heap(init())).as_slice()
++    }
++}
++
+ struct PackedInner<C: PackedCodec> {
+     wire: Option<PackedRun>,
+     decoded: OnceLock<Vec<C::Elem>>,
+-    encoded: OnceLock<Vec<u8>>,
++    encoded: EncodedCache,
+ }
+
+ /// Packed repeated scalars. Empty is a null pointer (8 bytes, zero-valid).
+@@ -702,6 +787,15 @@
+     pub fn packed_bytes(&self) -> Option<&[u8]> {
+         if C::REUSE_CANONICAL_INT32 || C::REUSE_CANONICAL_UINT32 {
+             let inner = self.inner.as_ref()?;
++            if C::REUSE_CANONICAL_UINT32 {
++                if let Some(wire) = &inner.wire {
++                    let bytes = wire.as_slice();
++                    let encoded = inner
++                        .encoded
++                        .get_or_init(|| normalize_uint32_varints(bytes));
++                    return Some(if encoded.is_empty() { bytes } else { encoded });
++                }
++            }
+             let encoded = inner
+                 .encoded
+                 .get()
+@@ -743,14 +837,7 @@
+
+     // Keep the two initializers out of each repeated size and write call.
+     #[inline(never)]
+-    fn prepare_32bit_bytes<'a>(&self, inner: &'a PackedInner<C>) -> &'a Vec<u8> {
+-        if C::REUSE_CANONICAL_UINT32 {
+-            if let Some(wire) = &inner.wire {
+-                return inner
+-                    .encoded
+-                    .get_or_init(|| normalize_uint32_varints(wire.as_slice()));
+-            }
+-        }
++    fn prepare_32bit_bytes<'a>(&self, inner: &'a PackedInner<C>) -> &'a [u8] {
+         let values = match (&inner.wire, inner.decoded.get()) {
+             (_, Some(values)) => values.as_slice(),
+             (Some(PackedRun::Window(wire)), None) => {
+@@ -773,11 +860,11 @@
+             }
+             _ => self.as_slice(),
+         };
+-        inner.encoded.get_or_init(|| {
+-            let mut out = Vec::new();
+-            C::encode(values, &mut out);
+-            out
+-        })
++        inner
++            .encoded
++            .0
++            .get_or_init(|| Encoding::encode::<C>(values))
++            .as_slice()
+     }
+
+     #[inline(never)]
+@@ -892,7 +979,7 @@
+             Box::new(PackedInner {
+                 wire: None,
+                 decoded: OnceLock::new(),
+-                encoded: OnceLock::new(),
++                encoded: EncodedCache::default(),
+             })
+         });
+         inner.append_validated(buf)
+@@ -1004,7 +1091,7 @@
+             Some(i) => {
+                 // Fixed-width writers often borrow decoded values directly.
+                 // Discard any cached bytes without rebuilding an empty cell.
+-                drop(i.encoded.take());
++                drop(i.encoded.0.take());
+                 // Repeated writes can keep using the decoded vector, even
+                 // after serializing it. Only a lazy or missing vector needs
+                 // preparation before the first edit.
+@@ -1030,7 +1117,7 @@
+         Self {
+             wire: None,
+             decoded: OnceLock::new(),
+-            encoded: OnceLock::new(),
++            encoded: EncodedCache::default(),
+         }
+     }
+ }
+@@ -1051,7 +1138,7 @@
+         Box::new(Self {
+             wire: Some(run),
+             decoded: OnceLock::new(),
+-            encoded: OnceLock::new(),
++            encoded: EncodedCache::default(),
+         })
+     }
+
+@@ -1059,7 +1146,7 @@
+     // them only after both runs decode. A custom decoder can write a
+     // prefix and then fail or panic.
+     fn append_validated(&mut self, buf: &[u8]) -> Result<(), ParseError> {
+-        self.encoded = OnceLock::new();
++        self.encoded = EncodedCache::default();
+         let mut items = if let Some(v) = self.decoded.take() {
+             self.wire = None;
+             v
+@@ -1096,7 +1183,7 @@
+         let mut copy = Box::new(Self {
+             wire: self.wire.clone(),
+             decoded: OnceLock::new(),
+-            encoded: OnceLock::new(),
++            encoded: EncodedCache::default(),
+         });
+         // An unread run stays lazy. The new cache is still private, so
+         // existing values can initialize it directly.
