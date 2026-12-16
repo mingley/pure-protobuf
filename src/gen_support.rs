@@ -933,7 +933,13 @@ macro_rules! impl_typed_message {
 
             #[inline]
             fn serialize(&self) -> ::core::result::Result<$crate::__alloc::vec::Vec<u8>, $crate::SerializeError> {
-                let mut out = $crate::__alloc::vec::Vec::with_capacity(self.compute_size() as usize);
+                // Check the full wire size before narrowing to usize or allocating.
+                let size = self.compute_size();
+                if size == 0 {
+                    return ::core::result::Result::Ok($crate::__alloc::vec::Vec::new());
+                }
+                $crate::rt::check_size(size)?;
+                let mut out = $crate::__alloc::vec::Vec::with_capacity(size as usize);
                 self.write_to(&mut out);
                 $crate::rt::check_size(out.len() as u64)?;
                 ::core::result::Result::Ok(out)

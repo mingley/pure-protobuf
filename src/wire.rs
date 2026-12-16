@@ -1100,11 +1100,16 @@ fn capture_group_with_depth(
     }
 }
 
+#[inline]
 pub fn check_size(len: u64) -> Result<u32, crate::error::SerializeError> {
+    #[cold]
+    #[inline(never)]
+    fn too_large() -> crate::error::SerializeError {
+        crate::error::SerializeError::new("encoded message exceeds 2 GiB")
+    }
+
     if len > MAX_MESSAGE_BYTES {
-        return Err(crate::error::SerializeError::new(
-            "encoded message exceeds 2 GiB",
-        ));
+        return Err(too_large());
     }
     Ok(len as u32)
 }
