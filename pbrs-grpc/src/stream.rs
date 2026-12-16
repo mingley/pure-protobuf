@@ -721,10 +721,12 @@ impl<T> Streaming<T> {
         if !rx.is_closed() {
             return None;
         }
+        // Reserve for queued items only. The length is a hint, never a
+        // receive limit, so both paths below can still grow the buffer.
+        let mut out = Vec::with_capacity(rx.len());
         // One locked pop of everything already queued. `try_recv` locks once
         // per message. If the task budget is spent, fall back to that path so
         // a `Pending` poll cannot leave messages in the channel.
-        let mut out = Vec::new();
         let pending = {
             let waker = std::task::Waker::noop();
             let mut cx = std::task::Context::from_waker(waker);
@@ -1049,6 +1051,39 @@ mod tests {
         }
     }
 
+    async fn exhaust_task_budget() {
+        for _ in 0..256 {
+            if !tokio::task::coop::has_budget_remaining() {
+                break;
+            }
+            tokio::task::coop::consume_budget().await;
+        }
+        assert!(!tokio::task::coop::has_budget_remaining());
+    }
+
+    #[tokio::test]
+    async fn closed_drain_reserves_queued_items_after_the_last_permit() {
+        for queued in [0, 1, 5, 33] {
+            let (tx, mut stream) = Streaming::channel(64);
+            for i in 0..queued {
+                tx.send(reply(&i.to_string())).await.expect("queued");
+            }
+            let permit = tx.tx.clone().reserve_owned().await.expect("spare slot");
+            tx.close();
+            assert!(stream.drain_closed_channel().is_none());
+            drop(permit);
+            if queued == 5 {
+                exhaust_task_budget().await;
+            }
+            let items = stream.drain_closed_channel().expect("closed channel");
+            assert_eq!(items.len(), queued);
+            assert_eq!(items.capacity(), queued);
+            for (i, item) in items.into_iter().enumerate() {
+                assert_eq!(text(&item.expect("message").message), i.to_string());
+            }
+        }
+    }
+
     #[tokio::test]
     async fn fallback_only_grows_short_scratch_after_a_refill() {
         let burst = crate::wire::OutBatch::BURST;
@@ -1060,13 +1095,7 @@ mod tests {
             // Model a three-slot buffer with a fourth message already available.
             let mut batch = Vec::with_capacity(3);
             // Force try_recv_many through its per-item fallback.
-            for _ in 0..256 {
-                if !tokio::task::coop::has_budget_remaining() {
-                    break;
-                }
-                tokio::task::coop::consume_budget().await;
-            }
-            assert!(!tokio::task::coop::has_budget_remaining());
+            exhaust_task_budget().await;
             assert_eq!(stream.try_recv_many(&mut batch, burst), queued);
             assert_eq!(batch.capacity(), if queued > 3 { burst } else { 3 });
         }
