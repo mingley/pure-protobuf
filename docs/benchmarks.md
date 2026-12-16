@@ -100,6 +100,7 @@ also remains open.
 | [New upload / bidi RPC](evidence/sv-09a/README.md), server allocations | 8 / 9 | 7 / 8 | Poll frames grew by 704 / 3,856 B. Timing was inconclusive. |
 | [Closed upload](evidence/cl-09c/README.md), 16 queued 54-byte messages | 23 | 21 | Client allocation requests per upload. |
 | [Kernel re-encode](evidence/kernel-packed-writes/sparse/README.md), 256 packed fixed32 | 144 ns | 127 ns | CPU per fresh write on a parsed message. C upb took 131 ns. [Size timings varied by executable](evidence/kernel-packed-writes/sizing/README.md). |
+| [Kernel wire size](evidence/kernel-packed-writes/item-size/README.md), 120 packed int64s | 395 ns | 203 ns | Median CPU per `serialized_len()` in a batch of 1,024 calls. |
 | [Cycle through 256 fixed64 values](evidence/kernel-indexed-set/held/README.md) | 4.20 ns | 2.00 ns | CPU per edit holding one mutable view. Typed C upb took 1.39 ns. |
 | [Replace the first of 256 fixed64](evidence/kernel-indexed-set/README.md) | 101.25 ns | 3.55 ns | CPU per edit through Google-generated bindings. Typed C upb took 1.63 ns. |
 | [Kernel parse](evidence/kernel-packed-decode/short-tail/README.md), 64 one-byte int64s | 259 ns | 201 ns | CPU per fresh parse and drop. C upb used 199 ns. At 256 values Rust reached 1.42× C. |

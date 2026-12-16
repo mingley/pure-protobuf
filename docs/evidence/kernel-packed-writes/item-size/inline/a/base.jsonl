@@ -1,0 +1,144 @@
+{"case": "blob", "op": "write", "requests": 2.0, "bytes": 1037.0, "frees": 1.0, "instructions": 1070.25}
+{"case": "blob", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 710.0}
+{"case": "empty", "op": "write", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 190.0}
+{"case": "empty", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 637.0}
+{"case": "f16-1", "op": "write", "requests": 1.0, "bytes": 8.0, "frees": 1.0}
+{"case": "f16-1", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f16-2", "op": "write", "requests": 1.0, "bytes": 16.0, "frees": 1.0}
+{"case": "f16-2", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f16-256", "op": "write", "requests": 1.0, "bytes": 1028.0, "frees": 1.0}
+{"case": "f16-256", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f16-31", "op": "write", "requests": 1.0, "bytes": 127.0, "frees": 1.0}
+{"case": "f16-31", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f16-32", "op": "write", "requests": 1.0, "bytes": 132.0, "frees": 1.0}
+{"case": "f16-32", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f16-4095", "op": "write", "requests": 1.0, "bytes": 16384.0, "frees": 1.0}
+{"case": "f16-4095", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f16-4096", "op": "write", "requests": 1.0, "bytes": 16389.0, "frees": 1.0}
+{"case": "f16-4096", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f16-8", "op": "write", "requests": 1.0, "bytes": 35.0, "frees": 1.0, "instructions": 685.0}
+{"case": "f16-8", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 682.0}
+{"case": "f2-1", "op": "write", "requests": 1.0, "bytes": 8.0, "frees": 1.0, "instructions": 526.0}
+{"case": "f2-1", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 676.0}
+{"case": "f2-2", "op": "write", "requests": 1.0, "bytes": 16.0, "frees": 1.0}
+{"case": "f2-2", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f2-256", "op": "write", "requests": 1.0, "bytes": 1027.0, "frees": 1.0, "instructions": 2546.0}
+{"case": "f2-256", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 681.0}
+{"case": "f2-31", "op": "write", "requests": 1.0, "bytes": 126.0, "frees": 1.0}
+{"case": "f2-31", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f2-32", "op": "write", "requests": 1.0, "bytes": 131.0, "frees": 1.0}
+{"case": "f2-32", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f2-4095", "op": "write", "requests": 1.0, "bytes": 16383.0, "frees": 1.0}
+{"case": "f2-4095", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f2-4096", "op": "write", "requests": 1.0, "bytes": 16388.0, "frees": 1.0}
+{"case": "f2-4096", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f2-8", "op": "write", "requests": 1.0, "bytes": 34.0, "frees": 1.0, "instructions": 672.0}
+{"case": "f2-8", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 676.0}
+{"case": "f2048-1", "op": "write", "requests": 1.0, "bytes": 16.0, "frees": 1.0}
+{"case": "f2048-1", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f2048-15", "op": "write", "requests": 1.0, "bytes": 124.0, "frees": 1.0}
+{"case": "f2048-15", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f2048-16", "op": "write", "requests": 1.0, "bytes": 133.0, "frees": 1.0}
+{"case": "f2048-16", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f2048-2", "op": "write", "requests": 1.0, "bytes": 20.0, "frees": 1.0}
+{"case": "f2048-2", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f2048-2047", "op": "write", "requests": 1.0, "bytes": 16381.0, "frees": 1.0}
+{"case": "f2048-2047", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f2048-2048", "op": "write", "requests": 1.0, "bytes": 16390.0, "frees": 1.0}
+{"case": "f2048-2048", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f2048-256", "op": "write", "requests": 1.0, "bytes": 2053.0, "frees": 1.0}
+{"case": "f2048-256", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f2048-8", "op": "write", "requests": 1.0, "bytes": 68.0, "frees": 1.0, "instructions": 740.0}
+{"case": "f2048-8", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 682.0}
+{"case": "f3-1", "op": "write", "requests": 1.0, "bytes": 16.0, "frees": 1.0}
+{"case": "f3-1", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f3-15", "op": "write", "requests": 1.0, "bytes": 122.0, "frees": 1.0}
+{"case": "f3-15", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f3-16", "op": "write", "requests": 1.0, "bytes": 131.0, "frees": 1.0}
+{"case": "f3-16", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f3-2", "op": "write", "requests": 1.0, "bytes": 18.0, "frees": 1.0}
+{"case": "f3-2", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f3-2047", "op": "write", "requests": 1.0, "bytes": 16379.0, "frees": 1.0}
+{"case": "f3-2047", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f3-2048", "op": "write", "requests": 1.0, "bytes": 16388.0, "frees": 1.0}
+{"case": "f3-2048", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f3-256", "op": "write", "requests": 1.0, "bytes": 2051.0, "frees": 1.0, "instructions": 2934.0}
+{"case": "f3-256", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 681.0}
+{"case": "f3-8", "op": "write", "requests": 1.0, "bytes": 66.0, "frees": 1.0}
+{"case": "f3-8", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f4-1", "op": "write", "requests": 1.0, "bytes": 8.0, "frees": 1.0}
+{"case": "f4-1", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f4-2", "op": "write", "requests": 1.0, "bytes": 16.0, "frees": 1.0}
+{"case": "f4-2", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f4-256", "op": "write", "requests": 1.0, "bytes": 1027.0, "frees": 1.0}
+{"case": "f4-256", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f4-31", "op": "write", "requests": 1.0, "bytes": 126.0, "frees": 1.0}
+{"case": "f4-31", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f4-32", "op": "write", "requests": 1.0, "bytes": 131.0, "frees": 1.0, "instructions": 882.25}
+{"case": "f4-32", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 681.0}
+{"case": "f4-4095", "op": "write", "requests": 1.0, "bytes": 16383.0, "frees": 1.0}
+{"case": "f4-4095", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f4-4096", "op": "write", "requests": 1.0, "bytes": 16388.0, "frees": 1.0}
+{"case": "f4-4096", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f4-8", "op": "write", "requests": 1.0, "bytes": 34.0, "frees": 1.0}
+{"case": "f4-8", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f5-1", "op": "write", "requests": 1.0, "bytes": 16.0, "frees": 1.0}
+{"case": "f5-1", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f5-15", "op": "write", "requests": 1.0, "bytes": 122.0, "frees": 1.0}
+{"case": "f5-15", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f5-16", "op": "write", "requests": 1.0, "bytes": 131.0, "frees": 1.0, "instructions": 785.25}
+{"case": "f5-16", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 681.0}
+{"case": "f5-2", "op": "write", "requests": 1.0, "bytes": 18.0, "frees": 1.0}
+{"case": "f5-2", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f5-2047", "op": "write", "requests": 1.0, "bytes": 16379.0, "frees": 1.0}
+{"case": "f5-2047", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f5-2048", "op": "write", "requests": 1.0, "bytes": 16388.0, "frees": 1.0}
+{"case": "f5-2048", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f5-256", "op": "write", "requests": 1.0, "bytes": 2051.0, "frees": 1.0}
+{"case": "f5-256", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f5-8", "op": "write", "requests": 1.0, "bytes": 66.0, "frees": 1.0}
+{"case": "f5-8", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f6-1", "op": "write", "requests": 1.0, "bytes": 8.0, "frees": 1.0, "instructions": 531.0}
+{"case": "f6-1", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 676.0}
+{"case": "f6-127", "op": "write", "requests": 1.0, "bytes": 129.0, "frees": 1.0}
+{"case": "f6-127", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f6-128", "op": "write", "requests": 1.0, "bytes": 131.0, "frees": 1.0}
+{"case": "f6-128", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f6-16383", "op": "write", "requests": 1.0, "bytes": 16386.0, "frees": 1.0}
+{"case": "f6-16383", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f6-16384", "op": "write", "requests": 1.0, "bytes": 16388.0, "frees": 1.0}
+{"case": "f6-16384", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f6-2", "op": "write", "requests": 1.0, "bytes": 8.0, "frees": 1.0}
+{"case": "f6-2", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "f6-256", "op": "write", "requests": 1.0, "bytes": 259.0, "frees": 1.0, "instructions": 1937.0}
+{"case": "f6-256", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 681.0}
+{"case": "f6-8", "op": "write", "requests": 1.0, "bytes": 16.0, "frees": 1.0}
+{"case": "f6-8", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "long-pair", "op": "write", "requests": 3.0, "bytes": 49.0, "frees": 2.0, "instructions": 1069.0}
+{"case": "long-pair", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 746.0}
+{"case": "mixed-1", "op": "write", "requests": 6.0, "bytes": 256.0, "frees": 2.0, "instructions": 3225.25}
+{"case": "mixed-1", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 1210.0}
+{"case": "mixed-16", "op": "write", "requests": 7.0, "bytes": 2124.0, "frees": 2.0}
+{"case": "mixed-16", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "mixed-2", "op": "write", "requests": 6.0, "bytes": 256.0, "frees": 2.0}
+{"case": "mixed-2", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "mixed-256", "op": "write", "requests": 7.0, "bytes": 31915.0, "frees": 2.0, "instructions": 21774.625}
+{"case": "mixed-256", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 1245.0}
+{"case": "mixed-31", "op": "write", "requests": 7.0, "bytes": 3984.0, "frees": 2.0}
+{"case": "mixed-31", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "mixed-32", "op": "write", "requests": 7.0, "bytes": 4139.0, "frees": 2.0}
+{"case": "mixed-32", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "mixed-8", "op": "write", "requests": 7.0, "bytes": 1132.0, "frees": 2.0}
+{"case": "mixed-8", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0}
+{"case": "negative-first", "op": "write", "requests": 3.0, "bytes": 52.0, "frees": 2.0, "instructions": 1303.0}
+{"case": "negative-first", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 1002.0}
+{"case": "scalar", "op": "write", "requests": 1.0, "bytes": 8.0, "frees": 1.0, "instructions": 546.0}
+{"case": "scalar", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 724.0}
+{"case": "small-long-pair", "op": "write", "requests": 4.0, "bytes": 78.0, "frees": 2.0, "instructions": 1543.75}
+{"case": "small-long-pair", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 775.0}
+{"case": "suffix", "op": "write", "requests": 2.0, "bytes": 48.0, "frees": 1.0, "instructions": 1164.75}
+{"case": "suffix", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 744.0}
+{"case": "suffix-wide", "op": "write", "requests": 2.0, "bytes": 92.0, "frees": 1.0, "instructions": 1136.75}
+{"case": "suffix-wide", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 750.0}
+{"case": "varint", "op": "write", "requests": 7.0, "bytes": 667.0, "frees": 2.0, "instructions": 6079.5}
+{"case": "varint", "op": "size", "requests": 0.0, "bytes": 0.0, "frees": 0.0, "instructions": 4363.0}

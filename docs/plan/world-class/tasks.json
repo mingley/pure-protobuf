@@ -11348,9 +11348,13 @@
    "relates": [
     "UK-07"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex",
-   "evidence": []
+   "evidence": [
+    "48fe360 from fc37454. The 9164418 inlining-only build saved 18% of instructions on 120 packed int64s but made two long integers slower. Reusing the writer’s skip rule cut 746 to 367 instructions on that control and 4,363 to 3,196 on 120 int64s. All 26 size cases used fewer instructions. All 26 write counts and heap controls stayed flat. Text grew 656 bytes.",
+    "Run python3 -B docs/evidence/kernel-packed-writes/item-size/check.py and follow README.md for CPU and wire replays. Two builds, two logical CPUs, C upb 35.1 wire checks. This measures Rust revisions. Preserve both timer modes for future changes.",
+    "Native v35.1 passed through Edition 2023, 248 shared tests and 295 focused tests passed. Google-generated strict qualification still has the previous skips and recommended extension UTF-8 failure."
+   ]
   },
   {
    "id": "UK-07k",

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The Google-generated Rust kernel skips empty collections in
+  `serialized_len()` and inlines the size calculation for each value.
+  In [local tests](docs/evidence/kernel-packed-writes/item-size/README.md)
+  across two builds, all 26 inputs used fewer instructions for sizing.
+  The test executables added 656 bytes of code.
+
 - The Google-generated Rust kernel skips empty collection slots when
   writing a message. On a [local test with 256 packed fixed32 values](docs/evidence/kernel-packed-writes/sparse/README.md),
   median write CPU fell from 144 to 127 ns. Reserving the first packed varint field

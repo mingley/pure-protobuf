@@ -231,6 +231,10 @@ The 256-boolean case cleared 2× in 71/72 pairs. C led on both fixed widths.
 [Write · `fc37454`](../evidence/kernel-packed-writes/sparse/README.md) uses
 24 pairs per input. Skipping empty fields cut fixed32 write CPU from 144 to
 127 ns. Both fixed-width intervals span 1×. Only four boolean writes reached 2×.
+
+[Size queries · `48fe360`](../evidence/kernel-packed-writes/item-size/README.md)
+cut CPU from 36 to 15 ns for 256 fixed32s and from 395 to 203 ns
+for 120 int64s in batches. The comparison uses two Rust revisions.
 [Six fixed64 loops](../evidence/kernel-fixed-storage/fixed64/README.md)
 each lost all 12 pairs against the current loop.
 
