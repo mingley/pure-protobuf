@@ -22627,6 +22627,62 @@
    "notes": "Pinpointed from Track 3 codec benchmark audit after 7caa502e: Repeated<T>(Option<Box<Vec<T>>>) in src/repeated.rs:19 allocates both a 24B Box<Vec<T>> and the Vec backing buffer on first push (driving query.d4.b4.owned_decode to 171 allocs vs prost 86 and repeated.n64.owned_decode to 130 allocs vs prost 65), and src/codegen/messages.rs:105-110 boxes every optional/oneof LazyStr and LazyBytes on Dense messages."
   },
   {
+   "id": "PK-32q",
+   "title": "Separate the owned writer and verify small-message callers",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/gen_support.rs",
+    "tests/runtime.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "src/gen_support.rs",
+    "tests/runtime.rs",
+    "tests/proof/codec_benchmark/",
+    "docs/evidence/typed-serialize-20261216/README.md",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks/running.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "docs/evidence/typed-serialize-20261216/empty/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Keep empty serialization cheap while preserving unknowns, full size checks and output ownership.",
+   "accept": [
+    "Keep empty serialization cheap while preserving unknowns, full size checks and output ownership.",
+    "Cross build and peer orders. Retain edited IDs, reused output, immediate slice observation, growth and copy counters.",
+    "Measure instruction and allocation counts separately from CPU. Retain losses and the default build when probing layout effects."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A3",
+    "A14"
+   ],
+   "relates": [
+    "PK-32"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "850f38e passes 73 Rust 1.85 runtime tests and native v35.1 conformance through Edition 2023. The live debug gRPC checks passed 164 cases with 34 unsupported.",
+    "docs/evidence/typed-serialize-20261216/empty/README.md. First empty output 9.12 to 1.71 ns in 48/48 pairs, still behind Prost at 0.69 ns. Instructions 35 to 19. No allocation change. None of 14 operations sustained 2x.",
+    "Trace 3.2% more CPU for 80-byte immediate slice access. Default empty construction 0.30 to 0.56 ns with identical loop instructions. The gap disappeared in the alignment control. Retain both callers."
+   ]
+  },
+  {
    "id": "PK-32p",
    "title": "Guard the owned output allocation and skip the writer for zero bytes",
    "lane": "PK",

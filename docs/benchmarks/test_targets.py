@@ -8,6 +8,7 @@ import gzip
 import json
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -107,10 +108,12 @@ class Targets(unittest.TestCase):
         self.assertIn(tables.getvalue().strip(), (folder / "README.md").read_text())
 
     def test_small_messages_pair_the_updated_build_with_its_own_prost(self):
-        folder = targets.EVIDENCE / "typed-serialize-20261216"
-        summary = folder / "summary.py"
-        table = subprocess.check_output([sys.executable, "-B", summary], text=True)
-        self.assertIn(table.strip(), (folder / "README.md").read_text())
+        folder = targets.EVIDENCE / "typed-serialize-20261216/empty"
+        for script, modes, readme in ((folder.parent / "summary.py", [[]], folder.parent / "README.md"),
+                                      (folder / "paired.py", [[], ["--slice"]], folder / "README.md")):
+            for flags in modes:
+                table = subprocess.check_output([sys.executable, "-B", script, *flags], text=True)
+                self.assertIn(table.strip(), readme.read_text())
         cases = {case: pairs for _, _, case, pairs in targets.small_messages()}
         self.assertEqual(len(cases), 14)
         self.assertTrue(all(len(pairs) == 48 for pairs in cases.values()))
@@ -120,6 +123,23 @@ class Targets(unittest.TestCase):
             peers = row["values"]["candidate"]
             self.assertEqual(cases["first.empty"][index],
                              tuple(peers[p][0] / row["n"] for p in ("pbrs", "prost")))
+
+    def test_small_messages_cross_both_orders_and_reject_a_swapped_peer(self):
+        folder = targets.EVIDENCE / "typed-serialize-20261216/empty"
+        study = run_path(str(folder / "paired.py"))
+        _, cases = study["read_file"](folder / "cpu.json")
+        for rows in cases.values():
+            for start in range(0, len(rows), 4):
+                orders = {(tuple(r["values"]), tuple(r["values"]["candidate"])) for r in rows[start:start+4]}
+                self.assertEqual(len(orders), 4)
+        data = json.loads((folder / "cpu.json").read_text())
+        values = data["rows"][0]["values"]
+        values["candidate"] = dict(reversed(list(values["candidate"].items())))
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "biased.json"
+            path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "peer order"):
+                study["read_file"](path)
 
     def test_published_packed_comparison(self):
         table = subprocess.check_output([sys.executable, "-B", targets.__file__, "--packed"], text=True)

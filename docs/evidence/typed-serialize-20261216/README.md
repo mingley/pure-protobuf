@@ -1,6 +1,8 @@
 # How much does an owned encode cost?
 
-**An empty message takes 9.58 ns of CPU to serialize, down from 12.65 ns.**
+[Latest measurements with both orders balanced](empty/README.md)
+
+**On `f80b93b` an empty message took 9.58 ns of CPU to serialize, down from 12.65 ns.**
 Prost 0.14.4 took 0.72 ns. First encode improved in 45 of 48 paired
 runs. For a three-byte name the paired CPU change was +1.0%. The
 80-byte name was faster than Prost on the median. None of these cases
@@ -49,7 +51,9 @@ recorded cgroup CPU throttling. This is a local comparison.
 The [driver](cases.rs) checks output bytes, including a separate check
 that unknown fields on `Empty` survive. It uses the [survey schema](../../../proto/codec_cases.proto)
 and direct generated APIs. Each group of six blocks covers all orders of
-three builds and alternates peer order within each build. Each timed
+three builds. The peer order was correlated with build order. pbrs ran
+first in 40/48 earlier-build pairs and 8/48 updated-build pairs for each
+case. Treat small changes in this series as inconclusive. Each timed
 first-encode window holds 10,000 messages. The Prost column uses the
 Prost linked into the updated binary. Keep the [broader survey](../readme-20261214/README.md#all-28-message-fixtures)
 separate because its driver and build differ.

@@ -33,7 +33,11 @@ python3 -B docs/evidence/readme-20261214/summary.py --codec-only
 bash docs/evidence/packed-push-20261216/replay.sh
 bash docs/evidence/packed-inline-20261216/replay.sh
 bash docs/evidence/packed-first-write-20261216/replay.sh
-python3 -B docs/evidence/typed-serialize-20261216/summary.py
+d=docs/evidence/typed-serialize-20261216/empty
+python3 -B "$d/paired.py"
+python3 -B "$d/paired.py" --slice
+python3 -B "$d/paired.py" --costs
+python3 -B "$d/screen.py" "$d/screen.json"
 python3 -B docs/evidence/cl-09g/replay.py
 python3 -B docs/evidence/cl-09h/replay.py
 python3 -B docs/evidence/cl-09i/replay.py

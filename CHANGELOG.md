@@ -2,10 +2,12 @@
 
 ## Unreleased
 
-- Generated `pbrs` messages now check the wire size before reserving
-  memory in `serialize()` and skip the writer for zero bytes. In the
-  [small-message benchmark](docs/evidence/typed-serialize-20261216/README.md),
-  the first empty encode took 9.58 ns of CPU, down from 12.65 ns.
+- Generated `pbrs` messages check the wire size before reserving memory
+  in `serialize()`, skip zero-byte writes and append directly to the owned
+  output vector. In [48 local comparisons](docs/evidence/typed-serialize-20261216/empty/README.md),
+  the first empty encode fell from 9.12 to 1.71 ns of CPU. Empty construction
+  rose from 0.30 to 0.56 ns. A caller that immediately reads the returned
+  bytes used 3.2% more CPU on the first encode of an 80-byte name.
 
 - `pbrs-grpc` now preserves custom response metadata across repeated
   HTTP/2 replies and invalidates cached headers when the HPACK table

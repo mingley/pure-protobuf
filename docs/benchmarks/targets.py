@@ -84,7 +84,7 @@ def setters():
 
 
 def small_messages():
-    measured = run_path(str(EVIDENCE / "typed-serialize-20261216/summary.py"))["measured"]
+    measured = run_path(str(EVIDENCE / "typed-serialize-20261216/empty/paired.py"))["measured"]
     for name, rows in measured().items():
         # Compare the two peers in the same executable. The old build is a separate control.
         yield f"{PROST} · small messages", "CPU", name, [(new, prost) for _, new, prost in rows]
