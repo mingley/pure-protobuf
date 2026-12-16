@@ -11,6 +11,7 @@ building crates or sending requests.
 ```sh
 python3 -B docs/benchmarks/targets.py --overview
 python3 -B docs/benchmarks/targets.py --packed
+python3 -B docs/benchmarks/targets.py --kernel
 python3 -B docs/benchmarks/targets.py
 python3 -B docs/benchmarks/targets.py --cases
 ```

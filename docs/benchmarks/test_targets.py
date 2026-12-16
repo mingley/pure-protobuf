@@ -94,6 +94,16 @@ class Targets(unittest.TestCase):
         self.assertIn(table.strip(), Path("docs/benchmarks/README.md").read_text())
         self.assertEqual(len(list(targets.packed())), 17)
 
+    def test_published_kernel_comparisons(self):
+        tables = subprocess.check_output([sys.executable, "-B", targets.__file__, "--kernel"], text=True)
+        published = Path("docs/benchmarks/README.md").read_text()
+        self.assertEqual(len(tables.strip().split("\n\n")), 2)
+        for table in tables.strip().split("\n\n"):
+            self.assertIn(table, published)
+        rows = {(name, case): pairs for name, _, case, pairs in targets.kernel()}
+        self.assertEqual(len(rows["C upb 35.1 · parse", "f6-256"]), 48)
+        self.assertEqual(len(rows["C upb 35.1 · bytes and strings", "b256-8"]), 48)
+
     def test_archive_round_trip(self):
         # Reconstruct every summary count from the unaggregated CLI output.
         groups = defaultdict(list)

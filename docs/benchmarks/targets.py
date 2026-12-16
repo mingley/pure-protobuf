@@ -115,7 +115,7 @@ def packed_table():
         print(f"| {label} | {ours} | {peer} | {ratio:.2f}× |")
 
 
-def kernel():
+def kernel_parses(include_focus):
     reader = run_path(str(EVIDENCE / "kernel-packed-decode/timing.py"))
     strings = run_path(str(EVIDENCE / "kernel-byte-headers/bytes_timing.py"))
     for name, label, sizes, focus in (
@@ -124,11 +124,16 @@ def kernel():
     ):
         folder = EVIDENCE / "kernel-byte-runs" / name
         runs = reader["read"](folder, sizes)
-        runs += reader["read"](folder / "focus", {k: sizes[k] for k in focus})
-        for case in sizes:
-            pairs = [(r["fast"][0], r["upb"][0]) for r in runs if r["case"] == case]
-            yield f"C upb 35.1 · {label}", "CPU", case, pairs
+        if include_focus:
+            runs += reader["read"](folder / "focus", {k: sizes[k] for k in focus})
+        # Each process reports CPU ns for 256 batches of n parses.
+        for case, n in sizes.items():
+            rows = [r for r in runs if r["case"] == case]
+            pairs = [(r["fast"][0], r["upb"][0]) for r in rows]
+            yield label, case, pairs, median(r["base"][0] for r in rows), 256 * n
 
+
+def kernel_writes():
     harness = run_path(str(EVIDENCE / "kernel-packed/upb-write/peer.py"))
     path = EVIDENCE / "kernel-packed-writes/final-peer.jsonl"
     pairs = defaultdict(list)
@@ -140,7 +145,38 @@ def kernel():
     labels = {"f2-256": "fixed32", "f3-256": "fixed64", "f6-256": "bool", "mixed-256": "mixed"}
     require(labels.keys() == pairs.keys(), "unexpected C upb cases")
     for name, label in labels.items():
-        yield "C upb 35.1 · write", "CPU", label, pairs[name]
+        yield name, label, pairs[name], harness["CASES"][name]
+
+
+def kernel():
+    for label, case, pairs, _, _ in kernel_parses(include_focus=True):
+        yield f"C upb 35.1 · {label}", "CPU", case, pairs
+    for _, label, pairs, _ in kernel_writes():
+        yield "C upb 35.1 · write", "CPU", label, pairs
+
+
+def kernel_tables():
+    def compare(pairs, count):
+        ours, peer = (median(col) / count for col in zip(*pairs, strict=True))
+        ratio = median(ratios("CPU", pairs))
+        return f"{ours:,.0f}", f"{peer:,.0f}", f"{ratio:.2f}×"
+
+    # The tables show the full balanced run. Coverage also includes focus repeats.
+    parses = {(suite, name): (compare(pairs, count), base / count)
+              for suite, name, pairs, base, count in kernel_parses(include_focus=False)}
+    print("| Packed input | Parse pbrs / C | Parse ratio | Write pbrs / C | Write ratio |")
+    print("| --- | ---: | ---: | ---: | ---: |")
+    for name, kind, pairs, count in kernel_writes():
+        label = {"bool": "256 booleans", "mixed": "Mixed"}.get(kind, f"256 {kind}")
+        (a, b, read), _ = parses["parse", name]
+        c, d, write = compare(pairs, count)
+        print(f"| {label} | {a} / {b} | {read} | {c} / {d} | {write} |")
+    print()
+    print("| Fresh parse and drop | Earlier Rust ns | pbrs ns | C upb ns | C / pbrs CPU |")
+    print("| --- | ---: | ---: | ---: | ---: |")
+    for name, label in (("b32-8", "32 × 8 B"), ("b256-8", "256 × 8 B"), ("s8-12", "8 × 12 B strings")):
+        (a, b, read), base = parses["bytes and strings", name]
+        print(f"| {label} | {base:,.0f} | {a} | {b} | {read} |")
 
 
 def reflection():
@@ -282,9 +318,13 @@ if __name__ == "__main__":
     view.add_argument("--cases", action="store_true", help="include every case, worst repeat first")
     view.add_argument("--overview", action="store_true", help="compact Markdown for the benchmark overview")
     view.add_argument("--packed", action="store_true", help="packed ID timings and paired CPU ratios")
+    view.add_argument("--kernel", action="store_true", help="Google-generated Rust and C upb CPU tables")
     args = parser.parse_args()
     if args.packed:
         packed_table()
+        raise SystemExit
+    if args.kernel:
+        kernel_tables()
         raise SystemExit
     results = scores()
     print("Local results only. Throughput uses pbrs / peer. Time, latency and CPU use peer / pbrs.")

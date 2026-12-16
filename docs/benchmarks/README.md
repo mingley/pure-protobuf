@@ -151,13 +151,14 @@ Google-generated Rust bindings vs direct C upb 35.1, December 16.
 These are **CPU ns per operation**. Each parse creates and drops a fresh
 message. Each write starts with a parsed message and a fresh output.
 The ratio is the median of paired C / Rust CPU times. Above 1 favors Rust.
+Rebuild both tables with `python3 -B docs/benchmarks/targets.py --kernel`.
 
 | Packed input | Parse pbrs / C | Parse ratio | Write pbrs / C | Write ratio |
 | --- | ---: | ---: | ---: | ---: |
-| 256 fixed32 | 233 / **94** | 0.40× | 145 / 148 | 1.01× |
-| 256 fixed64 | 231 / **107** | 0.46× | 209 / **175** | 0.82× |
-| 256 booleans | **240** / 558 | **2.31×** | **184** / 256 | 1.40× |
-| Mixed | 1,452 / **1,044** | 0.72× | 1,174 / **799** | 0.69× |
+| 256 fixed32 | 233 / 94 | 0.40× | 145 / 148 | 1.01× |
+| 256 fixed64 | 231 / 107 | 0.46× | 209 / 175 | 0.82× |
+| 256 booleans | 240 / 558 | 2.31× | 184 / 256 | 1.40× |
+| Mixed | 1,452 / 1,044 | 0.72× | 1,174 / 799 | 0.69× |
 
 [Parse · `77dfd2d`](../evidence/kernel-byte-runs/README.md) uses
 24 pairs per input from the 21-case run. Booleans cleared 2× in 23/24
@@ -171,9 +172,9 @@ byte and string input. Here are three rows from the 23-case run.
 
 | Fresh parse and drop | Earlier Rust ns | pbrs ns | C upb ns | C / pbrs CPU |
 | --- | ---: | ---: | ---: | ---: |
-| 32 × 8 B | 1,884 | 1,334 | **590** | 0.45× |
-| 256 × 8 B | 19,828 | 15,891 | **4,052** | 0.25× |
-| 8 × 12 B strings | 637 | 510 | **234** | 0.47× |
+| 32 × 8 B | 1,884 | 1,334 | 590 | 0.45× |
+| 256 × 8 B | 19,828 | 15,891 | 4,052 | 0.25× |
+| 8 × 12 B strings | 637 | 510 | 234 | 0.46× |
 
 [Clone and field access](../scoreboard.md#wire-kernel) are separate.
 An [earlier storage trial](../evidence/kernel-byte-headers/README.md)
