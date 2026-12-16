@@ -22724,6 +22724,7 @@
    "evidence": [
     "850f38e passes 73 Rust 1.85 runtime tests and native v35.1 conformance through Edition 2023. The live debug gRPC checks passed 164 cases with 34 unsupported.",
     "docs/evidence/typed-serialize-20261216/empty/README.md. First empty output 9.12 to 1.71 ns in 48/48 pairs, still behind Prost at 0.69 ns. Instructions 35 to 19. No allocation change. None of 14 operations sustained 2x.",
+    "At 8f86430, reserving a minimum of two bytes kept ID 7 at 184 instructions, ID 0 at 44, and added an instruction to five controls. No change shipped. Replay paired.py --minimum from the same study.",
     "Trace 3.2% more CPU for 80-byte immediate slice access. Default empty construction 0.30 to 0.56 ns with identical loop instructions. The gap disappeared in the alignment control. Retain both callers."
    ]
   },

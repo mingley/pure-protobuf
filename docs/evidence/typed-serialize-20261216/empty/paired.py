@@ -147,6 +147,7 @@ if __name__ == "__main__":
     control.add_argument("--held", action="store_true")
     control.add_argument("--aligned", action="store_true")
     control.add_argument("--costs", action="store_true")
+    control.add_argument("--minimum", action="store_true")
     args = cli.parse_args()
     if args.capture:
         if not __debug__ or not args.output:
@@ -155,6 +156,17 @@ if __name__ == "__main__":
             json.dump(capture(args.capture, args.blocks), f, separators=(",", ":"))
             f.write("\n")
         read_file(args.output)
+    elif args.minimum:
+        test, series = read_file(args.root / "minimum.json")
+        previous, _ = read_file(args.root / "ir.json")
+        if test["mode"] != "ir" or test["binaries"]["base"] != previous["binaries"]["candidate"]:
+            raise ValueError("minimum reservation needs the previous timing binary as baseline")
+        for case, (row,) in series.items():
+            counts = []
+            for arm in ARMS:
+                low, high = row["values"][arm]["pbrs"]
+                counts.append((high - low) / 500)
+            print(case, *counts)
     elif args.costs:
         costs(args.root)
     elif args.slice:

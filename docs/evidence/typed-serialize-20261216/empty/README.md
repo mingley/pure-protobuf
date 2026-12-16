@@ -128,6 +128,14 @@ and no failures or retries with grpc-go, Tonic and native peers. The
 [Google-generated kernel](../../../gap-audit.md#google-generated-protobuf-kernel)
 has separate coverage. These are single-host development measurements.
 
+## Would reserving at least two bytes help short integers?
+
+No measured instruction saving. On `8f86430` we gave nonempty messages
+a two-byte minimum reservation, enough for a tag and one value byte.
+The [14-case check](minimum.json) kept the first ID 7 write at 184
+instructions and ID 0 at 44. Four name cases and the wide ID each cost
+one extra instruction. We stopped before timing and kept exact sizing.
+
 ## Replay
 
 Run from the project root with Python 3.12. The public overview uses the
@@ -140,6 +148,7 @@ python3 -B "$d/paired.py" --slice
 python3 -B "$d/paired.py" --aligned
 python3 -B "$d/paired.py" --held
 python3 -B "$d/paired.py" --costs
+python3 -B "$d/paired.py" --minimum
 python3 -B "$d/screen.py" "$d/screen.json"
 ```
 
@@ -187,4 +196,15 @@ done
 for mode in '' --slice --aligned --costs; do
     python3 -B "$d/paired.py" --root "$out" $mode
 done
+```
+
+To repeat the two-byte check, continue in the disposable directory above.
+The original candidate executable is the baseline for this comparison.
+
+```bash
+cp candidate.time base.time
+patch -d candidate -p1 < "$d/minimum.patch"
+bash build.sh candidate time
+python3 -B "$d/paired.py" --capture ir --output minimum.json
+python3 -B "$d/paired.py" --root "$PWD" --minimum
 ```
