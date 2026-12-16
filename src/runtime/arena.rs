@@ -242,9 +242,18 @@ impl Arena {
         items: &mut Vec<FieldKind>,
     ) {
         let mut owner = self.inner.borrow_mut();
-        let block = owner
-            .byte_blocks
-            .insert(ByteHeaders::Block(values.map(<[u8]>::to_vec)));
+        // Building the fixed block directly avoids an extra temporary and
+        // out-of-line array mapping in optimized builds.
+        let block = owner.byte_blocks.insert(ByteHeaders::Block([
+            values[0].to_vec(),
+            values[1].to_vec(),
+            values[2].to_vec(),
+            values[3].to_vec(),
+            values[4].to_vec(),
+            values[5].to_vec(),
+            values[6].to_vec(),
+            values[7].to_vec(),
+        ]));
         items.extend(block.as_slice().iter().map(|bytes| FieldKind::Bytes(bytes)));
     }
 
