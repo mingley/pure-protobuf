@@ -251,12 +251,15 @@ fn encode_msg(
             return Ok(());
         }
         let table = &*d.mt.0;
-        for (i, f) in table.fields.iter().enumerate() {
-            if !d.has.get(i).copied().unwrap_or(false) && !f.repeated && !f.is_map {
+        // Collections can have data without a presence bit. Skip them only
+        // when their slot is empty. Missing trailing slots also emit nothing.
+        for (i, (f, slot)) in table.fields.iter().zip(&d.slots).enumerate() {
+            if !d.has.get(i).copied().unwrap_or(false)
+                && (matches!(slot, FieldKind::Empty) || !f.repeated && !f.is_map)
+            {
                 continue;
             }
-            let slot = d.slots.get(i).copied().unwrap_or(FieldKind::Empty);
-            encode_slot_at_depth(f, slot, out, remaining)?;
+            encode_slot_at_depth(f, *slot, out, remaining)?;
         }
         d.unknown.encode(out);
     }
@@ -337,15 +340,19 @@ macro_rules! fixed_words {
     }};
 }
 
-// Keep the specialized loops out of the scalar and varint encoding paths.
-#[inline(never)]
-fn encode_fixed_packed(width: FixedPacking, number: u32, items: &[FieldKind], out: &mut Vec<u8>) {
-    let len = width as u64 * items.len() as u64;
+fn reserve_packed(out: &mut Vec<u8>, number: u32, len: u64) {
     // An eight-byte payload plus its header outgrows the initial Vec.
     // Reserve once, retaining the usual room for a following field.
     if out.capacity() == 0 && len >= 8 {
         out.reserve(delimited_len(number, len).max(16) as usize);
     }
+}
+
+// Keep the specialized loops out of the scalar and varint encoding paths.
+#[inline(never)]
+fn encode_fixed_packed(width: FixedPacking, number: u32, items: &[FieldKind], out: &mut Vec<u8>) {
+    let len = width as u64 * items.len() as u64;
+    reserve_packed(out, number, len);
     crate::wire::encode_len_header(out, number, len);
     match width {
         FixedPacking::Bits32 => fixed_words!(items, out, slot_u32, 4, U32, I32, F32),
@@ -367,21 +374,28 @@ fn encode_packed(f: &MiniField, items: &[FieldKind], out: &mut Vec<u8>) {
     if let Some(width) = fixed_packing(f.ty) {
         encode_fixed_packed(width, f.number, items, out);
     } else {
-        let mut payload = Vec::new();
-        for &item in items {
-            let value = match f.ty {
-                FieldType::SInt32 => crate::wire::encode_zigzag32(slot_i32(item)),
-                FieldType::SInt64 => crate::wire::encode_zigzag64(slot_i64(item)),
-                FieldType::Int32 | FieldType::Enum => slot_i32(item) as i64 as u64,
-                FieldType::UInt32 => u64::from(slot_u32(item)),
-                FieldType::Int64 => slot_i64(item) as u64,
-                FieldType::UInt64 => slot_u64(item),
-                _ => return,
-            };
-            encode_varint(&mut payload, value);
-        }
-        encode_len_field(out, f.number, &payload);
+        encode_packed_varints(f, items, out);
     }
+}
+
+// Keep temporary storage for variable-width fields out of scalar and fixed writes.
+#[inline(never)]
+fn encode_packed_varints(f: &MiniField, items: &[FieldKind], out: &mut Vec<u8>) {
+    let mut payload = Vec::new();
+    for &item in items {
+        let value = match f.ty {
+            FieldType::SInt32 => crate::wire::encode_zigzag32(slot_i32(item)),
+            FieldType::SInt64 => crate::wire::encode_zigzag64(slot_i64(item)),
+            FieldType::Int32 | FieldType::Enum => slot_i32(item) as i64 as u64,
+            FieldType::UInt32 => u64::from(slot_u32(item)),
+            FieldType::Int64 => slot_i64(item) as u64,
+            FieldType::UInt64 => slot_u64(item),
+            _ => return,
+        };
+        encode_varint(&mut payload, value);
+    }
+    reserve_packed(out, f.number, payload.len() as u64);
+    encode_len_field(out, f.number, &payload);
 }
 
 fn encode_scalar_slot(f: &MiniField, slot: FieldKind, out: &mut Vec<u8>) {
@@ -626,6 +640,57 @@ mod length_tests {
             node.has[0] = true;
             root = parent;
         }
+    }
+
+    #[test]
+    fn sparse_slots_preserve_repeated_and_unknown_fields_without_presence() {
+        let words = MiniField {
+            number: 1,
+            repeated: true,
+            packed: true,
+            ..field(FieldType::Fixed32)
+        };
+        let table = MiniTable {
+            fields: vec![
+                words,
+                MiniField {
+                    number: 2,
+                    ..field(FieldType::Int32)
+                },
+                MiniField { number: 3, ..words },
+                MiniField { number: 4, ..words },
+            ],
+            is_map: false,
+            enforce_utf8: false,
+        };
+        let arena = Arena::new();
+        let raw = arena.alloc_array();
+        crate::runtime::kernel_array_push(raw, 0x0403_0201u32, Some(&arena), None);
+        let mut message = MsgData {
+            mt: MiniTablePtr(&table),
+            slots: vec![
+                FieldKind::Repeated(raw),
+                FieldKind::I32(9),
+                FieldKind::Empty,
+            ],
+            has: Vec::new(),
+            strs: Vec::new(),
+            unknown: Default::default(),
+        };
+        message
+            .unknown
+            .fields
+            .push(crate::wire::UnknownField::Varint {
+                number: 5,
+                value: 7,
+            });
+        let mut encoded = Vec::new();
+        encode_msg(&message, &mut encoded, ROOT_BUDGET).unwrap();
+        assert_eq!(encoded, [10, 4, 1, 2, 3, 4, 40, 7]);
+        assert_eq!(
+            message_len(&message, ROOT_BUDGET).unwrap(),
+            encoded.len() as u64
+        );
     }
 
     #[test]
