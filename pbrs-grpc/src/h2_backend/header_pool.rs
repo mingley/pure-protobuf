@@ -86,32 +86,59 @@ pub(crate) fn is_parked(slot: Slot) -> bool {
     unsafe { (*ptr).is_some() }
 }
 
-/// `grpc-status: 0` and nothing else.
-pub(crate) fn is_bare_ok_trailer(fields: &HeaderMap) -> bool {
-    if fields.len() != 1 {
-        return false;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum OkTrailer {
+    StatusOnly,
+    EmptyMessage,
+}
+
+/// Preserve the exact fields even though both shapes mean success.
+pub(crate) fn ok_trailer_kind(fields: &HeaderMap) -> Option<OkTrailer> {
+    if !matches!(fields.len(), 1 | 2) {
+        return None;
     }
-    let Some((name, value)) = fields.iter().next() else {
-        return false;
-    };
-    let bytes = value.as_bytes();
-    name.as_str() == "grpc-status" && !value.is_sensitive() && bytes == b"0"
+    let mut fields = fields.iter();
+    let (status, code) = fields.next()?;
+    if status.as_str() != "grpc-status" || code.is_sensitive() || code.as_bytes() != b"0" {
+        return None;
+    }
+    match fields.next() {
+        None => Some(OkTrailer::StatusOnly),
+        Some((name, value))
+            if name.as_str() == "grpc-message" && !value.is_sensitive() && value.is_empty() =>
+        {
+            Some(OkTrailer::EmptyMessage)
+        }
+        _ => None,
+    }
 }
 
 thread_local! {
-    // Received OK trailers only. The send-side `Slot::Trailers` map stays
-    // with the encoder; sharing it made client-stream allocate again.
-    static RECEIVED_OK_TRAILER: Cell<Option<HeaderMap>> = const { Cell::new(None) };
+    // One received map across both shapes. The encoder owns Slot::Trailers.
+    static RECEIVED_OK_TRAILER: Cell<Option<(HeaderMap, OkTrailer)>> = const { Cell::new(None) };
 }
 
+/// An empty stock frame denotes just grpc-status, with no grpc-message.
 pub(crate) fn take_received_ok_trailer(make: impl FnOnce() -> HeaderMap) -> HeaderMap {
-    RECEIVED_OK_TRAILER.take().unwrap_or_else(make)
+    take_matching_ok_trailer(OkTrailer::StatusOnly).unwrap_or_else(make)
 }
 
-pub(crate) fn recycle_received_ok_trailer(map: HeaderMap) {
+pub(crate) fn take_matching_ok_trailer(kind: OkTrailer) -> Option<HeaderMap> {
+    let spare = RECEIVED_OK_TRAILER.take()?;
+    if spare.1 == kind {
+        Some(spare.0)
+    } else {
+        RECEIVED_OK_TRAILER.set(Some(spare));
+        None
+    }
+}
+
+pub(crate) fn recycle_received_ok_trailer(map: HeaderMap, kind: OkTrailer) {
     // Install the new owner before dropping the old map: a HeaderValue may
     // own Bytes whose destructor re-enters this thread-local cache.
-    drop(RECEIVED_OK_TRAILER.replace(Some(map)));
+    if map.capacity() <= 8 {
+        drop(RECEIVED_OK_TRAILER.replace(Some((map, kind))));
+    }
 }
 
 #[cfg(not(feature = "zstd"))]
@@ -156,14 +183,49 @@ pub(crate) fn is_stock_response(fields: &HeaderMap) -> Option<bool> {
     Some(proto)
 }
 
-thread_local! {
-    // Received stock responses only. The bool is `application/grpc+proto`.
-    // The encoder keeps `Slot::Response`.
-    static RECEIVED_RESPONSE: Cell<Option<(HeaderMap, bool)>> = const { Cell::new(None) };
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ResponseKind {
+    /// Only application/grpc, with no advertised codecs.
+    Bare,
+    /// The standard codec list. The bool distinguishes application/grpc+proto.
+    Standard(bool),
 }
 
+pub(crate) fn response_kind(fields: &HeaderMap) -> Option<ResponseKind> {
+    if fields.len() == 1 {
+        let (name, value) = fields.iter().next()?;
+        return (name == http::header::CONTENT_TYPE
+            && !value.is_sensitive()
+            && value.as_bytes() == b"application/grpc")
+            .then_some(ResponseKind::Bare);
+    }
+    is_stock_response(fields).map(ResponseKind::Standard)
+}
+
+thread_local! {
+    // One spare per worker across all response shapes.
+    static RECEIVED_RESPONSE: Cell<Option<(HeaderMap, ResponseKind)>> = const { Cell::new(None) };
+}
+
+/// A standard response with no field map must never pick up a bare response.
 pub(crate) fn take_received_response() -> Option<(HeaderMap, bool)> {
-    RECEIVED_RESPONSE.take()
+    let (map, kind) = RECEIVED_RESPONSE.take()?;
+    if let ResponseKind::Standard(proto) = kind {
+        Some((map, proto))
+    } else {
+        RECEIVED_RESPONSE.set(Some((map, kind)));
+        None
+    }
+}
+
+pub(crate) fn take_matching_response(kind: ResponseKind) -> Option<HeaderMap> {
+    let spare = RECEIVED_RESPONSE.take()?;
+    if spare.1 == kind {
+        Some(spare.0)
+    } else {
+        RECEIVED_RESPONSE.set(Some(spare));
+        None
+    }
 }
 
 /// Two heap slots for `HeaderMap`s queued on one connection.
@@ -250,8 +312,11 @@ pub(crate) fn unbox_header_map(boxed: Box<HeaderMap>) -> HeaderMap {
     fields
 }
 
-pub(crate) fn recycle_received_response(map: HeaderMap, grpc_proto: bool) {
-    drop(RECEIVED_RESPONSE.replace(Some((map, grpc_proto))));
+pub(crate) fn recycle_received_response(map: HeaderMap, kind: ResponseKind) {
+    // Only the smallest table is worth retaining for one or two fields.
+    if map.capacity() <= 8 {
+        drop(RECEIVED_RESPONSE.replace(Some((map, kind))));
+    }
 }
 
 /// Return `map` to its slot.
@@ -407,8 +472,10 @@ mod tests {
                 let mut map = HeaderMap::new();
                 map.insert("x-reentered", http::HeaderValue::from_static("yes"));
                 match self.cache {
-                    Reenter::Trailer => recycle_received_ok_trailer(map),
-                    Reenter::Response => recycle_received_response(map, true),
+                    Reenter::Trailer => recycle_received_ok_trailer(map, OkTrailer::StatusOnly),
+                    Reenter::Response => {
+                        recycle_received_response(map, ResponseKind::Standard(true))
+                    }
                     Reenter::Request => recycle(Slot::Request, map),
                 }
             }
@@ -429,16 +496,17 @@ mod tests {
             owned.insert("x-owned", value);
             match cache {
                 Reenter::Trailer => {
-                    recycle_received_ok_trailer(owned);
-                    recycle_received_ok_trailer(HeaderMap::new());
-                    let reentered = RECEIVED_OK_TRAILER.take().expect("reentered trailer");
+                    recycle_received_ok_trailer(owned, OkTrailer::StatusOnly);
+                    recycle_received_ok_trailer(HeaderMap::new(), OkTrailer::StatusOnly);
+                    let reentered =
+                        take_matching_ok_trailer(OkTrailer::StatusOnly).expect("reentered trailer");
                     assert_eq!(reentered.get("x-reentered").expect("marker"), "yes");
                 }
                 Reenter::Response => {
-                    recycle_received_response(owned, false);
-                    recycle_received_response(HeaderMap::new(), false);
+                    recycle_received_response(owned, ResponseKind::Standard(false));
+                    recycle_received_response(HeaderMap::new(), ResponseKind::Standard(false));
                     let (reentered, proto) = RECEIVED_RESPONSE.take().expect("reentered response");
-                    assert!(proto);
+                    assert_eq!(proto, ResponseKind::Standard(true));
                     assert_eq!(reentered.get("x-reentered").expect("marker"), "yes");
                 }
                 Reenter::Request => {
@@ -450,6 +518,42 @@ mod tests {
             }
             assert_eq!(drops.load(Ordering::SeqCst), 1);
         }
+    }
+
+    #[test]
+    fn ok_trailer_reuse_is_exact_and_bounded() {
+        use http::HeaderValue;
+
+        let mut status = make_stock(Slot::Trailers);
+        assert_eq!(ok_trailer_kind(&status), Some(OkTrailer::StatusOnly));
+        for (name, value) in [
+            ("grpc-status", "0"),
+            ("grpc-message", "kept"),
+            ("grpc-status-details-bin", "YWJj"),
+            ("grpc-retry-pushback-ms", "5"),
+            ("x-context", "kept"),
+        ] {
+            let mut other = status.clone();
+            other.append(name, HeaderValue::from_static(value));
+            assert_eq!(ok_trailer_kind(&other), None, "{name}");
+        }
+        status.append("grpc-message", HeaderValue::from_static(""));
+        for name in ["grpc-status", "grpc-message"] {
+            let mut other = status.clone();
+            other.get_mut(name).unwrap().set_sensitive(true);
+            assert_eq!(ok_trailer_kind(&other), None, "{name}");
+        }
+        let mut error = status.clone();
+        error.insert("grpc-status", HeaderValue::from_static("7"));
+        assert_eq!(ok_trailer_kind(&error), None);
+        let mut duplicate = status.clone();
+        duplicate.append("grpc-message", HeaderValue::from_static(""));
+        assert_eq!(ok_trailer_kind(&duplicate), None);
+
+        drop(RECEIVED_OK_TRAILER.take());
+        status.reserve(64);
+        recycle_received_ok_trailer(status, OkTrailer::EmptyMessage);
+        assert!(RECEIVED_OK_TRAILER.take().is_none());
     }
 
     #[test]

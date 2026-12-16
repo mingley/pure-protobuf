@@ -42,9 +42,8 @@ struct SavedBlock {
 /// Which fast path a stored block can take. Computed once, when the block is stored.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum BlockKind {
-    /// `true` when content-type is `application/grpc+proto`.
-    Response(bool),
-    Trailers,
+    Response(crate::h2_backend::header_pool::ResponseKind),
+    Trailers(crate::h2_backend::header_pool::OkTrailer),
     Request,
     Other,
 }
@@ -60,9 +59,8 @@ fn block_kind(decoded: &SavedHeaders) -> BlockKind {
     {
         // StockFacts describes compression. A Date or user metadata can
         // coexist with those facts, so check the complete field set.
-        if let Some(grpc_proto) = crate::h2_backend::header_pool::is_stock_response(&decoded.fields)
-        {
-            return BlockKind::Response(grpc_proto);
+        if let Some(kind) = crate::h2_backend::header_pool::response_kind(&decoded.fields) {
+            return BlockKind::Response(kind);
         }
     }
     if decoded.method.is_none()
@@ -71,9 +69,10 @@ fn block_kind(decoded: &SavedHeaders) -> BlockKind {
         && decoded.path.is_none()
         && decoded.protocol.is_none()
         && decoded.status.is_none()
-        && crate::h2_backend::header_pool::is_bare_ok_trailer(&decoded.fields)
     {
-        return BlockKind::Trailers;
+        if let Some(kind) = crate::h2_backend::header_pool::ok_trailer_kind(&decoded.fields) {
+            return BlockKind::Trailers(kind);
+        }
     }
     if decoded.method.is_some() && decoded.protocol.is_none() && decoded.shared_fields.is_some() {
         return BlockKind::Request;

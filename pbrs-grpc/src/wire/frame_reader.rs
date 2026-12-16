@@ -8,6 +8,7 @@ use crate::binlog::{CallLogger, Logger};
 use crate::codec::{self, CodecMessage, Frame};
 use crate::compression::{CompressionAlgorithm, DECODE_LOOKAHEAD_BYTES};
 use crate::config::Wire;
+use crate::h2_backend::header_pool::{self, OkTrailer, ResponseKind};
 use crate::limits::MessageLimits;
 use crate::metadata::{self, Metadata};
 use crate::rpc_cancel::RpcCancel;
@@ -26,7 +27,7 @@ use std::task::{Context, Poll};
 /// Read `grpc-status` from trailers, falling back to headers for
 /// Trailers-Only responses.
 pub(crate) fn status_from(headers: &HeaderMap, trailers: Option<&HeaderMap>) -> Status {
-    // The success trailer is exactly `grpc-status: 0`.
+    // A lone grpc-status: 0 needs no further parsing.
     if let Some(trailers) = trailers {
         if trailers.len() == 1 {
             if let Some((name, value)) = trailers.iter().next() {
@@ -37,8 +38,7 @@ pub(crate) fn status_from(headers: &HeaderMap, trailers: Option<&HeaderMap>) -> 
             }
         }
     }
-    // Single pass over the status block. OK responses carry exactly one
-    // trailer, so this replaces four hashed lookups with one short scan.
+    // Scan the status block once in place of four hashed lookups.
     // The first status and message win, matching `HeaderMap::get`.
     // Ambiguous pushback values conservatively disable further attempts.
     let pick = |map: &HeaderMap| {
@@ -1071,10 +1071,9 @@ impl<T> WireStream<T> {
                 }
             }
             Poll::Ready(Ok(Some(map))) => {
-                // `status_from` repeats this check. A bare OK trailer is the
-                // common block, so classify it once and recycle from that.
-                let bare_ok = crate::h2_backend::header_pool::is_bare_ok_trailer(&map);
-                let mut status = if bare_ok
+                // Classify the success block once for status and metadata.
+                let ok = header_pool::ok_trailer_kind(&map);
+                let mut status = if ok.is_some()
                     || (self.status_requirement == StatusRequirement::InitialOk
                         && !map.contains_key(GRPC_STATUS))
                 {
@@ -1095,12 +1094,7 @@ impl<T> WireStream<T> {
                         }
                     }
                 }
-                self.trailers = if bare_ok {
-                    crate::h2_backend::header_pool::recycle_received_ok_trailer(map);
-                    Metadata::new()
-                } else {
-                    metadata_from_trailers(map)
-                };
+                self.trailers = metadata_from_trailers(map, ok);
                 self.log_response_trailer(&status);
                 if status.code() == Code::Ok {
                     Poll::Ready(Ok(()))
@@ -1197,7 +1191,7 @@ struct PreparedUnary {
     parts: http::response::Parts,
     body: backend::RecvStream,
     codec: Option<crate::compression::CompressionAlgorithm>,
-    stock_response: Option<bool>,
+    stock_response: Option<ResponseKind>,
     encoding: Option<String>,
 }
 
@@ -1234,7 +1228,7 @@ fn prepare_unary(
             body.tcp_peer()
         });
     }
-    let stock_response = crate::h2_backend::header_pool::is_stock_response(&parts.headers);
+    let stock_response = header_pool::response_kind(&parts.headers);
     let encoding = if stock_response.is_some() {
         None
     } else {
@@ -1323,8 +1317,8 @@ async fn complete_unary<Resp: CodecMessage>(
     };
     let (status, trailers_md) = match trailers {
         Some(map) => {
-            let bare_ok = crate::h2_backend::header_pool::is_bare_ok_trailer(&map);
-            let status = if bare_ok {
+            let ok = header_pool::ok_trailer_kind(&map);
+            let status = if ok.is_some() {
                 Status::ok()
             } else if non_200_initial_ok {
                 if map.contains_key(GRPC_STATUS) {
@@ -1335,12 +1329,7 @@ async fn complete_unary<Resp: CodecMessage>(
             } else {
                 status_from(&parts.headers, Some(&map))
             };
-            let trailers_md = if bare_ok {
-                crate::h2_backend::header_pool::recycle_received_ok_trailer(map);
-                Metadata::new()
-            } else {
-                metadata_from_trailers(map)
-            };
+            let trailers_md = metadata_from_trailers(map, ok);
             (status, trailers_md)
         }
         None => (status_from(&parts.headers, None), Metadata::new()),
@@ -1407,9 +1396,8 @@ pub(crate) fn finish_stream<Resp: CodecMessage + Send + 'static>(
             return Err(status);
         }
     }
-    // A stock response is content-type plus accept-encoding. It has no
-    // grpc-encoding, so the hashed miss is skipped.
-    let stock_response = crate::h2_backend::header_pool::is_stock_response(&parts.headers);
+    // Neither cached response shape carries grpc-encoding.
+    let stock_response = header_pool::response_kind(&parts.headers);
     let encoding_token = if stock_response.is_some() {
         None
     } else {
@@ -1455,18 +1443,18 @@ pub(crate) fn finish_stream<Resp: CodecMessage + Send + 'static>(
     .with_encoding(encoding))
 }
 
-fn metadata_from_response(map: HeaderMap, stock: Option<bool>) -> Metadata {
-    if let Some(grpc_proto) = stock {
-        crate::h2_backend::header_pool::recycle_received_response(map, grpc_proto);
+fn metadata_from_response(map: HeaderMap, stock: Option<ResponseKind>) -> Metadata {
+    if let Some(kind) = stock {
+        header_pool::recycle_received_response(map, kind);
         Metadata::new()
     } else {
         Metadata::from_owned_headers(map)
     }
 }
 
-fn metadata_from_trailers(map: HeaderMap) -> Metadata {
-    if crate::h2_backend::header_pool::is_bare_ok_trailer(&map) {
-        crate::h2_backend::header_pool::recycle_received_ok_trailer(map);
+fn metadata_from_trailers(map: HeaderMap, ok: Option<OkTrailer>) -> Metadata {
+    if let Some(kind) = ok {
+        header_pool::recycle_received_ok_trailer(map, kind);
         Metadata::new()
     } else {
         Metadata::from_owned_headers(map)
@@ -1509,6 +1497,36 @@ pub(crate) fn percent_decode(s: &str) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn bare_response_pool_preserves_metadata_and_limits_retention() {
+        use http::HeaderValue;
+
+        let mut map = HeaderMap::new();
+        map.insert("content-type", HeaderValue::from_static("application/grpc"));
+        let kind = header_pool::response_kind(&map);
+        assert_eq!(kind, Some(ResponseKind::Bare));
+        assert!(metadata_from_response(map, kind).is_empty());
+        let mut map = header_pool::take_matching_response(ResponseKind::Bare).unwrap();
+
+        map.get_mut("content-type").unwrap().set_sensitive(true);
+        assert_eq!(header_pool::response_kind(&map), None);
+        map.get_mut("content-type").unwrap().set_sensitive(false);
+        map.insert("x-context", HeaderValue::from_static("kept"));
+        let kind = header_pool::response_kind(&map);
+        assert_eq!(kind, None);
+        assert_eq!(
+            metadata_from_response(map, kind).get("x-context"),
+            Some("kept")
+        );
+
+        let mut large = HeaderMap::with_capacity(64);
+        large.insert("content-type", HeaderValue::from_static("application/grpc"));
+        let kind = header_pool::response_kind(&large);
+        assert_eq!(kind, Some(ResponseKind::Bare));
+        assert!(metadata_from_response(large, kind).is_empty());
+        assert!(header_pool::take_matching_response(ResponseKind::Bare).is_none());
+    }
+
     fn framed(payload: &[u8]) -> Vec<u8> {
         let mut buf = Vec::with_capacity(codec::HEADER_LEN + payload.len());
         buf.push(0);
@@ -1519,6 +1537,43 @@ mod tests {
         );
         buf.extend_from_slice(payload);
         buf
+    }
+
+    #[test]
+    fn empty_message_ok_trailer_preserves_metadata_and_binary_log() {
+        use crate::binlog::{BinaryLogFilter, BinaryLogger, Payload, Trailer, VecSink};
+        use std::sync::Arc;
+
+        let mut map = header_pool::make_stock(header_pool::Slot::Trailers);
+        map.insert("grpc-message", http::HeaderValue::from_static(""));
+        let parsed = status_from(&HeaderMap::new(), Some(&map));
+        assert_eq!(parsed.code(), Code::Ok);
+        assert_eq!(parsed.message(), "");
+        let original = Metadata::from_headers(&map);
+        let kind = header_pool::ok_trailer_kind(&map);
+        assert_eq!(kind, Some(OkTrailer::EmptyMessage));
+        let recycled = metadata_from_trailers(map, kind);
+        assert!(recycled.is_empty());
+        assert_eq!(recycled.get_raw("grpc-message"), None);
+        assert!(header_pool::take_matching_ok_trailer(OkTrailer::EmptyMessage).is_some());
+
+        let sink = Arc::new(VecSink::new());
+        let logger = BinaryLogger::new(BinaryLogFilter::parse("*").unwrap(), sink.clone());
+        for (metadata, status) in [(&original, parsed), (&recycled, Status::ok())] {
+            let call = logger
+                .start_call("/test.Echo/Call", Logger::Client)
+                .unwrap();
+            call.log_trailer(metadata, &status);
+        }
+        let records = sink.records();
+        assert_eq!(records.len(), 2);
+        for record in records {
+            assert_eq!(
+                record.entry.payload,
+                Some(Payload::Trailer(Trailer::default()))
+            );
+            assert!(!record.entry.payload_truncated);
+        }
     }
 
     #[test]

@@ -2295,19 +2295,9 @@ impl HeaderBlock {
             crate::h2_backend::header_pool::clear_stock_https();
             if let Some((kind, decoded)) = decoder.lookup_saved(src) {
                 match kind {
-                    hpack::BlockKind::Response(grpc_proto) => {
-                        let fields = match crate::h2_backend::header_pool::take_received_response()
-                        {
-                            Some((spare, spare_proto)) if spare_proto == grpc_proto => spare,
-                            Some((other, other_proto)) => {
-                                crate::h2_backend::header_pool::recycle_received_response(
-                                    other,
-                                    other_proto,
-                                );
-                                decoded.fields.clone()
-                            }
-                            None => decoded.fields.clone(),
-                        };
+                    hpack::BlockKind::Response(kind) => {
+                        let fields = crate::h2_backend::header_pool::take_matching_response(kind)
+                            .unwrap_or_else(|| decoded.fields.clone());
                         crate::h2_backend::header_pool::replace_map(&mut self.fields, fields);
                         if decoded.status == Some(http::StatusCode::OK) {
                             self.stock = StandardMap::Response;
@@ -2316,13 +2306,11 @@ impl HeaderBlock {
                         self.field_size = decoded.field_size;
                         self.stock_facts = decoded.stock_facts;
                     }
-                    hpack::BlockKind::Trailers => {
+                    hpack::BlockKind::Trailers(kind) => {
                         // A decoded frame may be queued or moved to another worker.
                         // Its fields must not depend on that worker's local pool.
-                        let fields =
-                            crate::h2_backend::header_pool::take_received_ok_trailer(|| {
-                                decoded.fields.clone()
-                            });
+                        let fields = crate::h2_backend::header_pool::take_matching_ok_trailer(kind)
+                            .unwrap_or_else(|| decoded.fields.clone());
                         crate::h2_backend::header_pool::replace_map(&mut self.fields, fields);
                         self.field_size = decoded.field_size;
                         self.stock_facts = decoded.stock_facts;
@@ -3337,6 +3325,54 @@ mod test {
     }
 
     #[test]
+    fn saved_ok_trailer_keeps_empty_message_distinct_from_absent() {
+        use crate::h2_backend::header_pool::{self, OkTrailer, Slot};
+
+        let mut decoder = hpack::Decoder::new(4096);
+        let mut decode = |raw: &[u8]| {
+            let head = Head::new(Kind::Headers, END_HEADERS | END_STREAM, StreamId::from(1));
+            let (mut frame, mut payload) = Headers::load(head, BytesMut::from(raw)).unwrap();
+            frame.load_hpack(&mut payload, 4096, &mut decoder).unwrap();
+            frame
+        };
+        let status = b"\x00\x0bgrpc-status\x010".as_slice();
+        let empty = [status, b"\x00\x0cgrpc-message\x00"].concat();
+        let first = decode(&empty);
+        let fields = first.into_fields();
+        assert_eq!(
+            header_pool::ok_trailer_kind(&fields),
+            Some(OkTrailer::EmptyMessage)
+        );
+        header_pool::recycle_received_ok_trailer(fields, OkTrailer::EmptyMessage);
+
+        // recv.rs can request a status-only map for an empty stock frame.
+        let one = header_pool::take_received_ok_trailer(|| header_pool::make_stock(Slot::Trailers));
+        assert_eq!(one.len(), 1);
+        assert_eq!(one["grpc-status"], "0");
+        let _ = decode(status);
+        assert_eq!(decode(status).fields(), &one);
+        let spare = header_pool::take_matching_ok_trailer(OkTrailer::EmptyMessage).unwrap();
+        header_pool::recycle_received_ok_trailer(spare, OkTrailer::EmptyMessage);
+        let again = decode(&empty);
+        assert!(again.is_stock_trailers());
+        assert_eq!(again.fields().len(), 2);
+        assert_eq!(again.fields()["grpc-message"], "");
+        assert!(header_pool::take_matching_ok_trailer(OkTrailer::EmptyMessage).is_none());
+
+        header_pool::recycle_received_ok_trailer(one, OkTrailer::StatusOnly);
+        assert_eq!(decode(&empty).fields(), again.fields());
+        assert!(header_pool::take_matching_ok_trailer(OkTrailer::StatusOnly).is_some());
+
+        let mut sensitive = empty;
+        sensitive[status.len()] = 0x10; // never indexed grpc-message
+        for _ in 0..2 {
+            let frame = decode(&sensitive);
+            assert!(!frame.is_stock_trailers());
+            assert!(frame.fields()["grpc-message"].is_sensitive());
+        }
+    }
+
+    #[test]
     fn repeated_header_block_reuses_the_stable_encoding() {
         let mut encoder = Encoder::default();
         let path = "http://localhost/echo.Echo/Echo";
@@ -3555,6 +3591,45 @@ mod test {
         sized.update_max_size(0);
         let updated = encode_standard(&mut sized, path_a);
         assert_ne!(&stable[9..], &updated[9..]);
+    }
+
+    #[test]
+    fn saved_bare_response_reuses_only_its_own_shape() {
+        use crate::h2_backend::header_pool::{self, ResponseKind, Slot};
+
+        let mut decoder = hpack::Decoder::new(4096);
+        let first = decode_response(BARE_RESPONSE, &mut decoder);
+        let facts = first.stock_facts().unwrap();
+        assert!(facts.classified && !facts.gzip && !facts.deflate);
+        let fields = first.into_fields();
+        assert_eq!(
+            header_pool::response_kind(&fields),
+            Some(ResponseKind::Bare)
+        );
+        header_pool::recycle_received_response(fields, ResponseKind::Bare);
+
+        // The empty stock frame in recv.rs expects the standard codec list.
+        assert!(header_pool::take_received_response().is_none());
+        assert!(header_pool::take_matching_response(ResponseKind::Standard(false)).is_none());
+        let spare = header_pool::take_matching_response(ResponseKind::Bare).unwrap();
+        header_pool::recycle_received_response(spare, ResponseKind::Bare);
+        let again = decode_response(BARE_RESPONSE, &mut decoder);
+        assert!(again.is_stock_response());
+        assert_eq!(again.pseudo().status, Some(StatusCode::OK));
+        assert_eq!(again.stock_facts(), Some(facts));
+        assert_eq!(again.fields().len(), 1);
+        assert_eq!(again.fields()["content-type"], "application/grpc");
+        assert!(header_pool::take_matching_response(ResponseKind::Bare).is_none());
+
+        let standard = header_pool::make_stock(Slot::Response);
+        header_pool::recycle_received_response(standard, ResponseKind::Standard(false));
+        let cold = decode_response(BARE_RESPONSE, &mut decoder);
+        assert_eq!(cold.fields(), again.fields());
+        assert_eq!(cold.stock_facts(), Some(facts));
+        assert!(header_pool::take_matching_response(ResponseKind::Standard(true)).is_none());
+        let (spare, proto) = header_pool::take_received_response().unwrap();
+        assert!(!proto);
+        assert_eq!(spare["grpc-accept-encoding"].as_bytes(), ACCEPT_VALUE);
     }
 
     #[test]
