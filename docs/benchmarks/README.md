@@ -56,6 +56,7 @@ Latency at equal load, throughput at a shared p99 limit and independent-host qua
 | Tonic 0.14.6 · server | throughput | 0/8 | 0/8 | 0/32 | 0/8 |
 | Tonic 0.14.6 · both | throughput | 0/4 | 0/4 | 3/16 | 0/4 |
 | SX · Prost 0.14.6 | time | 4/10 | 2/10 | 24/60 | — |
+| SX · Prost 0.14.6 · full reads | p50 | 0/4 | 0/4 | 0/24 | — |
 | SX · Tonic 0.14.9 server | throughput | 0/8 | 0/8 | 6/24 | 0/8 |
 | SX · Tonic 0.14.9 client → Tonic | throughput | 0/8 | 0/8 | 0/24 | 0/8 |
 | SX · raw h2 → Tonic | throughput | 0/8 | 0/8 | 0/24 | 0/8 |
@@ -332,13 +333,21 @@ pbrs at [`853f2df`](../evidence/sx-child-windows/README.md#standard-sx-results) 
 
 Decode parses and drops the message. Encode reuses a buffer and an unchanged message. Numbers can forward packed bytes without reading each value.
 
-**What if I read every field?** [Regenerated bindings at `f85ece5`](../evidence/sx-inline-strings/README.md) took 671 ns to parse and read a shared Nested message, down from 861.5 ns. These are single-operation p50s from six driver orders on one host.
+**What if I read every field?** [Regenerated bindings at `f85ece5`](../evidence/sx-inline-strings/README.md) took 671 ns to parse and read a shared Nested message, down from 861.5 ns.
+
+Each of the [six driver orders](../evidence/sx-inline-strings/times.jsonl) measured
+4,001 reads of Nested and 1,001 of Large on one host. The table shows median
+p50s and median paired ratios. These reads count separately from the ten
+standard SX operations. Neither sample size meets the p99 threshold.
 
 | Parse and read | pbrs | Prost 0.14.6 | Ratio |
 | --- | ---: | ---: | ---: |
 | Nested · shared input | 671 ns | 691 ns | 1.03× |
 | Nested · slice | 656 ns | 641 ns | 0.98× |
 | Large · shared input | 286.4 µs | 275.5 µs | 0.96× |
+| Large · slice | 289.5 µs | 285.7 µs | 0.99× |
+
+Rebuild the table with `python3 -B docs/benchmarks/targets.py --sx-reads`.
 
 ### gRPC server vs. Tonic 0.14.9
 

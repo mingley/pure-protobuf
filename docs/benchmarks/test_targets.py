@@ -217,6 +217,22 @@ class Targets(unittest.TestCase):
         for case, count in (("b1-0", 48), ("b16-0", 48), ("b1024-0", 48), ("b256-8", 72)):
             self.assertEqual(len(rows["C upb 35.1 · bytes and strings", case]), count)
 
+    def test_sx_full_reads_pair_current_p50s_with_prost(self):
+        table = subprocess.check_output([sys.executable, "-B", targets.__file__, "--sx-reads"], text=True)
+        self.assertIn(table.strip(), Path("docs/benchmarks/README.md").read_text())
+        raw = (targets.EVIDENCE / "sx-inline-strings/times.jsonl").read_text().splitlines()
+        expected = defaultdict(list)
+        for _, shape, op, arms in map(json.loads, raw):
+            if shape in ("nested", "large") and op in ("shared-read", "slice-read"):
+                expected[f"{shape} {op.split('-')[0]}"].append((arms["trial"][1], arms["prost"][1]))
+        rows = list(targets.sx_full_reads())
+        self.assertEqual(len(rows), 4)
+        self.assertEqual({metric for _, metric, _, _ in rows}, {"p50"})
+        self.assertEqual({case: pairs for _, _, case, pairs in rows}, expected)
+        with patch.object(Path, "read_text", return_value="\n".join(raw[:-1])):
+            with self.assertRaises(ValueError):
+                list(targets.sx_full_reads())
+
     def test_each_sx_client_table_uses_a_single_fixed_server(self):
         published = Path("docs/benchmarks/README.md").read_text()
         tables = subprocess.check_output([sys.executable, "-B", targets.__file__, "--sx-clients"], text=True)

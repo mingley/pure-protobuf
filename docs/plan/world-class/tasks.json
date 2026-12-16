@@ -26517,7 +26517,9 @@
     "docs/benchmarks.md",
     "docs/benchmarks/README.md",
     "docs/gap-audit.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py"
    ],
    "deliverable": "Test a general generated-parser rule on shared SX Nested. A complete short child with only inline strings and scalar values cannot retain its input.",
    "accept": [
@@ -26542,7 +26544,8 @@
    "evidence": [
     "f85ece5 from 07998ad. Run python3 -B docs/evidence/sx-inline-strings/check.py and sparse.py from the same directory path. The README links the generated consumer, 64 profiles, 16 retention checks, two-CPU controls and matched Prost timing.",
     "Shared Nested reads used 6.59% fewer instructions with no heap change. CPU fell in 48/48 paired rechecks. p50 was 671 ns vs Prost 691 ns and 0/6 p50 pairs reached 2x. Slice reads and Large still favor Prost. Keep the standard SX driver separate. Profile child allocation and retained size next.",
-    "464 core and generated tests, 3 SX tests, 6 consumer modes, 13 regenerated bindings, 248 shared tests with seven exclusions and pinned v35.1 native conformance passed. No independent host or full SX qualification."
+    "464 core and generated tests, 3 SX tests, 6 consumer modes, 13 regenerated bindings, 248 shared tests with seven exclusions and pinned v35.1 native conformance passed. No independent host or full SX qualification.",
+    "python3 -B docs/benchmarks/targets.py --sx-reads replays both input types for Nested and Large at f85ece5. None of 24 p50 pairs reached 2x. Keep parse and drop in the original ten rows."
    ]
   },
   {

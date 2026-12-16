@@ -318,6 +318,30 @@ def endpoints():
                 yield from rpc_pairs(f"Tonic 0.14.6 · {side}", label, pairs, side if fixed else None)
 
 
+def sx_full_reads():
+    """Keep full reads separate from SX's standard parse-and-drop batches."""
+    folder = EVIDENCE / "sx-inline-strings"
+    runs = run_path(str(folder / "check.py"))["m"].timings(folder)
+    for shape, source in product(("nested", "large"), ("shared", "slice")):
+        # The replay checks all six driver orders. Follow-ups compare pbrs builds only.
+        rows = runs[shape, source + "-read"]
+        pairs = [(r["trial"][1], r["prost"][1]) for r in rows]
+        require(len(pairs) == 6, "incomplete SX full reads")
+        yield "SX · Prost 0.14.6 · full reads", "p50", f"{shape} {source}", pairs
+
+
+def sx_read_table():
+    print("| Parse and read | pbrs | Prost 0.14.6 | Ratio |")
+    print("| --- | ---: | ---: | ---: |")
+    for _, _, case, pairs in sx_full_reads():
+        shape, source = case.split()
+        label = "shared input" if source == "shared" else "slice"
+        ratio = median(ratios("p50", pairs))
+        a, b = map(median, zip(*pairs, strict=True))
+        times = f"{a / 1000:.1f} µs | {b / 1000:.1f} µs" if shape == "large" else f"{a:g} ns | {b:g} ns"
+        print(f"| {shape.title()} · {label} | {times} | {ratio:.2f}× |")
+
+
 def sx_clients():
     """Each archive has one fixed server and its own matching client triplets."""
     report = run_path(str(SX / "client/report.py"))
@@ -400,6 +424,8 @@ def sx():
                  for run in runs for rep in codec["REPS"]]
         yield "SX · Prost 0.14.6", "Time", f"{shape} {op}", pairs
 
+    yield from sx_full_reads()
+
     server = run_path(str(SX / "server/report.py"))
     srv = server["read"]((EVIDENCE / "sx-server/one-core.jsonl").read_text().splitlines())
     # The reporters validate the full timing and allocation schedules. Score only timing rows.
@@ -478,8 +504,12 @@ if __name__ == "__main__":
     view.add_argument("--overview", action="store_true", help="compact Markdown for the benchmark overview")
     view.add_argument("--packed", action="store_true", help="packed ID timings and paired CPU ratios")
     view.add_argument("--kernel", action="store_true", help="Google-generated Rust and C upb CPU tables")
+    view.add_argument("--sx-reads", action="store_true", help="SX parse-and-read p50s by input type")
     view.add_argument("--sx-clients", action="store_true", help="SX client tables by fixed server")
     args = parser.parse_args()
+    if args.sx_reads:
+        sx_read_table()
+        raise SystemExit
     if args.sx_clients:
         sx_client_tables()
         raise SystemExit

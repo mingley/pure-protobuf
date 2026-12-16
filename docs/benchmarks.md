@@ -53,8 +53,9 @@ messages with a reusable buffer. `Large` decode was closest at
 [Reading every field at `f85ece5`](evidence/sx-inline-strings/README.md)
 changes the result. On shared `Nested` input, regenerated bindings
 cut p50 from **861.5 to 671 ns** vs **691 ns** for Prost. None of
-the six pairs reached 2×. Prost led on slice reads and on shared
-`Large` reads. The [cold child experiment](evidence/sx-record-read/README.md)
+the six pairs reached 2×. Prost led the other three [full reads](benchmarks/README.md#sx-workloads),
+including `Large` from a slice at 285.7 µs vs 289.5 µs. Run
+`python3 -B docs/benchmarks/targets.py --sx-reads` to rebuild the table. The [cold child experiment](evidence/sx-record-read/README.md)
 stays on hold because it slowed slice forwarding.
 
 The new [packed `uint32` reader](evidence/sx-count-read/README.md#where-the-requests-went)
