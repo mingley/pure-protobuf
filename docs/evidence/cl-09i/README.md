@@ -122,8 +122,9 @@ calls do not exercise the smaller deadline allocation.
 
 [All 425,140 replies](tls-control/rows.jsonl) passed verification with no
 errors or CPU throttling. The [binary and fixture hashes](tls-control/inputs.json)
-match the first comparison. Keep the smaller future on hold. Split the
-two code changes before repeating the [four-way control](running.md#repeat-the-tls-control).
+match the first comparison. Keep the smaller future on hold. The [separate experiments](split/README.md)
+saved 360 and 936 bytes per call. Each won two of four TLS throughput
+pairs, with higher median client CPU per exchange.
 
 ## Compatibility
 

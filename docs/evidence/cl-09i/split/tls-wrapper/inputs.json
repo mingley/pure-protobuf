@@ -1,0 +1,24 @@
+{
+  "sha256": {
+    "base": "faa4d4c8c6603df48adfd7b7872a15c1ea35d26ffe95e80889b0178ffd34c4da",
+    "candidate": "06ebeccd481f47f54008681d230da1ed6f0d5dde0dabe95786328c587d6281cb",
+    "server-go": "896f560944a14f97afab61cc7856678cd9df2a2ccc187f92f62eecae19cd221d",
+    "small.pb": "7afe579f96243b80a5f411a9664b4aca14a8e77252dbb7035794d4ec14174efa",
+    "ca.crt": "3c2eef86f2238d268ac3628b7b2d7acb6d67a9473968afa2d832ff4a7f6de995",
+    "server.crt": "88c451b95d68e4aa9c72cae2684d5b89ad823ccb39bb56836b06952b1d3fa3e2",
+    "server.key": "b00a9826c2dba5150da5ef9e58efd39957ef639cf6f5c1c49a8a81ced9448d36"
+  },
+  "server_cpu": "0,1,2",
+  "client_cpu": "3",
+  "method": "/bench.Bench/Unary",
+  "orders": [
+    "ABCD",
+    "BDAC",
+    "DCBA",
+    "CADB"
+  ],
+  "endpoint": "127.0.0.1:56293",
+  "before": 13260,
+  "peer": "2497362",
+  "after": 13260
+}

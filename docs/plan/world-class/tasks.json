@@ -20211,7 +20211,52 @@
     "docs/evidence/cl-09i/README.md and running.md record two full comparisons, a fixed grpc-go peer with three cores, same-host Tonic and interop. The candidate lost seven of eight single-call TLS throughput pairs and six of eight on p99. No runtime change shipped.",
     "The TLS control in docs/evidence/cl-09i/control.py uses the same two clients and one warmed grpc-go peer. Across four balanced blocks, pbrs lost 3/4 throughput pairs at 0.888x paired median vs 1.002x with Tonic. 425,140 calls passed. No timeout was set."
    ],
-   "notes": "Start with the TLS loss in the held experiment. Measure the forwarding wrapper and pinned future separately. Keep plaintext, concurrency, cancellation, peak stack, memory after drain and a second independent server. Compare p99 at a fixed offered load and throughput at matching p99 and error limits."
+   "notes": "CL-09j separated the forwarding wrapper and pinned future. Both lost client CPU and p99 on paired medians. Try a second peer and compare measured active stack with the unpolled sizes. Keep plaintext, concurrency, cancellation, peak stack, memory after drain and a second independent server. Compare p99 at a fixed offered load and throughput at matching p99 and error limits."
+  },
+  {
+   "id": "CL-09j",
+   "title": "Isolate forwarding and response pinning in a TLS unary call",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "CL-09h"
+   ],
+   "read": [
+    "pbrs-grpc/src/client/unary.rs",
+    "docs/evidence/cl-09i/README.md"
+   ],
+   "write": [
+    "docs/evidence/cl-09i/split/",
+    "docs/evidence/cl-09i/README.md",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Separate the two changes in the held unary call experiment. Compare each with the original generated client and its Tonic control.",
+   "accept": [
+    "Inspect the release call layouts and measure unpolled requests through both the generated stub and channel.",
+    "Run TLS unary at one in flight with a fixed grpc-go server, all four driver/build orders and validated replies. Keep the full production gates in CL-09i."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C1",
+    "C3",
+    "D1"
+   ],
+   "relates": [
+    "CL-09"
+   ],
+   "evidence": [
+    "On b4c4ea1 the forwarding-only and pin-only changes requested 4,816 and 4,240 bytes at call construction versus 5,176. Each won 2/4 single-call TLS throughput pairs. Paired client CPU rose 4.0% and 4.9%. Both changes held.",
+    "bash docs/evidence/cl-09i/split/replay.sh validates 839,873 replies across two four-arm schedules with zero errors and no additional cgroup throttles. Broader gates remain with CL-09i."
+   ],
+   "status": "done",
+   "implementer": "Codex"
   },
   {
    "id": "CL-09f",

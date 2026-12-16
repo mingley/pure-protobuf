@@ -1,0 +1,61 @@
+diff --git a/pbrs-grpc/src/client/unary.rs b/pbrs-grpc/src/client/unary.rs
+--- a/pbrs-grpc/src/client/unary.rs
++++ b/pbrs-grpc/src/client/unary.rs
+@@ -124,56 +124,10 @@
+ /// Run a unary attempt, retaining commitment information for retry decisions.
+ #[allow(
+     clippy::too_many_arguments,
+-    reason = "thin commitment wrapper over run_unary_inner"
+-)]
+-pub(crate) async fn run_unary_frame<Resp>(
+-    send_req: backend::SendRequest,
+-    routing: &impl super::channel::RequestRouting,
+-    path: &'static str,
+-    md: &crate::metadata::Metadata,
+-    timeout: Option<Duration>,
+-    deadline: Option<tokio::time::Instant>,
+-    compress: bool,
+-    frame: SegFrame,
+-    cancel_rx: crate::rpc_cancel::RpcCancel,
+-    wire: Wire,
+-    user_agent: HeaderValue,
+-    permit: BytePermit,
+-    tap: Option<&CallLogger>,
+-    previous_attempts: u32,
+-    policy_dispatch: Option<&mut PolicyRetryDispatch<'_>>,
+-    hedge: Option<&mut super::retry::HedgeAttempt<'_>>,
+-) -> Result<Response<Resp>, UnaryFailure>
+-where
+-    Resp: CodecMessage + Send,
+-{
+-    run_unary_inner(
+-        send_req,
+-        routing,
+-        path,
+-        md,
+-        timeout,
+-        deadline,
+-        compress,
+-        frame,
+-        cancel_rx,
+-        wire,
+-        user_agent,
+-        permit,
+-        tap,
+-        previous_attempts,
+-        policy_dispatch,
+-        hedge,
+-    )
+-    .await
+-}
+-
+-#[allow(
+-    clippy::too_many_arguments,
+     clippy::too_many_lines,
+     reason = "one transport handle plus request, cancel, limits, scheme, hedge commit, and tap"
+ )]
+-async fn run_unary_inner<Resp>(
++pub(crate) async fn run_unary_frame<Resp>(
+     send_req: backend::SendRequest,
+     routing: &impl super::channel::RequestRouting,
+     path: &'static str,

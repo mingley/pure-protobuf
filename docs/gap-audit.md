@@ -248,8 +248,12 @@ The benchmark never sets a deadline. Main retains the original call layout.
 On three server cores for grpc-go and one per generated client, this
 revision led Tonic 0.14.9 in 16/16 throughput pairs. None reached 2×.
 
-**Next check.** Split the forwarding function and response pinning changes.
-Reproduce the single-call TLS loss with a second peer and measure peak stack
+[CL-09j · `b4c4ea1`](evidence/cl-09i/split/README.md) tested each change
+separately. Removing the forwarder saved 360 bytes at construction.
+Pinning the response saved 936. Both won 2/4 throughput pairs with
+higher paired median client CPU and p99. Both remain on hold.
+
+**Next check.** Repeat the TLS comparison with a second peer and measure peak stack
 and memory after drain. Keep cancellation, reconnect and mixed headers.
 Compare p99 at fixed offered load and throughput under shared p99 and
 error limits. Keep [three-core peer results](benchmarks/README.md#unary-client-update)

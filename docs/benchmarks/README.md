@@ -411,6 +411,8 @@ Tonic 0.14.9 in **16/16 throughput pairs**. Each client used one core.
 The fixed server used **58.1–75.6%** of its three-core budget at
 128 in flight. pbrs used **33–50% less client CPU per call**
 on the paired medians. Throughput reached 1.11–1.42× Tonic, short of 2×.
+[Two smaller call futures](../evidence/cl-09i/split/README.md) each won
+2/4 TLS throughput pairs against the original client. Both remain experiments.
 
 The label gives transport and calls in flight. Cost columns show
 **pbrs / Tonic**. Rates are medians. Paired rate is the median of four

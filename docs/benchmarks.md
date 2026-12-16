@@ -44,7 +44,10 @@ calls in flight.
 With [three cores for grpc-go and one per client](benchmarks/README.md#unary-client-update),
 `af77c38` led Tonic 0.14.9 in all 16 throughput pairs. The four paired
 medians were 1.11–1.42× Tonic. [The two before/after runs](evidence/cl-09i/README.md)
-track bytes, CPU, rate and p99 independently. The native SX client remains untested.
+track bytes, CPU, rate and p99 independently. [Isolating the changes](evidence/cl-09i/split/README.md)
+found savings of 360 and 936 bytes at call construction. Both experiments
+had higher paired median client CPU and p99 at one in flight over TLS.
+The native SX client remains untested.
 
 [pbrs at `853f2df`](evidence/sx-child-windows/README.md#standard-sx-results)
 led Prost 0.14.6 in **10/10 Rust codec cases and 60/60 paired repeats**

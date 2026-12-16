@@ -1,0 +1,23 @@
+diff --git a/pbrs-grpc/src/client/unary.rs b/pbrs-grpc/src/client/unary.rs
+--- a/pbrs-grpc/src/client/unary.rs
++++ b/pbrs-grpc/src/client/unary.rs
+@@ -489,7 +489,9 @@
+         response_committed = cached_commitment.unwrap_or_else(|| response_commits(head));
+     }
+     let result = first_of(
+-        async {
++        // Lend the response future to the cancellation race. Moving it
++        // into the selector reserves space for a second copy in each call.
++        std::pin::pin!(async {
+             let head_res = match ready.take() {
+                 Some(head) => head,
+                 None => tokio::select! {
+@@ -542,7 +544,7 @@
+             finish_unary::<Resp>(response, &wire, tap, &cancel_rx)
+                 .await
+                 .map_err(|e| commitment.classify(e))
+-        },
++        }),
+         &cancel_rx,
+         deadline,
+     )
