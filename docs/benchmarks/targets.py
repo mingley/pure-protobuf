@@ -14,7 +14,7 @@ from statistics import median
 EVIDENCE = Path("docs/evidence")
 SX = Path("bench/sx")
 PROST = "Prost 0.14.4"
-LATEST_KERNEL = ("80f64fe", "kernel-payload-lifetime")
+LATEST_KERNEL = ("1f71a0b", "kernel-dictionary-clones")
 
 
 def require(ok, message):
@@ -217,7 +217,8 @@ def payloads(include_controls, folder=LATEST_KERNEL[1]):
     extra = {}
     if include_controls:
         extra = {(mode, suite): data for mode, suite, _, data in reader["controls"](folder)}
-        if folder.name in ("kernel-distinct-payloads", "kernel-payload-lifetime"):
+        if folder.name in ("kernel-distinct-payloads", "kernel-payload-lifetime",
+                           "kernel-dictionary-clones"):
             allocator = run_path(str(EVIDENCE / "kernel-distinct-payloads/allocator.py"))
             extra["clone", "extras"] += allocator["extra"](folder)
     for mode, suite, _, rows in reader["captures"](folder):
@@ -267,6 +268,7 @@ def view_edits():
 
 def kernel():
     for revision, folder in (LATEST_KERNEL,
+                             ("80f64fe", "kernel-payload-lifetime"),
                              ("b50394a", "kernel-distinct-payloads"),
                              ("df02f89", "kernel-split-values"),
                              ("fd2a25f", "kernel-independent-bytes"),
@@ -318,6 +320,8 @@ def kernel_tables():
         (a, b, read), base = parses["parse · bytes", name]
         print(f"| {label} | {base:,.0f} | {a} | {b} | {read} |")
     for name, label in (("unique1024", "1,024 × 8 B, all distinct"),
+                        ("draw16", "1,024 × 8 B, draws from 16 labels"),
+                        ("draw32", "1,024 × 8 B, draws from 32 labels"),
                         ("split1024", "1,024 values, every eighth empty"),
                         ("labels16", "1,024 strings, 16 distinct")):
         (a, b, read), base = parses["parse · extras", name]
@@ -338,6 +342,8 @@ def kernel_tables():
         ("bytes", "b1024-8", "1,024 × 8 B, 26 distinct"),
         ("extras", "unique256", "256 × 8 B, all distinct"),
         ("extras", "unique1024", "1,024 × 8 B, all distinct"),
+        ("extras", "draw16", "1,024 × 8 B, draws from 16 labels"),
+        ("extras", "draw32", "1,024 × 8 B, draws from 32 labels"),
         ("extras", "pairs1024", "1,024 × 8 B, 512 adjacent pairs"),
         ("extras", "split1024", "1,024 values, every eighth empty"),
         ("extras", "labels16", "1,024 strings, 16 distinct"),

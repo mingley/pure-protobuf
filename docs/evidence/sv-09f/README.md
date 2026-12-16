@@ -50,7 +50,8 @@ includes the three measured server files and a [unit assertion](test.patch)
 before the first getter. Its kernel includes the [dictionary change](../kernel-dictionary-clones/README.md).
 The instruction numbers above apply to the server patch on 3e860a7.
 
-Rust 1.100.0 passed 18 focused unit tests, 110 deadline, gRPC-Web, binary
+Rust 1.100.0 passed all 966 unit tests with gRPC-Web enabled, including
+18 focused deadline and cancellation tests, 110 deadline, gRPC-Web, binary
 log and terminal accounting checks, three Tonic server tests and 101
 transport tests. The first single-CPU serving run passed 1,098 of 1,099
 tests. `unix_deadline_rsts_streams_before_and_after_headers` missed
@@ -58,7 +59,7 @@ its 80 ms deadline while waiting for headers. The same executable passed
 12 isolated reruns on that CPU and all 1,099 tests with two CPUs allowed.
 The deadline and assertions stayed unchanged. The cause remains open.
 
-[Interop case lists and hashes](interop.json) match the
+The [interop case lists](interop.json) match the
 [earlier case outcomes](../sv-09e/interop.json) by peer, direction,
 transport and status. Each profile ran once using test-profile binaries
 and the scripts' `--skip-build` option. Counts include self checks where

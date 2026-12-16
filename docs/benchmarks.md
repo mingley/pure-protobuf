@@ -7,19 +7,19 @@
 | [Rust bindings vs Prost](benchmarks/README.md#generated-rust) | 70 pbrs wins, 60 Prost wins, 10 mixed |
 | [gRPC vs Tonic](benchmarks/README.md#grpc-with-the-same-codec) | Both endpoints, plaintext unary at eight in flight, 82,023 vs 47,400 RPC/s with p99 of 259 vs 456 µs |
 | [SX workloads](benchmarks/README.md#sx-workloads) | 34/50 measured against Rust peers, pending full same-host runs |
-| [Google kernel · parse CPU vs C upb](benchmarks/README.md#google-wire-kernel) | 2.39× for 256 booleans, 1.28× for 120 mixed-width integers and 0.47× for 256 fixed64 values |
-| [Google kernel · deep clone CPU vs C upb](evidence/kernel-payload-lifetime/README.md) | 5.37× for 256 fixed64 values. For 1,024 eight-byte values, 1.98× with 26 distinct, 0.34× with 512 pairs and 0.22× with all distinct |
+| [Google kernel · parse CPU vs C upb](benchmarks/README.md#google-wire-kernel) | 2.38× for 256 booleans, 1.28× for 120 mixed-width integers and 0.46× for 256 fixed64 values |
+| [Google kernel · deep clone CPU vs C upb](evidence/kernel-dictionary-clones/README.md) | 5.33× for 256 fixed64 values. For 1,024 eight-byte values, 1.60× with draws from 32 labels, 0.34× with 512 pairs and 0.22× with all distinct |
 | [Reflection vs prost-reflect](benchmarks/README.md#reflection) | 16 ignored fields took 2,729 vs 1,242 ns p50 |
 | [Setup costs](benchmarks/README.md#changes-since-the-endpoint-benchmarks) | [Repeated unary calls](evidence/cl-09e/README.md) used 13.43 → 12.03 client allocations per RPC at eight in flight |
 
-[**1.5× coverage by peer**](benchmarks/README.md#target-coverage) · [57 parses and 57 clones](evidence/kernel-payload-lifetime/table.md) · [Clone with jemalloc](evidence/kernel-payload-lifetime/allocator.md) · [Write](evidence/kernel-packed-writes/int64-size/README.md) · [Packed IDs](evidence/packed-first-write-20261216/README.md) · [Setter tradeoff](evidence/packed-inline-20261216/README.md) · [Nested builders](evidence/child-setters/README.md) · [Upload buffers](evidence/cl-09c/README.md)
+[**1.5× coverage by peer**](benchmarks/README.md#target-coverage) · [57 parses and 57 clones](evidence/kernel-dictionary-clones/table.md) · [Clone with jemalloc](evidence/kernel-dictionary-clones/allocator.md) · [Write](evidence/kernel-packed-writes/int64-size/README.md) · [Packed IDs](evidence/packed-first-write-20261216/README.md) · [Setter tradeoff](evidence/packed-inline-20261216/README.md) · [Nested builders](evidence/child-setters/README.md) · [Upload buffers](evidence/cl-09c/README.md)
 
 ## SX results
 
 A [separate edit test](evidence/sx-packed-mutation/README.md) found the
 first write after appending to every record on SX Large took 4.91–5.19%
 less median elapsed time. The combined copy, append, write and drop
-remained slower than Prost 0.14.6 on CPU. A [cache trial](evidence/sx-packed-write-traffic/README.md) saved 942 requests but raised cached-write instructions. Standard SX scores are unchanged.
+remained slower than Prost 0.14.6 on CPU. A [cache trial](evidence/sx-packed-write-traffic/README.md) saved 942 requests but raised cached-write instructions. The [second cache trial](evidence/sx-packed-cached-write/README.md) still raised work per replay. Standard SX scores are unchanged.
 
 **December 16, 2026 · local dev-loop · [Reproduce](../bench/sx/README.md) · [Coverage of all 50 cases](gap-audit.md#sx-benchmark-coverage)**
 
@@ -123,18 +123,20 @@ also remains open.
 | [Cycle through 256 fixed64 values](evidence/kernel-indexed-set/held/README.md) | 4.20 ns | 2.00 ns | CPU per edit holding one mutable view. Typed C upb took 1.39 ns. |
 | [Replace the first of 256 fixed64](evidence/kernel-indexed-set/README.md) | 101.25 ns | 3.55 ns | CPU per edit through Google-generated bindings. Typed C upb took 1.63 ns. |
 | [Kernel parse](evidence/kernel-packed-decode/short-tail/README.md), 64 one-byte int64s | 259 ns | 201 ns | CPU per fresh parse and drop. C upb used 199 ns. At 256 values Rust reached 1.42× C. |
-| [Parse 1,024 empty byte strings](evidence/kernel-payload-lifetime/table.md) | 520 ns | 519 ns | C upb took 9,757 ns. Rust reached 1.5× in 48/48 pairs. |
-| [Parse 1,024 × 8 B, 26 distinct](evidence/kernel-payload-lifetime/table.md) | 5,628 ns | 5,537 ns | C upb took 10,105 ns. Rust reached 1.5× in 46/48 pairs. |
-| [Parse 1,024 × 8 B, all distinct](evidence/kernel-payload-lifetime/table.md) | 21,961 ns | 21,861 ns | C upb took 10,069 ns. Rust reached 1.5× in 0/48 pairs. |
-| [Parse 1,024 values, every eighth empty](evidence/kernel-payload-lifetime/table.md) | 20,402 ns | 20,127 ns | C upb took 10,258 ns. Rust reached 1.5× in 0/48 pairs. |
-| [Clone 1,024 × 8 B, 26 distinct](evidence/kernel-payload-lifetime/table.md) | 3,290 ns | 3,292 ns | C upb took 6,542 ns. Rust reached 1.5× in 48/48 pairs. |
-| [Clone 1,024 × 8 B, all distinct](evidence/kernel-payload-lifetime/table.md) | 30,307 ns | 29,948 ns | C upb took 6,580 ns. Rust reached 1.5× in 0/48 pairs. |
-| [Clone 1,024 × 8 B, 512 adjacent pairs](evidence/kernel-payload-lifetime/table.md) | 30,392 ns | 19,175 ns | C upb took 6,595 ns. Rust reached 1.5× in 0/48 pairs. |
-| [Clone 256 fixed64 values](evidence/kernel-payload-lifetime/table.md) | 179 ns | 176 ns | C upb took 944 ns. Rust reached 1.5× in 48/48 pairs. |
-| [Parse 256 fixed64 values](evidence/kernel-payload-lifetime/table.md) | 206 ns | 207 ns | C upb took 96 ns. Rust reached 1.5× in 0/48 pairs. |
+| [Parse 1,024 empty byte strings](evidence/kernel-dictionary-clones/table.md) | 519 ns | 521 ns | C upb took 9,652 ns. Rust reached 1.5× in 48/48 pairs. |
+| [Parse 1,024 × 8 B, 26 distinct](evidence/kernel-dictionary-clones/table.md) | 5,528 ns | 4,811 ns | C upb took 9,955 ns. Rust reached 1.5× in 48/48 pairs. |
+| [Parse 1,024 × 8 B, draws from 32 labels](evidence/kernel-dictionary-clones/table.md) | 21,277 ns | 4,994 ns | C upb took 10,009 ns. Rust reached 1.5× in 47/48 pairs. |
+| [Parse 1,024 × 8 B, all distinct](evidence/kernel-dictionary-clones/table.md) | 21,660 ns | 21,705 ns | C upb took 9,964 ns. Rust reached 1.5× in 0/48 pairs. |
+| [Parse 1,024 values, every eighth empty](evidence/kernel-dictionary-clones/table.md) | 19,831 ns | 19,808 ns | C upb took 10,104 ns. Rust reached 1.5× in 0/48 pairs. |
+| [Clone 1,024 × 8 B, 26 distinct](evidence/kernel-dictionary-clones/table.md) | 3,340 ns | 3,323 ns | C upb took 6,611 ns. Rust reached 1.5× in 48/48 pairs. |
+| [Clone 1,024 × 8 B, draws from 32 labels](evidence/kernel-dictionary-clones/table.md) | 34,827 ns | 4,055 ns | C upb took 6,504 ns. Rust reached 1.5× in 43/48 pairs. |
+| [Clone 1,024 × 8 B, all distinct](evidence/kernel-dictionary-clones/table.md) | 29,703 ns | 29,851 ns | C upb took 6,521 ns. Rust reached 1.5× in 0/48 pairs. |
+| [Clone 1,024 × 8 B, 512 adjacent pairs](evidence/kernel-dictionary-clones/table.md) | 18,929 ns | 19,112 ns | C upb took 6,604 ns. Rust reached 1.5× in 0/48 pairs. |
+| [Clone 256 fixed64 values](evidence/kernel-dictionary-clones/table.md) | 177 ns | 175 ns | C upb took 930 ns. Rust reached 1.5× in 48/48 pairs. |
+| [Parse 256 fixed64 values](evidence/kernel-dictionary-clones/table.md) | 210 ns | 209 ns | C upb took 97 ns. Rust reached 1.5× in 0/48 pairs. |
 
 Against [C upb 35.1](benchmarks/README.md#google-wire-kernel), pbrs
-led on booleans at 2.39× for parse and 1.82× for write. Both fixed-width
+led on booleans at 2.38× for parse and 1.82× for write. Both fixed-width
 writes were close. C led on mixed messages.
 [Six fixed64 loops](evidence/kernel-fixed-storage/fixed64/README.md)
 lost every pair against the existing Rust loop. The minimum target is 1.5× on each.
@@ -183,8 +185,9 @@ to actual writes. A larger buffer reduced eight-slot calls from 17,416 to
 [Two traces of first replies](evidence/rx-10p/README.md) found
 little overlap between slow calls and deferred older streams.
 Tonic had the lower first-reply p99 in 20 of 24 untraced pairs at eight slots.
-[Reducing deadline checks](evidence/sv-09e/README.md) saved 3.52% of server
-instructions on unary calls with a five-second deadline. [Client waiter
+[Recording deadlines at admission](evidence/sv-09f/README.md) reduced
+server instructions by 2.12–6.61% across six finite-timeout cases.
+[Client waiter
 reuse](evidence/cl-09k/README.md) saved 0.715% and was held back.
 These instruction counts do not update the throughput results.
 [Compare CPU and allocations](evidence/grpc-endpoints-20261216/README.md#plaintext)

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Google-generated Rust bindings keep repeated byte and string values
+  shared across occasional new labels. In a [local 32-label benchmark](docs/evidence/kernel-dictionary-clones/README.md),
+  parse CPU fell from 21.28 to 4.99 µs and deep clone CPU from 34.83 to
+  4.05 µs. Distinct values still trail C upb. A longer empty clone control
+  slowed against the previous Rust build.
+- pbrs-grpc now records the original deadline when it accepts a request.
+  Interceptors can still shorten it. [Server instruction counts](docs/evidence/sv-09f/README.md)
+  fell 2.12–6.61% on six calls with a five-second timeout. Throughput
+  and latency still need a separate comparison.
 - Large Google-generated message clones can now share equal neighboring
   byte strings within the copy. For [512 adjacent pairs](docs/evidence/kernel-payload-lifetime/README.md)
   allocation requests fell from 1,032 to 520 and local CPU time fell from
