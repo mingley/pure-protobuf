@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `pbrs-grpc` now creates a header map on the first write to new
+  metadata. Cloning untouched metadata saves one 96-byte allocation
+  on the [measured build](docs/evidence/grpc-empty-metadata/README.md).
+  Copies of cached request headers share storage until a write.
+
 - Generated `pbrs` messages check the wire size before reserving memory
   in `serialize()`, skip zero-byte writes and append directly to the owned
   output vector. In [48 local comparisons](docs/evidence/typed-serialize-20261216/empty/README.md),

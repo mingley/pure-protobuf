@@ -86,6 +86,8 @@ also remains open.
 
 | Operation | Previous pbrs | Updated pbrs | What to watch |
 | --- | ---: | ---: | --- |
+| [Clone empty gRPC metadata](evidence/grpc-empty-metadata/README.md) | 21.55 ns | 2.52 ns | Median CPU. Saves one 96-byte allocation. Populated text reads stayed near 21 ns. |
+| [Construct a gRPC response](evidence/grpc-empty-metadata/README.md) | 15.03 ns | 9.59 ns | Includes drop. Request construction moved from 11.25 to 10.86 ns. |
 | [First encode of an empty message](evidence/typed-serialize-20261216/empty/README.md) | 9.12 ns | 1.71 ns | Median CPU, 48/48 improvements. Prost took 0.69 ns. |
 | [First encode and immediate access to 80 bytes](evidence/typed-serialize-20261216/empty/README.md#reading-the-bytes-immediately) | 13.17 ns | 13.81 ns | Paired CPU rose 3.2%. Prost took 19.51 ns. |
 | [Google-generated empty parse](evidence/kernel-packed-decode/empty-root/README.md) | 4 requests | 4 requests | Held the two-request trial after a scalar took 3.3% more instructions. |

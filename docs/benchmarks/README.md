@@ -171,6 +171,11 @@ shifted the tail, so the table excludes those runs.
 [Scheduled load](../evidence/grpc-endpoints-20261214/README.md#scheduled-load)
 remains a separate, open qualification.
 
+**Metadata costs.** [15 public API operations](../evidence/grpc-empty-metadata/README.md)
+on the previous and updated pbrs runtime show empty clones falling from
+21.55 to 2.52 ns of CPU and response construction from 15.03 to 9.59 ns.
+Populated text lookups were flat. The endpoint table predates this change.
+
 ## Google wire kernel
 
 Google-generated Rust bindings vs direct C upb 35.1, December 16.

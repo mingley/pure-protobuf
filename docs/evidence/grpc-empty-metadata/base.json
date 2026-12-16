@@ -1,0 +1,157 @@
+{
+  "arm": "base",
+  "time": "2a84e08d6863d12d2c28aedd2f6863f544931e4aa3a109e0ac65c9fa97fa857c",
+  "alloc": "3c1a75c64f4105b3b70bf8086dfbe62caf8508225ab3ea5d9b8674e398ce61c0",
+  "rows": {
+    "new": {
+      "requests": 0,
+      "bytes": 0,
+      "instructions": [
+        33036,
+        66036
+      ],
+      "metadata": 32,
+      "response": 312
+    },
+    "clone": {
+      "requests": 1000,
+      "bytes": 96000,
+      "instructions": [
+        265037,
+        530037
+      ],
+      "metadata": 32,
+      "response": 312
+    },
+    "request": {
+      "requests": 0,
+      "bytes": 0,
+      "instructions": [
+        123038,
+        246038
+      ],
+      "metadata": 32,
+      "response": 312
+    },
+    "response": {
+      "requests": 0,
+      "bytes": 0,
+      "instructions": [
+        119037,
+        238037
+      ],
+      "metadata": 32,
+      "response": 312
+    },
+    "copy_edit": {
+      "requests": 5000,
+      "bytes": 762000,
+      "instructions": [
+        1404328,
+        2808328
+      ],
+      "metadata": 32,
+      "response": 312
+    },
+    "insert": {
+      "requests": 5000,
+      "bytes": 778000,
+      "instructions": [
+        1448471,
+        2896471
+      ],
+      "metadata": 32,
+      "response": 312
+    },
+    "empty_get": {
+      "requests": 0,
+      "bytes": 0,
+      "instructions": [
+        199037,
+        398037
+      ],
+      "metadata": 32,
+      "response": 312
+    },
+    "is_empty": {
+      "requests": 0,
+      "bytes": 0,
+      "instructions": [
+        11035,
+        22035
+      ],
+      "metadata": 32,
+      "response": 312
+    },
+    "present": {
+      "requests": 0,
+      "bytes": 0,
+      "instructions": [
+        69043,
+        138043
+      ],
+      "metadata": 32,
+      "response": 312
+    },
+    "get": {
+      "requests": 0,
+      "bytes": 0,
+      "instructions": [
+        404044,
+        808044
+      ],
+      "metadata": 32,
+      "response": 312
+    },
+    "binary": {
+      "requests": 1000,
+      "bytes": 3000,
+      "instructions": [
+        841045,
+        1682045
+      ],
+      "metadata": 32,
+      "response": 312
+    },
+    "copy_get": {
+      "requests": 3000,
+      "bytes": 336000,
+      "instructions": [
+        1190946,
+        2380946
+      ],
+      "metadata": 32,
+      "response": 312
+    },
+    "set": {
+      "requests": 5000,
+      "bytes": 345000,
+      "instructions": [
+        1646248,
+        3291248
+      ],
+      "metadata": 32,
+      "response": 312
+    },
+    "mixed": {
+      "requests": 0,
+      "bytes": 0,
+      "instructions": [
+        452870,
+        905918
+      ],
+      "metadata": 32,
+      "response": 312
+    },
+    "reserved": {
+      "requests": 0,
+      "bytes": 0,
+      "instructions": [
+        92125,
+        184043
+      ],
+      "metadata": 32,
+      "response": 312
+    }
+  }
+}
