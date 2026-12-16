@@ -1,12 +1,12 @@
 # Replacing a value in a Google-generated repeated field
 
 **Changing one word now leaves the rest of the array in place.** Setting the
-first of 256 fixed64 values fell from 101.08 to 3.46 ns of CPU per edit.
+first of 256 fixed64 values fell from 101.25 to 3.55 ns of CPU per edit.
 The [2× C upb](../../benchmarks/README.md#target-coverage)
 goal remains open. The checked typed C path took 1.63 ns.
 
 [Before · 83af17c](https://github.com/mingley/pure-protobuf/commit/83af17c6c29a5597b75e1623f5946dbc2ed82c1d) ·
-[After · 36198bd](https://github.com/mingley/pure-protobuf/commit/36198bdf8f442a5a077fd0ad6b50c97094334497) ·
+[After · 6c5f9b2](https://github.com/mingley/pure-protobuf/commit/6c5f9b290db469f08a4c1d2a6556ab7c768dd639) ·
 [Samples](timing.json.gz) · [Replay](#replay)
 
 ## CPU per edit
@@ -24,19 +24,19 @@ Cycle visits every index in order, wrapping at the end.
 
 | Length | Operation | Before | After | Before / after | Wins | C generic | C typed | Typed / after |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | set 0 | 22.21 | 3.45 | 6.46× | 16/16 | 3.07 | 1.68 | 0.486× |
-| 8 | set 0 | 22.12 | 3.40 | 6.48× | 16/16 | 3.09 | 1.67 | 0.492× |
-| 8 | set 4 | 22.10 | 3.41 | 6.49× | 16/16 | 3.07 | 1.70 | 0.496× |
-| 8 | set 7 | 22.42 | 3.49 | 6.41× | 16/16 | 3.24 | 1.69 | 0.487× |
-| 8 | cycle | 22.19 | 3.54 | 6.30× | 16/16 | 3.38 | 1.67 | 0.472× |
-| 256 | set 0 | 101.08 | 3.46 | 29.19× | 16/16 | 3.15 | 1.63 | 0.489× |
-| 256 | set 128 | 62.71 | 3.33 | 18.77× | 16/16 | 3.13 | 1.63 | 0.490× |
-| 256 | set 255 | 22.45 | 3.40 | 6.46× | 16/16 | 3.00 | 1.63 | 0.491× |
-| 256 | cycle | 65.55 | 3.56 | 18.61× | 16/16 | 3.41 | 1.63 | 0.468× |
-| 2048 | set 0 | 646.32 | 3.33 | 193.73× | 16/16 | 2.99 | 1.64 | 0.492× |
-| 2048 | set 1024 | 327.62 | 3.38 | 96.20× | 16/16 | 3.21 | 1.63 | 0.489× |
-| 2048 | set 2047 | 22.04 | 3.64 | 6.48× | 16/16 | 2.99 | 1.63 | 0.477× |
-| 2048 | cycle | 330.73 | 3.78 | 87.91× | 16/16 | 3.31 | 1.69 | 0.468× |
+| 1 | set 0 | 22.75 | 3.55 | 6.42× | 16/16 | 3.10 | 1.75 | 0.495× |
+| 8 | set 0 | 22.20 | 3.51 | 6.32× | 16/16 | 3.14 | 1.67 | 0.477× |
+| 8 | set 4 | 22.30 | 3.50 | 6.46× | 16/16 | 3.18 | 1.73 | 0.488× |
+| 8 | set 7 | 22.61 | 3.50 | 6.44× | 16/16 | 3.16 | 1.78 | 0.480× |
+| 8 | cycle | 22.28 | 3.66 | 6.16× | 16/16 | 3.37 | 1.69 | 0.466× |
+| 256 | set 0 | 101.25 | 3.55 | 28.83× | 16/16 | 3.17 | 1.63 | 0.486× |
+| 256 | set 128 | 63.90 | 3.51 | 18.34× | 16/16 | 3.19 | 1.63 | 0.470× |
+| 256 | set 255 | 22.29 | 3.50 | 6.30× | 16/16 | 3.15 | 1.63 | 0.468× |
+| 256 | cycle | 64.98 | 3.62 | 17.69× | 16/16 | 3.41 | 1.63 | 0.461× |
+| 2048 | set 0 | 658.65 | 3.33 | 194.49× | 16/16 | 2.99 | 1.63 | 0.491× |
+| 2048 | set 1024 | 334.92 | 3.46 | 99.28× | 16/16 | 2.99 | 1.63 | 0.491× |
+| 2048 | set 2047 | 22.17 | 3.34 | 6.49× | 16/16 | 2.99 | 1.63 | 0.490× |
+| 2048 | cycle | 340.11 | 3.81 | 88.55× | 16/16 | 3.50 | 1.68 | 0.449× |
 
 ## Adjacent Rust operations
 
@@ -45,22 +45,23 @@ includes drop. Write serializes the populated message into fresh output.
 
 | Length | Operation | Before | After | Before / after | Wins |
 | ---: | --- | ---: | ---: | ---: | ---: |
-| 1 | read | 2.55 | 2.54 | 1.00× | 6/16 |
-| 1 | push | 94.13 | 93.02 | 1.00× | 8/16 |
-| 1 | parse | 119.34 | 118.21 | 1.01× | 9/16 |
-| 1 | write | 46.26 | 45.84 | 1.01× | 11/16 |
-| 8 | read | 8.07 | 8.05 | 1.00× | 11/16 |
-| 8 | push | 146.63 | 133.95 | 1.11× | 15/16 |
-| 8 | parse | 126.28 | 123.63 | 1.02× | 11/16 |
-| 8 | write | 52.61 | 52.30 | 0.98× | 7/16 |
-| 256 | read | 230.96 | 214.52 | 1.05× | 12/16 |
-| 256 | push | 1062.19 | 680.59 | 1.57× | 15/16 |
-| 256 | parse | 225.18 | 220.16 | 1.01× | 11/16 |
-| 256 | write | 204.66 | 166.29 | 1.18× | 16/16 |
+| 1 | read | 2.54 | 2.55 | 1.00× | 5/16 |
+| 1 | push | 94.41 | 95.02 | 0.98× | 7/16 |
+| 1 | parse | 121.20 | 125.33 | 1.00× | 8/16 |
+| 1 | write | 47.04 | 45.66 | 1.02× | 12/16 |
+| 8 | read | 8.10 | 8.08 | 1.00× | 7/16 |
+| 8 | push | 148.48 | 138.92 | 1.08× | 15/16 |
+| 8 | parse | 125.75 | 129.50 | 0.98× | 5/16 |
+| 8 | write | 53.07 | 51.46 | 1.00× | 8/16 |
+| 256 | read | 225.59 | 221.36 | 1.00× | 9/16 |
+| 256 | push | 1089.74 | 711.14 | 1.57× | 16/16 |
+| 256 | parse | 219.53 | 215.94 | 1.01× | 9/16 |
+| 256 | write | 214.22 | 176.52 | 1.24× | 14/16 |
 
-The eight-word write ratio slipped to 0.98× with 7/16 wins. The 256-word
-write moved in the opposite direction. Both instruction counts stayed flat.
-These controls provide no evidence for a general encoder speedup.
+The one-word push and eight-word parse had 0.98× paired ratios.
+The 256-word write used less CPU here, with no change in instruction
+count. Repeat these controls on another build before inferring a change
+in the encoder or parser.
 
 ## What changed
 
@@ -69,6 +70,9 @@ then inserted it at the original index. Both removal and insertion moved
 all later slots. Now push and set share conversion. Set checks bounds before
 adopting a child or replacing an owned byte header. Strings and bytes still
 search their retained headers during cleanup. Only scalar edits were timed.
+A regression test checks that an unwinding external byte owner cannot
+leave a hole in the array. The runtime copies its bytes and releases the
+owner before replacing the previous value.
 
 | Instructions per operation | Before | After |
 | --- | ---: | ---: |
@@ -91,7 +95,7 @@ and [after](new.jsonl). Each fixture also round-tripped.
 
 ## Replay
 
-Local development run on December 16, 2026. Shared Linux x86-64 VM, AMD EPYC
+Local dev-loop run on December 16, 2026. Shared Linux x86-64 VM, AMD EPYC
 9V74, one pinned logical CPU, no cgroup throttling observed. Rust 1.100.0
 release, protoc 35.1 with `kernel=upb`, GCC 14.2.0 `-O3 -DNDEBUG`, Valgrind
 3.24.0. Use Python 3.11 or later from the repository root.

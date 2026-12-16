@@ -17,7 +17,7 @@
 | [SX client · earlier full set against grpc-go](#grpc-go-server) | **8 medians** | 0 Tonic medians | 15/24 pairs vs Tonic, 4/8 medians vs raw h2 |
 | [Google kernel · parse 256 booleans](#google-wire-kernel) | **234 ns** | 556 ns C upb | 2.37× on paired CPU |
 | [Google kernel · write 256 fixed64](#google-wire-kernel) | 209 ns | **175 ns** C upb | C upb |
-| [Google kernel · replace first of 256 fixed64](#google-wire-kernel) | 3.46 ns | **1.63 ns** typed C upb | C upb |
+| [Google kernel · replace first of 256 fixed64](#google-wire-kernel) | 3.55 ns | **1.63 ns** typed C upb | C upb |
 | [Reflection · 16 ignored fields, p50](#reflection) | 2,729 ns | **1,242 ns** prost-reflect | prost-reflect |
 
 Each row links to the last measured revision for that workload. These are
@@ -220,9 +220,9 @@ pairs per input. The fixed32 interval spans 1× (0.95–1.02×).
 [Six fixed64 loops](../evidence/kernel-fixed-storage/fixed64/README.md)
 each lost all 12 pairs against the current loop.
 
-**Replacing one value.** [Indexed set · `36198bd`](../evidence/kernel-indexed-set/README.md)
+**Replacing one value.** [Indexed set · `6c5f9b2`](../evidence/kernel-indexed-set/README.md)
 cut the CPU cost of changing the first of 256 fixed64 values from
-101.08 to 3.46 ns. C upb took 3.15 ns through its generic setter and
+101.25 to 3.55 ns. C upb took 3.17 ns through its generic setter and
 1.63 ns through a checked typed pointer. The target table uses the
 typed path across all 13 lengths and positions.
 

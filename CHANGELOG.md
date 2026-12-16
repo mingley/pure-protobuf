@@ -4,8 +4,8 @@
 
 - Google-generated Rust bindings now replace a repeated value without
   moving its neighbors. In a [local kernel benchmark](docs/evidence/kernel-indexed-set/README.md),
-  changing the first of 256 fixed64 values took 3.46 ns of CPU, down from
-  101.08 ns. A checked typed C upb write took 1.63 ns.
+  changing the first of 256 fixed64 values took 3.55 ns of CPU, down from
+  101.25 ns. A checked typed C upb write took 1.63 ns.
 
 - Generated `pbrs` string setters now reuse `Box<str>` and exact-capacity
   `Cow::Owned` buffers longer than 26 bytes. This saves one allocation.

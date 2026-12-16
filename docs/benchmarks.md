@@ -99,7 +99,7 @@ also remains open.
 | [New upload / bidi RPC](evidence/sv-09a/README.md), server allocations | 8 / 9 | 7 / 8 | Poll frames grew by 704 / 3,856 B. Timing was inconclusive. |
 | [Closed upload](evidence/cl-09c/README.md), 16 queued 54-byte messages | 23 | 21 | Client allocation requests per upload. |
 | [Kernel re-encode](evidence/kernel-packed-writes/README.md), 256 packed fixed32 | 330 ns | 160 ns | Wall p50 of a fresh write on an already parsed message. |
-| [Replace the first of 256 fixed64](evidence/kernel-indexed-set/README.md) | 101.08 ns | 3.46 ns | CPU per edit through Google-generated bindings. Typed C upb took 1.63 ns. |
+| [Replace the first of 256 fixed64](evidence/kernel-indexed-set/README.md) | 101.25 ns | 3.55 ns | CPU per edit through Google-generated bindings. Typed C upb took 1.63 ns. |
 | [Kernel parse](evidence/kernel-empty-bytes/README.md#packed-integers), 120 mixed-width int64s | 495 ns | 344 ns | CPU per fresh parse and drop. C upb used 449 ns. |
 | [Kernel parse](evidence/kernel-empty-bytes/README.md), 1,024 empty byte strings | 32,195 ns | 4,113 ns | C upb used 15,382 ns. C led for all nonempty byte strings. |
 | [Kernel parse](evidence/kernel-packed-decode/by-value/README.md), 256 fixed64 | 275 ns | 223 ns | CPU per fresh parse and drop. |

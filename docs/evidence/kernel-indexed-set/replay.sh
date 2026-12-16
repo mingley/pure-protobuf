@@ -5,7 +5,7 @@ set -euo pipefail
 : "${UPB_INCLUDE:?path to protobuf-4.35.1-release/libupb}"
 export RUSTUP_TOOLCHAIN=1.100.0 CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=1
 base=83af17c6c29a5597b75e1623f5946dbc2ed82c1d
-new=36198bdf8f442a5a077fd0ad6b50c97094334497
+new=6c5f9b290db469f08a4c1d2a6556ab7c768dd639
 here=$(cd "$(dirname "$0")" && pwd)
 out=$(mktemp -d)
 echo "Results in $out"
