@@ -97,18 +97,18 @@ pub fn is_sensitive_key(key: &str) -> bool {
 /// The total size a peer can send is bounded by
 /// [`ServerConfig::max_header_list_size`](crate::ServerConfig::max_header_list_size),
 /// not by this type.
+#[derive(Clone, Default)]
 pub struct Metadata {
-    map: HeaderStore,
+    // An untouched request, response or trailer needs no map or shared owner.
+    map: Option<HeaderStore>,
     sensitive_keys: Option<Arc<BTreeSet<String>>>,
     mutated: bool,
 }
 
-/// Owned headers, or one shared stock request block.
-///
-/// The shared arm avoids cloning the four request headers on a cache hit.
-/// The owned map is boxed so a shared empty value is not the size of a
-/// `HeaderMap`. Every other map stays owned, so an empty trailer does not
-/// allocate.
+/// Shared stock requests avoid copying the four decoded request headers.
+/// A shared map is copied on the first write through `Arc::make_mut`.
+/// Boxing owned maps keeps `Metadata` small even for messages without headers.
+#[derive(Clone)]
 enum HeaderStore {
     Owned(Box<HeaderMap>),
     Shared(Arc<HeaderMap>),
@@ -128,36 +128,6 @@ impl HeaderStore {
         match self {
             Self::Owned(map) => map,
             Self::Shared(map) => Arc::make_mut(map),
-        }
-    }
-}
-
-impl Default for Metadata {
-    fn default() -> Self {
-        Self {
-            // One process-wide empty map. A later insert copies it via
-            // `Arc::make_mut`, so two `Metadata::new()` values stay independent
-            // once either is written. Dropping the untouched value is an
-            // `Arc` decrement, not a `HeaderMap` drop.
-            map: HeaderStore::Shared(empty_metadata_map()),
-            sensitive_keys: None,
-            mutated: false,
-        }
-    }
-}
-
-fn empty_metadata_map() -> Arc<HeaderMap> {
-    static EMPTY: std::sync::OnceLock<Arc<HeaderMap>> = std::sync::OnceLock::new();
-    Arc::clone(EMPTY.get_or_init(|| Arc::new(HeaderMap::new())))
-}
-
-impl Clone for Metadata {
-    fn clone(&self) -> Self {
-        // A clone must not observe later mutations of the original.
-        Self {
-            map: HeaderStore::Owned(Box::new(self.map.get().clone())),
-            sensitive_keys: self.sensitive_keys.clone(),
-            mutated: self.mutated,
         }
     }
 }
@@ -244,13 +214,19 @@ impl Metadata {
 
     #[inline]
     fn headers(&self) -> &HeaderMap {
-        self.map.get()
+        static EMPTY: std::sync::OnceLock<HeaderMap> = std::sync::OnceLock::new();
+        match &self.map {
+            Some(store) => store.get(),
+            None => EMPTY.get_or_init(HeaderMap::new),
+        }
     }
 
     #[inline]
     fn headers_mut(&mut self) -> &mut HeaderMap {
         self.mutated = true;
-        self.map.get_mut()
+        self.map
+            .get_or_insert_with(|| HeaderStore::Owned(Box::default()))
+            .get_mut()
     }
 
     /// Whether any non-reserved entry is present.
@@ -260,7 +236,10 @@ impl Metadata {
     #[inline]
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        let headers = self.headers();
+        let Some(store) = &self.map else {
+            return true;
+        };
+        let headers = store.get();
         headers.is_empty() || !Self::has_user_metadata(headers)
     }
 
@@ -437,7 +416,7 @@ impl Metadata {
         if is_reserved(key) {
             return None;
         }
-        self.headers().get(key)
+        self.map.as_ref()?.get().get(key)
     }
 
     /// Every stored value for a non-reserved key, without decoding.
@@ -460,10 +439,7 @@ impl Metadata {
     /// [`Self::get_all`] skips values that cannot be read as text.
     #[must_use]
     pub fn get(&self, key: &str) -> Option<&str> {
-        if is_reserved(key) {
-            return None;
-        }
-        self.headers().get(key)?.to_str().ok()
+        self.get_raw(key)?.to_str().ok()
     }
 
     /// First value for `key`, base64-decoded.
@@ -476,10 +452,7 @@ impl Metadata {
     /// [`Self::get_all_bin`] skips values that cannot be decoded.
     #[must_use]
     pub fn get_bin(&self, key: &str) -> Option<Vec<u8>> {
-        if is_reserved(key) {
-            return None;
-        }
-        binary_values(self.headers().get(key)?, has_binary_suffix(key)).next()?
+        binary_values(self.get_raw(key)?, has_binary_suffix(key)).next()?
     }
 
     /// Every value for `key` as ASCII text, in insertion order.
@@ -674,7 +647,7 @@ impl Metadata {
 
     pub(crate) fn from_owned_headers(map: HeaderMap) -> Self {
         Self {
-            map: HeaderStore::Owned(Box::new(map)),
+            map: Some(HeaderStore::Owned(Box::new(map))),
             sensitive_keys: None,
             mutated: false,
         }
@@ -683,7 +656,7 @@ impl Metadata {
     /// Share a decoded stock request. The cache keeps the other handle.
     pub(crate) fn from_shared_headers(map: Arc<HeaderMap>) -> Self {
         Self {
-            map: HeaderStore::Shared(map),
+            map: Some(HeaderStore::Shared(map)),
             sensitive_keys: None,
             mutated: false,
         }
@@ -691,7 +664,7 @@ impl Metadata {
 
     pub(crate) fn from_headers(map: &HeaderMap) -> Self {
         Self {
-            map: HeaderStore::Owned(Box::new(map.clone())),
+            map: Some(HeaderStore::Owned(Box::new(map.clone()))),
             sensitive_keys: None,
             mutated: false,
         }
@@ -706,16 +679,19 @@ impl Metadata {
     #[inline]
     pub(crate) fn into_owned_headers(self) -> HeaderMap {
         match self.map {
-            HeaderStore::Owned(map) => *map,
-            HeaderStore::Shared(map) => Arc::try_unwrap(map).unwrap_or_else(|map| (*map).clone()),
+            None => HeaderMap::new(),
+            Some(HeaderStore::Owned(map)) => *map,
+            Some(HeaderStore::Shared(map)) => {
+                Arc::try_unwrap(map).unwrap_or_else(|map| (*map).clone())
+            }
         }
     }
 
     pub(crate) fn write_to(&self, headers: &mut HeaderMap) -> Result<(), Status> {
-        if self.headers().is_empty() {
+        let Some(store) = &self.map else {
             return Ok(());
-        }
-        for (name, value) in self.headers() {
+        };
+        for (name, value) in store.get() {
             if is_reserved(name.as_str()) {
                 continue;
             }
@@ -753,20 +729,45 @@ fn has_binary_suffix(key: &str) -> bool {
 /// and hop-by-hop names (`connection`, `host`, ...) are similarly not metadata.
 /// Never surfaced, never echoed.
 fn is_reserved(key: &str) -> bool {
-    key.starts_with(':')
-        || key
-            .as_bytes()
-            .get(..5)
-            .is_some_and(|p| p.eq_ignore_ascii_case(b"grpc-"))
-        || key.eq_ignore_ascii_case("content-type")
-        || key.eq_ignore_ascii_case("te")
-        || key.eq_ignore_ascii_case("connection")
-        || key.eq_ignore_ascii_case("keep-alive")
-        || key.eq_ignore_ascii_case("proxy-connection")
-        || key.eq_ignore_ascii_case("transfer-encoding")
-        || key.eq_ignore_ascii_case("upgrade")
-        || key.eq_ignore_ascii_case("host")
-        || key.eq_ignore_ascii_case("content-length")
+    // Each name is a lowercase ASCII literal. Inlining makes its masks
+    // constants. Set the case bit only where the name expects a letter,
+    // so punctuation (including the dash in grpc-) must match exactly.
+    #[inline(always)]
+    fn matches(mut key: &[u8], mut name: &[u8]) -> bool {
+        if key.len() != name.len() {
+            return false;
+        }
+        while let Some((expected, tail)) = name.split_first_chunk::<4>() {
+            let Some((actual, rest)) = key.split_first_chunk::<4>() else {
+                return false;
+            };
+            let mask = expected.map(|b| if b.is_ascii_lowercase() { 0x20 } else { 0 });
+            if u32::from_ne_bytes(*actual) | u32::from_ne_bytes(mask)
+                != u32::from_ne_bytes(*expected)
+            {
+                return false;
+            }
+            name = tail;
+            key = rest;
+        }
+        key.eq_ignore_ascii_case(name)
+    }
+
+    let bytes = key.as_bytes();
+    if key.starts_with(':') || bytes.get(..5).is_some_and(|p| matches(p, b"grpc-")) {
+        return true;
+    }
+    match key.len() {
+        2 => matches(bytes, b"te"),
+        4 => matches(bytes, b"host"),
+        7 => matches(bytes, b"upgrade"),
+        10 => matches(bytes, b"connection") || matches(bytes, b"keep-alive"),
+        12 => matches(bytes, b"content-type"),
+        14 => matches(bytes, b"content-length"),
+        16 => matches(bytes, b"proxy-connection"),
+        17 => matches(bytes, b"transfer-encoding"),
+        _ => false,
+    }
 }
 
 // HTTP/2 intermediaries may join repeated binary metadata with a comma.
@@ -797,6 +798,73 @@ pub(crate) fn decode_base64(raw: impl AsRef<[u8]>) -> Option<Vec<u8>> {
 mod tests {
     use super::Metadata;
     use http::{HeaderMap, HeaderName, HeaderValue};
+
+    #[test]
+    fn empty_clones_materialize_headers_only_on_mutation() {
+        let mut original = Metadata::new();
+        original.mark_sensitive("x-private");
+        let mut copy = original.clone();
+        assert!(copy.is_sensitive("x-private"));
+        assert!(copy.is_empty());
+        assert!(copy.all_headers().is_empty());
+        assert!(!copy.is_mutated());
+        assert!(copy.map.is_none());
+
+        let mut out = HeaderMap::new();
+        out.insert("x-context", HeaderValue::from_static("prior"));
+        copy.write_to(&mut out).expect("empty metadata");
+        assert_eq!(out.len(), 1);
+        copy.insert("x-private", "copy").expect("first write");
+        assert!(copy.is_mutated());
+        assert_eq!(copy.get("x-private"), Some("copy"));
+        assert!(original.map.is_none());
+        assert_eq!(original.get("x-private"), None);
+        #[cfg(feature = "tonic")]
+        assert!(original.into_owned_headers().is_empty());
+    }
+
+    #[test]
+    fn replacing_binary_metadata_on_a_clone_leaves_the_cache_intact() {
+        let mut headers = HeaderMap::new();
+        let mut first = HeaderValue::from_static("AQ, Ag");
+        first.set_sensitive(true);
+        headers.append("x-bin", first);
+        headers.append("x-bin", HeaderValue::from_static("Aw"));
+        let cache = std::sync::Arc::new(headers);
+        let original = Metadata::from_shared_headers(cache.clone());
+        let mut copy = original.clone();
+
+        copy.set_bin("x-bin", [4]).expect("replace");
+        assert_eq!(copy.get_all_bin("x-bin").collect::<Vec<_>>(), [vec![4]]);
+        assert_eq!(
+            original.get_all_bin("x-bin").collect::<Vec<_>>(),
+            [vec![1], vec![2], vec![3]]
+        );
+        assert!(original.get_raw("x-bin").expect("original").is_sensitive());
+        assert_eq!(cache["x-bin"], "AQ, Ag");
+        assert!(cache["x-bin"].is_sensitive());
+        assert_eq!(cache.get_all("x-bin").iter().nth(1).expect("next"), "Aw");
+    }
+
+    #[test]
+    fn publicly_empty_received_metadata_keeps_reserved_headers_on_clone() {
+        let mut headers = HeaderMap::new();
+        headers.insert("grpc-previous-rpc-attempts", HeaderValue::from_static("2"));
+        for mut original in [
+            Metadata::from_owned_headers(headers.clone()),
+            Metadata::from_shared_headers(std::sync::Arc::new(headers)),
+        ] {
+            assert!(original.is_empty());
+            let copy = original.clone();
+            original.insert("x-context", "later").expect("first write");
+            assert_eq!(copy.previous_rpc_attempts(), Some(2));
+            assert_eq!(copy.get("x-context"), None);
+            assert!(!copy.is_mutated());
+            let mut out = HeaderMap::new();
+            copy.write_to(&mut out).expect("reserved headers");
+            assert!(out.is_empty());
+        }
+    }
 
     #[test]
     fn previous_rpc_attempts_reads_one_unsigned_decimal_from_received_headers() {
@@ -959,6 +1027,71 @@ mod tests {
         assert_eq!(md.get_bin("B-Bin").as_deref(), Some(&[7u8, 8][..]));
         assert!(md.insert("c-bin", "x").is_err());
         assert!(md.insert_bin("d", [0u8]).is_err());
+    }
+
+    #[test]
+    fn reserved_names_fold_only_ascii_letters() {
+        for key in [
+            "grpc-",
+            "connection",
+            "content-type",
+            "proxy-connection",
+            "transfer-encoding",
+        ] {
+            let mut bytes = key.as_bytes().to_vec();
+            for (i, original) in key.bytes().enumerate() {
+                for b in 0..=127 {
+                    bytes[i] = b;
+                    let input = std::str::from_utf8(&bytes).expect("ASCII");
+                    assert_eq!(
+                        super::is_reserved(input),
+                        input.starts_with(':') || key.eq_ignore_ascii_case(input),
+                        "{input:?}"
+                    );
+                }
+                bytes[i] = original;
+            }
+        }
+        assert!(!super::is_reserved("gℝpc-status"));
+    }
+
+    #[test]
+    fn reserved_names_are_case_insensitive_and_do_not_hide_similar_keys() {
+        let mut md = Metadata::new();
+        for key in [
+            ":path",
+            "GRPC-Status",
+            "grpc-",
+            "Content-Type",
+            "content-LENGTH",
+            "TE",
+            "CONNECTION",
+            "Keep-Alive",
+            "Proxy-Connection",
+            "Transfer-Encoding",
+            "Upgrade",
+            "HOST",
+        ] {
+            assert!(super::is_reserved(key), "{key}");
+            assert!(md.insert(key, "v").is_err(), "{key}");
+        }
+        assert!(md.insert_bin("gRpC-test-bin", b"value").is_err());
+        assert!(md.map.is_none());
+        for key in [
+            "grpc",
+            "grpcx",
+            "content",
+            "connection-id",
+            "Telemetry",
+            "Host-ID",
+            "key",
+            "Proxy",
+            "Transfer",
+            "User-Agent",
+        ] {
+            md.insert(key, "v").expect("application key");
+            assert_eq!(md.get(&key.to_ascii_uppercase()), Some("v"), "{key}");
+        }
     }
 
     #[test]
