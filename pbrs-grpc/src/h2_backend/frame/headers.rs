@@ -448,7 +448,8 @@ struct StockPseudos {
 fn stock_post_key(uri: &http::Uri) -> Option<PostKey> {
     let path = uri.path();
     let auth = uri.authority()?.as_str();
-    if path.is_empty() || auth.is_empty() {
+    // The cache key contains only the path, not the query string.
+    if uri.query().is_some() || path.is_empty() || auth.is_empty() {
         return None;
     }
     let https = match uri.scheme_str() {
@@ -728,9 +729,10 @@ impl Headers {
         end_of_stream: bool,
         stock_request: bool,
     ) -> Box<Self> {
-        let cacheable =
-            stock_request && !end_of_stream && fields.is_empty() && fields.capacity() == 0;
-        if cacheable {
+        // The first admission owns all four stock fields so it can wait for
+        // capacity. Keep those fields on its frame while caching the URI
+        // pseudo-headers for subsequent matching requests.
+        if stock_request && !end_of_stream {
             if let Some(key) = stock_post_key(&uri) {
                 if let Some((scheme, authority, path)) = copy_stock_pseudos(&key) {
                     return box_post_request(
@@ -772,7 +774,7 @@ impl Headers {
         ))
     }
 
-    /// The last successful caller. Does not touch the saved block.
+    /// A matching caller must still have the same text if its address was reused.
     pub(crate) fn stock_caller_hit(https: bool, path: &str, authority: &str) -> bool {
         let path_ptr = path.as_ptr() as usize;
         let auth_ptr = authority.as_ptr() as usize;
@@ -804,8 +806,8 @@ impl Headers {
         if slot.key.https != https {
             return false;
         }
-        // The saved block is fixed for the process. A repeated caller passes
-        // the same path and authority objects, so the text compare runs once.
+        // The saved block is fixed for the process. Remember the caller to
+        // reject a different address or length before comparing the text.
         let path_ptr = path.as_ptr() as usize;
         let auth_ptr = authority.as_ptr() as usize;
         let path_len = path.len();
@@ -2901,9 +2903,22 @@ mod test {
         let path = crate::h2_backend::hpack::header::leaked_reused_path().unwrap();
         let authority = crate::h2_backend::hpack::header::leaked_reused_authority().unwrap();
         let uri: Uri = format!("http://{authority}{path}").parse().unwrap();
-        let key = stock_post_key(&uri).unwrap();
-        remember_stock_pseudos(&key, &uri);
-        let https = STOCK_PSEUDOS.get().unwrap().key.https;
+        // Exercise the actual first POST. Manually seeding the cache would
+        // hide a miss caused by this request carrying its own header map.
+        let frame = Headers::post_request_boxed(
+            StreamId::from(1),
+            uri,
+            standard_request_map(),
+            false,
+            true,
+        );
+        assert_eq!(frame.header_block.fields, standard_request_map());
+        drop(frame);
+        let https = STOCK_PSEUDOS
+            .get()
+            .expect("first POST seeds stock pseudos")
+            .key
+            .https;
         let mut caller = String::with_capacity(authority.len() + 8);
         caller.push_str(authority);
         assert!(Headers::stock_post_cached(https, path, &caller));

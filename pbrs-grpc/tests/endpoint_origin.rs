@@ -29,7 +29,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> PeerIo for T {}
 
 struct Peer {
     addr: SocketAddr,
-    received: mpsc::UnboundedReceiver<Uri>,
+    received: mpsc::UnboundedReceiver<(Uri, HeaderMap)>,
     server_name: oneshot::Receiver<Option<String>>,
     task: Option<JoinHandle<()>>,
 }
@@ -65,9 +65,9 @@ impl Peer {
             let mut connection = h2::server::handshake(io).await.unwrap();
             let mut replies = JoinSet::new();
             while let Some(Ok((request, mut respond))) = connection.accept().await {
-                sent.send(request.uri().clone()).unwrap();
+                let (head, mut body) = request.into_parts();
+                sent.send((head.uri, head.headers)).unwrap();
                 replies.spawn(async move {
-                    let mut body = request.into_body();
                     while let Some(chunk) = body.data().await {
                         let chunk = chunk.unwrap();
                         body.flow_control().release_capacity(chunk.len()).unwrap();
@@ -104,7 +104,7 @@ impl Peer {
 
     async fn assert_requests(&mut self, scheme: &str, authority: &str, count: usize) {
         for _ in 0..count {
-            let uri = tokio::time::timeout(BOUND, self.received.recv())
+            let (uri, _) = tokio::time::timeout(BOUND, self.received.recv())
                 .await
                 .expect("request reached independent h2 peer")
                 .expect("peer observation channel");
@@ -215,6 +215,67 @@ async fn origins_preserve_method_paths_for_all_shapes_and_connection_modes() {
             peer.stop().await;
         }
     }
+}
+
+#[tokio::test]
+async fn warm_stock_posts_keep_method_authority_and_metadata_separate() {
+    let mut peer = Peer::start(None).await;
+    let channel = peer
+        .endpoint()
+        .origin(Uri::from_static("http://virtual.example:7443"))
+        .connect()
+        .await
+        .unwrap();
+    let other = channel.clone().origin("another.example:7443").unwrap();
+
+    // Reuse one HPACK connection across stock hits and misses. The raw h2
+    // peer sees each method, authority and set of fields after decoding.
+    tokio::time::timeout(BOUND, async {
+        for (client, path, extra) in [
+            (&channel, PATH, false),
+            (&channel, PATH, false),
+            (&other, PATH, false),
+            (&channel, "/origin.Test/Else", false),
+            (&channel, "/origin.Test/Call?view=other", false),
+            (&channel, PATH, true),
+            (&channel, PATH, false),
+        ] {
+            let mut request = Request::new(HelloRequest::new());
+            if extra {
+                request
+                    .metadata_mut()
+                    .insert("x-extra", "only-here")
+                    .unwrap();
+            }
+            client.unary::<_, HelloReply>(path, request).await.unwrap();
+            let (uri, mut fields) = peer.received.recv().await.unwrap();
+            assert_eq!(uri.scheme_str(), Some("http"));
+            assert_eq!(uri.authority().unwrap().as_str(), client.authority());
+            assert_eq!(uri.path_and_query().unwrap().as_str(), path);
+            assert_eq!(
+                fields.remove("x-extra"),
+                extra.then(|| HeaderValue::from_static("only-here"))
+            );
+            assert_eq!(fields.len(), 4);
+            assert_eq!(fields.get("content-type").unwrap(), "application/grpc");
+            assert_eq!(fields.get("te").unwrap(), "trailers");
+            assert_eq!(
+                fields.get("user-agent").unwrap(),
+                concat!("pbrs-grpc/", env!("CARGO_PKG_VERSION"))
+            );
+            assert_eq!(
+                fields.get("grpc-accept-encoding").unwrap(),
+                if cfg!(feature = "zstd") {
+                    "identity,gzip,deflate,zstd"
+                } else {
+                    "identity,gzip,deflate"
+                }
+            );
+        }
+    })
+    .await
+    .expect("all interleaved requests reached the peer");
+    peer.stop().await;
 }
 
 #[tokio::test]
