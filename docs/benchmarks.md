@@ -135,6 +135,9 @@ to the delay before response headers and the first message.
 [Timing each stream](evidence/rx-10h/README.md) found longer waits
 for HTTP/2 acceptance and from first poll to header submission, even
 when the full request had arrived.
+[Splitting the polls](evidence/rx-10i/README.md) located the second wait
+before the handler. In a follow-up, all 851 delayed handlers with request
+DATA already observed entered `select!` with no Tokio task budget left.
 [Compare CPU and allocations](evidence/grpc-endpoints-20261216/README.md#plaintext)
 or [check scheduling lag before using the earlier offered rates](evidence/grpc-endpoints-20261214/README.md#scheduled-load).
 

@@ -103,6 +103,7 @@
   "rpc-wake-check": "cargo test --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench --features copy-counts native_prost::wakes:: -- --nocapture",
   "rpc-wait-check": "bash docs/evidence/rx-10c/run.sh",
   "packed-push-compare": "bash docs/evidence/packed-push-20261216/replay.sh",
+  "server-poll-check": "python3 -B docs/evidence/rx-10i/test_polls.py && python3 -B docs/evidence/rx-10i/polls.py && python3 -B docs/evidence/rx-10i/budget.py",
   "server-stage-check": "python3 -B docs/evidence/rx-10h/test_stages.py && python3 -B docs/evidence/rx-10h/stages.py",
   "client-reuse-check": "python3 -B docs/evidence/cl-09e/test_compare.py && python3 -B docs/evidence/cl-09e/compare.py && python3 -B docs/evidence/cl-09e/recheck.py",
   "kernel-bytes-check": "python3 -B docs/evidence/kernel-byte-headers/check.py",
@@ -18823,6 +18824,92 @@
     "SB-27l on 18bf31c found 531 rejections in 102,400 untraced ready tasks. At 385 of 435 individually recorded rejections, 32 earlier admissions still awaited first poll. See docs/evidence/grpc-ready-admission/README.md. Another 434 rejections had no timestamps. Keep the current driver and producer. Verify scheduling lag, CPU headroom and isolation separately before attributing misses to a peer.",
     "SB-27m on b76ab85 adds independent per-probe lag verdicts to the extended runner. See bench/stack-matrix/scenarios/README.md. The native and Tonic/Prost smoke probes each completed all 27 offers. Only one met the lag limit and neither passed the separate CPU check. These debug runs verify reporting only. Keep isolated generator headroom, matched admission and endpoint instruction attribution open.",
     "RX-10e measured the single-stream client at 7136e43 with a scheduler control at 9bb3b6e. See docs/evidence/sx-client-stream/README.md. Fewer polls and instructions did not predict the throughput leader. Next pair client and server wake-to-run delays with per-exchange timestamps on isolated cores. Remaining RPC shapes and server attribution are open."
+   ]
+  },
+  {
+   "id": "RX-10j",
+   "title": "Locate the connection budget spent before a four-reply handler starts",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "RX-10i"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/rx-10i/README.md",
+    "docs/evidence/sv-09d/README.md",
+    "pbrs-grpc/src/server/drain.rs"
+   ],
+   "write": [
+    "docs/evidence/rx-10j/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Identify which events consume the shared Tokio budget and test whether charging once for a completed response batch reduces client tail latency.",
+   "accept": [
+    "Count the operations that exhaust the connection budget across streams. Separate data, empty receives, IO and cross-worker wakes. Keep one and eight queue slots, fixed client and codec, and untraced controls.",
+    "Only try skipping a redundant empty receive after an already charged positive read and proof of EOF with no outstanding permits. Preserve fairness, reset and deadline checks, late errors and backpressure.",
+    "Require improvement beyond identical-build variation in untraced first-response and completion p99. Check acceptance latency, throughput, unary control, other connections and mixed bulk and short calls."
+   ],
+   "checks": [
+    "server-poll-check",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "RX-10"
+   ]
+  },
+  {
+   "id": "RX-10i",
+   "title": "Separate RPC polling time from gaps before the server submits headers",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/rx-10h/"
+   ],
+   "write": [
+    "docs/evidence/rx-10i/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "docs/evidence/rx-10h/stages.py",
+    "docs/benchmarks/README.md"
+   ],
+   "deliverable": "Divide each four-reply server stream from its first RPC poll to header submission into time inside and between polls.",
+   "accept": [
+    "Check poll counts and per-stream intervals on both servers. Control for whether HTTP/2 has observed final request DATA.",
+    "Keep a fixed pbrs client and Prost codec, unchanged untraced builds, and queue depths eight and one. Compare within each block and report observer effects."
+   ],
+   "checks": [
+    "server-stage-check",
+    "server-poll-check",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "RX-10"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "8f86430. python3 -B docs/evidence/rx-10i/polls.py replays 131,072 successful four-reply RPCs. At eight slots with final request DATA by first poll, 952/16,324 native calls needed a second poll before headers. Tonic needed none of 16,275. The wait preceded handler entry and accounted for 829 of 847 µs on average across the same slowest 1%.",
+    "python3 -B docs/evidence/rx-10i/budget.py replays 32,768 additional native calls. Of 16,327 with final DATA by poll at eight slots, 851 had no budget at handler select and exactly those 851 started the handler later. At one slot 0/16,299 did. Probes shifted tails. Keep production fairness unchanged."
    ]
   },
   {

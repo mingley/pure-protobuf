@@ -25,6 +25,10 @@ STEPS = ('receive', 'waiting', 'admit', 'schedule', 'respond', 'queue', 'write',
 
 
 def read(trace, marks, count):
+    return intervals(trace, ENTRY.iter_unpack(marks), count)
+
+
+def intervals(trace, entries, count):
     # Reuse RX-10f's per-stream request, response, DATA byte and END_STREAM checks.
     events = F['parse'](trace, count)
     trace.seek(0)
@@ -35,7 +39,7 @@ def read(trace, marks, count):
         if not out and sid and kind in (0, 1):
             starts.setdefault(sid, [ns])[1:] = [ns]
     records = []
-    for sid, row, event in zip(range(1, 2 * count, 2), ENTRY.iter_unpack(marks), events['calls'], strict=True):
+    for sid, row, event in zip(range(1, 2 * count, 2), entries, events['calls'], strict=True):
         arrival, last = starts[sid]
         pending, data, accepted, admitted, polled, queued, encoded = row
         head = last + event[0]
@@ -54,7 +58,7 @@ def validate(calls, count):
         require(max(wire, spans[0]) <= data <= sum(spans[:5]), 'request DATA outside stream')
 
 
-def run(stock, instrumented, observer, job, count, folder):
+def run(stock, instrumented, observer, job, count, folder, decode=read):
     on = job[-1]
     server, client = F['commands'](job, count)
     env = dict(os.environ, TOKIO_WORKER_THREADS='2')
@@ -90,7 +94,7 @@ def run(stock, instrumented, observer, job, count, folder):
                 raise
             finally:
                 F['BENCH']['stop'](proc)
-        spans = read(trace, marks.read_bytes(), count) if on else []
+        spans = decode(trace, marks.read_bytes(), count) if on else []
     if on:
         marks.unlink()
     metrics = json.loads((folder/'metrics.json').read_text())
@@ -112,9 +116,9 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def capture(stock, instrumented, output, pilot):
+def capture(stock, instrumented, output, pilot, *, pin=PIN, decode=read, check_row=check):
     count = 128 if pilot else 4096
-    data = dict(source=PIN, count=count, stock=digest(stock), traced=digest(instrumented),
+    data = dict(source=pin, count=count, stock=digest(stock), traced=digest(instrumented),
                 cpus=sorted(os.sched_getaffinity(0)), rows=[])
     require(data['stock'] != data['traced'], 'expected two binaries')
     with tempfile.TemporaryDirectory() as tmp:
@@ -125,8 +129,8 @@ def capture(stock, instrumented, output, pilot):
         data['observer'] = digest(observer)
         data['start'] = cpu()
         for job in F['jobs'](pilot):
-            row = run(stock, instrumented, observer, job, count, folder)
-            check(row, job, count)
+            row = run(stock, instrumented, observer, job, count, folder, decode)
+            check_row(row, job, count)
             data['rows'].append(row)
             print(job, row['metrics']['first_response_latency_nanos']['p99_nanos'], flush=True)
         data['end'] = cpu()
