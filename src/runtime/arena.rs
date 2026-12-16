@@ -136,19 +136,17 @@ pub(super) const BYTE_BLOCK: usize = 8;
 pub(super) const BYTE_SAMPLE: u8 = 64;
 pub(super) static EMPTY_BYTES: Vec<u8> = Vec::new();
 
-// Keep isolated headers and large clone runs in the same owner list.
-// A boxed entry keeps single headers stable as the list grows or fuses.
 #[derive(Debug)]
-enum ByteStorage {
-    Single(Vec<u8>),
+enum ByteHeaders {
+    Block([Vec<u8>; BYTE_BLOCK]),
     Run(Box<[Vec<u8>]>),
 }
 
-impl ByteStorage {
-    fn headers(&self) -> &[Vec<u8>] {
+impl ByteHeaders {
+    fn as_slice(&self) -> &[Vec<u8>] {
         match self {
-            Self::Single(value) => std::slice::from_ref(value),
-            Self::Run(values) => values,
+            Self::Block(v) => v,
+            Self::Run(v) => v,
         }
     }
 }
@@ -157,7 +155,7 @@ impl ByteStorage {
 pub struct ArenaInner {
     msgs: MessageList,
     arrays: StableList<RawArrayInner>,
-    byte_blocks: StableList<[Vec<u8>; BYTE_BLOCK]>,
+    byte_blocks: StableList<ByteHeaders>,
     #[expect(
         clippy::vec_box,
         reason = "upb-shaped repeated message slots are Box<Msg>"
@@ -167,7 +165,7 @@ pub struct ArenaInner {
         clippy::vec_box,
         reason = "FieldKind::Bytes points to stable Vec headers owned across arena fusion"
     )]
-    bytes: Vec<Box<ByteStorage>>,
+    bytes: Vec<Box<Vec<u8>>>,
 }
 
 #[derive(Clone, Debug)]
@@ -244,8 +242,21 @@ impl Arena {
         items: &mut Vec<FieldKind>,
     ) {
         let mut owner = self.inner.borrow_mut();
-        let block = owner.byte_blocks.insert(values.map(<[u8]>::to_vec));
-        items.extend(block.iter().map(|bytes| FieldKind::Bytes(bytes)));
+        let block = owner
+            .byte_blocks
+            .insert(ByteHeaders::Block(values.map(<[u8]>::to_vec)));
+        items.extend(block.as_slice().iter().map(|bytes| FieldKind::Bytes(bytes)));
+    }
+
+    // Transfer ownership before exposing pointers. Fusion relinks pinned
+    // nodes without moving the boxed slice or growing the singles vector.
+    pub(super) fn store_byte_run(&self, values: Box<[Vec<u8>]>) -> Vec<FieldKind> {
+        let mut owner = self.inner.borrow_mut();
+        let run = owner.byte_blocks.insert(ByteHeaders::Run(values));
+        run.as_slice()
+            .iter()
+            .map(|bytes| FieldKind::Bytes(bytes))
+            .collect()
     }
 
     pub(crate) fn alloc_map(&self) -> *const RawMapInner {
@@ -261,21 +272,13 @@ impl Arena {
 
     pub(crate) fn alloc_bytes(&self, bytes: Vec<u8>) -> *const Vec<u8> {
         let mut owner = self.inner.borrow_mut();
-        owner.bytes.push(Box::new(ByteStorage::Single(bytes)));
-        // Take the pointer only after the box is in the owner list.
+        owner.bytes.push(Box::new(bytes));
+        // Taking the pointer before moving the Box here would invalidate its provenance.
         owner
             .bytes
             .last()
-            .expect("stored header")
-            .headers()
-            .as_ptr()
-    }
-
-    pub(super) fn clone_byte_run(&self, values: Box<[Vec<u8>]>) -> Vec<FieldKind> {
-        let mut owner = self.inner.borrow_mut();
-        owner.bytes.push(Box::new(ByteStorage::Run(values)));
-        let run = owner.bytes.last().expect("stored headers").headers();
-        run.iter().map(|v| FieldKind::Bytes(v)).collect()
+            .expect("bytes were just inserted")
+            .as_ref() as *const Vec<u8>
     }
 }
 

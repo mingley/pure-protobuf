@@ -574,9 +574,9 @@ fn reuse_cloned_bytes(source: &[FieldKind], items: &mut Vec<FieldKind>) {
     }
 }
 
-// One link per eight headers normally costs one extra word. Only coalesce
-// long runs where those links outweigh the header and owner list entry.
-const MIN_BYTE_RUN: usize = 16 * BYTE_BLOCK;
+// One link per eight headers normally costs one extra word. Coalesce when
+// the links saved outweigh the node holding the entire boxed slice.
+const MIN_BYTE_RUN: usize = 32 * BYTE_BLOCK;
 
 #[inline(never)]
 fn clone_byte_run(source: &[FieldKind], arena: &Arena) -> Option<Vec<FieldKind>> {
@@ -602,7 +602,7 @@ fn clone_byte_run(source: &[FieldKind], arena: &Arena) -> Option<Vec<FieldKind>>
         .iter()
         .map(|slot| payload(slot).expect("checked header").clone())
         .collect();
-    Some(arena.clone_byte_run(values))
+    Some(arena.store_byte_run(values))
 }
 
 // Each repeated value normally owns a separate allocation for its header.

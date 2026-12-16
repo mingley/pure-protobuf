@@ -449,6 +449,10 @@ fn distinct_and_paired_byte_buffers_belong_to_the_clone() {
     let ptr = copy.get_ptr_mut(Private);
     parent.fuse(copy.get_arena(Private));
     drop(copy);
+    for _ in 0..5 {
+        let mut sibling = TestRepeatedString::parse(b"\x5a\x01z").unwrap();
+        parent.fuse(sibling.get_arena(Private));
+    }
     let mut copy = TestRepeatedStringMut::from(MessageMutInner {
         ptr,
         arena: &parent,

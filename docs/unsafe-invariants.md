@@ -121,9 +121,9 @@ Accessor rules:
 pub struct ArenaInner {
     msgs: MessageList,
     arrays: StableList<RawArrayInner>,
-    byte_blocks: StableList<[Vec<u8>; BYTE_BLOCK]>,
+    byte_blocks: StableList<ByteHeaders>,
     maps: Vec<Box<RawMapInner>>,
-    bytes: Vec<Box<ByteStorage>>,
+    bytes: Vec<Box<Vec<u8>>>,
 }
 ```
 
@@ -132,7 +132,7 @@ pub struct ArenaInner {
 Each message resides in a heap node containing its `MsgData` and a private
 link to the next node. The arena owns the chain through its head and tail.
 Growing or splicing the chain leaves the message at its original address.
-Each array and each full block of byte headers lives in a pinned node.
+Each array and each `ByteHeaders` owner lives in a pinned node.
 The private node is `!Unpin`. The list can move its owning pins and update
 links through `Cell` without taking an exclusive reference to a live payload.
 It detaches each successor before dropping a node, so stack use stays
@@ -147,7 +147,7 @@ The arena keeps individual parsed headers in `bytes`. For a run of
 nonempty repeated bytes or strings, `byte_blocks` can hold eight complete
 headers per node. Different slots may share one of these headers after
 an exact match against an earlier validated field in the same run. Each
-header owns its buffer and stays immutable once published. Empty repeated values share a static `Vec<u8>`
+header owns its buffer and stays immutable once published. Empty repeated values can share a static `Vec<u8>`
 header and still occupy distinct slots. Changing a value replaces its slot.
 Only the collection's own store may release a box on replacement. Headers
 in arena storage stay live until the owning arena drops.
@@ -163,15 +163,16 @@ For long byte arrays, a pointer match in the first 64 slots can trigger
 a lookup. An exact match reuses the corresponding **destination** header.
 The entire block must match. A miss resumes ordinary copying.
 
-Without a reuse candidate, `clone_byte_run` may instead copy at least 128
+Without a reuse candidate, `clone_byte_run` may instead copy at least 256
 values into one boxed slice of headers. Its pointer reads require the
 source array and its owners to remain live under the same immutable
 borrow during validation and copying. A null pointer, mixed field or
-all-empty group falls back before allocation. The arena's `bytes` list
-owns boxed `ByteStorage` entries for both single headers and slices.
-The address of each header is taken only after inserting its owner.
-Neither a published slice nor its buffers can grow. List growth and
-fusion move boxes, leaving the headers and payloads at stable addresses.
+all-empty group falls back before allocation. The arena's `byte_blocks`
+list holds either an inline block of eight headers or a boxed slice
+for a long run. The address of each header is taken only after inserting
+its owner. Neither a published slice nor its buffers can grow. List
+growth and fusion move owning pins, leaving headers and payloads at
+stable addresses. The separate `bytes` list stores single headers.
 No source arena header is transferred to the clone.
 
 `InnerProtoString::into_raw_parts` returns that owning arena with its `StringView` instead of leaking the buffer.
