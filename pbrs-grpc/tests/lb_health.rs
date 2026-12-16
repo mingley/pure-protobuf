@@ -25,7 +25,7 @@ use common::{ServerGuard, reply, req};
 use pbrs_grpc::health::{HealthReporter, service};
 use pbrs_grpc::hello::{Greeter, GreeterClient, GreeterServer, HelloReply, HelloRequest};
 use pbrs_grpc::resolver::{DnsConfig, DnsLookup, ResolverConfig, TxtLookup};
-use pbrs_grpc::{Channel, ChannelConfig, Request, Response, Router, Status};
+use pbrs_grpc::{Channel, ChannelConfig, Endpoint, Request, Response, Router, Status};
 use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
@@ -233,8 +233,76 @@ async fn recovered_backend_rejoins_rotation() {
     assert!(rejoined, "B rejoins rotation on recovery");
 }
 
+// Channelz is process-wide. The listener port identifies this test's channel
+// even when parallel tests share the same resolver target.
+async fn assert_watch_fallbacks(peer: SocketAddr, expected: usize) {
+    use pbrs_grpc::channelz::{Channelz, ChannelzService, GetTopChannelsRequest, Severity};
+
+    let response = ChannelzService::shared_global()
+        .get_top_channels(Request::new(GetTopChannelsRequest::new()))
+        .await
+        .expect("query channels");
+    let target = peer.to_string();
+    let channel = response
+        .get_ref()
+        .channel()
+        .iter()
+        .find(|channel| {
+            channel
+                .subchannel_ref()
+                .iter()
+                .any(|reference| reference.name().to_str().unwrap() == target)
+        })
+        .expect("channel for listener");
+    let events: Vec<_> = channel
+        .data()
+        .trace()
+        .events()
+        .iter()
+        .filter(|event| {
+            event
+                .description()
+                .to_str()
+                .unwrap()
+                .contains("UNIMPLEMENTED")
+        })
+        .collect();
+    assert_eq!(events.len(), expected);
+    for event in events {
+        assert_eq!(event.severity(), Severity::CtError);
+        assert_eq!(
+            event.description().to_str().unwrap(),
+            "Health Watch returned UNIMPLEMENTED. Disabling health checks for this connection."
+        );
+    }
+}
+
+// The current-thread runtime also polls the Watch task under this subscriber.
+struct ChannelErrors(Arc<AtomicUsize>);
+
+impl tracing::Subscriber for ChannelErrors {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        metadata.is_event()
+            && *metadata.level() == tracing::Level::ERROR
+            && metadata.fields().field("channel_id").is_some()
+    }
+    fn event(&self, _: &tracing::Event<'_>) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+    fn enter(&self, _: &tracing::span::Id) {}
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
 #[tokio::test]
 async fn backend_without_health_service_stays_healthy() {
+    // Exercise both ways of opting into Watch with one scoped subscriber.
+    let errors = Arc::new(AtomicUsize::new(0));
+    let _guard = tracing::subscriber::set_default(ChannelErrors(Arc::clone(&errors)));
     let (addr_a, unaries_a, _guard_a) = serve_no_health("A").await;
     let (addr_b, unaries_b, _reporter_b, _guard_b) = serve_healthy("B").await;
     let channel = health_channel(vec![addr_a, addr_b], RR_HEALTH_DOC, "hc.invalid").await;
@@ -247,6 +315,25 @@ async fn backend_without_health_service_stays_healthy() {
     }
     assert_eq!(unaries_a.load(Ordering::SeqCst), 10);
     assert_eq!(unaries_b.load(Ordering::SeqCst), 10);
+    assert_watch_fallbacks(addr_a, 1).await;
+    assert_eq!(errors.swap(0, Ordering::Relaxed), 1);
+
+    // Distinct endpoints can share a socket address. Each has its own
+    // connection and Watch, so both fallbacks should be visible.
+    let (addr, _, _server) = serve_no_health("A").await;
+    let endpoints = ["first", "second"]
+        .map(|alias| Endpoint::from_shared(format!("http://{addr}/{alias}")).unwrap());
+    let channel = Endpoint::balance_list(endpoints, ChannelConfig::new().health_checking(true))
+        .await
+        .unwrap()
+        .service_config(r#"{"healthCheckConfig":{"serviceName":"private-service"}}"#)
+        .unwrap();
+    let client = GreeterClient::new(channel);
+    for _ in 0..8 {
+        assert_eq!(unary_tag(&client).await, "A:ada");
+    }
+    assert_watch_fallbacks(addr, 2).await;
+    assert_eq!(errors.load(Ordering::Relaxed), 2);
 }
 
 #[tokio::test]
@@ -273,7 +360,7 @@ async fn pick_first_unhealthy_fails_over_and_sticks() {
 
 #[tokio::test]
 async fn health_switch_off_disables_gating() {
-    let (addr_a, _unaries_a, _reporter_a, _guard_a) = serve_healthy("A").await;
+    let (addr_a, _unaries_a, _guard_a) = serve_no_health("A").await;
     let (addr_b, unaries_b, reporter_b, _guard_b) = serve_healthy("B").await;
     let dns = Arc::new(FixedAddrs(vec![addr_a, addr_b]));
     let txt = Arc::new(FixedTxt(RR_HEALTH_DOC));
@@ -294,4 +381,5 @@ async fn health_switch_off_disables_gating() {
         unary_tag(&client).await;
     }
     assert_eq!(unaries_b.load(Ordering::SeqCst), 10);
+    assert_watch_fallbacks(addr_a, 0).await;
 }

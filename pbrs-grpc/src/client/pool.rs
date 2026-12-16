@@ -2090,6 +2090,7 @@ impl HealthTarget {
 }
 
 struct HealthWatch {
+    channel_id: crate::channelz::ChannelId,
     send: backend::SendRequest,
     authority: Authority,
     https: bool,
@@ -2116,6 +2117,15 @@ impl HealthWatch {
         loop {
             match self.once().await {
                 WatchEnd::Disabled => {
+                    // A17: report once for this Watch, without recording the
+                    // service name, peer status text or connection target.
+                    const MESSAGE: &str = "Health Watch returned UNIMPLEMENTED. Disabling health checks for this connection.";
+                    crate::channelz::Registry::global().trace_channel(
+                        self.channel_id,
+                        crate::channelz::TraceSeverity::Error,
+                        MESSAGE,
+                    );
+                    tracing::error!(channel_id = self.channel_id.get(), "{MESSAGE}");
                     self.report(HealthSignal::Healthy).await;
                     return;
                 }
@@ -2486,6 +2496,7 @@ fn spawn_health_watch(
     request.set_service(directive.service.clone());
     let frame = crate::wire::encode_msg(&request, None, wire.limits, wire.gzip_level)?;
     let watch = HealthWatch {
+        channel_id: inner.channelz.id(),
         send,
         authority: authority.clone(),
         https: inner.tls.is_some(),
