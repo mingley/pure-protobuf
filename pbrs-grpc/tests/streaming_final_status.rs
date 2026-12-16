@@ -131,6 +131,13 @@ struct Observed {
     queued: live_upload::QueuedTrailers,
 }
 
+impl Observed {
+    fn record_response(&self) {
+        self.responses.fetch_add(1, Ordering::SeqCst);
+        self.response_queued.notify_one();
+    }
+}
+
 struct Peer {
     task: Option<JoinHandle<()>>,
     observed: Arc<Observed>,
@@ -215,7 +222,7 @@ impl Peer {
                             state.half_closes.fetch_add(1, Ordering::SeqCst);
                             if matches!(reply.terminal, Terminal::RefusedStream) {
                                 respond.send_reset(h2::Reason::REFUSED_STREAM);
-                                state.responses.fetch_add(1, Ordering::SeqCst);
+                                state.record_response();
                                 return;
                             }
                             if matches!(reply.terminal, Terminal::HeldOk) {
@@ -274,8 +281,7 @@ impl Peer {
                                     send.send_trailers(trailers).expect("send trailers");
                                 }
                             }
-                            state.responses.fetch_add(1, Ordering::SeqCst);
-                            state.response_queued.notify_one();
+                            state.record_response();
                         });
                     }
                 }
@@ -319,6 +325,15 @@ impl Peer {
             self.observed.half_closes.load(Ordering::SeqCst),
             half_closes
         );
+        // The h2 driver can flush the last response on another worker
+        // before its handler records the send. Wait for the handler before
+        // aborting the driver. A single notification can cover several sends.
+        bounded(async {
+            while self.observed.responses.load(Ordering::SeqCst) < expected {
+                self.observed.response_queued.notified().await;
+            }
+        })
+        .await;
         assert_eq!(self.observed.responses.load(Ordering::SeqCst), expected);
         let task = self.task.take().expect("owned raw driver");
         task.abort();

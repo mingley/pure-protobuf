@@ -378,7 +378,7 @@ pub(super) async fn reply(
     } else {
         expect_cancel(&mut send).await;
     }
-    state.responses.fetch_add(1, Ordering::SeqCst);
+    state.record_response();
     state.reset_after_reply.notify_one();
 }
 

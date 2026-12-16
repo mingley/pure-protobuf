@@ -293,7 +293,7 @@ pub(super) async fn empty_during_upload(
     respond
         .send_response(headers, true)
         .expect("trailers-only OK");
-    state.responses.fetch_add(1, Ordering::SeqCst);
+    state.record_response();
     let reset = recv
         .data()
         .await
