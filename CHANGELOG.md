@@ -7,6 +7,10 @@
   separates fresh parsing from writing a parsed message. Reading 256 fixed64
   values used [22% fewer instructions](docs/evidence/kernel-packed-decode/by-value/README.md)
   than the preceding Rust decoder in a local test.
+- `pbrs-grpc` can [reuse standard request headers](docs/evidence/cl-09e/README.md)
+  on repeated calls to the same method and origin. At eight concurrent
+  unary calls, the client used about 1.4 fewer allocations per call
+  in a local profile with a Tonic server.
 - `pbrs-grpc` now emits a Channelz error and a tracing error when a backend
   returns `UNIMPLEMENTED` for Health Watch. The connection stays available
   and the [client stops checking it](pbrs-grpc/tests/lb_health.rs).

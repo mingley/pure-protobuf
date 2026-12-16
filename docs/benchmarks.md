@@ -9,7 +9,7 @@
 | [SX workloads](benchmarks/README.md#sx-workloads) | 26/50 measured against Rust peers, pending full same-host runs |
 | [Google kernel vs C upb](benchmarks/README.md#google-wire-kernel) | 2.32× on boolean parse, 0.44× on fixed64 parse and 0.69× on mixed writes |
 | [Reflection vs prost-reflect](benchmarks/README.md#reflection) | 16 ignored fields took 2,729 vs 1,242 ns p50 |
-| [Setup costs](benchmarks/README.md#changes-since-the-endpoint-benchmarks) | Fewer deadline allocations and a smaller bidirectional poll frame |
+| [Setup costs](benchmarks/README.md#changes-since-the-endpoint-benchmarks) | [Repeated unary calls](evidence/cl-09e/README.md) used 13.43 → 12.03 client allocations per RPC at eight in flight |
 
 [**2× coverage by peer**](benchmarks/README.md#target-coverage) · [Parse](evidence/kernel-packed-decode/by-value/README.md) · [Write](evidence/kernel-packed-writes/README.md) · [Packed IDs](evidence/packed-push-20261216/README.md) · [Nested builders](evidence/child-setters/README.md) · [Upload buffers](evidence/cl-09c/README.md)
 

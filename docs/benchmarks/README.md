@@ -159,6 +159,11 @@ pairs per input. The fixed32 interval spans 1× (0.95–1.02×).
 
 [Clone and field access](../scoreboard.md#wire-kernel) are separate.
 
+[Repeated bytes](../evidence/kernel-byte-headers/README.md) remain a loss.
+On 256 eight-byte values, stock Rust used 18,815 ns of CPU vs 3,979 ns
+for C upb. A faster experimental representation retained more memory
+after combining small messages and remains outside the runtime.
+
 ## Reflection
 
 [December 16 · `d42169f` · complete reads and parser controls](../evidence/reflection-json-keys/README.md)
@@ -178,12 +183,15 @@ message with a warm descriptor pool. The [borrowed-name trial](../evidence/refle
 
 | Change | Before → after | Scope |
 | --- | ---: | --- |
+| [Standard request headers](../evidence/cl-09e/README.md) | 13.43 → 12.03 client allocations/RPC | Eight concurrent unary calls to a Tonic server |
 | [Client buffer](../evidence/cl-09a/README.md) | 4,608 → 1,152 B | Initial buffer on uploads and bidirectional calls |
 | [Deadline header](../evidence/cl-09b/README.md) | 10 → 9 allocations | Client side of a fresh unary call, 5 s timeout |
 | [Closed upload](../evidence/cl-09c/README.md) | 2 fewer allocations, 864 B saved | Client with 16 queued messages |
 | [Server handoff](../evidence/sv-09a/README.md) | 9 → 8 allocations | Opening a bidirectional RPC |
 | [Server stack](../evidence/sv-09b/README.md) | 11,016 → 4,088 B | Compiled bidirectional poll frame on x86-64 |
 
+The [client profiles](../evidence/cl-09e/README.md) measured 2.1–5.8%
+fewer instructions with header reuse. Throughput and p99 varied.
 These checks isolate individual changes. The endpoint runs above measure
 unary and server streaming. They do not exercise upload buffering.
 
