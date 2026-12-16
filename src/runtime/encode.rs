@@ -80,6 +80,14 @@ fn child_budget(remaining: u32) -> Result<u32, SerializeError> {
         .ok_or_else(|| SerializeError::new("maximum encoding depth exceeded"))
 }
 
+// Collections can have data without a presence bit. Skip them only
+// when their slot is empty. Missing trailing slots also emit nothing.
+#[inline(always)]
+fn skip_field(data: &MsgData, i: usize, field: &MiniField, slot: &FieldKind) -> bool {
+    !data.has.get(i).copied().unwrap_or(false)
+        && (matches!(slot, FieldKind::Empty) || !field.repeated && !field.is_map)
+}
+
 fn message_len(data: *const MsgData, remaining: u32) -> Result<u64, SerializeError> {
     // SAFETY: serialization's caller owns the live message and linked tables.
     let data = unsafe { &*data };
@@ -87,15 +95,11 @@ fn message_len(data: *const MsgData, remaining: u32) -> Result<u64, SerializeErr
         return Ok(0);
     };
     let mut length = data.unknown.encoded_len();
-    for (index, field) in table.fields.iter().enumerate() {
-        if !data.has.get(index).copied().unwrap_or(false) && !field.repeated && !field.is_map {
+    for (i, (field, slot)) in table.fields.iter().zip(&data.slots).enumerate() {
+        if skip_field(data, i, field, slot) {
             continue;
         }
-        length += slot_len(
-            field,
-            data.slots.get(index).copied().unwrap_or(FieldKind::Empty),
-            remaining,
-        )?;
+        length += slot_len(field, *slot, remaining)?;
     }
     Ok(length)
 }
@@ -253,15 +257,11 @@ fn encode_msg(
             return Ok(());
         }
         let table = &*d.mt.0;
-        // Collections can have data without a presence bit. Skip them only
-        // when their slot is empty. Missing trailing slots also emit nothing.
-        for (i, (f, slot)) in table.fields.iter().zip(&d.slots).enumerate() {
-            if !d.has.get(i).copied().unwrap_or(false)
-                && (matches!(slot, FieldKind::Empty) || !f.repeated && !f.is_map)
-            {
+        for (i, (field, slot)) in table.fields.iter().zip(&d.slots).enumerate() {
+            if skip_field(d, i, field, slot) {
                 continue;
             }
-            encode_slot_at_depth(f, *slot, out, remaining)?;
+            encode_slot_at_depth(field, *slot, out, remaining)?;
         }
         d.unknown.encode(out);
     }
@@ -689,6 +689,17 @@ mod length_tests {
         let mut encoded = Vec::new();
         encode_msg(&message, &mut encoded, ROOT_BUDGET).unwrap();
         assert_eq!(encoded, [10, 4, 1, 2, 3, 4, 40, 7]);
+        assert_eq!(
+            message_len(&message, ROOT_BUDGET).unwrap(),
+            encoded.len() as u64
+        );
+
+        // An explicitly present scalar still contributes its default value.
+        message.has = vec![false, true];
+        message.slots[1] = FieldKind::I32(0);
+        encoded.clear();
+        encode_msg(&message, &mut encoded, ROOT_BUDGET).unwrap();
+        assert_eq!(encoded, [10, 4, 1, 2, 3, 4, 16, 0, 40, 7]);
         assert_eq!(
             message_len(&message, ROOT_BUDGET).unwrap(),
             encoded.len() as u64
