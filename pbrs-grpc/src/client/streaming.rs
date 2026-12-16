@@ -525,6 +525,18 @@ impl<T> Drop for ReadyBatch<'_, T> {
     }
 }
 
+fn upload_batch<T>(
+    rx: &Streaming<T>,
+    pending: Option<&mut Vec<crate::stream::Item<T>>>,
+) -> Vec<crate::stream::Item<T>> {
+    // Size fresh scratch to the queue. Keep the full receive limit so a
+    // producer refilling the queue can still contribute to this burst.
+    pending.filter(|rest| !rest.is_empty()).map_or_else(
+        || Vec::with_capacity(rx.initial_batch_capacity(OutBatch::BURST)),
+        std::mem::take,
+    )
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "share the upload pump and its admission state across encoding strategies"
@@ -549,10 +561,7 @@ async fn pump_outbound_budget<T: CodecMessage>(
     // touches the entry's atomics.
     let channelz_entry = channelz_socket.and_then(crate::channelz::socket_entry);
     let rx = source.borrow_mut();
-    let mut items = pending
-        .as_deref_mut()
-        .filter(|rest| !rest.is_empty())
-        .map_or_else(|| Vec::with_capacity(OutBatch::BURST), std::mem::take);
+    let mut items = upload_batch(rx, pending.as_deref_mut());
     let mut batch_permit = crate::limits::BytePermit::empty();
     let mut watch_cancel = true;
     let mut interactive = false;
@@ -2916,6 +2925,31 @@ impl super::Channel {
         );
         (tx, call)
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn live_upload_reserves_for_a_full_queue_and_reuses_retry_items() -> Result<(), Status> {
+    for depth in [1, 16, 64, 128] {
+        let (tx, mut rx) = Streaming::channel(depth);
+        let other = tx.clone();
+        for _ in 0..depth {
+            other.send(crate::hello::HelloRequest::new()).await?;
+        }
+        let expected = depth.min(OutBatch::BURST);
+        let mut items = upload_batch(&rx, None);
+        assert_eq!(items.capacity(), expected);
+
+        assert_eq!(rx.try_recv_many(&mut items, OutBatch::BURST), expected);
+        assert_eq!(items.capacity(), expected);
+
+        let queued = items.as_ptr();
+        let resumed = upload_batch(&rx, Some(&mut items));
+        assert!(items.is_empty());
+        assert_eq!(resumed.as_ptr(), queued);
+        assert_eq!(resumed.len(), expected);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

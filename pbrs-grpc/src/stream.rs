@@ -778,10 +778,18 @@ impl<T> Streaming<T> {
         if let Poll::Ready(n) = std::pin::pin!(rx.recv_many(out, limit)).poll(&mut noop_cx) {
             return n;
         }
+        // Unlike recv_many, try_recv releases each permit immediately. A
+        // producer can refill a short queue during this drain. Grow empty,
+        // preallocated scratch to one burst only if a refill arrives.
+        let sized_batch =
+            out.is_empty() && out.capacity() != 0 && limit <= crate::wire::OutBatch::BURST;
         let mut taken = 0;
         while taken < limit {
             match rx.try_recv() {
                 Ok(item) => {
+                    if sized_batch && taken == out.capacity() {
+                        out.reserve_exact(limit - taken);
+                    }
                     out.push(item);
                     taken += 1;
                 }
@@ -1038,6 +1046,29 @@ mod tests {
                 tx.send(reply("queued")).await.expect("room in channel");
             }
             assert_eq!(stream.initial_batch_capacity(64), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn fallback_only_grows_short_scratch_after_a_refill() {
+        let burst = crate::wire::OutBatch::BURST;
+        for queued in [0, 3, 4, burst] {
+            let (tx, mut stream) = Streaming::channel(burst);
+            for _ in 0..queued {
+                tx.send(reply("queued")).await.expect("room in channel");
+            }
+            // Model a three-slot buffer with a fourth message already available.
+            let mut batch = Vec::with_capacity(3);
+            // Force try_recv_many through its per-item fallback.
+            for _ in 0..256 {
+                if !tokio::task::coop::has_budget_remaining() {
+                    break;
+                }
+                tokio::task::coop::consume_budget().await;
+            }
+            assert!(!tokio::task::coop::has_budget_remaining());
+            assert_eq!(stream.try_recv_many(&mut batch, burst), queued);
+            assert_eq!(batch.capacity(), if queued > 3 { burst } else { 3 });
         }
     }
 
