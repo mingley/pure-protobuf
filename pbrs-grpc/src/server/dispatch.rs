@@ -199,18 +199,17 @@ impl<S: Service> Dispatch for Single<S> {
                 rpc.call_cancel.deadline.set_binlog(logger);
             }
         }
-        if let Some(interceptor) = &self.interceptor {
-            // Snapshot the cap before an interceptor can edit the metadata.
-            let _deadline = rpc.deadline();
+        // Admission captured the cap. Only an interceptor can have edited the RPC.
+        let deadline = if let Some(interceptor) = &self.interceptor {
             if let Err(status) = interceptor.intercept(&mut rpc) {
                 rpc.reject(status);
                 return SingleDispatch::Done;
             }
-        }
-        if rpc
-            .deadline()
-            .is_some_and(|at| tokio::time::Instant::now() >= at)
-        {
+            rpc.deadline()
+        } else {
+            rpc.call_cancel.deadline.at()
+        };
+        if deadline.is_some_and(|at| tokio::time::Instant::now() >= at) {
             rpc.reject(crate::Status::deadline_exceeded());
             return SingleDispatch::Done;
         }

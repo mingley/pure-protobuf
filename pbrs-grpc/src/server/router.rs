@@ -1153,10 +1153,8 @@ impl Dispatch for Router {
             rpc.binlog = Some(tap);
         }
         // Synchronous logging can consume the remaining budget too.
-        if rpc
-            .deadline()
-            .is_some_and(|at| tokio::time::Instant::now() >= at)
-        {
+        let mut deadline = rpc.call_cancel.deadline.at();
+        if deadline.is_some_and(|at| tokio::time::Instant::now() >= at) {
             rpc.reject(Status::deadline_exceeded());
             return RouterDispatch::Done;
         }
@@ -1165,11 +1163,10 @@ impl Dispatch for Router {
                 rpc.reject(status);
                 return RouterDispatch::Done;
             }
+            // Re-evaluate edited metadata before checking the clock again.
+            deadline = rpc.deadline();
         }
-        if rpc
-            .deadline()
-            .is_some_and(|at| tokio::time::Instant::now() >= at)
-        {
+        if deadline.is_some_and(|at| tokio::time::Instant::now() >= at) {
             rpc.reject(Status::deadline_exceeded());
             return RouterDispatch::Done;
         }

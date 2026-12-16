@@ -533,6 +533,11 @@ mod tests {
             crate::wire::headers::StockFacts::not_stock(),
             None,
         );
+        assert_eq!(
+            rpc.call_cancel.deadline.at(),
+            Some(accepted_at + Duration::from_millis(20)),
+            "the peer cap must be installed before dispatch or any getter"
+        );
         assert_eq!(rpc.peer_timeout(), Some(Duration::from_millis(20)));
         assert_eq!(
             rpc.deadline(),

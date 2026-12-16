@@ -371,6 +371,14 @@ pub(crate) fn incoming_rpc(
     } else {
         crate::wire::timeout_from_headers(metadata.all_headers())
     };
+    // Before dispatch, only the original header and the server cap can apply.
+    // Publish their minimum once, before dispatch sees the RPC.
+    let call_cancel = super::drain::CancelFlag::new();
+    if let Some(timeout) = crate::wire::soonest(accepted_peer_timeout, config.rpc_timeout()) {
+        let _deadline = call_cancel
+            .deadline
+            .tighten(accepted_at.checked_add(timeout));
+    }
     // Native call shapes only need the URI and body. Metadata owns the
     // admitted headers, and the optional tonic bridge uses the HTTP parts.
     #[cfg(not(feature = "tonic"))]
@@ -378,7 +386,7 @@ pub(crate) fn incoming_rpc(
     Rpc {
         accepted_at,
         accepted_peer_timeout,
-        call_cancel: super::drain::CancelFlag::new(),
+        call_cancel,
         request,
         respond,
         config,
@@ -807,7 +815,6 @@ where
                         facts,
                         shared_headers,
                     );
-                    let _deadline = rpc.deadline();
                     super::deadline::serve::<R, _>(dispatch, rpc).await;
                 });
             }
