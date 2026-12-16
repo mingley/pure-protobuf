@@ -294,13 +294,22 @@ impl IntoProxied<ProtoString> for &ProtoStr {
     }
 }
 impl IntoProxied<ProtoString> for alloc::borrow::Cow<'_, str> {
+    #[inline]
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoString {
-        ProtoString::from(self.as_ref())
+        if self.len() <= INLINE_CAP {
+            return ProtoString::from_bytes(self.as_bytes());
+        }
+        match self {
+            alloc::borrow::Cow::Owned(s) if s.len() == s.capacity() => {
+                ProtoString(Repr::Heap(s.into_bytes()))
+            }
+            s => ProtoString::heap_copy(s.as_bytes()),
+        }
     }
 }
 impl IntoProxied<ProtoString> for Box<str> {
     fn into_proxied(self, _private: crate::internal::Private) -> ProtoString {
-        ProtoString::from(self.as_ref())
+        ProtoString::from(String::from(self))
     }
 }
 impl IntoProxied<ProtoString> for alloc::rc::Rc<str> {

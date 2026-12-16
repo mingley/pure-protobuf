@@ -2139,6 +2139,49 @@ fn bytes_collection_setters_take_vec_payload_without_copy() {
 }
 
 #[test]
+fn string_setters_reuse_exact_allocations_and_release_spare_capacity() {
+    use pbrs::gencode::StringValue;
+    use std::borrow::Cow;
+
+    let mut message = StringValue::new();
+    for len in [0, 26, 27, 4096] {
+        let expected = "x".repeat(len);
+        let owned = String::from(Box::<str>::from(expected.as_str()));
+        assert_eq!(owned.capacity(), len);
+        let ptr = owned.as_ptr();
+        message.set_value(Cow::<str>::Owned(owned));
+        assert_eq!(message.value(), expected.as_str());
+        if len > 26 {
+            assert_eq!(message.value().as_bytes().as_ptr(), ptr);
+        }
+
+        let boxed = Box::<str>::from(expected.as_str());
+        let ptr = boxed.as_ptr();
+        message.set_value(boxed);
+        if len > 26 {
+            assert_eq!(message.value().as_bytes().as_ptr(), ptr);
+        }
+        let wire = message.serialize().unwrap();
+        assert_eq!(
+            StringValue::parse(&wire).unwrap().value(),
+            expected.as_str()
+        );
+    }
+
+    let expected = "é".repeat(24);
+    let mut spare = String::with_capacity(64 * 1024);
+    spare.push_str(&expected);
+    let ptr = spare.as_ptr();
+    message.set_value(Cow::<str>::Owned(spare));
+    assert_ne!(message.value().as_bytes().as_ptr(), ptr);
+    assert_eq!(message.value(), expected.as_str());
+
+    message.set_value(Cow::Borrowed(expected.as_str()));
+    assert_ne!(message.value().as_bytes().as_ptr(), expected.as_ptr());
+    assert_eq!(message.value(), expected.as_str());
+}
+
+#[test]
 fn bytes_setters_take_owned_cow_and_box_payload_without_copy() {
     for len in [1, 16, 4096] {
         for capacity in [len, len * 2] {
