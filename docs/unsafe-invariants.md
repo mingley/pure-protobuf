@@ -152,6 +152,13 @@ header and still occupy distinct slots. Changing a value replaces its slot.
 Only the collection's own store may release a box on replacement. Headers
 in arena storage stay live until the owning arena drops.
 
+On a miss in the first 64 values' lookup table, the parser can remember
+up to eight more fields. Lookahead only selects a strategy. Before adding
+any header the parser checks the tag, length and any required UTF-8
+validation. Subsequent hits must match every wire byte. Only a validated
+prefix is committed before fallback. The input slices stay local to the
+parser and only the arena owns the copied bytes.
+
 Cloning an array copies a slice directly only after checking that every
 slot is scalar or unset, or that every slot points to the same static
 empty header. The scalar check covers every lane of an eight-item group
@@ -161,7 +168,11 @@ also reuse the static header.
 
 For long byte arrays, a pointer match in the first 64 slots can trigger
 a lookup. An exact match reuses the corresponding **destination** header.
-The entire block must match. A miss resumes ordinary copying.
+On a miss the clone can search the sample for an exact pointer match.
+If the next four blocks fit, it can also remember up to eight new
+source pointers. Each maps to a fresh copy or the shared empty header.
+The lookup lives only for this call. Nulls, mixed slots and excess
+misses resume ordinary copying at the first uncommitted slot.
 
 Without a reuse candidate, `clone_byte_run` may instead copy at least 256
 values into one boxed slice of headers. Its pointer reads require the

@@ -847,6 +847,8 @@ fn reuse_byte_slots(
     buf: &[u8],
     start: usize,
     pos: &mut usize,
+    verify: bool,
+    arena: &Arena,
 ) {
     const N: usize = super::arena::BYTE_BLOCK;
     let (known, following) = buf[start..].split_at(*pos - start);
@@ -859,36 +861,102 @@ fn reuse_byte_slots(
         return;
     }
 
-    // One byte of stack space per bucket. Try just one candidate,
-    // even when every input hashes to the same bucket. An empty bucket
+    // One candidate per bucket in the original sample. An empty bucket
     // tries slot zero. The byte comparison also checks the tag and length.
-    let key = |field: &[u8]| {
-        usize::from(field[2] ^ field[width - 2].rotate_left(3) ^ field[width - 1].rotate_left(5))
-    };
     let mut slots = [0u8; 256];
     for (index, field) in (0..BYTE_SAMPLE).zip(known.chunks_exact(width)) {
         if field[..2] != [tag, len] {
             return;
         }
-        slots[key(field)] = index;
+        slots[byte_key(field)] = index;
     }
 
-    // Commit full blocks only. The usual path retains complete prefixes
-    // on a miss, a changed field or a malformed suffix.
+    // A later field may be absent from the sample, or two labels may
+    // share a bucket. Keep a bounded list of additional exact matches.
     let base = items.len() - usize::from(BYTE_SAMPLE);
+    let mut extra = [(&[][..], FieldKind::Empty); N];
+    let mut used = 0;
     for group in following.chunks_exact(width * N) {
         let mut matches = [FieldKind::Empty; N];
-        for (slot, field) in matches.iter_mut().zip(group.chunks_exact(width)) {
-            let index = usize::from(slots[key(field)]);
+        for (i, field) in group.chunks_exact(width).enumerate() {
+            let index = usize::from(slots[byte_key(field)]);
             let offset = width * index;
-            if field != &known[offset..offset + width] {
-                return;
+            if same_wire(field, &known[offset..offset + width]) {
+                matches[i] = items[base + index];
+            } else if let Some((_, slot)) = extra[..used].iter().find(|(v, _)| same_wire(field, v))
+            {
+                matches[i] = *slot;
+            } else {
+                // Look ahead before committing any new labels. For mostly
+                // distinct data let ordinary blocks own the entire group.
+                let first = *pos == start + known.len();
+                if used == 0
+                    && ((first && i == 0)
+                        || !dense_matches(&buf[*pos..], width, &slots, known, first))
+                {
+                    return;
+                }
+                // Commit only the valid prefix before an unsupported field.
+                if used == extra.len()
+                    || field[..2] != [tag, len]
+                    || (verify && std::str::from_utf8(&field[2..]).is_err())
+                {
+                    items.extend_from_slice(&matches[..i]);
+                    *pos += i * width;
+                    return;
+                }
+                let slot = FieldKind::Bytes(arena.alloc_bytes(field[2..].to_vec()));
+                extra[used] = (field, slot);
+                used += 1;
+                matches[i] = slot;
             }
-            *slot = items[base + index];
         }
         items.extend_from_slice(&matches);
         *pos += group.len();
     }
+}
+
+// Avoid turning an isolated match into block copies of a long distinct
+// suffix. Require two more samples with at most one block of new labels.
+#[inline(never)]
+fn dense_matches(rest: &[u8], width: usize, slots: &[u8; 256], known: &[u8], first: bool) -> bool {
+    const N: usize = super::arena::BYTE_BLOCK;
+    let Some(window) = rest.get(..2 * usize::from(BYTE_SAMPLE) * width) else {
+        return false;
+    };
+    // Sharing slot 64 changes the clone strategy for the whole array.
+    // Check the whole suffix if this would create its first alias.
+    let window = if first { rest } else { window };
+    let mut extra = [&[][..]; N];
+    let mut used = 0;
+    for field in window.chunks_exact(width) {
+        let offset = width * usize::from(slots[byte_key(field)]);
+        if same_wire(field, &known[offset..offset + width]) || extra[..used].contains(&field) {
+            continue;
+        }
+        if used == N || field[..2] != known[..2] {
+            return false;
+        }
+        extra[used] = field;
+        used += 1;
+    }
+    true
+}
+
+// For short labels a pair of overlapping word comparisons covers
+// the whole encoded field. Both slices have the same width.
+#[inline]
+fn same_wire(a: &[u8], b: &[u8]) -> bool {
+    if (8..=16).contains(&a.len()) && b.len() == a.len() {
+        a.first_chunk::<8>() == b.first_chunk::<8>() && a.last_chunk::<8>() == b.last_chunk::<8>()
+    } else {
+        a == b
+    }
+}
+
+fn byte_key(field: &[u8]) -> usize {
+    let width = field.len();
+    usize::from(field[2] ^ field[width - 2].rotate_left(3) ^ field[width - 1].rotate_left(5))
 }
 
 // Match several complete empty values at a time. A partial block may
@@ -943,7 +1011,7 @@ fn append_strings(
             // The block reader still checks every tag, length and payload.
             append_nonempty(payload, tag as u8, buf, pos, verify_utf8, items, arena);
             if items.len() == sample_end {
-                reuse_byte_slots(items, tag as u8, buf, start, pos);
+                reuse_byte_slots(items, tag as u8, buf, start, pos, verify_utf8, arena);
             }
         } else {
             items.push(FieldKind::Bytes(arena.alloc_bytes(payload.to_vec())));

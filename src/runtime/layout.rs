@@ -542,14 +542,87 @@ fn clone_array_items(source: &[FieldKind], arena: &Arena) -> Vec<FieldKind> {
     source.iter().map(|x| clone_field_kind(*x, arena)).collect()
 }
 
+// A new label or edit can interrupt a long sequence of aliases. Keep
+// the original lookup and learn at most one block of additional pointers.
+// Only publish complete copies. A miss beyond the limit resumes normal
+// cloning at the first item still missing from the destination.
+#[inline(never)]
+fn reuse_after_miss(
+    tail: &[FieldKind],
+    items: &mut Vec<FieldKind>,
+    arena: &Arena,
+    copied: &[FieldKind],
+    known: impl Fn(*const Vec<u8>) -> Option<FieldKind>,
+) {
+    // A run can end abruptly, including after several adjacent edits.
+    // Require the next four blocks to fit before copying new headers.
+    let find = |p| {
+        copied
+            .iter()
+            .position(|s| matches!(s, FieldKind::Bytes(q) if *q == p))
+    };
+    let mut seen = [std::ptr::null(); BYTE_BLOCK];
+    let mut count = 0;
+    for &slot in &tail[..4 * BYTE_BLOCK] {
+        let FieldKind::Bytes(p) = slot else { return };
+        if p.is_null() {
+            return;
+        }
+        if known(p).is_some() || seen[..count].contains(&p) || find(p).is_some() {
+            continue;
+        }
+        if count == seen.len() {
+            return;
+        }
+        seen[count] = p;
+        count += 1;
+    }
+    let mut extra = [(std::ptr::null(), FieldKind::Empty); BYTE_BLOCK];
+    let mut used = 0;
+    for group in tail.chunks_exact(BYTE_BLOCK) {
+        let mut block = [FieldKind::Empty; BYTE_BLOCK];
+        for (i, &item) in group.iter().enumerate() {
+            let FieldKind::Bytes(p) = item else {
+                items.extend_from_slice(&block[..i]);
+                return;
+            };
+            if p.is_null() {
+                items.extend_from_slice(&block[..i]);
+                return;
+            }
+            if let Some(slot) = known(p) {
+                block[i] = slot;
+            } else if let Some((_, slot)) = extra[..used].iter().find(|(q, _)| p == *q) {
+                block[i] = *slot;
+            } else if let Some(index) = find(p) {
+                block[i] = items[index];
+            } else {
+                if used == extra.len() {
+                    items.extend_from_slice(&block[..i]);
+                    return;
+                }
+                let slot = if std::ptr::eq(p, &EMPTY_BYTES) {
+                    FieldKind::Bytes(&EMPTY_BYTES)
+                } else {
+                    clone_field_kind(item, arena)
+                };
+                extra[used] = (p, slot);
+                used += 1;
+                block[i] = slot;
+            }
+        }
+        items.extend_from_slice(&block);
+    }
+}
+
 // A long parsed run may refer to the same immutable headers more than
 // once. Map only exact source pointer matches to their already copied
 // destination slots. No pointer from the original array is retained.
 #[inline(never)]
-fn reuse_cloned_bytes(source: &[FieldKind], items: &mut Vec<FieldKind>) {
+fn reuse_cloned_bytes(source: &[FieldKind], items: &mut Vec<FieldKind>, arena: &Arena) {
     let (copied, tail) = source.split_at(items.len());
-    // The address only selects a bucket. A collision falls back to the
-    // normal deep copy even when two payloads have identical contents.
+    // The address only selects a bucket. On a collision we can search
+    // the sample for the exact pointer or resume ordinary copying.
     // Keep this table (4 KiB on 64-bit) in this nonrecursive helper.
     // A null source can never match an unoccupied entry.
     let key = |p: *const Vec<u8>| p.addr() / std::mem::align_of::<Vec<u8>>() % 256;
@@ -566,6 +639,13 @@ fn reuse_cloned_bytes(source: &[FieldKind], items: &mut Vec<FieldKind>) {
             let FieldKind::Bytes(p) = item else { return };
             let (prev, new) = index[key(p)];
             if p.is_null() || p != prev {
+                let rest = &source[items.len()..];
+                if rest.len() >= 4 * BYTE_BLOCK {
+                    reuse_after_miss(rest, items, arena, copied, |p| {
+                        let (prev, new) = index[key(p)];
+                        (p == prev).then_some(FieldKind::Bytes(new))
+                    });
+                }
                 return;
             }
             *dst = FieldKind::Bytes(new);
@@ -702,7 +782,7 @@ fn clone_byte_items(mut source: &[FieldKind], arena: &Arena) -> Vec<FieldKind> {
         }
         arena.append_byte_block(values, &mut items);
         if try_reuse && items.len() == sample {
-            reuse_cloned_bytes(original, &mut items);
+            reuse_cloned_bytes(original, &mut items, arena);
             source = &original[items.len()..];
         }
     }
@@ -1369,13 +1449,58 @@ mod tests {
     }
 
     #[test]
+    fn cloned_aliases_resume_after_new_headers_and_survive_a_second_copy() {
+        use FieldKind::{Bytes, Repeated};
+
+        for count in [1, BYTE_BLOCK, BYTE_BLOCK + 1] {
+            let src = Arena::new();
+            let first = Arena::new();
+            let second = Arena::new();
+            let mut slots = vec![Bytes(src.alloc_bytes(vec![0])); 161];
+            let mut expected = vec![0; slots.len()];
+            // Break the second lookup block in its last lane, then refer
+            // to the same headers after several more blocks of hits.
+            for i in 0..count {
+                let value = u8::try_from(i + 1).unwrap();
+                let slot = Bytes(src.alloc_bytes(vec![value]));
+                for pos in [79 + i, 151 + i] {
+                    slots[pos] = slot;
+                    expected[pos] = value;
+                }
+            }
+            let a = cloned_items(&src, &first, slots);
+            drop(src);
+            let b = cloned_items(&first, &second, a.clone());
+            for i in 0..count {
+                let (Bytes(p), Bytes(q)) = (a[79 + i], b[79 + i]) else {
+                    panic!("missing copied header");
+                };
+                assert_ne!(p, q);
+                if count <= BYTE_BLOCK {
+                    assert!(matches!(a[151 + i], Bytes(r) if r == p));
+                    assert!(matches!(b[151 + i], Bytes(r) if r == q));
+                }
+            }
+            drop(first);
+            let raw = second.alloc_array_with_items(b);
+            let owner = Arena::new();
+            owner.fuse(&second);
+            drop(second);
+            let mut encoded = Vec::new();
+            encode_slot(&string_field(true), Repeated(raw), &mut encoded);
+            let wire = expected.into_iter().flat_map(|v| [10, 1, v]);
+            assert!(encoded.into_iter().eq(wire));
+        }
+    }
+
+    #[test]
     fn cloned_alias_run_stops_before_a_mixed_block() {
         use FieldKind::{Bytes, Repeated};
         let src = Arena::new();
         let dst = Arena::new();
         let value = src.alloc_bytes(vec![1]);
         let child = src.alloc_array();
-        let mut items = vec![Bytes(value); 80];
+        let mut items = vec![Bytes(value); 112];
         // One full block after the 64-slot sample, then an in-block miss.
         items[74] = Bytes(std::ptr::null());
         items[75] = Repeated(child);

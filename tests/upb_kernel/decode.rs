@@ -1021,6 +1021,53 @@ fn repeated_label_collision_falls_back_to_exact_bytes() {
 }
 
 #[test]
+fn repeated_label_collision_learns_exact_fields_and_checks_new_utf8() {
+    let mut message = Fixture::default();
+    let schema = Rc::new(table(
+        vec![MiniField {
+            repeated: true,
+            ..field(1, FieldType::String)
+        }],
+        false,
+    ));
+    message.root.mt = MiniTablePtr(Rc::as_ptr(&schema));
+    message._tables.push(schema);
+
+    // The only changed byte is inside the label. Exercise both ends of
+    // the short comparison and the ninth distinct exception past the probe.
+    for len in [5, 6, 7, 8, 13, 14, 15, 16, 127] {
+        let label = |id| {
+            let mut bytes = vec![b'.'; len];
+            bytes[len / 2] = id;
+            len_field(1, &bytes)
+        };
+        let mut data = label(b'a').repeat(73);
+        for _ in 0..16 {
+            for id in b'b'..=b'i' {
+                data.extend(label(id));
+            }
+        }
+        data.extend(label(b'j'));
+        data.extend(label(b'b').repeat(12));
+        message.clear_and_parse(&data).unwrap();
+        assert_eq!(message.serialize().unwrap(), data);
+    }
+
+    let label = |v| len_field(1, &[b'(', b'.', b'.', v, b'.', b'.', b'.', b')']);
+    let old = len_field(1, b"old");
+    for lane in 0..8 {
+        let mut valid = label(b'a').repeat(65);
+        valid.extend(label(b'b').repeat(7 + lane));
+        let mut invalid = valid.clone();
+        invalid.extend(label(255));
+        invalid.extend(label(b'a').repeat(144));
+        message.clear_and_parse(&old).unwrap();
+        assert!(message.merge_from_bytes(&invalid).is_err());
+        assert_eq!(message.serialize().unwrap(), [old.clone(), valid].concat());
+    }
+}
+
+#[test]
 fn repeated_strings_validate_each_merge_and_retain_complete_values() {
     let mut message = Fixture::default();
     let repeated = |number, ty| MiniField {
