@@ -188,6 +188,9 @@ shifted the tail, so the table excludes those runs.
 [Tracking Tokio’s budget](../evidence/rx-10j/README.md) traced the last
 charge most often to write readiness. Skipping an empty receive failed
 to improve eight-slot latency.
+[Matching writes to HTTP/2 frames](../evidence/rx-10k/README.md) showed
+that a larger buffer reduced socket calls but lost three of four throughput
+pairs at eight slots. The server keeps the 4 KiB threshold.
 [Scheduled load](../evidence/grpc-endpoints-20261214/README.md#scheduled-load)
 remains a separate, open qualification.
 

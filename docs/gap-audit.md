@@ -185,11 +185,17 @@ were no such gaps.
 317 of 725 exhausted polls. Skipping an empty receive failed to improve
 first reply or completion p99 and hurt two-connection latency in 3/4 pairs.
 
-**Next check.** RX-10k should match readiness grants to actual writes
-and stream IDs. Include continuations and multi-stream writes. Check
-HTTP/2 acceptance and untraced client tails, other connections, unary,
-backpressure, cancellation and small stacks. Preserve early metadata delivery and cooperative
-scheduling. Repeat at matched offered load once the generator has headroom.
+[RX-10k at `83af17c`](evidence/rx-10k/README.md) matched all 30,956
+write grants to socket calls. At eight slots the 8 KiB trial cut separate
+final DATA and trailer writes from 7,983 to 1,810. Untraced throughput
+lost three of four pairs. Keep the current 4 KiB threshold.
+
+**Next check.** In the stock trace 499 of 507 delayed handlers waited
+across a connection poll that exited with budget left. RX-10l should time
+each delayed handler's own wake, insertion into the ready queue and next
+poll. Check for late wake delivery before changing poll order. Preserve
+early metadata and cooperative scheduling. Repeat untraced with unary
+and two-connection controls, then measure at matched load with headroom.
 
 [CL-09h · `071d571`](evidence/cl-09h/README.md) removed both metadata
 boxes and most map clones seen in [CL-09g](evidence/cl-09g/README.md).

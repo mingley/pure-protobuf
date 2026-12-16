@@ -105,6 +105,8 @@
   "string-input-check": "bash docs/evidence/owned-string-inputs/replay.sh && python3 -B docs/benchmarks/test_targets.py",
   "packed-push-compare": "bash docs/evidence/packed-push-20261216/replay.sh",
   "grpc-metadata-check": "python3 -B docs/evidence/grpc-empty-metadata/timing.py docs/evidence/grpc-empty-metadata/cpu.json",
+  "indexed-set-check": "python3 -B docs/evidence/kernel-indexed-set/timing.py && python3 -B docs/benchmarks/test_targets.py",
+  "server-write-check": "python3 -B docs/evidence/rx-10k/test_writes.py",
   "server-budget-check": "python3 -B docs/evidence/rx-10j/test_budget.py",
   "server-poll-check": "python3 -B docs/evidence/rx-10i/test_polls.py && python3 -B docs/evidence/rx-10i/polls.py && python3 -B docs/evidence/rx-10i/budget.py",
   "server-stage-check": "python3 -B docs/evidence/rx-10h/test_stages.py && python3 -B docs/evidence/rx-10h/stages.py",
@@ -10933,6 +10935,64 @@
    "relates": []
   },
   {
+   "id": "UK-07n",
+   "title": "Replace one Google-generated repeated value without shifting the suffix",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/repeated.rs",
+    "src/runtime/array.rs",
+    "docs/evidence/kernel-packed/"
+   ],
+   "write": [
+    "src/runtime/decode.rs",
+    "src/runtime/layout.rs",
+    "src/runtime/array.rs",
+    "src/repeated.rs",
+    "rust_out_shared/src/enum_map_regression.rs",
+    "docs/evidence/kernel-indexed-set/",
+    "docs/benchmarks.md",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Benchmark indexed overwrites on a populated Batch.longs and keep push, growth and retained ownership independent of index position.",
+   "accept": [
+    "Exercise generated public APIs with first, middle, last and cyclic writes. Compare both speed and wire output with optimized C upb including a typed pointer control.",
+    "Check order, out-of-bounds, bytes, strings, message and enum ownership. Preserve push, read and parse controls and existing arena lifetimes."
+   ],
+   "checks": [
+    "indexed-set-check",
+    "upb-kernel",
+    "core-lib",
+    "shared-out",
+    "upb-conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "6c5f9b290db469f08a4c1d2a6556ab7c768dd639 against 83af17c6c29a5597b75e1623f5946dbc2ed82c1d. Replay python3 -B docs/evidence/kernel-indexed-set/timing.py. Dev-loop 16 balanced blocks. First of 256 fixed64 values fell from 101.25 to 3.55 ns of CPU. Generic C upb 35.1 took 3.17 ns and checked typed C took 1.63 ns. No pair of 208 reached 2× typed C.",
+    "All 52 wire comparisons matched. Replacing one word used 53 instructions at every fixed position with zero heap requests. All 72 wider parse heap controls and 21 instruction controls matched or improved. The initial mixed-1 increase was removed by reusing resolved field information on first array installation.",
+    "404 library and integration tests and all 248 shared output tests passed. Reproduced a hole when an external byte owner unwound during replacement, then verified unchanged wire on the same generated consumer. Preserve checked mutation and compare held vs fresh accessors next. Byte-header cleanup remains a separate cost."
+   ]
+  },
+  {
    "id": "UK-07m",
    "title": "Check deferred root storage against nonempty Google parses",
    "lane": "UK",
@@ -18883,6 +18943,50 @@
    ]
   },
   {
+   "id": "RX-10l",
+   "title": "Separate late RPC wakeups from time waiting after a wake",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "RX-10k"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/rx-10k/README.md",
+    "pbrs-grpc/src/server/coalesced.rs",
+    "pbrs-grpc/src/server/connection.rs",
+    "pbrs-grpc/src/server/drain.rs"
+   ],
+   "write": [
+    "docs/evidence/rx-10l/",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Identify where budget-depleted RPCs wait while the same HTTP/2 connection makes progress. Separate child wake delivery, admission to the ready queue, parent polls and actual RPC repoll.",
+   "accept": [
+    "Match the depleted handler to its registered waker and next poll by identity. Separate deferred wake scheduling from queue wait and distinguish unrelated connection wakes. Bound observer effects with the stock build.",
+    "Keep one- and eight-slot controls, fixed client and codec, first reply and completion tails, throughput, unary and two-connection controls. Preserve cancellation, deadlines, terminal status, early metadata, backpressure, small stacks and mixed-load progress. Do not change production scheduling based on traces alone."
+   ],
+   "checks": [
+    "server-write-check",
+    "server-budget-check",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "RX-10"
+   ],
+   "status": "pending",
+   "evidence": []
+  },
+  {
    "id": "RX-10k",
    "title": "Match write readiness to HTTP/2 frames and actual socket writes",
    "lane": "RX",
@@ -18913,6 +19017,7 @@
     "Preserve initial metadata before delayed data, cancellation, backpressure, deadlines, small stacks, terminal errors and mixed-load fairness. Keep production changes separate until the controls pass."
    ],
    "checks": [
+    "server-write-check",
     "server-budget-check",
     "docs-contract"
    ],
@@ -18922,6 +19027,13 @@
    ],
    "relates": [
     "RX-10"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "83af17c6c29a5597b75e1623f5946dbc2ed82c1d. Run python3 -B docs/evidence/rx-10k/test_writes.py and python3 -B docs/evidence/rx-10k/verify.py. Matched all 30,956 stock readiness grants to full writes. The association between prior split writes and delay reversed at one slot. Synthetic split headers, continuations, short writes, WouldBlock and EPIPE passed.",
+    "Held the private 8 KiB trial. The eight-slot count fell from 17,416 to 10,181 calls. Over 640,000 successful untraced RPCs across four cases the primary throughput lost 3/4 pairs, one-slot completion p99 lost 4/4. Large same-build variation. Both builds passed the mixed progress smoke. No production threshold change.",
+    "Of 507 delayed stock handlers, 499 waited across another connection poll that finished with budget remaining and 424 across a poll where another handler had budget. RX-10l should trace individual RPC wakes before changing scheduling."
    ]
   },
   {
