@@ -406,6 +406,21 @@ fn decode_field(
             }
             return Ok(());
         }
+        // SAFETY: the arena keeps this array live throughout parsing. Only
+        // borrow across consecutive values for nonrecursive leaf fields.
+        let items = || unsafe { (*arr).items.borrow_mut() };
+        if matches!(f.ty, FieldType::String | FieldType::Bytes) {
+            append_strings(
+                &mut items(),
+                context.arena,
+                f.number,
+                buf,
+                pos,
+                verify_string(),
+            )?;
+            ptr.set_decoded_slot(idx, f, FieldKind::Repeated(arr));
+            return Ok(());
+        }
         let v = if f.ty == FieldType::Enum {
             if wire != WIRE_VARINT {
                 skip_field_with_number_and_depth(buf, pos, f.number, wire, depth)?;
@@ -416,11 +431,9 @@ fn decode_field(
             };
             v
         } else {
-            decode_one(f, buf, pos, wire, context, depth, verify_string())?
+            decode_one(f, buf, pos, wire, context, depth, false)?
         };
-        unsafe {
-            (*arr).items.borrow_mut().push(v);
-        }
+        items().push(v);
         ptr.set_decoded_slot(idx, f, FieldKind::Repeated(arr));
         return Ok(());
     }
@@ -710,6 +723,29 @@ fn decode_packed_item(ty: FieldType, buf: &[u8], pos: &mut usize) -> Result<Fiel
         FieldType::SInt64 => Ok(FieldKind::I64(decode_zigzag64(decode_varint(buf, pos)?))),
         FieldType::Bool => Ok(FieldKind::Bool(decode_varint(buf, pos)? != 0)),
         _ => Err(ParseError::new("bad packed type")),
+    }
+}
+
+// Keep the string run out of the shared scalar and packed decoder.
+#[inline(never)]
+fn append_strings(
+    items: &mut Vec<FieldKind>,
+    arena: &Arena,
+    number: u32,
+    buf: &[u8],
+    pos: &mut usize,
+    verify_utf8: bool,
+) -> Result<(), ParseError> {
+    let tag = (number << 3) | WIRE_LEN;
+    loop {
+        let payload = read_string_bytes(buf, pos, verify_utf8)?;
+        items.push(FieldKind::Bytes(arena.alloc_bytes(payload.to_vec())));
+        // Only consume an exact one-byte tag. Longer encodings and other
+        // fields go through the ordinary tag decoder.
+        if tag >= 128 || buf.get(*pos) != Some(&(tag as u8)) {
+            return Ok(());
+        }
+        *pos += 1;
     }
 }
 

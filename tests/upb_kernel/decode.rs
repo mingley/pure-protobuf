@@ -924,3 +924,49 @@ fn null_group_tables_keep_payloads_inert_but_validate_group_framing() {
             .is_err()
     );
 }
+
+#[test]
+fn repeated_strings_validate_each_merge_and_retain_complete_values() {
+    let mut message = Fixture::default();
+    let repeated = |number, ty| MiniField {
+        repeated: true,
+        ..field(number, ty)
+    };
+    let fields = vec![
+        repeated(1, FieldType::String),
+        repeated(33, FieldType::Bytes),
+    ];
+    let schema = Rc::new(table(fields, false));
+    message.root.mt = MiniTablePtr(Rc::as_ptr(&schema));
+    message._tables.push(schema);
+    // Field 33 has the same low tag byte as field 1 before varint encoding.
+    let switched = [len_field(33, b"first"), len_field(1, b"second")];
+    message.clear_and_parse(&switched.concat()).unwrap();
+    assert_eq!(
+        message.serialize().unwrap(),
+        [switched[1].clone(), switched[0].clone()].concat()
+    );
+
+    for tail in [vec![10], vec![10, 128], vec![10, 2, 1], vec![10, 1, 255]] {
+        message.clear_and_parse(&len_field(1, b"a")).unwrap();
+        let broken = [len_field(1, b"b"), len_field(1, b"c"), tail].concat();
+        assert!(message.merge_from_bytes(&broken).is_err());
+        // SAFETY: slot 0 holds a repeated string array owned by this live
+        // fixture. Read it through the same view as a generated getter.
+        let strings = unsafe {
+            let array = message.get_ptr(Private).get_array_at_index(0).unwrap();
+            pbrs::RepeatedView::<pbrs::ProtoString>::from_raw(Private, array)
+        };
+        assert_eq!(strings.len(), 3);
+        for (i, value) in [b"a", b"b", b"c"].into_iter().enumerate() {
+            assert_eq!(strings.get(i).unwrap().as_bytes(), value);
+        }
+        // A later merge can resume with a nonminimal tag. A wrong wire
+        // type for this known field must still survive as unknown data.
+        message.merge_from_bytes(&[138, 0, 0, 8, 7]).unwrap();
+        assert_eq!(
+            message.serialize().unwrap(),
+            [10, 1, b'a', 10, 1, b'b', 10, 1, b'c', 10, 0, 8, 7]
+        );
+    }
+}
