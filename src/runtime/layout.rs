@@ -565,7 +565,9 @@ fn reuse_after_miss(
     let mut count = 0;
     for &slot in &tail[..4 * BYTE_BLOCK] {
         let FieldKind::Bytes(p) = slot else { return };
-        if p.is_null() {
+        // Empty slots share a static header even in sparse, unrelated
+        // arrays. Let ordinary blocks copy those runs together.
+        if p.is_null() || std::ptr::eq(p, &EMPTY_BYTES) {
             return;
         }
         if known(p).is_some() || seen[..count].contains(&p) || find(p).is_some() {
