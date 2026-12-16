@@ -1,0 +1,8 @@
+syntax = "proto3";
+message Child {
+  repeated bytes chunks = 1;
+  repeated string names = 2;
+  map<string, bytes> payloads = 3;
+  map<string, string> words = 4;
+}
+message Root { repeated Child children = 1; }
