@@ -1,0 +1,46 @@
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -676,19 +676,16 @@
+         C::validate(buf)
+     }
+
++    // Keep the transfer next to the caller's collection so the temporary
++    // Repeated box can disappear. Empty fields need no cache.
++    #[inline]
+     pub fn from_repeated(r: Repeated<C::Elem>) -> Self {
+-        let v = r.into_vec();
+-        if v.is_empty() {
++        let values = r.into_vec();
++        if values.is_empty() {
+             return Self::new();
+         }
+-        let d = OnceLock::new();
+-        let _ = d.set(v);
+         Self {
+-            inner: Some(Box::new(PackedInner {
+-                wire: None,
+-                decoded: d,
+-                encoded: OnceLock::new(),
+-            })),
++            inner: Some(PackedInner::from_values(values)),
+         }
+     }
+
+@@ -1016,6 +1013,17 @@
+ }
+
+ impl<C: PackedCodec> PackedInner<C> {
++    // The complete vector is still private. Initialize its cache directly,
++    // keeping allocation and cache construction out of the setter.
++    #[inline(never)]
++    fn from_values(values: Vec<C::Elem>) -> Box<Self> {
++        Box::new(Self {
++            wire: None,
++            decoded: OnceLock::from(values),
++            encoded: OnceLock::new(),
++        })
++    }
++
+     fn from_run(run: PackedRun) -> Box<Self> {
+         Box::new(Self {
+             wire: Some(run),
