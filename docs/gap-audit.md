@@ -229,10 +229,16 @@ observed calls that lost budget between admission and first poll. Of the
 Completion p99 improved in 5/12 pairs at eight slots and 3/12 at one.
 Keep both scheduling trials out of production.
 
-**Next check.** RX-10o should match the slowest client calls to server
-events by connection and stream ID. Count how often a depleted handler
-actually delayed a first decoded reply. Preserve pending writes, early
-headers and untraced controls with the same client against both servers.
+[RX-10o at `525860a`](evidence/rx-10o/README.md) matched 49,152 first
+replies to server events. At eight slots, 32 of 126 slow native calls
+waited for a deferred handler. The remaining 94 had a median first
+decode of 1,094 µs. At one slot, no handler deferred. Tracing lowered
+one-slot native throughput by 22% in paired medians.
+
+**Next check.** RX-10p should separate client dispatch from request
+delivery and server queueing. Check whether a deferred sibling overlaps
+a slow call. Keep untraced controls, header and DATA times, and the same
+client against both servers.
 
 [CL-09h · `071d571`](evidence/cl-09h/README.md) removed both metadata
 boxes and most map clones seen in [CL-09g](evidence/cl-09g/README.md).

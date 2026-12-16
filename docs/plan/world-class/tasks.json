@@ -19498,6 +19498,54 @@
    "relates": [
     "RX-10"
    ],
+   "status": "done",
+   "evidence": [
+    "Run python3 -B docs/evidence/rx-10o/summarize.py --report docs/evidence/rx-10o/compact.jsonl.gz. At 525860a all 147,456 calls succeeded and 49,152 traced calls joined on a unique connection and stream ID. With eight slots, 32/126 slow first replies encountered a deferred handler (633 µs median repoll wait). At one slot, none did.",
+    "Tonic 0.14.6 won first-decode p99 in 11/12 untraced pairs at eight slots. Tracing reduced native one-slot throughput by a median 22%. These are diagnostic closed-loop samples. No scheduler change."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "RX-10p",
+   "title": "Separate client delay from server queueing on calls without handler deferral",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "RX-10o"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/rx-10o/",
+    "docs/evidence/rx-10l/",
+    "rpc-bench/src/",
+    "pbrs-grpc/src/"
+   ],
+   "write": [
+    "docs/evidence/rx-10p/",
+    "docs/gap-audit.md",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md"
+   ],
+   "deliverable": "Separate client dispatch, request delivery and server queue time on slow first replies. Check whether an older deferred stream delays a call whose own handler never deferred.",
+   "accept": [
+    "Join per connection and stream. Distinguish the first eight streams, write completion and overlapping sibling waits. Treat overlap as an observation, not a causal estimate.",
+    "Keep the same Prost client and servers, payload, worker budgets, slots and success checks as RX-10o. Compare untraced A/A and both untraced peers before interpreting any probe."
+   ],
+   "checks": [
+    "server-wake-check",
+    "server-budget-check",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "RX-10"
+   ],
    "status": "pending",
    "evidence": []
   },
