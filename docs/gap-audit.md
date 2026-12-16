@@ -190,12 +190,15 @@ write grants to socket calls. At eight slots the 8 KiB trial cut separate
 final DATA and trailer writes from 7,983 to 1,810. Untraced throughput
 lost three of four pairs. Keep the current 4 KiB threshold.
 
-**Next check.** In the stock trace 499 of 507 delayed handlers waited
-across a connection poll that exited with budget left. RX-10l should time
-each delayed handler's own wake, insertion into the ready queue and next
-poll. Check for late wake delivery before changing poll order. Preserve
-early metadata and cooperative scheduling. Repeat untraced with unary
-and two-connection controls, then measure at matched load with headroom.
+[RX-10l at `0196d06`](evidence/rx-10l/README.md) followed 422 delayed
+handlers. For 396, the connection finished another poll with budget left
+before Tokio dispatched their wake. No complete connection poll intervened
+after insertion into the ready queue. The observer increased eight-slot p99.
+
+**Next check.** RX-10m should test whether a depleted handler can resume
+on the next connection poll with budget. Preserve early metadata, cancellation
+and cooperative scheduling. Require untraced repeats with unary, streaming at
+both channel depths and two connections before comparing at matched load.
 
 [CL-09h · `071d571`](evidence/cl-09h/README.md) removed both metadata
 boxes and most map clones seen in [CL-09g](evidence/cl-09g/README.md).

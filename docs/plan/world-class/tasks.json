@@ -106,6 +106,7 @@
   "packed-push-compare": "bash docs/evidence/packed-push-20261216/replay.sh",
   "grpc-metadata-check": "python3 -B docs/evidence/grpc-empty-metadata/timing.py docs/evidence/grpc-empty-metadata/cpu.json",
   "indexed-set-check": "python3 -B docs/evidence/kernel-indexed-set/timing.py && python3 -B docs/benchmarks/test_targets.py",
+  "server-wake-check": "python3 -B docs/evidence/rx-10l/test_wakes.py && python3 -B docs/evidence/rx-10l/report.py",
   "server-write-check": "python3 -B docs/evidence/rx-10k/test_writes.py",
   "server-budget-check": "python3 -B docs/evidence/rx-10j/test_budget.py",
   "server-poll-check": "python3 -B docs/evidence/rx-10i/test_polls.py && python3 -B docs/evidence/rx-10i/polls.py && python3 -B docs/evidence/rx-10i/budget.py",
@@ -18973,7 +18974,56 @@
     "Keep one- and eight-slot controls, fixed client and codec, first reply and completion tails, throughput, unary and two-connection controls. Preserve cancellation, deadlines, terminal status, early metadata, backpressure, small stacks and mixed-load progress. Do not change production scheduling based on traces alone."
    ],
    "checks": [
+    "server-wake-check",
     "server-write-check",
+    "server-budget-check",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "RX-10"
+   ],
+   "status": "done",
+   "evidence": [
+    "0196d06. docs/evidence/rx-10l/README.md follows 422 depleted child wakes. 396 handlers waited through a connection poll with spare budget before dispatch. Zero waited through a full intervening poll after insertion. One slot had no exhausted handlers.",
+    "65,536 short calls and 320,000 untraced controls succeeded. The observer changed p99. Keep the production scheduler unchanged and test RX-10m separately. Run python3 -B docs/evidence/rx-10l/report.py."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "RX-10m",
+   "title": "Resume deferred handlers fairly when the connection regains budget",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "RX-10l"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/rx-10l/README.md",
+    "pbrs-grpc/src/server/coalesced.rs",
+    "pbrs-grpc/src/server/connection.rs",
+    "pbrs-grpc/src/server/drain.rs"
+   ],
+   "write": [
+    "docs/evidence/rx-10m/",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Try one isolated way to make a depleted handler eligible on a later connection poll with budget. Test the stock binary, an unchanged repeat and the candidate with the same client.",
+   "accept": [
+    "Do not bypass cooperative scheduling, starve peers, spin while depleted or wait to collect the full response. Keep early headers, cancellation, status, deadlines, backpressure and a small server stack.",
+    "Recheck deferred dispatch with RX-10l. Require untraced first-reply and completion tails, throughput and mixed-load progress across both channel depths, two connections and unary. Report noise and matched-load limits before considering a runtime change."
+   ],
+   "checks": [
+    "server-wake-check",
     "server-budget-check",
     "docs-contract"
    ],

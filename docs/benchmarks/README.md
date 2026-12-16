@@ -191,6 +191,9 @@ to improve eight-slot latency.
 [Matching writes to HTTP/2 frames](../evidence/rx-10k/README.md) showed
 that a larger buffer reduced socket calls but lost three of four throughput
 pairs at eight slots. The server keeps the 4 KiB threshold.
+[Following each wake](../evidence/rx-10l/README.md) found 396 delayed
+handlers waiting through a connection poll before Tokio delivered their wake.
+The probe affected p99. The production scheduler is unchanged.
 [Scheduled load](../evidence/grpc-endpoints-20261214/README.md#scheduled-load)
 remains a separate, open qualification.
 
