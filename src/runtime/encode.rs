@@ -19,6 +19,23 @@ fn delimited_len(number: u32, payload: u64) -> u64 {
     crate::wire::tag_len(number, crate::wire::WIRE_LEN) + crate::wire::varint_len(payload) + payload
 }
 
+// Booleans have a fixed width too: their canonical varints are 0 or 1.
+#[derive(Clone, Copy)]
+enum FixedPacking {
+    Bool = 1,
+    Bits32 = 4,
+    Bits64 = 8,
+}
+
+fn fixed_packing(ty: FieldType) -> Option<FixedPacking> {
+    match ty {
+        FieldType::Float | FieldType::Fixed32 | FieldType::SFixed32 => Some(FixedPacking::Bits32),
+        FieldType::Double | FieldType::Fixed64 | FieldType::SFixed64 => Some(FixedPacking::Bits64),
+        FieldType::Bool => Some(FixedPacking::Bool),
+        _ => None,
+    }
+}
+
 fn packed_item_len(ty: FieldType, slot: FieldKind) -> u64 {
     use crate::wire::{encode_zigzag32, encode_zigzag64, varint_len};
     match ty {
@@ -102,10 +119,13 @@ fn slot_len(field: &MiniField, slot: FieldKind, remaining: u32) -> Result<u64, S
             // SAFETY: array slots belong to the live message's arena.
             let items = unsafe { (*raw).items.borrow() };
             if field.packed {
-                let payload = items
-                    .iter()
-                    .map(|item| packed_item_len(field.ty, *item))
-                    .sum();
+                let payload = match fixed_packing(field.ty) {
+                    Some(width) => width as u64 * items.len() as u64,
+                    None => items
+                        .iter()
+                        .map(|item| packed_item_len(field.ty, *item))
+                        .sum(),
+                };
                 if payload == 0 {
                     0
                 } else {
@@ -293,31 +313,48 @@ fn encode_i64_bits(out: &mut Vec<u8>, number: u32, bits: u64) {
     out.extend_from_slice(&bits.to_le_bytes());
 }
 
-fn encode_packed_item(ty: FieldType, slot: FieldKind, out: &mut Vec<u8>) {
-    match ty {
-        FieldType::Float | FieldType::Fixed32 | FieldType::SFixed32 => {
-            out.extend_from_slice(&slot_u32(slot).to_le_bytes());
+fn encode_packed(f: &MiniField, items: &[FieldKind], out: &mut Vec<u8>) {
+    if items.is_empty() {
+        return;
+    }
+    if let Some(width) = fixed_packing(f.ty) {
+        let len = width as u64 * items.len() as u64;
+        crate::wire::encode_len_header(out, f.number, len);
+        out.reserve(len as usize);
+        match width {
+            FixedPacking::Bits32 => {
+                for &item in items {
+                    out.extend_from_slice(&slot_u32(item).to_le_bytes());
+                }
+            }
+            FixedPacking::Bits64 => {
+                for &item in items {
+                    out.extend_from_slice(&slot_u64(item).to_le_bytes());
+                }
+            }
+            FixedPacking::Bool => {
+                out.extend(
+                    items
+                        .iter()
+                        .map(|item| u8::from(matches!(item, FieldKind::Bool(true)))),
+                );
+            }
         }
-        FieldType::Double | FieldType::Fixed64 | FieldType::SFixed64 => {
-            out.extend_from_slice(&slot_u64(slot).to_le_bytes());
+    } else {
+        let mut payload = Vec::new();
+        for &item in items {
+            let value = match f.ty {
+                FieldType::SInt32 => crate::wire::encode_zigzag32(slot_i32(item)),
+                FieldType::SInt64 => crate::wire::encode_zigzag64(slot_i64(item)),
+                FieldType::Int32 | FieldType::Enum => slot_i32(item) as i64 as u64,
+                FieldType::UInt32 => u64::from(slot_u32(item)),
+                FieldType::Int64 => slot_i64(item) as u64,
+                FieldType::UInt64 => slot_u64(item),
+                _ => return,
+            };
+            encode_varint(&mut payload, value);
         }
-        FieldType::SInt32 => {
-            encode_varint(out, crate::wire::encode_zigzag32(slot_i32(slot)));
-        }
-        FieldType::SInt64 => {
-            encode_varint(out, crate::wire::encode_zigzag64(slot_i64(slot)));
-        }
-        FieldType::Bool => {
-            let v = matches!(slot, FieldKind::Bool(true));
-            encode_varint(out, v as u64);
-        }
-        FieldType::Int32 | FieldType::Enum => {
-            encode_varint(out, slot_i32(slot) as i64 as u64);
-        }
-        FieldType::UInt32 => encode_varint(out, slot_u32(slot) as u64),
-        FieldType::Int64 => encode_varint(out, slot_i64(slot) as u64),
-        FieldType::UInt64 => encode_varint(out, slot_u64(slot)),
-        _ => {}
+        encode_len_field(out, f.number, &payload);
     }
 }
 
@@ -442,13 +479,7 @@ fn encode_slot_at_depth(
         }
         FieldKind::Repeated(p) if !p.is_null() => unsafe {
             if f.packed {
-                let mut payload = Vec::new();
-                for item in (*p).items.borrow().iter() {
-                    encode_packed_item(f.ty, *item, &mut payload);
-                }
-                if !payload.is_empty() {
-                    encode_len_field(out, f.number, &payload);
-                }
+                encode_packed(f, &(*p).items.borrow(), out);
             } else {
                 for item in (*p).items.borrow().iter() {
                     encode_slot_at_depth(
@@ -577,6 +608,73 @@ mod length_tests {
         encode_map_key(FieldType::UInt32, &u32::MAX.to_le_bytes(), &mut encoded);
         assert_eq!(encoded, [8, 255, 255, 255, 255, 15]);
         assert_eq!(map_key_len(FieldType::UInt32, &u32::MAX.to_le_bytes()), 6);
+    }
+
+    #[test]
+    fn packed_fields_preserve_wire_bits_at_length_boundaries() {
+        let cases: &[(FieldType, FieldKind, &[u8])] = &[
+            (
+                FieldType::Fixed32,
+                FieldKind::U32(0x1234_5678),
+                &[0x78, 0x56, 0x34, 0x12],
+            ),
+            (
+                FieldType::SFixed32,
+                FieldKind::I32(i32::MIN),
+                &[0, 0, 0, 0x80],
+            ),
+            (
+                FieldType::Float,
+                FieldKind::F32(f32::from_bits(0x7fa1_2345)),
+                &[0x45, 0x23, 0xa1, 0x7f],
+            ),
+            (
+                FieldType::Fixed64,
+                FieldKind::U64(0x0102_0304_0506_0708),
+                &[8, 7, 6, 5, 4, 3, 2, 1],
+            ),
+            (FieldType::SFixed64, FieldKind::I64(-1), &[0xff; 8]),
+            (
+                FieldType::Double,
+                FieldKind::F64(-0.0),
+                &[0, 0, 0, 0, 0, 0, 0, 0x80],
+            ),
+            (FieldType::Bool, FieldKind::Bool(false), &[0]),
+            (FieldType::Bool, FieldKind::Bool(true), &[1]),
+            (FieldType::SInt32, FieldKind::I32(-1), &[1]),
+            (FieldType::SInt64, FieldKind::I64(-65), &[129, 1]),
+            (FieldType::Int32, FieldKind::I32(128), &[128, 1]),
+            (FieldType::Int64, FieldKind::I64(129), &[129, 1]),
+            (FieldType::UInt32, FieldKind::U32(1), &[1]),
+            (FieldType::UInt64, FieldKind::U64(255), &[255, 1]),
+            (FieldType::Enum, FieldKind::I32(0), &[0]),
+        ];
+        for &(ty, value, bytes) in cases {
+            let f = MiniField {
+                repeated: true,
+                packed: true,
+                ..field(ty)
+            };
+            for n in [0, 1, 127 / bytes.len(), 128 / bytes.len()] {
+                let array = crate::runtime::RawArrayInner {
+                    items: vec![value; n].into(),
+                    strs: Default::default(),
+                    owner: Default::default(),
+                };
+                let slot = FieldKind::Repeated(&array);
+                let mut expected = vec![8, 1];
+                if n != 0 {
+                    encode_len_field(&mut expected, f.number, &bytes.repeat(n));
+                }
+                let mut actual = vec![8, 1];
+                encode_slot(&f, slot, &mut actual);
+                assert_eq!(actual, expected, "{ty:?} {n}");
+                assert_eq!(
+                    slot_len(&f, slot, ROOT_BUDGET).unwrap(),
+                    (expected.len() - 2) as u64
+                );
+            }
+        }
     }
 
     #[test]
