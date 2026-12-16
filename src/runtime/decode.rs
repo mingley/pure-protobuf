@@ -212,11 +212,19 @@ fn check_initialized(data: &MsgData, depth: u32) -> Result<(), ParseError> {
         return Err(ParseError::new("recursion limit exceeded"));
     }
     for (index, field) in table.fields.iter().enumerate() {
-        let present = data.has.get(index).copied().unwrap_or(false);
-        if field.required && !present {
-            return Err(ParseError::new("required"));
+        // Optional scalar fields cannot contain an uninitialized child.
+        // Skip them before reading the message's presence bitmap.
+        let nested = matches!(field.ty, FieldType::Message | FieldType::Group);
+        if !nested && !field.required {
+            continue;
         }
-        if !present || !matches!(field.ty, FieldType::Message | FieldType::Group) {
+        if !data.has.get(index).copied().unwrap_or(false) {
+            if field.required {
+                return Err(ParseError::new("required"));
+            }
+            continue;
+        }
+        if !nested {
             continue;
         }
         match data.slots.get(index).copied().unwrap_or(FieldKind::Empty) {
