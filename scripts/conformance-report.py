@@ -37,10 +37,12 @@ def parse_log(content: str) -> dict:
         "unexpected_failures": 0,
         "text_unexpected_failures": 0,
     }
-    if len(matches) != 2:
+    # The pinned runner stops before text when binary/JSON fails.
+    if len(matches) != 2 and not (len(matches) == 1 and matches[0][0] == "FAILED"):
         run["error"] = f"expected 2 suite summaries (binary/JSON and text), found {len(matches)}"
         return run
 
+    errors = []
     for match, prefix, expected in zip(
         matches, ("", "text_"), (BINARY_JSON_CASES, TEXT_CASES)
     ):
@@ -52,12 +54,14 @@ def parse_log(content: str) -> dict:
         if status != "PASSED" or int(successes) != expected or any(
             int(n) for n in (skipped, expected_failures, unexpected)
         ):
-            run["error"] = (
+            errors.append(
                 f"{prefix or 'binary_json_'}suite: {status}, {successes}/{expected} successes,"
                 f" {skipped} skipped, {expected_failures} expected failures,"
                 f" {unexpected} unexpected failures"
             )
-    if "error" not in run:
+    if errors:
+        run["error"] = ". ".join(errors)
+    else:
         run["status"] = "passed"
     return run
 
@@ -123,11 +127,13 @@ def main() -> int:
     parser.add_argument("timestamp")
     parser.add_argument("edition")
     parser.add_argument("dirty", choices=("0", "1"))
+    parser.add_argument("--testee", choices=("native", "rust-out"), default="native")
     args = parser.parse_args()
     summary = build_summary(
         args.out_dir, args.pin, args.sha, args.commit, args.timestamp,
         args.edition, args.dirty == "1",
     )
+    summary["testee"] = args.testee
     output = args.out_dir / "summary.json"
     output.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(f"Conformance summary written to {output}")

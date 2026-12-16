@@ -46,6 +46,19 @@ class ConformanceReportTest(unittest.TestCase):
             with self.subTest(incomplete=incomplete):
                 self.assertEqual(report.parse_log(incomplete)["status"], "failed")
 
+    def test_failed_first_suite_keeps_counts_when_runner_skips_text(self):
+        parsed = report.parse_log(suite("FAILED", 5630, unexpected=1))
+        self.assertEqual(parsed["status"], "failed")
+        self.assertEqual(parsed["successes"], 5630)
+        self.assertEqual(parsed["unexpected_failures"], 1)
+        self.assertEqual(parsed["text_successes"], 0)
+
+    def test_both_suite_errors_survive_when_the_driver_skips_cases(self):
+        parsed = report.parse_log(both().replace("0 skipped", "1 skipped"))
+        self.assertEqual(parsed["status"], "failed")
+        self.assertIn("binary_json_suite", parsed["error"])
+        self.assertIn("text_suite", parsed["error"])
+
     def test_three_passes_require_text_and_exact_counts(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -145,8 +158,8 @@ printf '%s\\n' "$binary" >> fixture-runs
         path.write_text(content)
         path.chmod(0o755)
 
-    def qualify(self):
-        return subprocess.run(["bash", "scripts/conformance.sh"], cwd=self.root, env=self.env,
+    def qualify(self, *args):
+        return subprocess.run(["bash", "scripts/conformance.sh", *args], cwd=self.root, env=self.env,
                               text=True, capture_output=True, timeout=30)
 
     def test_runner_receives_current_cargo_executable_for_config_and_env_targets(self):
@@ -162,6 +175,41 @@ printf '%s\\n' "$binary" >> fixture-runs
                 self.assertEqual(observed, ["current"] * 3)
                 expected = self.root / target / self.host / "release/conformance"
                 self.assertEqual((self.root / "fixture-runs").read_text().splitlines(), [str(expected)] * 3)
+
+    def test_rust_out_uses_its_own_manifest_binary_and_results(self):
+        result = self.qualify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        native = self.root / "target/conformance-out/summary.json"
+        before = native.read_bytes()
+        crate = self.root / "tests/rust_out_conformance"
+        (crate / "src").mkdir(parents=True)
+        (crate / "Cargo.toml").write_text(
+            '[workspace]\n[package]\nname="conformance-rust-out"\nversion="0.0.0"\nedition="2021"\n')
+        (crate / "src/main.rs").write_text('fn main() { println!("generated"); }\n')
+        subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=crate, env=self.env, check=True)
+        self.env["CARGO_TARGET_DIR"] = str(self.root / "separate target")
+        result = self.qualify("--testee", "rust-out")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual((self.root / "fixture-output").read_text().splitlines(),
+                         ["current"] * 3 + ["generated"] * 3)
+        self.assertEqual(native.read_bytes(), before)
+        summary = self.root / "target/conformance-rust-out/summary.json"
+        self.assertEqual(json.loads(summary.read_bytes())["testee"], "rust-out")
+        self.assertEqual(json.loads(before)["testee"], "native")
+
+        # A missing generated testee must never fall back to the native one.
+        runs = (self.root / "fixture-runs").read_bytes()
+        (crate / "Cargo.toml").unlink()
+        self.assertNotEqual(self.qualify("--testee", "rust-out").returncode, 0)
+        self.assertEqual((self.root / "fixture-runs").read_bytes(), runs)
+        self.assertFalse(json.loads(summary.read_bytes())["overall_passed"])
+        self.assertEqual(native.read_bytes(), before)
+
+    def test_invalid_testee_does_not_start_a_native_run(self):
+        for args in [("--testee",), ("--testee", "other"), ("--testee", "rust-out", "extra"), ("--typo",)]:
+            with self.subTest(args=args):
+                self.assertEqual(self.qualify(*args).returncode, 2)
+                self.assertFalse((self.root / "fixture-runs").exists())
 
     def test_failed_build_cannot_reuse_preceding_pass_logs(self):
         result = self.qualify()

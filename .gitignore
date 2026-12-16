@@ -17,6 +17,7 @@
 /prost_tat/target
 /rust_out_person/target
 /rust_out_shared/target
+/tests/rust_out_conformance/target
 /grpc_remap/target
 /parse-leftover/parse-hello-gap/target
 /parse-leftover/parse-hello-delta/target

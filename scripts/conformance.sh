@@ -1,11 +1,29 @@
 #!/usr/bin/env bash
 # Build official conformance_test_runner from the vendored pin and run it
-# against this crate's conformance binary (required ×2, then recommended).
+# against the native testee or Google's Rust program (required ×2, then recommended).
 # Uses cmake's protoc from that same build; does not require system protoc.
 set -euo pipefail
+TESTEE=native
+if (( $# )); then
+  if [[ $# != 2 || $1 != --testee || ( $2 != native && $2 != rust-out ) ]]; then
+    echo 'usage: scripts/conformance.sh [--testee native|rust-out]' >&2
+    exit 2
+  fi
+  TESTEE="$2"
+fi
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-OUT="${CONFORMANCE_OUTPUT_DIR:-$ROOT/target/conformance-out}"
+MANIFEST="$ROOT/Cargo.toml"
+TARGET=conformance
+DEFAULT_OUT="$ROOT/target/conformance-out"
+CARGO_ARGS=(--release)
+if [[ $TESTEE == rust-out ]]; then
+  MANIFEST="$ROOT/tests/rust_out_conformance/Cargo.toml"
+  TARGET=conformance-rust-out
+  DEFAULT_OUT="$ROOT/target/conformance-rust-out"
+  CARGO_ARGS=(--locked)
+fi
+OUT="${CONFORMANCE_OUTPUT_DIR:-$DEFAULT_OUT}"
 OUT_REQ1="$OUT/required_1"
 OUT_REQ2="$OUT/required_2"
 OUT_REC="$OUT/recommended"
@@ -25,10 +43,10 @@ EDITION="2023"
 
 write_summary() {
   python3 "$ROOT/scripts/conformance-report.py" \
-    "$OUT" "$PIN" "$SHA" "$GIT_COMMIT" "$TIMESTAMP" "$EDITION" "$GIT_DIRTY"
+    "$OUT" "$PIN" "$SHA" "$GIT_COMMIT" "$TIMESTAMP" "$EDITION" "$GIT_DIRTY" --testee "$TESTEE"
 }
 
-trap 'write_summary || echo "::error::conformance report incomplete" >&2' EXIT
+trap 'write_summary || echo "::error::$TESTEE conformance failed or incomplete" >&2' EXIT
 
 # Cargo configuration can change both the target directory and the target triple.
 ./scripts/fetch-protobuf.sh
@@ -69,20 +87,22 @@ if grep -rni "edition[_]*2024" "$ROOT/third_party/protobuf/conformance/" 2>/dev/
   exit 1
 fi
 echo "pinned conformance runner has no Edition 2024 cases; max-2023 remains the qualification ceiling"
-BIN="$(cargo build --release --bin conformance --message-format=json-render-diagnostics |
+BIN="$(PROTOC="$PROTOC" cargo build "${CARGO_ARGS[@]}" --manifest-path "$MANIFEST" \
+  --bin "$TARGET" --message-format=json-render-diagnostics |
   python3 -c '
 import json
 import os
 from pathlib import Path
 import sys
 
-manifest = Path("Cargo.toml").resolve()
+manifest = Path(sys.argv[1]).resolve()
+binary = sys.argv[2]
 paths = set()
 for line in sys.stdin:
     message = json.loads(line)
     target = message.get("target", {})
     if (message.get("reason") == "compiler-artifact"
-            and target.get("name") == "conformance" and target.get("kind") == ["bin"]
+            and target.get("name") == binary and target.get("kind") == ["bin"]
             and message.get("executable") and Path(message["manifest_path"]).resolve() == manifest):
         paths.add(message["executable"])
 if len(paths) != 1:
@@ -91,7 +111,7 @@ path = paths.pop()
 if not os.path.isfile(path) or not os.access(path, os.X_OK):
     sys.exit(f"Cargo conformance executable is missing or not executable: {path}")
 print(path)
-')"
+' "$MANIFEST" "$TARGET")"
 echo "using Cargo conformance executable: $BIN"
 
 OVERALL_FAILED=0
