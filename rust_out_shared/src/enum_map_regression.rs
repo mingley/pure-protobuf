@@ -349,3 +349,54 @@ fn cloned_repeated_bytes_and_strings_keep_edits_local() {
         }
     }
 }
+
+#[test]
+fn empty_slots_in_long_runs_survive_fusion_and_edits() {
+    use crate::unittest_rust_proto::{TestRepeatedString, TestRepeatedStringMut};
+    use pbrs::__internal::Private;
+    use pbrs::runtime::{Arena, MessageMutInner, UpbGetArena, UpbGetMessagePtrMut};
+
+    // Interrupt the run 1–8 values after the first 64 entries.
+    // Continue with seven nonempty values per block and a partial tail.
+    for split in 65..=72 {
+        let mut expected = TestRepeatedString::new();
+        for i in 0..97 {
+            let empty = i >= split && (i - split) % 8 == 0;
+            let label = if empty {
+                String::new()
+            } else {
+                format!("λ{i:06}")
+            };
+            let bytes = [0xff, i as u8];
+            expected.repeated_string1_mut().push(label);
+            expected
+                .repeated_bytes11_mut()
+                .push(if empty { &[][..] } else { &bytes[..] });
+        }
+
+        let copy = {
+            let owner = Arena::new();
+            let mut donor = TestRepeatedString::parse(&expected.serialize().unwrap()).unwrap();
+            // The fixture has no generated parent. Transfer its arena and
+            // bind the only remaining mutator to the owner of the pointer.
+            let ptr = donor.get_ptr_mut(Private);
+            owner.fuse(donor.get_arena(Private));
+            drop(donor);
+            let mut fused = TestRepeatedStringMut::from(MessageMutInner { ptr, arena: &owner });
+            let label = fused.repeated_string1().get(split).unwrap();
+            assert_eq!(label.as_bytes(), b"");
+            assert!(fused.repeated_bytes11().get(split).unwrap().is_empty());
+            fused.repeated_string1_mut().set(split, "edit");
+            fused.repeated_bytes11_mut().set(split, b"edit".as_slice());
+            let copy = fused.to_owned();
+            fused.repeated_string1_mut().set(split, "later");
+            fused.repeated_bytes11_mut().set(split, b"later".as_slice());
+            copy
+        };
+        expected.repeated_string1_mut().set(split, "edit");
+        expected
+            .repeated_bytes11_mut()
+            .set(split, b"edit".as_slice());
+        assert_eq!(copy.serialize().unwrap(), expected.serialize().unwrap());
+    }
+}

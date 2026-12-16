@@ -784,7 +784,13 @@ fn append_nonempty<'a>(
     const N: usize = super::arena::BYTE_BLOCK;
     let mut values = [first; N];
     let mut count = 1;
-    for next in values.iter_mut().skip(1) {
+    // A short interruption need not break a block. Only nonempty
+    // payloads need owned headers. Keep the lookahead bounded even
+    // for a single nonempty value followed by a long run of empties.
+    let mut gaps = [0; N];
+    let mut empty = 0;
+    let mut first_gap = *pos;
+    while count < N {
         if buf.get(*pos) != Some(&tag) {
             break;
         }
@@ -793,18 +799,40 @@ fn append_nonempty<'a>(
             break;
         };
         if payload.is_empty() {
-            break;
+            // Preserve the initial allocation pattern. Once the vector
+            // holds a block, each insertion can at most double capacity.
+            // Leave consecutive empty values to the existing run reader.
+            if items.capacity() < N || (empty > 0 && gaps[empty - 1] == count) {
+                break;
+            }
+            if empty == 0 {
+                first_gap = *pos;
+            }
+            gaps[empty] = count;
+            empty += 1;
+        } else {
+            values[count] = payload;
+            count += 1;
         }
         *pos = cursor;
-        *next = payload;
-        count += 1;
     }
+    let start = items.len();
     if count == N {
         arena.append_byte_block(values, items);
     } else {
+        if empty != 0 {
+            *pos = first_gap;
+            count = gaps[0];
+            empty = 0;
+        }
         for payload in values.into_iter().take(count) {
             items.push(FieldKind::Bytes(arena.alloc_bytes(payload.to_vec())));
         }
+    }
+    // Positions count the preceding nonempty values. Restoring them
+    // from right to left moves only the new block, never older fields.
+    for &offset in gaps[..empty].iter().rev() {
+        items.insert(start + offset, FieldKind::Bytes(&EMPTY_BYTES));
     }
 }
 

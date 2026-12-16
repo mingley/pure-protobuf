@@ -1087,6 +1087,43 @@ fn repeated_strings_validate_each_merge_and_retain_complete_values() {
         assert_eq!(message.serialize().unwrap(), prefix);
     }
 
+    // Keep exactly the validated prefix when a bad value comes just
+    // before or after an empty slot. Leave enough input for lookahead.
+    let empty = [10, 0];
+    let suffix = [10, 1, b'z'].repeat(8);
+    for n in 1..=8 {
+        let run = [10, 1, b'a'].repeat(64 + n);
+        for bad in [[10, 1, 255], [10, 127, 42]] {
+            for (before, after) in [(&[][..], &empty[..]), (&empty[..], &[][..])] {
+                let kept = [run.as_slice(), before].concat();
+                let wire = [kept.as_slice(), &bad, after, &suffix].concat();
+                message.clear_and_parse(&[]).unwrap();
+                assert!(message.merge_from_bytes(&wire).is_err());
+                assert_eq!(message.serialize().unwrap(), kept);
+            }
+        }
+    }
+
+    // Multiple isolated gaps, a consecutive pair and noncanonical
+    // zero lengths/tags must all leave the same logical sequence.
+    let prefix = [10, 1, b'p'].repeat(64);
+    for zero in [vec![10, 0], vec![10, 128, 0], vec![138, 0, 0]] {
+        let mut wire = prefix.clone();
+        let mut canonical = prefix.clone();
+        for value in b"abcdefgh" {
+            wire.extend_from_slice(&[10, 1, *value]);
+            canonical.extend_from_slice(&[10, 1, *value]);
+            wire.extend_from_slice(&zero);
+            canonical.extend_from_slice(&empty);
+        }
+        wire.extend_from_slice(&zero);
+        canonical.extend_from_slice(&empty);
+        message.clear_and_parse(&wire).unwrap();
+        message.merge_from_bytes(&suffix).unwrap();
+        canonical.extend_from_slice(&suffix);
+        assert_eq!(message.serialize().unwrap(), canonical);
+    }
+
     // An earlier single header must survive adding a full block.
     message.clear_and_parse(&[10, 1, b'z']).unwrap();
     let block = [10, 1, b'q'].repeat(8);
