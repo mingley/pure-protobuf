@@ -883,9 +883,7 @@ impl Rpc {
             return;
         }
         let hook = self.response_interceptor.clone();
-        let Some(prepared) = self.run_streaming_request(handler).await else {
-            return;
-        };
+        let prepared = self.run_streaming_request(handler).await;
         let Prepared {
             mut respond,
             wire,
@@ -910,7 +908,7 @@ impl Rpc {
             channelz_socket,
             #[cfg(feature = "grpc-web")]
                 web: _,
-        } = *prepared;
+        } = prepared;
         let call_cancel = Arc::clone(cancel.flag());
         hold_cancel(cancel, async move {
             let path_for_labels = observer.as_ref().and_then(|_| path.clone());
@@ -1237,9 +1235,7 @@ impl Rpc {
             let read = self.run_streaming_request(handler);
             BidiDrive::Run {
                 fut: async move {
-                    if let Some(prepared) = read.await {
-                        Self::write_bidi_response(prepared, hook).await;
-                    }
+                    Self::write_bidi_response(read.await, hook).await;
                 },
             }
         }
@@ -1248,16 +1244,14 @@ impl Rpc {
             let hook = self.response_interceptor.clone();
             let read = self.run_streaming_request(handler);
             async move {
-                if let Some(prepared) = read.await {
-                    Self::write_bidi_response(prepared, hook).await;
-                }
+                Self::write_bidi_response(read.await, hook).await;
             }
         }
     }
 
     #[inline(never)]
     fn write_bidi_response<Resp>(
-        prepared: Box<Prepared<Response<Streaming<Resp>>>>,
+        prepared: Prepared<Response<Streaming<Resp>>>,
         hook: Option<crate::interceptor::ResponseHook>,
     ) -> impl Future<Output = ()>
     where
@@ -1287,7 +1281,7 @@ impl Rpc {
             channelz_socket,
             #[cfg(feature = "grpc-web")]
                 web: _,
-        } = *prepared;
+        } = prepared;
         let call_cancel = Arc::clone(cancel.flag());
         hold_cancel(cancel, async move {
             let path_for_labels = observer.as_ref().and_then(|_| path.clone());
@@ -1398,12 +1392,7 @@ impl Rpc {
     }
 
     /// Hand the request stream to `handler`, under the deadline.
-    ///
-    /// `None` means the request was rejected and already answered.
-    fn run_streaming_request<Req, T, F, Fut>(
-        self,
-        handler: F,
-    ) -> impl Future<Output = Option<Box<Prepared<T>>>>
+    fn run_streaming_request<Req, T, F, Fut>(self, handler: F) -> impl Future<Output = Prepared<T>>
     where
         Req: CodecMessage + Send + 'static,
         F: FnOnce(Request<Streaming<Req>>) -> Fut,
@@ -1416,7 +1405,9 @@ impl Rpc {
         let mut inbound = InboundRpc::from_rpc(self);
         async move {
             let outcome = read_streaming_fut(&mut inbound, handler, retain_path).await;
-            Some(box_prepared(inbound, outcome))
+            // The writer consumes the result immediately. Keep the read future
+            // boxed but avoid allocating another box for the handoff.
+            (*inbound).into_prepared(outcome)
         }
     }
 }
@@ -1848,11 +1839,6 @@ impl<F: Future<Output = ()>> Future for BidiDrive<F> {
             BidiDriveProj::Run { fut } => fut.poll(cx),
         }
     }
-}
-
-#[inline(always)]
-fn box_prepared<T>(inbound: Box<InboundRpc>, outcome: Result<T, Status>) -> Box<Prepared<T>> {
-    Box::new((*inbound).into_prepared(outcome))
 }
 
 fn read_streaming_fut<'a, Req, T: 'a, F, Fut>(
