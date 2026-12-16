@@ -6,15 +6,18 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PIN="$(cat "$ROOT/vendor/google/PIN")"
 SHA="$(cat "$ROOT/vendor/google/SHA")"
 DEST="$ROOT/third_party/protobuf"
-if [[ -f "$DEST/version.json" ]] && grep -q '"protoc_version": "35.1"' "$DEST/version.json"; then
-  echo "protobuf $PIN already at $DEST"
-  exit 0
+# A cached version.json does not identify the commit or the code being
+# compiled. Leave local checkouts intact, even when the pin has changed.
+if [[ ! -e "$DEST/.git" ]]; then
+  git clone --depth 1 --branch "$PIN" https://github.com/protocolbuffers/protobuf.git "$DEST"
 fi
-rm -rf "$DEST"
-git clone --depth 1 --branch "$PIN" https://github.com/protocolbuffers/protobuf.git "$DEST"
 got="$(git -C "$DEST" rev-parse HEAD)"
 if [[ "$got" != "$SHA" ]]; then
-  echo "pin mismatch: wanted $SHA got $got" >&2
+  echo "protobuf pin mismatch at $DEST: wanted $SHA got $got. Move the checkout aside or switch to $PIN." >&2
   exit 1
 fi
-echo "fetched $PIN ($SHA) -> $DEST"
+if ! git -C "$DEST" diff --quiet HEAD --; then
+  echo "protobuf has tracked changes at $DEST. Preserve them in a separate checkout before using the pin." >&2
+  exit 1
+fi
+echo "verified protobuf $PIN ($SHA) at $DEST"

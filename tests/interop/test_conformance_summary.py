@@ -224,6 +224,43 @@ printf '%s\\n' "$binary" >> fixture-runs
         self.assertFalse(summary["overall_passed"])
         self.assertEqual([run["status"] for run in summary["runs"].values()], ["not_run"] * 3)
 
+    def test_cached_google_source_must_match_the_pin_and_be_unmodified(self):
+        # Use the real fetch script with an existing local Git checkout.
+        tree = self.root / "third_party/protobuf"
+        driver = tree / "conformance/conformance_rust.rs"
+        driver.write_text("original")
+        (tree / "version.json").write_text('{"protoc_version": "35.1"}')
+
+        def git(*args):
+            return subprocess.check_output(
+                ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "-c", "commit.gpgSign=false", *args], cwd=tree, text=True).strip()
+
+        git("init", "-q")
+        git("add", ".")
+        git("commit", "-qm", "pinned")
+        sha = git("rev-parse", "HEAD")
+        (self.root / "vendor/google/SHA").write_text(sha + "\n")
+        (self.root / "target/conformance-build/.pbrs-protobuf-pin").write_text(f"v35.1 {sha}\n")
+        shutil.copy2(SCRIPT.parent / "fetch-protobuf.sh", self.root / "scripts/fetch-protobuf.sh")
+        result = self.qualify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        runs = (self.root / "fixture-runs").read_bytes()
+
+        driver.write_text("changed")
+        for state in ("edited", "staged", "wrong commit"):
+            if state == "staged":
+                git("add", ".")
+            elif state == "wrong commit":
+                git("commit", "-qm", "some other revision")
+            with self.subTest(state=state):
+                result = self.qualify()
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertEqual(driver.read_text(), "changed")
+                self.assertEqual((self.root / "fixture-runs").read_bytes(), runs)
+                summary = json.loads((self.root / "target/conformance-out/summary.json").read_text())
+                self.assertFalse(summary["overall_passed"])
+
     def test_failed_runner_setup_cannot_reuse_old_summary(self):
         result = self.qualify()
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
