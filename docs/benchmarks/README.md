@@ -17,6 +17,7 @@
 | [SX client · earlier full set against grpc-go](#grpc-go-server) | **8 medians** | 0 Tonic medians | 15/24 pairs vs Tonic, 4/8 medians vs raw h2 |
 | [Google kernel · parse 256 booleans](#google-wire-kernel) | **234 ns** | 556 ns C upb | 2.37× on paired CPU |
 | [Google kernel · write 256 fixed64](#google-wire-kernel) | 209 ns | **175 ns** C upb | C upb |
+| [Google kernel · replace first of 256 fixed64](#google-wire-kernel) | 3.46 ns | **1.63 ns** typed C upb | C upb |
 | [Reflection · 16 ignored fields, p50](#reflection) | 2,729 ns | **1,242 ns** prost-reflect | prost-reflect |
 
 Each row links to the last measured revision for that workload. These are
@@ -47,6 +48,7 @@ Latency at equal load, throughput at a shared p99 limit and independent-host qua
 | C upb 35.1 · parse | CPU | 0/25 | 0/25 | 71/1104 | — |
 | C upb 35.1 · bytes and strings | CPU | 0/23 | 0/23 | 48/1080 | — |
 | C upb 35.1 · write | CPU | 0/4 | 0/4 | 0/48 | — |
+| C upb 35.1 · indexed set | CPU | 0/13 | 0/13 | 0/208 | — |
 | prost-reflect 0.16.5 | p50 | 0/76 | 0/76 | 0/912 | 0/76 |
 | Tonic 0.14.6 · client | throughput | 0/8 | 0/8 | 0/32 | 0/8 |
 | Tonic 0.14.6 · server | throughput | 0/8 | 0/8 | 0/32 | 0/8 |
@@ -217,6 +219,12 @@ The 256-boolean case cleared 2× in 71/72 pairs. C led on both fixed widths.
 pairs per input. The fixed32 interval spans 1× (0.95–1.02×).
 [Six fixed64 loops](../evidence/kernel-fixed-storage/fixed64/README.md)
 each lost all 12 pairs against the current loop.
+
+**Replacing one value.** [Indexed set · `36198bd`](../evidence/kernel-indexed-set/README.md)
+cut the CPU cost of changing the first of 256 fixed64 values from
+101.08 to 3.46 ns. C upb took 3.15 ns through its generic setter and
+1.63 ns through a checked typed pointer. The target table uses the
+typed path across all 13 lengths and positions.
 
 **Packed integers and repeated bytes.** The earlier Rust build uses
 `574b01d`. The timing build changes only the kernel decoder. Parsing

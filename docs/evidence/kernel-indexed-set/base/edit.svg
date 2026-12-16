@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="310"><text x="10" y="18">Callgrind Ir, replace first of 256 fixed64 values, 1024 operations, edit.cg, up to 32 callers</text>
+<g><title>kernel_packed::record_window 1050657</title><rect x="0" y="286" width="1200.0" height="21" fill="rgb(255,177,80)" stroke="white"/><text font-size="11" x="2" y="300">kernel_packed::record_window</text></g>
+<g><title>kernel_packed::edit 1039360</title><rect x="0" y="264" width="1187.0972163132212" height="21" fill="rgb(255,210,80)" stroke="white"/><text font-size="11" x="2" y="278">kernel_packed::edit</text></g>
+<g><title>&lt;pbrs::repeated::RepeatedMut&lt;u64&gt;&gt;::set::&lt;u64&gt; 970752</title><rect x="0" y="242" width="1108.7371044974716" height="21" fill="rgb(255,132,80)" stroke="white"/><text font-size="11" x="2" y="256">&lt;pbrs::repeated::RepeatedMut&lt;u64&gt;&gt;::set::&lt;u64&gt;</text></g>
+<g><title>0x0000000000162b40 835584</title><rect x="0" y="220" width="954.355988681368" height="21" fill="rgb(255,154,80)" stroke="white"/><text font-size="11" x="2" y="234">0x0000000000162b40</text></g>
+<g><title>pbrs::runtime::array::kernel_array_push::&lt;u64&gt; 29696</title><rect x="954.355988681368" y="220" width="33.91706332323489" height="21" fill="rgb(255,236,80)" stroke="white"/><text font-size="11" x="956.355988681368" y="234">pbr</text></g>
+<g><title>pbrs::runtime::layout::release_bytes 9216</title><rect x="988.2730520046028" y="220" width="10.525985169279794" height="21" fill="rgb(255,216,80)" stroke="white"/><text font-size="11" x="990.2730520046028" y="234"></text></g>
+<g><title>&lt;pbrs::runtime::layout::MessagePtr&lt;kernel_packed::generated::Batch&gt;&gt;::get_or_create_mutable_array_at_index 32768</title><rect x="1108.7371044974716" y="242" width="37.425725046328154" height="21" fill="rgb(255,228,80)" stroke="white"/><text font-size="11" x="1110.7371044974716" y="256">&lt;pbr</text></g>
+</svg>

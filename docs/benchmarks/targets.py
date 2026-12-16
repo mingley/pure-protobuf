@@ -189,11 +189,21 @@ def kernel_writes():
         yield name, label, pairs[name], harness["CASES"][name]
 
 
+def indexed_set():
+    reader = run_path(str(EVIDENCE / "kernel-indexed-set/timing.py"))
+    costs = reader["measured"]()
+    for n, op in reader["EDITS"]:
+        # A checked typed pointer is the closer peer to a generated fixed64 accessor.
+        pairs = [(row["new"], row["typed"]) for row in costs[n, op]]
+        yield "C upb 35.1 · indexed set", "CPU", f"fixed64 {n} set {op}", pairs
+
+
 def kernel():
     for label, case, pairs, _ in kernel_parses(include_controls=True):
         yield f"C upb 35.1 · {label}", "CPU", case, pairs
     for _, label, pairs, _ in kernel_writes():
         yield "C upb 35.1 · write", "CPU", label, pairs
+    yield from indexed_set()
 
 
 def kernel_tables():

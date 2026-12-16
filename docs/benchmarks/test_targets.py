@@ -70,6 +70,22 @@ class Targets(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "duplicate run"):
                 list(targets.string_inputs())
 
+    def test_indexed_set_pairs_use_typed_c_and_check_wire(self):
+        folder = targets.EVIDENCE / "kernel-indexed-set"
+        with gzip.open(folder / "timing.json.gz", "rt") as f:
+            data = json.load(f)
+        cases = {case: pairs for _, _, case, pairs in targets.indexed_set()}
+        self.assertEqual(len(cases), 13)
+        self.assertEqual({len(pairs) for pairs in cases.values()}, {16})
+        for n, op in [(1, "0"), (256, "128"), (2048, "cycle")]:
+            raw = {arm: ns / count for (b, size, index, count, arm), (ns, _) in data["rows"]
+                   if (b, size, index) == (0, n, op)}
+            self.assertEqual(cases[f"fixed64 {n} set {op}"][0], (raw["new"], raw["typed"]))
+        data["wire"][0][-1] = "0" * 64
+        with patch.object(gzip, "open", return_value=StringIO(json.dumps(data))):
+            with self.assertRaisesRegex(ValueError, "wire checks"):
+                list(targets.indexed_set())
+
     def test_overlapping_packed_reads_use_only_the_latest_complete_run(self):
         old, recent = targets.packed_runs()
         rows = list(targets.packed())
