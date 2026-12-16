@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Regenerate `pbrs` bindings to [skip temporary input views](docs/evidence/sx-child-windows/README.md)
+  on directly stored eager children with singular scalar fields. On
+  shared SX `Nested`, parsing and reading all fields took 9.46% less
+  time at p50 in local paired rechecks. Existing bindings still work.
+- Google's Rust bindings using the `pbrs` kernel now [write packed
+  fixed-width fields and booleans](docs/evidence/kernel-packed/README.md)
+  straight into the output. Encoding 256 packed `fixed32` values took
+  two heap requests, down from ten.
+- The `pbrs-grpc` client [sizes its upload buffer](docs/evidence/cl-09a/README.md)
+  to the channel. At default depth the initial buffer in the generated
+  Greeter client fell from 4,608 to 1,152 bytes. Concurrent refill during
+  the fallback drain can require one extra growth.
+- The `pbrs-grpc` server [saves one allocation per client-streaming
+  or bidirectional RPC](docs/evidence/sv-09a/README.md). The handler
+  passes the result directly to the writer. Stack use can increase
+  during polling. The on-wire protocol and public APIs are unchanged.
 - `pbrs` now [skips a large prefix](docs/evidence/sx-final-bytes/README.md)
   when the last `bytes` field would otherwise require a new copy of
   the full input slice. SX `Large` retained **98,376 fewer heap bytes**

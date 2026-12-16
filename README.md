@@ -9,6 +9,11 @@ and the HTTP/2 transport independently.
 <a id="performance-and-stack-selection"></a>
 ## Benchmarks
 
+[**SX codec results · Dec 16**](docs/evidence/sx-child-windows/README.md#standard-sx-results)
+pbrs led Prost 0.14.6 in all 10 cases on reconstructed inputs. Two reached
+3× in both driver orders. [Full reads](docs/evidence/sx-child-windows/README.md#generated-api-results)
+and [kernel vs. C upb](docs/evidence/kernel-packed/upb-write/README.md) show where pbrs still trails.
+
 ### Protobuf vs. Prost 0.14.4
 
 **Dec 14, 2026 · [`754d694`](docs/evidence/readme-20261214/README.md#protobuf-with-owned-output).**
@@ -47,7 +52,7 @@ With TLS, the native server took **1.50×** as long at p99 for four replies.
 each server won four pairs. These single-host runs measure fixed concurrency.
 [Generator lag](docs/evidence/grpc-endpoints-20261214/README.md#scheduled-load) prevented a matched-rate comparison.
 
-[All 140 protobuf comparisons](docs/evidence/readme-20261214/README.md#all-28-message-fixtures) · [gRPC CPU and allocations](docs/evidence/grpc-endpoints-20261214/README.md#plaintext) · [Reproduce both](docs/benchmarks/running.md) · [SX results](docs/benchmarks.md#sx-results) · [Other workloads](docs/benchmarks.md)
+[All 140 protobuf comparisons](docs/evidence/readme-20261214/README.md#all-28-message-fixtures) · [gRPC CPU and allocations](docs/evidence/grpc-endpoints-20261214/README.md#plaintext) · [Reproduce both](docs/benchmarks/running.md) · [SX and other workloads](docs/benchmarks.md)
 
 <a id="quick-start-install-generate-use"></a>
 ## Quick start

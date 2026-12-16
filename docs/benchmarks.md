@@ -2,7 +2,7 @@
 
 ## SX results
 
-**December 15, 2026 · local dev-loop · [Reproduce](../bench/sx/README.md) · [Coverage of all 50 cases](gap-audit.md#sx-benchmark-coverage)**
+**December 16, 2026 · local dev-loop · [Reproduce](../bench/sx/README.md) · [Coverage of all 50 cases](gap-audit.md#sx-benchmark-coverage)**
 
 With 128 in flight on one server core, [pbrs-grpc at `3f13d5a`](evidence/sx-server/README.md)
 handled **1.63–2.59× Tonic 0.14.9's throughput** across unary and
@@ -20,20 +20,20 @@ exchanges/s against Tonic's 28,622. In [six more pairs](evidence/sx-client-strea
 pbrs won three. Its median rate remained lower despite fewer client
 instructions in separate profiles. The native SX client remains untested.
 
-[pbrs at `65de24d`](evidence/sx-count-read/README.md#standard-sx-results)
+[pbrs at `853f2df`](evidence/sx-child-windows/README.md#standard-sx-results)
 led Prost 0.14.6 in **10/10 Rust codec cases and 60/60 paired repeats**
-on [reconstructed SX inputs](evidence/sx-codec/README.md#reproduce-and-interpret).
-**15/60 pairs reached 3×.** Only `Numbers` decode and encode did so by
-median in both orders. `Large` encode measured **2.928× and 3.004×**
-using a parsed message and a reusable output buffer.
+on reconstructed SX inputs. **17/60 pairs reached 3×.** Only `Numbers`
+decode and encode did so by median in both orders. Its packed arrays
+can stay unread. `Large` encode measured **2.94–3.07×** on unchanged
+messages with a reusable buffer. `Large` decode was closest at
+**1.10–1.18×**, followed by `Nested` decode at **1.17–1.18×**.
 
-`Nested` decode was closest at **1.09–1.14×**. `Large` decode took
-**234–238 µs** against Prost's **272–277 µs** (1.16×).
-
-[Reading every field](evidence/sx-count-read/README.md#timing-the-generated-api)
-changes the result. On `Large`, slice parse and drop favored pbrs at
-**241 vs 259 µs** p50. Include the read and Prost led **275 vs 287 µs**.
-On shared input the full read was **281 vs 283 µs** in Prost's favor.
+[Reading every field](evidence/sx-child-windows/README.md#generated-api-results)
+changes the result. Skipping temporary shared views cut `Nested`
+full-read p50 by **9.46%** in two paired rechecks. In the separate
+three-driver screen pbrs still took **862 ns vs Prost's 691 ns**.
+The wider change slowed `Large` slice forwarding, so its parser
+retains the existing views.
 
 The new [packed `uint32` reader](evidence/sx-count-read/README.md#where-the-requests-went)
 cut first-read requests from **1,025 to 1,000**. It lowered first-read
@@ -55,8 +55,24 @@ and [edit](evidence/sx-record-edit/README.md) comparisons. The
 [1,024-byte string write control](evidence/sx-strings-runs/screen/README.md#what-changed-for-writes)
 also remains open.
 
-[Previous codec results](evidence/sx-codec/README.md) ·
+[Earlier codec results](evidence/sx-count-read/README.md#standard-sx-results) ·
 [Cost of reading the packed counts](evidence/sx-record-counts/README.md)
+
+## Cost of a new RPC and a packed message
+
+**December 16, 2026 · local dev-loop** · [gRPC compatibility checks](evidence/sv-09a/README.md#compatibility-checks)
+
+| Operation | Previous pbrs | Updated pbrs | What to watch |
+| --- | ---: | ---: | --- |
+| [Client upload buffer](evidence/cl-09a/README.md), default queue | 4,608 B | 1,152 B | Initial buffer only. Concurrent refill can cost one extra growth. |
+| [New upload / bidi RPC](evidence/sv-09a/README.md), server allocations | 8 / 9 | 7 / 8 | Poll frames grew by 704 / 3,856 B. Timing was inconclusive. |
+| [Kernel re-encode](evidence/kernel-packed/README.md), 256 packed fixed32 | 719 ns | 375 ns | CPU per write on a parsed Google-generated Rust message. |
+
+In a [separate timed run against C upb](evidence/kernel-packed/upb-write/README.md),
+the Rust kernel led on booleans at **1.19×**. C upb led on fixed32,
+fixed64 and mixed arrays. The target is 1.5× on each. The server
+allocation savings occur once per RPC. SX counts exchanges on open
+streams, so the setup savings cannot explain its throughput results.
 
 ## Prost and Tonic results
 

@@ -10469,6 +10469,94 @@
    "relates": []
   },
   {
+   "id": "UK-07a",
+   "title": "Write packed fixed-width values directly from Google Rust arrays",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/runtime/encode.rs",
+    "tests/upb_kernel.rs",
+    "rust_out_shared/"
+   ],
+   "write": [
+    "src/runtime/encode.rs",
+    "docs/evidence/kernel-packed/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure the size and write cost of fixed arrays through generated rust_out bindings. Remove the temporary packed buffer where the length is known.",
+   "accept": [
+    "Preserve wire bits, signed values, wide tags, empty omission, suffixes and varint boundaries. Cross-check C upb and verify requests, bytes, CPU, instructions, p50 and p99 against the previous kernel. Separate C peer timing from Rust before and after."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Local dev-loop, 02bdb9d with the encoder in 5c3928b4b32e64315ba9a011c748c9665ff92633. Replay docs/evidence/kernel-packed/replay.sh. All 72 wire and allocation controls passed. For 256 fixed32 values calls went from 10 to 2 allocation requests and 719 to 375 CPU ns. Variable-width integers keep the existing growth pattern. All 20 shared suites passed at 853f2df.",
+    "The separate C upb re-encode screen at docs/evidence/kernel-packed/upb-write/README.md favored pbrs for booleans only. All four shapes missed 1.5x. UK-07 stays open for nested messages, maps and other packing work."
+   ]
+  },
+  {
+   "id": "UK-07b",
+   "title": "Locate the fixed-width write gap against C upb",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07a"
+   ],
+   "read": [
+    "docs/evidence/kernel-packed/upb-write/",
+    "src/runtime/encode.rs",
+    "src/runtime/layout.rs",
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/kernel-fixed-storage/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Compare contiguous fixed-width storage with the current per-slot conversion on identical generated messages in a disposable build. Quantify storage, output allocation and copy costs independently before changing production layout.",
+   "accept": [
+    "Run all 72 wire controls and the same four paired C upb writes. Cover mixed widths, endian conversion, mutation, indexed reads, clone, drop, nested fields and retained bytes. Record CPU, p50, p99, instructions and heap traffic. Keep the current representation unless end-to-end operations and controls justify a separate implementation card."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "pending",
+   "evidence": []
+  },
+  {
    "id": "UK-08",
    "title": "Implement extensions for the official path",
    "lane": "UK",
@@ -17608,6 +17696,53 @@
    "reviewer": "coordinator"
   },
   {
+   "id": "SV-09a",
+   "title": "Pass completed streaming request results directly to the writer",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "pbrs-grpc/src/server/rpc.rs",
+    "pbrs-grpc/tests/server_terminal_accounting.rs",
+    "pbrs-grpc/tests/sv09_streaming.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/server/rpc.rs",
+    "docs/evidence/sv-09a/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Avoid the intermediate heap box after the handler finishes a client-streaming or bidirectional RPC.",
+   "accept": [
+    "Measure allocations, instructions, boxed future sizes, stack tradeoffs and timing of new RPCs. Check unary and download controls, cancellation, deadlines and terminal status. Keep open-stream exchange rates separate."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "interop",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C3",
+    "D3",
+    "D4"
+   ],
+   "relates": [
+    "SV-09"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Local dev-loop at 02bdb9d plus the server code in 853f2df652b9b653a7fe8ed7b6a24873a13f4882. Replay docs/evidence/sv-09a/README.md. Upload allocations fell from 8 to 7 and bidi from 9 to 8. Boxed futures did not grow. Both versions passed the 100 KiB stack probe, but poll frames grew 704 and 3,856 bytes.",
+    "Timing controls varied too much for a speed claim. Keep SV-09 open for the broader ledger, stack cost and sustained RPC comparisons. Integrated deadline, terminal accounting, hostile and grpc-go checks passed."
+   ]
+  },
+  {
    "id": "CL-08",
    "title": "Match or beat tonic bytes per RPC on the prost path",
    "lane": "CL",
@@ -17704,6 +17839,55 @@
    ],
    "relates": [
     "SB-01"
+   ]
+  },
+  {
+   "id": "CL-09a",
+   "title": "Size live upload scratch to the client queue",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/stream.rs",
+    "pbrs-grpc/tests/policy_retry/",
+    "pbrs-grpc/tests/byte_budget_public.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/streaming.rs",
+    "pbrs-grpc/src/stream.rs",
+    "docs/evidence/cl-09a/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Reduce initial scratch requests on bounded channels without capping the number of messages that one drain may receive.",
+   "accept": [
+    "Exercise generated uploads and bidi calls with queue depths above and below a burst. Preserve retry handoff, cancellation, backpressure and non-channel inputs. Quantify growth with a refilling producer after cooperative budget exhaustion."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "interop",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C1",
+    "C3",
+    "D1"
+   ],
+   "relates": [
+    "CL-09"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Local dev-loop at 02bdb9d plus the changes in 23b0d9ff6ad74d4a513df589745f4b22d87d39a6. See docs/evidence/cl-09a/README.md. At depth 16 both generated calls requested 1,152 instead of 4,608 initial bytes. Forced concurrent refills can cost one extra growth to 64 items. Capping each drain at queue depth changed batching and was rejected.",
+    "Retry, byte budget, bidirectional completion, hostile and grpc-go checks passed on the integrated source. The initial buffer measurement does not establish stream throughput or total allocation parity."
    ]
   },
   {
@@ -24372,6 +24556,7 @@
    "write": [
     "src/codegen.rs",
     "src/codegen/parse.rs",
+    "src/codegen/config.rs",
     "src/codegen/boxed.rs",
     "src/codegen/bytes.rs",
     "src/generated/",
@@ -24379,7 +24564,8 @@
     "docs/evidence/sx-child-windows/",
     "docs/benchmarks.md",
     "docs/gap-audit.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "tests/proof/ordered_maps/current-default.json"
    ],
    "deliverable": "Measure the cost of creating a shared Wire window in eager child merges when the emitted child parser only reads scalars from the slice. Start with a scratch consumer. Qualify a narrow generator change only if the compiler can prove eligibility, compatibility holds and controls pass. Preserve sharing for children that can retain backing data.",
    "accept": [
@@ -24407,8 +24593,13 @@
     "PK-33",
     "PK-32"
    ],
-   "status": "pending",
-   "evidence": []
+   "status": "done",
+   "evidence": [
+    "Local dev-loop. Generator 0a6dabd0d83ee60ab9e96b561a4b95dc9f20223f vs 02bdb9dc225729ac5deb47cb9ce645f902c709a7. Replay python3 -B docs/evidence/sx-child-windows/compare_windows.py and the paired rechecks in that directory. Shared Nested parse and read used 8.43% fewer instructions and p50 fell 9.46% in two 12-pair rechecks. All 64 request and byte counts and 16 retention checks matched. All 18 dev-loop controls passed.",
+    "Keep the window for cold storage. Omitting it in Record also helped shared instructions but slowed Large slice forwarding and edits with absent leaves. See docs/evidence/sx-child-windows/README.md for controls and separate SX scores.",
+    "At 853f2df the generated consumers, old parent, MSRV parser tests, thumb alloc-only, regeneration and pinned v35.1 conformance passed. Ordered-map source hashes had drifted on main. Reproduced both generators, reviewed three changed sections and refreshed only the current control in 8f0c3ae. The historical control is unchanged."
+   ],
+   "implementer": "Codex"
   },
   {
    "id": "SB-34b",
