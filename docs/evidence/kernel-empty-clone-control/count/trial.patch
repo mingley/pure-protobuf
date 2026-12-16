@@ -1,0 +1,26 @@
+--- a/src/runtime/layout.rs
++++ b/src/runtime/layout.rs
+@@ -486,13 +486,16 @@
+
+ fn clone_array_items(source: &[FieldKind], arena: &Arena) -> Vec<FieldKind> {
+     if let Some(FieldKind::Bytes(first)) = source.first() {
+-        // Only a run of the static empty header can be copied verbatim.
+-        if std::ptr::eq(*first, &EMPTY_BYTES)
+-            && source[1..]
+-                .iter()
+-                .all(|v| matches!(v, FieldKind::Bytes(p) if p == first))
+-        {
+-            return source.to_vec();
++        // Reject a mixed first block early. Count exact static-header
++        // matches in the rest without a loop exit on each comparison.
++        if std::ptr::eq(*first, &EMPTY_BYTES) {
++            let same = |v: &FieldKind| matches!(v, FieldKind::Bytes(p) if p == first);
++            let (prefix, tail) = source.split_at(source.len().min(BYTE_BLOCK));
++            if prefix[1..].iter().all(same)
++                && tail.iter().filter(|v| same(v)).count() == tail.len()
++            {
++                return source.to_vec();
++            }
+         }
+         if source.len() >= BYTE_BLOCK {
+             return clone_byte_items(source, arena);
