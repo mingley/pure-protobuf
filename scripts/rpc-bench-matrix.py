@@ -1607,6 +1607,10 @@ def generate_comparison_tables(all_runs: List[Dict]) -> Tuple[Dict[str, Any], st
     """
     records = []
     for run in all_runs:
+        # Keep warmup in the raw report, but never select it as a baseline.
+        # Peer reports without a warmup marker remain eligible.
+        if (run.get("start_end") or {}).get("warmup_completed") is False:
+            continue
         s_peer = run.get("server_peer", "unknown")
         c_peer = run.get("client_peer", run.get("transport", "unknown"))
         sc = run.get("scenario", {})

@@ -90,6 +90,30 @@ native and Tonic stacks in one process and print the tables and gate results.
 The harness saves the report even when a fairness or performance gate returns a failure.
 Inspect failing rows before drawing conclusions from short smoke timings.
 
+### Read streaming results
+
+Each streaming round in `smoke` and `client` completes **one RPC**.
+JSON `throughput_qps` measures successful RPCs per second. To reproduce
+the CLI rate, divide the count below by `metrics.duration_nanos / 1e9` and
+round to the nearest integer. The gate uses the best rate after warmup.
+
+| Quick workload | Messages sent / received | CLI unit | Count in `metrics` |
+| --- | ---: | --- | --- |
+| Download | 1 / 20 | messages/s | `messages_received` |
+| Upload | 20 / 1 | messages/s | `messages_sent` |
+| Ping-pong | 8 / 8 | round trips/s | `messages_received` |
+
+Only the download replies and upload requests carry 1 KiB payloads.
+Byte counts exclude control fields and framing. Round zero is the warmup.
+The [matrix](../../scripts/rpc-bench-matrix.py) keeps it in the raw JSON
+and skips rows with `start_end.warmup_completed` set to `false` in both
+endpoint tables. Quick mode has one measured streaming round per transport.
+
+Older streaming reports, including [`6892ee6`](https://github.com/mingley/pure-protobuf/commit/6892ee61ae4128dfc67a209dfc7bb79742f556ce),
+counted messages or pairs as RPCs and included warmup in comparisons.
+Check the revision before combining reports. The separate `load` command
+already counts successful RPCs through drain.
+
 ### Check which libraries ran
 
 The [benchmark lockfile](../../rpc-bench/Cargo.lock) selects the exact

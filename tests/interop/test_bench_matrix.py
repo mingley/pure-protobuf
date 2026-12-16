@@ -467,6 +467,21 @@ class CpuCapacityTest(unittest.TestCase):
 
 
 class BenchmarkReportTest(unittest.TestCase):
+    def test_exclude_warmup_from_both_endpoint_tables_only(self):
+        rows = [
+            {"server_peer": "native", "client_peer": "native",
+             "scenario": {"id": "upload"}, "metrics": {"throughput_qps": qps},
+             "start_end": {"warmup_completed": warmed}}
+            for qps, warmed in [(100, False), (200, True)]
+        ]
+        # Some peer reports have no explicit warmup phase.
+        rows.append({"scenario": {"id": "unary"}, "metrics": {"throughput_qps": 300}})
+        tables, _ = bench_matrix.generate_comparison_tables(rows)
+        for axis in ("client_efficiency", "server_efficiency"):
+            rates = [r["throughput_qps"] for group in tables[axis] for r in group["results"]]
+            self.assertCountEqual(rates, [200, 300])
+        self.assertEqual(len(rows), 3)
+
     def test_successful_client_exit_without_report_fails_the_cell(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             fake = Path(temp_dir) / "fake-peer"

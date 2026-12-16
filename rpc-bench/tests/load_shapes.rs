@@ -2,6 +2,7 @@
 //! a loopback server with zero failures, and rejects invalid flag mixes.
 //! Fails if any cell errors, reports failures/timeouts, or accepts invalid
 //! TLS pairs, TLS on plaintext loopback, or BenchmarkService flag mixes.
+//! The quick client also checks streaming RPC and message counts on both transports.
 
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -734,4 +735,82 @@ fn generator_control_keeps_the_seeded_schedule_and_marks_a_truncated_prefix() {
         offered,
         m["dispatched_tasks"].as_u64().unwrap() + m["rejected_tasks"].as_u64().unwrap()
     );
+}
+
+#[test]
+fn quick_client_counts_one_rpc_per_streaming_round() {
+    let binary = env!("CARGO_BIN_EXE_rpc-bench");
+    let mut server = StopServer(
+        Command::new(binary)
+            .args([
+                "server",
+                "--transport=native",
+                "--port=0",
+                "--timeout-secs=60",
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("start loopback peer"),
+    );
+    let port = read_ready_port(&mut server.0);
+    for transport in ["native", "tonic"] {
+        let out = Command::new(binary)
+            .args([
+                "client",
+                "--quick",
+                "--shape=stream,ping_pong,upload",
+                "--json",
+            ])
+            .arg(format!("--server_addr=127.0.0.1:{port}"))
+            .arg(format!("--transport={transport}"))
+            .env_remove("BENCH_REPORT_PATH")
+            .output()
+            .expect("run quick streaming client");
+        assert!(
+            out.status.success(),
+            "{transport}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // The client prints human-readable summaries around the JSON object.
+        let text = String::from_utf8(out.stdout).expect("client stdout");
+        let start = text.find('{').expect("report start");
+        let end = text.rfind('}').expect("report end");
+        let report: serde_json::Value =
+            serde_json::from_str(&text[start..=end]).expect("client report");
+        let runs = report["runs"].as_array().expect("benchmark runs");
+        assert_eq!(runs.len(), 6);
+        for (shape, sent, received, request, response) in [
+            ("server_streaming", 1, 20, 0, 1024),
+            ("bidi_streaming", 8, 8, 0, 0),
+            ("client_streaming", 20, 1, 1024, 0),
+        ] {
+            for round in 0..2 {
+                let run = runs
+                    .iter()
+                    .find(|r| {
+                        r["scenario"]["rpc_type"] == shape
+                            && r["config"]["repetition_index"] == round
+                    })
+                    .unwrap_or_else(|| panic!("missing {transport} {shape} round {round}"));
+                assert_eq!(run["transport"], transport);
+                let m = &run["metrics"];
+                assert_eq!(m["attempted_rpcs"], 1);
+                assert_eq!(m["successful_rpcs"], 1);
+                assert_eq!(m["failed_rpcs"], 0);
+                assert_eq!(run["start_end"]["warmup_completed"], round != 0);
+                assert_eq!(run["scenario"]["request_size_bytes"], request);
+                assert_eq!(run["scenario"]["response_size_bytes"], response);
+                assert_eq!(m["messages_sent"], sent);
+                assert_eq!(m["messages_received"], received);
+                assert_eq!(m["bytes_sent"], sent * request);
+                assert_eq!(m["bytes_received"], received * response);
+                assert_eq!(m["duration_nanos"], run["start_end"]["duration_nanos"]);
+                let ns = m["duration_nanos"].as_f64().expect("duration");
+                let qps = m["throughput_qps"].as_f64().expect("RPC/s");
+                // Allow floating-point roundoff through the JSON conversion.
+                assert!((qps * ns / 1e9 - 1.0).abs() < 1e-12, "{m}");
+            }
+        }
+    }
 }

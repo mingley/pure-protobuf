@@ -26,6 +26,10 @@ It implements parts of the
   `grpc.testing` protobuf structures over gRPC. It does not hide unsupported
   fields behind adapters.
 
+For local `smoke` and `client` results, see [how to read streaming
+rates](../docs/benchmarks/running.md#read-streaming-results). Each stream
+is one RPC. The CLI also reports messages or round trips per second.
+
 ## Load runs
 
 For a source-pinned release build, run from a clean checkout:

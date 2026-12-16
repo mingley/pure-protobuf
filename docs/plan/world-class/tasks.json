@@ -28215,6 +28215,54 @@
    ]
   },
   {
+   "id": "SB-27t",
+   "title": "Count completed streaming RPCs and separate warmup in comparison tables",
+   "lane": "SB",
+   "milestone": "M0",
+   "size": "S",
+   "priority": "P1",
+   "executor": "small",
+   "status": "done",
+   "implementer": "Codex",
+   "depends_on": [
+    "SB-27s"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "rpc-bench/src/process.rs",
+    "scripts/rpc-bench-matrix.py"
+   ],
+   "write": [
+    "rpc-bench/src/process.rs",
+    "rpc-bench/src/report.rs",
+    "rpc-bench/tests/load_shapes.rs",
+    "scripts/rpc-bench-matrix.py",
+    "tests/interop/test_bench_matrix.py",
+    "docs/benchmarks/running.md",
+    "rpc-bench/README.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Separate RPC counts from messages and ping-pong pairs. Preserve streaming CLI units and thresholds. Exclude explicit warmup rows from both endpoint comparisons.",
+   "accept": [
+    "Verify native and Tonic clients against a live peer for upload, download and ping-pong. Check directions, payloads, rates and warmup. Keep raw warmup rows and peer reports without the marker."
+   ],
+   "checks": [
+    "rpc-bench-tests",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "BM-03"
+   ],
+   "evidence": [
+    "At 6892ee6 the CLI test saw 20 attempted RPCs instead of 1. The first round also claimed warmup had completed. The matrix regression included a marked warmup in the server table.",
+    "SB-27t on 6892ee6. Run cargo test --locked --manifest-path rpc-bench/Cargo.toml --test load_shapes quick_client_counts_one_rpc_per_streaming_round and python3 -B -m unittest discover -s tests/interop -p test_bench_matrix.py. All 227 Rust harness and 43 matrix tests passed. The native server with both CLI transports produced four raw calls and two distinct post-warmup results per shape. The debug smoke confirmed 12 streaming records and all six CLI rates. It missed the large unary and download timing gates. No speed claim."
+   ]
+  },
+  {
    "id": "PK-32i",
    "title": "Stabilize generated size calculations across code placements",
    "status": "done",

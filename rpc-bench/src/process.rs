@@ -1222,22 +1222,20 @@ pub fn make_streaming_run(
     let now = SystemTime::now();
     let start_time = now - dur;
 
-    let mut metrics = RpcMetrics::new(count, count, 0, dur_nanos);
+    // Each round drains one RPC through its final status. The CLI gate
+    // measures messages or lockstep pairs, while JSON QPS counts RPCs.
+    let mut metrics = RpcMetrics::new(1, 1, 0, dur_nanos);
     metrics.timeouts = Some(0);
-    metrics.throughput_qps = Some(rate(count, dur) as f64);
-    if rpc_type == "server_streaming" {
-        metrics.messages_received = Some(count);
-        metrics.bytes_received = Some(count * STREAM_SIZE as u64);
-    } else if rpc_type == "client_streaming" {
-        metrics.messages_sent = Some(count);
-        metrics.bytes_sent = Some(count * STREAM_SIZE as u64);
-    }
-
-    let (req_size, resp_size) = match rpc_type {
-        "server_streaming" => (64, STREAM_SIZE as usize),
-        "client_streaming" => (STREAM_SIZE as usize, 64),
-        _ => (0, 0),
+    let (sent, received, req_size, resp_size) = match rpc_type {
+        "server_streaming" => (1, count, 0, STREAM_SIZE as usize),
+        "client_streaming" => (count, 1, STREAM_SIZE as usize, 0),
+        "bidi_streaming" => (count, count, 0, 0),
+        _ => unreachable!("unknown streaming shape {rpc_type}"),
     };
+    metrics.messages_sent = Some(sent);
+    metrics.messages_received = Some(received);
+    metrics.bytes_sent = Some(sent * req_size as u64);
+    metrics.bytes_received = Some(received * resp_size as u64);
 
     BenchmarkRun {
         schema_version: REPORT_SCHEMA_VERSION.to_string(),
@@ -1270,7 +1268,7 @@ pub fn make_streaming_run(
             start_time_rfc3339: format_rfc3339(start_time),
             end_time_rfc3339: format_rfc3339(now),
             duration_nanos: dur_nanos,
-            warmup_completed: true,
+            warmup_completed: round_idx > 0,
             early_termination: false,
             termination_reason: None,
         },

@@ -142,6 +142,14 @@ Production transport uses the [in-tree backend derived from `h2` 0.4.19](../pbrs
 
 ### Endpoint performance
 
+**Counting streaming RPCs.** At [`6892ee6`](https://github.com/mingley/pure-protobuf/commit/6892ee61ae4128dfc67a209dfc7bb79742f556ce),
+a quick upload of 20 messages reported 20 RPCs. SB-27t separates RPCs
+from messages and pairs in [`smoke` and `client`](benchmarks/running.md#read-streaming-results)
+and excludes warmup from the endpoint tables. Process CPU for a whole
+session still cannot identify the cost of a single round. Use the separate
+[`load` measurements](benchmarks/running.md#collect-separate-endpoint-measurements)
+for endpoint comparisons.
+
 **Verifying versions.** SB-27s fixes stale `rpc-bench` report fields
 identified in the [RX-10l smoke](evidence/rx-10l/README.md#how-much-did-the-observer-change).
 Native and Tonic clients now record the versions selected by the benchmark
