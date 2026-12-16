@@ -11148,6 +11148,62 @@
    ]
   },
   {
+   "id": "UK-07p",
+   "title": "Reserve packed integer slots for a proven single-byte tail",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07k"
+   ],
+   "read": [
+    "src/runtime/decode.rs",
+    "docs/benchmark-contract.md",
+    "docs/evidence/kernel-packed-decode/",
+    "docs/evidence/kernel-empty-bytes/"
+   ],
+   "write": [
+    "src/runtime/decode.rs",
+    "tests/upb_kernel/decode.rs",
+    "docs/evidence/kernel-packed-decode/short-tail/",
+    "docs/benchmarks.md",
+    "docs/benchmarks/README.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py"
+   ],
+   "deliverable": "Remove avoidable vector growth in Google-generated packed integer parsing, including lists starting with a wide value.",
+   "accept": [
+    "Compare Batch::parse and drop with C upb 35.1. Keep 72 canonical inputs, 189 splits and test field 7 at multiple lengths and wide-value positions.",
+    "Check malformed tails, earlier partial values, conversion, native and shared tests. Require a 2% target improvement, at most 1% control instruction growth, no heap increase and no repeatable slowdown."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "a1d77f9 from 1179b66. Run python3 -B docs/evidence/kernel-packed-decode/short-tail/check.py and bash docs/evidence/kernel-packed-decode/short-tail/replay.sh with a fresh directory and --check. Tested 72 canonical messages, 189 splits, 172 field 7 controls and 1,080 balanced process blocks.",
+    "Packed int64 parsing took 201 ns for 64 one-byte values vs 259 ns before and 199 ns in C upb. At 256 values the Rust kernel used seven allocation requests vs thirteen and reached 1.42x C by median. No integer case cleared 2x. Check middle-wide inputs and short-list storage separately.",
+    "Native v35.1, 294 Rust tests and 248 shared tests passed. The Google-generated conformance report matches 941864b with 2,796 binary/JSON skips on each pass and the same recommended UTF-8 extension failure. UK-08 remains open."
+   ]
+  },
+  {
    "id": "UK-07k",
    "title": "Choose the packed integer conversion once and share repeated empty headers",
    "lane": "UK",

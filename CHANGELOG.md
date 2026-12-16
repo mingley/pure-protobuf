@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The Google-generated Rust kernel now reserves packed integer storage
+  once when it can prove the element count. For [256 one-byte int64s](docs/evidence/kernel-packed-decode/short-tail/README.md)
+  allocation requests fell from 13 to 7. A malformed merge still
+  retains complete values before the error.
+
 - Regenerating with `owned_message_fields(true)` avoids temporary shared
   input views for short children whose strings fit inline. On the
   [SX Nested full read](docs/evidence/sx-inline-strings/README.md),

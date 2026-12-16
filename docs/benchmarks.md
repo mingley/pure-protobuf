@@ -101,7 +101,7 @@ also remains open.
 | [Kernel re-encode](evidence/kernel-packed-writes/README.md), 256 packed fixed32 | 330 ns | 160 ns | Wall p50 of a fresh write on an already parsed message. |
 | [Cycle through 256 fixed64 values](evidence/kernel-indexed-set/held/README.md) | 4.20 ns | 2.00 ns | CPU per edit holding one mutable view. Typed C upb took 1.39 ns. |
 | [Replace the first of 256 fixed64](evidence/kernel-indexed-set/README.md) | 101.25 ns | 3.55 ns | CPU per edit through Google-generated bindings. Typed C upb took 1.63 ns. |
-| [Kernel parse](evidence/kernel-empty-bytes/README.md#packed-integers), 120 mixed-width int64s | 495 ns | 344 ns | CPU per fresh parse and drop. C upb used 449 ns. |
+| [Kernel parse](evidence/kernel-packed-decode/short-tail/README.md), 64 one-byte int64s | 259 ns | 201 ns | CPU per fresh parse and drop. C upb used 199 ns. At 256 values Rust reached 1.42× C. |
 | [Kernel parse](evidence/kernel-empty-bytes/README.md), 1,024 empty byte strings | 32,195 ns | 4,113 ns | C upb used 15,382 ns. C led for all nonempty byte strings. |
 | [Kernel parse](evidence/kernel-packed-decode/by-value/README.md), 256 fixed64 | 275 ns | 223 ns | CPU per fresh parse and drop. |
 

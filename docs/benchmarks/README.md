@@ -47,6 +47,7 @@ Latency at equal load, throughput at a shared p99 limit and independent-host qua
 | Prost 0.14.4 · string setters | CPU | 0/24 | 0/24 | 2/2304 | — |
 | C upb 35.1 · parse | CPU | 0/25 | 0/25 | 71/1104 | — |
 | C upb 35.1 · bytes and strings | CPU | 0/23 | 0/23 | 48/1080 | — |
+| C upb 35.1 · packed int64 | CPU | 0/24 | 0/24 | 0/672 | — |
 | C upb 35.1 · write | CPU | 0/4 | 0/4 | 0/48 | — |
 | C upb 35.1 · indexed set | CPU | 0/13 | 0/13 | 0/208 | — |
 | C upb 35.1 · mutable views | CPU | 0/4 | 0/4 | 1/192 | — |
@@ -241,16 +242,23 @@ view cut cyclic edits from 4.20 to 2.00 ns versus the earlier Rust build.
 Reopening the field took 3.24 ns. C led on both paths at 1.39 and 1.73 ns.
 The target table counts 24 pairs per case from each of two local builds.
 
-**Packed integers and repeated bytes.** The earlier Rust build uses
-`574b01d`. The timing build changes only the kernel decoder. Parsing
-1,024 empty values fell from 1,048 allocation requests to 15. This
-workload cleared 2× C in 47/48 pairs. With 256 eight-byte values,
-C upb still used about a quarter of the CPU time.
+**Packed int64s.** [`a1d77f9` vs `1179b66`](../evidence/kernel-packed-decode/short-tail/README.md)
+cut requests from 13 to 7 for 256 one-byte values. The table uses 24
+pairs per shape. The coverage row includes the four shapes repeated
+in the general run. None of 672 pairs reached 2×. The 64-value
+ratio rounds to 1.00× from 0.9951×.
+
+**Repeated bytes.** [`b0aa4ac` vs `574b01d`](../evidence/kernel-empty-bytes/README.md)
+cut requests from 1,048 to 15 for 1,024 empty values. That case
+cleared 2× C in 47/48 pairs. Compare timings within each study.
 
 | Fresh parse and drop | Earlier Rust ns | pbrs ns | C upb ns | C / pbrs CPU |
 | --- | ---: | ---: | ---: | ---: |
-| 120 mixed-width int64s | 495 | 344 | 449 | 1.30× |
-| 11 int64s starting with −1 | 200 | 183 | 95 | 0.52× |
+| 16 one-byte int64s | 182 | 146 | 81 | 0.55× |
+| 64 one-byte int64s | 259 | 201 | 199 | 1.00× |
+| 256 one-byte int64s | 501 | 474 | 683 | 1.42× |
+| 120 mixed-width int64s | 347 | 341 | 418 | 1.21× |
+| 11 int64s starting with −1 | 182 | 161 | 75 | 0.47× |
 | 1 empty byte string | 147 | 128 | 57 | 0.45× |
 | 16 empty byte strings | 516 | 230 | 316 | 1.35× |
 | 1,024 empty byte strings | 32,195 | 4,113 | 15,382 | 3.74× |

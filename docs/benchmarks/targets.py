@@ -164,15 +164,31 @@ def kernel_parses(include_controls):
                 for scope in ("wide", "repeat"):
                     runs += reader["read"](folder / scope, wide)
             require(len(runs) == (1104 if name == "ordinary" else 1080), "missing kernel controls")
-        by_case = defaultdict(list)
-        for row in runs:
-            by_case[row["case"]].append(row)
-        for case, rows in by_case.items():
-            # Normalize longer blocks per operation before pooling them.
-            def ns(row, arm):
-                return row[arm][0] / (256 * row["n"])
-            pairs = [(ns(r, "fast"), ns(r, "upb")) for r in rows]
-            yield label, case, pairs, median(ns(r, "base") for r in rows)
+        yield from parse_pairs(label, runs)
+
+    # Compare the new integer profiles separately from the original broad
+    # parse campaign. Four matching shapes were repeated in the full run.
+    folder = EVIDENCE / "kernel-packed-decode/short-tail"
+    sizes = run_path(str(folder / "widths.py"))["sizes"](reader["SIZES"])
+    runs = reader["read"](folder / "widths", sizes)
+    if include_controls:
+        full = reader["read"](folder, reader["SIZES"])
+        runs += [row for row in full if row["case"] in sizes]
+        require(len(runs) == 672, "missing packed integer controls")
+    yield from parse_pairs("packed int64", runs)
+
+
+def parse_pairs(label, runs):
+    by_case = defaultdict(list)
+    for row in runs:
+        by_case[row["case"]].append(row)
+    for case, rows in by_case.items():
+        # Normalize longer blocks per operation before pooling them.
+        def ns(row, arm):
+            return row[arm][0] / (256 * row["n"])
+        pairs = [(ns(r, "fast"), ns(r, "upb")) for r in rows]
+        yield label, case, pairs, median(ns(r, "base") for r in rows)
+
 
 def kernel_writes():
     harness = run_path(str(EVIDENCE / "kernel-packed/upb-write/peer.py"))
@@ -236,8 +252,10 @@ def kernel_tables():
     print()
     print("| Fresh parse and drop | Earlier Rust ns | pbrs ns | C upb ns | C / pbrs CPU |")
     print("| --- | ---: | ---: | ---: | ---: |")
-    for name, label in (("varint", "120 mixed-width int64s"), ("negative-first", "11 int64s starting with −1")):
-        (a, b, read), base = parses["parse", name]
+    for name, label in (("narrow-16", "16 one-byte int64s"), ("narrow-64", "64 one-byte int64s"),
+                        ("narrow-256", "256 one-byte int64s"), ("varint", "120 mixed-width int64s"),
+                        ("negative-first", "11 int64s starting with −1")):
+        (a, b, read), base = parses["packed int64", name]
         print(f"| {label} | {base:,.0f} | {a} | {b} | {read} |")
     for name, label in (("b1-0", "1 empty byte string"), ("b16-0", "16 empty byte strings"),
                         ("b1024-0", "1,024 empty byte strings"), ("b32-8", "32 × 8 B"),

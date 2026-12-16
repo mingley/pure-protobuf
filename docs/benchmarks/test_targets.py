@@ -122,6 +122,8 @@ class Targets(unittest.TestCase):
             return "\n".join(reader(f).splitlines()[:-1]) if f == path else reader(f)
 
         for name in ("kernel-packed-writes/final-peer.jsonl",
+                     "kernel-packed-decode/short-tail/timing.jsonl",
+                     "kernel-packed-decode/short-tail/widths/timing.jsonl",
                      "kernel-empty-bytes/ordinary/timing.jsonl", "kernel-empty-bytes/ordinary/focus/timing.jsonl",
                      "kernel-empty-bytes/ordinary/wide/timing.jsonl",
                      "kernel-empty-bytes/ordinary/repeat/timing.jsonl",
@@ -206,6 +208,12 @@ class Targets(unittest.TestCase):
         rows = {(name, case): pairs for name, _, case, pairs in targets.kernel()}
         for case, count in (("f6-256", 72), ("varint", 48), ("f4-256", 48), ("mixed-256", 96)):
             self.assertEqual(len(rows["C upb 35.1 · parse", case]), count)
+        integers = {case: len(pairs) for (label, case), pairs in rows.items()
+                    if label == "C upb 35.1 · packed int64"}
+        self.assertEqual(len(integers), 24)
+        self.assertEqual(sum(integers.values()), 672)
+        self.assertEqual(integers["narrow-256"], 24)
+        self.assertEqual(integers["negative-first"], 48)
         for case, count in (("b1-0", 48), ("b16-0", 48), ("b1024-0", 48), ("b256-8", 72)):
             self.assertEqual(len(rows["C upb 35.1 · bytes and strings", case]), count)
 
