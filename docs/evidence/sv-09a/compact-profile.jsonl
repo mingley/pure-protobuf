@@ -1,0 +1,2 @@
+{"mode": "profile", "role": "compact", "op": "bidi", "width": 54, "calls": 40, "future": 3360, "stack_size": 131072, "repetition": 0, "ir": 1333522}
+{"mode": "profile", "role": "compact", "op": "upload", "width": 54, "calls": 40, "future": 3408, "stack_size": 131072, "repetition": 0, "ir": 1241722}

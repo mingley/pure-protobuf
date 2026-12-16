@@ -1,0 +1,12 @@
+{"role": "base", "method": "write_bidi_response", "address": "00000000002de070", "prologue_bytes": 712}
+{"role": "base", "method": "bidi_streaming", "address": "00000000002e82f0", "prologue_bytes": 7160}
+{"role": "base", "method": "client_streaming", "address": "00000000002e8ef0", "prologue_bytes": 3752}
+{"role": "base", "method": "server_streaming", "address": "00000000002ea340", "prologue_bytes": 5576}
+{"role": "base", "method": "unary", "address": "00000000002eb4f0", "prologue_bytes": 3976}
+{"role": "base", "method": "main", "address": "00000000002ed300", "prologue_bytes": 9768}
+{"role": "compact", "method": "write_bidi_response", "address": "00000000002dfb70", "prologue_bytes": 712}
+{"role": "compact", "method": "bidi_streaming", "address": "00000000002ed870", "prologue_bytes": 11016}
+{"role": "compact", "method": "client_streaming", "address": "00000000002ee610", "prologue_bytes": 4456}
+{"role": "compact", "method": "server_streaming", "address": "00000000002ef7b0", "prologue_bytes": 5576}
+{"role": "compact", "method": "unary", "address": "00000000002f0960", "prologue_bytes": 3976}
+{"role": "compact", "method": "main", "address": "00000000002f1da0", "prologue_bytes": 28392}
