@@ -1,0 +1,96 @@
+--- admit.rs
++++ queue.rs
+@@ -1,5 +1,12 @@
+ // Linux x86_64. The two threads and all blocking I/O run in the measured process.
+-use std::{env, fs::File, io::Read, os::fd::FromRawFd, os::unix::net::UnixDatagram, thread};
++use std::{
++    env,
++    fs::File,
++    io::Read,
++    os::fd::FromRawFd,
++    sync::mpsc::{TrySendError, sync_channel},
++    thread,
++};
+
+ const STEP: u64 = 250_000;
+ const N: usize = 10_064; // first 64 ticks warm the receiver
+@@ -77,9 +84,8 @@
+     pin(receiver);
+     verify(receiver);
+     let sender = args[2].parse().unwrap();
+-    let (tx, rx) = UnixDatagram::pair().unwrap();
+-    tx.set_nonblocking(true).unwrap();
+-    let mut admitted = Vec::with_capacity(N);
++    let (tx, rx) = sync_channel::<[u8; 8]>(64);
++    let mut admitted = vec![0; N];
+     let cpu = clock(PROCESS_CPU);
+     let recv_cpu = clock(THREAD_CPU);
+     let worker = thread::spawn(move || {
+@@ -88,6 +94,7 @@
+         verify(sender);
+         let mut wake = Vec::with_capacity(N);
+         let mut opened = Vec::with_capacity(N);
++        let mut full = vec![false; N];
+         let start = clock(MONOTONIC) + 1_000_000;
+         let mut fd = timer(start - guard);
+         while wake.len() < N {
+@@ -105,33 +112,43 @@
+                     now = clock(MONOTONIC);
+                 }
+                 let msg = wake.len().to_ne_bytes();
+-                assert_eq!(tx.send(&msg).unwrap(), msg.len());
++                match tx.try_send(msg) {
++                    Ok(()) => (),
++                    Err(TrySendError::Full(_)) => full[wake.len()] = true,
++                    Err(TrySendError::Disconnected(_)) => panic!("receiver disconnected"),
++                }
+                 wake.push(now);
+                 opened.push(read);
+             }
+         }
+         verify(sender);
+-        (start, wake, opened, clock(THREAD_CPU) - send_cpu)
++        (start, wake, opened, full, clock(THREAD_CPU) - send_cpu)
+     });
+-    for i in 0..N {
+-        let mut buf = [0; 8];
+-        assert_eq!(rx.recv(&mut buf).unwrap(), buf.len());
+-        admitted.push(clock(MONOTONIC));
+-        assert_eq!(usize::from_ne_bytes(buf), i);
++    // Drain all accepted offers even if the sender found a full queue.
++    let mut next = 0;
++    while let Ok(msg) = rx.recv() {
++        let now = clock(MONOTONIC);
++        let i = usize::from_ne_bytes(msg);
++        assert!(i >= next);
++        admitted[i] = now;
++        next = i + 1;
+     }
+-    let (start, wake, opened, send_cpu) = worker.join().unwrap();
++    let (start, wake, opened, full, send_cpu) = worker.join().unwrap();
+     verify(receiver);
+     let recv_cpu = clock(THREAD_CPU) - recv_cpu;
+     let cpu = clock(PROCESS_CPU) - cpu;
+-    println!("{cpu} {send_cpu} {recv_cpu}");
++    let rejected = full.iter().filter(|&&f| f).count();
++    println!("{cpu} {send_cpu} {recv_cpu} {rejected}");
+     for i in 0..N {
+         let due = start + i as u64 * STEP;
+-        assert!(due <= wake[i] && wake[i] <= admitted[i]);
+-        println!(
+-            "{} {} {}",
+-            opened[i] + guard - due,
+-            wake[i] - due,
+-            admitted[i] - due
+-        );
++        assert!(due <= wake[i]);
++        assert_eq!(full[i], admitted[i] == 0);
++        let lag = if full[i] {
++            -1
++        } else {
++            assert!(wake[i] <= admitted[i]);
++            (admitted[i] - due) as i64
++        };
++        println!("{} {} {}", opened[i] + guard - due, wake[i] - due, lag);
+     }
+ }
