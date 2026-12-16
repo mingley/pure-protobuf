@@ -1,0 +1,96 @@
+--- a/pbrs-grpc/src/client/call.rs
++++ b/pbrs-grpc/src/client/call.rs
+@@ -636,8 +636,9 @@
+
+ /// [`first_of`] on runtime `R`.
+ ///
+-/// A deadline and a plain cancel are different futures. The deadline arm is
+-/// boxed so a call with no deadline does not carry the timer.
++/// The no-deadline selector already reserves room for the operation.
++/// With a deadline, box only the cancellation and timer state, so the
++/// allocation is independent of the operation's size.
+ pub(crate) fn first_of_in<'a, R, T>(
+     fut: impl Future<Output = Result<T, Status>> + Send + 'a,
+     cancel_rx: &'a crate::rpc_cancel::RpcCancel,
+@@ -649,8 +650,10 @@
+ {
+     match deadline {
+         None => Either::Left(first_of_cancel(fut, cancel_rx)),
+-        Some(at) => Either::Right(Box::pin(first_of_deadline::<R, T, _>(fut, cancel_rx, at))
+-            as Pin<Box<dyn Future<Output = Result<T, Status>> + Send + 'a>>),
++        Some(at) => Either::Right(first_of_deadline(
++            fut,
++            Box::pin(cancel_or_timeout::<R>(cancel_rx, at)),
++        )),
+     }
+ }
+
+@@ -665,20 +668,27 @@
+     }
+ }
+
+-async fn first_of_deadline<R, T, F>(
+-    fut: F,
++async fn first_of_deadline<T>(
++    fut: impl Future<Output = Result<T, Status>>,
++    stop: impl Future<Output = Status>,
++) -> Result<T, Status> {
++    tokio::select! {
++        biased;
++        status = stop => Err(status),
++        r = fut => r,
++    }
++}
++
++// Register the waiter and create the timer only when polled. When both are
++// ready the caller's cancellation still wins over the deadline.
++async fn cancel_or_timeout<R: Runtime>(
+     cancel_rx: &crate::rpc_cancel::RpcCancel,
+     at: tokio::time::Instant,
+-) -> Result<T, Status>
+-where
+-    R: Runtime,
+-    F: Future<Output = Result<T, Status>>,
+-{
++) -> Status {
+     tokio::select! {
+         biased;
+-        _ = cancel_rx.wait() => Err(Status::cancelled()),
+-        _ = R::sleep_until(at) => Err(Status::deadline_exceeded()),
+-        r = fut => r,
++        _ = cancel_rx.wait() => Status::cancelled(),
++        _ = R::sleep_until(at) => Status::deadline_exceeded(),
+     }
+ }
+
+@@ -1109,6 +1119,30 @@
+         );
+     }
+
++    #[test]
++    fn deadline_race_can_be_dropped_before_entering_a_runtime() {
++        let cancel = crate::rpc_cancel::RpcCancel::new();
++        let race = first_of_in::<TokioRuntime, ()>(
++            std::future::pending(),
++            &cancel,
++            Some(TokioRuntime::now()),
++        );
++        drop(race);
++    }
++
++    #[tokio::test(flavor = "current_thread")]
++    async fn deadline_race_prioritizes_cancellation_then_timeout_then_operation() {
++        let now = TokioRuntime::now();
++        let _guard = ManualGuard::install(now);
++        let cancel = crate::rpc_cancel::RpcCancel::new();
++        let race =
++            |at| first_of_in::<ManualRuntime, u8>(std::future::ready(Ok(7)), &cancel, Some(at));
++        assert_eq!(race(now + Duration::from_secs(1)).await.unwrap(), 7);
++        assert_eq!(race(now).await.unwrap_err().code(), Code::DeadlineExceeded);
++        cancel.signal();
++        assert_eq!(race(now).await.unwrap_err().code(), Code::Cancelled);
++    }
++
+     #[tokio::test(flavor = "current_thread")]
+     async fn manual_runtime_drives_deadlines_without_wall_waits() {
+         let now = TokioRuntime::now();

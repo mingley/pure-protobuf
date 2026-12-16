@@ -1,0 +1,19 @@
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -1091,11 +1091,11 @@
+     // Keep the work of cloning a populated field off the empty path.
+     #[inline(never)]
+     fn clone_boxed(&self) -> Box<Self> {
+-        let mut copy = Box::new(Self {
+-            wire: self.wire.clone(),
+-            decoded: OnceLock::new(),
+-            encoded: OnceLock::new(),
+-        });
++        // Keep the two empty caches in the destination box. Cloning the
++        // wire first preserves the order of owner and field allocation.
++        let wire = self.wire.clone();
++        let mut copy = Box::<Self>::default();
++        copy.wire = wire;
+         // An unread run stays lazy. The new cache is still private, so
+         // existing values can initialize it directly.
+         if let Some(values) = self.decoded.get() {

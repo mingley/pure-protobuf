@@ -1,0 +1,144 @@
+{
+  "base": {
+    "sha256": "b94b1479af2a167de80c06fc99d43ea952289202b2b4d7c96c6a6bfb8dd3ec27",
+    "symbols": {
+      "_RNCINvMs1_NtNtCs5GV3E5qg9KZ_9pbrs_grpc6client5unaryNtNtBa_7channel7Channel5unaryNtNtNtBc_5hello17___gen_hello_proto12HelloRequestB1g_E0Cs4B6wNBU4ACJ_8prep_srv": {
+        "name": "<pbrs_grpc::client::channel::Channel>::unary::<pbrs_grpc::hello::__gen_hello_proto::HelloRequest, pbrs_grpc::hello::__gen_hello_proto::HelloRequest>::{closure#0}",
+        "address": "00000000002790f0",
+        "ops": [
+          "push   %rbp",
+          "push   %r15",
+          "push   %r14",
+          "push   %r13",
+          "push   %r12",
+          "push   %rbx",
+          "sub    $0x1000,%rsp",
+          "movq   $0x0,(%rsp)",
+          "sub    $0x3b8,%rsp",
+          "mov    %rdx,0x20(%rsp)",
+          "mov    %rsi,%rbx",
+          "mov    %rdi,%r15",
+          "movzbl 0x6be(%rsi),%eax",
+          "lea    -0x1255f9(%rip),%rcx        # 153b30 <anon.a14009c4a7ab55b177025b72fbfa3dd8.534.llvm.17592415845602250416+0x388>",
+          "movslq (%rcx,%rax,4),%rax",
+          "add    %rcx,%rax"
+        ]
+      },
+      "_RNCINvMs1_NtNtCs5GV3E5qg9KZ_9pbrs_grpc6client5unaryNtNtBa_7channel7Channel5unaryNtNtNtBc_5hello17___gen_hello_proto12HelloRequestNtB1i_10HelloReplyE0Cs4B6wNBU4ACJ_8prep_srv": {
+        "name": "<pbrs_grpc::client::channel::Channel>::unary::<pbrs_grpc::hello::__gen_hello_proto::HelloRequest, pbrs_grpc::hello::__gen_hello_proto::HelloReply>::{closure#0}",
+        "address": "000000000027df60",
+        "ops": [
+          "push   %rbp",
+          "push   %r15",
+          "push   %r14",
+          "push   %r13",
+          "push   %r12",
+          "push   %rbx",
+          "sub    $0x1000,%rsp",
+          "movq   $0x0,(%rsp)",
+          "sub    $0x3b8,%rsp",
+          "mov    %rdx,0x28(%rsp)",
+          "mov    %rsi,%rbx",
+          "mov    %rdi,%r15",
+          "movzbl 0x6be(%rsi),%eax",
+          "lea    -0x12a3e9(%rip),%rcx        # 153bb0 <anon.a14009c4a7ab55b177025b72fbfa3dd8.534.llvm.17592415845602250416+0x408>",
+          "movslq (%rcx,%rax,4),%rax",
+          "add    %rcx,%rax"
+        ]
+      },
+      "_RNCINvMs1_NtNtCs5GV3E5qg9KZ_9pbrs_grpc6client5unaryNtNtBa_7channel7Channel5unaryNtNtNtBc_5hello17___gen_hello_proto12HelloRequestNtB1i_10HelloReplyE0Bc_": {
+        "name": "<pbrs_grpc::client::channel::Channel>::unary::<pbrs_grpc::hello::__gen_hello_proto::HelloRequest, pbrs_grpc::hello::__gen_hello_proto::HelloReply>::{closure#0}",
+        "address": "00000000003f6630",
+        "ops": [
+          "push   %rbp",
+          "push   %r15",
+          "push   %r14",
+          "push   %r13",
+          "push   %r12",
+          "push   %rbx",
+          "sub    $0x1000,%rsp",
+          "movq   $0x0,(%rsp)",
+          "sub    $0x3a8,%rsp",
+          "mov    %rdx,0x20(%rsp)",
+          "mov    %rsi,%rbx",
+          "mov    %rdi,%r15",
+          "movzbl 0x6be(%rsi),%eax",
+          "lea    -0x29c8f1(%rip),%rcx        # 159d78 <anon.ee4a7ed4f8960e8e43480cd69609624a.8.llvm.14637528376880909301+0x716>",
+          "movslq (%rcx,%rax,4),%rax",
+          "add    %rcx,%rax"
+        ]
+      }
+    }
+  },
+  "candidate": {
+    "sha256": "70a1b9ba8973bbc6d6cd376ccbfba4c12d9bfdcc1692f969762bc09b80c91c9a",
+    "symbols": {
+      "_RNCINvMs1_NtNtCs5GV3E5qg9KZ_9pbrs_grpc6client5unaryNtNtBa_7channel7Channel5unaryNtNtNtBc_5hello17___gen_hello_proto12HelloRequestB1g_E0Cs4B6wNBU4ACJ_8prep_srv": {
+        "name": "<pbrs_grpc::client::channel::Channel>::unary::<pbrs_grpc::hello::__gen_hello_proto::HelloRequest, pbrs_grpc::hello::__gen_hello_proto::HelloRequest>::{closure#0}",
+        "address": "0000000000276510",
+        "ops": [
+          "push   %rbp",
+          "push   %r15",
+          "push   %r14",
+          "push   %r13",
+          "push   %r12",
+          "push   %rbx",
+          "sub    $0x1000,%rsp",
+          "movq   $0x0,(%rsp)",
+          "sub    $0x3a8,%rsp",
+          "mov    %rdx,0x20(%rsp)",
+          "mov    %rsi,%rbx",
+          "mov    %rdi,%r15",
+          "movzbl 0x6be(%rsi),%eax",
+          "lea    -0x124879(%rip),%rcx        # 151cd0 <anon.29ff5e1e3cbcc073167b4999128eecef.452.llvm.4264276053468254409+0x390>",
+          "movslq (%rcx,%rax,4),%rax",
+          "add    %rcx,%rax"
+        ]
+      },
+      "_RNCINvMs1_NtNtCs5GV3E5qg9KZ_9pbrs_grpc6client5unaryNtNtBa_7channel7Channel5unaryNtNtNtBc_5hello17___gen_hello_proto12HelloRequestNtB1i_10HelloReplyE0Cs4B6wNBU4ACJ_8prep_srv": {
+        "name": "<pbrs_grpc::client::channel::Channel>::unary::<pbrs_grpc::hello::__gen_hello_proto::HelloRequest, pbrs_grpc::hello::__gen_hello_proto::HelloReply>::{closure#0}",
+        "address": "000000000027b2c0",
+        "ops": [
+          "push   %rbp",
+          "push   %r15",
+          "push   %r14",
+          "push   %r13",
+          "push   %r12",
+          "push   %rbx",
+          "sub    $0x1000,%rsp",
+          "movq   $0x0,(%rsp)",
+          "sub    $0x3a8,%rsp",
+          "mov    %rdx,0x28(%rsp)",
+          "mov    %rsi,%rbx",
+          "mov    %rdi,%r15",
+          "movzbl 0x6be(%rsi),%eax",
+          "lea    -0x1295a9(%rip),%rcx        # 151d50 <anon.29ff5e1e3cbcc073167b4999128eecef.452.llvm.4264276053468254409+0x410>",
+          "movslq (%rcx,%rax,4),%rax",
+          "add    %rcx,%rax"
+        ]
+      },
+      "_RNCINvMs1_NtNtCs5GV3E5qg9KZ_9pbrs_grpc6client5unaryNtNtBa_7channel7Channel5unaryNtNtNtBc_5hello17___gen_hello_proto12HelloRequestNtB1i_10HelloReplyE0Bc_": {
+        "name": "<pbrs_grpc::client::channel::Channel>::unary::<pbrs_grpc::hello::__gen_hello_proto::HelloRequest, pbrs_grpc::hello::__gen_hello_proto::HelloReply>::{closure#0}",
+        "address": "00000000003efb10",
+        "ops": [
+          "push   %rbp",
+          "push   %r15",
+          "push   %r14",
+          "push   %r13",
+          "push   %r12",
+          "push   %rbx",
+          "sub    $0x1000,%rsp",
+          "movq   $0x0,(%rsp)",
+          "sub    $0x3a8,%rsp",
+          "mov    %rdx,0x28(%rsp)",
+          "mov    %rsi,%rbx",
+          "mov    %rdi,0x40(%rsp)",
+          "movzbl 0x6be(%rsi),%eax",
+          "lea    -0x297c5f(%rip),%rcx        # 157eec <anon.c57d23b0e1d8e3b369a0e01ca49e58dd.41.llvm.965939268666558398+0x548>",
+          "movslq (%rcx,%rax,4),%rax",
+          "rex.W"
+        ]
+      }
+    }
+  }
+}
