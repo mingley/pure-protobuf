@@ -14,6 +14,10 @@ The [wake trace analysis](dispatch/README.md) found 118 waits out of
 handler’s wake. The captures lack the CPU timestamps needed to separate
 worker execution from time off CPU.
 
+The [worker CPU check](wake/README.md) found 965 deferred wakes on
+the original worker. By the next handler poll, 525 had changed workers.
+The new probes also moved p99. Keep the untraced control.
+
 ## What we measured
 
 [5b2f316](https://github.com/mingley/pure-protobuf/commit/5b2f3166c91e3dd7dfc3a84182ac2d49013ee584)

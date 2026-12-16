@@ -7,6 +7,11 @@ unchanged and repeat on isolated cores before timing RPCs.
 
 CL-09p · December 16, 2026 · [Base 5b2f316](https://github.com/mingley/pure-protobuf/commit/5b2f3166c91e3dd7dfc3a84182ac2d49013ee584) · [Every offer](raw.json.gz) · [Replay](compare.py)
 
+The [start-phase test](phase/README.md) retained another 120,000
+offers. All arrived, but submission and admission p99 still missed
+in every window. The most frequent late phase moved when the
+available clock phases changed.
+
 ## Where did the offers go?
 
 The [benchmark contract](../../benchmark-contract.md) limits scheduling
