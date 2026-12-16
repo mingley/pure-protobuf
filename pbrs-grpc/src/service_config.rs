@@ -109,11 +109,18 @@ impl ServiceConfig {
             .get("retryThrottling")
             .map(parse_throttling)
             .transpose()?;
-        let health_check_config = obj.get("healthCheckConfig").is_some();
-        let health_service_name = obj
-            .get("healthCheckConfig")
-            .and_then(serde_json::Value::as_object)
+        let health = match obj.get("healthCheckConfig") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(serde_json::Value::Object(config)) => Some(config),
+            Some(_) => {
+                return Err(Status::invalid_argument(
+                    "healthCheckConfig must be an object or null",
+                ));
+            }
+        };
+        let health_service_name = health
             .and_then(|hc| hc.get("serviceName"))
+            .filter(|value| !value.is_null())
             .map(|v| {
                 parse_json_string(v).map_err(|e| at("healthCheckConfig.serviceName".to_owned(), e))
             })
@@ -124,7 +131,7 @@ impl ServiceConfig {
             lb_policies,
             throttling,
             health_service_name,
-            health_check_config,
+            health_check_config: health.is_some(),
         })
     }
 
@@ -168,19 +175,19 @@ impl ServiceConfig {
         self.throttling.as_ref()
     }
 
-    /// The `healthCheckConfig.serviceName` override, if the document sets one.
+    /// The nonempty `healthCheckConfig.serviceName`, if set.
     ///
-    /// Client-side health checking uses this name instead of the channel
-    /// target when set.
+    /// An omitted, null or empty name selects server-wide health when
+    /// [health checking](Self::health_check_config) is enabled.
     #[must_use]
     pub fn health_service_name(&self) -> Option<&str> {
         self.health_service_name.as_deref()
     }
 
-    /// Whether the document carries `healthCheckConfig` (A17 opt-in).
-    /// An empty object enables checking with the default name; only a
-    /// missing key disables it. The [`crate::ChannelConfig`] master
-    /// switch can still turn checking off.
+    /// Whether the document opts in to health checking with an object (A17).
+    /// An empty object enables server-wide checking. A missing or null
+    /// `healthCheckConfig` disables it. [`crate::ChannelConfig`] can still
+    /// turn checking off.
     #[must_use]
     pub fn health_check_config(&self) -> bool {
         self.health_check_config
@@ -1919,6 +1926,32 @@ impl SharedServiceConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn health_check_config_requires_an_object_for_opt_in() {
+        for json in [r#"{}"#, r#"{"healthCheckConfig":null}"#] {
+            let config = ServiceConfig::parse(json).unwrap();
+            assert!(!config.health_check_config());
+            assert_eq!(config.health_service_name(), None);
+        }
+        for (payload, name) in [
+            ("{}", None),
+            (r#"{"serviceName":""}"#, None),
+            (r#"{"serviceName":null}"#, None),
+            (r#"{"serviceName":"ready","future":true}"#, Some("ready")),
+        ] {
+            let json = format!(r#"{{"healthCheckConfig":{payload}}}"#);
+            let config = ServiceConfig::parse(&json).unwrap();
+            assert!(config.health_check_config());
+            assert_eq!(config.health_service_name(), name);
+        }
+        for payload in [r#""ready""#, "false", "7", "[]", r#"{"serviceName":7}"#] {
+            let json = format!(r#"{{"healthCheckConfig":{payload}}}"#);
+            let err = ServiceConfig::parse(&json).unwrap_err();
+            assert_eq!(err.code(), Code::InvalidArgument, "{payload}");
+            assert!(err.message().contains("healthCheckConfig"));
+        }
+    }
 
     #[test]
     fn pick_first_payload_shape() {

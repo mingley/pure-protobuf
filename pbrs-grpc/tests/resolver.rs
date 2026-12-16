@@ -1451,6 +1451,27 @@ async fn a2_dns_invalid_refresh_preserves_the_effective_policy() {
     assert_invalid_dns_refresh_keeps_limit(&[A2_INVALID], &[A24_VALID_LIMIT]).await;
 }
 
+const A17_INVALID: &str = r#"grpc_config=[{"serviceConfig":{"healthCheckConfig":false}}]"#;
+
+#[tokio::test]
+async fn a17_dns_rejects_invalid_initial_health_config() {
+    let (addr, _, _guard) = serve_named("A").await;
+    let (resolver, _) = a2_resolver(Arc::new(FixedAddrs(vec![addr])), &[A17_INVALID]);
+    let err = Channel::connect_uri(A2_URI, resolver)
+        .await
+        .expect_err("invalid health config");
+    assert_eq!(err.code(), Code::InvalidArgument);
+}
+
+#[tokio::test]
+async fn a17_dns_invalid_health_refresh_preserves_the_effective_policy() {
+    let null_health = &[r#"grpc_config=[{"serviceConfig":{
+        "healthCheckConfig":null,
+        "methodConfig":[{"name":[{}],"maxRequestMessageBytes":16}]
+    }}]"#];
+    assert_invalid_dns_refresh_keeps_limit(&[A17_INVALID], null_health).await;
+}
+
 #[tokio::test]
 async fn a21_dns_unsupported_lb_refresh_preserves_the_effective_policy() {
     let (resolver, _) = a2_resolver(
