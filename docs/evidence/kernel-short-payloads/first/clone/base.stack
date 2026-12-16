@@ -1,0 +1,120 @@
+0000000000021df0 <pbrs::runtime::decode::dense_matches>:
+   21df0:	55                   	push   %rbp
+   21df1:	41 57                	push   %r15
+   21df3:	41 56                	push   %r14
+   21df5:	41 55                	push   %r13
+   21df7:	41 54                	push   %r12
+   21df9:	53                   	push   %rbx
+   21dfa:	48 81 ec a8 00 00 00 	sub    $0xa8,%rsp
+   21e01:	4c 89 04 24          	mov    %r8,(%rsp)
+   21e05:	48 89 4c 24 18       	mov    %rcx,0x18(%rsp)
+   21e0a:	49 89 d5             	mov    %rdx,%r13
+   21e0d:	49 c1 e5 07          	shl    $0x7,%r13
+0000000000022e40 <pbrs::runtime::decode::reuse_byte_slots>:
+   22e40:	55                   	push   %rbp
+   22e41:	41 57                	push   %r15
+   22e43:	41 56                	push   %r14
+   22e45:	41 55                	push   %r13
+   22e47:	41 54                	push   %r12
+   22e49:	53                   	push   %rbx
+   22e4a:	48 81 ec 58 03 00 00 	sub    $0x358,%rsp
+   22e51:	49 89 cb             	mov    %rcx,%r11
+   22e54:	48 89 cd             	mov    %rcx,%rbp
+   22e57:	4c 29 c5             	sub    %r8,%rbp
+   22e5a:	0f 82 33 0a 00 00    	jb     23893 <pbrs::runtime::decode::reuse_byte_slots+0xa53>
+00000000000293f0 <pbrs::runtime::layout::reuse_after_miss::<pbrs::runtime::layout::reuse_cloned_bytes::{closure#1}>>:
+   293f0:	55                   	push   %rbp
+   293f1:	41 57                	push   %r15
+   293f3:	41 56                	push   %r14
+   293f5:	41 55                	push   %r13
+   293f7:	41 54                	push   %r12
+   293f9:	53                   	push   %rbx
+   293fa:	48 81 ec d8 01 00 00 	sub    $0x1d8,%rsp
+   29401:	4d 89 c7             	mov    %r8,%r15
+   29404:	48 89 cd             	mov    %rcx,%rbp
+   29407:	48 89 d3             	mov    %rdx,%rbx
+   2940a:	48 89 7c 24 08       	mov    %rdi,0x8(%rsp)
+000000000002a0c0 <pbrs::runtime::layout::clone_byte_neighbors::<pbrs::runtime::layout::clone_byte_run::{closure#1}, pbrs::runtime::layout::clone_byte_run::{closure#3}>>:
+   2a0c0:	55                   	push   %rbp
+   2a0c1:	41 57                	push   %r15
+   2a0c3:	41 56                	push   %r14
+   2a0c5:	41 55                	push   %r13
+   2a0c7:	41 54                	push   %r12
+   2a0c9:	53                   	push   %rbx
+   2a0ca:	48 83 ec 78          	sub    $0x78,%rsp
+   2a0ce:	48 89 4c 24 70       	mov    %rcx,0x70(%rsp)
+   2a0d3:	48 89 d3             	mov    %rdx,%rbx
+   2a0d6:	49 89 f4             	mov    %rsi,%r12
+   2a0d9:	48 89 7c 24 68       	mov    %rdi,0x68(%rsp)
+000000000002a4b0 <pbrs::runtime::layout::clone_byte_run::{closure#2}>:
+   2a4b0:	41 57                	push   %r15
+   2a4b2:	41 56                	push   %r14
+   2a4b4:	41 54                	push   %r12
+   2a4b6:	53                   	push   %rbx
+   2a4b7:	50                   	push   %rax
+   2a4b8:	80 3f 08             	cmpb   $0x8,(%rdi)
+   2a4bb:	0f 85 27 03 00 00    	jne    2a7e8 <pbrs::runtime::layout::clone_byte_run::{closure#2}+0x338>
+   2a4c1:	48 89 fb             	mov    %rdi,%rbx
+   2a4c4:	48 8b 47 08          	mov    0x8(%rdi),%rax
+   2a4c8:	48 85 c0             	test   %rax,%rax
+   2a4cb:	0f 84 17 03 00 00    	je     2a7e8 <pbrs::runtime::layout::clone_byte_run::{closure#2}+0x338>
+000000000002b270 <pbrs::runtime::layout::clone_byte_run>:
+   2b270:	41 57                	push   %r15
+   2b272:	41 56                	push   %r14
+   2b274:	41 54                	push   %r12
+   2b276:	53                   	push   %rbx
+   2b277:	48 83 ec 38          	sub    $0x38,%rsp
+   2b27b:	48 89 f0             	mov    %rsi,%rax
+   2b27e:	49 89 d0             	mov    %rdx,%r8
+   2b281:	eb 23                	jmp    2b2a6 <pbrs::runtime::layout::clone_byte_run+0x36>
+   2b283:	66 66 66 66 2e 0f 1f 	data16 data16 data16 cs nopw 0x0(%rax,%rax,1)
+   2b28a:	84 00 00 00 00 00
+   2b290:	45 89 cb             	mov    %r9d,%r11d
+000000000002b480 <pbrs::runtime::layout::clone_byte_items>:
+   2b480:	55                   	push   %rbp
+   2b481:	41 57                	push   %r15
+   2b483:	41 56                	push   %r14
+   2b485:	41 55                	push   %r13
+   2b487:	41 54                	push   %r12
+   2b489:	53                   	push   %rbx
+   2b48a:	48 81 ec 08 01 00 00 	sub    $0x108,%rsp
+   2b491:	48 89 cb             	mov    %rcx,%rbx
+   2b494:	49 89 d6             	mov    %rdx,%r14
+   2b497:	49 89 f5             	mov    %rsi,%r13
+   2b49a:	48 89 7c 24 30       	mov    %rdi,0x30(%rsp)
+000000000002bc70 <pbrs::runtime::layout::reuse_cloned_bytes>:
+   2bc70:	55                   	push   %rbp
+   2bc71:	41 57                	push   %r15
+   2bc73:	41 56                	push   %r14
+   2bc75:	41 55                	push   %r13
+   2bc77:	41 54                	push   %r12
+   2bc79:	53                   	push   %rbx
+   2bc7a:	48 81 ec 00 10 00 00 	sub    $0x1000,%rsp
+   2bc81:	48 c7 04 24 00 00 00 	movq   $0x0,(%rsp)
+   2bc88:	00
+   2bc89:	48 83 ec 58          	sub    $0x58,%rsp
+   2bc8d:	48 8b 6a 10          	mov    0x10(%rdx),%rbp
+0000000000034270 <<pbrs::runtime::arena::Arena>::with_byte_run::<pbrs::runtime::layout::clone_byte_neighbors<pbrs::runtime::layout::clone_byte_run::{closure#1}, pbrs::runtime::layout::clone_byte_run::{closure#3}>::{closure#0}>>:
+   34270:	55                   	push   %rbp
+   34271:	41 57                	push   %r15
+   34273:	41 56                	push   %r14
+   34275:	41 55                	push   %r13
+   34277:	41 54                	push   %r12
+   34279:	53                   	push   %rbx
+   3427a:	48 81 ec d8 00 00 00 	sub    $0xd8,%rsp
+   34281:	4c 89 04 24          	mov    %r8,(%rsp)
+   34285:	49 89 cd             	mov    %rcx,%r13
+   34288:	48 89 d3             	mov    %rdx,%rbx
+   3428b:	48 8b 2e             	mov    (%rsi),%rbp
+00000000000344e0 <<pbrs::runtime::arena::Arena>::with_byte_run::<pbrs::runtime::layout::clone_byte_run::{closure#5}>>:
+   344e0:	41 57                	push   %r15
+   344e2:	41 56                	push   %r14
+   344e4:	41 55                	push   %r13
+   344e6:	41 54                	push   %r12
+   344e8:	53                   	push   %rbx
+   344e9:	48 81 ec d0 00 00 00 	sub    $0xd0,%rsp
+   344f0:	49 89 ce             	mov    %rcx,%r14
+   344f3:	49 89 d7             	mov    %rdx,%r15
+   344f6:	4c 8b 26             	mov    (%rsi),%r12
+   344f9:	49 83 7c 24 10 00    	cmpq   $0x0,0x10(%r12)
+   344ff:	0f 85 7f 01 00 00    	jne    34684 <<pbrs::runtime::arena::Arena>::with_byte_run::<pbrs::runtime::layout::clone_byte_run::{closure#5}>+0x1a4>

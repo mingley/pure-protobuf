@@ -1,0 +1,44 @@
+--- a/src/runtime/layout.rs
++++ b/src/runtime/layout.rs
+@@ -710,14 +710,19 @@
+     };
+     // Check the entire run before allocating. An all-empty block needs no
+     // headers. Mixed arrays and null pointers take the ordinary copy path.
+-    for group in source.chunks(BYTE_BLOCK) {
++    let check = |block: &[FieldKind]| {
+         let mut nonempty = false;
+-        for slot in group {
++        for slot in block {
+             nonempty |= !payload(slot)?.is_empty();
+         }
+-        if !nonempty {
+-            return None;
+-        }
++        nonempty.then_some(())
++    };
++    let mut blocks = source.chunks_exact(BYTE_BLOCK);
++    for group in blocks.by_ref() {
++        check(group)?;
++    }
++    if !blocks.remainder().is_empty() {
++        check(blocks.remainder())?;
+     }
+     // Two samples keep a short prefix of repeats from selecting the
+     // grouping pass on a mostly distinct run. The samples only choose
+@@ -736,7 +741,15 @@
+     }
+     let values = source
+         .iter()
+-        .map(|slot| payload(slot).expect("checked header").clone())
++        .map(|slot| {
++            let bytes = payload(slot).expect("checked header");
++            match bytes.len() {
++                4 => bytes.first_chunk::<4>().expect("four bytes").to_vec(),
++                8 => bytes.first_chunk::<8>().expect("eight bytes").to_vec(),
++                16 => bytes.first_chunk::<16>().expect("sixteen bytes").to_vec(),
++                _ => bytes.clone(),
++            }
++        })
+         .collect();
+     Some(arena.with_byte_run(values, |headers| {
+         headers

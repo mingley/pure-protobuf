@@ -1,0 +1,13 @@
+{"case": "draw16", "op": "clone", "requests": 78.0, "bytes": 18827.0, "frees": 78.0}
+{"case": "draw32", "op": "clone", "requests": 83.0, "bytes": 18923.0, "frees": 83.0, "instructions": 65423.625}
+{"case": "draw4", "op": "clone", "requests": 78.0, "bytes": 18827.0, "frees": 78.0}
+{"case": "empty1024", "op": "clone", "requests": 6.0, "bytes": 16715.0, "frees": 6.0}
+{"case": "labels16", "op": "clone", "requests": 78.0, "bytes": 18827.0, "frees": 78.0, "instructions": 50687.25}
+{"case": "long32", "op": "clone", "requests": 42.0, "bytes": 18027.0, "frees": 42.0, "instructions": 17817.75}
+{"case": "pairs1024", "op": "clone", "requests": 520.0, "bytes": 33299.0, "frees": 520.0, "instructions": 299949.375}
+{"case": "same1024", "op": "clone", "requests": 78.0, "bytes": 18827.0, "frees": 78.0, "instructions": 50702.25}
+{"case": "sentinel1024", "op": "clone", "requests": 1032.0, "bytes": 49683.0, "frees": 1032.0}
+{"case": "split1024", "op": "clone", "requests": 904.0, "bytes": 48659.0, "frees": 904.0, "instructions": 378011.75}
+{"case": "unique1024", "op": "clone", "requests": 1032.0, "bytes": 49683.0, "frees": 1032.0, "instructions": 425509.75}
+{"case": "unique256", "op": "clone", "requests": 264.0, "bytes": 12819.0, "frees": 264.0}
+{"case": "unique8", "op": "clone", "requests": 15.0, "bytes": 723.0, "frees": 15.0}
