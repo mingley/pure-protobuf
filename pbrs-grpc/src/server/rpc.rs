@@ -1249,7 +1249,9 @@ impl Rpc {
         }
     }
 
-    #[inline(never)]
+    // Construct the response future at the await site. Returning it across
+    // a call boundary copies the entire writer into the polling frame.
+    #[inline(always)]
     fn write_bidi_response<Resp>(
         prepared: Prepared<Response<Streaming<Resp>>>,
         hook: Option<crate::interceptor::ResponseHook>,
@@ -1387,7 +1389,7 @@ impl Rpc {
             // Box the read here, in a synchronous helper, so this future stores
             // a pointer instead of the read state machine.
             let outcome = read_unary_fut(&mut inbound, handler, retain_path).await;
-            Some((*inbound).into_prepared(outcome))
+            Some(inbound.into_prepared(outcome))
         }
     }
 
@@ -1407,7 +1409,7 @@ impl Rpc {
             let outcome = read_streaming_fut(&mut inbound, handler, retain_path).await;
             // The writer consumes the result immediately. Keep the read future
             // boxed but avoid allocating another box for the handoff.
-            (*inbound).into_prepared(outcome)
+            inbound.into_prepared(outcome)
         }
     }
 }
@@ -1602,8 +1604,10 @@ impl InboundRpc {
         boxed
     }
 
+    // Take the existing box so the writer can move out the response fields
+    // without first copying the entire inbound record onto the poll stack.
     #[inline(always)]
-    fn into_prepared<T>(self, outcome: Result<T, Status>) -> Prepared<T> {
+    fn into_prepared<T>(self: Box<Self>, outcome: Result<T, Status>) -> Prepared<T> {
         notify_deadline(&outcome, self.cancel_tx.flag());
         if matches!(&outcome, Err(status) if status.code() == Code::DeadlineExceeded)
             && self.cancel_tx.flag().deadline.record_cancellation()
