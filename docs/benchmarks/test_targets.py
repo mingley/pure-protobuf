@@ -53,6 +53,23 @@ class Targets(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 read(invalid)
 
+    def test_strings_require_complete_runs_and_same_build_peer(self):
+        folder = targets.EVIDENCE / "owned-string-inputs"
+        report = subprocess.check_output([sys.executable, "-B", folder / "timing.py"], text=True)
+        self.assertIn(report.strip(), (folder / "README.md").read_text())
+        cases = {k: pairs for _, _, k, pairs in targets.string_inputs()}
+        self.assertEqual(len(cases), 24)
+        self.assertTrue(all(len(pairs) == 96 and "spare" not in k for k, pairs in cases.items()))
+        for i, name in enumerate(("timing.json.gz", "repeat.json.gz", "rebuild.json.gz", "rebuild-repeat.json.gz")):
+            rows = json.loads(gzip.decompress((folder / name).read_bytes()))["rows"]
+            expected = {peer: values[0] / (batch * rounds)
+                        for (block, k, n, arm, peer, batch, rounds), values in rows
+                        if (block, k, n, arm) == (0, "owned", 80, "candidate")}
+            self.assertEqual(cases["owned 80 B"][24 * i], (expected["pbrs"], expected["prost"]))
+        with patch.object(Path, "read_bytes", return_value=(folder / "timing.json.gz").read_bytes()):
+            with self.assertRaisesRegex(ValueError, "duplicate run"):
+                list(targets.string_inputs())
+
     def test_overlapping_packed_reads_use_only_the_latest_complete_run(self):
         old, recent = targets.packed_runs()
         rows = list(targets.packed())

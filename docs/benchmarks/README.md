@@ -43,6 +43,7 @@ Latency at equal load, throughput at a shared p99 limit and independent-host qua
 | Prost 0.14.4 · nested | CPU | 0/8 | 0/8 | 0/64 | — |
 | Prost 0.14.4 · packed IDs | CPU | 3/22 | 2/22 | 81/352 | — |
 | Prost 0.14.4 · small messages | CPU | 0/14 | 0/14 | 1/672 | — |
+| Prost 0.14.4 · string setters | CPU | 0/24 | 0/24 | 2/2304 | — |
 | C upb 35.1 · parse | CPU | 0/25 | 0/25 | 71/1104 | — |
 | C upb 35.1 · bytes and strings | CPU | 0/23 | 0/23 | 48/1080 | — |
 | C upb 35.1 · write | CPU | 0/4 | 0/4 | 0/48 | — |
@@ -103,6 +104,20 @@ earlier pbrs. Prost’s empty type has no fields or storage. Empty construction
 took 0.56 vs 0.30 ns before. In a [separate caller](../evidence/typed-serialize-20261216/empty/README.md#reading-the-bytes-immediately)
 that reads the bytes immediately, the 80-byte name used 3.2% more CPU than
 before. Keep these local comparisons separate from the 140-case survey.
+
+**String setters** · [All 30 inputs and 96 paired measurements](../evidence/owned-string-inputs/README.md)
+
+| Build a name and drop it · CPU | pbrs `e4daeed` | Prost 0.14.4 | Earlier pbrs |
+| --- | ---: | ---: | ---: |
+| Borrowed `Cow`, 26 B | **12.05 ns** | 13.07 ns | 11.32 ns |
+| Owned `Cow`, 80 B | 13.76 ns | **12.04 ns** | 21.26 ns |
+| `Box<str>`, 80 B | 13.63 ns | **11.00 ns** | 22.29 ns |
+| `Box<str>`, 4 KiB | 87.72 ns | **85.08 ns** | 202.76 ns |
+
+Long, exact-size inputs save one allocation. Borrowed 26-byte values
+used 5.8% more CPU than before in paired runs. Six spare-capacity controls
+stay outside the target counts because the two libraries retain different
+amounts of memory.
 
 **Packed IDs.** [Building and serializing 16 IDs](../evidence/packed-first-write-20261216/README.md)
 now takes five allocations, down from six. Prost is still slightly faster
@@ -168,6 +183,9 @@ fewer polls on the server and more on the client.
 With the full request already observed, 952 of 16,324 pbrs streams needed
 a second poll before headers, compared with 0 of 16,275 on Tonic. Tracing
 shifted the tail, so the table excludes those runs.
+[Tracking Tokio’s budget](../evidence/rx-10j/README.md) traced the last
+charge most often to write readiness. Skipping an empty receive failed
+to improve eight-slot latency.
 [Scheduled load](../evidence/grpc-endpoints-20261214/README.md#scheduled-load)
 remains a separate, open qualification.
 
@@ -197,6 +215,8 @@ every longer control and repeat, including four extra fixed-width cases.
 The 256-boolean case cleared 2× in 71/72 pairs. C led on both fixed widths.
 [Write · `0540385`](../evidence/kernel-packed-writes/README.md) uses 12
 pairs per input. The fixed32 interval spans 1× (0.95–1.02×).
+[Six fixed64 loops](../evidence/kernel-fixed-storage/fixed64/README.md)
+each lost all 12 pairs against the current loop.
 
 **Packed integers and repeated bytes.** The earlier Rust build uses
 `574b01d`. The timing build changes only the kernel decoder. Parsing

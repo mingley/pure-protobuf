@@ -102,8 +102,10 @@
   "rpc-bench-tests": "cargo test --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench --test worker --test fairness",
   "rpc-wake-check": "cargo test --locked --manifest-path rpc-bench/Cargo.toml --bin rpc-bench --features copy-counts native_prost::wakes:: -- --nocapture",
   "rpc-wait-check": "bash docs/evidence/rx-10c/run.sh",
+  "string-input-check": "bash docs/evidence/owned-string-inputs/replay.sh && python3 -B docs/benchmarks/test_targets.py",
   "packed-push-compare": "bash docs/evidence/packed-push-20261216/replay.sh",
   "grpc-metadata-check": "python3 -B docs/evidence/grpc-empty-metadata/timing.py docs/evidence/grpc-empty-metadata/cpu.json",
+  "server-budget-check": "python3 -B docs/evidence/rx-10j/test_budget.py",
   "server-poll-check": "python3 -B docs/evidence/rx-10i/test_polls.py && python3 -B docs/evidence/rx-10i/polls.py && python3 -B docs/evidence/rx-10i/budget.py",
   "server-stage-check": "python3 -B docs/evidence/rx-10h/test_stages.py && python3 -B docs/evidence/rx-10h/stages.py",
   "client-reuse-check": "python3 -B docs/evidence/cl-09e/test_compare.py && python3 -B docs/evidence/cl-09e/compare.py && python3 -B docs/evidence/cl-09e/recheck.py",
@@ -11547,7 +11549,9 @@
     "UK-07"
    ],
    "status": "pending",
-   "evidence": []
+   "evidence": [
+    "docs/evidence/kernel-fixed-storage/fixed64/README.md: ee944ee, 16 canonical lengths, 6 loop trials, each 0/12 wins at 256 words. Padded to dense input saved a paired 30.9 ns after setup. Keep open for real typed storage costs including mutation, retained memory and the paired C upb controls."
+   ]
   },
   {
    "id": "UK-08",
@@ -18879,6 +18883,48 @@
    ]
   },
   {
+   "id": "RX-10k",
+   "title": "Match write readiness to HTTP/2 frames and actual socket writes",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "RX-10j"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/rx-10j/README.md",
+    "docs/evidence/rx-10f/socket.c",
+    "docs/evidence/rx-10h/README.md",
+    "pbrs-grpc/src/server/drain.rs"
+   ],
+   "write": [
+    "docs/evidence/rx-10k/",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Distinguish socket grants that send no bytes from separate header, DATA and trailer writes. Test whether split writes predict pending HTTP/2 acceptance or a delayed handler.",
+   "accept": [
+    "Record socket calls, partial writes, WouldBlock, payload continuations and stream IDs. Count a write shared by streams once. Reconcile frames, bytes and the charged budget. Do not infer syscall boundaries from RX-10f intervals.",
+    "Check HTTP/2 acceptance and first poll to headers at one and eight slots. Keep fixed client and codec, untraced first and final reply p99, same-build variation, throughput, unary and two-connection controls.",
+    "Preserve initial metadata before delayed data, cancellation, backpressure, deadlines, small stacks, terminal errors and mixed-load fairness. Keep production changes separate until the controls pass."
+   ],
+   "checks": [
+    "server-budget-check",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "RX-10"
+   ]
+  },
+  {
    "id": "RX-10j",
    "title": "Locate the connection budget spent before a four-reply handler starts",
    "lane": "RX",
@@ -18899,7 +18945,8 @@
     "docs/evidence/rx-10j/",
     "docs/benchmarks.md",
     "docs/gap-audit.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "docs/benchmarks/README.md"
    ],
    "deliverable": "Identify which events consume the shared Tokio budget and test whether charging once for a completed response batch reduces client tail latency.",
    "accept": [
@@ -18909,7 +18956,8 @@
    ],
    "checks": [
     "server-poll-check",
-    "docs-contract"
+    "docs-contract",
+    "server-budget-check"
    ],
    "scoreboard": [
     "C5",
@@ -18917,6 +18965,12 @@
    ],
    "relates": [
     "RX-10"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "docs/evidence/rx-10j/README.md at ee944ee accounts for all budget charges on 80,000 calls. Write readiness spent the last unit on 317/725 exhausted polls at depth eight. 2,140/40,000 handlers reached select with no budget, vs none at depth one.",
+    "Held the guarded EOF trial after 640,000 successful untraced calls. At eight slots the median paired first and completion p99 ratios were 0.967 and 0.961. Two-connection completion lost 3/4 pairs. Mixed smoke and 45 focused tests passed. The trial failed the first untraced gate. RX-10k retains the HTTP/2 acceptance test before any production change."
    ]
   },
   {
@@ -22809,6 +22863,57 @@
     "PK-14"
    ],
    "notes": "Pinpointed from Track 3 codec benchmark audit after 7caa502e: Repeated<T>(Option<Box<Vec<T>>>) in src/repeated.rs:19 allocates both a 24B Box<Vec<T>> and the Vec backing buffer on first push (driving query.d4.b4.owned_decode to 171 allocs vs prost 86 and repeated.n64.owned_decode to 130 allocs vs prost 65), and src/codegen/messages.rs:105-110 boxes every optional/oneof LazyStr and LazyBytes on Dense messages."
+  },
+  {
+   "id": "PK-32r",
+   "title": "Avoid a second allocation for owned string setters",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/string.rs",
+    "tests/runtime.rs",
+    "tests/proof/codec_benchmark/"
+   ],
+   "write": [
+    "src/string.rs",
+    "tests/runtime.rs",
+    "docs/evidence/owned-string-inputs/",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py"
+   ],
+   "deliverable": "Compare generated setters with equivalent Prost field assignment for owned and borrowed strings.",
+   "accept": [
+    "Measure long, short and spare-capacity inputs separately. Preserve inline values and avoid retaining oversized buffers.",
+    "Check actual generated consumers, both wire directions, and separate CPU, allocation and instruction counts."
+   ],
+   "checks": [
+    "core-lib",
+    "shared",
+    "conformance",
+    "docs-contract",
+    "string-input-check"
+   ],
+   "scoreboard": [
+    "A14"
+   ],
+   "relates": [
+    "PK-32"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "e4daeed on ee944ee. docs/evidence/owned-string-inputs/README.md covers 30 cases, including short, borrowed and spare-capacity inputs. Long exact-size owned Cow and Box<str> inputs reuse the source. Both removed one allocation, and the largest control instruction increase was 0.87%.",
+    "At 80 bytes a box took 13.63 vs 22.29 ns of CPU before and 11.00 for Prost. The 26-byte borrowed case used 5.8% more paired CPU. Recheck with a second caller. No comparable case reached 2x Prost in every pair."
+   ]
   },
   {
    "id": "PK-32q",

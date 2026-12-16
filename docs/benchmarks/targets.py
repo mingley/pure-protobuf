@@ -90,6 +90,15 @@ def small_messages():
         yield f"{PROST} · small messages", "CPU", name, [(new, prost) for _, new, prost in rows]
 
 
+def string_inputs():
+    study = run_path(str(EVIDENCE / "owned-string-inputs/timing.py"))
+    for (kind, size), rows in study["combined"]().items():
+        # Spare capacity is deliberately released by pbrs and retained by Prost.
+        if kind != "spare":
+            pairs = [(new, peer) for _, _, new, peer in rows]
+            yield f"{PROST} · string setters", "CPU", f"{kind} {size} B", pairs
+
+
 def packed_runs():
     suite = EVIDENCE / "packed-split-20261216"
     old = run_path(str(suite / "common.py"))["measure"].CASES
@@ -377,7 +386,7 @@ def sx():
 
 def scores():
     result = defaultdict(dict)
-    for suite in (prost, setters, small_messages, kernel, reflection, endpoints, sx):
+    for suite in (prost, setters, small_messages, string_inputs, kernel, reflection, endpoints, sx):
         for title, metric, case, pairs in suite():
             group = result[title, metric]
             require(case not in group, f"duplicate case {case}")

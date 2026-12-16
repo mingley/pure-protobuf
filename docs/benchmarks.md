@@ -86,6 +86,8 @@ also remains open.
 
 | Operation | Previous pbrs | Updated pbrs | What to watch |
 | --- | ---: | ---: | --- |
+| [Set an 80-byte boxed string](evidence/owned-string-inputs/README.md) | 22.29 ns | 13.63 ns | CPU for build and drop. One fewer allocation. Prost took 11.00 ns. |
+| [Set a borrowed 26-byte string](evidence/owned-string-inputs/README.md) | 11.32 ns | 12.05 ns | Paired CPU rose 5.8%. Prost took 13.07 ns. |
 | [Clone empty gRPC metadata](evidence/grpc-empty-metadata/README.md) | 21.55 ns | 2.52 ns | Median CPU. Saves one 96-byte allocation. Populated text reads stayed near 21 ns. |
 | [Construct a gRPC response](evidence/grpc-empty-metadata/README.md) | 15.03 ns | 9.59 ns | Includes drop. Request construction moved from 11.25 to 10.86 ns. |
 | [First encode of an empty message](evidence/typed-serialize-20261216/empty/README.md) | 9.12 ns | 1.71 ns | Median CPU, 48/48 improvements. Prost took 0.69 ns. |
@@ -103,8 +105,10 @@ also remains open.
 
 Against [C upb 35.1](benchmarks/README.md#google-wire-kernel), pbrs
 led on booleans at 2.37× for parse and 1.40× for write. Fixed32 writes
-were close. C still led on fixed64 and mixed messages. The target is
-2× on each. Server setup savings occur once per RPC. SX counts exchanges
+were close. C still led on fixed64 and mixed messages.
+[Six fixed64 loops](evidence/kernel-fixed-storage/fixed64/README.md)
+lost every pair against the existing Rust loop. The target is 2× on each.
+Server setup savings occur once per RPC. SX counts exchanges
 on open streams, so setup savings cannot explain its throughput results.
 
 [Reusing minimal grpc-go replies](evidence/cl-09h/README.md)
@@ -140,6 +144,9 @@ when the full request had arrived.
 [Splitting the polls](evidence/rx-10i/README.md) located the second wait
 before the handler. In a follow-up, all 851 delayed handlers with request
 DATA already observed entered `select!` with no Tokio task budget left.
+[Counting the charges](evidence/rx-10j/README.md) found that write readiness
+used the last unit most often. Avoiding the final empty receive failed the
+eight-slot and two-connection latency checks.
 [Compare CPU and allocations](evidence/grpc-endpoints-20261216/README.md#plaintext)
 or [check scheduling lag before using the earlier offered rates](evidence/grpc-endpoints-20261214/README.md#scheduled-load).
 
