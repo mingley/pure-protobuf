@@ -1,5 +1,7 @@
 //! A tonic `Codec` for pbrs messages using `Parse` and `Serialize`.
 //!
+//! [Protobuf and gRPC benchmarks](https://github.com/mingley/pure-protobuf/blob/main/docs/benchmarks/README.md)
+//!
 //! Keeps tonic transport and middleware while using pbrs-generated messages.
 //! Code that requires `prost::Message` needs an adapter.
 

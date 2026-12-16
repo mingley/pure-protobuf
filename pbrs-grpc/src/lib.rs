@@ -1,5 +1,7 @@
 //! An HTTP/2 gRPC client and server for [`pbrs`] and optional Prost messages.
 //!
+//! [gRPC client and server benchmarks against Tonic](https://github.com/mingley/pure-protobuf/blob/main/docs/benchmarks/README.md)
+//!
 //! Supports unary and streaming calls, generated service stubs, TLS,
 //! compression, and configurable connection, RPC, and message limits.
 //! Optional features add Tower and tonic integration.

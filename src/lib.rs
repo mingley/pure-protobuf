@@ -1,5 +1,7 @@
 //! Protocol Buffers runtime and code generator with the Google protobuf v4 API.
 //!
+//! [Benchmarks against Prost, prost-reflect and Google upb](https://github.com/mingley/pure-protobuf/blob/main/docs/benchmarks/README.md)
+//!
 //! Use [`Parse`] and [`Serialize`] for binary messages. Generate bindings with
 //! `protoc-gen-pbrs` or `pbrs::codegen`. Google's `protoc --rust_out` output
 //! uses the separate compatibility runtime.
