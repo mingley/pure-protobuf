@@ -21652,7 +21652,8 @@
    "notes": "Filed from SB-26d qualification at ad0025e4. All 64 specimens have equal full decoded values and read checksums, but maps with 8/64/512 entries encode four extra pbrs bytes even after parsing common prost wire. This is a legal-wire compatibility decision, not evidence of lost values. Preserve the frozen corpus and default-valued entries; no silent byte padding or relaxed timing gate. The proposal identifies explicit zero sint64 value bytes 10 00 and zero int64 key bytes 08 00, and records scalar/enum/message/default-entry compatibility requirements. Maintainer review and the scoped implementation leaf remain open; this proposal does not approve a serializer change.",
    "evidence": [
     "docs/decisions/map-entry-wire-parity.md",
-    "PK-30a at d514ac6 compares both inventories and six minimal cases through rpc-inventory --map-defaults. Google protoc 35.1 emitted the pbrs representation for these examples. Preserve the separate workload identities and keep SB-26d's original 24 cells blocked pending maintainer policy review and implementation."
+    "PK-30a at d514ac6 compares both inventories and six minimal cases through rpc-inventory --map-defaults. Google protoc 35.1 emitted the pbrs representation for these examples. Preserve the separate workload identities and keep SB-26d's original 24 cells blocked pending maintainer policy review and implementation.",
+    "PK-30c at e2a5444. See docs/evidence/map-float-defaults/README.md. A default comparison using float equality drops the sign of negative zero. Preserve these bits when evaluating any omission rule."
    ]
   },
   {
@@ -21697,6 +21698,50 @@
    "implementer": "Codex",
    "evidence": [
     "774022d3b57e99767140f38bdebf024c85bd71dd. cargo test --locked --manifest-path bench/devloop/adoption/Cargo.toml --test map_defaults. Google protoc 35.1 re-encoded all six Prost inputs as pbrs does. PK-30 still needs an explicit compatibility choice."
+   ]
+  },
+  {
+   "id": "PK-30c",
+   "title": "Check signed zero and NaN payloads before omitting map values",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "PK-30b"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "bench/devloop/adoption/tests/map_defaults.rs",
+    "bench/devloop/adoption/README.md",
+    "docs/decisions/map-entry-wire-parity.md"
+   ],
+   "write": [
+    "docs/evidence/map-float-defaults/",
+    "docs/decisions/map-entry-wire-parity.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Compare native Rust and Prost map writes for float and double using exact bit checks. Document which defaults are safe to omit under a bit-preserving policy.",
+   "accept": [
+    "Verify the bits read by both peers for positive zero, negative zero and noncanonical NaN payloads. Check size against wire length.",
+    "Use pinned protoc 35.1 to decode and re-encode both signed-zero inputs. Keep the original 24 RPC comparisons blocked."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "PK-30"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "e2a5444. bash docs/evidence/map-float-defaults/replay.sh checks float and double map values at key 1. Both Prost versions (0.14.4 and 0.14.6) read negative zero exactly. Re-encoding omitted the values, which then decoded as positive zero. Native Rust and protoc 35.1 preserved the sign. Both binary codecs preserved the selected NaN payloads. No wire policy change."
    ]
   },
   {

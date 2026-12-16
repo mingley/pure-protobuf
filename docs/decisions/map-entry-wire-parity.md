@@ -70,6 +70,15 @@ explains the language-dependent behavior for omitted values. [Map wire
 format](https://protobuf.dev/programming-guides/encoding/#maps) explains why
 whole-message byte equality would also depend on entry order.
 
+## Which floating-point values count as defaults?
+
+[PK-30c](../evidence/map-float-defaults/README.md) found a case where
+omission changes the value's bits. Prost 0.14.4 and 0.14.6 read negative
+zero correctly in float and double maps, then omitted the value on write.
+Both readers recovered positive zero from that output. pbrs and protoc
+35.1 preserved the original sign. Any bit-preserving omission rule must
+distinguish the two zeros. Include a NaN payload in the binary controls.
+
 ## Proposed implementation boundary
 
 The proposal would omit default scalar keys and values while retaining
