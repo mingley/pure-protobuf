@@ -944,9 +944,9 @@ fn dense_matches(rest: &[u8], width: usize, slots: &[u8; 256], known: &[u8], fir
 }
 
 // For short labels a pair of overlapping word comparisons covers
-// the whole encoded field. Both slices have the same width.
+// the entire slice after checking that the widths match.
 #[inline]
-fn same_wire(a: &[u8], b: &[u8]) -> bool {
+pub(super) fn same_wire(a: &[u8], b: &[u8]) -> bool {
     if (8..=16).contains(&a.len()) && b.len() == a.len() {
         a.first_chunk::<8>() == b.first_chunk::<8>() && a.last_chunk::<8>() == b.last_chunk::<8>()
     } else {

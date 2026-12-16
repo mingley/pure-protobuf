@@ -729,34 +729,32 @@ fn clone_byte_run(source: &[FieldKind], arena: &Arena) -> Option<Vec<FieldKind>>
     // the strategy. Every shared header requires a full byte match.
     let same = |pair: &[FieldKind]| {
         let left = payload(&pair[0]).expect("checked header");
-        !left.is_empty() && left.len() <= 32 && left == payload(&pair[1]).expect("checked header")
+        !left.is_empty()
+            && left.len() <= 32
+            && super::decode::same_wire(left, payload(&pair[1]).expect("checked header"))
     };
     let clustered =
         |block: &[FieldKind]| block.windows(2).filter(|pair| same(pair)).nth(2).is_some();
     let middle = source.len() / 2;
+    let copy = |slot: &FieldKind| {
+        let bytes = payload(slot).expect("checked header");
+        // A known length lets the compiler inline a short copy.
+        // Each copied group or independent slot owns its own buffer.
+        // No source pointer is retained.
+        macro_rules! copy_short {
+            ($($len:literal),*) => {
+                match bytes.len() {
+                    $($len => bytes.first_chunk::<$len>().expect("matched length").to_vec(),)*
+                    _ => bytes.clone(),
+                }
+            };
+        }
+        copy_short!(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
+    };
     if clustered(&source[..BYTE_BLOCK]) && clustered(&source[middle..middle + BYTE_BLOCK]) {
-        return Some(clone_byte_neighbors(source, arena, same, |slot| {
-            payload(slot).expect("checked header").clone()
-        }));
+        return Some(clone_byte_neighbors(source, arena, same, copy));
     }
-    let values = source
-        .iter()
-        .map(|slot| {
-            let bytes = payload(slot).expect("checked header");
-            // A known length lets the compiler inline a short copy.
-            // Each destination still owns its own Vec, even when two
-            // distinct headers refer to equal bytes.
-            macro_rules! copy_short {
-                ($($len:literal),*) => {
-                    match bytes.len() {
-                        $($len => bytes.first_chunk::<$len>().expect("matched length").to_vec(),)*
-                        _ => bytes.clone(),
-                    }
-                };
-            }
-            copy_short!(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
-        })
-        .collect();
+    let values = source.iter().map(copy).collect();
     Some(arena.with_byte_run(values, |headers| {
         headers
             .iter()
@@ -1293,6 +1291,47 @@ mod tests {
             encode_slot(&string_field(true), kind, &mut encoded);
             assert_eq!(encoded, expected);
         }
+    }
+
+    #[test]
+    fn neighboring_byte_groups_compare_every_byte_and_the_length() {
+        use FieldKind::{Bytes, Repeated};
+
+        let src = Arena::new();
+        let dst = Arena::new();
+        let mut slots = Vec::new();
+        let mut expected = Vec::new();
+        let mut push = |bytes: &[u8]| {
+            slots.push(Bytes(src.alloc_bytes(bytes.to_vec())));
+            expected.extend([10, bytes.len() as u8]);
+            expected.extend_from_slice(bytes);
+        };
+        // Select the grouped path at both sample points, then vary
+        // individual bytes and final lengths in the trailing groups.
+        for i in 0..2 * MIN_BYTE_RUN {
+            push(&[((i / 2) % 127) as u8; 8]);
+        }
+        for len in 0..=17 {
+            let mut value = vec![1; len];
+            push(&value);
+            push(&value);
+            for i in 0..len {
+                value[i] = 2;
+                push(&value);
+                value[i] = 1;
+                push(&value);
+            }
+        }
+        let copy = clone_byte_run(&slots, &dst).unwrap();
+        assert!(matches!((copy[0], copy[1]), (Bytes(p), Bytes(q)) if p == q));
+        drop(src);
+        let next = Arena::new();
+        let again = clone_byte_items(&copy, &next);
+        drop(dst);
+        let kind = Repeated(next.alloc_array_with_items(again));
+        let mut encoded = Vec::new();
+        encode_slot(&string_field(true), kind, &mut encoded);
+        assert_eq!(encoded, expected);
     }
 
     #[test]
