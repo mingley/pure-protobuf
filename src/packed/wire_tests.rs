@@ -897,6 +897,31 @@ fn wide_varint_batches_match_scalar_output_across_growth_boundaries() {
 }
 
 #[test]
+fn short_int64_reservation_matches_scalar_growth() {
+    // Eight single-byte IDs followed by a nine- or ten-byte value grow
+    // directly to 17 or 18 bytes. Reserving 16 would overshoot to 32.
+    let values = [0, 127, 128, (1 << 56) - 1, 1 << 56, i64::MAX, -1, i64::MIN];
+    for len in 8..=17 {
+        for split in 0..=len {
+            for first in values {
+                for last in values {
+                    let mut ids = vec![first; len];
+                    ids[split..].fill(last);
+                    let mut expected = Vec::new();
+                    for &v in &ids {
+                        encode_varint(&mut expected, v as u64);
+                    }
+                    let mut actual = Vec::new();
+                    VarintI64::encode(&ids, &mut actual);
+                    assert_eq!(actual, expected, "{ids:?}");
+                    assert_eq!(actual.capacity(), expected.capacity(), "{ids:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn short_uint32_runs_match_scalar_growth_and_partial_errors() {
     // All short-run continuation patterns, including a lone continuation
     // at the eight-byte boundary and non-minimal trailing zeros.

@@ -81,10 +81,18 @@ fn packed_byte_len(elems_len: usize, width: usize) -> usize {
 
 fn reserve_packed_i64(elems: &[i64], out: &mut Vec<u8>) {
     const INITIAL: usize = 8;
-    // For short one-byte runs the estimate can cost more than the one
-    // growth it avoids. Leave existing buffers to their caller too.
-    if elems.len() <= 2 * INITIAL || out.capacity() != 0 {
+    if elems.len() <= INITIAL || out.capacity() != 0 {
         return;
+    }
+    if elems.len() <= 2 * INITIAL {
+        // Nine values must outgrow eight bytes. If none of the first
+        // nine needs more than eight bytes, that first growth always
+        // goes to sixteen. Otherwise use the estimate below.
+        let bits = elems[..=INITIAL].iter().fold(0, |bits, &v| bits | v);
+        if (bits as u64) < 1 << 56 {
+            out.reserve(2 * INITIAL);
+            return;
+        }
     }
     // Inspect at most nine values. Starting at a power of two alone can
     // over-reserve when the first varint takes nine or ten bytes.
