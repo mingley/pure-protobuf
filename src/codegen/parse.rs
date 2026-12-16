@@ -913,6 +913,28 @@ pub(crate) fn emit_repeated_len_run(src: &mut String, num: u32, st: &str, push: 
     );
 }
 
+// Eager scalar children decode directly from the subslice. Even unknown
+// fields copy from that slice, so a temporary parent window only changes
+// reference counts. Restrict this to types generated in the same file.
+fn scalar_child(parent: &MessageDescriptor, field: &FieldDescriptor) -> bool {
+    field.field_type == FieldType::Message
+        && !field.delimited
+        && !field.is_map
+        && field.extendee.is_none()
+        && field.message.as_deref().is_some_and(|child| {
+            !child.file_name.is_empty()
+                && child.file_name == parent.file_name
+                && !child.is_map_entry
+                && !child.message_set_wire_format
+                && child.extension_ranges.is_empty()
+                && !is_extern_type(&child.full_name)
+                && child
+                    .fields
+                    .values()
+                    .all(|f| f.cardinality != Cardinality::Repeated && f.field_type.is_packable())
+        })
+}
+
 pub(crate) fn emit_merge_arm(
     src: &mut String,
     desc: &MessageDescriptor,
@@ -925,8 +947,11 @@ pub(crate) fn emit_merge_arm(
     let runtime = runtime_crate_path();
     let st = cold.store_mut(f);
     let num = f.number;
+    // Keep the cold storage path unchanged. Skipping its window slowed
+    // forwarding and editing in slice-input controls.
     let child_wire = if matches!(f.field_type, FieldType::Message | FieldType::Group)
-        && (eager_message_field(f) || bytes_child_shares_wire(f))
+        && (bytes_child_shares_wire(f)
+            || (eager_message_field(f) && !(cold.stored_hot(f) && scalar_child(desc, f))))
     {
         "wire.as_ref().map(|source| source.window(s, e))"
     } else {

@@ -841,3 +841,84 @@ fn test_crate_names_and_application_level_v4_vs_universal_c_abi() {
     assert!(std::mem::size_of_val(&msg) > 0);
     assert_eq!(v1::CompatMessage::FULL_NAME, "compat.CompatMessage");
 }
+
+#[test]
+fn eager_scalar_children_skip_temporary_wire_windows() {
+    // A temporary Wire::window only changes refcounts, so a byte round trip
+    // cannot detect it. Check the generated merge separately from validation.
+    let dir = scratch_dir("child-owner");
+    let proto = dir.join("owner.proto");
+    std::fs::write(
+        dir.join("other.proto"),
+        r#"syntax = "proto2"; package owner; message Imported { optional int32 n = 1; }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        &proto,
+        r#"syntax = "proto2";
+           package owner;
+           import "other.proto";
+           message Extensible { extensions 100 to max; }
+           message ExtensionRoot { optional Extensible child = 1; }
+           message ImportedRoot { optional Imported child = 1; }
+           message Leaf { optional int32 n = 1; optional bool flag = 2; }
+           message Payload { optional bytes data = 1; }
+           message List { repeated uint32 ids = 1 [packed = true]; }
+           message Text { optional string label = 1; }
+           message Node { optional Node child = 1; }
+           message Dictionary { map<string, Leaf> values = 1; }
+           message External { optional int32 id = 1; }
+           message Plain { optional Leaf child = 1; repeated Leaf others = 2; }
+           message ColdRoot {
+             optional int32 id = 1;
+             optional Leaf a = 2;
+             optional Leaf b = 3;
+             repeated Leaf c = 4;
+           }
+           message BlobRoot { optional Payload child = 1; }
+           message ListRoot { optional List child = 1; }
+           message TextRoot { optional Text child = 1; }
+           message MapRoot { optional Dictionary child = 1; }
+           message Foreign { optional External child = 1; }
+        "#,
+    )
+    .unwrap();
+    for profile in ["owned", "boxed", "default"] {
+        let mut config = Config::new();
+        if profile == "boxed" {
+            config.boxed(".");
+        }
+        config
+            .out_dir(&dir)
+            .owned_message_fields(profile == "owned")
+            .bytes([".owner.Payload.data"])
+            .extern_path(".owner.External", "crate::external::External")
+            .compile_protos(&[&proto], &[&dir])
+            .unwrap();
+        let source = std::fs::read_to_string(dir.join("owner.rs")).unwrap();
+        let merge = |name: &str| {
+            let start = format!("impl {name} {{");
+            let (_, implementation) = source.split_once(start.as_str()).unwrap();
+            let (_, methods) = implementation.split_once("pub fn merge_inner(").unwrap();
+            methods.split_once("pub fn validate_inner(").unwrap().0
+        };
+        let plain = merge("Plain");
+        assert!(!plain.contains("source.window("), "{profile}");
+        assert_eq!(plain.contains("from_validated_wire("), profile == "default");
+        if profile != "default" {
+            for name in [
+                "ColdRoot",
+                "BlobRoot",
+                "ListRoot",
+                "TextRoot",
+                "Node",
+                "MapRoot",
+                "Foreign",
+                "ExtensionRoot",
+                "ImportedRoot",
+            ] {
+                assert!(merge(name).contains("source.window("), "{profile} {name}");
+            }
+        }
+    }
+}

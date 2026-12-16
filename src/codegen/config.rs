@@ -3472,7 +3472,9 @@ mod boxed_profile_tests {
             selected_parent.contains("child: ::core::option::Option<::std::boxed::Box<Child>>")
         );
         assert!(selected_parent.contains("cached_size: ::pbrs::rt::CachedSize,"));
-        assert!(selected_parent.contains("wire.as_ref().map(|source| source.window(s, e))"));
+        // The selected Child contains only an int32 and needs no backing owner.
+        assert!(selected_parent.contains("let mut sw = ::core::option::Option::None;"));
+        assert!(!selected_parent.contains("wire.as_ref().map(|source| source.window(s, e))"));
         assert!(
             source(&selected, "profile.p1.Parent").contains("child: ::pbrs::rt::LazyMsg<Child>")
         );
