@@ -16,6 +16,8 @@
 | [SX unary client · grpc-go on three cores](#unary-client-update) | **16 wins** | 0 Tonic wins | 1.11–1.42× paired median throughput |
 | [SX unary client · grpc-go on one core](#unary-client-update) | **12 wins** | 4 Tonic wins | 0.995–1.266× paired median throughput |
 | [SX client · earlier full set against grpc-go](#grpc-go-server) | **7 paired medians** | 1 Tonic paired median | 15/24 pairs vs Tonic, 4/8 medians vs raw h2 |
+| [Google kernel · write 120 int64s](#google-wire-kernel) | **297 ns** | 334 ns C upb | 1.14× on paired CPU |
+| [Google kernel · write a mixed message](#google-wire-kernel) | 1,013 ns | **845 ns** C upb | 0.83× on paired CPU |
 | [Google kernel · parse 256 booleans](#google-wire-kernel) | **234 ns** | 556 ns C upb | 2.37× on paired CPU |
 | [Google kernel · write 256 fixed64](#google-wire-kernel) | 162 ns | **158 ns** C upb | Near even |
 | [Google kernel · replace first of 256 fixed64](#google-wire-kernel) | 3.55 ns | **1.63 ns** typed C upb | C upb |
@@ -49,7 +51,7 @@ RPC p99 uses each endpoint's achieved rate. Equal-load latency, throughput at a 
 | C upb 35.1 · parse | CPU | 1/25 | 74/1104 | — | 0/25 | 0/25 |
 | C upb 35.1 · bytes and strings | CPU | 1/23 | 54/1080 | — | 0/23 | 0/23 |
 | C upb 35.1 · packed int64 | CPU | 0/24 | 24/672 | — | 0/24 | 0/24 |
-| C upb 35.1 · write | CPU | 1/4 | 25/96 | — | 0/4 | 0/4 |
+| C upb 35.1 · write | CPU | 1/9 | 27/216 | — | 0/9 | 0/9 |
 | C upb 35.1 · indexed set | CPU | 0/13 | 0/208 | — | 0/13 | 0/13 |
 | C upb 35.1 · mutable views | CPU | 0/4 | 1/192 | — | 0/4 | 0/4 |
 | prost-reflect 0.16.5 | p50 | 0/76 | 0/912 | 0/76 | 0/76 | 0/76 |
@@ -216,22 +218,28 @@ Google-generated Rust bindings vs direct C upb 35.1, December 16.
 These are **CPU ns per operation**. Each parse creates and drops a fresh
 message. Each write starts with a parsed message and a fresh output.
 The ratio is the median of paired C / Rust CPU times. Above 1 favors Rust.
-Rebuild both tables with `python3 -B docs/benchmarks/targets.py --kernel`.
+Rebuild the tables with `python3 -B docs/benchmarks/targets.py --kernel`.
 
 | Packed input | Parse pbrs / C | Parse ratio | Write pbrs / C | Write ratio |
 | --- | ---: | ---: | ---: | ---: |
-| 256 fixed32 | 231 / 92 | 0.41× | 127 / 131 | 1.03× |
-| 256 fixed64 | 226 / 102 | 0.45× | 162 / 158 | 0.98× |
-| 256 booleans | 234 / 556 | 2.37× | 171 / 302 | 1.77× |
-| Mixed | 1,460 / 1,032 | 0.69× | 1,103 / 858 | 0.79× |
+| 256 fixed32 | 231 / 92 | 0.41× | 124 / 128 | 1.03× |
+| 256 fixed64 | 226 / 102 | 0.45× | 158 / 159 | 1.01× |
+| 256 booleans | 234 / 556 | 2.37× | 167 / 297 | 1.80× |
+| Mixed, 256 per fixed field | 1,460 / 1,032 | 0.69× | 1,013 / 845 | 0.83× |
+| 120 mixed-width int64s | 344 / 449 | 1.30× | 297 / 334 | 1.14× |
+| 11 int64s, negative first | 183 / 95 | 0.52× | 55 / 61 | 1.10× |
+| 2 wide int64s | 141 / 65 | 0.45× | 40 / 55 | 1.40× |
+| 1 small and 2 wide int64s | 138 / 67 | 0.48× | 42 / 56 | 1.36× |
+| Mixed, one per fixed field | 560 / 226 | 0.40× | 170 / 131 | 0.77× |
 
 [Parse · `b0aa4ac`](../evidence/kernel-empty-bytes/README.md) uses
 24 pairs per input from the main run. The coverage table also counts
 every longer control and repeat, including four extra fixed-width cases.
 The 256-boolean case cleared 2× in 71/72 pairs. C led on both fixed widths.
-[Write · `fc37454`](../evidence/kernel-packed-writes/sparse/README.md) uses
-24 pairs per input. Skipping empty fields cut fixed32 write CPU from 144 to
-127 ns. Both fixed-width intervals span 1×. Only four boolean writes reached 2×.
+[Write · `525860a`](../evidence/kernel-packed-writes/varints/README.md)
+uses 24 pairs per input. The 120-ID writer went from seven allocation
+requests to one. Booleans reached 1.5× C upb in every pair. The fixed64
+interval spans 1×. C led on both mixed messages.
 
 [Size queries · `48fe360`](../evidence/kernel-packed-writes/item-size/README.md)
 cut CPU from 36 to 15 ns for 256 fixed32s and from 395 to 203 ns

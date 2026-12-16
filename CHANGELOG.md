@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The Google-generated Rust writer now encodes packed integers and enums
+  directly into the output buffer. Writing 120 mixed-width int64s in a
+  [local comparison](docs/evidence/kernel-packed-writes/varints/README.md)
+  took one allocation request instead of seven, with CPU time falling
+  from 336 to 297 ns. Mixed messages still trailed C upb.
+
 - The Google-generated Rust kernel skips empty collections in
   `serialized_len()` and inlines the size calculation for each value.
   In [local tests](docs/evidence/kernel-packed-writes/item-size/README.md)

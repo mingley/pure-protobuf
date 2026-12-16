@@ -1,0 +1,9 @@
+   text	   data	    bss	    dec	    hex	filename
+ 432605	  15368	    635	 448608	  6d860	base/time
+ 432449	  15344	    819	 448612	  6d864	base/control
+ 419257	  15072	   1987	 436316	  6a85c	base/pbrs
+ 438145	  15368	   3291	 456804	  6f864	final/time
+ 437989	  15344	   3459	 456792	  6f858	final/control
+ 424801	  15072	    547	 440420	  6b864	final/pbrs
+ 432717	  15368	    523	 448608	  6d860	scalar/base/time
+ 438257	  15368	   3179	 456804	  6f864	scalar/final/time

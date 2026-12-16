@@ -16,6 +16,8 @@ and the HTTP/2 transport independently.
 | [Encode 256 packed IDs after parsing](docs/benchmarks/README.md#generated-rust) | **76 ns** | 969 ns Prost |
 | [Build 256 packed IDs from a range](docs/benchmarks/README.md#generated-rust) | 81 ns | **53 ns** Prost |
 | [Parse 256 booleans, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | **234 ns** | 556 ns C upb |
+| [Write 120 packed int64s, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | **297 ns** | 334 ns C upb |
+| [Write a mixed message, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | 1,013 ns | **845 ns** C upb |
 | [Parse 256 fixed64, Google bindings](docs/benchmarks/README.md#google-wire-kernel) | 226 ns | **102 ns** C upb |
 | [SX protobuf, both driver orders](docs/benchmarks/README.md#sx-workloads) | **10 wins** | 0 Prost wins |
 | [SX Large, parse a slice and read every field](docs/benchmarks/README.md#reading-every-sx-field) | 289.5 µs | **285.7 µs** Prost |

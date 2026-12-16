@@ -191,10 +191,15 @@ def parse_pairs(label, runs):
 
 
 def kernel_writes():
-    folder = EVIDENCE / "kernel-packed-writes/sparse"
+    folder = EVIDENCE / "kernel-packed-writes/varints"
     harness = run_path(str(folder / "timing.py"))
     rows = harness["read"](folder / "peers.jsonl", True)
-    labels = {"f2-256": "fixed32", "f3-256": "fixed64", "f6-256": "bool", "mixed-256": "mixed"}
+    labels = {
+        "f2-256": "fixed32", "f3-256": "fixed64", "f6-256": "bool", "mixed-256": "mixed",
+        "varint": "120 mixed-width int64s", "negative-first": "11 int64s, negative first",
+        "long-pair": "2 wide int64s", "small-long-pair": "1 small and 2 wide int64s",
+        "mixed-1": "Mixed, one per fixed field",
+    }
     require(labels.keys() == harness["PEERS"].keys(), "unexpected C upb cases")
     for name, label in labels.items():
         pairs = [(r["final"], r["upb"]) for r in rows[name, "cpu"]]
@@ -241,7 +246,8 @@ def kernel_tables():
     print("| Packed input | Parse pbrs / C | Parse ratio | Write pbrs / C | Write ratio |")
     print("| --- | ---: | ---: | ---: | ---: |")
     for name, kind, pairs, count in kernel_writes():
-        label = {"bool": "256 booleans", "mixed": "Mixed"}.get(kind, f"256 {kind}")
+        label = {"fixed32": "256 fixed32", "fixed64": "256 fixed64",
+                 "bool": "256 booleans", "mixed": "Mixed, 256 per fixed field"}.get(kind, kind)
         (a, b, read), _ = parses["parse", name]
         c, d, write = compare(pairs, count)
         print(f"| {label} | {a} / {b} | {read} | {c} / {d} | {write} |")

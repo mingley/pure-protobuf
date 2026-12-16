@@ -1,0 +1,69 @@
+--- a/src/runtime/encode.rs
++++ b/src/runtime/encode.rs
+@@ -380,24 +380,51 @@
+     }
+ }
+
+-// Keep temporary storage for variable-width fields out of scalar and fixed writes.
++// Select the conversion once per field. Sizing and writing use the same
++// conversion so the payload can go directly into the destination.
+ #[inline(never)]
+ fn encode_packed_varints(f: &MiniField, items: &[FieldKind], out: &mut Vec<u8>) {
+-    let mut payload = Vec::new();
+-    for &item in items {
+-        let value = match f.ty {
+-            FieldType::SInt32 => crate::wire::encode_zigzag32(slot_i32(item)),
+-            FieldType::SInt64 => crate::wire::encode_zigzag64(slot_i64(item)),
+-            FieldType::Int32 | FieldType::Enum => slot_i32(item) as i64 as u64,
+-            FieldType::UInt32 => u64::from(slot_u32(item)),
+-            FieldType::Int64 => slot_i64(item) as u64,
+-            FieldType::UInt64 => slot_u64(item),
+-            _ => return,
+-        };
+-        encode_varint(&mut payload, value);
++    // Share header and growth handling across the integer conversions.
++    #[inline(never)]
++    fn write_header(out: &mut Vec<u8>, number: u32, len: u64) {
++        reserve_packed(out, number, len);
++        crate::wire::encode_len_header(out, number, len);
++        // Match the growth of extend_from_slice after the header, even
++        // when the destination already holds other fields.
++        out.reserve(len as usize);
++    }
++
++    fn write(
++        number: u32,
++        items: &[FieldKind],
++        out: &mut Vec<u8>,
++        value: impl Fn(FieldKind) -> u64,
++    ) {
++        let len = items
++            .iter()
++            .map(|&item| crate::wire::varint_len(value(item)))
++            .sum();
++        write_header(out, number, len);
++        for &item in items {
++            encode_varint(out, value(item));
++        }
++    }
++
++    match f.ty {
++        FieldType::SInt32 => write(f.number, items, out, |item| {
++            crate::wire::encode_zigzag32(slot_i32(item))
++        }),
++        FieldType::SInt64 => write(f.number, items, out, |item| {
++            crate::wire::encode_zigzag64(slot_i64(item))
++        }),
++        FieldType::Int32 | FieldType::Enum => {
++            write(f.number, items, out, |item| slot_i32(item) as i64 as u64)
++        }
++        FieldType::UInt32 => write(f.number, items, out, |item| u64::from(slot_u32(item))),
++        FieldType::Int64 => write(f.number, items, out, |item| slot_i64(item) as u64),
++        FieldType::UInt64 => write(f.number, items, out, slot_u64),
++        _ => {}
+     }
+-    reserve_packed(out, f.number, payload.len() as u64);
+-    encode_len_field(out, f.number, &payload);
+ }
+
+ fn encode_scalar_slot(f: &MiniField, slot: FieldKind, out: &mut Vec<u8>) {

@@ -11399,6 +11399,62 @@
    ]
   },
   {
+   "id": "UK-07t",
+   "title": "Write packed integer payloads straight to the Google kernel output",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07r"
+   ],
+   "read": [
+    "src/runtime/encode.rs",
+    "src/runtime/layout.rs",
+    "docs/benchmark-contract.md",
+    "docs/evidence/kernel-packed-writes/"
+   ],
+   "write": [
+    "src/runtime/encode.rs",
+    "docs/evidence/kernel-packed-writes/varints/",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "docs/benchmarks/running.md",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md",
+    "README.md"
+   ],
+   "deliverable": "Remove the temporary packed integer payload by sizing and encoding directly into the output. Preserve buffer growth with preexisting fields.",
+   "accept": [
+    "Check signed, unsigned, ZigZag, enum and mixed widths across tag, length and capacity boundaries against the prior writer.",
+    "Compare generated serialization with C upb including fresh output allocation and destruction. Retain sparse, fixed, size and mutation controls."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "At 525860a vs b4c4ea1, python3 -B docs/evidence/kernel-packed-writes/varints/check.py checks 154 operations, 52 instruction profiles and 271 additional allocation controls. For 120 int64s, the writer took 297 ns against 336 before and 334 for C upb, with one request instead of seven. Mixed writes lost all 48 pairs.",
+    "Only boolean writes cleared 1.5× C in all 24 orders. See docs/evidence/kernel-packed-writes/varints/README.md for both builds, size-only sensitivity and a rejected adjacent reservation. Core/kernel/parser 296 and shared 248 passed. Native conformance passed. Google rust-out retains the known UTF-8 extension failure and skips."
+   ]
+  },
+  {
    "id": "UK-07k",
    "title": "Choose the packed integer conversion once and share repeated empty headers",
    "lane": "UK",

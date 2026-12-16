@@ -29,6 +29,16 @@ converts to microseconds and compares with pbrs in the same repeat.
 The raw driver sends prebuilt frames. CPU includes client codec work
 when the driver uses a codec.
 
+For a [Google-generated writer comparison](../evidence/kernel-packed-writes/varints/README.md#replay),
+the following commands check the saved allocation and instruction counts,
+then replay 24 paired CPU comparisons against C upb for each of nine inputs.
+
+```sh
+d=docs/evidence/kernel-packed-writes/varints
+python3 -B "$d/check.py"
+python3 -B "$d/timing.py"
+```
+
 ## Replay the source measurements
 
 Check the [December 14 Prost survey](README.md#generated-rust) and
