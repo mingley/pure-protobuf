@@ -198,12 +198,23 @@ def indexed_set():
         yield "C upb 35.1 · indexed set", "CPU", f"fixed64 {n} set {op}", pairs
 
 
+def view_edits():
+    study = run_path(str(EVIDENCE / "kernel-indexed-set/held/timing.py"))
+    first = study["measured"]()
+    repeat = study["measured"](study["HERE"] / "rebuild")
+    for (shape, view), rows in first.items():
+        pairs = [(row["new"] / study["N"], row["c"] / study["N"])
+                 for row in rows + repeat[shape, view]]
+        yield "C upb 35.1 · mutable views", "CPU", f"fixed64 {shape} {view}", pairs
+
+
 def kernel():
     for label, case, pairs, _ in kernel_parses(include_controls=True):
         yield f"C upb 35.1 · {label}", "CPU", case, pairs
     for _, label, pairs, _ in kernel_writes():
         yield "C upb 35.1 · write", "CPU", label, pairs
     yield from indexed_set()
+    yield from view_edits()
 
 
 def kernel_tables():

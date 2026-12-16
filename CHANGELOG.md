@@ -6,6 +6,9 @@
   moving its neighbors. In a [local kernel benchmark](docs/evidence/kernel-indexed-set/README.md),
   changing the first of 256 fixed64 values took 3.55 ns of CPU, down from
   101.25 ns. A checked typed C upb write took 1.63 ns.
+  [Editing through one mutable view](docs/evidence/kernel-indexed-set/held/README.md)
+  now skips the enum check for primitive fields. Cycling through 256
+  fixed64 values took 2.00 ns per edit, down from 4.20 ns. C took 1.39 ns.
 
 - Generated `pbrs` string setters now reuse `Box<str>` and exact-capacity
   `Cow::Owned` buffers longer than 26 bytes. This saves one allocation.

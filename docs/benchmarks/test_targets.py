@@ -86,6 +86,25 @@ class Targets(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "wire checks"):
                 list(targets.indexed_set())
 
+    def test_view_edits_match_typed_c_for_each_index_and_view_lifetime(self):
+        path = targets.EVIDENCE / "kernel-indexed-set/held/timing.json.gz"
+        data = json.loads(gzip.decompress(path.read_bytes()))
+        repeat = json.loads(gzip.decompress((path.parent / "rebuild" / path.name).read_bytes()))
+        cases = {case: pairs for _, _, case, pairs in targets.view_edits()}
+        self.assertEqual(len(cases), 4)
+        for shape in ("cycle", "fixed"):
+            for lifetime in ("held", "fresh"):
+                def costs(arm):
+                    return [ns / run["edits"] for run in (data, repeat) for s, v, a, ns in run["rows"]
+                            if (s, v, a) == (shape, lifetime, arm)]
+                pairs = cases[f"fixed64 {shape} {lifetime}"]
+                self.assertEqual(len(pairs), 48)
+                self.assertEqual(pairs, list(zip(costs("new"), costs("c"), strict=True)))
+        data["rows"][0][2] = "other"
+        with patch.object(gzip, "decompress", return_value=json.dumps(data)):
+            with self.assertRaisesRegex(ValueError, "schedule"):
+                list(targets.view_edits())
+
     def test_overlapping_packed_reads_use_only_the_latest_complete_run(self):
         old, recent = targets.packed_runs()
         rows = list(targets.packed())

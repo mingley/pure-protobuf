@@ -105,6 +105,7 @@
   "string-input-check": "bash docs/evidence/owned-string-inputs/replay.sh && python3 -B docs/benchmarks/test_targets.py",
   "packed-push-compare": "bash docs/evidence/packed-push-20261216/replay.sh",
   "grpc-metadata-check": "python3 -B docs/evidence/grpc-empty-metadata/timing.py docs/evidence/grpc-empty-metadata/cpu.json",
+  "view-edit-check": "python3 -B docs/evidence/kernel-indexed-set/held/timing.py",
   "indexed-set-check": "python3 -B docs/evidence/kernel-indexed-set/timing.py && python3 -B docs/benchmarks/test_targets.py",
   "server-wake-check": "python3 -B docs/evidence/rx-10l/test_wakes.py && python3 -B docs/evidence/rx-10l/report.py",
   "server-write-check": "python3 -B docs/evidence/rx-10k/test_writes.py",
@@ -11031,6 +11032,7 @@
     "Keep push, parse, serialization, reads and indexed writes as controls. Test generated enum and message paths and compare both conformance programs to their previous results."
    ],
    "checks": [
+    "view-edit-check",
     "indexed-set-check",
     "upb-kernel",
     "core-lib",
@@ -11046,9 +11048,12 @@
    "relates": [
     "UK-07"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex",
-   "evidence": []
+   "evidence": [
+    "941864b7fce60fd8fdca6bf045b45c527f918f91. docs/evidence/kernel-indexed-set/held/README.md compares checked typed C and Google-generated Rust on 256 fixed64 values. Resolving primitive types first cut the held cyclic write from 57 to 34 instructions. Rust improved 2.13x and 2.12x versus the earlier Rust build. Both C comparisons remained below 1x at the median.",
+    "36 encoded comparisons per build matched the independent wire model. All 25 adjacent instruction and heap controls were unchanged. 480 kernel, native and storage tests and 248 Google-generated tests passed. Native conformance passed all three runs. Google-generated coverage still fails on skips and recommended extension 133. All 6,540 response categories matched the recorded peer. Next check a single-function edit loop."
+   ]
   },
   {
    "id": "UK-07m",

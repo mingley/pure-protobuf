@@ -49,6 +49,7 @@ Latency at equal load, throughput at a shared p99 limit and independent-host qua
 | C upb 35.1 · bytes and strings | CPU | 0/23 | 0/23 | 48/1080 | — |
 | C upb 35.1 · write | CPU | 0/4 | 0/4 | 0/48 | — |
 | C upb 35.1 · indexed set | CPU | 0/13 | 0/13 | 0/208 | — |
+| C upb 35.1 · mutable views | CPU | 0/4 | 0/4 | 1/192 | — |
 | prost-reflect 0.16.5 | p50 | 0/76 | 0/76 | 0/912 | 0/76 |
 | Tonic 0.14.6 · client | throughput | 0/8 | 0/8 | 0/32 | 0/8 |
 | Tonic 0.14.6 · server | throughput | 0/8 | 0/8 | 0/32 | 0/8 |
@@ -231,6 +232,12 @@ cut the CPU cost of changing the first of 256 fixed64 values from
 101.25 to 3.55 ns. C upb took 3.17 ns through its generic setter and
 1.63 ns through a checked typed pointer. The target table uses the
 typed path across all 13 lengths and positions.
+
+**Editing in a loop.** [Mutable views · `941864b`](../evidence/kernel-indexed-set/held/README.md)
+compared 256 fixed64 values with checked typed C upb. Reusing the mutable
+view cut cyclic edits from 4.20 to 2.00 ns versus the earlier Rust build.
+Reopening the field took 3.24 ns. C led on both paths at 1.39 and 1.73 ns.
+The target table counts 24 pairs per case from each of two local builds.
 
 **Packed integers and repeated bytes.** The earlier Rust build uses
 `574b01d`. The timing build changes only the kernel decoder. Parsing

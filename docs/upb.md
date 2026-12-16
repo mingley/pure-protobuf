@@ -51,13 +51,13 @@ for the different workloads and measurement limits.
 
 Run `bash scripts/conformance.sh` for native bindings. Run
 `bash scripts/conformance.sh --testee rust-out` for Google-generated
-bindings. The [latest paired check at `f8556fb`](evidence/kernel-indexed-set/README.md#conformance)
+bindings. The [paired check at `941864b`](evidence/kernel-indexed-set/held/README.md#conformance)
 used the official v35.1 runner through Edition 2023.
 
 | Public consumer | Result | Coverage |
 | --- | --- | --- |
-| [Native bindings](evidence/kernel-indexed-set/new/native.json) from `protoc-gen-pbrs` | **Passed** both required runs and the recommended run. | Each passed 5,631 binary/JSON and 909 text cases. |
-| [Google's unmodified `conformance_rust.rs`](evidence/kernel-indexed-set/new/rust-out.json) with generated types linked to the pure-Rust kernel | **Fails the repository gate** (exit 1). The upstream runner accepted both required runs. Enforcing recommendations failed on a string extension. | Each required run had 2,834 successes, 2,796 binary/JSON skips and 909 text skips. All 6,540 named response categories matched Google Rust/C upb, including skips. |
+| [Native bindings](evidence/kernel-indexed-set/held/native.json) from `protoc-gen-pbrs` | **Passed** both required runs and the recommended run. | Each passed 5,631 binary/JSON and 909 text cases. |
+| [Google's unmodified `conformance_rust.rs`](evidence/kernel-indexed-set/held/rust-out.json) with generated types linked to the pure-Rust kernel | **Fails the repository gate** (exit 1). The upstream runner accepted both required runs. Enforcing recommendations failed on a string extension. | Each required run had 2,834 successes, 2,796 binary/JSON skips and 909 text skips. All 6,540 named response categories matched Google Rust/C upb, including skips. |
 
 Extension 133 reproduces the recommendation with four bytes, `aa 08 01 ff`.
 The official C decoder rejects the invalid UTF-8 when given the extension's
