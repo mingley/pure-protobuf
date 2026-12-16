@@ -312,7 +312,7 @@ fn decode_field(
     let verify_string = || {
         // SAFETY: the linked table outlives this arena message.
         f.ty == FieldType::String
-            && unsafe { ptr.data().mt.0.as_ref() }.is_some_and(|t| t.enforce_utf8)
+            && unsafe { ptr.data().mt.0.as_ref() }.is_some_and(|t| t.verifies_utf8(f))
     };
     let expected_wire = field_wire_type(f.ty);
     let packable = expected_wire != WIRE_LEN && expected_wire != WIRE_SGROUP;
@@ -489,8 +489,8 @@ fn decode_map_entry(
             1 => match field.map(|f| f.ty) {
                 Some(FieldType::String) | Some(FieldType::Bytes) | None => {
                     if wire == WIRE_LEN {
-                        let verify = field.is_some_and(|f| f.ty == FieldType::String)
-                            && table.is_some_and(|t| t.enforce_utf8);
+                        let verify =
+                            field.is_some_and(|f| table.is_some_and(|t| t.verifies_utf8(f)));
                         key = read_string_bytes(buf, &mut pos, verify)?.to_vec();
                     } else {
                         skip_field_with_number_and_depth(buf, &mut pos, num, wire, depth)?;
@@ -556,7 +556,7 @@ fn decode_map_entry(
                         wire,
                         context,
                         depth,
-                        f.ty == FieldType::String && table.is_some_and(|t| t.enforce_utf8),
+                        table.is_some_and(|t| t.verifies_utf8(f)),
                     )?;
                     if let FieldKind::I32(number) = val {
                         entry_unknown |= !f.accepts_enum(number);
@@ -845,11 +845,11 @@ mod tests {
     }
 
     #[test]
-    fn generated_uniform_utf8_policies_validate_each_string_in_its_own_table() {
+    fn generated_utf8_policies_validate_each_string_in_its_own_table() {
         use crate::runtime::{MiniTable, build_mini_table, link_mini_table};
 
         fn table(descriptor: &'static str) -> Box<MiniTable> {
-            // SAFETY: protoc 35.1 emitted these descriptors. This test owns
+            // SAFETY: valid upb 35.1 MiniDescriptors. This test owns
             // each fresh Box, keeping all linked tables live through parsing.
             unsafe { Box::from_raw(build_mini_table(descriptor).0.cast_mut()) }
         }
@@ -883,6 +883,28 @@ mod tests {
         assert!(accepts(&uniform, &[0x12, 2, 0xc2, 0xa3])); // valid UTF-8
         assert!(!accepts(&table("$M1E"), &[0x12, 1, 0xff])); // message-wide VERIFY
         assert!(accepts(&table("$1E"), &[0x12, 1, 0xff])); // NONE
+
+        // Edition 2023, protoc 35.1. Swap VERIFY and NONE on a singular
+        // string and a repeated sibling without changing either field type.
+        for (descriptor, first_strict) in [("$1TE", true), ("$1ET", false)] {
+            let mixed = table(descriptor);
+            assert_eq!(accepts(&mixed, &[0x0a, 1, 0xff]), !first_strict);
+            assert_eq!(
+                accepts(&mixed, &[0x12, 1, b'x', 0x12, 1, 0xff]),
+                first_strict
+            );
+            assert!(accepts(&mixed, &[0x0a, 0, 0x12, 2, 0xc2, 0xa3]));
+        }
+
+        // Retain the linked entry's per-field policy for both key and value.
+        for (descriptor, key_strict) in [("%1T1", true), ("%11T", false)] {
+            let entry = table(descriptor);
+            let mut parent = table("$G");
+            parent.fields[0].sub = MiniTablePtr(&*entry);
+            parent.fields[0].is_map = true;
+            assert_eq!(accepts(&parent, &[0x0a, 3, 0x0a, 1, 0xff]), !key_strict);
+            assert_eq!(accepts(&parent, &[0x0a, 3, 0x12, 1, 0xff]), key_strict);
+        }
     }
 
     #[test]

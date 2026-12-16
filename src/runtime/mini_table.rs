@@ -74,6 +74,9 @@ pub struct MiniField {
     pub proto3_singular: bool,
     pub required: bool,
     pub is_map: bool,
+    /// Linked message or group. In a mixed string table a verified string
+    /// links immutable validation metadata. Use [`MiniTable::verifies_utf8`]
+    /// for the effective policy. Callers never own a linked table via `sub`.
     pub sub: MiniTablePtr,
     /// None for open enums/non-enums; a linked, immutable table for closed enums.
     /// Some(null) is only the not-yet-linked descriptor-building state.
@@ -96,8 +99,23 @@ impl MiniField {
 pub struct MiniTable {
     pub fields: Vec<MiniField>,
     pub is_map: bool,
+    /// True when every string requires verification. Mixed policies use
+    /// per-field links instead. See [`Self::verifies_utf8`].
     pub enforce_utf8: bool,
 }
+
+// A real, immutable leaf table shared by verified strings in mixed tables.
+// The link travels with the field even if a consumer moves the fields out
+// of their original Box. No registry or per-table allocation is required.
+static VERIFIED_STRING: MiniTablePtr = {
+    // Bind the reference first so the empty Vec lives for 'static on Rust 1.85.
+    const TABLE: &MiniTable = &MiniTable {
+        fields: Vec::new(),
+        is_map: false,
+        enforce_utf8: true,
+    };
+    MiniTablePtr(TABLE)
+};
 
 pub mod __unstable {
     pub struct DescriptorInfo {
@@ -251,7 +269,7 @@ pub unsafe fn link_mini_table(
         }
     }
     for f in &mut mt.fields {
-        if !f.sub.0.is_null() {
+        if f.ty != FieldType::String && !f.sub.0.is_null() {
             if let Some(sub) = unsafe { f.sub.0.as_ref() } {
                 if sub.is_map {
                     f.is_map = true;
@@ -319,6 +337,9 @@ fn decode_mini_table(bytes: &[u8]) -> MiniTable {
                 }
                 f.proto3_singular |= modv & 4 != 0;
                 if f.ty == FieldType::String && modv & 8 != 0 {
+                    // upb 35.1 permits this modifier only to enable
+                    // verification when the message default is off.
+                    f.sub = VERIFIED_STRING;
                     verified_strings += 1;
                 }
             } else {
@@ -354,17 +375,31 @@ fn decode_mini_table(bytes: &[u8]) -> MiniTable {
             f.is_map = false;
         }
     }
+    // Preserve the existing uniform representation, including null string
+    // links, when protoc spells out VERIFY on every string individually.
+    if verified_strings != 0 && verified_strings == string_fields {
+        enforce_utf8 = true;
+        for f in &mut fields {
+            if f.ty == FieldType::String {
+                f.sub = MiniTablePtr::dangling();
+            }
+        }
+    }
     MiniTable {
         fields,
         is_map,
-        // protoc can encode uniform string verification with per-field flags,
-        // e.g. a map entry with a verified string key and a bytes value. A
-        // mixed string policy cannot be promoted to table-wide verification.
-        enforce_utf8: enforce_utf8 || (string_fields != 0 && string_fields == verified_strings),
+        enforce_utf8,
     }
 }
 
 impl MiniTable {
+    /// Whether parsing this field in this table requires valid UTF-8.
+    pub fn verifies_utf8(&self, field: &MiniField) -> bool {
+        // Only recognize the builder's own immutable link. A hand-built
+        // string's unrelated sub pointer must never be dereferenced.
+        field.ty == FieldType::String && (self.enforce_utf8 || field.sub.0 == VERIFIED_STRING.0)
+    }
+
     /// Fields before the cursor have consecutive numbers starting at one.
     /// A lookup in that prefix is the first match even for hand-built tables
     /// with duplicate numbers. Only the remaining suffix needs a linear search.
@@ -470,6 +505,26 @@ mod tests {
             original.fields.iter().map(|f| f.number).collect::<Vec<_>>(),
             [1, 64, 4095]
         );
+    }
+
+    #[test]
+    fn string_policy_moves_with_the_field_without_changing_uniform_tables() {
+        let uniform = decode_mini_table(b"$1TET0");
+        assert!(uniform.enforce_utf8);
+        assert!(uniform.fields.iter().all(|f| f.sub.0.is_null()));
+        assert!(!uniform.verifies_utf8(&uniform.fields[2])); // bytes
+
+        let mut mixed = decode_mini_table(b"$1TE");
+        assert!(!mixed.enforce_utf8);
+        assert!(mixed.fields.iter().all(|f| f.ty == FieldType::String));
+        let verified = mixed.fields[0];
+        mixed.fields[0] = MiniField {
+            sub: MiniTablePtr(&uniform),
+            ..verified
+        };
+        assert!(!mixed.verifies_utf8(&mixed.fields[0]));
+        assert!(!mixed.verifies_utf8(&mixed.fields[1]));
+        assert!(mixed.verifies_utf8(&verified));
     }
 
     #[test]
