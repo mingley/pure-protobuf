@@ -1,6 +1,6 @@
 # Run pbrs in the SX benchmark
 
-[Results and gaps](../../docs/evidence/sx-codec/README.md) · [SX's 50 comparisons](https://git.swipelab.com/sx/sx/src/commit/a120d8b1b4f27cb8e48ce96fc52770d29e4b3e1e/bench/BENCH-GRPC.md) · [Generated bindings](build.rs)
+[Benchmark tables](../../docs/benchmarks/README.md#sx-workloads) · [Codec results and gaps](../../docs/evidence/sx-codec/README.md) · [SX's 50 comparisons](https://git.swipelab.com/sx/sx/src/commit/a120d8b1b4f27cb8e48ce96fc52770d29e4b3e1e/bench/BENCH-GRPC.md) · [Generated bindings](build.rs)
 
 Use Linux with `protoc`, Cargo, Python 3.10+, `taskset` and two source
 trees. The adapter consumes the original schema and binary inputs. It does

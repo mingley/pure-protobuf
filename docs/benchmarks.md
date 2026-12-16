@@ -1,5 +1,16 @@
 # Benchmarks
 
+[**Performance at a glance**](benchmarks/README.md) · [Run the benchmarks](benchmarks/running.md) · [Qualification](scoreboard.md)
+
+| Comparison | Local result · December 14–16, 2026 |
+| --- | --- |
+| [Rust bindings vs Prost](benchmarks/README.md#generated-rust) | 70 pbrs wins, 60 Prost wins, 10 mixed |
+| [gRPC vs Tonic](benchmarks/README.md#grpc-with-the-same-codec) | Plain unary at eight in flight, 57,691 vs 34,222 RPC/s with p99 of 320 vs 508 µs |
+| [SX workloads](benchmarks/README.md#sx-workloads) | 26/50 measured against Rust peers, pending full same-host runs |
+| [Google kernel vs C upb](benchmarks/README.md#google-wire-kernel) | Rust won one of four packed writes |
+| [Reflection vs prost-reflect](benchmarks/README.md#reflection) | 16 ignored fields took 2,729 vs 1,242 ns p50 |
+| [Setup costs](benchmarks/README.md#changes-since-the-endpoint-benchmarks) | Fewer deadline allocations and a smaller bidirectional poll frame |
+
 ## SX results
 
 **December 16, 2026 · local dev-loop · [Reproduce](../bench/sx/README.md) · [Coverage of all 50 cases](gap-audit.md#sx-benchmark-coverage)**

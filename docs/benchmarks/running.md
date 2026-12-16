@@ -1,8 +1,8 @@
 # Run benchmarks
 
-[Results](../benchmarks.md) · [Measurement rules](../benchmark-contract.md)
+[**Performance at a glance**](README.md) · [Detailed results](../benchmarks.md) · [Measurement rules](../benchmark-contract.md)
 
-To check the [December 14 README tables](../../README.md#benchmarks) without a Rust
+To check the [December 14 Prost and Tonic tables](README.md#generated-rust) without a Rust
 build, run this command from the repository root with Python 3.12.
 
 ```sh

@@ -1357,6 +1357,7 @@ fn test_protobuf_snippet_syntax_validator_detects_errors() {
 pub const CLAIM_DOCS: &[&str] = &[
     "README.md",
     "docs/benchmarks.md",
+    "docs/benchmarks/README.md",
     "docs/benchmarks-history.md",
     "docs/status.md",
     "docs/grpc.md",
@@ -2143,6 +2144,24 @@ fn test_evidence_links_and_rustdoc_navigation_contract() {
     assert!(crate_root_has_landing_docs("\n\n//! Indented start.\n"));
     assert!(!crate_root_has_landing_docs("fn main() {}"));
     assert!(!crate_root_has_landing_docs(""));
+}
+
+#[test]
+fn test_benchmark_overview_is_reachable_from_each_landing_page() {
+    for page in [
+        "README.md",
+        "bench/README.md",
+        "pbrs-grpc/README.md",
+        "protobuf-tonic/README.md",
+    ]
+    .iter()
+    .chain(RUSTDOC_CRATE_ROOTS)
+    {
+        assert!(
+            read_workspace_file(page).contains("docs/benchmarks/README.md)"),
+            "{page} should link to the benchmark overview"
+        );
+    }
 }
 
 #[test]

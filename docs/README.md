@@ -1,6 +1,6 @@
 # Documentation
 
-[Compare pbrs with Prost and Tonic](benchmarks.md) · [Run the benchmarks](benchmarks/running.md) · [Check feature parity](parity.md)
+[**Performance at a glance**](benchmarks/README.md) · [Detailed benchmarks](benchmarks.md) · [Run the benchmarks](benchmarks/running.md) · [Check feature parity](parity.md)
 
 To try the native Rust gRPC client and server, install `protoc` and run
 `cargo run -p pbrs-grpc-example-greeter` from the repository root. The greeter

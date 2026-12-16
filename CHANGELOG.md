@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- [Compare the current benchmarks](docs/benchmarks/README.md) across Rust
+  bindings, reflection, Google-generated messages and both gRPC endpoints.
+  The [SX server reporter](bench/sx/README.md#score-all-six-servers) can
+  score a fresh six-server grid with `--full`.
+- `pbrs` now verifies [mixed UTF-8 policies](docs/evidence/kernel-utf8-20261207/field-policy/README.md)
+  per field for Google-generated Rust messages. Invalid UTF-8 in a
+  `VERIFY` field is rejected even beside an unchecked string. Mixed
+  tables can now link validation metadata through `MiniField.sub`.
+  Use `MiniTable::verifies_utf8` for the effective policy.
+- `pbrs-grpc` now rejects [malformed health-check settings](docs/evidence/grpc-health-config/README.md)
+  before replacing an active DNS policy. A null setting disables checking.
+  A null service name inside an object selects server-wide checking.
+- The [client deadline path](docs/evidence/cl-09b/README.md) saves one or
+  two allocations per call in local tests. The [server handoff](docs/evidence/sv-09b/README.md)
+  reduces the bidirectional poll frame from 11,016 to 4,088 bytes in
+  the tested x86-64 build. End-to-end timing was inconclusive.
+
 - Regenerate `pbrs` bindings to [skip temporary input views](docs/evidence/sx-child-windows/README.md)
   on directly stored eager children with singular scalar fields. On
   shared SX `Nested`, parsing and reading all fields took 9.46% less

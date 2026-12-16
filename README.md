@@ -4,55 +4,26 @@
 or use descriptors and reflection at runtime. You can switch the message codec
 and the HTTP/2 transport independently.
 
-[Quick start](#quick-start) · [API](https://docs.rs/pbrs) · [Guides](docs/README.md) · [Migration from Prost or Tonic](docs/guides/comparison.md#choose-a-migration-path)
+[**Benchmark tables**](docs/benchmarks/README.md) · [Quick start](#quick-start) · [API](https://docs.rs/pbrs) · [Guides](docs/README.md) · [Migrate from Prost or Tonic](docs/guides/comparison.md#choose-a-migration-path)
 
 <a id="performance-and-stack-selection"></a>
 ## Benchmarks
 
-[**SX codec results · Dec 16**](docs/evidence/sx-child-windows/README.md#standard-sx-results)
-pbrs led Prost 0.14.6 in all 10 cases on reconstructed inputs. Two reached
-3× in both driver orders. [Full reads](docs/evidence/sx-child-windows/README.md#generated-api-results)
-and [kernel vs. C upb](docs/evidence/kernel-packed/upb-write/README.md) show where pbrs still trails.
+[**All results, versions and raw data**](docs/benchmarks/README.md) · [Reproduce](docs/benchmarks/running.md) · [Performance gaps](docs/gap-audit.md)
 
-### Protobuf vs. Prost 0.14.4
+| Local measurements · Dec 14–16, 2026 | pbrs | Peer |
+| --- | ---: | ---: |
+| [Encode 256 packed IDs after parsing](docs/benchmarks/README.md#generated-rust) | **76 ns** | 969 ns Prost |
+| [Build those IDs from scratch](docs/benchmarks/README.md#generated-rust) | 100 ns | **57 ns** Prost |
+| [SX protobuf, both driver orders](docs/benchmarks/README.md#sx-workloads) | **10 wins** | 0 Prost wins |
+| [Unary gRPC, both endpoints](docs/benchmarks/README.md#grpc-with-the-same-codec) | **57,691 RPC/s** | 34,222 RPC/s Tonic |
+| [Unary gRPC, p99](docs/benchmarks/README.md#grpc-with-the-same-codec) | **320 µs** | 508 µs Tonic |
+| [Four replies over TLS, p99](docs/benchmarks/README.md#grpc-with-the-same-codec) | 909 µs | **717 µs** Tonic |
 
-**Dec 14, 2026 · [`754d694`](docs/evidence/readme-20261214/README.md#protobuf-with-owned-output).**
-Across 28 fixtures and five operations, **pbrs won 70 of 140 comparisons**
-in all three runs. Prost won 60, and 10 varied. pbrs reached 3× on seven.
-
-| Generated message and operation | pbrs | Prost | Prost time ÷ pbrs time |
-| --- | ---: | ---: | ---: |
-| 256 packed IDs · first encode after parsing | 76 ns | 969 ns | 12.47–13.39× |
-| 256 packed IDs · decode and sum every ID | 248 ns | 767 ns | 3.04–3.47× |
-| 256 packed IDs · build from scratch | 100 ns | 57 ns | 0.57× |
-| Person · first encode after parsing | 52 ns | 73 ns | 1.39–1.41× |
-| Person · decode and read every field | 325 ns | 256 ns | 0.78–0.79× |
-
-Times are medians. Ratios span the three runs and favor pbrs above 1.
-Encoding excludes parsing and returns owned bytes. pbrs can reuse packed input.
-
-### gRPC vs. Tonic 0.14.6
-
-**Dec 14, 2026 · [`240cf1a`](docs/evidence/grpc-endpoints-20261214/README.md).**
-All four pairings used Prost, one plaintext loopback connection, eight
-calls in flight and 1 KiB per message. These are medians across four runs.
-
-| Client → server | Unary RPC/s | Unary p99 | Four-reply RPC/s | Four-reply p99 |
-| --- | ---: | ---: | ---: | ---: |
-| Tonic → Tonic | 34,222 | 508 µs | 32,536 | 576 µs |
-| Tonic → pbrs-grpc | 37,937 | 506 µs | 30,512 | 692 µs |
-| pbrs-grpc → Tonic | 44,151 | 433 µs | 40,792 | 486 µs |
-| pbrs-grpc → pbrs-grpc | 57,691 | 320 µs | 40,674 | 580 µs |
-
-Against a Tonic server, the native client reached **1.25×** Tonic's unary
-throughput. With the native client fixed, the native server reached **1.51×**
-on unary and **0.91×** on four replies. These are median paired ratios.
-With TLS, the native server took **1.50×** as long at p99 for four replies.
-[After warmup and full payload checks](docs/evidence/grpc-endpoints-20261214/README.md#does-the-tls-delay-appear-before-the-first-reply),
-each server won four pairs. These single-host runs measure fixed concurrency.
-[Generator lag](docs/evidence/grpc-endpoints-20261214/README.md#scheduled-load) prevented a matched-rate comparison.
-
-[All 140 protobuf comparisons](docs/evidence/readme-20261214/README.md#all-28-message-fixtures) · [gRPC CPU and allocations](docs/evidence/grpc-endpoints-20261214/README.md#plaintext) · [Reproduce both](docs/benchmarks/running.md) · [SX and other workloads](docs/benchmarks.md)
+The gRPC rows use Prost on both sides, 1 KiB messages and eight calls in
+flight. Unary uses plaintext. SX uses reconstructed inputs. In the
+[broader 140-case survey](docs/benchmarks/README.md#generated-rust),
+pbrs led in 70 cases, Prost in 60, and 10 varied across runs.
 
 <a id="quick-start-install-generate-use"></a>
 ## Quick start

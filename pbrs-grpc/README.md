@@ -9,6 +9,8 @@ four RPC shapes, generated [`pbrs`](https://crates.io/crates/pbrs) messages,
 TLS/mTLS, gRPC-Web over HTTP/2, and optional Prost, Tower, and Tonic
 integration. The transport uses an embedded `h2` backend and Tokio.
 
+[**Compare gRPC throughput, p99 and CPU against Tonic**](https://github.com/mingley/pure-protobuf/blob/main/docs/benchmarks/README.md)
+
 The published `pbrs-grpc 0.1.3` pairs with `pbrs 0.2.4` and requires Rust 1.85
 for the default features.
 See [implementation status](https://github.com/mingley/pure-protobuf/blob/main/docs/status.md)

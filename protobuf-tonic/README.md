@@ -7,6 +7,9 @@
 `protobuf-tonic` connects [`pbrs`](https://crates.io/crates/pbrs) messages to
 Tonic 0.14 transport and middleware. It provides a `ProtobufCodec` adapter,
 generated client and server stubs, and single-buffer wire conversion helpers.
+
+[**Compare pbrs, Prost and Tonic performance**](https://github.com/mingley/pure-protobuf/blob/main/docs/benchmarks/README.md)
+
 The published `protobuf-tonic 0.1.3` pairs with `pbrs 0.2.4` and requires
 Rust 1.88. Older Tonic versions (0.12, 0.13) are unsupported.
 

@@ -43,7 +43,7 @@ The service config is a JSON document, attached with
    `retryPolicy` / `hedgingPolicy`;
 2. channel-wide `retryThrottling`;
 3. `loadBalancingConfig` selection (A24; policies land in FL-03/FL-04/CH lanes);
-4. `healthCheckConfig` (A17 pointer only; semantics live with health checking).
+4. [`healthCheckConfig`](evidence/grpc-health-config/README.md) (A17). A missing or null setting disables the watch. An object enables it unless the channel switch is off. Set `serviceName` to a nonempty string to watch one service. An omitted, null or empty name requests server-wide health. A malformed setting invalidates the config. On refresh the last valid policy stays active.
 
 Retry rules:
 

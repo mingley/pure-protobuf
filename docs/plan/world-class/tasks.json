@@ -7244,6 +7244,64 @@
     "PK-16",
     "PK-18"
    ],
+   "status": "done",
+   "evidence": [
+    "Held. 6072cbd336046387f2b99624c5a7b685e3834e75 against d42169f. Run python3 -B docs/evidence/reflection-json-keys/report.py, then repeat against the repeat directory. Two isolated builds each matched all 89 native inputs and 76 compatible peer outputs. Both map orders passed.",
+    "Requests for 16 ignored numbers fell from 39 to 22. Known escaped FieldNameEscaped CPU rose 3.2% and 3.6% in two unthrottled rechecks. Retained reader and added controls at 52815aae7570c9f3fcdf9d980eb37c1eccb2cd37. Google conformance 35.1, generated JSON and descriptor consumers passed."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "PK-16d",
+   "title": "Reduce the cost of unresolved JSON names without changing validation",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-16c"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/dynamic.rs",
+    "src/json.rs",
+    "tests/json_nested_descriptors.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-json-keys/"
+   ],
+   "write": [
+    "src/dynamic.rs",
+    "src/json.rs",
+    "tests/json_nested_descriptors.rs",
+    "tests/dynamic.rs",
+    "docs/evidence/reflection-json-misses/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Separate lookup misses from key ownership using PK-16c. Measure the name lookup cost on ignored inputs before changing the lookup or its backing representation.",
+   "accept": [
+    "Replay both PK-16c map orders, the 89 inputs and the seven lookup controls. Check known names, qualified names, mixed case, sparse extensions, escapes and duplicates before measuring.",
+    "Compare against prost-reflect only on matching outputs. Repeat FieldNameEscaped, standalone parse and ignored-name controls with duplicate baselines. Preserve public descriptor behavior, thread safety, construction costs and retained bytes. Include conformance and hold repeated regressions."
+   ],
+   "checks": [
+    "core-lib",
+    "descriptors",
+    "json-text",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A10",
+    "A12",
+    "A13",
+    "F1"
+   ],
+   "relates": [
+    "PK-16",
+    "PK-18"
+   ],
    "status": "pending",
    "evidence": []
   },
@@ -10432,6 +10490,54 @@
    "relates": []
   },
   {
+   "id": "UK-06a",
+   "title": "Keep mixed UTF-8 verification local to each string",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/runtime/mini_table.rs",
+    "src/runtime/decode.rs"
+   ],
+   "write": [
+    "src/runtime/mini_table.rs",
+    "src/runtime/decode.rs",
+    "docs/evidence/kernel-utf8-20261207/field-policy/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Enforce per-field verification in Google-generated tables without changing public struct literals or the logical field kind.",
+   "accept": [
+    "Enforce per-field verification in Google-generated tables without changing public struct literals or the logical field kind.",
+    "Check mixed singular, repeated and map policies, moved fields, address reuse and the Rust 1.85 build. Compare the public consumer against Google Rust and C upb 35.1."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A3",
+    "A5"
+   ],
+   "relates": [
+    "UK-06"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "33901a6f3ac77be00c52ca1853caa2cbdd6f39ab. bash docs/evidence/kernel-utf8-20261207/field-policy/replay.sh. Agreement with both peers rose from 52/54 to 54/54 wire fixtures and 56/72 to 72/72 typed decisions.",
+    "The shared validation table uses the existing sub link only for mixed verified strings. The external literal, ownership, same-address reconstruction and kernel tests passed. Other release pins and malformed descriptors remain separate."
+   ]
+  },
+  {
    "id": "UK-07",
    "title": "Implement a single-pass encoder and exact size",
    "lane": "UK",
@@ -10467,6 +10573,48 @@
     "A7"
    ],
    "relates": []
+  },
+  {
+   "id": "UK-07c",
+   "title": "Check four-value fixed-width writes against dense size queries",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/kernel-fixed-storage/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Try amortizing output extensions over four slots and keep the exact tail and endian conversions.",
+   "accept": [
+    "Try amortizing output extensions over four slots and keep the exact tail and endian conversions.",
+    "Measure dense and sparse sizing, individual writes, instructions and heap traffic. Retain the current writer if a control slows down."
+   ],
+   "checks": [
+    "upb-kernel",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Held on d42169f. bash docs/evidence/kernel-fixed-storage/replay.sh --verify. All 72 wire cases and 144 heap controls matched. Four-value writes cut 22–24% of instructions for long fixed and mixed fields.",
+    "Dense mixed size rose from 61.6 and 62.3 to 71.4 ns per query. The experiment stays in evidence. UK-07b still needs a full storage lifecycle comparison."
+   ]
   },
   {
    "id": "UK-07a",
@@ -12952,6 +13100,55 @@
     "commit 147fdb96: lb/health.rs A17 signals (SERVING-only healthy, UNIMPLEMENTED disables); RR skips unhealthy/pending in rotation, PF waits on pending current and fails over on unhealthy current, races exclude both; pool same-conn Watch driver per subchannel (backoff retry reset by messages, ends on stop); acquires ensure + await first report on dial and reuse; healthCheckConfig presence bit + ChannelConfig master switch resolved per acquire in grab",
     "checks: lb unit (20, incl 4 health-hook) + lb_health e2e (5: leave-within-one-update + frozen counter, recovery rejoin, absence stays healthy 10/10, PF failover + no flap-back, switch-off disables) green; lib 297 + resolver 30 no-regression; fmt/clippy/doc clean; self-interop PASS; full suite green except pre-existing tls flake",
     "boundaries: no channel-trace hookup for UNIMPLEMENTED (waits on channelz); enablement snapshots at dial (live doc changes apply to subsequently dialed subchannels); Watch uses base user-agent (per-clone prefix unavailable in pool) and an unbudgeted permit (control RPC); health RPC bypasses interceptors/retry by design"
+   ]
+  },
+  {
+   "id": "CH-05a",
+   "title": "Validate the health-check object before DNS policy replacement",
+   "lane": "CH",
+   "milestone": "M6",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "pbrs-grpc/src/service_config.rs",
+    "pbrs-grpc/tests/resolver.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/service_config.rs",
+    "pbrs-grpc/tests/resolver.rs",
+    "docs/grfc.md",
+    "docs/service-config.md",
+    "docs/evidence/grpc-health-config/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Reject invalid health settings at startup and retain the last valid config through a malformed refresh.",
+   "accept": [
+    "Reject invalid health settings at startup and retain the last valid config through a malformed refresh.",
+    "Check null, empty object and invalid shapes against grpc-go. Test the actual request limit across an address change and next valid update."
+   ],
+   "checks": [
+    "native-discovery",
+    "native-rpc",
+    "native-hostile",
+    "interop",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "relates": [
+    "CH-05"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "5267e0a2ef40582fc80e7190aefe0085dc21ea82. Both new resolver tests failed on d42169f. cargo test --locked -p pbrs-grpc --test resolver --test lb_health passed after the change.",
+    "docs/evidence/grpc-health-config/README.md. grpc.NewClient at dd51b1c and ServiceConfig::parse agreed on 11 direct inputs. The Go probe did not dial. Live picker updates and trace support remain separate."
    ]
   },
   {
@@ -17696,6 +17893,52 @@
    "reviewer": "coordinator"
   },
   {
+   "id": "SV-09b",
+   "title": "Reduce the bidirectional dispatch poll frame",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "pbrs-grpc/src/server/rpc.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/server/rpc.rs",
+    "docs/evidence/sv-09b/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Move response state out of the inbound box without a full-record copy and construct the writer at the await site.",
+   "accept": [
+    "Move response state out of the inbound box without a full-record copy and construct the writer at the await site.",
+    "Preserve SV-09a allocation savings on all four methods. Check control frames, handler sizes, fixed stack, call slopes, cancellation and terminal accounting."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "interop",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C3",
+    "D3",
+    "D4"
+   ],
+   "relates": [
+    "SV-09"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "4af3a36f6e69553eca138524b21df6d1ce2b8ec2. python3 -B gate.py in docs/evidence/sv-09b. The x86-64 bidi poll frame shrank from 11,016 to 4,088 B, with 4.32% fewer instructions. All 16 fixed-stack checks passed.",
+    "All timing intervals crossed zero in paired.py. Keep the sustained-stream throughput, p99 and fixed-rate comparisons against Tonic open."
+   ]
+  },
+  {
    "id": "SV-09a",
    "title": "Pass completed streaming request results directly to the writer",
    "lane": "SV",
@@ -17839,6 +18082,58 @@
    ],
    "relates": [
     "SB-01"
+   ]
+  },
+  {
+   "id": "CL-09b",
+   "title": "Write client deadlines without a temporary String",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "pbrs-grpc/src/client/call.rs",
+    "pbrs-grpc/src/timeout.rs",
+    "pbrs-grpc/src/wire/headers.rs",
+    "pbrs-grpc/src/tower_client.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/call.rs",
+    "pbrs-grpc/src/timeout.rs",
+    "pbrs-grpc/src/wire/headers.rs",
+    "pbrs-grpc/src/tower_client.rs",
+    "docs/evidence/cl-09b/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Avoid temporary formatting allocations while building and refreshing the HTTP timeout header.",
+   "accept": [
+    "Avoid temporary formatting allocations while building and refreshing the HTTP timeout header.",
+    "Compare rounding, saturation and exact bytes with the public formatter. Measure complete fresh calls for all four shapes with and without deadlines. Check the Tonic adapter separately."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "interop",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C1",
+    "C3",
+    "D1"
+   ],
+   "relates": [
+    "CL-09"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "4ded6a860eca8ae4e30d72a4955a55b2466a7d26. Replay docs/evidence/cl-09b/compare.sh from a disposable copy. Across 48 cases and three alternating pairs, a five-second timeout saved 1 allocation and 8 bytes per call, an eight-digit timeout saved 2 and 24. No-deadline controls matched.",
+    "100,016 formatter checks passed. The live profiles cover native clients only. Tonic adapter behavior, hostile, timeout and retry tests passed. No throughput claim."
    ]
   },
   {
@@ -24648,6 +24943,53 @@
    ],
    "status": "pending",
    "evidence": []
+  },
+  {
+   "id": "SB-34f",
+   "title": "Report the best server across the full SX grid",
+   "lane": "SB",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "SB-34a"
+   ],
+   "read": [
+    "bench/sx/README.md",
+    "docs/evidence/sx-server/"
+   ],
+   "write": [
+    "bench/sx/server/report.py",
+    "bench/sx/server/test_report.py",
+    "bench/sx/README.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Compare the pbrs server with the fastest median challenger per workload and count wins against every peer per repeat.",
+   "accept": [
+    "Reject incomplete grids, failed samples and inconsistent rates. Support zero-allocation pooled SX rows and preserve existing Tonic reports."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "D2",
+    "D3",
+    "D4",
+    "D8",
+    "E3"
+   ],
+   "relates": [
+    "SB-34b"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "5af0a36b52b6fc609f26e69a69646f79da053a3d. python3 -B bench/sx/server/test_report.py passed. Separately validated 320 pinned x86-64, 256 ARM and 64 local rows. A synthetic complete matrix exercises reporting only.",
+    "No peer datasets were combined. SB-34b still needs a same-host capture of all six server implementations on one and four cores."
+   ]
   },
   {
    "id": "SB-34e",

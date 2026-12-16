@@ -7,7 +7,7 @@ The [direct parity audit](parity.md) includes reproducible counterexamples and
 an earlier deep-read loss. For later measurements and their source revisions,
 see the [benchmark results](benchmarks.md).
 
-Start with [benchmark results](benchmarks.md) for readable tables and
+Start with [performance at a glance](benchmarks/README.md) for the results and
 [benchmark commands](benchmarks/running.md) to reproduce them. The
 [earlier qualification notes](benchmarks/qualification-history.md) retain
 historical campaigns and their original source pins. Interrupted resource
