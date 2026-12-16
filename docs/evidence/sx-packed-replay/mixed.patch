@@ -1,0 +1,155 @@
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -662,23 +662,31 @@
+ const INLINE: usize = 2 * size_of::<usize>();
+ enum Encoding {
+     Heap(Vec<u8>),
+-    Short { bytes: [u8; INLINE - 1], len: u8 },
+-    Full([u8; INLINE]),
++    Local { bytes: [u8; INLINE - 1], len: u8 },
+ }
+
+ impl Encoding {
++    // A zero length forwards the retained input or denotes an empty field.
++    const FORWARD: Self = Self::Local { bytes: [0; INLINE - 1], len: 0 };
++
++    fn normalize(bytes: Vec<u8>) -> Self {
++        if bytes.is_empty() { Self::FORWARD } else { Self::Heap(bytes) }
++    }
++
+     #[inline]
+-    fn as_slice(&self) -> &[u8] {
++    fn bytes<'a>(&'a self, wire: &'a Option<PackedRun>) -> Option<&'a [u8]> {
+         match self {
+-            Self::Heap(bytes) => bytes,
+-            Self::Short { bytes, len } => &bytes[..usize::from(*len)],
+-            Self::Full(bytes) => bytes,
++            Self::Heap(bytes) => Some(bytes),
++            Self::Local { bytes, len } => {
++                let len = usize::from(*len) & (INLINE - 1);
++                if len == 0 { wire.as_ref().map(PackedRun::as_slice) } else { Some(&bytes[..len]) }
++            }
+         }
+     }
+
+     fn encode<C: PackedCodec>(values: &[C::Elem]) -> Self {
+         #[cfg(pbrs_std)]
+-        if C::REUSE_CANONICAL_UINT32 && !values.is_empty() && values.len() <= INLINE {
++        if C::REUSE_CANONICAL_UINT32 && !values.is_empty() && values.len() < INLINE {
+             // Take the buffer before calling the codec so a nested call
+             // cannot see half-written bytes. Destruction can close the key.
+             std::thread_local! {
+@@ -686,28 +694,22 @@
+             }
+             if let Ok(mut out) = SCRATCH.try_with(core::cell::Cell::take) {
+                 C::encode(values, &mut out);
+-                let entry = match out.len() {
+-                    n if n > INLINE => return Self::Heap(out),
+-                    INLINE => Self::Full(out.as_slice().try_into().unwrap()),
+-                    n => {
+-                        let mut bytes = [0; INLINE - 1];
+-                        bytes[..n].copy_from_slice(&out);
+-                        Self::Short {
+-                            bytes,
+-                            len: n as u8,
+-                        }
+-                    }
+-                };
++                let n = out.len();
++                if n >= INLINE {
++                    return Self::Heap(out);
++                }
++                let mut bytes = [0; INLINE - 1];
++                bytes[..n].copy_from_slice(&out);
+                 if out.capacity() <= INLINE {
+                     out.clear();
+                     let _ = SCRATCH.try_with(|slot| slot.set(out));
+                 }
+-                return entry;
++                return Self::Local { bytes, len: n as u8 };
+             }
+         }
+         let mut out = Vec::new();
+         C::encode(values, &mut out);
+-        Self::Heap(out)
++        Self::normalize(out)
+     }
+ }
+
+@@ -716,13 +718,11 @@
+
+ impl EncodedCache {
+     #[inline]
+-    fn get(&self) -> Option<&[u8]> {
+-        self.0.get().map(Encoding::as_slice)
+-    }
+-
+-    #[inline]
+-    fn get_or_init(&self, init: impl FnOnce() -> Vec<u8>) -> &[u8] {
+-        self.0.get_or_init(|| Encoding::Heap(init())).as_slice()
++    fn get_or_init(&self, init: impl FnOnce() -> Vec<u8>) -> &Vec<u8> {
++        match self.0.get_or_init(|| Encoding::Heap(init())) {
++            Encoding::Heap(bytes) => bytes,
++            Encoding::Local { .. } => unreachable!("only 32-bit varints use local bytes"),
++        }
+     }
+ }
+
+@@ -772,17 +772,10 @@
+     pub fn packed_bytes(&self) -> Option<&[u8]> {
+         if C::REUSE_CANONICAL_INT32 || C::REUSE_CANONICAL_UINT32 {
+             let inner = self.inner.as_ref()?;
+-            let encoded = inner
+-                .encoded
+-                .get()
+-                .unwrap_or_else(|| self.prepare_32bit_bytes(inner));
+-            // Another reader may have populated decoded during the first write.
+-            // Always use the published encoding. An empty buffer with a retained
+-            // run means the original bytes can be forwarded.
+-            return if encoded.is_empty() {
+-                inner.wire.as_ref().map(PackedRun::as_slice)
++            return if let Some(encoded) = inner.encoded.0.get() {
++                encoded.bytes(&inner.wire)
+             } else {
+-                Some(encoded)
++                self.prepare_32bit_bytes(inner).bytes(&inner.wire)
+             };
+         }
+         if C::REUSE_CANONICAL_VARINTS {
+@@ -813,12 +806,12 @@
+
+     // Keep the two initializers out of each repeated size and write call.
+     #[inline(never)]
+-    fn prepare_32bit_bytes<'a>(&self, inner: &'a PackedInner<C>) -> &'a [u8] {
++    fn prepare_32bit_bytes<'a>(&self, inner: &'a PackedInner<C>) -> &'a Encoding {
+         if C::REUSE_CANONICAL_UINT32 {
+             if let Some(wire) = &inner.wire {
+                 return inner
+                     .encoded
+-                    .get_or_init(|| normalize_uint32_varints(wire.as_slice()));
++                    .0.get_or_init(|| Encoding::normalize(normalize_uint32_varints(wire.as_slice())));
+             }
+         }
+         let values = match (&inner.wire, inner.decoded.get()) {
+@@ -828,11 +821,11 @@
+                 // Limit the extra scan to two decode windows.
+                 if bytes.len() <= 32 && canonical_i32_varints(bytes) {
+                     if wire.is_shared() {
+-                        return inner.encoded.get_or_init(Vec::new);
++                        return inner.encoded.0.get_or_init(|| Encoding::FORWARD);
+                     }
+                     // Cache the private range once so repeated writes need no
+                     // offset checks. Decode values only on a later read or edit.
+-                    return inner.encoded.get_or_init(|| bytes.to_vec());
++                    return inner.encoded.0.get_or_init(|| Encoding::Heap(bytes.to_vec()));
+                 }
+                 // Reuse the checked range even when the payload needs decoding.
+                 inner.decoded.get_or_init(|| {
+@@ -847,7 +840,6 @@
+             .encoded
+             .0
+             .get_or_init(|| Encoding::encode::<C>(values))
+-            .as_slice()
+     }
+
+     #[inline(never)]

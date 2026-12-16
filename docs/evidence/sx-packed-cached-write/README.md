@@ -5,6 +5,10 @@ slowed even untouched fields. Forcing the getter inline recovered some
 instructions. A [private trial](private.patch) still cost more on every
 uint32 replay, so it stopped before timing. No production code changed.
 
+The [next three trials](../sx-packed-replay/README.md) removed the
+penalty on untouched fields or reduced the penalty after edits. None
+cleared both checks.
+
 ## What the generated writer did
 
 [Exclusive Callgrind counts](frames.csv) reconcile all 252 profiles
