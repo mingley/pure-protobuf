@@ -11455,6 +11455,59 @@
    ]
   },
   {
+   "id": "UK-07u",
+   "title": "Reduce packed int64 sizing cost across independent builds",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07t"
+   ],
+   "read": [
+    "docs/evidence/kernel-packed-writes/varints/",
+    "docs/evidence/kernel-packed-writes/item-size/",
+    "docs/benchmark-contract.md",
+    "src/runtime/encode.rs"
+   ],
+   "write": [
+    "src/runtime/encode.rs",
+    "docs/evidence/kernel-packed-writes/int64-size/",
+    "docs/gap-audit.md",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "docs/benchmarks/running.md",
+    "README.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Resolve the mixed results on serialized_len for packed int64s. Compare a direct check for I64 slots with a separate variable-width helper. Preserve alternate slot representations.",
+   "accept": [
+    "Compare generated consumer CPU time, heap and instructions on the same host across two builds. Keep short, sparse, mixed and fixed controls and both size drivers.",
+    "Check the size against actual bytes across varint widths and payload length boundaries. Retain failed controls."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex",
+   "evidence": []
+  },
+  {
    "id": "UK-07k",
    "title": "Choose the packed integer conversion once and share repeated empty headers",
    "lane": "UK",

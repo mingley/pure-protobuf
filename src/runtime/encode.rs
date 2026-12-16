@@ -104,6 +104,22 @@ fn message_len(data: *const MsgData, remaining: u32) -> Result<u64, SerializeErr
     Ok(length)
 }
 
+// Keep the variable-width loop out of fixed-size calculations.
+#[inline(never)]
+fn packed_varint_len(ty: FieldType, items: &[FieldKind]) -> u64 {
+    if ty == FieldType::Int64 {
+        // Decoded values already have the signed representation.
+        return items
+            .iter()
+            .map(|&item| match item {
+                FieldKind::I64(value) => crate::wire::varint_len(value as u64),
+                _ => packed_item_len(FieldType::Int64, item),
+            })
+            .sum();
+    }
+    items.iter().map(|&item| packed_item_len(ty, item)).sum()
+}
+
 fn slot_len(field: &MiniField, slot: FieldKind, remaining: u32) -> Result<u64, SerializeError> {
     Ok(match slot {
         FieldKind::Empty => 0,
@@ -127,10 +143,7 @@ fn slot_len(field: &MiniField, slot: FieldKind, remaining: u32) -> Result<u64, S
             if field.packed {
                 let payload = match fixed_packing(field.ty) {
                     Some(width) => width as u64 * items.len() as u64,
-                    None => items
-                        .iter()
-                        .map(|item| packed_item_len(field.ty, *item))
-                        .sum(),
+                    None => packed_varint_len(field.ty, &items),
                 };
                 if payload == 0 {
                     0
@@ -733,6 +746,40 @@ mod length_tests {
         encode_map_key(FieldType::UInt32, &u32::MAX.to_le_bytes(), &mut encoded);
         assert_eq!(encoded, [8, 255, 255, 255, 255, 15]);
         assert_eq!(map_key_len(FieldType::UInt32, &u32::MAX.to_le_bytes()), 6);
+    }
+
+    #[test]
+    fn packed_int64_size_matches_writing_decoded_and_edited_slots() {
+        use FieldKind::{I32, I64, U32, U64};
+        let f = MiniField {
+            number: 16,
+            repeated: true,
+            packed: true,
+            ..field(FieldType::Int64)
+        };
+        let arena = Arena::new();
+        let raw = arena.alloc_array();
+        // SAFETY: the arena retains this array until the end of the test.
+        let items = unsafe { &(*raw).items };
+        for n in [0, 1, 127, 128, 16_383, 16_384] {
+            *items.borrow_mut() = vec![I64(1); n];
+            for extra in [
+                None,
+                Some(I64(i64::MIN)),
+                Some(I64(128)),
+                Some(U64(u64::MAX)),
+                Some(I32(-1)),
+                Some(U32(u32::MAX)),
+            ] {
+                items.borrow_mut().extend(extra);
+                let mut encoded = Vec::new();
+                encode_packed(&f, &items.borrow(), &mut encoded);
+                assert_eq!(
+                    slot_len(&f, FieldKind::Repeated(raw), ROOT_BUDGET).unwrap(),
+                    encoded.len() as u64
+                );
+            }
+        }
     }
 
     #[test]
