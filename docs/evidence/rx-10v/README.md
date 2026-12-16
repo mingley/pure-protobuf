@@ -9,6 +9,11 @@ remain on their original builds.
 
 [Results for both servers](results.md) · [Prior wake traces](../rx-10u/deferred/README.md) · [Benchmark contract](../../benchmark-contract.md)
 
+The [wake trace analysis](dispatch/README.md) found 118 waits out of
+121 where the client started and completed a different RPC before the
+handler’s wake. The captures lack the CPU timestamps needed to separate
+worker execution from time off CPU.
+
 ## What we measured
 
 [5b2f316](https://github.com/mingley/pure-protobuf/commit/5b2f3166c91e3dd7dfc3a84182ac2d49013ee584)

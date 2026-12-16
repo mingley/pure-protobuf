@@ -73,6 +73,41 @@ Measure lag against each matching RPC p50, include rejected and failed
 calls, and check timeout, cancellation, CPU, native stack and retained
 bytes after drain. No RPCs or Tonic comparisons ran here.
 
+## Did the timer return too late?
+
+A [replay](submit.py) at `3e860a7` found that timer-read p99 alone
+exceeded 16.6236 µs in five of the nine windows. All nine missed at
+submission. The [sender](../cl-09o/admit.rs) reads a timer set 80 µs
+early and waits until each due time. One read can cover several offers.
+
+Of **2,336 late submissions**, 544 were already past the limit when the
+sender submitted the previous offer. The timer read was over the limit
+for 390 more. In three others, the later of these timestamps fell
+between due and the limit. For the remaining **1,399**, both timestamps
+were at or before due. The replay uses the previous submission even
+across the warmup boundary and retains rejected attempts.
+
+Two datagram windows exceeded 100 misses per 10,000 on this last
+group alone. Many fell in the second position of each four-offer
+millisecond. Each position had 1,250 scheduled offers per half. The
+table counts misses in that position over misses in all four positions
+when both timestamps were by due.
+
+| Datagram window | First half | Second half | Total |
+| --- | ---: | ---: | ---: |
+| Block 2 repeat | 153/165 | 440/450 | 593/615 |
+| Block 3 baseline | 181/208 | 153/188 | 334/396 |
+
+The pattern is exploratory. Each window has its own start time.
+These timestamps cannot distinguish a scheduling pause from work in
+the sender. On isolated cores, vary the start offset within a millisecond
+and record the absolute timer phase before changing the guard.
+
+```bash
+python3 -B docs/evidence/cl-09p/submit.py
+python3 -B docs/evidence/cl-09p/test_submit.py
+```
+
 ## Replay and repeat
 
 From the repository root with Python 3.11 or newer, replay offline.
