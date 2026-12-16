@@ -1,0 +1,8 @@
+0000000000020fc0 <pbrs::runtime::decode::append_nonempty>:
+   20fc0:	55                   	push   %rbp
+   20fc1:	41 57                	push   %r15
+   20fc3:	41 56                	push   %r14
+   20fc5:	41 55                	push   %r13
+   20fc7:	41 54                	push   %r12
+   20fc9:	53                   	push   %rbx
+   20fca:	48 81 ec 48 01 00 00 	sub    $0x148,%rsp
