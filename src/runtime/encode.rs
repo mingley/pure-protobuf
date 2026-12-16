@@ -36,6 +36,8 @@ fn fixed_packing(ty: FieldType) -> Option<FixedPacking> {
     }
 }
 
+// Keep the field type visible to the packed loop and avoid a call per scalar.
+#[inline(always)]
 fn packed_item_len(ty: FieldType, slot: FieldKind) -> u64 {
     use crate::wire::{encode_zigzag32, encode_zigzag64, varint_len};
     match ty {
