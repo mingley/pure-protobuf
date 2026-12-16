@@ -1731,9 +1731,12 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                     ::pbrs::rt::WIRE_LEN => {
                         let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                         if s != e {
-                            self.cold_mut()
-                                .repeated_int32
-                                .append_fixed_run(&data[s..e])?;
+                            self.cold_mut().repeated_int32.append_fixed_span(
+                                wire.as_ref(),
+                                data,
+                                s,
+                                e,
+                            )?;
                         }
                     }
                     ::pbrs::rt::WIRE_I32 => {

@@ -5073,9 +5073,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             if s != e {
-                                self.cold_mut()
-                                    .repeated_fixed32
-                                    .append_fixed_run(&data[s..e])?;
+                                self.cold_mut().repeated_fixed32.append_fixed_span(
+                                    wire.as_ref(),
+                                    data,
+                                    s,
+                                    e,
+                                )?;
                             }
                         }
                         ::pbrs::rt::WIRE_I32 => {
@@ -5117,9 +5120,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             if s != e {
-                                self.cold_mut()
-                                    .repeated_fixed64
-                                    .append_fixed_run(&data[s..e])?;
+                                self.cold_mut().repeated_fixed64.append_fixed_span(
+                                    wire.as_ref(),
+                                    data,
+                                    s,
+                                    e,
+                                )?;
                             }
                         }
                         ::pbrs::rt::WIRE_I64 => {
@@ -5161,9 +5167,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             if s != e {
-                                self.cold_mut()
-                                    .repeated_sfixed32
-                                    .append_fixed_run(&data[s..e])?;
+                                self.cold_mut().repeated_sfixed32.append_fixed_span(
+                                    wire.as_ref(),
+                                    data,
+                                    s,
+                                    e,
+                                )?;
                             }
                         }
                         ::pbrs::rt::WIRE_I32 => {
@@ -5205,9 +5214,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             if s != e {
-                                self.cold_mut()
-                                    .repeated_sfixed64
-                                    .append_fixed_run(&data[s..e])?;
+                                self.cold_mut().repeated_sfixed64.append_fixed_span(
+                                    wire.as_ref(),
+                                    data,
+                                    s,
+                                    e,
+                                )?;
                             }
                         }
                         ::pbrs::rt::WIRE_I64 => {
@@ -5249,9 +5261,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             if s != e {
-                                self.cold_mut()
-                                    .repeated_float
-                                    .append_fixed_run(&data[s..e])?;
+                                self.cold_mut().repeated_float.append_fixed_span(
+                                    wire.as_ref(),
+                                    data,
+                                    s,
+                                    e,
+                                )?;
                             }
                         }
                         ::pbrs::rt::WIRE_I32 => {
@@ -5293,9 +5308,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             if s != e {
-                                self.cold_mut()
-                                    .repeated_double
-                                    .append_fixed_run(&data[s..e])?;
+                                self.cold_mut().repeated_double.append_fixed_span(
+                                    wire.as_ref(),
+                                    data,
+                                    s,
+                                    e,
+                                )?;
                             }
                         }
                         ::pbrs::rt::WIRE_I64 => {
@@ -6553,7 +6571,8 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     81 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.packed_fixed32.append_fixed_run(&data[s..e])?;
+                            self.packed_fixed32
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             self.packed_fixed32
@@ -6591,7 +6610,8 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     82 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.packed_fixed64.append_fixed_run(&data[s..e])?;
+                            self.packed_fixed64
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
                             self.packed_fixed64
@@ -6630,9 +6650,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             if s != e {
-                                self.cold_mut()
-                                    .packed_sfixed32
-                                    .append_fixed_run(&data[s..e])?;
+                                self.cold_mut().packed_sfixed32.append_fixed_span(
+                                    wire.as_ref(),
+                                    data,
+                                    s,
+                                    e,
+                                )?;
                             }
                         }
                         ::pbrs::rt::WIRE_I32 => {
@@ -6674,9 +6697,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             if s != e {
-                                self.cold_mut()
-                                    .packed_sfixed64
-                                    .append_fixed_run(&data[s..e])?;
+                                self.cold_mut().packed_sfixed64.append_fixed_span(
+                                    wire.as_ref(),
+                                    data,
+                                    s,
+                                    e,
+                                )?;
                             }
                         }
                         ::pbrs::rt::WIRE_I64 => {
@@ -6717,7 +6743,8 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     85 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            self.packed_float.append_fixed_run(&data[s..e])?;
+                            self.packed_float
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
                             self.packed_float
@@ -6757,9 +6784,12 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
                             if s != e {
-                                self.cold_mut()
-                                    .packed_double
-                                    .append_fixed_run(&data[s..e])?;
+                                self.cold_mut().packed_double.append_fixed_span(
+                                    wire.as_ref(),
+                                    data,
+                                    s,
+                                    e,
+                                )?;
                             }
                         }
                         ::pbrs::rt::WIRE_I64 => {

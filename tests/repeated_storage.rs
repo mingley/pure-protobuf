@@ -2170,6 +2170,95 @@ fn packed_varint_parse_reuses_an_existing_shared_input() -> Result<(), Box<dyn s
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
+fn large_shared_fixed_runs_release_the_input_on_edit() -> Result<(), Box<dyn std::error::Error>> {
+    use pbrs::gencode::TestAllTypesProto3 as Message;
+    use pbrs::rt::{Bytes, SHARED_SEND_THRESHOLD};
+    use pbrs::{Parse, Serialize};
+    use std::sync::Arc;
+
+    let limit = SHARED_SEND_THRESHOLD;
+    for (len, pad, share) in [
+        (limit - 4, 0, false),
+        (limit, 0, true),
+        (2 * limit, 0, true),
+        (limit, 3 * limit, false),
+    ] {
+        let mut expected = Message::new();
+        let words = u32::try_from(len / 4)?;
+        expected.set_packed_fixed32(0..words);
+        let mut frame = expected.serialize()?;
+        // Repeated writes to one scalar grow the root without retaining it.
+        if pad != 0 {
+            frame.extend([8, 1].repeat(pad / 2));
+            expected.set_optional_int32(1);
+        }
+        let backing: Arc<[u8]> = frame.into();
+        let owner = Arc::downgrade(&backing);
+        let input = Bytes::from_owner(backing);
+        let (parsed, _, bytes) = measure_storage(|| Message::parse_bytes(input));
+        let parsed = parsed?;
+        if share {
+            assert!(bytes < len, "copied {len} bytes on shared input");
+        }
+        assert_eq!(owner.upgrade().is_some(), share);
+        let mut copy = parsed.clone();
+        drop(parsed);
+        assert_eq!(copy.serialize()?, expected.serialize()?);
+        assert!(copy.packed_fixed32().iter().eq(0..words));
+        assert_eq!(owner.upgrade().is_some(), share);
+        copy.packed_fixed32_mut().set(0, u32::MAX);
+        assert!(owner.upgrade().is_none());
+        expected.packed_fixed32_mut().set(0, u32::MAX);
+        assert_eq!(copy.serialize()?, expected.serialize()?);
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
+fn shared_fixed_runs_validate_and_release_on_merge() -> Result<(), Box<dyn std::error::Error>> {
+    use pbrs::gencode::TestAllTypesProto3 as Message;
+    use pbrs::rt::{Bytes, SHARED_SEND_THRESHOLD, encode_varint};
+    use pbrs::{Parse, Serialize};
+    use std::sync::Arc;
+
+    // fixed32, fixed64, sfixed32, sfixed64, float and double.
+    for field in 81..=86 {
+        let run = |len: usize| {
+            let mut buf = Vec::new();
+            encode_varint(&mut buf, field * 8 + 2);
+            encode_varint(&mut buf, len as u64);
+            buf.resize(buf.len() + len, 0x36);
+            buf
+        };
+        let mut data = run(SHARED_SEND_THRESHOLD);
+        let invalid = run(SHARED_SEND_THRESHOLD + 1);
+        assert!(Message::parse_bytes(Bytes::copy_from_slice(&invalid)).is_err());
+        let mut bad_suffix = data.clone();
+        bad_suffix.extend(invalid);
+        assert!(Message::parse_bytes(Bytes::from(bad_suffix)).is_err());
+
+        let backing: Arc<[u8]> = data.clone().into();
+        let owner = Arc::downgrade(&backing);
+        let parsed = Message::parse_bytes(Bytes::from_owner(backing))?;
+        assert!(owner.upgrade().is_some());
+        assert_eq!(parsed.serialize()?, data);
+        drop(parsed);
+        assert!(owner.upgrade().is_none());
+
+        data.extend(run(8));
+        let expected = Message::parse(&data)?.serialize()?;
+        let backing: Arc<[u8]> = data.into();
+        let owner = Arc::downgrade(&backing);
+        let merged = Message::parse_bytes(Bytes::from_owner(backing))?;
+        assert!(owner.upgrade().is_none());
+        assert_eq!(merged.serialize()?, expected);
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
 fn split_fixed_runs_merge_without_copying_every_payload() -> Result<(), pbrs::ParseError> {
     use pbrs::gencode::TestAllTypesProto3;
     use pbrs::{Parse, Serialize};

@@ -535,6 +535,29 @@ macro_rules! fixed_codec {
                 self.packed_bytes()
             }
 
+            /// Borrow a large first run only when it covers a substantial part
+            /// of the original shared frame. Keep later merges on the slice path.
+            #[doc(hidden)]
+            pub fn append_fixed_span(
+                &mut self,
+                wire: Option<&Wire>,
+                data: &[u8],
+                start: usize,
+                end: usize,
+            ) -> Result<(), ParseError> {
+                let payload = &data[start..end];
+                if payload.len() >= crate::wire::SHARED_SEND_THRESHOLD && self.inner.is_none() {
+                    if let Some(parent) = wire.filter(|w| w.is_shared()) {
+                        let span = parent.window(start, end);
+                        // Apply the same root-length bound as a segmented send.
+                        if span.shared_for_encode().is_some() {
+                            return self.append_wire(span);
+                        }
+                    }
+                }
+                self.append_fixed_run(payload)
+            }
+
             /// Generated parsers can retain one run and size the first merge exactly.
             #[doc(hidden)]
             pub fn append_fixed_run(&mut self, buf: &[u8]) -> Result<(), ParseError> {

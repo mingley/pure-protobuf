@@ -1075,7 +1075,7 @@ pub(crate) fn emit_merge_arm(
             if f.packed {
                 let fixed = is_memcpy_packed(f);
                 let mut append = if fixed {
-                    format!("{st}.append_fixed_run(&data[s..e])?;")
+                    format!("{st}.append_fixed_span(wire.as_ref(), data, s, e)?;")
                 } else {
                     format!("{st}.append_varint_run(wire, data, s, e)?;")
                 };
