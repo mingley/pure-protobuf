@@ -1,10 +1,10 @@
 # What to work on next
 
-The [product goals](docs/scoreboard.md#product-goals) are a spec-compliant
-pure-Rust wire kernel at least 1.5× as fast as Google's upb C and C++ kernels,
-full-featured Rust bindings at least 3× as fast as Prost, and a native gRPC
-client and server each reaching at least 3× Tonic's successful throughput
-and at most one third of its p50 and p99 latency. The
+Start with the [per-case benchmarks](docs/benchmarks/README.md). Our
+[minimum target](docs/scoreboard.md#product-goals) is **2× in every case**
+against C upb, Prost and Tonic. Measure the gRPC client and server separately.
+Keep feature parity and conformance in scope, with 3× as the stretch goal
+for bindings and gRPC. The
 [living gap audit](docs/gap-audit.md) links each priority to its evidence and next test. The
 [performance program](docs/plan/world-class/README.md) defines the required
 comparisons and checks; [task cards](docs/plan/world-class/tasks.json) carry

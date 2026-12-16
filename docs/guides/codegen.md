@@ -141,6 +141,18 @@ uses the bundled conformance pool and cannot be combined with active shared
 descriptor-set generation. This option changes descriptor storage only; wire
 formats, message APIs, JSON, and text behavior remain the same.
 
+### Replace a child message
+
+Use the generated setter to replace an entire child. When the previous
+child is present, the setter can reuse its allocation. Replacement clears
+the previous wire bytes and keeps the new child present even if it is empty.
+Use the mutable accessor to edit a child in place.
+
+When updating checked-in bindings, upgrade the generator and runtime together.
+New lazy child setters call `LazyMsg::set_owned`. Code regenerated with
+this change requires a runtime newer than `pbrs 0.2.4`. Existing generated
+setters continue to work with the updated runtime.
+
 ### Append repeated values
 
 For a message like [`Ids`](../../proto/codec_cases.proto) with

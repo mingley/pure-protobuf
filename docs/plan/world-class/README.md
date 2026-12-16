@@ -1,8 +1,10 @@
 # gRPC performance plan
 
-The [product goals](../../scoreboard.md#product-goals) are 3× Prost speed per
-generated operation, 3× Tonic throughput and at most one third of Tonic's p50
-and p99 latency for each endpoint, and 1.5× both direct Google wire kernels.
+Use the [per-case report](../../benchmarks/README.md) to find the biggest
+losses. The [minimum target](../../scoreboard.md#product-goals) is **2×**
+C upb and Prost on equivalent operations and **2×** Tonic throughput with
+half the latency for the client and server independently. The stretch goal
+for Prost and Tonic is 3×. A win on one workload cannot offset another loss.
 Measure CPU and allocations, preserve protocol behavior and resource limits,
 and publish the workload, peers and results, including losses.
 

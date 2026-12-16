@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `pbrs` batches packed fixed-width reads and writes for Google-generated
+  messages and speeds up common packed boolean reads. The [kernel table](docs/benchmarks/README.md#google-wire-kernel)
+  separates fresh parsing from writing a parsed message.
+- `pbrs` generated [child setters](docs/guides/codegen.md#replace-a-child-message)
+  reuse storage on replacement. Update the runtime with the generator before
+  regenerating checked-in code. Older generated code continues to work.
+- `pbrs-grpc` [reserves space for a closed upload](docs/evidence/cl-09c/README.md)
+  once, saving two allocations per RPC at 16 queued messages in local tests.
+
 - [Compare the current benchmarks](docs/benchmarks/README.md) across Rust
   bindings, reflection, Google-generated messages and both gRPC endpoints.
   The [SX server reporter](bench/sx/README.md#score-all-six-servers) can

@@ -399,14 +399,15 @@ Latencies must be recorded using high-dynamic-range histograms (e.g., HDR Histog
 Evaluate each declared operation, fixture, ownership mode and endpoint direction
 separately. For elapsed time use **reference time / pbrs time**. For throughput
 use **successful pbrs operations / successful reference operations** over equal
-steady-state windows. A 3× speed target allows one third of the reference time. Record
+steady-state windows. A 2× speed target allows half the reference time.
+The 3× stretch goal for bindings and gRPC allows one third. Record
 misses, failures and unmeasured cases. A broad claim requires every applicable
 cell to meet its target on the independent hosts specified below, with the
 paired 95% interval supporting the margin.
 
 ### 7.1 Protobuf wire kernel
 
-Target **at least 1.5× speed** against each of Google's upb C and C++ kernels
+Target **at least 2× C upb** and **at least 1.5× generated C++**
 for like-for-like binary operations. Freeze equivalent schemas, input bytes,
 outputs, arena/heap lifetimes and allocation boundaries. Separate first encode,
 re-encode, decode, full access and merge. Measure C++ generated and dynamic
@@ -418,7 +419,7 @@ needs unmodified official generated consumers and the applicable original tests.
 
 ### 7.2 Rust generated bindings and reflection
 
-Target **at least 3× speed versus Prost** per comparable generated operation
+Target **at least 2× speed versus Prost** per comparable generated operation
 on the same schema and workload. Score the default profile separately from
 configured owned or borrowed profiles. Preserve unknowns, presence and
 round-trip semantics in the semantic controls. Report cold/warm encode,
@@ -433,8 +434,8 @@ on the same descriptor set. Report code generation and build costs separately.
 
 ### 7.3 gRPC client and server
 
-Target **at least 3× Tonic's sustainable successful throughput and at most
-one third of its p50 and p99 latency** for each endpoint on each matched workload.
+Target **at least 2× Tonic's sustainable successful throughput and at most
+half of its p50 and p99 latency** for each endpoint on each matched workload.
 For a client comparison fix the server. For a server comparison fix the
 client. Hold codec, call shape, payload, compression, TLS, windows, connection
 count, hardware and CPU budget fixed. Measure latency at the same offered
@@ -491,7 +492,7 @@ All authoritative benchmark runs must record and report their execution profile:
 [Statistical Validation: 95% Confidence Intervals, Sample Counts Checked]
                  |
                  v
-[Leadership audit against the per-case 1.5× kernel and 3× binding and RPC targets]
+[Audit each case against the kernel, binding and RPC targets in section 7]
 ```
 
 ---

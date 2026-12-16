@@ -9196,6 +9196,63 @@
    "notes": "Observed 2026-09-29 while evaluating adoption against a private production-shaped corpus (deeply nested recursive query trees; responses of repeated entity records carrying google.protobuf.Any payloads) with pbrs 18e36617, prost 0.14.3 and tonic 0.14.6: Linux arm64 callgrind (2N-N)/N instructions and exact counting-allocator allocations; dev-loop evidence only, not claim-grade. Cloning setter-built responses (10/100/1000 records with Any payloads) cost +34%/+62%/+66% instructions vs prost and more allocations; see PK-27."
   },
   {
+   "id": "PK-19j",
+   "title": "Reuse owned child storage in generated setters",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/lazy.rs",
+    "src/codegen/messages.rs",
+    "src/generated/",
+    "tests/repeated_storage.rs",
+    "tests/proof/ordered_maps/current-default.json"
+   ],
+   "write": [
+    "src/lazy.rs",
+    "src/codegen/messages.rs",
+    "src/generated/",
+    "tests/repeated_storage.rs",
+    "tests/proof/ordered_maps/current-default.json",
+    "docs/guides/codegen.md",
+    "docs/evidence/child-setters/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Install an owned child without allocating a replacement box if one is already present.",
+   "accept": [
+    "Install an owned child without allocating a replacement box if one is already present.",
+    "Keep presence, oneof, retained wire, recursive stack and drop behavior. Compare building, reading, merging, forwarding and replacement against earlier Rust and Prost."
+   ],
+   "checks": [
+    "core-lib",
+    "codegen",
+    "regen-check",
+    "conformance",
+    "devloop-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A6",
+    "A7",
+    "A8"
+   ],
+   "relates": [
+    "PK-19"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "8c5b24b9e8fbef8f21f4a599945e01022748b0c5. bash docs/evidence/child-setters/replay.sh replays the paired builds. Depth four and eight used about 33% less CPU than c1637bc. Prost 0.14.4 remained ahead on construction.",
+    "cargo test --locked -p pbrs --test repeated_storage and python3 tests/proof/codegen_parity/run.py --output /tmp/child-proof. The ordered fixture changed only six setters in ordered.rs and two in required.rs. Upgrade the runtime when regenerating."
+   ]
+  },
+  {
    "id": "PK-19a",
    "title": "Merge generated implicit numeric scalars directly when the source has no unknown fields",
    "lane": "PK",
@@ -10573,6 +10630,104 @@
     "A7"
    ],
    "relates": []
+  },
+  {
+   "id": "UK-07e",
+   "title": "Reduce the cost of reading packed fixed-width fields and booleans",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/runtime/decode.rs",
+    "tests/upb_kernel/decode.rs"
+   ],
+   "write": [
+    "src/runtime/decode.rs",
+    "tests/upb_kernel/decode.rs",
+    "docs/evidence/kernel-packed-decode/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Compare Rust and C upb on fresh packed parses including destruction.",
+   "accept": [
+    "Compare Rust and C upb on fresh packed parses including destruction.",
+    "Keep malformed prefixes, split inputs, noncanonical varints and edits correct. Check retention, timing and allocation controls."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Decoder 96a1c6a2a44a013545f5693fcf50dea7bf4a618d. Run python3 -B docs/evidence/kernel-packed-decode/check.py and python3 -B docs/evidence/kernel-packed-decode/timing.py --focus docs/evidence/kernel-packed-decode/focus.",
+    "The four large inputs improved 4.01–6.13× by paired CPU against earlier Rust. Boolean parse led C in 48/48 pairs but reached 2× in only 41. C led fixed32, fixed64 and mixed. Integrated native runner at a1ee165 passed 5,631 plus 909 cases three times with no skips."
+   ]
+  },
+  {
+   "id": "UK-07d",
+   "title": "Batch fixed-width writes without slowing dense sizing",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/runtime/encode.rs",
+    "tests/upb_kernel/decode.rs"
+   ],
+   "write": [
+    "src/runtime/encode.rs",
+    "tests/upb_kernel/decode.rs",
+    "docs/evidence/kernel-packed-writes/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Reduce fixed-width write work, keep size and edit semantics and compare the changed writer directly with C upb.",
+   "accept": [
+    "Reduce fixed-width write work, keep size and edit semantics and compare the changed writer directly with C upb.",
+    "Check signed edits, mixed slots, first-field allocation, small messages, trailing fields and dense size queries."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Encoder 054038557d79ff9e603b42d9892bad0fef7a1b68 isolated on c1637bc. CPU=0 bash docs/evidence/kernel-packed-writes/replay.sh --verify checks 211 cases. The dedicated helper avoids the earlier small-write slowdown. No increase in the 42 instruction controls.",
+    "32 paired writes cut fixed32 p50 from 330 to 160 ns. In 12 separate pairs per input the C upb / Rust CPU medians were 1.01× fixed32, 0.82× fixed64, 1.40× boolean and 0.69× mixed. None reached 2×. See kernel-packed-decode/conformance.json for the integrated check."
+   ]
   },
   {
    "id": "UK-07c",
@@ -17656,6 +17811,50 @@
    ]
   },
   {
+   "id": "SB-27q",
+   "title": "Refresh the same-codec endpoint comparison after the buffered upload and server changes",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/grpc-endpoints-20261216/"
+   ],
+   "write": [
+    "docs/evidence/grpc-endpoints-20261216/",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/scoreboard.md",
+    "docs/gap-audit.md",
+    "README.md"
+   ],
+   "deliverable": "Repeat the complete fixed-concurrency client and server comparison using Prost on both sides.",
+   "accept": [
+    "Repeat the complete fixed-concurrency client and server comparison using Prost on both sides.",
+    "Pin all four pairings, locked builds, TLS checks, success populations, per-process CPU and separate allocation slopes. Keep scheduled rates and upload costs separate."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C5",
+    "D4",
+    "A5",
+    "A13"
+   ],
+   "relates": [
+    "SB-27"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "a1ee1658e206f6ec5997f416bcd3e9e9a7368f5e. python3 -B docs/evidence/grpc-endpoints-20261216/report.py checks four timing blocks and two allocation blocks in plaintext and TLS. The fixed-concurrency workload covers unary and four replies. RX-10 and independent-host qualification remain open."
+   ]
+  },
+  {
    "id": "SB-28",
    "title": "Measure dominance wall time on dedicated hosts",
    "lane": "SB",
@@ -17893,6 +18092,51 @@
    "reviewer": "coordinator"
   },
   {
+   "id": "SV-09c",
+   "title": "Test sharing the server request future and check accept stack usage",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "pbrs-grpc/src/server/rpc.rs",
+    "pbrs-grpc/src/server/connection.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/server/rpc.rs",
+    "pbrs-grpc/src/server/connection.rs",
+    "docs/evidence/sv-09c/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Check the memory and instruction effect of sharing the request future across stages.",
+   "accept": [
+    "Check the memory and instruction effect of sharing the request future across stages.",
+    "Test a minimal idle TCP accept on the same small stack. Stop before further qualification if it regresses."
+   ],
+   "checks": [
+    "native-rpc",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C3",
+    "D3",
+    "D4"
+   ],
+   "relates": [
+    "SV-09"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Held on c1637bc. Run python3 -B gate.py from docs/evidence/sv-09c. The trial saved one server allocation per call, but instructions rose on all four shapes and a 100 KiB worker overflowed on idle accept. All 104 KiB controls passed. No change to server code."
+   ]
+  },
+  {
    "id": "SV-09b",
    "title": "Reduce the bidirectional dispatch poll frame",
    "lane": "SV",
@@ -18082,6 +18326,54 @@
    ],
    "relates": [
     "SB-01"
+   ]
+  },
+  {
+   "id": "CL-09c",
+   "title": "Reserve the closed upload queue once",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "pbrs-grpc/src/stream.rs",
+    "pbrs-grpc/tests/closed_upload.rs"
+   ],
+   "write": [
+    "pbrs-grpc/src/stream.rs",
+    "pbrs-grpc/tests/closed_upload.rs",
+    "docs/evidence/cl-09c/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Reduce buffer growth while draining client uploads after the last sender closes.",
+   "accept": [
+    "Reduce buffer growth while draining client uploads after the last sender closes.",
+    "Verify outstanding permits, task budget exhaustion, ordering and live controls. Compare requests per completed RPC over payload and queue sizes."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "interop",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C1",
+    "C3",
+    "D1"
+   ],
+   "relates": [
+    "CL-09"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "a1ee1658e206f6ec5997f416bcd3e9e9a7368f5e. Run python3 -B check.py from docs/evidence/cl-09c. In 48 cells with three pairs each, 16 queued messages saved two allocations and 864 requested bytes per RPC. Mixed CPU. No throughput claim.",
+    "Run cargo test --locked -p pbrs-grpc --lib --test closed_upload --test closed_upload_precedence --test closed_upload_response. Eleven repeats of each jittery control gave equal median totals."
    ]
   },
   {
@@ -23934,6 +24226,55 @@
    "implementer": "Codex"
   },
   {
+   "id": "SB-34g",
+   "title": "Show per-case 2× and 3× coverage from the retained peer samples",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "docs/benchmarks/running.md",
+    "docs/evidence/kernel-packed-decode/timing.py"
+   ],
+   "write": [
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "docs/benchmarks/running.md",
+    "docs/evidence/kernel-packed-decode/timing.py",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/scoreboard.md",
+    "docs/gap-audit.md",
+    "README.md"
+   ],
+   "deliverable": "Put ratios and gaps in the main benchmark tables with a one-command replay for agents.",
+   "accept": [
+    "Put ratios and gaps in the main benchmark tables with a one-command replay for agents.",
+    "Pair before comparing thresholds. Keep direction, independent p99, per-endpoint swaps, raw h2, mutation, and reconstructed SX data explicit. Reject missing or reordered samples."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5"
+   ],
+   "relates": [
+    "SB-34"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "python3 -B docs/benchmarks/test_targets.py and python3 -B docs/benchmarks/targets.py --cases. Only 12/140 owned-output comparisons with Prost 0.14.4 and 4/10 reconstructed SX operations reached 2× in every repeat. These measurements are local."
+   ]
+  },
+  {
    "id": "SB-34a",
    "title": "Exercise the generated pbrs server with SX's load generator",
    "lane": "SB",
@@ -24035,6 +24376,50 @@
     "Local dev-loop. First read of 1,000 uint32 arrays fell from 1,742 to 1,025 requests and from 1,026,654 to 631,926 Callgrind instructions. CPU fell in 12/12 paired blocks. Parse plus read improved CPU in 9/12, with mixed p99 and 5,030 requests against Prost’s 3,812. Forwarding, editing, second read and controls recorded. PK-33a covers first encode. SB-34b remains open."
    ],
    "implementer": "Codex"
+  },
+  {
+   "id": "PK-33p",
+   "title": "Test removing cold child windows on the SX Large full read",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/codegen/parse.rs"
+   ],
+   "write": [
+    "src/codegen/parse.rs",
+    "docs/evidence/sx-record-read/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Compare direct child merging with the original shared and borrowed paths before any generator change.",
+   "accept": [
+    "Compare direct child merging with the original shared and borrowed paths before any generator change.",
+    "Keep all 64 operations, 16 retention cases, triplets, forwarding and sparse inputs. Reject a replicated forwarding slowdown."
+   ],
+   "checks": [
+    "devloop-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A2",
+    "A3",
+    "A5",
+    "A13"
+   ],
+   "relates": [
+    "PK-33"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Held on c1637bc. python3 -B docs/evidence/sx-record-read/check.py replays both screens. Removing 1,000 wire windows saved 2.13% of full read instructions but forwarding p50 increased 3.00% and 2.68%. No generator change from this trial."
+   ]
   },
   {
    "id": "PK-33a",
