@@ -134,6 +134,7 @@ impl<T> Drop for StableList<T> {
 pub(super) const BYTE_BLOCK: usize = 8;
 // Number of independent headers inspected for reuse in a long run.
 pub(super) const BYTE_SAMPLE: u8 = 64;
+pub(super) static EMPTY_BYTES: Vec<u8> = Vec::new();
 
 #[derive(Debug)]
 pub struct ArenaInner {

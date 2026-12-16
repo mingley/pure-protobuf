@@ -18,7 +18,7 @@ use std::rc::{Rc, Weak};
 use std::slice;
 use std::sync::OnceLock;
 
-use super::arena::{BYTE_BLOCK, BYTE_SAMPLE};
+use super::arena::{BYTE_BLOCK, BYTE_SAMPLE, EMPTY_BYTES};
 use super::{
     Arena, ArenaInner, AssociatedMiniTable, MiniField, MiniTablePtr, UpbGetArena, UpbGetMessagePtr,
     UpbGetMessagePtrMut,
@@ -484,10 +484,16 @@ fn clone_array(src: &RawArrayInner, arena: &Arena) -> FieldKind {
     FieldKind::Repeated(arena.alloc_array_with_items(items))
 }
 
-static EMPTY_BYTES: Vec<u8> = Vec::new();
-
 fn clone_array_items(source: &[FieldKind], arena: &Arena) -> Vec<FieldKind> {
-    if matches!(source.first(), Some(FieldKind::Bytes(_))) {
+    if let Some(FieldKind::Bytes(first)) = source.first() {
+        // Only a run of the static empty header can be copied verbatim.
+        if std::ptr::eq(*first, &EMPTY_BYTES)
+            && source[1..]
+                .iter()
+                .all(|v| matches!(v, FieldKind::Bytes(p) if p == first))
+        {
+            return source.to_vec();
+        }
         if source.len() >= BYTE_BLOCK {
             return clone_byte_items(source, arena);
         }
@@ -510,7 +516,7 @@ fn clone_array_items(source: &[FieldKind], arena: &Arena) -> Vec<FieldKind> {
             .collect();
     }
     // Do not shallow-copy any pointer variants, even in a mixed array.
-    if source.iter().all(|item| {
+    let scalar = |item: &FieldKind| {
         matches!(
             item,
             FieldKind::Empty
@@ -522,7 +528,15 @@ fn clone_array_items(source: &[FieldKind], arena: &Arena) -> Vec<FieldKind> {
                 | FieldKind::F64(_)
                 | FieldKind::Bool(_)
         )
-    }) {
+    };
+    // Check eight tags per loop. The tail and every lane must be safe
+    // to copy, even if the first element is a scalar.
+    let mut groups = source.chunks_exact(8);
+    if groups
+        .by_ref()
+        .all(|group| group.iter().fold(true, |ok, v| ok & scalar(v)))
+        && groups.remainder().iter().all(scalar)
+    {
         return source.to_vec();
     }
     source.iter().map(|x| clone_field_kind(*x, arena)).collect()
@@ -546,21 +560,25 @@ fn reuse_cloned_bytes(source: &[FieldKind], items: &mut Vec<FieldKind>) {
 
     // The address only selects a bucket. A collision falls back to the
     // normal deep copy even when two payloads have identical contents.
+    // Keep this table (4 KiB on 64-bit) in this nonrecursive helper.
+    // A null source can never match an unoccupied entry.
     let key = |p: *const Vec<u8>| p.addr() / std::mem::align_of::<Vec<u8>>() % 256;
-    let mut index = [0u8; 256];
-    for (i, &item) in (0..BYTE_SAMPLE).zip(copied) {
-        let FieldKind::Bytes(p) = item else { return };
-        index[key(p)] = i;
+    let mut index = [(std::ptr::null(), std::ptr::null()); 256];
+    for (&item, &copy) in copied.iter().zip(items.iter()) {
+        let (FieldKind::Bytes(p), FieldKind::Bytes(q)) = (item, copy) else {
+            return;
+        };
+        index[key(p)] = (p, q);
     }
     for group in tail.chunks_exact(BYTE_BLOCK) {
         let mut block = [FieldKind::Empty; BYTE_BLOCK];
         for (dst, &item) in block.iter_mut().zip(group) {
             let FieldKind::Bytes(p) = item else { return };
-            let at = usize::from(index[key(p)]);
-            if !matches!(copied[at], FieldKind::Bytes(prev) if p == prev) {
+            let (prev, new) = index[key(p)];
+            if p.is_null() || p != prev {
                 return;
             }
-            *dst = items[at];
+            *dst = FieldKind::Bytes(new);
         }
         items.extend_from_slice(&block);
     }
@@ -1087,6 +1105,42 @@ mod tests {
         };
         assert_eq!(zero.to_bits(), (-0.0f32).to_bits());
         assert_eq!(value.to_bits(), nan);
+    }
+
+    #[test]
+    fn mixed_scalar_and_static_empty_runs_deep_copy_each_nonempty_slot() {
+        use FieldKind::{Bytes, I32};
+
+        for fill in [I32(42), Bytes(&EMPTY_BYTES)] {
+            // Exercise every lane, the second group and the tail. A
+            // nonempty value anywhere must belong to the new arena.
+            for pos in 0..19 {
+                let dst = Arena::new();
+                let copied = {
+                    let src = Arena::new();
+                    let original = src.alloc_bytes(vec![123]);
+                    let mut source = vec![fill; 19];
+                    source[pos] = Bytes(original);
+                    let copied = cloned_items(&src, &dst, source);
+                    assert!(matches!(copied[pos], Bytes(p) if p != original));
+                    copied
+                };
+                for (i, item) in copied.into_iter().enumerate() {
+                    match (item, fill) {
+                        (Bytes(p), _) if i == pos => {
+                            // SAFETY: dst owns the header after src drops.
+                            assert_eq!(unsafe { p.as_ref() }.unwrap(), &[123]);
+                        }
+                        (I32(42), I32(42)) if i != pos => {}
+                        (Bytes(p), Bytes(_)) if i != pos => {
+                            // SAFETY: this header is static or owned by dst.
+                            assert!(unsafe { p.as_ref() }.unwrap().is_empty());
+                        }
+                        _ => panic!("wrong clone at {i} after replacing {pos}"),
+                    }
+                }
+            }
+        }
     }
 
     #[test]

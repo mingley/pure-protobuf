@@ -17,7 +17,7 @@ use crate::wire::{
 use std::collections::HashSet;
 use std::marker::PhantomData;
 
-use super::arena::BYTE_SAMPLE;
+use super::arena::{BYTE_SAMPLE, EMPTY_BYTES};
 use super::{
     Arena, AssociatedMiniTable, FieldKind, FieldType, MessagePtr, MiniField, MiniTablePtr, MsgData,
     RawMap, UpbGetArena, UpbGetMessagePtr, UpbGetMessagePtrMut,
@@ -898,7 +898,6 @@ fn append_strings(
         let payload = read_string_bytes(buf, pos, verify_utf8)?;
         // A repeated empty value needs a nonnull header for the getter,
         // but no owned buffer. Mutations replace the slot, never the header.
-        static EMPTY: Vec<u8> = Vec::new();
         if payload.is_empty() {
             // Count only complete canonical tag/zero-length pairs. The
             // normal decoder still handles alternate encodings and tails.
@@ -908,7 +907,7 @@ fn append_strings(
                 0
             };
             *pos += 2 * more;
-            items.resize(items.len() + 1 + more, FieldKind::Bytes(&EMPTY));
+            items.resize(items.len() + 1 + more, FieldKind::Bytes(&EMPTY_BYTES));
         } else if tag < 128
             && (buf.len() - *pos) / (super::arena::BYTE_BLOCK - 1) >= payload.len() + 2
         {

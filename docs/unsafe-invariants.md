@@ -153,7 +153,9 @@ Only the collection's own store may release a box on replacement. Headers
 in arena storage stay live until the owning arena drops.
 
 Cloning an array copies a slice directly only after checking that every
-slot is a scalar or empty. A block of non-null byte slots gets fresh
+slot is scalar or unset, or that every slot points to the same static
+empty header. The scalar check covers every lane of an eight-item group
+and each remaining slot. A block of non-null byte slots gets fresh
 destination storage or the shared static empty header. A short clone can
 also reuse the static header. In a long run, the first 64 slots are copied
 before checking for aliases. A source address selects a bucket, and only
