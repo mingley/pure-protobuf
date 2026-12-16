@@ -89,3 +89,12 @@ other architectures and dedicated-host results remain open.
 
 This run used Linux x86-64, CPU 4 on AMD EPYC 9V74, Rust 1.100.0,
 GCC 14.2, glibc 2.41, protoc 35.1 and Valgrind 3.24.0.
+
+## Integrated conformance
+
+[Google v35.1 runner summary](conformance.json) at `a1ee165` with both
+kernel changes and the regenerated bindings, from `bash scripts/conformance.sh`.
+Each of two required runs and one recommended run passed 5,631 binary and
+JSON cases and 909 text cases without skips. The pinned runner covers
+through Edition 2023. These checks exercise the native conformance program.
+The unmodified Google Rust program has [separate coverage](../../gap-audit.md#google-generated-protobuf-kernel).
