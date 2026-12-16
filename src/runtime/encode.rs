@@ -337,29 +337,35 @@ macro_rules! fixed_words {
     }};
 }
 
+// Keep the specialized loops out of the scalar and varint encoding paths.
+#[inline(never)]
+fn encode_fixed_packed(width: FixedPacking, number: u32, items: &[FieldKind], out: &mut Vec<u8>) {
+    let len = width as u64 * items.len() as u64;
+    // An eight-byte payload plus its header outgrows the initial Vec.
+    // Reserve once, retaining the usual room for a following field.
+    if out.capacity() == 0 && len >= 8 {
+        out.reserve(delimited_len(number, len).max(16) as usize);
+    }
+    crate::wire::encode_len_header(out, number, len);
+    match width {
+        FixedPacking::Bits32 => fixed_words!(items, out, slot_u32, 4, U32, I32, F32),
+        FixedPacking::Bits64 => fixed_words!(items, out, slot_u64, 8, U64, I64, F64),
+        FixedPacking::Bool => {
+            out.extend(
+                items
+                    .iter()
+                    .map(|item| u8::from(matches!(item, FieldKind::Bool(true)))),
+            );
+        }
+    }
+}
+
 fn encode_packed(f: &MiniField, items: &[FieldKind], out: &mut Vec<u8>) {
     if items.is_empty() {
         return;
     }
     if let Some(width) = fixed_packing(f.ty) {
-        let len = width as u64 * items.len() as u64;
-        // An eight-byte payload plus its header outgrows the initial Vec.
-        // Reserve once, retaining the usual room for a following field.
-        if out.capacity() == 0 && len >= 8 {
-            out.reserve(delimited_len(f.number, len).max(16) as usize);
-        }
-        crate::wire::encode_len_header(out, f.number, len);
-        match width {
-            FixedPacking::Bits32 => fixed_words!(items, out, slot_u32, 4, U32, I32, F32),
-            FixedPacking::Bits64 => fixed_words!(items, out, slot_u64, 8, U64, I64, F64),
-            FixedPacking::Bool => {
-                out.extend(
-                    items
-                        .iter()
-                        .map(|item| u8::from(matches!(item, FieldKind::Bool(true)))),
-                );
-            }
-        }
+        encode_fixed_packed(width, f.number, items, out);
     } else {
         let mut payload = Vec::new();
         for &item in items {
