@@ -116,6 +116,29 @@ rejects samples with errors. The full reporter additionally checks both
 servers, transport modes, concurrency levels, measurement windows and
 repeat counts. A smoke test cannot fill the performance table.
 
+### Score all six servers
+
+Build the pinned SX, Go and both C++ servers into the same isolated
+`GRPC_BENCH_ROOT` as the Rust servers. Use the [upstream build and
+measurement procedure](https://git.swipelab.com/sx/sx/src/commit/a120d8b1b4f27cb8e48ce96fc52770d29e4b3e1e/bench/BENCH-GRPC.md).
+Capture a fresh file on one host. Keep older reports separate.
+
+```sh
+IMPLS="cpp-cq cpp-callback go tonic sx pbrs" CORES="1 all" \
+  SERVER_CPUS=0,2,4,6 LOADGEN_CPUS=8,10,12,14 \
+  bash "$s/server/run.sh" "$work/all-servers.jsonl"
+python3 -B "$s/server/report.py" "$work/all-servers.jsonl" --full
+```
+
+`--full` requires 384 rows across both core counts, or 192 for
+`--full --cores 1`. In each workload the fastest peer by median
+throughput supplies the comparison rate, p99, CPU and memory figures.
+Each repeat counts as a win only if pbrs beats every peer in that
+repeat. Allocation counts come from a separate pass. Go reports
+runtime heap allocations while the other servers use malloc hooks.
+The reporter can check the records but cannot verify host identity,
+affinity or binary provenance. Archive those alongside the raw JSONL.
+
 ## Compare pbrs-grpc and Tonic clients
 
 [One-core results](../../docs/evidence/sx-client/README.md) · [Generated calls](client/src/driver.rs) · [Run wrapper](client/run.sh)
