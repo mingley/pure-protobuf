@@ -591,7 +591,10 @@ fn clone_byte_neighbors(
     items.push(FieldKind::Bool(true));
     let mut count = 1;
     for pair in source.windows(2) {
-        let start = !same(pair);
+        // A subsequent clone uses a pointer match at the sample boundary
+        // to predict a repeating dictionary. An adjacent pair there would
+        // select block copies for the entire suffix. Split just this group.
+        let start = items.len() == usize::from(BYTE_SAMPLE) || !same(pair);
         count += usize::from(start);
         items.push(FieldKind::Bool(start));
     }
@@ -1156,6 +1159,34 @@ mod tests {
                 .all(|s| matches!(s, Bytes(p) if std::ptr::eq(*p, &EMPTY_BYTES)))
         );
         assert!(matches!(copy[last], Bytes(p) if !std::ptr::eq(p, &data[last])));
+    }
+
+    #[test]
+    fn cloning_neighbor_groups_twice_keeps_the_run_path() {
+        use FieldKind::Bytes;
+
+        let sample = usize::from(BYTE_SAMPLE);
+        let src = Arena::new();
+        let items = (0..MIN_BYTE_RUN)
+            .map(|i| Bytes(src.alloc_bytes(vec![i.div_ceil(2) as u8])))
+            .collect::<Vec<_>>();
+        let dst = Arena::new();
+        let first = clone_byte_items(&items, &dst);
+        drop(src);
+        let next = Arena::new();
+        let second = clone_byte_items(&first, &next);
+        for copy in [&first, &second] {
+            assert!(matches!((copy[sample - 1], copy[sample]), (Bytes(a), Bytes(b)) if a != b));
+            assert!(matches!((copy[sample + 1], copy[sample + 2]), (Bytes(a), Bytes(b)) if a == b));
+        }
+        drop(dst);
+        for (i, slot) in second.iter().enumerate() {
+            let Bytes(p) = *slot else {
+                panic!("expected bytes")
+            };
+            // SAFETY: next still owns the cloned headers and their buffers.
+            assert_eq!(unsafe { &*p }.as_slice(), [i.div_ceil(2) as u8]);
+        }
     }
 
     #[test]

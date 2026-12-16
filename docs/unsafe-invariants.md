@@ -175,7 +175,9 @@ growth and fusion move owning pins, leaving headers and payloads at
 stable addresses. The separate `bytes` list stores single headers.
 When adjacent short values repeat in both samples, the copy checks
 each neighboring pair for equal length and contents. A match may reuse
-the previous destination header. The grouping flags live only in the
+the previous destination header. A fresh group starts after the 64-slot
+sample even on a match, so a subsequent clone never mistakes a single
+adjacent repeat for a reference into a cyclic sample. The grouping flags live only in the
 unpublished destination slots. Each group owns a fresh buffer, and
 editing a slot replaces that slot alone. No source arena header is
 transferred to the clone.
