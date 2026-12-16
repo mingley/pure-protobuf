@@ -1,0 +1,15 @@
+{"arm": "base", "values": 1, "calls": 8, "instructions": 16483, "in_append_fixed": 1309}
+{"arm": "base", "values": 8, "calls": 8, "instructions": 17220, "in_append_fixed": 2026}
+{"arm": "base", "values": 16, "calls": 8, "instructions": 17761, "in_append_fixed": 2346}
+{"arm": "base", "values": 256, "calls": 8, "instructions": 29151, "in_append_fixed": 12816}
+{"arm": "base", "values": 2048, "calls": 8, "instructions": 101071, "in_append_fixed": 84536}
+{"arm": "fast", "values": 1, "calls": 8, "instructions": 16507, "in_append_fixed": 1333}
+{"arm": "fast", "values": 8, "calls": 8, "instructions": 17204, "in_append_fixed": 2010}
+{"arm": "fast", "values": 16, "calls": 8, "instructions": 17713, "in_append_fixed": 2298}
+{"arm": "fast", "values": 256, "calls": 8, "instructions": 28143, "in_append_fixed": 11808}
+{"arm": "fast", "values": 2048, "calls": 8, "instructions": 92895, "in_append_fixed": 76360}
+{"arm": "upb", "values": 1, "calls": 272, "instructions": 186592, "in_append_fixed": null}
+{"arm": "upb", "values": 8, "calls": 272, "instructions": 198560, "in_append_fixed": null}
+{"arm": "upb", "values": 16, "calls": 272, "instructions": 209440, "in_append_fixed": null}
+{"arm": "upb", "values": 256, "calls": 272, "instructions": 391441, "in_append_fixed": null}
+{"arm": "upb", "values": 2048, "calls": 272, "instructions": 4798352, "in_append_fixed": null}

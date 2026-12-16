@@ -1,0 +1,50 @@
+--- a/src/runtime/decode.rs
++++ b/src/runtime/decode.rs
+@@ -699,6 +699,15 @@
+         items.push(decode(single));
+         return Ok(());
+     }
++    // A fresh run of complete groups can fill the final allocation directly.
++    // Keep splits, short runs and truncated prefixes on the existing path.
++    if items.capacity() == 0
++        && !payload.is_empty()
++        && payload.len() % (fixed_groups::WIDTH * N) == 0
++    {
++        *items = fixed_groups::expand(payload, decode);
++        return Ok(());
++    }
+     let chunks = payload.chunks_exact(N);
+     let truncated = !chunks.remainder().is_empty();
+     reserve_packed(items, chunks.len());
+@@ -712,6 +721,31 @@
+         }));
+     }
+     Ok(())
++}
++
++mod fixed_groups {
++    use super::FieldKind;
++
++    pub(super) const WIDTH: usize = 4;
++
++    // Isolate the grouped loop from the ordinary fixed-width and varint paths.
++    #[inline(never)]
++    pub(super) fn expand<const N: usize>(
++        payload: &[u8],
++        decode: impl Fn([u8; N]) -> FieldKind,
++    ) -> Vec<FieldKind> {
++        let blocks = payload.chunks_exact(WIDTH * N);
++        // Each group becomes four slots, preserving reserve_packed's growth.
++        let capacity = blocks.len().next_power_of_two();
++        let mut groups = Vec::<[FieldKind; WIDTH]>::with_capacity(capacity);
++        groups.extend(blocks.map(|block| {
++            core::array::from_fn(|i| {
++                let word = block.get(i * N..(i + 1) * N).expect("complete group");
++                decode(word.try_into().expect("exact chunk"))
++            })
++        }));
++        groups.into_flattened()
++    }
+ }
+
+ // Dispatch once per packed field. Keep the specialized loops out of the
