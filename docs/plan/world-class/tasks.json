@@ -6130,6 +6130,56 @@
    "notes": "Track 3 implementation plan: switch PackedInner.encoded (src/packed.rs:192) from OnceLock<Vec<u8>> to OnceLock<ProtoBytes> (<=23B inline SSO) and borrow decoded slices directly on little-endian C::MEMCPY_SAFE fixed-width types instead of materializing a duplicate byte cache on fresh encode."
   },
   {
+   "id": "PK-14o",
+   "title": "Initialize the packed value cache directly and discard encoded bytes on mutation",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "tests/runtime.rs"
+   ],
+   "write": [
+    "src/packed.rs",
+    "tests/repeated_storage.rs",
+    "tests/runtime.rs",
+    "docs/evidence/packed-split-20261216/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Measure the generated packed setter and equivalent Prost construction in the same consumer.",
+   "accept": [
+    "Measure the generated packed setter and equivalent Prost construction in the same consumer.",
+    "Keep allocation, cached encoding, refill, replacement and empty-setter controls. Hold regressions in unrelated operations."
+   ],
+   "checks": [
+    "core-lib",
+    "regen-check",
+    "conformance",
+    "devloop-compare",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Runtime 0f4ce1f0f38a4a20be9f572278e7bd3ee8c5e930. bash docs/evidence/packed-split-20261216/replay.sh checks both trials isolated on 141f243. Constructor alone slowed a 16-word refill by 2.47% wall. Dropping only a populated encoding on mutable access put that refill 3.89% ahead in 24 blocks.",
+    "Constant 16-ID construction used 391 vs 615 instructions and 44.92 vs 60.31 ns CPU. Prost 0.14.4 took 8.53 ns. Nine setters used fewer instructions. The full survey on 754d694 remains independent."
+   ]
+  },
+  {
    "id": "PK-14a",
    "title": "Measure packed construction with generated parse and mutation controls",
    "lane": "PK",
@@ -10632,6 +10682,58 @@
    "relates": []
   },
   {
+   "id": "UK-07f",
+   "title": "Consume complete packed chunks by value and preserve the truncated tail check",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "src/runtime/decode.rs",
+    "tests/upb_kernel/decode.rs"
+   ],
+   "write": [
+    "src/runtime/decode.rs",
+    "tests/upb_kernel/decode.rs",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "docs/benchmarks/README.md",
+    "docs/evidence/kernel-packed-decode/by-value/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Compare fresh fixed-width parse and drop against both the preceding decoder and C upb.",
+   "accept": [
+    "Compare fresh fixed-width parse and drop against both the preceding decoder and C upb.",
+    "Verify split inputs, malformed prefixes, allocations, small controls and the effect of larger repeated fields."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A2",
+    "A7"
+   ],
+   "relates": [
+    "UK-07"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Decoder c49f0fb058e916e33559f185910699b68785391e on 141f243. python3 -B docs/evidence/kernel-packed-decode/by-value/check.py verifies 72 canonical, 189 split and 21 instruction controls. The fixed64 256-value case went from 4,724 to 3,677 instructions.",
+    "Paired CPU speedups were 1.23–1.25× vs prior Rust and 0.44× vs C upb. Boolean parse met 2× C in 47/48 pairs. Scalar and blob slowdowns did not persist with 8× longer batches. Separate the cost of creating a fresh message from expanding fixed64 values to 16-byte slots."
+   ]
+  },
+  {
    "id": "UK-07e",
    "title": "Reduce the cost of reading packed fixed-width fields and booleans",
    "lane": "UK",
@@ -13255,6 +13357,53 @@
     "commit 147fdb96: lb/health.rs A17 signals (SERVING-only healthy, UNIMPLEMENTED disables); RR skips unhealthy/pending in rotation, PF waits on pending current and fails over on unhealthy current, races exclude both; pool same-conn Watch driver per subchannel (backoff retry reset by messages, ends on stop); acquires ensure + await first report on dial and reuse; healthCheckConfig presence bit + ChannelConfig master switch resolved per acquire in grab",
     "checks: lb unit (20, incl 4 health-hook) + lb_health e2e (5: leave-within-one-update + frozen counter, recovery rejoin, absence stays healthy 10/10, PF failover + no flap-back, switch-off disables) green; lib 297 + resolver 30 no-regression; fmt/clippy/doc clean; self-interop PASS; full suite green except pre-existing tls flake",
     "boundaries: no channel-trace hookup for UNIMPLEMENTED (waits on channelz); enablement snapshots at dial (live doc changes apply to subsequently dialed subchannels); Watch uses base user-agent (per-clone prefix unavailable in pool) and an unbudgeted permit (control RPC); health RPC bypasses interceptors/retry by design"
+   ]
+  },
+  {
+   "id": "CH-05b",
+   "title": "Trace each unsupported A17 health Watch once while retaining healthy fallback",
+   "lane": "CH",
+   "milestone": "M6",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "pbrs-grpc/src/client/pool.rs",
+    "pbrs-grpc/tests/lb_health.rs",
+    "docs/grfc.md",
+    "CHANGELOG.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/pool.rs",
+    "pbrs-grpc/tests/lb_health.rs",
+    "docs/grfc.md",
+    "CHANGELOG.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Emit a channel error and a tracing error on Watch UNIMPLEMENTED without logging the service name, target or status description.",
+   "accept": [
+    "Emit a channel error and a tracing error on Watch UNIMPLEMENTED without logging the service name, target or status description.",
+    "Use public calls through DNS, two balanced addresses sharing a listener and disabled checks. Keep healthy rotation and suppress retries for that Watch."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "interop",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F4"
+   ],
+   "relates": [
+    "CH-05"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "150d2708bce43c790b7af26eb1c81edb115f9118. cargo test --locked -p pbrs-grpc --test lb_health exercises missing health service on one and two connections, reads Channelz and captures error events. Zero traces before, then one per connection and none with health checking switched off. The test binary passed 40 parallel repetitions.",
+    "Verify live health fallback with another SDK before claiming A17 parity."
    ]
   },
   {
@@ -17811,6 +17960,51 @@
    ]
   },
   {
+   "id": "SB-27r",
+   "title": "Locate the four-reply plaintext p99 gap with a first-response observer control",
+   "lane": "SB",
+   "milestone": "M0",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "docs/evidence/grpc-endpoints-20261216/"
+   ],
+   "write": [
+    "docs/evidence/grpc-endpoints-20261216/",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks.md",
+    "docs/scoreboard.md",
+    "docs/gap-audit.md",
+    "README.md"
+   ],
+   "deliverable": "Keep the native client and Prost fixed while replacing only the server. Balance both servers and the observer on and off.",
+   "accept": [
+    "Keep the native client and Prost fixed while replacing only the server. Balance both servers and the observer on and off.",
+    "Check complete populations, warmup, CPU placement and full body validation. Measure first and final delivery without subtracting quantiles."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C5",
+    "D4",
+    "A5",
+    "A13"
+   ],
+   "relates": [
+    "SB-27"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "a1ee1658e206f6ec5997f416bcd3e9e9a7368f5e. python3 -B docs/evidence/grpc-endpoints-20261216/delivery.py checks 64 cells and 1,048,576 successful RPCs. Tonic led at first-response p99 in 15/16 blocks and at completion p99 in 16/16 with observation disabled.",
+    "Profile earlier scheduling, dispatch and first write. Attribution within the server, equal-load qualification, TLS first-delivery and independent-host results remain open."
+   ]
+  },
+  {
    "id": "SB-27q",
    "title": "Refresh the same-codec endpoint comparison after the buffered upload and server changes",
    "lane": "SB",
@@ -18090,6 +18284,47 @@
     "docs/evidence/sv-09-borrowed-timeout.md"
    ],
    "reviewer": "coordinator"
+  },
+  {
+   "id": "SV-09d",
+   "title": "Measure a redundant receive and flush after a four-reply burst",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md"
+   ],
+   "write": [
+    "docs/evidence/sv-09d/",
+    "docs/benchmarks.md",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Compare a fully drained queue fast path at depths one and eight with the same spawned producer.",
+   "accept": [
+    "Compare a fully drained queue fast path at depths one and eight with the same spawned producer.",
+    "Retain reset polling, verify small stacks and compare allocations and instructions before adoption."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C3",
+    "D3",
+    "D4"
+   ],
+   "relates": [
+    "SV-09"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "Held the patch. On 141f243 with native client, server and Prost the redundant operations cost 0.79% of the depth-eight burst and 0.58% at depth one. No heap or measured future-size change. 20 stack runs and 20 existing integration tests passed.",
+    "Run (cd docs/evidence/sv-09d && python3 -B gate.py). Investigate time before the first reply in SB-27r. No endpoint latency claim."
+   ]
   },
   {
    "id": "SV-09c",
@@ -19630,6 +19865,50 @@
    "evidence": [
     "docs/decisions/map-entry-wire-parity.md",
     "PK-30a at d514ac6 compares both inventories and six minimal cases through rpc-inventory --map-defaults. Google protoc 35.1 emitted the pbrs representation for these examples. Preserve the separate workload identities and keep SB-26d's original 24 cells blocked pending maintainer policy review and implementation."
+   ]
+  },
+  {
+   "id": "PK-30b",
+   "title": "Verify map re-encoding from the original Prost representation with Google protoc",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [],
+   "read": [
+    "docs/benchmark-contract.md",
+    "bench/devloop/adoption/tests/map_defaults.rs",
+    "bench/devloop/adoption/README.md",
+    "docs/decisions/map-entry-wire-parity.md"
+   ],
+   "write": [
+    "bench/devloop/adoption/tests/map_defaults.rs",
+    "bench/devloop/adoption/README.md",
+    "docs/decisions/map-entry-wire-parity.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Feed the Prost bytes independently to protoc and compare its re-encoding with the pbrs bytes.",
+   "accept": [
+    "Feed the Prost bytes independently to protoc and compare its re-encoding with the pbrs bytes.",
+    "Cover all six examples and keep the original RPC rows blocked pending a wire decision."
+   ],
+   "checks": [
+    "adoption-maps",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "PK-30"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "774022d3b57e99767140f38bdebf024c85bd71dd. cargo test --locked --manifest-path bench/devloop/adoption/Cargo.toml --test map_defaults. Google protoc 35.1 re-encoded all six Prost inputs as pbrs does. PK-30 still needs an explicit compatibility choice."
    ]
   },
   {
