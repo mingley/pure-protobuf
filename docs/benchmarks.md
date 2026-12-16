@@ -35,7 +35,12 @@ instructions in separate profiles. With [grpc-go as the fixed server](evidence/s
 the client at `d4465f7` led Tonic in 8/8 medians and 15/24 pairs.
 The [unary follow-up at `071d571`](benchmarks/README.md#unary-client-update)
 led in 12/16 pairs and lost three of four plaintext comparisons at 128
-calls in flight. The native SX client remains untested.
+calls in flight.
+
+With [three cores for grpc-go and one per client](benchmarks/README.md#unary-client-update),
+`af77c38` led Tonic 0.14.9 in all 16 throughput pairs. The four paired
+medians were 1.11–1.42× Tonic. [The two before/after runs](evidence/cl-09i/README.md)
+track bytes, CPU, rate and p99 independently. The native SX client remains untested.
 
 [pbrs at `853f2df`](evidence/sx-child-windows/README.md#standard-sx-results)
 led Prost 0.14.6 in **10/10 Rust codec cases and 60/60 paired repeats**
@@ -83,6 +88,7 @@ also remains open.
 | --- | ---: | ---: | --- |
 | [First encode of an empty message](evidence/typed-serialize-20261216/README.md) | 12.65 ns | 9.58 ns | Generated Rust, median CPU. Prost took 0.72 ns. |
 | [Build and serialize 16 IDs](evidence/packed-first-write-20261216/README.md) | 85.23 ns | 79.12 ns | Generated Rust, first write. Prost took 77.39 ns. |
+| [Unary call future](evidence/cl-09i/README.md) | 5,176 B | 5,176 B | Held the 3,880 B trial after single-call TLS lost 7/8 throughput pairs. |
 | [Client upload buffer](evidence/cl-09a/README.md), default queue | 4,608 B | 1,152 B | Initial buffer only. Concurrent refill can cost one extra growth. |
 | [New upload / bidi RPC](evidence/sv-09a/README.md), server allocations | 8 / 9 | 7 / 8 | Poll frames grew by 704 / 3,856 B. Timing was inconclusive. |
 | [Closed upload](evidence/cl-09c/README.md), 16 queued 54-byte messages | 23 | 21 | Client allocation requests per upload. |

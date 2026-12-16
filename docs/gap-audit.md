@@ -64,7 +64,7 @@ measurements are local dev-loop data.
 | --- | --- | --- |
 | 10 codec | **Partial.** [`853f2df`](evidence/sx-child-windows/README.md#standard-sx-results) led Prost 0.14.6 in 60/60 pairs on reconstructed inputs. 17/60 reached 3×. Only Numbers decode and encode did so by median in both orders. Large decode was closest at 1.10–1.18×. | [PK-33o](evidence/sx-child-windows/README.md) reduced shared Nested full-read p50 by 9.46%, but Prost still led. Profile the cold Record child separately and retain absent-leaf edits and slice forwarding as controls. Keep [split runs](evidence/sx-count-read/README.md#which-results-repeated) and [long string writes](evidence/sx-strings-runs/screen/README.md#what-changed-for-writes) in scope. SB-34b needs pinned SX, upb, C++ and Go on one host. |
 | 16 server | **Partial.** [SB-34a at `3f13d5a`](evidence/sx-server/README.md) covers eight one-core workloads against Tonic 0.14.9. The 128-in-flight medians lead by 1.63–2.59×. Single-flight TLS streaming trails. | [RX-13](evidence/sx-frame-growth/README.md) traced 54-byte buffer growth to the next read. Reclaiming before handoff hurt throughput. Measure copy cost before revisiting. Repeat latency losses in both server orders. [The six-server reporter](../bench/sx/README.md#score-all-six-servers) accepts upstream records and requires a complete fresh grid. SB-34b needs one and four cores against all peers with independent load cores. |
-| 24 client | **Partial.** On [Tonic](evidence/sx-client/README.md), `c360bdf` led Tonic in 7/8 medians and raw h2 in 2/8. [RX-10e](evidence/sx-client-stream/README.md) split six additional single-stream pairs evenly. With [grpc-go as server](evidence/sx-client-go/README.md), `d4465f7` led Tonic in 8/8 medians (15/24 pairs) and raw h2 in 4/8 medians. [CL-09h](evidence/cl-09h/README.md) adds 12/16 throughput wins against Tonic on unary at `071d571`. [The report](benchmarks/targets.py) scores each run independently. | RX-10. Instrument client and server wake-to-run time on isolated cores. Repeat the same revision across both servers and require load-generator headroom. SB-34c still needs the eight C++ callback cases, the native SX client and the standard load-generator layout. |
+| 24 client | **Partial.** On [Tonic](evidence/sx-client/README.md), `c360bdf` led Tonic in 7/8 medians and raw h2 in 2/8. [RX-10e](evidence/sx-client-stream/README.md) split six additional single-stream pairs evenly. With [grpc-go as server](evidence/sx-client-go/README.md), `d4465f7` led Tonic in 8/8 medians (15/24 pairs) and raw h2 in 4/8 medians. [CL-09h](evidence/cl-09h/README.md) adds 12/16 throughput wins against Tonic on unary at `071d571`. [CL-09i](evidence/cl-09i/README.md) recorded 16/16 at `af77c38` with three server cores and one client core. [The report](benchmarks/targets.py) scores each run independently. | RX-10. Instrument client and server wake-to-run time on isolated cores. Repeat the same revision across both servers and require load-generator headroom. SB-34c still needs the eight C++ callback cases, the native SX client and the standard load-generator layout. |
 
 SB-34d tracks independent verification and one upstream submission
 after reproducible wins. A close result or a comparison between machines
@@ -181,12 +181,20 @@ plaintext and TLS with one request in flight. At 128, the saving shrank
 to 2.2 allocations. Tonic won 3/4 plaintext throughput pairs at that load.
 The Go server used 97–98% of one core with pbrs.
 
-**Next check.** Trace the remaining 5,176-byte allocation under
-`Client::drive`. Separate the generated call, response future and
-benchmark driver before changing the library. Compare client CPU, stack
-and allocations at one and 128 calls with server headroom. Include a
-single-status peer, a grpc-go peer with an empty message, and mixed
-metadata. Use fixed offered load for p99 and keep both driver orders.
+[CL-09i · `af77c38`](evidence/cl-09i/README.md) traced the 5,176-byte
+allocation to `Channel::unary`. The [held patch](evidence/cl-09i/smaller.patch)
+saved 1,296 bytes per call and passed the 256 KiB stack check. It lost
+7/8 throughput pairs at one in flight over TLS. Both runs had worse
+paired p99 on that workload. Main retains the original call layout.
+On three server cores for grpc-go and one per generated client, this
+revision led Tonic 0.14.9 in 16/16 throughput pairs. None reached 2×.
+
+**Next check.** Split the forwarding function and response pinning changes.
+Reproduce the single-call TLS loss with a second peer and measure peak stack
+and memory after drain. Keep cancellation, reconnect and mixed headers.
+Compare p99 at fixed offered load and throughput under shared p99 and
+error limits. Keep [three-core peer results](benchmarks/README.md#unary-client-update)
+separate from the earlier one-core server runs.
 
 [CL-09e · `e497ac1`](evidence/cl-09e/README.md) lets repeated eligible POSTs
 reuse their standard headers. Against a fixed Tonic server, instructions

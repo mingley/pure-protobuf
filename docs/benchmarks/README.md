@@ -12,7 +12,8 @@
 | [gRPC over TLS · four replies, both ends](#grpc-with-the-same-codec) | 932 µs p99 | **741 µs** p99 Tonic | Tonic |
 | [SX server · one core](#grpc-server-vs-tonic-0149) | **7 wins** | 1 Tonic win | pbrs-grpc on all saturated cases |
 | [SX client · Tonic server](#grpc-client-vs-tonic-0149) | **7 wins** | 1 Tonic win | Raw h2 beat pbrs on 6 of 8 |
-| [SX unary client · grpc-go](#unary-client-update) | **12 wins** | 4 Tonic wins | 0.995–1.266× paired median throughput |
+| [SX unary client · grpc-go on three cores](#unary-client-update) | **16 wins** | 0 Tonic wins | 1.11–1.42× paired median throughput |
+| [SX unary client · grpc-go on one core](#unary-client-update) | **12 wins** | 4 Tonic wins | 0.995–1.266× paired median throughput |
 | [SX client · earlier full set against grpc-go](#grpc-go-server) | **8 medians** | 0 Tonic medians | 15/24 pairs vs Tonic, 4/8 medians vs raw h2 |
 | [Google kernel · parse 256 booleans](#google-wire-kernel) | **234 ns** | 556 ns C upb | 2.37× on paired CPU |
 | [Google kernel · write 256 fixed64](#google-wire-kernel) | 209 ns | **175 ns** C upb | C upb |
@@ -56,6 +57,7 @@ Latency at equal load, throughput at a shared p99 limit and independent-host qua
 | SX · Tonic 0.14.9 client → grpc-go | throughput | 0/8 | 0/8 | 0/24 | 0/8 |
 | SX · raw h2 → grpc-go | throughput | 0/8 | 0/8 | 0/24 | 0/8 |
 | SX · Tonic 0.14.9 → grpc-go · unary follow-up | throughput | 0/4 | 0/4 | 0/16 | 0/4 |
+| SX · Tonic 0.14.9 → grpc-go · three server cores | throughput | 0/4 | 0/4 | 0/16 | 0/4 |
 
 In the three owned-output runs, 14/140, 15/140 and 13/140 comparisons reached 2×.
 
@@ -224,6 +226,7 @@ also slowed that field. Its timings stay separate.
 
 | Change | Before → after | Scope |
 | --- | ---: | --- |
+| [Unary call future](../evidence/cl-09i/README.md) | 5,176 bytes | Held a smaller variant after a repeatable TLS loss |
 | [Minimal grpc-go reply](../evidence/cl-09h/README.md) | 10 → 3 plaintext, 13 → 6 TLS | Client allocations per unary RPC with one call in flight |
 | [Standard request headers](../evidence/cl-09e/README.md) | 13.43 → 12.03 client allocations/RPC | Eight concurrent unary calls to a Tonic server |
 | [Client buffer](../evidence/cl-09a/README.md) | 4,608 → 1,152 B | Initial buffer on uploads and bidirectional calls |
@@ -298,14 +301,36 @@ In a [separate six-pair check](../evidence/sx-client-stream/README.md#six-timing
 
 #### Unary client update
 
-[`071d571` against grpc-go 1.85.0](../evidence/cl-09h/README.md) used
-**39–49% less client CPU per call** than Tonic 0.14.9 across four
-workloads. Tonic led plaintext throughput at 128 in flight. With pbrs
-at that load, the server used 97–98% of its CPU.
+[`af77c38` against grpc-go 1.85.0](../evidence/cl-09i/README.md) led
+Tonic 0.14.9 in **16/16 throughput pairs**. Each client used one core.
+The fixed server had three. pbrs used **33–50% less client CPU per call**
+on the paired medians. Throughput reached 1.11–1.42× Tonic, short of 2×.
 
 The label gives transport and calls in flight. Cost columns show
 **pbrs / Tonic**. Rates are medians. Paired rate is the median of four
 pbrs-to-Tonic ratios. Allocations come from two separate pairs.
+
+| [SX unary](../evidence/cl-09i/current/rows.jsonl) | pbrs/s | Tonic/s | Paired rate | Wins | p99 µs | CPU µs/RPC | Allocations/RPC |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| h2c · 1 | 15,684 | 13,775 | 1.113× | 4/4 | 175.68 / 177.09 | 20.45 / 29.63 | 3.00 / 36.00 |
+| h2c · 128 | 145,177 | 97,392 | 1.423× | 4/4 | 4,011.01 / 3,985.41 | 4.22 / 8.82 | 9.51 / 36.02 |
+| TLS · 1 | 15,370 | 11,727 | 1.319× | 4/4 | 175.55 / 196.48 | 21.82 / 32.88 | 6.56 / 40.29 |
+| TLS · 128 | 128,705 | 95,249 | 1.358× | 4/4 | 4,093.95 / 4,215.81 | 4.76 / 8.76 | 10.09 / 36.72 |
+
+These are generated client stacks using pbrs and Prost 0.14.6 respectively.
+The p99 values are at each client's achieved rate. At 128 in flight over
+plaintext, the median p99 for pbrs was 4,011 µs vs 3,985 µs for Tonic.
+
+[A separate experiment](../evidence/cl-09i/README.md#what-changed-on-the-wire)
+saved 1,296 bytes per call but lost seven of eight throughput pairs against
+`af77c38` with one TLS call in flight. That patch remains out of main.
+
+**Earlier run with one core for grpc-go.**
+
+[`071d571` against grpc-go 1.85.0](../evidence/cl-09h/README.md) used
+**39–49% less client CPU per call** than Tonic 0.14.9 across four
+workloads. Tonic led plaintext throughput at 128 in flight. With pbrs
+at that load, the server used 97–98% of its CPU.
 
 | [SX unary](../evidence/cl-09h/tonic/rows.jsonl) | pbrs/s | Tonic/s | Paired rate | Wins | p99 µs | CPU µs/RPC | Allocations/RPC |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

@@ -1,0 +1,84 @@
+diff --git a/pbrs-grpc/src/client/unary.rs b/pbrs-grpc/src/client/unary.rs
+index 8097c3c..880b10f 100644
+--- a/pbrs-grpc/src/client/unary.rs
++++ b/pbrs-grpc/src/client/unary.rs
+@@ -122,58 +122,12 @@ impl UnaryFailure {
+ }
+
+ /// Run a unary attempt, retaining commitment information for retry decisions.
+-#[allow(
+-    clippy::too_many_arguments,
+-    reason = "thin commitment wrapper over run_unary_inner"
+-)]
+-pub(crate) async fn run_unary_frame<Resp>(
+-    send_req: backend::SendRequest,
+-    routing: &impl super::channel::RequestRouting,
+-    path: &'static str,
+-    md: &crate::metadata::Metadata,
+-    timeout: Option<Duration>,
+-    deadline: Option<tokio::time::Instant>,
+-    compress: bool,
+-    frame: SegFrame,
+-    cancel_rx: crate::rpc_cancel::RpcCancel,
+-    wire: Wire,
+-    user_agent: HeaderValue,
+-    permit: BytePermit,
+-    tap: Option<&CallLogger>,
+-    previous_attempts: u32,
+-    policy_dispatch: Option<&mut PolicyRetryDispatch<'_>>,
+-    hedge: Option<&mut super::retry::HedgeAttempt<'_>>,
+-) -> Result<Response<Resp>, UnaryFailure>
+-where
+-    Resp: CodecMessage + Send,
+-{
+-    run_unary_inner(
+-        send_req,
+-        routing,
+-        path,
+-        md,
+-        timeout,
+-        deadline,
+-        compress,
+-        frame,
+-        cancel_rx,
+-        wire,
+-        user_agent,
+-        permit,
+-        tap,
+-        previous_attempts,
+-        policy_dispatch,
+-        hedge,
+-    )
+-    .await
+-}
+-
+ #[allow(
+     clippy::too_many_arguments,
+     clippy::too_many_lines,
+     reason = "one transport handle plus request, cancel, limits, scheme, hedge commit, and tap"
+ )]
+-async fn run_unary_inner<Resp>(
++pub(crate) async fn run_unary_frame<Resp>(
+     send_req: backend::SendRequest,
+     routing: &impl super::channel::RequestRouting,
+     path: &'static str,
+@@ -489,7 +443,9 @@ where
+         response_committed = cached_commitment.unwrap_or_else(|| response_commits(head));
+     }
+     let result = first_of(
+-        async {
++        // Lend the response future to the cancellation race. Moving it
++        // into the selector reserves space for a second copy in each call.
++        std::pin::pin!(async {
+             let head_res = match ready.take() {
+                 Some(head) => head,
+                 None => tokio::select! {
+@@ -542,7 +498,7 @@ where
+             finish_unary::<Resp>(response, &wire, tap, &cancel_rx)
+                 .await
+                 .map_err(|e| commitment.classify(e))
+-        },
++        }),
+         &cancel_rx,
+         deadline,
+     )

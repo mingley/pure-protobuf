@@ -19400,7 +19400,10 @@
     "bench/sx/client/src/driver.rs",
     "pbrs-grpc/src/wire/frame_reader.rs",
     "pbrs-grpc/tests/endpoint_origin.rs",
-    "docs/evidence/cl-09h/"
+    "docs/evidence/cl-09h/",
+    "pbrs-grpc/src/client/unary.rs",
+    "pbrs-grpc/src/client/call.rs",
+    "docs/evidence/cl-09i/README.md"
    ],
    "write": [
     "bench/sx/client/src/driver.rs",
@@ -19408,7 +19411,14 @@
     "docs/evidence/cl-09i/",
     "docs/benchmarks.md",
     "docs/gap-audit.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "pbrs-grpc/src/client/unary.rs",
+    "docs/evidence/cl-09h/paired.py",
+    "docs/benchmarks/README.md",
+    "docs/benchmarks/running.md",
+    "docs/benchmarks/targets.py",
+    "docs/benchmarks/test_targets.py",
+    "README.md"
    ],
    "deliverable": "Attribute the 5,176-byte request under Client::drive to its owner in a generated call. Test an isolated change only after confirming it also occurs outside the benchmark.",
    "accept": [
@@ -19428,7 +19438,12 @@
    ],
    "relates": [
     "CL-09"
-   ]
+   ],
+   "evidence": [
+    "At af77c38, Channel::unary requested 5,176 bytes directly and through the generated stub. The held patch in docs/evidence/cl-09i/smaller.patch saved 1,296 bytes on both and passed the 256 KiB stack check.",
+    "docs/evidence/cl-09i/README.md and running.md record two full comparisons, a fixed grpc-go peer with three cores, same-host Tonic and interop. The candidate lost seven of eight single-call TLS throughput pairs and six of eight on p99. No runtime change shipped."
+   ],
+   "notes": "Start with the TLS loss in the held experiment. Measure the forwarding wrapper and pinned future separately. Keep plaintext, concurrency, cancellation, peak stack, memory after drain and a second independent server. Compare p99 at a fixed offered load and throughput at matching p99 and error limits."
   },
   {
    "id": "CL-09f",

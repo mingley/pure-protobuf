@@ -279,11 +279,17 @@ def sx_clients():
         yield endpoint, folder, report, rows
 
 
-def sx_unary():
-    """Keep the updated unary comparison separate from the earlier three-driver suite."""
-    folder = EVIDENCE / "cl-09h"
-    report = run_path(str(folder / "paired.py"))
-    data = report["read"](folder / "tonic", expected_tonic=True)
+UNARY = {"cl-09h": "unary follow-up", "cl-09i": "three server cores"}
+
+
+def sx_unary(study="cl-09h"):
+    """Keep old and new comparisons separate. The server CPU sets differ."""
+    report = run_path(str(EVIDENCE / "cl-09h/paired.py"))
+    if study == "cl-09i":
+        data = run_path(str(EVIDENCE / study / "replay.py"))["load"]()["current"]
+    else:
+        require(study == "cl-09h", "unknown client comparison")
+        data = report["read"](EVIDENCE / study / "tonic", expected_tonic=True)
     for case in report["CASES"]:
         def pairs(phase):
             return list(zip(data[*case, phase, "candidate"], data[*case, phase, "base"], strict=True))
@@ -308,10 +314,18 @@ def sx_client_tables():
                   f"{sum(x > 1 for x in paired)}/3 | {a['p99_us']:,.2f} / {b['p99_us']:,.2f} |")
         print()
 
-    print("| [SX unary](../evidence/cl-09h/tonic/rows.jsonl) | pbrs/s | Tonic/s | Paired rate "
+    for study in UNARY:
+        if study != "cl-09h":
+            print()
+        unary_table(study)
+
+
+def unary_table(study):
+    source = "current" if study == "cl-09i" else "tonic"
+    print(f"| [SX unary](../evidence/{study}/{source}/rows.jsonl) | pbrs/s | Tonic/s | Paired rate "
           "| Wins | p99 µs | CPU µs/RPC | Allocations/RPC |")
     print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
-    for (mode, _), runs, counts in sx_unary():
+    for (mode, _), runs, counts in sx_unary(study):
         def medians(rows, key, spec):
             return [format(median(row[key] for row in arm), spec) for arm in zip(*rows, strict=True)]
         label = f"{'TLS' if mode == 'tls' else mode} · {runs[0][0]['in_flight']}"
@@ -355,9 +369,10 @@ def sx():
                 group = f"SX · {title} → {server_name}"
                 yield from rpc_pairs(group, " ".join(case), pairs, "client" if peer == "tonic" else None, sx=True)
 
-    for case, pairs, _ in sx_unary():
-        yield from rpc_pairs("SX · Tonic 0.14.9 → grpc-go · unary follow-up", " ".join(case),
-                             pairs, "client", sx=True)
+    for study, description in UNARY.items():
+        for case, pairs, _ in sx_unary(study):
+            yield from rpc_pairs(f"SX · Tonic 0.14.9 → grpc-go · {description}", " ".join(case),
+                                 pairs, "client", sx=True)
 
 
 def scores():

@@ -20,12 +20,21 @@ COSTS = ("client_cpu_us_per_call", "server_cpu_us_per_call", "p99_us", "client_r
 COUNTERS = ("client_allocs_per_call", "client_alloc_bytes_per_call", "allocs_per_call", "alloc_bytes_per_call")
 
 
-def schedule(tonic=False):
+def cpu_sets(server, client):
+    """A multi-core server can leave headroom for a single pinned client."""
+    ids = server.split(",") + [client]
+    check(all(i.isascii() and i.isdecimal() and str(int(i)) == i for i in ids), "invalid CPU list")
+    cpus = set(map(int, ids))
+    check(len(ids) == len(cpus), "shared CPU")
+    return cpus
+
+
+def schedule(tonic=False, server_cores=1):
     for phase, (pairs, _) in WINDOWS.items():
         for rep in range(pairs):
             for n, (transport, load) in enumerate(CASES):
                 for version in VERSIONS if (rep + n) % 2 == 0 else reversed(VERSIONS):
-                    yield dict(impl="go", cores="1", transport=transport, load=load, variant=version,
+                    yield dict(impl="go", cores=str(server_cores), transport=transport, load=load, variant=version,
                                rep=str(rep + 1), **{"pass": phase, "client": (
                                    "tonic" if tonic and version == "base" else "pbrs")})
 
@@ -107,7 +116,8 @@ def hashes(files):
 def capture(out, clients, tonic=False):
     check(not any(k in os.environ for k in ("LD_PRELOAD", "BENCH_ALLOC_FILE", "GOMAXPROCS")), "clear inherited overrides")
     cpus = [os.getenv("SCPU", "1"), os.getenv("CCPU", "3")]
-    check(len(set(map(int, cpus))) == 2 and set(map(int, cpus)) <= os.sched_getaffinity(0), "need two allowed CPUs")
+    allowed = cpu_sets(*cpus)
+    check(allowed <= os.sched_getaffinity(0), "CPU outside permitted set")
     binary = Path(os.environ["GRPC_BENCH_ROOT"]).resolve() / "bin"
     files = dict(zip(VERSIONS, (p.resolve() for p in clients), strict=True))
     files["small.pb"] = Path(os.environ["SX_GRPC_DIR"]) / "codec/data/small.pb"
@@ -117,7 +127,7 @@ def capture(out, clients, tonic=False):
     check(inputs["small.pb"] == SMALL and (inputs["base"] == inputs["candidate"]) == tonic, "wrong inputs")
     out.mkdir()
     with (out / "rows.jsonl").open("xb") as stream:
-        for tags in schedule(tonic):
+        for tags in schedule(tonic, len(allowed) - 1):
             with TemporaryDirectory() as directory:
                 raw = sample(tags, files, cpus, Path(directory))
             validate(json.loads(raw), tags)
@@ -134,10 +144,10 @@ def read(out, expected_tonic=None):
         check(meta.get("tonic", False) is expected_tonic, "wrong comparison")
     pins = meta["sha256"]
     check(pins["small.pb"] == SMALL and (pins["base"] == pins["candidate"]) == meta.get("tonic", False), "wrong inputs")
-    check(meta["server_cpu"] != meta["client_cpu"], "shared CPU")
+    cores = len(cpu_sets(meta["server_cpu"], meta["client_cpu"])) - 1
     data = {}
     rows = [json.loads(line) for line in (out / "rows.jsonl").read_text().splitlines()]
-    for row, tags in zip(rows, schedule(meta.get("tonic", False)), strict=True):
+    for row, tags in zip(rows, schedule(meta.get("tonic", False), cores), strict=True):
         validate(row, tags)
         key = (row["transport"], row["load"], row["pass"], row["variant"])
         data.setdefault(key, []).append(row)

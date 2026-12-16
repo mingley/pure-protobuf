@@ -1,0 +1,332 @@
+{
+  "baseline": "af77c385afec565844bfd7928086c1437d9dbf10",
+  "patch": "smaller.patch",
+  "local_test_commit": "690a1b4103455dbe119cd821ab311e09fcf71ead",
+  "unary_blob_after_patch": "880b10f6c5962cf3c7a53ed69c69b3771ca2d311",
+  "rust": "1.100.0",
+  "profile": "dev",
+  "runs": {
+    "plain": {
+      "generated_at": "2026-12-16T10:33:48.741606+00:00",
+      "summary": {
+        "total_evaluated": 54,
+        "passed": 46,
+        "failed": 0,
+        "not_run": 0,
+        "unsupported": 8,
+        "blocked_external": 0,
+        "not_applicable": 0,
+        "flaky_or_retried": 0,
+        "total_duration_ms": 1134.83
+      },
+      "cases_by_peer_direction_transport": {
+        "pbrs-grpc / kernel_client_to_kernel_server / http2_cleartext": {
+          "passed": [
+            "empty_unary",
+            "large_unary",
+            "client_streaming",
+            "server_streaming",
+            "ping_pong",
+            "empty_stream",
+            "cancel_after_begin",
+            "cancel_after_first_response",
+            "timeout_on_sleeping_server",
+            "custom_metadata",
+            "status_code_and_message",
+            "special_status_message",
+            "unimplemented_method",
+            "unimplemented_service",
+            "client_compressed_unary",
+            "server_compressed_unary",
+            "client_compressed_streaming",
+            "server_compressed_streaming"
+          ]
+        },
+        "grpc-go / kernel_client_to_go_server / http2_cleartext": {
+          "passed": [
+            "empty_unary",
+            "large_unary",
+            "client_streaming",
+            "server_streaming",
+            "ping_pong",
+            "empty_stream",
+            "cancel_after_begin",
+            "cancel_after_first_response",
+            "timeout_on_sleeping_server",
+            "custom_metadata",
+            "status_code_and_message",
+            "special_status_message",
+            "unimplemented_method",
+            "unimplemented_service"
+          ],
+          "unsupported": [
+            "client_compressed_unary",
+            "server_compressed_unary",
+            "client_compressed_streaming",
+            "server_compressed_streaming"
+          ]
+        },
+        "grpc-go / go_client_to_kernel_server / http2_cleartext": {
+          "passed": [
+            "empty_unary",
+            "large_unary",
+            "client_streaming",
+            "server_streaming",
+            "ping_pong",
+            "empty_stream",
+            "cancel_after_begin",
+            "cancel_after_first_response",
+            "timeout_on_sleeping_server",
+            "custom_metadata",
+            "status_code_and_message",
+            "special_status_message",
+            "unimplemented_method",
+            "unimplemented_service"
+          ],
+          "unsupported": [
+            "client_compressed_unary",
+            "server_compressed_unary",
+            "client_compressed_streaming",
+            "server_compressed_streaming"
+          ]
+        }
+      }
+    },
+    "tls": {
+      "generated_at": "2026-12-16T10:33:55.645103+00:00",
+      "summary": {
+        "total_evaluated": 54,
+        "passed": 46,
+        "failed": 0,
+        "not_run": 0,
+        "unsupported": 8,
+        "blocked_external": 0,
+        "not_applicable": 0,
+        "flaky_or_retried": 0,
+        "total_duration_ms": 1844.76
+      },
+      "cases_by_peer_direction_transport": {
+        "pbrs-grpc / kernel_client_to_kernel_server / http2_tls": {
+          "passed": [
+            "empty_unary",
+            "large_unary",
+            "client_streaming",
+            "server_streaming",
+            "ping_pong",
+            "empty_stream",
+            "cancel_after_begin",
+            "cancel_after_first_response",
+            "timeout_on_sleeping_server",
+            "custom_metadata",
+            "status_code_and_message",
+            "special_status_message",
+            "unimplemented_method",
+            "unimplemented_service",
+            "client_compressed_unary",
+            "server_compressed_unary",
+            "client_compressed_streaming",
+            "server_compressed_streaming"
+          ]
+        },
+        "grpc-go / kernel_client_to_go_server / http2_tls": {
+          "passed": [
+            "empty_unary",
+            "large_unary",
+            "client_streaming",
+            "server_streaming",
+            "ping_pong",
+            "empty_stream",
+            "cancel_after_begin",
+            "cancel_after_first_response",
+            "timeout_on_sleeping_server",
+            "custom_metadata",
+            "status_code_and_message",
+            "special_status_message",
+            "unimplemented_method",
+            "unimplemented_service"
+          ],
+          "unsupported": [
+            "client_compressed_unary",
+            "server_compressed_unary",
+            "client_compressed_streaming",
+            "server_compressed_streaming"
+          ]
+        },
+        "grpc-go / go_client_to_kernel_server / http2_tls": {
+          "passed": [
+            "empty_unary",
+            "large_unary",
+            "client_streaming",
+            "server_streaming",
+            "ping_pong",
+            "empty_stream",
+            "cancel_after_begin",
+            "cancel_after_first_response",
+            "timeout_on_sleeping_server",
+            "custom_metadata",
+            "status_code_and_message",
+            "special_status_message",
+            "unimplemented_method",
+            "unimplemented_service"
+          ],
+          "unsupported": [
+            "client_compressed_unary",
+            "server_compressed_unary",
+            "client_compressed_streaming",
+            "server_compressed_streaming"
+          ]
+        }
+      }
+    },
+    "mtls": {
+      "generated_at": "2026-12-16T10:33:58.130634+00:00",
+      "summary": {
+        "total_evaluated": 18,
+        "passed": 18,
+        "failed": 0,
+        "not_run": 0,
+        "unsupported": 0,
+        "blocked_external": 0,
+        "not_applicable": 0,
+        "flaky_or_retried": 0,
+        "total_duration_ms": 696.74
+      },
+      "cases_by_peer_direction_transport": {
+        "pbrs-grpc / kernel_client_to_kernel_server / http2_mtls": {
+          "passed": [
+            "empty_unary",
+            "large_unary",
+            "client_streaming",
+            "server_streaming",
+            "ping_pong",
+            "empty_stream",
+            "cancel_after_begin",
+            "cancel_after_first_response",
+            "timeout_on_sleeping_server",
+            "custom_metadata",
+            "status_code_and_message",
+            "special_status_message",
+            "unimplemented_method",
+            "unimplemented_service",
+            "client_compressed_unary",
+            "server_compressed_unary",
+            "client_compressed_streaming",
+            "server_compressed_streaming"
+          ]
+        }
+      }
+    },
+    "tonic": {
+      "generated_at": "2026-12-16T10:34:05.959587+00:00",
+      "summary": {
+        "total_evaluated": 72,
+        "passed": 54,
+        "failed": 0,
+        "not_run": 0,
+        "unsupported": 18,
+        "blocked_external": 0,
+        "not_applicable": 0,
+        "flaky_or_retried": 0,
+        "total_duration_ms": 1124.89
+      },
+      "cases_by_peer_direction_transport": {
+        "tonic / native_client_to_tonic_server / http2_cleartext": {
+          "passed": [
+            "empty_unary",
+            "large_unary",
+            "client_streaming",
+            "server_streaming",
+            "ping_pong",
+            "empty_stream",
+            "cancel_after_begin",
+            "cancel_after_first_response",
+            "timeout_on_sleeping_server",
+            "custom_metadata",
+            "status_code_and_message",
+            "special_status_message",
+            "unimplemented_method",
+            "unimplemented_service"
+          ],
+          "unsupported": [
+            "client_compressed_unary",
+            "server_compressed_unary",
+            "client_compressed_streaming",
+            "server_compressed_streaming"
+          ]
+        },
+        "tonic / tonic_client_to_native_server / http2_cleartext": {
+          "passed": [
+            "empty_unary",
+            "large_unary",
+            "client_streaming",
+            "server_streaming",
+            "ping_pong",
+            "empty_stream",
+            "cancel_after_begin",
+            "timeout_on_sleeping_server",
+            "custom_metadata",
+            "status_code_and_message",
+            "special_status_message",
+            "unimplemented_method",
+            "unimplemented_service"
+          ],
+          "unsupported": [
+            "cancel_after_first_response",
+            "client_compressed_unary",
+            "server_compressed_unary",
+            "client_compressed_streaming",
+            "server_compressed_streaming"
+          ]
+        },
+        "tonic-pbrs-adapter / native_client_to_tonic_server / http2_cleartext": {
+          "passed": [
+            "empty_unary",
+            "large_unary",
+            "client_streaming",
+            "server_streaming",
+            "ping_pong",
+            "empty_stream",
+            "cancel_after_begin",
+            "cancel_after_first_response",
+            "timeout_on_sleeping_server",
+            "custom_metadata",
+            "status_code_and_message",
+            "special_status_message",
+            "unimplemented_method",
+            "unimplemented_service"
+          ],
+          "unsupported": [
+            "client_compressed_unary",
+            "server_compressed_unary",
+            "client_compressed_streaming",
+            "server_compressed_streaming"
+          ]
+        },
+        "tonic-pbrs-adapter / tonic_client_to_native_server / http2_cleartext": {
+          "passed": [
+            "empty_unary",
+            "large_unary",
+            "client_streaming",
+            "server_streaming",
+            "ping_pong",
+            "empty_stream",
+            "cancel_after_begin",
+            "timeout_on_sleeping_server",
+            "custom_metadata",
+            "status_code_and_message",
+            "special_status_message",
+            "unimplemented_method",
+            "unimplemented_service"
+          ],
+          "unsupported": [
+            "cancel_after_first_response",
+            "client_compressed_unary",
+            "server_compressed_unary",
+            "client_compressed_streaming",
+            "server_compressed_streaming"
+          ]
+        }
+      }
+    }
+  }
+}

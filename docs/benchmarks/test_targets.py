@@ -140,7 +140,7 @@ class Targets(unittest.TestCase):
     def test_each_sx_client_table_uses_a_single_fixed_server(self):
         published = Path("docs/benchmarks/README.md").read_text()
         tables = subprocess.check_output([sys.executable, "-B", targets.__file__, "--sx-clients"], text=True)
-        self.assertEqual(len(tables.strip().split("\n\n")), 3)
+        self.assertEqual(len(tables.strip().split("\n\n")), 4)
         for table in tables.strip().split("\n\n"):
             self.assertIn(table, published)
         records = list(targets.sx_clients())
@@ -156,6 +156,35 @@ class Targets(unittest.TestCase):
         tonic = (targets.EVIDENCE / "sx-client/one-core.jsonl").read_text()
         with patch.object(Path, "read_text", return_value=tonic), self.assertRaisesRegex(ValueError, "impl=go"):
             list(targets.sx_clients())
+
+    def test_server_cpu_set_never_includes_the_client(self):
+        report = run_path(str(targets.EVIDENCE / "cl-09h/paired.py"))
+        cpu_sets = report["cpu_sets"]
+        self.assertEqual(cpu_sets("0,1,2", "3"), {0, 1, 2, 3})
+        for server, client in (("1,2", "1"), ("0,0", "2"), ("1", "1,2"),
+                               ("0,", "1"), ("-1", "2"), ("01", "3")):
+            with self.subTest(server=server, client=client), self.assertRaises(ValueError):
+                cpu_sets(server, client)
+        for study, n in [("cl-09h", "1"), ("cl-09i", "3")]:
+            for _, times, counts in targets.sx_unary(study):
+                self.assertEqual((len(times), len(counts)), (4, 2))
+                for (a, b) in times + counts:
+                    self.assertEqual((a["cores"], b["cores"]), (n, n))
+                    self.assertEqual((a["client"], b["client"]), ("pbrs", "tonic"))
+                    self.assertEqual(a["rep"], b["rep"])
+
+    def test_new_unary_results_use_main_and_exclude_the_held_patch(self):
+        folder = targets.EVIDENCE / "cl-09i"
+        report = run_path(str(folder / "replay.py"))
+        text = StringIO()
+        with redirect_stdout(text):
+            report["tables"]()
+        self.assertIn(text.getvalue().strip(), (folder / "README.md").read_text())
+        capture = report["runner"]["read"](folder / "current", expected_tonic=True)
+        for case, times, counts in targets.sx_unary("cl-09i"):
+            for phase, pairs in (("time", times), ("alloc", counts)):
+                expected = zip(capture[*case, phase, "candidate"], capture[*case, phase, "base"], strict=True)
+                self.assertEqual(pairs, list(expected))
 
     def test_unary_followup_keeps_paired_clients_and_profile_rows_separate(self):
         groups = list(targets.sx_unary())
