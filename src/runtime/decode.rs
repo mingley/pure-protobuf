@@ -685,15 +685,12 @@ fn append_fixed<const N: usize>(
         items.push(decode(single));
         return Ok(());
     }
-    let mut chunks = payload.chunks_exact(N);
+    let chunks = payload.chunks_exact(N);
+    let truncated = !chunks.remainder().is_empty();
     reserve_packed(items, chunks.len());
-    items.extend(
-        chunks
-            .by_ref()
-            .map(|b| decode(b.try_into().expect("exact chunk"))),
-    );
+    items.extend(chunks.map(|b| decode(b.try_into().expect("exact chunk"))));
     // Preserve all complete values in a partially successful merge.
-    if !chunks.remainder().is_empty() {
+    if truncated {
         return Err(ParseError::new(if N == 4 {
             "truncated fixed32"
         } else {
