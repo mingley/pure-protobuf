@@ -1,0 +1,7 @@
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -787,3 +787,4 @@
++    #[inline(always)]
+     pub fn packed_bytes(&self) -> Option<&[u8]> {
+         if C::REUSE_CANONICAL_INT32 || C::REUSE_CANONICAL_UINT32 {
+             let inner = self.inner.as_ref()?;
