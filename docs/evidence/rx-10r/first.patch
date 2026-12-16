@@ -1,0 +1,24 @@
+--- a/pbrs-grpc/src/server/drain.rs
++++ b/pbrs-grpc/src/server/drain.rs
+@@ -1020,3 +1020,7 @@
+     let channelz_entry = channelz_socket.and_then(crate::channelz::socket_entry);
+-    let mut items = Vec::with_capacity(stream.initial_batch_capacity(OutBatch::BURST));
++    let capacity = stream.initial_batch_capacity(OutBatch::BURST);
++    let mut items = Vec::with_capacity(capacity);
++    // A one-slot producer can be waiting for the first dequeue. Keep the
++    // immediate refill check, but send a lone first reply before yielding.
++    let mut first_singleton = capacity == 1;
+     let mut batch_permit = crate::limits::BytePermit::empty();
+@@ -1121,2 +1125,3 @@
+                 if batch.is_full() {
++                    first_singleton = false;
+                     flush_batch(&mut batch, send, call, web).await?;
+@@ -1135,3 +1140,3 @@
+             }
+-            if !yielded && (seen_in_batch > 1 || !interactive) {
++            if !yielded && (seen_in_batch > 1 || (!interactive && !first_singleton)) {
+                 yielded = true;
+@@ -1150,2 +1155,3 @@
+         }
++        first_singleton = false;
+         if !batch.is_full() {
