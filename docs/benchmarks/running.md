@@ -2,7 +2,7 @@
 
 [**Performance at a glance**](README.md) · [Detailed results](../benchmarks.md) · [Measurement rules](../benchmark-contract.md)
 
-[Rebuild the Google kernel comparison](../evidence/kernel-dictionary-clones/README.md#rebuild-the-comparison) · [57 parses and 57 deep clones](../evidence/kernel-dictionary-clones/table.md)
+[Rebuild the Google kernel comparison](../evidence/kernel-short-payloads/README.md#rebuild-the-comparison) · [57 parses and 57 deep clones](../evidence/kernel-short-payloads/table.md)
 
 ## Find the largest gaps
 
@@ -47,28 +47,32 @@ python3 -B "$d/varints/timing.py" "$d/int64-size/repeat/a"
 
 ## Replay the source measurements
 
-For the [latest Google-generated parse and clone comparison](../evidence/kernel-dictionary-clones/README.md),
+For the [latest Google-generated parse and clone comparison](../evidence/kernel-short-payloads/README.md),
 check both builds, the second clone, longer and allocator controls,
 profiles and transfers. The [deadline checks](../evidence/sv-09f/README.md),
-[server interval](../evidence/rx-10v/README.md),
-[offer generator](../evidence/cl-09p/README.md) and
-[packed edits](../evidence/sx-packed-cached-write/README.md) also
+[server worker measurements](../evidence/rx-10v/wake/README.md),
+[offer generator](../evidence/cl-09p/phase/README.md) and
+[packed edits](../evidence/sx-packed-replay/README.md) also
 have offline replays. Their diagnostic results leave the standard SX
 and RPC scores unchanged.
 
 ```sh
 d=docs/evidence/kernel-byte-payloads
-p=docs/evidence/kernel-dictionary-clones
+p=docs/evidence/kernel-short-payloads
 python3 -B "$d/verify.py" "$p"
 python3 -B "$d/check_ownership.py" "$p/ownership"
-python3 -B "$p/memory.py" "$p"
+prev=docs/evidence/kernel-dictionary-clones
+python3 -B "$prev/memory.py" "$p"
 python3 -B "$p/check.py"
-python3 -B "$p/spread.py" "$p/spread.jsonl" | diff -u "$p/spread.md" -
-python3 -B "$p/analysis/trace.py" | diff -u "$p/analysis/trace.md" -
+python3 -B "$p/pairs.py" | diff -u "$p/pairs.md" -
+python3 -B "$prev/spread.py" "$p/spread.jsonl" | diff -u "$p/spread.md" -
+python3 -B docs/evidence/kernel-payload-lifetime/widths.py "$p/widths.jsonl" | diff -u "$p/widths.md" -
+python3 -B docs/evidence/kernel-empty-clone-control/check.py
+bash docs/evidence/kernel-empty-clone-control/widths/replay.sh
 python3 -B docs/evidence/sv-09f/check.py
-python3 -B docs/evidence/cl-09p/test_submit.py
-python3 -B docs/evidence/rx-10v/dispatch/test_dispatch.py
-python3 -B docs/evidence/sx-packed-cached-write/measure.py docs/evidence/sx-packed-cached-write
+python3 -B docs/evidence/cl-09p/phase/test_phase.py
+python3 -B docs/evidence/rx-10v/wake/test_wake.py
+python3 -B docs/evidence/sx-packed-replay/check.py docs/evidence/sx-packed-replay
 
 python3 -B docs/evidence/kernel-distinct-payloads/allocator.py "$p" | diff -u "$p/allocator.md" -
 python3 -B "$d/table.py" "$p" | diff -u "$p/table.md" -

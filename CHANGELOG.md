@@ -2,11 +2,21 @@
 
 ## Unreleased
 
+- pbrs-grpc now honors a [timeout copied by an interceptor](docs/evidence/sv-09g/README.md)
+  even when no other header changes. Both single services and routers
+  measure the copied timeout from the current request's arrival and
+  keep any earlier deadline.
+- The Google-generated Rust kernel now specializes short copies in large
+  repeated byte and string clones. For [1,024 distinct eight-byte values](docs/evidence/kernel-short-payloads/README.md),
+  median local CPU fell from 30.34 to 27.46 µs on glibc and from
+  18.93 to 15.59 µs on jemalloc. C upb still led at 6.55 and 6.78 µs.
+  Heap requests were unchanged. The measured x86-64 function saves
+  two additional registers, adding 16 bytes to its stack frame.
 - Google-generated Rust bindings keep repeated byte and string values
   shared across occasional new labels. In a [local 32-label benchmark](docs/evidence/kernel-dictionary-clones/README.md),
   parse CPU fell from 21.28 to 4.99 µs and deep clone CPU from 34.83 to
-  4.05 µs. Distinct values still trail C upb. A longer empty clone control
-  slowed against the previous Rust build.
+  4.05 µs. Distinct values still trail C upb. The earlier empty clone
+  slowdown [did not repeat consistently](docs/evidence/kernel-empty-clone-control/README.md).
 - pbrs-grpc now records the original deadline when it accepts a request.
   Interceptors can still shorten it. [Server instruction counts](docs/evidence/sv-09f/README.md)
   fell 2.12–6.61% on six calls with a five-second timeout. Throughput

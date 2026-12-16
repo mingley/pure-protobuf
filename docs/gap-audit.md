@@ -27,10 +27,10 @@ Use this page to choose the next contribution on `main`. The review covers the p
 
 | Priority and card | First experiment | Completion evidence |
 | --- | --- | --- |
-| P0 · UK-07ae · kernel | [1f71a0b](evidence/kernel-dictionary-clones/README.md) brought 32-label clones to 1.60× C on glibc. Only 43/48 pairs reached 1.5×. Copying 1,024 empty values fell to 0.82× prior Rust in the longer control. | Explain the all-empty slowdown before changing the lookup again. Compare both duplicate controls, previous binary, identical repeat and C on fresh builds. Keep the distinct-value loss visible. |
-| P0 · RX-10v · server response | [118 of 121 delayed wakes](evidence/rx-10v/dispatch/README.md) spanned another completed RPC. Changing Tokio’s event interval had mixed results. | Measure thread CPU and elapsed wait across dispatch, mark worker changes, retain the untraced control and distinguish client wake from decode. Repeat with equal load and error budgets. |
-| P1 · CL-09p · client deadlines | [1,399 of 2,336 late submissions](evidence/cl-09p/README.md#did-the-timer-return-too-late) followed an on-time timer read and previous submission. The shared queue rejected 45 offers. | Vary start phase on isolated cores and retain all offered work. Compare RPC deadlines only after the generator meets the budget. |
-| P1 · PK-14aa · SX edits | A [private cache](evidence/sx-packed-cached-write/README.md) still added 2–9 instructions for each cached uint32 replay after eliminating the external getter call. | Isolate the extra representation check. Retain unrelated uint64, ownership, concurrent reads and untouched inputs. Stop before timing if ordinary writes regress. |
+| P0 · UK-07ag · kernel | [Cloning 1,024 distinct values](evidence/kernel-short-payloads/README.md) fell from 30.34 to 27.46 µs of CPU on glibc. C upb took 6.55 µs. Rust still makes 1,032 allocation requests. | Separate the cost of allocating and dropping independent buffers from the byte copy. Check glibc and jemalloc against C and the identical binary repeat. Preserve independent slot edits after donor drop and fusion. |
+| P0 · RX-10v · server response | [All 965 deferred wakes](evidence/rx-10v/wake/README.md) ran on the original worker, but 525 handlers moved before their next poll. In merged slow intervals the worker spent 75% and 95% of elapsed time on CPU. | Identify the work between poll exit and wake dispatch. Trace the client wake and decode separately. Keep identical untraced repeats, one and eight slots and matched error and p99 limits. |
+| P1 · CL-09p · client deadlines | [All 120,000 offers arrived](evidence/cl-09p/phase/README.md), but all 12 windows missed submission and admission p99. Moving the start changed which offer was most often late. | Interleave all four start offsets on isolated CPUs. Compare RPC deadline policies only after the generator meets the limit. |
+| P1 · PK-14 · packed output | [Three alternative cache layouts](evidence/sx-packed-replay/README.md) failed the instruction checks. The best still added 12 instructions at 15 bytes and six at 16 bytes after an edit. | Profile large packed fixed-width output separately from the edited uint32 cache. Preserve canonical output, both slice and shared input, unrelated uint64 and short edits as controls. |
 | P1 · BM-03 / PK-14 / GN-02 · generated codec | [PK-04bp at `0df8133`](evidence/repeated-child-sibling-20261214/README.md#what-if-the-payload-ends-the-message) reduced requests from 49,488 to 528 bytes for five children before a final 4 KiB field. Prost requested 384. Checking for a final field added 3.6% more instructions on 5 + 16. Keep the current generator. | Run `python3 -B docs/evidence/repeated-child-sibling-20261214/compare.py --live` on committed code. Try reusing checked boundaries during the merge. Preserve [long-list edits](evidence/repeated-child-limit-20261214/README.md), [storage after clearing](evidence/repeated-child-clear-20261214/README.md) and [byte retention controls](evidence/detached-byte-runs-20261214/README.md). |
 | P0 · PK-30 · default map entries | [PK-30a at `d514ac6`](decisions/map-entry-wire-parity.md) reproduces the four-byte gap at 8, 64 and 512 entries. The current RPC fixture changes two defaults and all three read checksums. Google protoc 35.1 decoded both representations identically and re-encoded all six examples from Prost to the pbrs bytes (PK-30b, `774022d`). | Run [`rpc-inventory --map-defaults`](../bench/devloop/adoption/README.md#compare-default-map-entries). Check the [negative-zero case](evidence/map-float-defaults/README.md) and review byte compatibility before changing either writer. Keep all 24 original RPC cells blocked until they qualify on the original values. |
 | P0 · RX-10 · gRPC runtime scheduling | [SB-27o at `2cc5370`](../bench/stack-matrix/scenarios/README.md#check-scheduling-lag-before-comparing-timings) captured final generator CPU counters for seven dev-loop probes. All 5,002 calls completed. Every probe exceeded 10% lag and the host hid ancestor CPU quotas. The [earlier control](evidence/grpc-ready-admission/README.md#next-check-for-the-matrix) also found 29 of 72 RPC reports with excessive lag and no rejection or CPU flag. | Keep the [timer](evidence/grpc-driver-wakes/README.md) and [producer](evidence/rx-10d/README.md). On isolated cores with visible quotas, require verified spare generator CPU, equal admission counts and lag within budget before comparing rates. For four replies, [RX-10i](evidence/rx-10i/README.md) tied 851 delayed handlers to an exhausted Tokio task budget. Trace where the shared connection spends it and check fairness across connections. |
@@ -52,7 +52,7 @@ same-codec transport results use `a1ee165`.
 
 | Surface | Product target | Current standing |
 | --- | --- | --- |
-| Google-generated protobuf wire kernel | At least 1.5× direct C upb and 1.5× generated C++ for every applicable equivalent operation. | Simple known fields and five clone shapes miss the target. Some official API and field semantics still differ. |
+| Google-generated protobuf wire kernel | At least 1.5× direct C upb and 1.5× generated C++ for every applicable equivalent operation. | Only [4/57 parses and 6/57 clones](evidence/kernel-short-payloads/pairs.md) reached 1.5× C in every pair. Simple known fields still miss. Some official API and field semantics still differ. |
 | Native Rust bindings | At least 1.5× Prost per generated operation, with native descriptors and reflection. Compare dynamic operations with `prost-reflect`. | At `754d694`, [33 of 140 comparisons](benchmarks/README.md#target-coverage) reached 1.5× in all three processes. Twelve reached 2× and seven reached 3×. Prost won 60, including 23 construction cases. Several generated schema shapes and migration APIs are incomplete. |
 | Native gRPC client **and** server | Each endpoint sustains at least 1.5× Tonic's successful throughput at the same tail/error budget and at most two thirds of its p50 and p99 at the same offered load. | In the [same-codec comparison](evidence/grpc-endpoints-20261216/README.md), 0/8 client and 0/8 server workloads reached 1.5× throughput on every repeat. The streaming server has measured losses. Production/parity and independent-host comparisons remain open. |
 
@@ -80,19 +80,19 @@ does not establish a win.
 
 | Scope | Result at the audited pins | Work remaining |
 | --- | --- | --- |
-| Native conformance test program | [QG-21](evidence/repeated-scalar-copy-20261212/README.md#conformance-with-a-partial-sdk) fixed missing Editions descriptors with partial SDKs. At [`941864b`](evidence/kernel-indexed-set/held/native.json), the v35.1 runner passed all 6,540 cases on both required passes and the recommended pass. | Keep partial and complete SDK controls. Coverage stops at Edition 2023. The Google-generated program has a separate result below. |
+| Native conformance test program | [QG-21](evidence/repeated-scalar-copy-20261212/README.md#conformance-with-a-partial-sdk) fixed missing Editions descriptors with partial SDKs. At [`fed8b67`](evidence/kernel-short-payloads/native.json), the v35.1 runner passed all 6,540 cases on both required passes and the recommended pass. | Keep partial and complete SDK controls. Coverage stops at Edition 2023. The Google-generated program has a separate result below. |
 | Original Google conformance | [UK-12a recheck at `941864b`](evidence/kernel-indexed-set/held/README.md#conformance) runs the unmodified v35.1 Rust program. The kernel matched official Rust/C-upb on all 6,540 response categories, including skips. Required binary/JSON had 2,834 successes and 2,796 skips. All 909 text cases were skipped. Recommended enforcement failed on an Edition 2023 string extension. | Run `bash scripts/conformance.sh --testee rust-out`. UK-08/UK-12 need generated extension registration and typed decode. The [C control](evidence/kernel-google-conformance-20261207/README.md) rejects the invalid string with its descriptor registered. Keep skips, recommended failures and native conformance separate. |
 | Per-field UTF-8 policy | **Tested for 35.1.** [UK-06a at `33901a6`](evidence/kernel-utf8-20261207/field-policy/README.md) matches Google Rust and C upb on 54/54 wires and 72/72 field decisions. Mixed string verification now travels with the field. Uniform string links stay null. | Keep same-address reconstruction, opposite map policies and external struct literals in the compatibility gate. Extend to newer generator pins before widening the support claim. |
 | Public API and release alignment | **Partial.** The archive and Google passed eight generated copy cases, including five previously broken cases. At `48df038`, the same v36.2 Google-generated string getter passed against both runtimes, including borrowing and malformed input. At `d8bc778`, [repeated-message iteration](upb.md#editing-repeated-messages) passed three original v36.2 tests and five additional cases on both runtimes. At `522198e`, [map membership](upb.md#checking-whether-a-map-has-a-key) passed Google’s integer test and two consumer tests on both runtimes. A missing key and a key set to zero now give different `contains_key` results. The local compatibility shim identifies as `protobuf 4.34.0-release` and the gencode version assertion has an empty body. Google requires an exact runtime/gencode match for Rust. | UK-11/UK-14/UK-19. Test ordinary applications with pinned compiler, generated sources, actual crate names and runtime versions. The v35.1 shared suite has Cargo adaptations. Keep original and adapted results distinct, and refresh ABI observations for v36.2. [Generated string getter](upb.md#reading-a-generated-string-as-utf-8) · [Copy controls](evidence/kernel-default-view-copy-20261207/README.md) · [Kernel compatibility](upb.md) · [Shim manifest](../grpc_remap/protobuf-shim/Cargo.toml) · [Version guard](../src/internal.rs) · [Google's runtime policy](https://protobuf.dev/support/cross-version-runtime-guarantee/#c-and-rust-specific-guarantees) · [Google release](https://github.com/protocolbuffers/protobuf/releases/tag/v36.2) |
 | [Empty root storage](evidence/kernel-packed-decode/empty-root/README.md) | UK-07m on `1929fd8` held the deferred slot trial. Heap requests fell from four to two on empty input. A single scalar needed 3.3% more instructions. | Keep the raw layout contract. Compare storage on empty, scalar and packed roots before another direct C upb run. |
 | [Packed int64s](evidence/kernel-packed-decode/short-tail/README.md) | UK-07p at `a1d77f9` saved six allocation requests on 256 one-byte values. Median CPU reached 1.42× C. With −1 first, eleven values took 161 ns vs C’s 75 ns. None of 672 pairs reached 2×. | Profile the initial allocation on short runs and growth when the wide value occurs in the middle. Keep the 120 mixed-width values, splits, partial merges and signed boundaries as controls. |
-| Packed parse | [UK-07ad · `1f71a0b`](evidence/kernel-dictionary-clones/table.md) reached 2.38× C upb on 256 booleans, 0.39× on fixed32, 0.46× on fixed64 and 0.69× on the mixed input. [UK-07v](evidence/kernel-packed-decode/groups/README.md) lost mixed CPU time on both cores despite fewer instructions. | Separate the cost of expanding tagged elements from arena setup and drop. Preserve malformed merge prefixes, split inputs and the published array layout. |
+| Packed parse | [UK-07af · `fed8b67`](evidence/kernel-short-payloads/table.md) reached 2.39× C upb on 256 booleans, 0.38× on fixed32, 0.45× on fixed64 and 0.68× on the mixed input. [UK-07v](evidence/kernel-packed-decode/groups/README.md) lost mixed CPU time on both cores despite fewer instructions. | Separate the cost of expanding tagged elements from arena setup and drop. Preserve malformed merge prefixes, split inputs and the published array layout. |
 | Packed writes | [UK-07t](evidence/kernel-packed-writes/varints/README.md) removed the temporary vector. At [`962a30f`](evidence/kernel-packed-writes/int64-size/README.md), 120 int64s took 297 ns vs 341 in C upb. C upb won 47/48 mixed pairs in the main run. Including the clean replay, booleans cleared 1.5× in 46/48 pairs. None cleared every pair. | Six requests and 31,907 bytes remain for a 9,512-byte mixed output. A [single reservation](evidence/kernel-packed-writes/varints/README.md#controls-and-decision) cut the six allocations to two but added 27% instructions on a small message. Target mixed writes without another full sizing pass. |
 | Packed size queries | [UK-07u · `962a30f`](evidence/kernel-packed-writes/int64-size/README.md#size-without-writing) cut CPU for 120 packed int64s from 204 to 131 ns vs `b4c4ea1`. Moving the loop out of the fixed-width path avoided the first trial’s mixed-field slowdown. | Check uint64, ZigZag and enum lists on real generated schemas. Keep both builds, both size timers and suffix controls. The C upb comparison covers serialization. |
 | [Indexed set](evidence/kernel-indexed-set/README.md) | UK-07n at `6c5f9b2` changed a single slot in place. First of 256 fixed64 fell from 101.25 to 3.55 ns. Typed C took 1.63 ns. No pair reached 2× C in 13 cases. | Profile byte-header cleanup separately. Retain bounds and ownership checks. |
 | [Mutable views](evidence/kernel-indexed-set/held/README.md) | UK-07o at `941864b` resolved primitive writes before enum conversion. Cycling through 256 fixed64 values took 2.00 ns with a held view and 3.24 ns with a fresh one. Checked C took 1.39 and 1.73 ns. Zero of four cases reached 2× C in every pair. | Compare a loop with the view and setter in one function against this opaque-view caller. Check other element types and retain the 25 adjacent controls. |
-| [Repeated bytes and strings](evidence/kernel-dictionary-clones/README.md) | Parsing 1,024 eight-byte draws from 32 labels needed 90 requests instead of 1,138. It reached 2.01× C at the median. All distinct reached 0.46× and every eighth empty reached 0.51×. | Improve independent buffers while keeping exact byte matches, UTF-8, malformed prefixes and slot edits. Verify both allocators and stack use. |
-| [Deep clone](evidence/kernel-dictionary-clones/table.md) | For 32 labels at `1f71a0b`, 83 requests replaced 1,131. Median CPU reached 1.60× C on glibc and 2.28× on jemalloc. For 512 pairs it reached 0.34× on glibc, for all-distinct only 0.22×. | Check both generations, all 94 offsets, 669 additional inputs, short controls and transfers. Seven of 57 parses and 11/57 clones cleared 1.5× in all pairs. A second host is pending. |
+| [Repeated bytes and strings](evidence/kernel-short-payloads/table.md) | Parsing 1,024 eight-byte draws from 32 labels reached 2.00× C at the median. All distinct reached 0.46× and every eighth empty reached 0.50×. | Improve independent buffers while keeping exact byte matches, UTF-8, malformed prefixes and slot edits. Verify both allocators and stack use. |
+| [Deep clone](evidence/kernel-short-payloads/README.md) | At `fed8b67` the 32-label case reached 1.58× C on glibc but cleared 1.5× in only 39/48 pairs. All distinct improved to 0.24× C on glibc and 0.44× on jemalloc. [The earlier empty slowdown](evidence/kernel-empty-clone-control/README.md) did not repeat consistently. | Keep [all changes in qualification](evidence/kernel-short-payloads/pairs.md#which-cases-changed-qualification) visible. Repeat both generations, 94 offsets, 669 additional inputs, empty, short, cyclic and transfer controls. A second host is pending. |
 | Wire lifetime and CPU | **Measured loss.** One dense parse/read/drop took 283 ns in Rust, 126 ns in C upb and 139 ns in generated C++. The corresponding Rust baseline was 502 ns. In the unknown-heavy fixture, direct C time divided by Rust time reached 1.08× for 32 unknown varints in two captures, but Rust lost at smaller counts. Five clone shapes missed 1.5×. | UK-13/SB-15. Measure fresh and repeated encode, decode, full reads, merge, size and retained bytes on TestAllTypes, GoogleMessage1/2, OTLP and Envoy. Start with one populated typical message. Match arenas, reuse, output capacity and getter work. Keep generated C++ and dynamic C++ separate. [Dense parse](evidence/kernel-upb-lifecycle-20261207/dense-prefix/README.md) · [Unknowns](evidence/kernel-upb-lifecycle-20261207/unknown-first/README.md) · [Clone](evidence/kernel-clone-20261207/README.md) · [Reuse and retention](evidence/kernel-upb-lifecycle-20261207/message-reuse/README.md) |
 
 ## Native Rust bindings, reflection and code generation
@@ -183,6 +183,13 @@ found higher first-response p99 in 15/16 plaintext blocks, including all
 four with warmups. With observation off, completion p99 was higher in
 16/16 blocks. [SV-09d](evidence/sv-09d/README.md) removed a redundant
 receive and flush after the last reply but saved just 0.79% of instructions.
+[SV-09g](evidence/sv-09g/README.md) fixed a copied timeout on
+a request with ordinary headers. Before `a088da2`, a 20 ms timeout in
+cloned metadata was ignored unless an unrelated header changed. Both
+service paths now expire at 20 ms and release the single permit.
+Untouched metadata reuses the timeout parsed at admission. No new
+endpoint timing is attributed to this fix.
+
 [SV-09f](evidence/sv-09f/README.md) installs the original deadline once.
 Server instructions fell 2.12–6.61% across six finite-timeout cases
 on the measured patch. The same application checks passed on Server and
@@ -298,8 +305,10 @@ and the next handler poll.
 on each server with the same native Prost client. All 135,168 closed-loop
 calls completed, but eight-slot burst first-reply p99 changed direction
 on the repeat. No fixed-rate workload passed admission, lag and rate
-checks twice. The next check needs per-stream dispatch and client wake
-times, worker CPU, writes and cancellation with an untraced control.
+checks twice. In the [worker follow-up](evidence/rx-10v/wake/README.md),
+12 slow waits with low CPU occupancy collapsed into two overlapping
+groups on two workers during one launch. Compare client wake and decode
+per stream. The untraced p99 varied too much to select a scheduler change.
 
 [CL-09h · `071d571`](evidence/cl-09h/README.md) removed both metadata
 boxes and most map clones seen in [CL-09g](evidence/cl-09g/README.md).
@@ -348,8 +357,10 @@ Even with an early wake, the datagram handoff alone exceeded 16.6236 µs
 on 28,264 of 30,000 offers. The CPUs were pinned but shared.
 [CL-09p](evidence/cl-09p/README.md) accounted for all 90,000 attempts.
 The queue rejected 45 in one 26.524 ms gap. Even submission p99 alone
-missed the widest budget in every window. Repeat with isolation before
-comparing deadline policies on RPCs.
+missed the widest budget in every window. In the [phase test](evidence/cl-09p/phase/README.md),
+2,793 of 3,719 late submissions followed an on-time previous submission
+and timer read. The busiest clock phase was stable in both halves of
+all 12 windows. Repeat with physical isolation and interleaved offsets.
 
 **Next check.** Repeat the TLS comparison with a second peer and measure peak stack
 and memory after drain. Keep cancellation, reconnect and mixed headers.
@@ -416,24 +427,25 @@ The [scoreboard](scoreboard.md#current-standing) indexes all 52 categories: A1�
 
 ### Local compatibility checks on December 16
 
-[Native conformance at `1f71a0b`](evidence/kernel-dictionary-clones/native.json)
+[Native conformance at `fed8b67`](evidence/kernel-short-payloads/native.json)
 passed 5,631 binary/JSON and 909 text cases in each of three runs through
-Edition 2023. The [Google-generated runner](evidence/kernel-dictionary-clones/rust-out.json)
+Edition 2023. The [Google-generated runner](evidence/kernel-short-payloads/rust-out.json)
 still skips 2,796 binary/JSON and 909 text cases and fails the recommended
 UTF-8 string extension check. Both outcomes matched the earlier baseline.
 The [pinned generator omits extension metadata](evidence/kernel-google-conformance-20261207/README.md#why-the-generated-rust-testee-misses-field-133).
 For UK-08, use the same field number on two distinct extendees with
 verified string and bytes registrations. Unknown or wrong-wire inputs
 must remain opaque. Keep the original Google runner as a control.
-The [ownership checks](evidence/kernel-payload-lifetime/README.md#compatibility)
-passed strict-provenance Miri for 18 focused tests, a generated two-case
+The [ownership checks](evidence/kernel-short-payloads/README.md#compatibility)
+passed strict-provenance Miri for 21 focused tests, a generated
 clone test and a fusion probe. The shared Rust entry point passed 19
 upstream suites and one local suite
 (248 integration tests), plus eleven unit tests including independent edits
 after clone, empty slots and replacement after arena fusion. It has [seven documented exclusions](../scripts/test-rust-out-shared.sh).
 
-[Live gRPC checks](evidence/sv-09e/interop.json) used debug binaries on
-[`24df802`](evidence/sv-09e/README.md#compatibility-checks), matching
+[Live gRPC checks](evidence/sv-09g/interop.json) used test binaries at
+[`fed8b67`](evidence/sv-09g/README.md), matching the [previous checks](evidence/sv-09f/interop.json),
+[`24df802`](evidence/sv-09e/README.md#compatibility-checks),
 [`850f38e`](evidence/typed-serialize-20261216/empty/interop.json),
 [`f80b93b`](evidence/typed-serialize-20261216/interop.json)
 and [earlier results](evidence/kernel-byte-runs/interop.json). These counts include repeated cases

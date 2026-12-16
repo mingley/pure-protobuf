@@ -14,7 +14,7 @@ from statistics import median
 EVIDENCE = Path("docs/evidence")
 SX = Path("bench/sx")
 PROST = "Prost 0.14.4"
-LATEST_KERNEL = ("1f71a0b", "kernel-dictionary-clones")
+LATEST_KERNEL = ("fed8b67", "kernel-short-payloads")
 
 
 def require(ok, message):
@@ -218,7 +218,7 @@ def payloads(include_controls, folder=LATEST_KERNEL[1]):
     if include_controls:
         extra = {(mode, suite): data for mode, suite, _, data in reader["controls"](folder)}
         if folder.name in ("kernel-distinct-payloads", "kernel-payload-lifetime",
-                           "kernel-dictionary-clones"):
+                           "kernel-dictionary-clones", "kernel-short-payloads"):
             allocator = run_path(str(EVIDENCE / "kernel-distinct-payloads/allocator.py"))
             extra["clone", "extras"] += allocator["extra"](folder)
     for mode, suite, _, rows in reader["captures"](folder):
@@ -268,6 +268,7 @@ def view_edits():
 
 def kernel():
     for revision, folder in (LATEST_KERNEL,
+                             ("1f71a0b", "kernel-dictionary-clones"),
                              ("80f64fe", "kernel-payload-lifetime"),
                              ("b50394a", "kernel-distinct-payloads"),
                              ("df02f89", "kernel-split-values"),

@@ -246,7 +246,7 @@ class Targets(unittest.TestCase):
                         list(targets.array_owner_parses(include_controls=False))
 
     def test_payloads_use_two_builds_and_all_additional_pairs(self):
-        folder = targets.EVIDENCE / "kernel-dictionary-clones"
+        folder = targets.EVIDENCE / targets.LATEST_KERNEL[1]
         plain = list(targets.payloads(include_controls=False))
         self.assertEqual(len(plain), 2 * (21 + 23 + 13))
         self.assertEqual({len(p) for _, _, p, _ in plain}, {48})
@@ -268,7 +268,8 @@ class Targets(unittest.TestCase):
         self.assertEqual(expected, actual)
         # Historical and current comparisons must never pool records.
         kernel = list(targets.kernel())
-        for rev, name in (("1f71a0b", "kernel-dictionary-clones"),
+        for rev, name in (("fed8b67", "kernel-short-payloads"),
+                          ("1f71a0b", "kernel-dictionary-clones"),
                           ("80f64fe", "kernel-payload-lifetime"),
                           ("b50394a", "kernel-distinct-payloads"),
                           ("df02f89", "kernel-split-values"),
@@ -281,7 +282,7 @@ class Targets(unittest.TestCase):
                 self.assertEqual([r for r in kernel if r[0].endswith(" · " + rev)], expected_rows)
 
     def test_allocator_controls_reject_truncated_or_reused_capture(self):
-        folder = targets.EVIDENCE / "kernel-dictionary-clones"
+        folder = targets.EVIDENCE / targets.LATEST_KERNEL[1]
         path = folder / "repeat/jemalloc/timing.jsonl"
         read = Path.read_text
         for invalid in (read(folder / "first/jemalloc/timing.jsonl"),
@@ -292,7 +293,7 @@ class Targets(unittest.TestCase):
                     list(targets.payloads(include_controls=True))
 
     def test_payloads_reject_bad_clocks_duplicates_and_missing_controls(self):
-        folder = targets.EVIDENCE / "kernel-dictionary-clones"
+        folder = targets.EVIDENCE / targets.LATEST_KERNEL[1]
         read = Path.read_text
         for phase in ("repeat", "longer"):
             path = folder / phase / "clone/extras/timing.jsonl"
