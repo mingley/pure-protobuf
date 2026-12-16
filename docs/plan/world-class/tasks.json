@@ -28259,7 +28259,51 @@
    ],
    "evidence": [
     "At 6892ee6 the CLI test saw 20 attempted RPCs instead of 1. The first round also claimed warmup had completed. The matrix regression included a marked warmup in the server table.",
-    "SB-27t on 6892ee6. Run cargo test --locked --manifest-path rpc-bench/Cargo.toml --test load_shapes quick_client_counts_one_rpc_per_streaming_round and python3 -B -m unittest discover -s tests/interop -p test_bench_matrix.py. All 227 Rust harness and 43 matrix tests passed. The native server with both CLI transports produced four raw calls and two distinct post-warmup results per shape. The debug smoke confirmed 12 streaming records and all six CLI rates. It missed the large unary and download timing gates. No speed claim."
+    "SB-27t on 6892ee6. Run cargo test --locked --manifest-path rpc-bench/Cargo.toml --test load_shapes quick_client_counts_one_rpc_per_streaming_round and python3 -B -m unittest discover -s tests/interop -p test_bench_matrix.py. All 227 Rust harness and 43 matrix tests passed. The native server with both CLI transports produced four raw calls and two distinct post-warmup results per shape. The debug smoke confirmed 12 streaming records and all six CLI rates. It missed the large unary and download timing gates. No speed claim.",
+    "Clean release smoke on a95648b. All 24 rows completed without RPC errors, including 12 streams. The six post-warmup message and pair rates matched the CLI. The quick timing gate failed on large unary p99 (1.221 ms vs 1.005 ms) and ping-pong (15,878 vs 18,940 pairs/s). These short single-process runs do not replace the separate endpoint comparisons."
+   ]
+  },
+  {
+   "id": "SB-27u",
+   "title": "Keep process CPU totals separate from per-round costs",
+   "lane": "SB",
+   "milestone": "M0",
+   "size": "S",
+   "priority": "P1",
+   "executor": "small",
+   "status": "done",
+   "implementer": "Codex",
+   "depends_on": [
+    "SB-27t"
+   ],
+   "read": [
+    "docs/benchmark-contract.md",
+    "scripts/rpc-bench-matrix.py",
+    "rpc-bench/src/report.rs"
+   ],
+   "write": [
+    "scripts/rpc-bench-matrix.py",
+    "tests/interop/test_bench_matrix.py",
+    "docs/benchmarks/running.md",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Preserve pair-level resource attribution, measured zeroes and independently measured cases. Do not present unavailable CPU or latency as a zero percent change.",
+   "accept": [
+    "Check native and Tonic clients through the real matrix. Require both table axes to distinguish missing and measured values. A shared process sample cannot qualify multiple rounds."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C5",
+    "D4"
+   ],
+   "relates": [
+    "BM-03"
+   ],
+   "evidence": [
+    "At a95648b, missing samples printed +0.0% p50, +0.0% CPU in an actual quick download and in the missing-baseline regression. Process totals covered both rounds. The new matrix attaches totals to pairs and excludes unattributable CPU from each row.",
+    "Run python3 -B -m unittest discover -s tests/interop -p test_bench_matrix.py (48 tests). Against the optimized a95648b binary, run python3 scripts/rpc-bench-matrix.py --binary /path/to/rpc-bench --quick --server native --client native,tonic --shape upload --output /tmp/upload.json. Upload, stream and ping_pong each retained 4 raw rows, 2 post-warmup measurements, two sets of process counters and no synthetic CPU or latency deltas. A separate single-pair run preserved both top-level totals. Per-round CPU counters remain open."
    ]
   },
   {

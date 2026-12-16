@@ -114,6 +114,20 @@ counted messages or pairs as RPCs and included warmup in comparisons.
 Check the revision before combining reports. The separate `load` command
 already counts successful RPCs through drain.
 
+### Check CPU attribution
+
+In [matrix reports](../../scripts/rpc-bench-matrix.py),
+`pair_saturation_checks[]` holds the process measurements for each
+client/server pair. When the matrix covers one pair, its totals also
+appear at the top level.
+
+A process measurement shared by multiple rounds includes warmup and
+cannot give CPU per RPC for one round. The endpoint tables show `N/A`
+(JSON `null`) for unavailable values. They retain independent per-case
+measurements. A percent change requires both values and a positive
+baseline. Use [separate endpoint processes](#collect-separate-endpoint-measurements)
+to measure CPU for a single workload.
+
 ### Check which libraries ran
 
 The [benchmark lockfile](../../rpc-bench/Cargo.lock) selects the exact

@@ -139,6 +139,83 @@ class EndpointResourcesTest(unittest.TestCase):
         )
 
 
+class RunResourceAccountingTest(unittest.TestCase):
+    def resources(self, cpu):
+        return {"supported": True, "user_cpu_seconds": cpu, "system_cpu_seconds": 0.0,
+                "peak_rss_mib": 8, "cpu_capacity": {"verified": True}, "cpu_delta_verified": True}
+
+    def row(self, **metrics):
+        return {"client_peer": "native", "server_peer": "native", "client_workload": "rpc-bench",
+                "scenario": {"id": "stream"}, "metrics": {"successful_rpcs": 4,
+                "throughput_qps": 100, "duration_nanos": 60_000_000_000, **metrics}}
+
+    def test_warmup_prevents_attributing_process_totals_to_the_measured_round(self):
+        for role in ("client", "server"):
+            peer = role + "_peer"
+            base, measured, warmup, other = (self.row() for _ in range(4))
+            measured[peer] = warmup[peer] = "tonic-pbrs"
+            warmup["start_end"] = {"warmup_completed": False}
+            measured["start_end"] = {"warmup_completed": True}
+            bench_matrix.attach_resources([warmup, measured], self.resources(9), self.resources(8))
+            for row in (warmup, measured):
+                self.assertIsNone(row["metrics"].get(role + "_resources"))
+                self.assertIsNone(row["metrics"].get(role + "_cpu_seconds"))
+
+            other[peer] = "tonic-prost"
+            for row, cpu, nanos in ((base, 1, 2000), (other, 2, 1000)):
+                row["latency"] = {"p50_nanos": nanos}
+                bench_matrix.attach_resources([row], self.resources(cpu), self.resources(cpu))
+            tables, _ = bench_matrix.generate_comparison_tables([base, warmup, measured, other])
+            rows = tables[role + "_efficiency"][0]["results"]
+            self.assertEqual(len(rows), 3)
+            by_peer = {row[peer]: row for row in rows}
+            self.assertEqual(by_peer["native"][role + "_cpu_per_rpc_us"], 250_000)
+            self.assertEqual(by_peer["tonic-prost"]["delta_vs_native"], "-50.0% p50, +100.0% CPU")
+            missing = by_peer["tonic-pbrs"]
+            self.assertEqual(missing["throughput_qps"], 100)
+            self.assertEqual(missing["delta_vs_native"], "N/A p50, N/A CPU")
+            self.assertIsNone(missing["p50_us"])
+            for field in ("cpu_seconds", "cpu_per_rpc_us", "efficiency_rpc_per_cpu_sec", "peak_rss_mib"):
+                self.assertIsNone(missing[role + "_" + field])
+
+    def test_per_case_cpu_survives_independently_for_each_endpoint(self):
+        runs = [self.row(client_resources=self.resources(1), server_cpu_seconds=0.0),
+                self.row(client_cpu_seconds=0.5, server_resources=self.resources(3))]
+        bench_matrix.attach_resources(runs, self.resources(9), self.resources(8))
+        first, second = (row["metrics"] for row in runs)
+        self.assertEqual(first["client_resources"]["cpu_seconds_per_rpc"], 0.25)
+        self.assertEqual(first["server_cpu_seconds"], 0.0)
+        self.assertEqual(second["client_cpu_seconds"], 0.5)
+        self.assertEqual(second["server_resources"]["cpu_seconds_per_rpc"], 0.75)
+
+    def test_aggregate_headroom_cannot_certify_multiple_scenarios(self):
+        proof = {"saturated": False, "headroom_verified": True}
+        args = (False, "rpc-bench", proof, self.resources(1), self.resources(2))
+        self.assertIsNone(bench_matrix.server_ceiling_exclusion(*args, [self.row()]))
+        self.assertIsNotNone(bench_matrix.server_ceiling_exclusion(*args, [self.row(), self.row()]))
+
+    def test_zero_and_unknown_are_distinct(self):
+        samples = self.resources(0)
+        samples["cpu_delta_verified"] = False
+        runs = [self.row(client_resources=samples),
+                self.row(client_resources=dict(samples, method="posix-child-rusage+sampled-rss"))]
+        bench_matrix.attach_resources(runs, self.resources(4), self.resources(3))
+        tables, _ = bench_matrix.generate_comparison_tables(runs)
+        missing, zero = tables["client_efficiency"][0]["results"]
+        self.assertIsNone(missing["client_cpu_seconds"])
+        self.assertEqual(zero["client_cpu_seconds"], 0)
+        self.assertEqual(zero["client_cpu_per_rpc_us"], 0)
+        self.assertIsNone(zero["client_efficiency_rpc_per_cpu_sec"])
+
+    def test_missing_baseline_cannot_show_a_zero_percent_difference(self):
+        base, other = self.row(), self.row(server_cpu_seconds=3.0)
+        other["server_peer"] = "tonic"
+        other["latency"] = {"p50_nanos": 5000}
+        tables, _ = bench_matrix.generate_comparison_tables([base, other])
+        self.assertEqual(tables["server_efficiency"][0]["results"][1]["delta_vs_native"],
+                         "N/A p50, N/A CPU")
+
+
 class CpuCapacityTest(unittest.TestCase):
     def proof(self, capacity=1.0, verified=True):
         return {"verified": verified, "effective_cpu_capacity": capacity if verified else None,

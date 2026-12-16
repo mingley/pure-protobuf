@@ -1127,7 +1127,41 @@ def server_ceiling_exclusion(
                    or r.get("cpu_delta_verified") is not True
                    for r in (client_resources, server_resources))):
         return "endpoint CPU capacity/headroom proof is unavailable"
+    if len(runs) > 1:
+        return "a shared process sample cannot prove per-run headroom"
     return None
+
+
+def endpoint_cpu(resources: Dict[str, Any]) -> Optional[float]:
+    # Soak clients use wait-time child rusage, independent of the polling window.
+    if (resources.get("supported") is False
+            or (resources.get("cpu_delta_verified") is False
+                and resources.get("method") != "posix-child-rusage+sampled-rss")):
+        return None
+    user, system = resources.get("user_cpu_seconds"), resources.get("system_cpu_seconds")
+    if user is None or system is None:
+        return None
+    return round(user + system, 6)
+
+
+def attach_resources(runs: List[Dict], client_res: Dict, server_res: Dict) -> None:
+    """Assign a process sample only when it covered a single reported run."""
+    for run in runs:
+        metrics = run["metrics"]
+        for role, process in (("client", client_res), ("server", server_res)):
+            key, cpu_key = f"{role}_resources", f"{role}_cpu_seconds"
+            resources, cpu = metrics.get(key), metrics.get(cpu_key)
+            # Count the warmup too. Its CPU is part of the process sample.
+            if resources is None and cpu is None and len(runs) == 1:
+                resources = process
+            if resources is None:
+                continue
+            if cpu is None:
+                cpu = endpoint_cpu(resources)
+                metrics[cpu_key] = cpu
+            count = metrics["successful_rpcs"]
+            per_rpc = round(cpu / count, 9) if cpu is not None and count else None
+            metrics[key] = dict(resources, cpu_seconds_per_rpc=per_rpc)
 
 
 def run_single_benchmark(
@@ -1493,29 +1527,8 @@ def run_single_benchmark(
                 run["configuration_gaps"] = configuration_gaps(
                     client_codec, server_codec, client_workload
                 )
-                metrics = run.setdefault("metrics", {})
-                successful = metrics.get("successful_rpcs", 0)
 
-                c_res = dict(metrics.get("client_resources", client_res))
-                s_res = dict(metrics.get("server_resources", server_res))
-
-                if successful > 0:
-                    c_res["cpu_seconds_per_rpc"] = round(
-                        (c_res["user_cpu_seconds"] + c_res["system_cpu_seconds"]) / successful, 9
-                    )
-                    s_res["cpu_seconds_per_rpc"] = round(
-                        (s_res["user_cpu_seconds"] + s_res["system_cpu_seconds"]) / successful, 9
-                    )
-
-                metrics["client_cpu_seconds"] = round(
-                    c_res["user_cpu_seconds"] + c_res["system_cpu_seconds"], 6
-                )
-                metrics["server_cpu_seconds"] = round(
-                    s_res["user_cpu_seconds"] + s_res["system_cpu_seconds"], 6
-                )
-                metrics["client_resources"] = c_res
-                metrics["server_resources"] = s_res
-
+            attach_resources(runs, client_res, server_res)
             report_data["client_resources"] = client_res
             report_data["server_resources"] = server_res
             report_data["client_saturation_check"] = sat_check
@@ -1595,6 +1608,49 @@ def format_table(title: str, headers: List[str], rows: List[List[str]]) -> str:
     return "\n".join(lines)
 
 
+def endpoint_metrics(metrics: Dict, role: str) -> Dict:
+    resources = metrics.get(f"{role}_resources") or {}
+    cpu = metrics.get(f"{role}_cpu_seconds")
+    if cpu is None:
+        cpu = endpoint_cpu(resources)
+    count = metrics.get("successful_rpcs", 0)
+    per_rpc = resources.get("cpu_seconds_per_rpc")
+    if per_rpc is None and count and cpu is not None:
+        per_rpc = cpu / count
+    return {
+        f"{role}_total_s": cpu,
+        f"{role}_cpu_per_rpc_us": per_rpc * 1e6 if per_rpc is not None else None,
+        f"{role}_rss_mib": resources.get("peak_rss_mib"),
+        f"{role}_eff": count / cpu if cpu is not None and cpu > 0.0001 else None,
+    }
+
+
+def endpoint_delta(row: Dict, base: Dict, role: str) -> str:
+    def change(key: str) -> str:
+        value, baseline = row[key], base[key]
+        if value is None or baseline is None or baseline <= 0:
+            return "N/A"
+        return f"{(value - baseline) / baseline * 100:+.1f}%"
+
+    return f"{change('p50_us')} p50, {change(role + '_cpu_per_rpc_us')} CPU"
+
+
+def table_measurements(row: Dict, role: str) -> List[str]:
+    def cell(key: str, spec: str, unit: str) -> str:
+        value = row[key]
+        return f"{value:{spec}} {unit}" if value is not None else "N/A"
+
+    return [
+        cell("qps", ",.0f", "QPS"),
+        cell("p50_us", ".1f", "µs"),
+        cell("p99_us", ".1f", "µs"),
+        cell(f"{role}_total_s", ".4f", "s"),
+        cell(f"{role}_cpu_per_rpc_us", ".2f", "µs"),
+        cell(f"{role}_rss_mib", ".1f", "MiB"),
+        cell(f"{role}_eff", ",.0f", "RPC/s-CPU"),
+    ]
+
+
 def generate_comparison_tables(all_runs: List[Dict]) -> Tuple[Dict[str, Any], str]:
     """Generate isolation comparison tables:
     1. Server Efficiency (Fixed Load Generator)
@@ -1619,29 +1675,7 @@ def generate_comparison_tables(all_runs: List[Dict]) -> Tuple[Dict[str, Any], st
         metrics = run.get("metrics", {})
         latency = run.get("latency", {}) or {}
 
-        qps = metrics.get("throughput_qps") or 0.0
-        p50_us = (latency.get("p50_nanos") or 0) / 1000.0
-        p99_us = (latency.get("p99_nanos") or 0) / 1000.0
-
-        c_res = metrics.get("client_resources") or {}
-        s_res = metrics.get("server_resources") or {}
-
-        c_user = c_res.get("user_cpu_seconds", 0.0)
-        c_sys = c_res.get("system_cpu_seconds", 0.0)
-        c_tot = c_user + c_sys
-        c_rss = c_res.get("peak_rss_mib", 0.0)
-        c_cpu_per_rpc = c_res.get("cpu_seconds_per_rpc", 0.0)
-        c_cpu_per_rpc_us = (c_cpu_per_rpc * 1e6) if c_cpu_per_rpc else 0.0
-        c_eff = (metrics.get("successful_rpcs", 0) / c_tot) if c_tot > 0.0001 else 0.0
-
-        s_user = s_res.get("user_cpu_seconds", 0.0)
-        s_sys = s_res.get("system_cpu_seconds", 0.0)
-        s_tot = s_user + s_sys
-        s_rss = s_res.get("peak_rss_mib", 0.0)
-        s_cpu_per_rpc = s_res.get("cpu_seconds_per_rpc", 0.0)
-        s_cpu_per_rpc_us = (s_cpu_per_rpc * 1e6) if s_cpu_per_rpc else 0.0
-        s_eff = (metrics.get("successful_rpcs", 0) / s_tot) if s_tot > 0.0001 else 0.0
-
+        p50, p99 = latency.get("p50_nanos"), latency.get("p99_nanos")
         records.append({
             "server_peer": s_peer,
             "client_peer": c_peer,
@@ -1650,17 +1684,11 @@ def generate_comparison_tables(all_runs: List[Dict]) -> Tuple[Dict[str, Any], st
             "comparison_type": run.get("comparison_type") or END_TO_END,
             "client_workload": run.get("client_workload") or "unknown",
             "configuration_gaps": run.get("configuration_gaps") or [],
-            "qps": qps,
-            "p50_us": p50_us,
-            "p99_us": p99_us,
-            "client_total_s": c_tot,
-            "client_cpu_per_rpc_us": c_cpu_per_rpc_us,
-            "client_rss_mib": c_rss,
-            "client_eff": c_eff,
-            "server_total_s": s_tot,
-            "server_cpu_per_rpc_us": s_cpu_per_rpc_us,
-            "server_rss_mib": s_rss,
-            "server_eff": s_eff,
+            "qps": metrics.get("throughput_qps"),
+            "p50_us": p50 / 1000 if p50 is not None else None,
+            "p99_us": p99 / 1000 if p99 is not None else None,
+            **endpoint_metrics(metrics, "client"),
+            **endpoint_metrics(metrics, "server"),
         })
 
     tables_json: Dict[str, Any] = {
@@ -1729,22 +1757,9 @@ def generate_comparison_tables(all_runs: List[Dict]) -> Tuple[Dict[str, Any], st
                 )
                 delta_str = f"not comparable ({incomparable_reason})"
             else:
-                p50_diff = ((r["p50_us"] - base["p50_us"]) / base["p50_us"] * 100.0) if base["p50_us"] > 0 else 0.0
-                cpu_diff = ((r["server_cpu_per_rpc_us"] - base["server_cpu_per_rpc_us"]) / base["server_cpu_per_rpc_us"] * 100.0) if base["server_cpu_per_rpc_us"] > 0 else 0.0
-                delta_str = f"{'+' if p50_diff >= 0 else ''}{p50_diff:.1f}% p50, {'+' if cpu_diff >= 0 else ''}{cpu_diff:.1f}% CPU"
+                delta_str = endpoint_delta(r, base, "server")
 
-            row = [
-                s_peer,
-                shape_id,
-                f"{r['qps']:,.0f} QPS" if r['qps'] > 0 else "N/A",
-                f"{r['p50_us']:.1f} µs" if r['p50_us'] > 0 else "N/A",
-                f"{r['p99_us']:.1f} µs" if r['p99_us'] > 0 else "N/A",
-                f"{r['server_total_s']:.4f} s",
-                f"{r['server_cpu_per_rpc_us']:.2f} µs" if r['server_cpu_per_rpc_us'] > 0 else "N/A",
-                f"{r['server_rss_mib']:.1f} MiB",
-                f"{r['server_eff']:,.0f} RPC/s-CPU" if r['server_eff'] > 0 else "N/A",
-                delta_str,
-            ]
+            row = [s_peer, shape_id, *table_measurements(r, "server"), delta_str]
             rows.append(row)
             group_results.append({
                 "server_peer": s_peer,
@@ -1838,22 +1853,9 @@ def generate_comparison_tables(all_runs: List[Dict]) -> Tuple[Dict[str, Any], st
                 )
                 delta_str = f"not comparable ({incomparable_reason})"
             else:
-                p50_diff = ((r["p50_us"] - base["p50_us"]) / base["p50_us"] * 100.0) if base["p50_us"] > 0 else 0.0
-                cpu_diff = ((r["client_cpu_per_rpc_us"] - base["client_cpu_per_rpc_us"]) / base["client_cpu_per_rpc_us"] * 100.0) if base["client_cpu_per_rpc_us"] > 0 else 0.0
-                delta_str = f"{'+' if p50_diff >= 0 else ''}{p50_diff:.1f}% p50, {'+' if cpu_diff >= 0 else ''}{cpu_diff:.1f}% CPU"
+                delta_str = endpoint_delta(r, base, "client")
 
-            row = [
-                c_peer,
-                shape_id,
-                f"{r['qps']:,.0f} QPS" if r['qps'] > 0 else "N/A",
-                f"{r['p50_us']:.1f} µs" if r['p50_us'] > 0 else "N/A",
-                f"{r['p99_us']:.1f} µs" if r['p99_us'] > 0 else "N/A",
-                f"{r['client_total_s']:.4f} s",
-                f"{r['client_cpu_per_rpc_us']:.2f} µs" if r['client_cpu_per_rpc_us'] > 0 else "N/A",
-                f"{r['client_rss_mib']:.1f} MiB",
-                f"{r['client_eff']:,.0f} RPC/s-CPU" if r['client_eff'] > 0 else "N/A",
-                delta_str,
-            ]
+            row = [c_peer, shape_id, *table_measurements(r, "client"), delta_str]
             rows.append(row)
             group_results.append({
                 "client_peer": c_peer,
@@ -2172,6 +2174,8 @@ def main() -> int:
                 "server_ceiling_valid": report_json.get("server_ceiling_valid"),
                 "server_ceiling_reason": report_json.get("server_ceiling_reason"),
                 "client_saturation_check": report_json.get("client_saturation_check"),
+                "client_resources": report_json.get("client_resources"),
+                "server_resources": report_json.get("server_resources"),
             })
 
     # A missing peer yields an incomplete matrix, never a partial win: name
@@ -2200,6 +2204,7 @@ def main() -> int:
 
     if args.output and (all_runs or failed):
         first_run = all_runs[0] if all_runs else {}
+        single = pair_saturation_checks[0] if len(pairs) == len(pair_saturation_checks) == 1 else {}
         aggregated_report = {
             "schema_version": "1.0.0",
             "report_id": f"matrix-report-{int(time.time() * 1000)}",
@@ -2217,13 +2222,13 @@ def main() -> int:
             "pair_saturation_checks": pair_saturation_checks,
             "server_ceiling_valid": (
                 all(p.get("server_ceiling_valid") for p in pair_saturation_checks)
-                if pair_saturation_checks
-                else None
+                if pair_saturation_checks and not failed
+                else False
             ),
             "runs": all_runs,
             "comparison_tables": tables_json,
-            "client_resources": first_run.get("metrics", {}).get("client_resources"),
-            "server_resources": first_run.get("metrics", {}).get("server_resources"),
+            "client_resources": single.get("client_resources"),
+            "server_resources": single.get("server_resources"),
         }
         out_path = Path(args.output)
         out_path.parent.mkdir(parents=True, exist_ok=True)
