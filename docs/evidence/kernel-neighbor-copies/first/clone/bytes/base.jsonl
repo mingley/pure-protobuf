@@ -1,0 +1,37 @@
+{"case": "b1-0", "op": "clone", "requests": 6.0, "bytes": 347.0, "frees": 6.0, "instructions": 1336.0}
+{"case": "b1-512", "op": "clone", "requests": 9.0, "bytes": 915.0, "frees": 9.0}
+{"case": "b1-8", "op": "clone", "requests": 9.0, "bytes": 411.0, "frees": 9.0, "instructions": 1905.0}
+{"case": "b1024-0", "op": "clone", "requests": 6.0, "bytes": 16715.0, "frees": 6.0, "instructions": 25075.0}
+{"case": "b1024-8", "op": "clone", "requests": 78.0, "bytes": 18827.0, "frees": 78.0, "instructions": 50566.25}
+{"case": "b16-0", "op": "clone", "requests": 6.0, "bytes": 587.0, "frees": 6.0, "instructions": 1464.0}
+{"case": "b16-8", "op": "clone", "requests": 24.0, "bytes": 1115.0, "frees": 24.0, "instructions": 5457.0}
+{"case": "b2-0", "op": "clone", "requests": 6.0, "bytes": 363.0, "frees": 6.0}
+{"case": "b2-8", "op": "clone", "requests": 11.0, "bytes": 459.0, "frees": 11.0, "instructions": 2254.0}
+{"case": "b256-0", "op": "clone", "requests": 6.0, "bytes": 4427.0, "frees": 6.0}
+{"case": "b256-8", "op": "clone", "requests": 78.0, "bytes": 6539.0, "frees": 78.0, "instructions": 39228.875}
+{"case": "b3-0", "op": "clone", "requests": 6.0, "bytes": 379.0, "frees": 6.0}
+{"case": "b3-8", "op": "clone", "requests": 13.0, "bytes": 507.0, "frees": 13.0}
+{"case": "b31-0", "op": "clone", "requests": 6.0, "bytes": 827.0, "frees": 6.0}
+{"case": "b31-8", "op": "clone", "requests": 49.0, "bytes": 1939.0, "frees": 48.0}
+{"case": "b32-0", "op": "clone", "requests": 6.0, "bytes": 843.0, "frees": 6.0}
+{"case": "b32-512", "op": "clone", "requests": 42.0, "bytes": 18027.0, "frees": 42.0, "instructions": 17817.75}
+{"case": "b32-8", "op": "clone", "requests": 42.0, "bytes": 1899.0, "frees": 42.0, "instructions": 9971.0}
+{"case": "b4-0", "op": "clone", "requests": 6.0, "bytes": 395.0, "frees": 6.0}
+{"case": "b4-8", "op": "clone", "requests": 15.0, "bytes": 555.0, "frees": 15.0}
+{"case": "b5-0", "op": "clone", "requests": 6.0, "bytes": 411.0, "frees": 6.0}
+{"case": "b5-8", "op": "clone", "requests": 18.0, "bytes": 667.0, "frees": 17.0}
+{"case": "b64-0", "op": "clone", "requests": 6.0, "bytes": 1355.0, "frees": 6.0}
+{"case": "b64-8", "op": "clone", "requests": 78.0, "bytes": 3467.0, "frees": 78.0}
+{"case": "b8-0", "op": "clone", "requests": 6.0, "bytes": 459.0, "frees": 6.0}
+{"case": "b8-512", "op": "clone", "requests": 15.0, "bytes": 4755.0, "frees": 15.0}
+{"case": "b8-8", "op": "clone", "requests": 15.0, "bytes": 723.0, "frees": 15.0, "instructions": 3200.0}
+{"case": "b9-0", "op": "clone", "requests": 6.0, "bytes": 475.0, "frees": 6.0}
+{"case": "b9-8", "op": "clone", "requests": 18.0, "bytes": 803.0, "frees": 18.0}
+{"case": "empty", "op": "clone", "requests": 4.0, "bytes": 251.0, "frees": 4.0, "instructions": 915.0}
+{"case": "labels1", "op": "clone", "requests": 13.0, "bytes": 543.0, "frees": 13.0}
+{"case": "labels32", "op": "clone", "requests": 80.0, "bytes": 3675.0, "frees": 80.0, "instructions": 19732.0}
+{"case": "labels8", "op": "clone", "requests": 26.0, "bytes": 1227.0, "frees": 26.0, "instructions": 5921.0}
+{"case": "s1-12", "op": "clone", "requests": 9.0, "bytes": 415.0, "frees": 9.0}
+{"case": "s32-12", "op": "clone", "requests": 42.0, "bytes": 2027.0, "frees": 42.0, "instructions": 10079.0}
+{"case": "s8-12", "op": "clone", "requests": 15.0, "bytes": 755.0, "frees": 15.0, "instructions": 3227.0}
+{"case": "single", "op": "clone", "requests": 7.0, "bytes": 435.0, "frees": 7.0, "instructions": 1434.0}
