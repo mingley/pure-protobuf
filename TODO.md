@@ -8,16 +8,19 @@ including generated bindings, feature parity and conformance. Measure the
 two endpoints separately. Track 2× and 3× as stretch goals. The
 [living gap audit](docs/gap-audit.md) links each priority to its evidence and next test. The
 [performance program](docs/plan/world-class/README.md) defines the required
-comparisons and checks; [task cards](docs/plan/world-class/tasks.json) carry
+comparisons and checks. The [task cards](docs/plan/world-class/tasks.json) carry
 acceptance criteria and dependencies.
 
-The [October 29 runtime and codegen record](docs/evidence/runtime-and-codegen-20261029/README.md)
-records smaller descriptor output and measured repeated-field and varint
-changes. Prioritize lazy nested reads, sparse and non-LTO packed parsing, map
-construction and warm access, and remaining transport losses. Measure large
-consumer builds and verify missing parity and deployment cases before claiming
-a general lead. The [parity summary](docs/parity.md) tracks API and deployment
-gaps.
+## Next checks from the December 16–17 measurements
+
+- [ ] **Kernel · UK-07ai.** [Cloning 1,024 distinct eight-byte values](docs/evidence/kernel-neighbor-copies/README.md) still costs 27.41 µs against 6.57 µs for C upb. Test independent short payload storage. Verify edits after donor drop, arena fusion and clearing under both allocators.
+- [ ] **Server · RX-10v.** [404 trailer writes](docs/evidence/rx-10v/worker/README.md) followed matching DATA. Check whether those trailers were ready before the preceding socket write. Compare first-reply p99 with tracing disabled.
+- [ ] **SX server · RX-13.** Keep the [buffer trial](docs/evidence/sx-frame-growth/reserve/live/README.md) out of production. Saturated plaintext p99 rose in four of four pairs. Retry at a common offered rate with a fixed p99 and error budget.
+- [ ] **Client · CL-09p.** [Separate send completion from receive entry](docs/evidence/cl-09p/lag/README.md) on isolated CPUs. Verify load generator headroom before ranking client deadline policies against Tonic.
+- [ ] **Generated bindings · PK-14.** Measure private slices, retained backing memory and the five other fixed-width types. The [80 fixed32 cases](docs/evidence/packed-fixed-shared/README.md) cover one field. The [broader Prost survey](docs/benchmarks/README.md#generated-rust) still has 60 losses.
+- [ ] **Conformance · UK-08.** Recheck the [recommended UTF-8 extension failure](docs/gap-audit.md#local-compatibility-checks-on-december-1617) with two distinct extendees and the original Google runner. Keep unsupported RPC cases visible in the [interop record](docs/evidence/sv-09h/README.md#peer-coverage).
+
+Keep the [full SX grid](docs/gap-audit.md#sx-benchmark-coverage), [feature gaps](docs/parity.md) and independent-host confirmation open. Use the [qualification rules](docs/benchmark-contract.md) before making a general performance claim or reporting numbers upstream.
 
 Michael Ingley coordinates assignments and reviews. A card marked `done`
 means its recorded deliverable was accepted; it does not certify the whole
@@ -143,7 +146,7 @@ Run these from the repository root:
 python3 scripts/plan-lint.py
 python3 scripts/plan-status.py --summary
 python3 scripts/plan-status.py --ready
-python3 scripts/plan-status.py --card SB-21
+python3 scripts/plan-status.py --card UK-07ai
 ```
 
 The ready list is generated from both card files, including their dependency
@@ -151,6 +154,14 @@ and reconciliation gates. It excludes claimed and blocked work. It is a list
 of eligible work, not an instruction to start every lane at once.
 
 ## Current priorities
+
+The [October 29 runtime and codegen record](docs/evidence/runtime-and-codegen-20261029/README.md)
+records smaller descriptor output and measured repeated-field and varint
+changes. Prioritize lazy nested reads, sparse and non-LTO packed parsing, map
+construction and warm access, and remaining transport losses. Measure large
+consumer builds and verify missing parity and deployment cases before claiming
+a general lead. The [parity summary](docs/parity.md) tracks API and deployment
+gaps.
 
 The Google-generated kernel now spends 283 ns parsing and reading eight
 occurrences of field 64, down from 502 ns. The same operation took 126 ns in
