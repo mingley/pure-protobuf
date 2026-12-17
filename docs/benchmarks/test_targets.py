@@ -4,6 +4,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from runpy import run_path
+import csv
 import gzip
 import json
 import subprocess
@@ -174,6 +175,21 @@ class Targets(unittest.TestCase):
             rpc["tables"]()
         self.assertIn(tables.getvalue().strip(), (folder / "README.md").read_text())
 
+    def test_fixed32_pairs_include_both_schedules_and_use_elapsed_time(self):
+        rows = {case: pairs for _, _, case, pairs in targets.packed_fixed()}
+        self.assertEqual(len(rows), 80)
+        self.assertTrue(all(len(r) == 16 for r in rows.values()))
+        folder = targets.EVIDENCE / "packed-fixed-shared"
+        expected = []
+        for filename in ("times.csv.gz", "equal.csv.gz"):
+            with gzip.open(folder / filename, "rt") as f:
+                selected = [r for r in csv.DictReader(f) if r["input"] == "shared"
+                            and r["words"] == "16384" and r["runs"] == "1" and r["action"] == "read"]
+            def times(arm):
+                return [int(r["wall_ns"]) / int(r["iterations"]) for r in selected if r["arm"] == arm]
+            expected.extend(zip(times("fast"), times("prost"), strict=True))
+        self.assertEqual(rows["shared 16384 words in 1 run(s) read"], expected)
+
     def test_small_messages_pair_the_updated_build_with_its_own_prost(self):
         folder = targets.EVIDENCE / "typed-serialize-20261216/empty"
         for script, modes, readme in ((folder.parent / "summary.py", [[]], folder.parent / "README.md"),
@@ -268,7 +284,8 @@ class Targets(unittest.TestCase):
         self.assertEqual(expected, actual)
         # Historical and current comparisons must never pool records.
         kernel = list(targets.kernel())
-        for rev, name in (("fed8b67", "kernel-short-payloads"),
+        for rev, name in (("627a9bd", "kernel-neighbor-copies"),
+                          ("fed8b67", "kernel-short-payloads"),
                           ("1f71a0b", "kernel-dictionary-clones"),
                           ("80f64fe", "kernel-payload-lifetime"),
                           ("b50394a", "kernel-distinct-payloads"),

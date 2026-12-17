@@ -6498,6 +6498,60 @@
    "implementer": "Codex"
   },
   {
+   "id": "PK-14ab",
+   "title": "Share large fixed-width runs with a bounded input frame",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "PK-14aa"
+   ],
+   "read": [
+    "src/packed.rs",
+    "src/codegen/parse.rs",
+    "src/lazy.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/packed-fixed-20261212/"
+   ],
+   "write": [
+    "src/packed.rs",
+    "src/codegen/parse.rs",
+    "src/generated/",
+    "tests/repeated_storage.rs",
+    "docs/guides/codegen.md",
+    "docs/evidence/packed-fixed-shared/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Remove the private first-run copy when the caller supplies shareable Bytes with sufficient payload coverage. Preserve slice input and the existing generated entry point.",
+   "accept": [
+    "Test all six wire types, malformed widths, split and small fields, source lifetime, clone and release on edit. Recheck generated sources, old consumers, MSRV and alloc-only.",
+    "Measure parse, size, full read, write and edit with shared and private input. Use independent Prost output checks, allocation counts, balanced earlier and repeated controls, calibrated and equal counts."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14",
+    "PK-14aa",
+    "PK-14m"
+   ],
+   "status": "done",
+   "evidence": [
+    "d8f0a51. docs/evidence/packed-fixed-shared/ shows 80/80 fixed32 cases at 1.5× Prost 0.14.4 elapsed across all 16 local pairs. This is separate from the 140-case survey. For a shared 64 KiB field, parse and sum fell from 4.22 to 2.93 µs of CPU against 22.05 µs for Prost. Requested bytes fell in 20 cases and stayed unchanged in 60. A shared frame can pin a larger underlying buffer.",
+    "A 32 KiB lifetime test failed on the earlier parser. Six types, merge and edit checks pass, along with the Rust 1.85 std runtime, alloc-only Cortex-M and native conformance. Cold encode against C upb, other field timings and host confirmation remain open."
+   ],
+   "implementer": "Codex"
+  },
+  {
    "id": "PK-14s",
    "title": "Avoid the first redundant growth when writing 9–16 packed int64 IDs",
    "lane": "PK",
@@ -12871,6 +12925,108 @@
     "UK-07ac",
     "UK-07ae",
     "UK-07af"
+   ],
+   "status": "done",
+   "evidence": [
+    "11a7f18. docs/evidence/kernel-distinct-owners/ separates allocation, release and remaining creation and drop work for both kernels in 36 profiles. Across 1,024 distinct eight-byte values Rust uses 83.72% of simulated instructions inside glibc and 66.93% inside jemalloc. C upb 35.1 uses 1.55% and 1.01%. These are instruction shares only. The unchanged Rust clone requests 1,032 allocations and retains 49,683 requested bytes on clear.",
+    "UK-07ah includes the same unmodified earlier control and its identical repeat in both fresh builds with direct C, empty, split, short, adjacent, label and long controls. Ownership, transfers, and stack limits are recorded in docs/evidence/kernel-neighbor-copies/README.md. Grouped copies still have substantial non-allocator work. Independent hardware remains open."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "UK-07ah",
+   "title": "Specialize equality and copy in adjacent repeated byte groups",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P0",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "UK-07ag"
+   ],
+   "read": [
+    "docs/evidence/kernel-distinct-owners/",
+    "docs/evidence/kernel-short-payloads/",
+    "docs/unsafe-invariants.md",
+    "src/runtime/layout.rs",
+    "src/runtime/decode.rs"
+   ],
+   "write": [
+    "src/runtime/layout.rs",
+    "src/runtime/decode.rs",
+    "docs/evidence/kernel-neighbor-copies/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Apply exact short comparisons and copies to adjacent repeated bytes and strings. Preserve the independent allocation and clone lifetime contract.",
+   "accept": [
+    "Require byte-for-byte equality at each mismatch position, both clone generations, mixed and empty values, donor drop, fusion and slot edits. Check Miri and both conformance programs.",
+    "Measure matching direct C and Rust operations on two builds, with the earlier binary repeated. Report both allocators, request counts, frame changes, mixed cases and per-pair target counts."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07af",
+    "UK-07ag"
+   ],
+   "status": "done",
+   "evidence": [
+    "627a9bd. docs/evidence/kernel-neighbor-copies/ compares 11a7f18, its repeat, the new code and direct C upb on all 24 orders in two builds. For 512 adjacent pairs CPU fell 19.04 to 17.49 µs on glibc and 13.13 to 10.97 µs on jemalloc. Faster than both prior arms in 43/48 and 46/48 pairs respectively. C still led in all pairs. Heap requests matched. The mixed profile added 0.10% simulated instructions. The distinct case remains at 0.24× C on glibc.",
+    "With controls, 5/57 parses and 10/57 clones met 1.5× C in every pair. The 16-label clone missed twice. 669 wires, 94 offsets, two generations, transfers and strict Miri passed. d8f0a51 passed 6,540 native cases in three passes, original shared suites and 2,834 required Google Rust cases. The known recommended UTF-8 extension failure and skips remain. Peak stack and independent-host timing are pending."
+   ],
+   "implementer": "Codex"
+  },
+  {
+   "id": "UK-07ai",
+   "title": "Measure independent short payload storage without changing the public layout",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P0",
+   "executor": "small",
+   "size": "M",
+   "depends_on": [
+    "UK-07ah"
+   ],
+   "read": [
+    "docs/evidence/kernel-distinct-owners/",
+    "docs/evidence/kernel-neighbor-copies/",
+    "docs/unsafe-invariants.md",
+    "src/runtime/arena.rs",
+    "src/runtime/layout.rs",
+    "src/runtime/decode.rs"
+   ],
+   "write": [
+    "docs/evidence/kernel-short-owners/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Trace how distinct repeated byte headers are borrowed, replaced, cleared and transferred. Test one allocation-saving representation in an isolated driver. Reject it if it relies on borrowed Vec ownership, changes a public header contract or keeps mutable aliases. Keep production code unchanged during this investigation.",
+   "accept": [
+    "Record the number and cost of allocations, peak, retained and usable bytes through edits, clone and drop. Cover strings, non-UTF8 bytes, lengths 0–17, outliers, all-distinct, pairs, empty, cyclic and high-reuse controls.",
+    "Prove independent edits, transfer, drop and fusion in both generations. Require strict Miri before considering runtime use. Compare glibc and jemalloc against matched direct C, the baseline and identical repeat. Record failures and keep full multi-host qualification open."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07ag",
+    "UK-07ah"
    ],
    "status": "pending",
    "evidence": []
@@ -20943,7 +21099,7 @@
     "docs/benchmarks/README.md",
     "rpc-bench/src/load.rs"
    ],
-   "deliverable": "Identify work between the depleted poll and wake dispatch. Trace client wake and decode separately. Correlate the two RX-10u cohorts per stream with server dispatch, worker CPU, writes, cancellation and client task wake, poll and decode. Match traced and untraced versions of both servers against the same native Prost client. Establish generator headroom before any matched-rate claim.",
+   "deliverable": "Check whether trailing headers were ready before the preceding DATA write. Identify work between the depleted poll and wake dispatch. Trace client wake and decode separately. Correlate the two RX-10u cohorts per stream with server dispatch, worker CPU, writes, cancellation and client task wake, poll and decode. Match traced and untraced versions of both servers against the same native Prost client. Establish generator headroom before any matched-rate claim.",
    "accept": [
     "Retain identical uninstrumented repeats, matching Tonic settings, one and eight slots, burst and paced traffic, per-stream correlation and all offers. Show worker CPU, writes, first and final p99, cancellations and goodput.",
     "Reject schedule misses, losses and observer effects. No runtime default change until the same p99 and error budgets qualify without tracing on independent hosts."
@@ -20966,7 +21122,8 @@
     "docs/evidence/rx-10v/ used one benchmark-only build on 5b2f316. Tokio 1.53.1 default 61 vs 16, Tonic 0.14.6 and pbrs, 256 launches with two captures per mode. Of 9,216 fixed-rate offers, 30 were rejected and no workload qualified twice. Zero quota throttles.",
     "All 135,168 closed-loop calls succeeded. At eight slots, native burst first p99 rose from 702 to 1,155 µs then fell from 876 to 710 µs. Six replay tests passed. No default change. Correlated dispatch, worker CPU, cancellations, writes and matching latency budgets remain open.",
     "03ec568. docs/evidence/rx-10v/dispatch/ replays two traces. Another RPC began and completed during 118/121 handler waits. All 18 nondeferred slow calls had trailers before half the first-reply time. Service work explains only part of the wait. No endpoint timing or change.",
-    "6d08194. docs/evidence/rx-10v/wake/ on 525860a saw all 965 deferred wakes on the original worker, with 525 migrations by the next poll. Worker CPU covered 74.90% and 95.32% of merged later slow intervals. First-reply p99 varied across untraced repeats. No scheduler selection."
+    "6d08194. docs/evidence/rx-10v/wake/ on 525860a saw all 965 deferred wakes on the original worker, with 525 migrations by the next poll. Worker CPU covered 74.90% and 95.32% of merged later slow intervals. First-reply p99 varied across untraced repeats. No scheduler selection.",
+    "docs/evidence/rx-10v/worker/ replays both 525860a traces. During the 99 slow deferred handler waits, 725/767 and 1,879/2,107 writes served only RPCs begun after the wait started. 404 of 512 trailer-only writes immediately followed matching DATA. Readiness and client wake times are still missing."
    ]
   },
   {
@@ -21546,6 +21703,56 @@
    "evidence": [
     "a088da2. Replacing a stock request's metadata with a received clone lost its 20 ms timeout on a332b64 until an unrelated header changed. Both routes now use the second call's acceptance time, keep peer_timeout unchanged, drop the handler, return status 4 and release the only service permit. Untouched maps reuse the original timeout.",
     "docs/evidence/sv-09g/ records both reproductions and the peer replay at fed8b67. The four integration suites passed 63 tests. All six peer profiles matched SV-09f by case, direction, transport and status. The mTLS run covers self only. No throughput result."
+   ]
+  },
+  {
+   "id": "SV-09h",
+   "title": "Honor a deadline consumed by synchronous binary logging",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [
+    "SV-09g"
+   ],
+   "read": [
+    "pbrs-grpc/src/server/dispatch.rs",
+    "pbrs-grpc/src/server/router.rs",
+    "pbrs-grpc/src/server/deadline.rs",
+    "pbrs-grpc/tests/server_deadline.rs",
+    "docs/evidence/sv-09g/"
+   ],
+   "write": [
+    "pbrs-grpc/src/server/dispatch.rs",
+    "pbrs-grpc/tests/server_deadline.rs",
+    "docs/evidence/sv-09h/",
+    "docs/gap-audit.md",
+    "CHANGELOG.md"
+   ],
+   "deliverable": "Check that single-service and routed dispatch stop before the interceptor when a synchronous header sink consumes the remaining time.",
+   "accept": [
+    "Test both routes over HTTP/2 with a controlled clock, observe interceptor and handler counts, the exact header and trailer sequence, status and connection reuse.",
+    "Keep the ordinary no-logger path unchanged. Verify deadline, binary logging, serving, RPC and peer compatibility."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "SV-09g"
+   ],
+   "status": "done",
+   "implementer": "Codex",
+   "evidence": [
+    "255b61f. At 11a7f18 a 21 ms logging callback on a 20 ms request let the single-service interceptor run once. The router correctly skipped it. Both now skip it with exactly one status 4 and recover on the connection. See docs/evidence/sv-09h/README.md.",
+    "d8f0a51. docs/evidence/sv-09h/interop.json records 174 passed and 34 unsupported profile observations with no failures or retries across local gRPC and HTTP/2. The result matches the prior profile set. No performance claim."
    ]
   },
   {
@@ -22240,7 +22447,7 @@
     "pbrs-grpc/src/client/call.rs",
     "docs/gap-audit.md"
    ],
-   "deliverable": "Interleave the four measured start offsets on isolated CPUs with the same 80 µs guard. Replay the CL-09p queue and datagram handoff with physical isolation. Separate wake and scheduling delay from queue admission, retain rejected offers and check CPU duty before repeating CL-09m. The original command and limits are in docs/evidence/cl-09p/.",
+   "deliverable": "Locate the handoff delay using send completion and receive entry timestamps. Interleave the four measured start offsets on isolated CPUs with the same 80 µs guard. Replay the CL-09p queue and datagram handoff with physical isolation. Separate wake and scheduling delay from queue admission, retain rejected offers and check CPU duty before repeating CL-09m. The original command and limits are in docs/evidence/cl-09p/.",
    "accept": [
     "Require CPU isolation, throttle counters, randomized windows of at least 10,000 offers, repeated controls, CPU per offer and lag at submit and admission. Report rejected and delayed offers even if the generator alone fails.",
     "Only time RPCs if the generator passes. Recompute lag against each matching RPC p50, keep both deadline policies and all four directions, and verify timeout, cancellation, CPU, stack and retained bytes."
@@ -22260,7 +22467,8 @@
     "The 5b2f316 shared-host control retained 90,000 attempts and measured submission and admission separately. The queue rejected 45 during a 26.524 ms gap. The original and identical datagram controls admitted 60,000/60,000. All nine windows missed the submission p99 limit before handoff. No quota throttles.",
     "Six queue replay tests and nine original controls passed. docs/evidence/cl-09p/ has all attempts and the reproduction commands. Pinned CPUs were shared. No deadline RPC, Tonic or timeout claim. Isolation and downstream checks remain open.",
     "03ec568. docs/evidence/cl-09p/submit.py found 1,399 of 2,336 missed submissions with both the prior submission and timer read on time. Timer read p99 failed in five of nine windows. All nine missed at submission. The observed phase pattern is exploratory.",
-    "6d08194. docs/evidence/cl-09p/phase/ tracked 120,000 measured offers at four offsets without rejections. Of 3,719 misses, 2,793 followed on-time timer reads and prior submissions. All 12 shared-CPU windows missed the p99 limits at submission and admission. No RPC comparison."
+    "6d08194. docs/evidence/cl-09p/phase/ tracked 120,000 measured offers at four offsets without rejections. Of 3,719 misses, 2,793 followed on-time timer reads and prior submissions. All 12 shared-CPU windows missed the p99 limits at submission and admission. No RPC comparison.",
+    "docs/evidence/cl-09p/lag/ replays 210,000 offers across 21 windows. Over 91% of late admissions followed on-time submission with all earlier offers received by due. Handoff alone exceeded 16.6236 µs for 62,887 and 66,184 admissions. Physical isolation and matched-load RPC comparisons remain open."
    ],
    "status": "pending"
   },
@@ -30110,7 +30318,7 @@
     "docs/benchmarks.md",
     "docs/gap-audit.md"
    ],
-   "deliverable": "Identify the reserve and owner behind 15 connection-buffer requests for 1,470,100 bytes at 54 bytes and none at 53 or 55. Separate response framing from stream receive storage and attribute the exact call site before changing the backend.",
+   "deliverable": "Compare incomplete-frame reclamation at a matched offered rate and common p99 limit. Retain the 53, 54 and 55 byte controls and measure reads, ownership lifetime, copies, CPU, allocations and peak memory. Reject changes that increase tail latency or copy large split payloads.",
    "accept": [
     "Reproduce with docs/evidence/sx-server/profile.sh and both Rust servers. Vary payload sizes and framing offsets independently. Test partial headers and DATA, back-to-back frames, many streams, held slices, near-limit frames and shared read buffers.",
     "Measure actual stream bytes, requests, CPU, p50 and p99 across transports. Reject a benchmark-specific capacity, higher retained memory, premature reclamation or weaker limits. Preserve bytes, flow control, cancellation and interop. Keep the current path if the proposed change fails the gates."
@@ -30132,7 +30340,8 @@
    "status": "pending",
    "evidence": [
     "docs/evidence/sx-frame-growth/README.md",
-    "At 7f04d1d line information identified tokio-util framed_impl.rs:220 reserving one byte with the preceding frame held. The 68-byte frame exhausted the buffer 15 times per 30,000 messages at seven offsets. A try_reclaim prototype before split_to reduced requested bytes from 126 to 59 for one plaintext stream. Throughput fell 4.8–11.8% and p99 rose in all four local cells. Rejected. Measure copies and instructions before any new change. Preserve the full cross-peer and resource checks."
+    "At 7f04d1d line information identified tokio-util framed_impl.rs:220 reserving one byte with the preceding frame held. The 68-byte frame exhausted the buffer 15 times per 30,000 messages at seven offsets. A try_reclaim prototype before split_to reduced requested bytes from 126 to 59 for one plaintext stream. Throughput fell 4.8–11.8% and p99 rose in all four local cells. Rejected. Measure copies and instructions before any new change. Preserve the full cross-peer and resource checks.",
+    "docs/evidence/sx-frame-growth/reserve/ attributes the two reserves and screens 42 cases. At d8f0a51 a disposable incomplete-read patch reduced bytes in all four live streaming cells with 19,384,023 timed exchanges and zero errors. Saturated plaintext p99 rose in every pair despite +7.31% paired median throughput. Keep production unchanged. No new Tonic comparison."
    ]
   },
   {

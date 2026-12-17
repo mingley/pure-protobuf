@@ -14,7 +14,7 @@ from statistics import median
 EVIDENCE = Path("docs/evidence")
 SX = Path("bench/sx")
 PROST = "Prost 0.14.4"
-LATEST_KERNEL = ("fed8b67", "kernel-short-payloads")
+LATEST_KERNEL = ("627a9bd", "kernel-neighbor-copies")
 
 
 def require(ok, message):
@@ -82,6 +82,20 @@ def setters():
     with (folder / "samples.csv").open() as f:
         yield from setter_pairs(f, run_path(str(folder / "capture.py"))["cases"], 8, "nested")
     yield from packed()
+
+
+def packed_fixed():
+    """One generated fixed32 field. Keep the independent survey separate."""
+    folder = EVIDENCE / "packed-fixed-shared"
+    study = run_path(str(folder / "compare.py"))
+    first, equal = [study["checked"](folder, mode)[0] for mode in (False, True)]
+    require(first != equal, "reused fixed32 run")
+    for c in study["CASES"]:
+        source, (words, parts), action = c
+        case = f"{source} {words} words in {parts} run(s) {action}"
+        pairs = [(ours[1], peer[1]) for rows in (first, equal)
+                 for ours, peer in zip(rows[c, "fast"], rows[c, "prost"], strict=True)]
+        yield f"{PROST} · fixed32", "Time", case, pairs
 
 
 def small_messages():
@@ -218,7 +232,7 @@ def payloads(include_controls, folder=LATEST_KERNEL[1]):
     if include_controls:
         extra = {(mode, suite): data for mode, suite, _, data in reader["controls"](folder)}
         if folder.name in ("kernel-distinct-payloads", "kernel-payload-lifetime",
-                           "kernel-dictionary-clones", "kernel-short-payloads"):
+                           "kernel-dictionary-clones", "kernel-short-payloads", "kernel-neighbor-copies"):
             allocator = run_path(str(EVIDENCE / "kernel-distinct-payloads/allocator.py"))
             extra["clone", "extras"] += allocator["extra"](folder)
     for mode, suite, _, rows in reader["captures"](folder):
@@ -268,6 +282,7 @@ def view_edits():
 
 def kernel():
     for revision, folder in (LATEST_KERNEL,
+                             ("fed8b67", "kernel-short-payloads"),
                              ("1f71a0b", "kernel-dictionary-clones"),
                              ("80f64fe", "kernel-payload-lifetime"),
                              ("b50394a", "kernel-distinct-payloads"),
@@ -560,7 +575,8 @@ def sx():
 
 def scores():
     result = defaultdict(dict)
-    for suite in (prost, setters, small_messages, string_inputs, kernel, reflection, endpoints, sx):
+    for suite in (prost, setters, packed_fixed, small_messages, string_inputs, kernel,
+                  reflection, endpoints, sx):
         for title, metric, case, pairs in suite():
             group = result[title, metric]
             require(case not in group, f"duplicate case {case}")
@@ -591,6 +607,8 @@ def summary(results):
         row("Google kernel vs C upb 35.1", "google-wire-kernel", measure, groups)
     row(f"Rust bindings vs {PROST}", "generated-rust", "Time",
         [cases for (title, _), cases in results.items() if title == PROST])
+    row(f"Packed fixed32 vs {PROST}", "packed-fixed32", "Time",
+        [results[f"{PROST} · fixed32", "Time"]])
     for side in ("server", "client"):
         row(f"{side.title()} vs Tonic 0.14.6", "grpc-with-the-same-codec", "Throughput",
             [results[f"Tonic 0.14.6 · {side}", "throughput"]])

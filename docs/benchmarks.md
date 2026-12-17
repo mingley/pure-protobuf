@@ -4,15 +4,16 @@
 
 | Comparison | Local result · December 14–16, 2026 |
 | --- | --- |
+| [Read shared fixed32 vs Prost](evidence/packed-fixed-shared/README.md) | Parse and sum 64 KiB in **2.93 µs** vs 22.05 µs. All 80 fixed32 cases cleared 1.5× in 16 elapsed-time pairs. |
 | [Rust bindings vs Prost](benchmarks/README.md#generated-rust) | 70 pbrs wins, 60 Prost wins, 10 mixed |
 | [gRPC vs Tonic](benchmarks/README.md#grpc-with-the-same-codec) | Both endpoints, plaintext unary at eight in flight, 82,023 vs 47,400 RPC/s with p99 of 259 vs 456 µs |
 | [SX workloads](benchmarks/README.md#sx-workloads) | 34/50 measured against Rust peers, pending full same-host runs |
-| [Google kernel · parse CPU vs C upb](benchmarks/README.md#google-wire-kernel) | 2.39× for 256 booleans, 1.26× for 120 mixed-width integers and 0.45× for 256 fixed64 values |
-| [Google kernel · deep clone CPU vs C upb](evidence/kernel-short-payloads/README.md) | 5.18× for 256 fixed64 values. For 1,024 eight-byte values, 1.58× with draws from 32 labels, 0.35× with 512 pairs and 0.24× with all distinct |
+| [Google kernel · parse CPU vs C upb](benchmarks/README.md#google-wire-kernel) | 2.37× for 256 booleans, 1.25× for 120 mixed-width integers and 0.45× for 256 fixed64 values |
+| [Google kernel · deep clone CPU vs C upb](evidence/kernel-neighbor-copies/README.md) | 5.28× for 256 fixed64 values. For 1,024 eight-byte values, 1.58× with draws from 32 labels, 0.37× with 512 pairs and 0.24× with all distinct |
 | [Reflection vs prost-reflect](benchmarks/README.md#reflection) | 16 ignored fields took 2,729 vs 1,242 ns p50 |
 | [Setup costs](benchmarks/README.md#changes-since-the-endpoint-benchmarks) | [Repeated unary calls](evidence/cl-09e/README.md) used 13.43 → 12.03 client allocations per RPC at eight in flight |
 
-[**1.5× coverage by peer**](benchmarks/README.md#target-coverage) · [57 parses and 57 clones](evidence/kernel-short-payloads/table.md) · [Clone with jemalloc](evidence/kernel-short-payloads/allocator.md) · [Write](evidence/kernel-packed-writes/int64-size/README.md) · [Packed IDs](evidence/packed-first-write-20261216/README.md) · [Setter tradeoff](evidence/packed-inline-20261216/README.md) · [Nested builders](evidence/child-setters/README.md) · [Upload buffers](evidence/cl-09c/README.md)
+[**1.5× coverage by peer**](benchmarks/README.md#target-coverage) · [57 parses and 57 clones](evidence/kernel-neighbor-copies/table.md) · [Clone with jemalloc](evidence/kernel-neighbor-copies/allocator.md) · [Write](evidence/kernel-packed-writes/int64-size/README.md) · [Packed IDs](evidence/packed-first-write-20261216/README.md) · [Setter tradeoff](evidence/packed-inline-20261216/README.md) · [Nested builders](evidence/child-setters/README.md) · [Upload buffers](evidence/cl-09c/README.md)
 
 ## SX results
 
@@ -31,7 +32,9 @@ With one TLS stream in flight,
 Tonic led 24,084 to 23,233 exchanges/s. Both the codec and server vary.
 A [follow-up buffer experiment](evidence/sx-frame-growth/README.md)
 cut requested bytes but lost throughput in all four stream workloads.
-We kept the original decoder.
+A [second trial](evidence/sx-frame-growth/reserve/live/README.md)
+saved 67 B per single-flight plaintext exchange, but saturated
+plaintext p99 rose in all four pairs. We kept the original decoder.
 
 [The pbrs-grpc client at `c360bdf`](evidence/sx-client/README.md)
 led Tonic in **7/8 paired throughput medians** and raw h2 in **3/8**
@@ -99,6 +102,8 @@ also remains open.
 [Earlier codec results](evidence/sx-count-read/README.md#standard-sx-results) ·
 [Cost of reading the packed counts](evidence/sx-record-counts/README.md)
 
+[Server writes during handler waits](evidence/rx-10v/worker/README.md) · [Client load generator delays](evidence/cl-09p/lag/README.md) · [Kernel allocation profiles](evidence/kernel-distinct-owners/README.md)
+
 ## Cost of a new RPC and a packed message
 
 **December 16, 2026 · local dev-loop** · [gRPC compatibility checks](evidence/sv-09a/README.md#compatibility-checks)
@@ -123,20 +128,20 @@ also remains open.
 | [Cycle through 256 fixed64 values](evidence/kernel-indexed-set/held/README.md) | 4.20 ns | 2.00 ns | CPU per edit holding one mutable view. Typed C upb took 1.39 ns. |
 | [Replace the first of 256 fixed64](evidence/kernel-indexed-set/README.md) | 101.25 ns | 3.55 ns | CPU per edit through Google-generated bindings. Typed C upb took 1.63 ns. |
 | [Kernel parse](evidence/kernel-packed-decode/short-tail/README.md), 64 one-byte int64s | 259 ns | 201 ns | CPU per fresh parse and drop. C upb used 199 ns. At 256 values Rust reached 1.42× C. |
-| [Parse 1,024 empty byte strings](evidence/kernel-short-payloads/table.md) | 520 ns | 518 ns | C upb took 9,780 ns. Rust reached 1.5× in 48/48 pairs. |
-| [Parse 1,024 × 8 B, 26 distinct](evidence/kernel-short-payloads/table.md) | 4,922 ns | 4,923 ns | C upb took 10,208 ns. Rust reached 1.5× in 46/48 pairs. |
-| [Parse 1,024 × 8 B, draws from 32 labels](evidence/kernel-short-payloads/table.md) | 5,235 ns | 5,103 ns | C upb took 10,287 ns. Rust reached 1.5× in 47/48 pairs. |
-| [Parse 1,024 × 8 B, all distinct](evidence/kernel-short-payloads/table.md) | 22,137 ns | 22,458 ns | C upb took 10,144 ns. Rust reached 1.5× in 0/48 pairs. |
-| [Parse 1,024 values, every eighth empty](evidence/kernel-short-payloads/table.md) | 20,304 ns | 20,556 ns | C upb took 10,356 ns. Rust reached 1.5× in 0/48 pairs. |
-| [Clone 1,024 × 8 B, 26 distinct](evidence/kernel-short-payloads/table.md) | 3,284 ns | 3,344 ns | C upb took 6,555 ns. Rust reached 1.5× in 46/48 pairs. |
-| [Clone 1,024 × 8 B, draws from 32 labels](evidence/kernel-short-payloads/table.md) | 4,146 ns | 4,141 ns | C upb took 6,585 ns. Rust reached 1.5× in 39/48 pairs. |
-| [Clone 1,024 × 8 B, all distinct](evidence/kernel-short-payloads/table.md) | 30,335 ns | 27,464 ns | C upb took 6,554 ns. Rust reached 1.5× in 0/48 pairs. |
-| [Clone 1,024 × 8 B, 512 adjacent pairs](evidence/kernel-short-payloads/table.md) | 19,254 ns | 19,151 ns | C upb took 6,666 ns. Rust reached 1.5× in 0/48 pairs. |
-| [Clone 256 fixed64 values](evidence/kernel-short-payloads/table.md) | 181 ns | 182 ns | C upb took 942 ns. Rust reached 1.5× in 48/48 pairs. |
-| [Parse 256 fixed64 values](evidence/kernel-short-payloads/table.md) | 213 ns | 214 ns | C upb took 96 ns. Rust reached 1.5× in 0/48 pairs. |
+| [Parse 1,024 empty byte strings](evidence/kernel-neighbor-copies/table.md) | 519 ns | 520 ns | C upb took 9,775 ns. Rust reached 1.5× in 48/48 pairs. |
+| [Parse 1,024 × 8 B, 26 distinct](evidence/kernel-neighbor-copies/table.md) | 4,900 ns | 4,890 ns | C upb took 10,115 ns. Rust reached 1.5× in 47/48 pairs. |
+| [Parse 1,024 × 8 B, draws from 32 labels](evidence/kernel-neighbor-copies/table.md) | 5,046 ns | 5,080 ns | C upb took 10,089 ns. Rust reached 1.5× in 47/48 pairs. |
+| [Parse 1,024 × 8 B, all distinct](evidence/kernel-neighbor-copies/table.md) | 21,789 ns | 21,937 ns | C upb took 10,017 ns. Rust reached 1.5× in 0/48 pairs. |
+| [Parse 1,024 values, every eighth empty](evidence/kernel-neighbor-copies/table.md) | 20,117 ns | 20,054 ns | C upb took 10,156 ns. Rust reached 1.5× in 0/48 pairs. |
+| [Clone 1,024 × 8 B, 26 distinct](evidence/kernel-neighbor-copies/table.md) | 3,251 ns | 3,259 ns | C upb took 6,613 ns. Rust reached 1.5× in 48/48 pairs. |
+| [Clone 1,024 × 8 B, draws from 32 labels](evidence/kernel-neighbor-copies/table.md) | 4,058 ns | 4,065 ns | C upb took 6,523 ns. Rust reached 1.5× in 43/48 pairs. |
+| [Clone 1,024 × 8 B, all distinct](evidence/kernel-neighbor-copies/table.md) | 27,351 ns | 27,408 ns | C upb took 6,572 ns. Rust reached 1.5× in 0/48 pairs. |
+| [Clone 1,024 × 8 B, 512 adjacent pairs](evidence/kernel-neighbor-copies/table.md) | 19,036 ns | 17,491 ns | C upb took 6,538 ns. Rust reached 1.5× in 0/48 pairs. |
+| [Clone 256 fixed64 values](evidence/kernel-neighbor-copies/table.md) | 176 ns | 177 ns | C upb took 935 ns. Rust reached 1.5× in 48/48 pairs. |
+| [Parse 256 fixed64 values](evidence/kernel-neighbor-copies/table.md) | 208 ns | 211 ns | C upb took 96 ns. Rust reached 1.5× in 0/48 pairs. |
 
 Against [C upb 35.1](benchmarks/README.md#google-wire-kernel), pbrs
-led on booleans at 2.39× for parse and 1.82× for write. Both fixed-width
+led on booleans at 2.37× for parse and 1.82× for write. Both fixed-width
 writes were close. C led on mixed messages.
 [Six fixed64 loops](evidence/kernel-fixed-storage/fixed64/README.md)
 lost every pair against the existing Rust loop. The minimum target is 1.5× on each.

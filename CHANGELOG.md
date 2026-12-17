@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Generated parsers can now share [large packed fixed-width fields](docs/evidence/packed-fixed-shared/README.md)
+  with `parse_bytes` input. Parsing and summing 64 KiB of shared fixed32
+  dropped from 4.22 to 2.93 µs of local CPU. Sharing can keep a larger
+  backing allocation alive. Upgrade the runtime with regenerated bindings.
+- The Google Rust kernel now specializes [adjacent repeated bytes](docs/evidence/kernel-neighbor-copies/README.md)
+  and strings during deep clone. With 512 pairs of eight-byte values,
+  local CPU fell from 19.04 to 17.49 µs on glibc. C upb took 6.54 µs.
+  Distinct strings still require individual buffers.
+- A single gRPC service now skips the interceptor if
+  [synchronous header logging](docs/evidence/sv-09h/README.md) consumes
+  the remaining deadline, matching router behavior.
 - pbrs-grpc now honors a [timeout copied by an interceptor](docs/evidence/sv-09g/README.md)
   even when no other header changes. Both single services and routers
   measure the copied timeout from the current request's arrival and

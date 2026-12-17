@@ -2,7 +2,7 @@
 
 [**Performance at a glance**](README.md) · [Detailed results](../benchmarks.md) · [Measurement rules](../benchmark-contract.md)
 
-[Rebuild the Google kernel comparison](../evidence/kernel-short-payloads/README.md#rebuild-the-comparison) · [57 parses and 57 deep clones](../evidence/kernel-short-payloads/table.md)
+[Rebuild the Google kernel comparison](../evidence/kernel-neighbor-copies/README.md#rebuild-the-comparison) · [57 parses and 57 deep clones](../evidence/kernel-neighbor-copies/table.md)
 
 ## Find the largest gaps
 
@@ -47,23 +47,38 @@ python3 -B "$d/varints/timing.py" "$d/int64-size/repeat/a"
 
 ## Replay the source measurements
 
-For the [latest Google-generated parse and clone comparison](../evidence/kernel-short-payloads/README.md),
+Replay the [fixed32 comparison](../evidence/packed-fixed-shared/README.md#reproduce)
+and [SX buffer trial](../evidence/sx-frame-growth/reserve/live/README.md#replay)
+separately. The latter compares two pbrs builds.
+
+```sh
+d=docs/evidence/packed-fixed-shared
+python3 -B "$d/test_compare.py"
+python3 -B "$d/compare.py" | diff -u "$d/table.md" -
+python3 -B "$d/compare.py" --equal | diff -u "$d/equal.md" -
+d=docs/evidence/sx-frame-growth/reserve/live
+python3 -B "$d/check.py" | diff -u "$d/table.md" -
+```
+
+For the [latest Google-generated parse and clone comparison](../evidence/kernel-neighbor-copies/README.md),
 check both builds, the second clone, longer and allocator controls,
 profiles and transfers. The [deadline checks](../evidence/sv-09f/README.md),
-[server worker measurements](../evidence/rx-10v/wake/README.md),
-[offer generator](../evidence/cl-09p/phase/README.md) and
+[server worker measurements](../evidence/rx-10v/worker/README.md),
+[offer generator](../evidence/cl-09p/lag/README.md) and
 [packed edits](../evidence/sx-packed-replay/README.md) also
 have offline replays. Their diagnostic results leave the standard SX
 and RPC scores unchanged.
 
 ```sh
 d=docs/evidence/kernel-byte-payloads
-p=docs/evidence/kernel-short-payloads
+p=docs/evidence/kernel-neighbor-copies
 python3 -B "$d/verify.py" "$p"
 python3 -B "$d/check_ownership.py" "$p/ownership"
 prev=docs/evidence/kernel-dictionary-clones
 python3 -B "$prev/memory.py" "$p"
 python3 -B "$p/check.py"
+python3 -B docs/evidence/kernel-distinct-owners/test_check.py
+python3 -B docs/evidence/kernel-distinct-owners/check.py | diff -u docs/evidence/kernel-distinct-owners/table.md -
 python3 -B "$p/pairs.py" | diff -u "$p/pairs.md" -
 python3 -B "$prev/spread.py" "$p/spread.jsonl" | diff -u "$p/spread.md" -
 python3 -B docs/evidence/kernel-payload-lifetime/widths.py "$p/widths.jsonl" | diff -u "$p/widths.md" -
@@ -71,6 +86,8 @@ python3 -B docs/evidence/kernel-empty-clone-control/check.py
 bash docs/evidence/kernel-empty-clone-control/widths/replay.sh
 python3 -B docs/evidence/sv-09f/check.py
 python3 -B docs/evidence/cl-09p/phase/test_phase.py
+python3 -B docs/evidence/cl-09p/lag/test_lag.py
+python3 -B docs/evidence/rx-10v/worker/test_worker.py
 python3 -B docs/evidence/rx-10v/wake/test_wake.py
 python3 -B docs/evidence/sx-packed-replay/check.py docs/evidence/sx-packed-replay
 
