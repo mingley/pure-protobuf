@@ -153,6 +153,18 @@ New lazy child setters call `LazyMsg::set_owned`. Code regenerated with
 this change requires a runtime newer than `pbrs 0.2.4`. Existing generated
 setters continue to work with the updated runtime.
 
+### Parse large fixed-width arrays
+
+If you already have a `Bytes` frame, use `parse_bytes`. A packed
+fixed-width field can share its first run when it holds at least 32 KiB
+and covers at least a quarter of the input. Reading or editing values
+can still allocate. A retained slice can keep a larger backing buffer
+alive. Use `parse(&frame)` for a private copy of the run when that
+lifetime matters. [Compare time and memory](../evidence/packed-fixed-shared/README.md).
+
+Regenerated parsers use `append_fixed_span` and require a runtime newer
+than `pbrs 0.2.4`. Older generated code still works on the new runtime.
+
 ### Append repeated values
 
 For a message like [`Ids`](../../proto/codec_cases.proto) with
