@@ -1,0 +1,10 @@
+--- a/pbrs-grpc/src/h2_backend/codec/framed_read.rs
++++ b/pbrs-grpc/src/h2_backend/codec/framed_read.rs
+@@ -615,3 +615,6 @@
+         let target = INITIAL_READ_BUFFER_CAPACITY.saturating_sub(src.len());
+-        src.reserve(needed.max(target));
++        // Keep room for the next read if the existing buffer permits it.
++        if !src.try_reclaim(needed.saturating_add(1)) {
++            src.reserve(needed.max(target));
++        }
+     }
