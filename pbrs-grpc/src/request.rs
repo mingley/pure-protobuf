@@ -2865,7 +2865,7 @@ impl<T> Response<T> {
         limits: Option<MessageLimits>,
         send_buffer_size: Option<usize>,
     ) {
-        self.path = path.map(HttpStr::into_cow);
+        self.path = path;
         self.gzip_level = gzip_level;
         self.compresses_outbound = compresses_outbound;
         self.accepts_gzip = accepts_gzip;
@@ -3492,7 +3492,7 @@ mod tests {
             request.set_lazy_extensions(crate::lazy_ext::LazyExt::from_extensions(map));
             assert!(request.extensions.get().get::<TcpConnectInfo>().is_none());
             assert!(request.extensions.get().get::<TlsConnectInfo>().is_none());
-            request.set_http(None, Some(super::HttpStr::from_static(scheme)), None);
+            request.set_http(None, Some(super::HttpStr::Borrowed(scheme)), None);
             assert_eq!(request.extensions().get::<u8>(), Some(&7));
             if scheme == "https" {
                 assert!(request.extensions().get::<TcpConnectInfo>().is_none());
@@ -3581,7 +3581,7 @@ mod tests {
             PeerIdentity::from_der_certs([b"transport-leaf"]),
         );
         request.set_lazy_extensions(crate::lazy_ext::LazyExt::from_extensions(map));
-        request.set_http(None, Some(super::HttpStr::from_static("https")), None);
+        request.set_http(None, Some(super::HttpStr::Borrowed("https")), None);
         assert_eq!(
             request.extensions().get::<TcpConnectInfo>(),
             Some(&user_tcp)
@@ -3603,7 +3603,7 @@ mod tests {
             request.remote_addr = Some("127.0.0.1:12345".parse().expect("peer"));
             request.local_addr = Some("127.0.0.1:443".parse().expect("local"));
             request.peer_identity = identity.clone();
-            request.set_http(None, Some(super::HttpStr::from_static("https")), None);
+            request.set_http(None, Some(super::HttpStr::Borrowed("https")), None);
             let first = request
                 .extensions()
                 .get::<TlsConnectInfo>()
@@ -3640,7 +3640,7 @@ mod tests {
         ));
         request.remote_addr = Some("127.0.0.1:12345".parse().expect("peer"));
         request.peer_identity = PeerIdentity::from_der_certs([b"transport-leaf"]);
-        request.set_http(None, Some(super::HttpStr::from_static("https")), None);
+        request.set_http(None, Some(super::HttpStr::Borrowed("https")), None);
         let info = request
             .extensions()
             .get::<TlsConnectInfo>()
@@ -3664,7 +3664,7 @@ mod tests {
         let mut request = Request::new(());
         request.remote_addr = Some("127.0.0.1:12345".parse().expect("peer"));
         request.set_lazy_extensions(crate::lazy_ext::LazyExt::from_extensions(map));
-        request.set_http(None, Some(super::HttpStr::from_static("http")), None);
+        request.set_http(None, Some(super::HttpStr::Borrowed("http")), None);
         assert!(request.extensions().get::<Context>().is_some());
         assert!(request.extensions().get::<TcpConnectInfo>().is_some());
         assert_eq!(clones.load(std::sync::atomic::Ordering::Relaxed), 0);

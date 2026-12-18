@@ -665,11 +665,6 @@ a successful run; qualification needs their results at the measured revision.
   callers cannot move or destroy it while a guard or waiter borrows it.
   Linux private WAIT/WAKE operations use that address only during the syscall.
   Non-Linux targets use the standard mutex and do not compile these syscalls.
-- `server::rpc::InboundRpc::from_rpc` allocates `MaybeUninit<Self>`, then
-  writes every field exactly once with an initialized value before
-  `assume_init`. Raw writes do not call user code or panic. Feature-gated
-  fields must be initialized under the same feature condition as their
-  declarations. Adding a field requires updating this initializer.
 - `rpc_cancel::RpcCancel` always initializes its `ManuallyDrop<Arc<_>>`.
   Its Drop implementation extracts that Arc exactly once. Recycling requires
   zero remaining sender handles and an Arc strong count of one, so no waiter
@@ -694,10 +689,9 @@ a successful run; qualification needs their results at the measured revision.
   reconstruct them without a thread-local pool. Decoder replay attaches the
   response/trailer map before the frame can move between workers. Stock
   classification validates every required field, not a remembered pointer.
-  `HttpStr` owns its allocation when capacity is
-  nonzero; otherwise it borrows static or empty bytes. The gRPC prefix helper
-  initializes all five bytes before extending the buffer length. Their focused
-  Miri tests cover valid inputs; they do not prove every caller invariant.
+  The gRPC prefix helper initializes all five bytes before extending the
+  buffer length. Focused Miri tests cover valid inputs. Callers still need
+  to uphold these invariants.
 
 ### Embedded stream slots and outbound owners
 

@@ -9,7 +9,7 @@ use super::accept::{IncomingAccept, PeerCred};
 #[allow(unused_imports, reason = "intra-doc links resolve against these names")]
 use super::dispatch::Service;
 use super::drain::{CancelOnDrop, ResponseWriter, hold_cancel, notify_deadline, run_handler};
-use super::http_name::HttpStr;
+use super::http_name::{self, HttpStr};
 use super::router::split_path;
 use crate::codec::CodecMessage;
 use crate::compression::CompressionAlgorithm;
@@ -27,6 +27,8 @@ use crate::telemetry::{
 use crate::tls::PeerIdentity;
 use crate::transport::h2::{RecvStream, SendResponse};
 use crate::wire::{WireStream, read_one_message, send_trailers_only};
+#[cfg(feature = "grpc-web")]
+use futures_util::future::Either;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -685,17 +687,14 @@ impl Rpc {
     /// .await;
     /// # }
     /// ```
-    pub async fn unary<Req, Resp, F, Fut>(self, handler: F)
+    pub fn unary<Req, Resp, F, Fut>(self, handler: F) -> impl Future<Output = ()>
     where
         Req: CodecMessage,
         Resp: CodecMessage,
         F: FnOnce(Request<Req>) -> Fut,
         Fut: Future<Output = Result<Response<Resp>, Status>>,
     {
-        self.run_unary_request(handler)
-            .await
-            .write(ResponseWriter::unary)
-            .await;
+        self.serve_request(handler, InboundRpc::read_unary, ResponseWriter::unary)
     }
 
     /// Serve a client-streaming method: many request messages, one response.
@@ -728,9 +727,7 @@ impl Rpc {
             ));
             return;
         }
-        self.run_streaming_request(handler)
-            .await
-            .write(ResponseWriter::unary)
+        self.serve_request(handler, InboundRpc::read_streaming, ResponseWriter::unary)
             .await;
     }
 
@@ -757,17 +754,14 @@ impl Rpc {
     /// .await;
     /// # }
     /// ```
-    pub async fn server_streaming<Req, Resp, F, Fut>(self, handler: F)
+    pub fn server_streaming<Req, Resp, F, Fut>(self, handler: F) -> impl Future<Output = ()>
     where
         Req: CodecMessage,
         Resp: CodecMessage + Send,
         F: FnOnce(Request<Req>) -> Fut,
         Fut: Future<Output = Result<Response<Streaming<Resp>>, Status>>,
     {
-        self.run_unary_request(handler)
-            .await
-            .write(ResponseWriter::stream)
-            .await;
+        self.serve_request(handler, InboundRpc::read_unary, ResponseWriter::stream)
     }
 
     /// Serve a bidirectional-streaming method.
@@ -805,16 +799,12 @@ impl Rpc {
             self.reject(Status::unimplemented(
                 "gRPC-Web supports unary and server-streaming methods",
             ));
-            return BidiDrive::Done;
+            return Either::Left(std::future::ready(()));
         }
-        // Build the read before the future to avoid capturing a second Rpc.
-        let read = self.run_streaming_request(handler);
-        let fut = async move {
-            read.await.write(ResponseWriter::stream).await;
-        };
+        let fut = self.serve_request(handler, InboundRpc::read_streaming, ResponseWriter::stream);
         #[cfg(feature = "grpc-web")]
         {
-            BidiDrive::Run { fut }
+            Either::Right(fut)
         }
         #[cfg(not(feature = "grpc-web"))]
         {
@@ -822,48 +812,21 @@ impl Rpc {
         }
     }
 
-    /// Read the single request message, then run `handler` under the deadline.
-    fn run_unary_request<Req, T, F, Fut>(mut self, handler: F) -> impl Future<Output = Prepared<T>>
-    where
-        Req: CodecMessage,
-        F: FnOnce(Request<Req>) -> Fut,
-        Fut: Future<Output = Result<T, Status>>,
-    {
-        // Move the request record before constructing the read future. An
-        // async fn would retain another Rpc-sized argument slot until its
-        // first poll even though the live state already belongs on the heap.
-        let hook = self.response_interceptor.take();
-        let retain_path = self.observer.is_some() || hook.is_some();
-        let mut inbound = InboundRpc::from_rpc(self);
-        async move {
-            // Box the read here, in a synchronous helper, so this future stores
-            // a pointer instead of the read state machine.
-            let outcome = read_unary_fut(&mut inbound, handler, retain_path).await;
-            inbound.into_prepared(outcome, hook)
-        }
-    }
-
-    /// Hand the request stream to `handler`, under the deadline.
-    fn run_streaming_request<Req, T, F, Fut>(
+    // The service boxes the selected method once. Construct the request
+    // record before the future so it does not capture another Rpc. Reading
+    // and writing suspend in turn and can share that allocation.
+    fn serve_request<F, T>(
         mut self,
         handler: F,
-    ) -> impl Future<Output = Prepared<T>>
-    where
-        Req: CodecMessage + Send + 'static,
-        F: FnOnce(Request<Streaming<Req>>) -> Fut,
-        Fut: Future<Output = Result<T, Status>>,
-    {
-        // `Rpc` is 960 bytes. An `async fn` keeps that argument in the
-        // generator and the connection task copies it on every resume.
-        // Move it into the heap before the future is built.
+        read: impl AsyncFnOnce(&mut InboundRpc, F, bool) -> Result<Response<T>, Status>,
+        send: impl AsyncFnOnce(&ResponseWriter, Response<T>, SendResponse, &CallLabels<'_>) -> Status,
+    ) -> impl Future<Output = ()> {
         let hook = self.response_interceptor.take();
         let retain_path = self.observer.is_some() || hook.is_some();
         let mut inbound = InboundRpc::from_rpc(self);
         async move {
-            let outcome = read_streaming_fut(&mut inbound, handler, retain_path).await;
-            // The writer consumes the result immediately. Keep the read future
-            // boxed but avoid allocating another box for the handoff.
-            inbound.into_prepared(outcome, hook)
+            let outcome = read(&mut inbound, handler, retain_path).await;
+            inbound.into_prepared(outcome, hook).write(send).await;
         }
     }
 }
@@ -937,7 +900,7 @@ impl<T> Prepared<Response<T>> {
             });
             let labels = match &path {
                 Some(path) if writer.observer.is_some() => {
-                    CallLabels::new(path.as_str(), None, CallRole::Server)
+                    CallLabels::new(path, None, CallRole::Server)
                 }
                 _ => CallLabels::UNLABELED_SERVER,
             };
@@ -962,11 +925,7 @@ impl<T> Prepared<Response<T>> {
     }
 }
 
-/// Request fields that used to live in the RPC future across every await.
-///
-/// Keeping them behind a pointer is what makes dispatch futures small enough
-/// to poll on the connection task without copying a multi-kilobyte state
-/// machine onto the heap for each call.
+/// Request state consumed when the handler hands off to the writer.
 struct InboundRpc {
     respond: SendResponse,
     config: Arc<ServerConfig>,
@@ -985,7 +944,6 @@ struct InboundRpc {
     path: Option<HttpStr>,
     timeout: Option<Duration>,
     peer_timeout: Option<Duration>,
-    rpc_timeout: Option<Duration>,
     peer_accepts_gzip: bool,
     peer_accepts_deflate: bool,
     #[cfg(feature = "zstd")]
@@ -1000,15 +958,13 @@ struct InboundRpc {
     call_start: tokio::time::Instant,
     owned_labels: Option<OwnedCallLabels>,
     deadline: Option<tokio::time::Instant>,
-    prefer_gzip: bool,
-    limits: MessageLimits,
     // Own cancellation before the first handler poll, including when the
     // connection abandons this record before a Prepared response exists.
     cancel_tx: CancelOnDrop,
 }
 
 impl InboundRpc {
-    fn from_rpc(rpc: Rpc) -> Box<Self> {
+    fn from_rpc(rpc: Rpc) -> Self {
         // Each request header is read once. Timeout, accept-encoding, and
         // grpc-encoding feed the deadline and the compression decision.
         let (peer_accepts_gzip, peer_accepts_deflate, enc_token, _) = if rpc.stock_facts.classified
@@ -1018,15 +974,14 @@ impl InboundRpc {
             crate::wire::headers::request_facts(rpc.metadata.all_headers())
         };
         let peer_timeout = rpc.peer_timeout();
-        let rpc_timeout = rpc.rpc_timeout();
         let timeout = rpc.effective_timeout();
         let deadline = rpc.deadline_for_timeout(timeout);
-        let authority = rpc
-            .authority()
-            .map(|value| HttpStr::adopt(value, crate::h2_backend::server::leaked_authority(value)));
-        let scheme = rpc.scheme().map(HttpStr::from_scheme);
+        let authority = rpc.authority().map(|value| {
+            http_name::adopt(value, crate::h2_backend::server::leaked_authority(value))
+        });
+        let scheme = rpc.scheme().map(http_name::from_scheme);
         let path_text = rpc.path();
-        let path = Some(HttpStr::adopt(
+        let path = Some(http_name::adopt(
             path_text,
             crate::h2_backend::server::leaked_path(path_text),
         ));
@@ -1041,17 +996,7 @@ impl InboundRpc {
         };
         let request_codec = crate::wire::inbound_codec_from_token(enc_token);
         let encoding = enc_token.map(str::to_owned);
-        let observer = &rpc.observer;
-        let channelz_server = rpc.channelz_server;
-        let channelz_socket = rpc.channelz_socket;
-        #[cfg(feature = "grpc-web")]
-        let web = rpc.web;
-        let call_start = if observer.is_some() {
-            rpc.accepted_at
-        } else {
-            call_start_instant(false)
-        };
-        let owned_labels = observer.as_ref().map(|_| {
+        let owned_labels = rpc.observer.as_ref().map(|_| {
             CallLabels::new(
                 path.as_deref().unwrap_or(""),
                 authority.as_deref(),
@@ -1061,103 +1006,53 @@ impl InboundRpc {
         });
         start_call(
             &rpc.call_cancel,
-            observer.as_deref(),
+            rpc.observer.as_deref(),
             owned_labels
                 .as_ref()
                 .map(|labels| labels.as_borrowed())
                 .as_ref(),
-            channelz_server,
-            channelz_socket,
+            rpc.channelz_server,
+            rpc.channelz_socket,
         );
-        let Rpc {
-            accepted_at: _,
-            accepted_peer_timeout: _,
-            call_cancel,
-            request,
-            respond,
-            config,
-            remote_addr,
-            local_addr,
-            peer_identity,
-            peer_cred,
-            transport_scheme: _,
+        Self {
+            respond: rpc.respond,
+            config: rpc.config,
+            recv: Some(rpc.request.into_body()),
+            remote_addr: rpc.remote_addr,
+            local_addr: rpc.local_addr,
+            peer_identity: rpc.peer_identity,
+            peer_cred: rpc.peer_cred,
+            extensions: rpc.extensions,
+            metadata: rpc.metadata,
+            diagnostic_config: rpc.diagnostic_config,
+            byte_budget: rpc.byte_budget,
+            binlog: rpc.binlog,
+            authority,
+            scheme,
+            path,
+            timeout,
+            peer_timeout,
+            peer_accepts_gzip,
+            peer_accepts_deflate,
+            #[cfg(feature = "zstd")]
+            peer_accepts_zstd,
+            request_codec,
+            encoding,
+            observer: rpc.observer,
+            channelz_server: rpc.channelz_server,
+            channelz_socket: rpc.channelz_socket,
             #[cfg(feature = "grpc-web")]
-                web: _,
-            extensions,
-            metadata,
-            metadata_borrowed_mut: _,
-            diagnostic_config,
-            timeout: _,
-            response_interceptor: _,
-            byte_budget,
-            observer,
-            binlog,
-            channelz_server: _,
-            channelz_socket: _,
-            stock_facts: _,
-        } = rpc;
-        // Take the body before the inbound struct is built. Leaving the
-        // request inside that literal copied all 248 bytes into the
-        // aggregate and then again into the box.
-        let recv = Some(request.into_body());
-        let limits = config.limits();
-        let prefer_gzip = config.compresses_outbound();
-        let cancel_tx = CancelOnDrop::new(call_cancel);
-        // The record is 624 bytes. `Box::new` built it on the stack and
-        // copied it. Each field is written into the allocation instead.
-        #[allow(unsafe_code, reason = "initialize the call record in its allocation")]
-        let boxed = {
-            let mut boxed = Box::<Self>::new_uninit();
-            let ptr = std::mem::MaybeUninit::as_mut_ptr(&mut *boxed);
-            // SAFETY: every field is written before `assume_init`. The
-            // writes move initialized values; none of them panics.
-            unsafe {
-                std::ptr::addr_of_mut!((*ptr).respond).write(respond);
-                std::ptr::addr_of_mut!((*ptr).config).write(config);
-                std::ptr::addr_of_mut!((*ptr).recv).write(recv);
-                std::ptr::addr_of_mut!((*ptr).remote_addr).write(remote_addr);
-                std::ptr::addr_of_mut!((*ptr).local_addr).write(local_addr);
-                std::ptr::addr_of_mut!((*ptr).peer_identity).write(peer_identity);
-                std::ptr::addr_of_mut!((*ptr).peer_cred).write(peer_cred);
-                std::ptr::addr_of_mut!((*ptr).extensions).write(extensions);
-                std::ptr::addr_of_mut!((*ptr).metadata).write(metadata);
-                std::ptr::addr_of_mut!((*ptr).diagnostic_config).write(diagnostic_config);
-                std::ptr::addr_of_mut!((*ptr).byte_budget).write(byte_budget);
-                std::ptr::addr_of_mut!((*ptr).binlog).write(binlog);
-                std::ptr::addr_of_mut!((*ptr).authority).write(authority);
-                std::ptr::addr_of_mut!((*ptr).scheme).write(scheme);
-                std::ptr::addr_of_mut!((*ptr).path).write(path);
-                std::ptr::addr_of_mut!((*ptr).timeout).write(timeout);
-                std::ptr::addr_of_mut!((*ptr).peer_timeout).write(peer_timeout);
-                std::ptr::addr_of_mut!((*ptr).rpc_timeout).write(rpc_timeout);
-                std::ptr::addr_of_mut!((*ptr).peer_accepts_gzip).write(peer_accepts_gzip);
-                std::ptr::addr_of_mut!((*ptr).peer_accepts_deflate).write(peer_accepts_deflate);
-                #[cfg(feature = "zstd")]
-                std::ptr::addr_of_mut!((*ptr).peer_accepts_zstd).write(peer_accepts_zstd);
-                std::ptr::addr_of_mut!((*ptr).request_codec).write(request_codec);
-                std::ptr::addr_of_mut!((*ptr).encoding).write(encoding);
-                std::ptr::addr_of_mut!((*ptr).observer).write(observer);
-                std::ptr::addr_of_mut!((*ptr).channelz_server).write(channelz_server);
-                std::ptr::addr_of_mut!((*ptr).channelz_socket).write(channelz_socket);
-                #[cfg(feature = "grpc-web")]
-                std::ptr::addr_of_mut!((*ptr).web).write(web);
-                std::ptr::addr_of_mut!((*ptr).call_start).write(call_start);
-                std::ptr::addr_of_mut!((*ptr).owned_labels).write(owned_labels);
-                std::ptr::addr_of_mut!((*ptr).deadline).write(deadline);
-                std::ptr::addr_of_mut!((*ptr).prefer_gzip).write(prefer_gzip);
-                std::ptr::addr_of_mut!((*ptr).limits).write(limits);
-                std::ptr::addr_of_mut!((*ptr).cancel_tx).write(cancel_tx);
-                boxed.assume_init()
-            }
-        };
-        boxed
+            web: rpc.web,
+            call_start: rpc.accepted_at,
+            owned_labels,
+            deadline,
+            cancel_tx: CancelOnDrop::new(rpc.call_cancel),
+        }
     }
 
-    // Take the existing box so the writer can move out the response fields
-    // without first copying the entire inbound record onto the poll stack.
     #[inline(always)]
     fn into_prepared<T>(
-        self: Box<Self>,
+        self,
         outcome: Result<T, Status>,
         hook: Option<crate::interceptor::ResponseHook>,
     ) -> Prepared<T> {
@@ -1196,7 +1091,7 @@ impl InboundRpc {
             writer: ResponseWriter {
                 wire,
                 deadline: self.deadline,
-                prefer_gzip: self.prefer_gzip,
+                prefer_gzip: self.config.compresses_outbound(),
                 negotiated,
                 budget: self.byte_budget,
                 observer: self.observer,
@@ -1211,7 +1106,7 @@ impl InboundRpc {
             peer_accepts_gzip: self.peer_accepts_gzip,
             timeout: self.timeout,
             peer_timeout: self.peer_timeout,
-            rpc_timeout: self.rpc_timeout,
+            rpc_timeout: self.config.rpc_timeout(),
             call_start: self.call_start,
             channelz_server: self.channelz_server,
         }
@@ -1239,11 +1134,11 @@ impl InboundRpc {
             req.set_diagnostic_config(config);
         }
         req.set_peer_cred(self.peer_cred.take());
-        req.set_limits(self.limits);
+        req.set_limits(self.config.limits());
         req.set_peer_timeout(self.peer_timeout);
-        req.set_rpc_timeout(self.rpc_timeout);
+        req.set_rpc_timeout(self.config.rpc_timeout());
         req.set_accepts_gzip(self.peer_accepts_gzip);
-        req.set_compresses_outbound(self.prefer_gzip);
+        req.set_compresses_outbound(self.config.compresses_outbound());
         req.set_gzip_level(self.config.gzip_level());
         req.set_accepts_compressed(self.config.accepts_compressed());
         req.set_concurrent_rpc_limit(self.config.concurrent_rpc_limit());
@@ -1300,7 +1195,7 @@ impl InboundRpc {
     async fn read_unary_frame<Req: CodecMessage>(
         &mut self,
     ) -> Result<crate::stream::Framed<Req>, Status> {
-        let limits = self.limits;
+        let limits = self.config.limits();
         let accept = self.config.accepts_compressed();
         let codec = self.request_codec;
         #[cfg(feature = "grpc-web")]
@@ -1341,7 +1236,7 @@ impl InboundRpc {
             .ok_or_else(|| Status::internal("request body already consumed"))?;
         let stream = Streaming::from_wire(WireStream::<Req>::new(
             recv,
-            self.limits,
+            self.config.limits(),
             self.deadline,
             self.config.accepts_compressed(),
             self.request_codec,
@@ -1368,73 +1263,6 @@ impl InboundRpc {
             result
         }
     }
-}
-
-fn read_unary_fut<'a, Req, T: 'a, F, Fut>(
-    inbound: &'a mut InboundRpc,
-    handler: F,
-    retain_path: bool,
-) -> std::pin::Pin<Box<impl Future<Output = Result<T, Status>> + 'a>>
-where
-    Req: CodecMessage + 'a,
-    F: FnOnce(Request<Req>) -> Fut + 'a,
-    Fut: Future<Output = Result<T, Status>> + 'a,
-{
-    Box::pin(inbound.read_unary(handler, retain_path))
-}
-
-#[cfg(feature = "grpc-web")]
-pin_project_lite::pin_project! {
-    /// Lets a gRPC-Web rejection and a real bidi call share one future type.
-    #[project = BidiDriveProj]
-    enum BidiDrive<F> {
-        Done,
-        Run {
-            #[pin]
-            fut: F,
-        },
-    }
-}
-
-#[cfg(feature = "grpc-web")]
-impl<F: Future<Output = ()>> Future for BidiDrive<F> {
-    type Output = ();
-
-    fn poll(
-        self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<()> {
-        match self.project() {
-            BidiDriveProj::Done => std::task::Poll::Ready(()),
-            BidiDriveProj::Run { fut } => fut.poll(cx),
-        }
-    }
-}
-
-fn read_streaming_fut<'a, Req, T: 'a, F, Fut>(
-    inbound: &'a mut InboundRpc,
-    handler: F,
-    retain_path: bool,
-) -> std::pin::Pin<Box<impl Future<Output = Result<T, Status>> + 'a>>
-where
-    Req: CodecMessage + Send + 'static,
-    F: FnOnce(Request<Streaming<Req>>) -> Fut + 'a,
-    Fut: Future<Output = Result<T, Status>> + 'a,
-{
-    Box::pin(inbound.read_streaming(handler, retain_path))
-}
-
-/// `call_start` is only read when an observer records elapsed time.
-/// Without one, reuse a single instant instead of reading the clock.
-fn call_start_instant(observed: bool) -> tokio::time::Instant {
-    if observed {
-        return tokio::time::Instant::now();
-    }
-    static CACHED: std::sync::OnceLock<tokio::time::Instant> = std::sync::OnceLock::new();
-    if let Some(cached) = CACHED.get() {
-        return *cached;
-    }
-    *CACHED.get_or_init(tokio::time::Instant::now)
 }
 
 /// Channelz: a dispatched RPC started. The socket stream is
@@ -1535,15 +1363,22 @@ mod layout_tests {
     }
 
     #[test]
-    fn unary_read_future_does_not_embed_the_rpc_record() {
-        let bytes = future_size(|rpc: Rpc| {
-            rpc.run_unary_request(|_: Request<crate::HelloRequest>| async { Ok::<(), Status>(()) })
+    fn unary_dispatch_reuses_read_storage_for_the_writer() {
+        async fn handler(
+            _: Request<crate::HelloRequest>,
+        ) -> Result<Response<crate::HelloReply>, Status> {
+            Ok(Response::new(crate::HelloReply::default()))
+        }
+
+        let dispatch = future_size(|rpc: Rpc| rpc.unary(handler));
+        let read = future_size(|rpc: &'static mut InboundRpc| rpc.read_unary(handler, false));
+        let write = future_size(|reply: Prepared<Response<crate::HelloReply>>| {
+            reply.write(ResponseWriter::unary)
         });
-        let rpc = std::mem::size_of::<Rpc>();
-        println!("unary read layout: future={bytes}, Rpc={rpc}");
+        let record = std::mem::size_of::<InboundRpc>();
         assert!(
-            bytes < rpc / 2,
-            "the already heap-owned request record must not be copied into the read future"
+            dispatch < record + read.max(write) + std::mem::size_of::<Rpc>() / 2,
+            "dispatch={dispatch}, record={record}, read={read}, write={write}"
         );
     }
 

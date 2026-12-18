@@ -126,12 +126,11 @@
 //! The protocol-facing modules restrict `unsafe`: gRPC
 //! framing, transport, TLS, compression, codec, resolver,
 //! load-balancing, authorization, binary logging, service-config, metadata,
-//! status, request, response, and stream code all carry
-//! `#[forbid(unsafe_code)]`. Server call-record initialization, cancellation
-//! flag recycling, HTTP name storage, static HTTP value copies, and the
-//! private HTTP/2 backend have scoped exceptions.
+//! status, request, response, stream and server code all carry
+//! `#[forbid(unsafe_code)]`. Cancellation flag recycling, static HTTP value
+//! copies, and the private HTTP/2 backend have scoped exceptions.
 //! Their allocation, synchronization and lifetime invariants need independent
-//! review and targeted safety checks; the transport seam's forbid remains intact.
+//! review and targeted safety checks.
 //! Resource limits additionally bound peer-controlled work and memory.
 //!
 //! ## Threat model
@@ -189,9 +188,9 @@
 //!
 //! The hand-written gRPC framing, transport, TLS, compression,
 //! codec, resolver, load-balancing, authorization, binary-logging,
-//! service-config, metadata, status, request, response, and stream modules
-//! carry `#[forbid(unsafe_code)]`, which cannot be overridden from inside the
-//! module.
+//! service-config, metadata, status, request, response, stream, and server
+//! modules carry `#[forbid(unsafe_code)]`, which cannot be overridden inside
+//! the module.
 //!
 //! Two hand-written Linux-only OS helpers use scoped `unsafe`, each with a
 //! local `SAFETY` comment:
@@ -201,14 +200,12 @@
 //! - `rt::per_core` calls `sched_setaffinity` / `sched_getcpu` to pin
 //!   per-core runtime threads.
 //!
-//! `server::rpc::InboundRpc::from_rpc` initializes a boxed call record field
-//! by field. `rpc_cancel::RpcCancel::drop` moves an initialized `Arc` out of
+//! `rpc_cancel::RpcCancel::drop` moves an initialized `Arc` out of
 //! `ManuallyDrop` exactly once. The embedded HTTP/2 backend uses a Linux
 //! futex mutex with guarded `UnsafeCell` access, plus upstream's validated
 //! `BytesStr::as_str` UTF-8 view. Other platforms use the standard mutex.
-//! Other scoped helpers store owned or static HTTP names and copy cached
-//! static HTTP values. Request extensions publish through `OnceLock` without
-//! unsafe code. These exceptions do not relax the transport seam's forbid.
+//! Other scoped helpers copy cached static HTTP values. Request extensions
+//! publish through `OnceLock` without unsafe code.
 //!
 //! Modules that `include!` generated message code ([`hello`], [`testing`],
 //! [`health`], [`reflection`], [`pb`], [`channelz`], [`orca`]) are also outside
@@ -344,9 +341,7 @@ mod rpc_cancel;
 // `rt::per_core` pins threads with one Linux affinity syscall; the rest of
 // the seam stays safe-only (see the forbid on `mod manual`).
 mod rt;
-// `InboundRpc::from_rpc` writes one call record into its allocation.
-// The rest of the server stays safe; `deny` lets that function opt in.
-#[deny(unsafe_code)]
+#[forbid(unsafe_code)]
 mod server;
 #[forbid(unsafe_code)]
 pub mod service_config;
