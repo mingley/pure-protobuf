@@ -213,7 +213,8 @@ fn test_consumer(consumer: &Path, repo: &Path, package: &str, expected_tests: us
         .and_then(|line| line.rsplit_once(" ("))
         .and_then(|(_, path)| path.strip_suffix(')'))
     {
-        std::fs::copy(executable, consumer.join("test-elf")).unwrap();
+        // Cargo can report a path relative to the child process's working directory.
+        std::fs::copy(consumer.join(executable), consumer.join("test-elf")).unwrap();
     }
     assert_eq!(
         std::fs::read(consumer.join("Cargo.lock")).unwrap(),
