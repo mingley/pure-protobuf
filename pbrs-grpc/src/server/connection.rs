@@ -28,6 +28,7 @@ use tokio::sync::{Semaphore, watch};
 
 #[cfg(test)]
 mod inline_dispatch_tests;
+mod parallel;
 #[cfg(test)]
 mod ready_set_tests;
 #[cfg(test)]
@@ -439,7 +440,23 @@ where
     D: Dispatch,
     IO: crate::rt::Io,
 {
-    serve_io_in::<TokioRuntime, D, IO>(dispatch, io, peer, config, goaway, rpc_slots)
+    super::coalesced::Coalesced::new(async move {
+        use futures_util::FutureExt;
+        let parallel = !dispatch.executor().is_custom()
+            && tokio::runtime::Handle::try_current().is_ok_and(|rt| rt.metrics().num_workers() > 1);
+        let mut scope = parallel::Scope::new(parallel);
+        // Dropping the core aborts any remaining workers. Join their leases
+        // before releasing the socket, including when a handler panics.
+        let result = std::panic::AssertUnwindSafe(serve_io_core_in::<TokioRuntime, D, IO>(
+            dispatch, io, peer, config, goaway, rpc_slots, &mut scope,
+        ))
+        .catch_unwind()
+        .await;
+        if let Some(workers) = &scope.workers {
+            workers.wait_idle().await;
+        }
+        result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
 }
 
 /// [`serve_io`] on runtime `R`; production callers use Tokio.
@@ -455,9 +472,11 @@ where
     D: Dispatch,
     IO: crate::rt::Io,
 {
-    super::coalesced::Coalesced::new(serve_io_core_in::<R, D, IO>(
-        dispatch, io, peer, config, goaway, rpc_slots,
-    ))
+    super::coalesced::Coalesced::new(async move {
+        let mut scope = parallel::Scope::new(false);
+        serve_io_core_in::<R, D, IO>(dispatch, io, peer, config, goaway, rpc_slots, &mut scope)
+            .await
+    })
 }
 
 async fn serve_io_core_in<R: Runtime, D, IO>(
@@ -467,6 +486,7 @@ async fn serve_io_core_in<R: Runtime, D, IO>(
     config: Arc<ServerConfig>,
     goaway: watch::Receiver<bool>,
     rpc_slots: Option<Arc<Semaphore>>,
+    scope: &mut parallel::Scope,
 ) -> Result<(), Status>
 where
     D: Dispatch,
@@ -486,11 +506,9 @@ where
             return Ok(());
         }
     };
-    // Channelz: one socket per accepted connection, held (via
-    // `_channelz_socket`) until the connection task ends so in-flight
-    // RPCs attribute to a live socket.
+    // Keep in-flight RPCs attributed to a live socket through shutdown.
     let channelz_server = dispatch.channelz_server();
-    let _channelz_socket = channelz_server.map(|server| {
+    scope.socket = channelz_server.map(|server| {
         let local = peer.local.map(crate::channelz::EndpointAddr::Tcp);
         let remote = peer.remote.map(crate::channelz::EndpointAddr::Tcp);
         let security = if peer.scheme == Some("https") || peer.identity.is_some() {
@@ -510,7 +528,7 @@ where
             false,
         )
     });
-    let channelz_socket_id = _channelz_socket.as_ref().map(|handle| handle.id());
+    let channelz_socket_id = scope.socket.as_ref().map(|handle| handle.id());
     let (interval, timeout) = config.keepalive();
     let (age, idle, grace) = config.connection_lifetime();
     let born = R::now();
@@ -522,11 +540,9 @@ where
     let mut armed = None;
     let mut timer = std::pin::pin!(None);
     let dead = crate::keepalive::spawn_if_in::<R>(|| conn.ping_pong(), interval, timeout);
-    // Admitted RPCs run on this connection task. Each gets its own wake
-    // registration: activity on one stream must not poll every idle handler.
-    // Store the concrete dispatch future in the ready-set node rather than
-    // boxing it separately and paying a second allocation / dynamic dispatch.
-    let mut admitted = FuturesUnordered::new();
+    // Only an accepted connection on a multi-worker runtime may hand off
+    // a suspended call. A caller-driven connection retains all its work.
+    let mut admitted = parallel::Calls::new(scope.parallel);
     let mut drain_fut = std::pin::pin!(wait_for_drain(goaway));
     let watch_peer = dead.is_some();
     let mut dead_fut = std::pin::pin!(crate::keepalive::wait_opt(dead));
@@ -576,7 +592,7 @@ where
             {
                 return Poll::Ready(if draining { Wait::Stop } else { Wait::Shutdown });
             }
-            if !admitted.is_empty() && poll_admitted(&mut admitted, cx).is_ready() {
+            if !admitted.is_empty() && admitted.poll_next(cx).is_ready() {
                 return Poll::Ready(Wait::Tick);
             }
             ServerConnection::poll_accept(&mut conn, cx).map(|accepted| {
@@ -763,20 +779,17 @@ where
                 };
                 let queued_at = dispatch.observer().map(|_| std::time::Instant::now());
                 let byte_budget = dispatch.byte_budget();
-                // Admitted futures stay on this connection. Borrow its context
-                // until the request is built instead of capturing owned copies.
-                let dispatch = dispatch.as_ref();
+                let dispatch = &dispatch;
                 let rpc_peer = &peer;
                 let rpc_config = &config;
-                admitted.push(async move {
-                    let _permit = permit;
+                let prepare = move || {
                     if let (Some(obs), Some(queued_at)) = (dispatch.observer(), queued_at) {
                         let path = request.uri().path();
                         let authority = request.uri().authority().map(http::uri::Authority::as_str);
                         let labels = CallLabels::new(path, authority, CallRole::Server);
                         obs.on_server_queue_wait(&labels, queued_at.elapsed());
                     }
-                    let rpc = incoming_rpc(
+                    incoming_rpc(
                         request,
                         respond,
                         accepted_at,
@@ -787,9 +800,29 @@ where
                         channelz_socket_id,
                         facts,
                         shared_headers,
-                    );
-                    super::deadline::serve::<R, _>(dispatch, rpc).await;
-                });
+                    )
+                };
+                match &mut admitted {
+                    parallel::Calls::Inline(calls) => {
+                        calls.push(async move {
+                            let _permit = permit;
+                            super::deadline::serve::<R, _>(dispatch.as_ref(), prepare()).await;
+                        });
+                    }
+                    parallel::Calls::Workers(workers) => {
+                        let rpc = prepare();
+                        let dispatch = Arc::clone(dispatch);
+                        let cancel = super::drain::CancelOnDrop::new(Arc::clone(&rpc.call_cancel));
+                        let job = async move {
+                            let _permit = permit;
+                            super::deadline::serve::<R, _>(dispatch.as_ref(), rpc).await;
+                        };
+                        if let Some(worker) = parallel::Worker::start::<R>(job, cancel, scope).await
+                        {
+                            workers.push(worker);
+                        }
+                    }
+                }
             }
         }
     }
