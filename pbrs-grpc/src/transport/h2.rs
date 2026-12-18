@@ -69,6 +69,64 @@ mod bounded_send_tests {
     }
 
     #[tokio::test]
+    async fn ready_sender_keeps_adaptive_window_on_a_reused_connection() {
+        use crate::transport::{ClientBuilder as _, SendRequest as _};
+        use std::future::poll_fn;
+        use std::task::Poll;
+        use std::time::Duration;
+
+        let timeout = Duration::from_secs(3);
+        tokio::time::timeout(timeout, async {
+            let (client, peer) = tokio::io::duplex(16 * 1024);
+            let mut builder = super::ClientBuilder::new();
+            builder
+                .initial_window_size(1024)
+                .adaptive_window(Some(crate::bdp::Config::new(1024, 2048, None, timeout)));
+            let (pool, driver) = builder.handshake(client).await.unwrap();
+            let task = tokio::spawn(driver);
+            let mut peer = h2::server::handshake(peer).await.unwrap();
+
+            let mut sender = pool.clone().ready().await.unwrap();
+            let request = http::Request::builder()
+                .uri("http://localhost/adaptive")
+                .body(())
+                .unwrap();
+            let (response, _send) = sender.send_request_when_ready(request, true).await.unwrap();
+            let (_, mut respond) = peer.accept().await.unwrap().unwrap();
+            let mut send = respond
+                .send_response(http::Response::new(()), false)
+                .unwrap();
+            send.send_data(Bytes::from(vec![0; 1024]), false).unwrap();
+            send.reserve_capacity(4096);
+
+            let receive = async {
+                let mut body = response.await.unwrap().into_body();
+                let chunk = poll_fn(|cx| body.poll_data_released(cx))
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(chunk.len(), 1024);
+                body
+            };
+            // A normal WINDOW_UPDATE restores only 1 KiB. The independent
+            // peer sees 2 KiB only if the BDP probe grows the stream window.
+            let grown = poll_fn(|cx| {
+                assert!(peer.poll_accept(cx).is_pending());
+                if send.capacity() > 1024 {
+                    Poll::Ready(send.capacity())
+                } else {
+                    Poll::Pending
+                }
+            });
+            let (_body, capacity) = tokio::join!(receive, grown);
+            assert_eq!(capacity, 2048);
+            task.abort();
+        })
+        .await
+        .expect("peer never observed the adaptive stream window");
+    }
+
+    #[tokio::test]
     async fn paired_data_respects_peer_limits_and_partial_writes() {
         use std::time::Duration;
 
@@ -596,7 +654,10 @@ impl fmt::Debug for SendRequest {
 
 impl super::SendRequest for SendRequest {
     fn ready(self) -> ReadySendRequest {
-        ReadySendRequest(self.inner.ready())
+        ReadySendRequest {
+            inner: self.inner.ready(),
+            recorder: self.recorder,
+        }
     }
 
     fn send_request(
@@ -667,7 +728,7 @@ impl Future for Admission<'_> {
         let this = self.get_mut();
         let (response, send) =
             std::task::ready!(Pin::new(&mut this.inner).poll(cx)).map_err(Error)?;
-        let recorder = std::mem::replace(&mut this.recorder, bdp::Recorder::disabled());
+        let recorder = std::mem::take(&mut this.recorder);
         Poll::Ready(Ok((
             ResponseFuture {
                 inner: response,
@@ -679,7 +740,10 @@ impl Future for Admission<'_> {
 }
 
 /// Future that resolves to a ready [`SendRequest`].
-pub(crate) struct ReadySendRequest(crate::h2_backend::client::ReadySendRequest<DataBuf>);
+pub(crate) struct ReadySendRequest {
+    inner: crate::h2_backend::client::ReadySendRequest<DataBuf>,
+    recorder: bdp::Recorder,
+}
 
 impl fmt::Debug for ReadySendRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -691,9 +755,11 @@ impl Future for ReadySendRequest {
     type Output = Result<SendRequest, Error>;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        Pin::new(&mut self.0)
-            .poll(cx)
-            .map(|r| r.map(SendRequest::new).map_err(Error))
+        let inner = std::task::ready!(Pin::new(&mut self.inner).poll(cx)).map_err(Error)?;
+        Poll::Ready(Ok(SendRequest {
+            inner,
+            recorder: std::mem::take(&mut self.recorder),
+        }))
     }
 }
 
@@ -713,19 +779,9 @@ impl Future for ResponseFuture {
     type Output = Result<Response<RecvStream>, Error>;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        // The disabled recorder is an empty `Option`. Cloning it on every
-        // pending poll still copies and drops that word.
-        match Pin::new(&mut self.inner).poll(cx) {
-            Poll::Pending => Poll::Pending,
-            Poll::Ready(result) => {
-                let recorder = self.recorder.clone();
-                Poll::Ready(
-                    result
-                        .map(|rsp| rsp.map(|recv| RecvStream::new(recv, recorder)))
-                        .map_err(Error),
-                )
-            }
-        }
+        let response = std::task::ready!(Pin::new(&mut self.inner).poll(cx)).map_err(Error)?;
+        let recorder = std::mem::take(&mut self.recorder);
+        Poll::Ready(Ok(response.map(|recv| RecvStream::new(recv, recorder))))
     }
 }
 
@@ -1139,9 +1195,11 @@ impl<IO: AsyncRead + AsyncWrite + Unpin> super::ServerConnection for ServerConne
         }
         // One map, inside `poll_accept_with`. Mapping the finished request
         // here copied the head a second time.
-        let recorder = self.recorder.clone();
         match self.inner.poll_accept_with(cx, |flow| {
-            RecvStream::new(crate::h2_backend::RecvStream::new(flow), recorder)
+            RecvStream::new(
+                crate::h2_backend::RecvStream::new(flow),
+                self.recorder.clone(),
+            )
         }) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(None) => Poll::Ready(None),
