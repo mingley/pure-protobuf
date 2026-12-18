@@ -37,6 +37,9 @@ pub trait PackedCodec: Sized {
     /// the low 32 bits. Reuse minimal varints when no narrowing is needed.
     #[doc(hidden)]
     const REUSE_CANONICAL_UINT32: bool = false;
+    /// A protobuf bool uses one byte, either zero or one.
+    #[doc(hidden)]
+    const REUSE_CANONICAL_BOOL: bool = false;
     fn validate(buf: &[u8]) -> Result<(), ParseError>;
 
     /// Appends values from one packed payload, without its field tag or length.
@@ -342,95 +345,106 @@ varint_codec!(
     REUSE_CANONICAL_VARINTS
 );
 
-/// Check a validated run before forwarding it. Even a minimal unsigned
-/// varint may need sign extension or truncation when read as an int32.
-fn canonical_i32_varints(buf: &[u8]) -> bool {
-    if buf.is_ascii() {
-        return true;
-    }
-    let mut pos = 0;
-    while pos < buf.len() {
-        if buf[pos] < 0x80 {
-            pos += 1;
-            continue;
-        }
-        let raw = decode_varint(buf, &mut pos).expect("validated packed varint");
-        if raw != raw as i32 as u64 || buf[pos - 1] == 0 {
-            return false;
-        }
-    }
-    true
+fn can_reuse_varints<C: PackedCodec>() -> bool {
+    C::REUSE_CANONICAL_VARINTS
+        || C::REUSE_CANONICAL_INT32
+        || C::REUSE_CANONICAL_UINT32
+        || C::REUSE_CANONICAL_BOOL
 }
 
-/// A minimal varint can still exceed u32::MAX. Check both conditions
-/// before borrowing the wire run. On a mismatch, rewrite only the suffix.
-fn normalize_uint32_varints(buf: &[u8]) -> Vec<u8> {
-    if buf.is_ascii() {
-        return Vec::new();
+// Every single-byte integer fits both widths. On a bool only 0 and 1
+// survive conversion unchanged.
+fn canonical_single_bytes<C: PackedCodec>(buf: &[u8]) -> bool {
+    if C::REUSE_CANONICAL_BOOL {
+        buf.iter().fold(0, |mask, byte| mask | byte) <= 1
+    } else {
+        buf.is_ascii()
     }
-    let mut pos = 0;
-    while pos < buf.len() {
-        if buf[pos] < 0x80 {
-            pos += 1;
-            continue;
-        }
-        let start = pos;
-        let value = decode_varint(buf, &mut pos).expect("validated packed varint");
-        if value > u64::from(u32::MAX) || buf[pos - 1] == 0 {
-            let mut out = Vec::with_capacity(buf.len());
-            out.extend_from_slice(&buf[..start]);
-            encode_varint(&mut out, value as u32 as u64);
-            while pos < buf.len() {
-                let value = decode_varint(buf, &mut pos).expect("validated packed varint");
-                encode_varint(&mut out, value as u32 as u64);
-            }
-            return out;
-        }
-    }
-    Vec::new()
 }
 
-/// Find the first redundant terminal byte in an already validated varint run.
-fn first_overlong_terminator(buf: &[u8]) -> Option<usize> {
+/// Locate a redundant zero or possible narrowing in a validated run.
+/// After four continuations, only three positive bits remain for i32
+/// and four for u32. Signed negatives need a separate sign check.
+fn first_varint_check<C: PackedCodec>(buf: &[u8]) -> Option<usize> {
+    let limit = if C::REUSE_CANONICAL_INT32 { 8u8 } else { 16 };
+    let narrow = C::REUSE_CANONICAL_INT32 || C::REUSE_CANONICAL_UINT32;
     const HIGH_BITS: u64 = 0x8080_8080_8080_8080;
     const LOW_BITS: u64 = 0x7f7f_7f7f_7f7f_7f7f;
-    let mut previous = 0;
+    let mut previous = 0u64;
     let mut chunks = buf.chunks_exact(8);
     for (index, chunk) in (&mut chunks).enumerate() {
         let word = u64::from_le_bytes(chunk.try_into().unwrap());
-        // Low seven bits plus 127 cannot carry between lanes. The only
-        // bytes that still have a clear high bit in both words are zero.
-        let zeros = !(word | ((word & LOW_BITS) + LOW_BITS)) & HIGH_BITS;
-        let overlong = zeros & ((word << 8) | previous);
-        if overlong != 0 {
-            return Some(index * 8 + overlong.trailing_zeros() as usize / 8);
+        // Align each byte with its nth predecessor, including across words.
+        let prior = |n: u32| (word << (8 * n)) | (previous >> (64 - 8 * n));
+        // Adding 128 - limit to the low seven bits sets each high
+        // bit at the limit, without carrying between lanes.
+        let zero = !(word | ((word & LOW_BITS) + LOW_BITS));
+        let mut invalid = zero & prior(1);
+        if narrow {
+            let fours = prior(1) & prior(2) & prior(3) & prior(4);
+            let bias = u64::from_le_bytes([128 - limit; 8]);
+            invalid |= (word | ((word & LOW_BITS) + bias)) & fours;
         }
-        previous = (word >> 56) & 0x80;
+        invalid &= HIGH_BITS;
+        if invalid != 0 {
+            return Some(index * 8 + invalid.trailing_zeros() as usize / 8);
+        }
+        previous = word;
     }
+    let mut previous = previous >> 32;
     let tail = chunks.remainder();
     for (index, &byte) in tail.iter().enumerate() {
-        if previous != 0 && byte == 0 {
+        if (previous & 0x8000_0000 != 0 && byte == 0)
+            || (narrow && previous & 0x8080_8080 == 0x8080_8080 && byte >= limit)
+        {
             return Some(buf.len() - tail.len() + index);
         }
-        previous = u64::from(byte & 0x80);
+        previous = (previous >> 8) | (u64::from(byte) << 24);
     }
     None
 }
 
-/// An empty Vec records that we can borrow the original nonempty wire run.
+/// An empty buffer records that we can borrow the validated run.
 #[inline(never)]
-fn normalize_wide_varints(buf: &[u8]) -> Vec<u8> {
-    let Some(terminator) = first_overlong_terminator(buf) else {
+fn normalize_varints<C: PackedCodec>(field: &Packed<C>, buf: &[u8]) -> Vec<u8> {
+    if (C::REUSE_CANONICAL_INT32 || C::REUSE_CANONICAL_UINT32 || C::REUSE_CANONICAL_BOOL)
+        && canonical_single_bytes::<C>(buf)
+    {
+        return Vec::new();
+    }
+    if C::REUSE_CANONICAL_BOOL {
+        return field.encode_values();
+    }
+    if C::REUSE_CANONICAL_INT32 {
+        let mut tail = buf;
+        while let Some(index) = first_varint_check::<C>(tail) {
+            // A negative int32 is sign extended through the tenth byte.
+            // Its fifth byte carries the sign bit and three more ones.
+            let [0xf8..=0xff, 0xff, 0xff, 0xff, 0xff, 1, rest @ ..] = &tail[index..] else {
+                return field.encode_values();
+            };
+            tail = rest;
+        }
+        return Vec::new();
+    }
+    let Some(index) = first_varint_check::<C>(buf) else {
         return Vec::new();
     };
-    let prefix = buf.split_at(terminator).0;
-    let continuation = prefix.iter().rev().take_while(|&&byte| byte >= 0x80);
-    let mut pos = terminator - continuation.count();
+    // Rewind to the start of the affected varint and rewrite the suffix.
+    let prefix = buf.split_at(index).0;
+    let mut pos = index - prefix.iter().rev().take_while(|&&b| b >= 0x80).count();
     let mut out = Vec::with_capacity(buf.len());
     out.extend_from_slice(buf.split_at(pos).0);
     while pos < buf.len() {
         let value = decode_varint(buf, &mut pos).expect("validated packed varint");
-        encode_varint(&mut out, value);
+        encode_varint(
+            &mut out,
+            if C::REUSE_CANONICAL_UINT32 {
+                value as u32 as u64
+            } else {
+                value
+            },
+        );
     }
     out
 }
@@ -439,10 +453,15 @@ fn normalize_wide_varints(buf: &[u8]) -> Vec<u8> {
 pub enum Bools {}
 impl PackedCodec for Bools {
     type Elem = bool;
+    const REUSE_CANONICAL_BOOL: bool = true;
     fn validate(buf: &[u8]) -> Result<(), ParseError> {
         crate::wire::validate_varints(buf)
     }
     fn decode(buf: &[u8], out: &mut Vec<bool>) -> Result<(), ParseError> {
+        if buf.is_ascii() {
+            out.extend(buf.iter().map(|&byte| byte != 0));
+            return Ok(());
+        }
         let mut i = 0;
         if buf.len() >= 16 {
             i = bulk_decode_varints(buf, 0, out, |v| v != 0)?;
@@ -575,12 +594,7 @@ macro_rules! fixed_codec {
                     return Ok(());
                 }
                 let Some(inner) = self.inner.as_mut() else {
-                    let wire = Wire::from_slice(buf);
-                    self.inner = Some(Box::new(PackedInner {
-                        wire: Some(PackedRun::Window(wire)),
-                        decoded: OnceLock::new(),
-                        encoded: OnceLock::new(),
-                    }));
+                    self.inner = Some(PackedInner::from_run(Wire::detached(buf)));
                     return Ok(());
                 };
                 // Retain the offset limit even when we skip building a Wire.
@@ -591,7 +605,7 @@ macro_rules! fixed_codec {
                     return $name::decode(buf, items);
                 }
                 let Some(first) = inner.wire.take() else {
-                    inner.wire = Some(PackedRun::Window(Wire::from_slice(buf)));
+                    inner.wire = Some(Wire::detached(buf));
                     return Ok(());
                 };
                 // Both inputs are valid fixed-width payloads. Divide before
@@ -640,57 +654,19 @@ pub type PackedF32 = Packed<Ieee32>;
 pub type PackedF64 = Packed<Ieee64>;
 pub type PackedBool = Packed<Bools>;
 
-#[derive(Clone)]
-enum PackedRun {
-    Window(Wire),
-    // Keep bytes and length together in four bytes for cheap clones.
-    Short { bytes: [u8; 2], len: u16 },
-}
-
-impl PackedRun {
-    // Keep shared windows when the frame policy allows it. Otherwise
-    // detach just the payload, using the same short storage as a slice.
-    fn from_wire(wire: Wire) -> Self {
-        let payload = wire.as_slice();
-        if wire.should_window_span(payload.len()) {
-            Self::Window(wire)
-        } else {
-            Self::from_slice(payload)
-        }
-    }
-
-    fn from_slice(payload: &[u8]) -> Self {
-        // A second zero may be a separate value. Preserve the exact
-        // length and leave normalization to the writer.
-        match payload {
-            [byte] => Self::Short {
-                bytes: [*byte, 0],
-                len: 1,
-            },
-            [a, b] => Self::Short {
-                bytes: [*a, *b],
-                len: 2,
-            },
-            _ => Self::Window(Wire::from_slice(payload)),
-        }
-    }
-
-    #[inline]
-    fn as_slice(&self) -> &[u8] {
-        match self {
-            Self::Window(wire) => wire.as_slice(),
-            Self::Short { bytes, len } => &bytes[..usize::from(*len)],
-        }
-    }
-
-    #[cfg(test)]
-    fn is_shared(&self) -> bool {
-        matches!(self, Self::Window(wire) if wire.is_shared())
+// A bounded shared frame can remain a window. Sparse spans detach
+// just their payload, using the same inline storage as a borrowed input.
+fn retained_run(wire: Wire) -> Wire {
+    let payload = wire.as_slice();
+    if wire.should_window_span(payload.len()) {
+        wire
+    } else {
+        Wire::detached(payload)
     }
 }
 
 struct PackedInner<C: PackedCodec> {
-    wire: Option<PackedRun>,
+    wire: Option<Wire>,
     decoded: OnceLock<Vec<C::Elem>>,
     encoded: OnceLock<Vec<u8>>,
 }
@@ -732,107 +708,36 @@ impl<C: PackedCodec> Packed<C> {
     }
 
     pub fn packed_bytes(&self) -> Option<&[u8]> {
-        if C::REUSE_CANONICAL_INT32 || C::REUSE_CANONICAL_UINT32 {
-            let inner = self.inner.as_ref()?;
-            let encoded = inner
-                .encoded
-                .get()
-                .unwrap_or_else(|| self.prepare_32bit_bytes(inner));
-            // Another reader may have populated decoded during the first write.
-            // Always use the published encoding. An empty buffer with a retained
-            // run means the original bytes can be forwarded.
-            return if encoded.is_empty() {
-                inner.wire.as_ref().map(PackedRun::as_slice)
-            } else {
-                Some(encoded)
-            };
-        }
-        if C::REUSE_CANONICAL_VARINTS {
-            return self.packed_wide_varint_bytes();
+        let inner = self.inner.as_ref()?;
+        if let Some(wire) = &inner.wire {
+            let bytes = wire.as_slice();
+            if C::MEMCPY_SAFE {
+                return Some(bytes);
+            }
+            if can_reuse_varints::<C>() {
+                if (!C::REUSE_CANONICAL_BOOL && bytes.len() == 1)
+                    || (bytes.len() <= Wire::INLINE && canonical_single_bytes::<C>(bytes))
+                {
+                    return Some(bytes);
+                }
+                let normalized = inner.encoded.get_or_init(|| normalize_varints(self, bytes));
+                return Some(if normalized.is_empty() {
+                    bytes
+                } else {
+                    normalized
+                });
+            }
         }
         if self.is_empty() {
             return None;
         }
-        let i = self.inner.as_ref()?;
-        if C::MEMCPY_SAFE {
-            if let Some(w) = i.wire.as_ref() {
-                return Some(w.as_slice());
-            }
-        }
-        let elems = i.decoded.get_or_init(|| {
-            let mut out = Vec::new();
-            if let Some(w) = &i.wire {
-                let _ = C::decode(w.as_slice(), &mut out);
-            }
-            out
-        });
-        Some(i.encoded.get_or_init(|| {
-            let mut out = Vec::new();
-            C::encode(elems, &mut out);
-            out
-        }))
+        Some(inner.encoded.get_or_init(|| self.encode_values()))
     }
 
-    // Keep the two initializers out of each repeated size and write call.
-    #[inline(never)]
-    fn prepare_32bit_bytes<'a>(&self, inner: &'a PackedInner<C>) -> &'a Vec<u8> {
-        if C::REUSE_CANONICAL_UINT32 {
-            if let Some(wire) = &inner.wire {
-                return inner
-                    .encoded
-                    .get_or_init(|| normalize_uint32_varints(wire.as_slice()));
-            }
-        }
-        let values = match (&inner.wire, inner.decoded.get()) {
-            (_, Some(values)) => values.as_slice(),
-            (Some(PackedRun::Window(wire)), None) => {
-                let bytes = wire.as_slice();
-                // Limit the extra scan to two decode windows.
-                if bytes.len() <= 32 && canonical_i32_varints(bytes) {
-                    if wire.is_shared() {
-                        return inner.encoded.get_or_init(Vec::new);
-                    }
-                    // Cache the private range once so repeated writes need no
-                    // offset checks. Decode values only on a later read or edit.
-                    return inner.encoded.get_or_init(|| bytes.to_vec());
-                }
-                // Reuse the checked range even when the payload needs decoding.
-                inner.decoded.get_or_init(|| {
-                    let mut out = Vec::new();
-                    let _ = C::decode(bytes, &mut out);
-                    out
-                })
-            }
-            _ => self.as_slice(),
-        };
-        inner.encoded.get_or_init(|| {
-            let mut out = Vec::new();
-            C::encode(values, &mut out);
-            out
-        })
-    }
-
-    #[inline(never)]
-    fn packed_wide_varint_bytes(&self) -> Option<&[u8]> {
-        let inner = self.inner.as_ref()?;
-        if let Some(wire) = inner.wire.as_ref() {
-            let bytes = wire.as_slice();
-            if bytes.len() == 1 {
-                // The validator established that the one byte is a terminator.
-                return Some(bytes);
-            }
-            let encoded = inner.encoded.get_or_init(|| normalize_wide_varints(bytes));
-            return Some(if encoded.is_empty() { bytes } else { encoded });
-        }
-        let values = inner.decoded.get()?;
-        if values.is_empty() {
-            return None;
-        }
-        Some(inner.encoded.get_or_init(|| {
-            let mut out = Vec::new();
-            C::encode(values, &mut out);
-            out
-        }))
+    fn encode_values(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        C::encode(self.as_slice(), &mut out);
+        out
     }
 
     #[inline]
@@ -856,13 +761,14 @@ impl<C: PackedCodec> Packed<C> {
         start: usize,
         end: usize,
     ) -> Result<(), ParseError> {
-        // Later runs decode immediately. A short or final borrowed payload
-        // can stay lazy without copying the parent. Preserve Wire's offset
-        // checks for inputs larger than u32::MAX.
+        // Short or final borrowed runs can stay lazy without copying
+        // the parent. Keep the offset checks for frames above u32::MAX.
         if data.len() > u32::MAX as usize {
             return self.append_wire(Wire::ensure(wire, data).window(start, end));
         }
-        if self.inner.is_some() || (wire.is_none() && (end == data.len() || end - start <= 2)) {
+        if self.inner.is_some()
+            || (wire.is_none() && (end == data.len() || end - start <= Wire::INLINE))
+        {
             return self.append_bytes(&data[start..end]);
         }
         self.start_varint_run(Wire::ensure(wire, data), start, end)
@@ -880,9 +786,9 @@ impl<C: PackedCodec> Packed<C> {
         C::validate(payload)?;
         if !payload.is_empty() {
             let run = if parent.should_window_span(payload.len()) {
-                PackedRun::Window(parent.window(start, end))
+                parent.window(start, end)
             } else {
-                PackedRun::from_slice(payload)
+                Wire::detached(payload)
             };
             self.inner = Some(PackedInner::from_run(run));
         }
@@ -903,30 +809,16 @@ impl<C: PackedCodec> Packed<C> {
             return Ok(());
         }
         if !C::MEMCPY_SAFE {
-            match &mut self.inner {
-                None => {
-                    self.inner = Some(PackedInner::from_run(PackedRun::from_slice(buf)));
-                    return Ok(());
-                }
-                Some(inner) if inner.wire.is_none() && inner.decoded.get().is_none() => {
-                    inner.wire = Some(PackedRun::from_slice(buf));
-                    return Ok(());
-                }
-                // Keep Wire's length limit even when a merge skips the copy.
-                Some(_) => {
-                    u32::try_from(buf.len()).expect("Wire offset exceeds u32");
-                }
-            }
+            // Retain Wire's length bound even on a merge with no copy.
+            u32::try_from(buf.len()).expect("Wire offset exceeds u32");
         }
-
-        // Keep the field allocation ahead of the growing values buffer.
-        let inner = self.inner.get_or_insert_with(|| {
-            Box::new(PackedInner {
-                wire: None,
-                decoded: OnceLock::new(),
-                encoded: OnceLock::new(),
-            })
-        });
+        let inner = self.inner.get_or_insert_default();
+        if !C::MEMCPY_SAFE && inner.wire.is_none() && inner.decoded.get_mut().is_none() {
+            if !Wire::append_inline(&mut inner.wire, buf) {
+                inner.wire = Some(Wire::from_slice(buf));
+            }
+            return Ok(());
+        }
         inner.append_validated(buf)
     }
 
@@ -960,10 +852,10 @@ impl<C: PackedCodec> Packed<C> {
         }
         match self.inner.as_mut() {
             None => {
-                self.inner = Some(PackedInner::from_run(PackedRun::from_wire(w)));
+                self.inner = Some(PackedInner::from_run(retained_run(w)));
             }
             Some(i) if i.decoded.get().is_none() && i.wire.is_none() => {
-                i.wire = Some(PackedRun::from_wire(w));
+                i.wire = Some(retained_run(w));
             }
             Some(inner) => return inner.append_validated(w.as_slice()),
         }
@@ -1079,12 +971,10 @@ impl<C: PackedCodec> PackedInner<C> {
         inner
     }
 
-    fn from_run(run: PackedRun) -> Box<Self> {
-        Box::new(Self {
-            wire: Some(run),
-            decoded: OnceLock::new(),
-            encoded: OnceLock::new(),
-        })
+    fn from_run(run: Wire) -> Box<Self> {
+        let mut inner = Box::<Self>::default();
+        inner.wire = Some(run);
+        inner
     }
 
     // Keep the allocation, but take the values out of the field. Publish
@@ -1092,6 +982,14 @@ impl<C: PackedCodec> PackedInner<C> {
     // prefix and then fail or panic.
     fn append_validated(&mut self, buf: &[u8]) -> Result<(), ParseError> {
         self.encoded = OnceLock::new();
+        // Complete validated varints can stay on the wire while the
+        // combined payload fits. Other codecs keep per-run decoding.
+        if can_reuse_varints::<C>()
+            && self.decoded.get_mut().is_none()
+            && Wire::append_inline(&mut self.wire, buf)
+        {
+            return Ok(());
+        }
         let mut items = if let Some(v) = self.decoded.take() {
             self.wire = None;
             v
@@ -1110,13 +1008,13 @@ impl<C: PackedCodec> PackedInner<C> {
     // Keep lazy decoding out of the common edit path.
     #[inline(never)]
     fn materialize_for_write(&mut self) {
-        if self.decoded.get().is_none() {
+        if self.decoded.get_mut().is_none() {
             // A failed append can leave neither a wire value nor a vector.
             let mut v = Vec::new();
             if let Some(w) = self.wire.take() {
                 let _ = C::decode(w.as_slice(), &mut v);
             }
-            let _ = self.decoded.set(v);
+            self.decoded = OnceLock::from(v);
         } else {
             self.wire = None;
         }

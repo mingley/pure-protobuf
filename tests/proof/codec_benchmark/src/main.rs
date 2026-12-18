@@ -202,6 +202,17 @@ fn touch_r_rpc(m: &r::Rpc) -> u64 {
             .sum::<u64>()
         + sum(&m.extra)
 }
+// Keep the same prefix across lengths. The eight-value blocks exercise
+// every encoded width of each integer type, including negative int32.
+fn packed_values<T: Copy>(case: &str, block: [T; 8]) -> Vec<T> {
+    let (_, count) = case.rsplit_once('_').unwrap();
+    block
+        .into_iter()
+        .cycle()
+        .take(count.parse().unwrap())
+        .collect()
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     assert_eq!(args.len(), 6, "CASE BACKEND OP ITERATIONS SAMPLES");
@@ -247,7 +258,8 @@ fn main() {
                 + m.ts as u64
                 + m.lat.to_bits()
         ),
-        "name_3" | "name_23" | "name_24" | "name_26" | "name_27" | "name_80" => {
+        "name_3" | "name_23" | "name_24" | "name_26" | "name_27" | "name_30" | "name_31"
+        | "name_80" => {
             let name = "n".repeat(case[5..].parse().unwrap());
             measure!(
                 p::Name,
@@ -257,7 +269,7 @@ fn main() {
                 |m: &r::Name| sum(m.name.as_bytes())
             );
         }
-        "blob_8" | "blob_32" | "blob_33" | "blob_4kib" => {
+        "blob_8" | "blob_32" | "blob_33" | "blob_34" | "blob_35" | "blob_4kib" => {
             let len = if case == "blob_4kib" {
                 4096
             } else {
@@ -307,6 +319,33 @@ fn main() {
             },
             |m: &p::packed::Deltas64| m.values().iter().sum::<i64>() as u64,
             |m: &r::packed::Deltas64| m.values.iter().sum::<i64>() as u64
+        ),
+        "packed_int32_1" | "packed_int32_8" | "packed_int32_256" => measure!(
+            p::packed::Signed32,
+            r::packed::Signed32,
+            r::packed::Signed32 {
+                values: packed_values(case, [7, 128, 16_384, -1, 0, 1 << 21, 1 << 28, 42])
+            },
+            |m: &p::packed::Signed32| m.values().iter().map(i64::from).sum::<i64>() as u64,
+            |m: &r::packed::Signed32| m.values.iter().copied().map(i64::from).sum::<i64>() as u64
+        ),
+        "packed_uint32_1" | "packed_uint32_8" | "packed_uint32_256" => measure!(
+            p::packed::Counters32,
+            r::packed::Counters32,
+            r::packed::Counters32 {
+                values: packed_values(case, [7, 128, 16_384, u32::MAX, 0, 1 << 21, 1 << 28, 42])
+            },
+            |m: &p::packed::Counters32| m.values().iter().map(u64::from).sum(),
+            |m: &r::packed::Counters32| m.values.iter().copied().map(u64::from).sum()
+        ),
+        "packed_bool_1" | "packed_bool_8" | "packed_bool_256" => measure!(
+            p::packed::Flags,
+            r::packed::Flags,
+            r::packed::Flags {
+                values: packed_values(case, [true, false, false, true, false, true, true, false])
+            },
+            |m: &p::packed::Flags| m.values().iter().map(u64::from).sum(),
+            |m: &r::packed::Flags| m.values.iter().copied().map(u64::from).sum()
         ),
         "envelope" => measure!(
             p::Envelope,

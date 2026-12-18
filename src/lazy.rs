@@ -66,8 +66,9 @@ fn u32_offset(base: usize, rel: usize) -> u32 {
 }
 
 impl Wire {
-    // Four words fit in the space already needed by the shared Bytes handle.
-    const INLINE: usize = 4 * core::mem::size_of::<usize>();
+    // The discriminant is four bytes in every variant. Inline storage
+    // uses two bounds in place of the shared variant's four-byte root length.
+    pub(crate) const INLINE: usize = core::mem::size_of::<Bytes>() + 2;
 
     pub fn empty() -> Self {
         Self {
@@ -86,12 +87,12 @@ impl Wire {
     }
 
     /// A detached payload has no sibling fields to share its backing allocation.
-    fn detached(data: &[u8]) -> Self {
+    #[inline]
+    pub(crate) fn detached(data: &[u8]) -> Self {
         if data.is_empty() || data.len() > Self::INLINE {
             return Self::from_slice(data);
         }
-        let mut buf = [0; Self::INLINE];
-        buf[..data.len()].copy_from_slice(data);
+        let buf = crate::string::copy_inline(data);
         Self {
             inner: WireInner::Inline {
                 buf,
@@ -99,6 +100,35 @@ impl Wire {
                 end: data.len() as u8,
             },
         }
+    }
+
+    /// Extend a private inline packed run, provided the new payload fits.
+    /// The caller has already validated each field occurrence separately.
+    #[inline]
+    pub(crate) fn append_inline(slot: &mut Option<Self>, payload: &[u8]) -> bool {
+        if payload.len() > Self::INLINE {
+            return false;
+        }
+        let wire = slot.get_or_insert_with(|| Self {
+            inner: WireInner::Inline {
+                buf: [0; Self::INLINE],
+                start: 0,
+                end: 0,
+            },
+        });
+        let WireInner::Inline { buf, end, .. } = &mut wire.inner else {
+            return false;
+        };
+        let Some(dst) = buf[usize::from(*end)..].get_mut(..payload.len()) else {
+            return false;
+        };
+        match payload {
+            [one] => dst[0] = *one,
+            [first, second] => dst.copy_from_slice(&[*first, *second]),
+            _ => dst.copy_from_slice(payload),
+        }
+        *end += payload.len() as u8;
+        true
     }
 
     /// Acquire one child window for both validation and subsequent lazy reads.
@@ -358,8 +388,8 @@ impl LazyStr {
     /// Reuse eligible shared input. Otherwise, near-whole fields and sparse
     /// fields in large frames copy just the payload. Up to 256 bytes use
     /// [`ProtoString`], larger values use a private [`Wire`]. Before making
-    /// a private parent, a 24–26 byte field can also stay inline if at most
-    /// 26 bytes of the message remain.
+    /// a private parent, a field can also stay inline if the field and the
+    /// remaining suffix each fit in the inline string capacity.
     ///
     /// proto3 / `utf8_validation = VERIFY`. proto2 NONE uses
     /// [`Self::from_parse_span_unchecked`].
@@ -838,6 +868,17 @@ impl LazyBytes {
             Self::Empty
         } else {
             Self::Wire(w)
+        }
+    }
+
+    /// Own a lone bytes field without retaining a copy of its wire header.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub fn from_borrowed(bytes: &[u8]) -> Self {
+        if !bytes.is_empty() && bytes.len() <= Wire::INLINE {
+            Self::Wire(Wire::detached(bytes))
+        } else {
+            Self::from_bytes(bytes)
         }
     }
 
@@ -1435,9 +1476,9 @@ mod tests {
 
     #[test]
     fn checked_string_uses_inline_space_before_copying_a_parent() {
-        for len in [23, 24, 25, 26, 27, 80] {
+        for len in [23, 24, 25, 26, 27, 30, 31, 80] {
             let end = 10 + len;
-            for remaining in [0, 26, 27, 80] {
+            for remaining in [0, 26, 27, 30, 31, 80] {
                 let mut data = vec![0u8; end + remaining];
                 data[10..end].fill(b'x');
                 for mut slot in [
@@ -1446,7 +1487,8 @@ mod tests {
                     Some(Wire::from_bytes(bytes::Bytes::copy_from_slice(&data))),
                 ] {
                     let had_parent = slot.is_some();
-                    let inline = len <= 23 || (len <= 26 && !had_parent && remaining <= 26);
+                    let cap = crate::string::INLINE_CAP;
+                    let inline = len <= 23 || (len <= cap && !had_parent && remaining <= cap);
                     let field = LazyStr::from_parse_span(&mut slot, &data, 10, end).unwrap();
                     assert_eq!(slot.is_some(), had_parent || !inline);
                     if !inline {

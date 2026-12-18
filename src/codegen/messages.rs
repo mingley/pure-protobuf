@@ -542,9 +542,31 @@ pub(crate) fn emit_clear_doc(src: &mut String, f: &FieldDescriptor) {
     }
 }
 
+// Empty schemas hold only unknown fields. A cache would double their size.
+pub(super) fn needs_size_cache(desc: &MessageDescriptor) -> bool {
+    !desc.fields.is_empty() || !desc.extension_ranges.is_empty() || desc.message_set_wire_format
+}
+
+// Only a single implicit string or bytes field uses the ordinary lazy
+// storage and can be constructed without consulting presence or sibling state.
+fn single_payload(desc: &MessageDescriptor) -> Option<&FieldDescriptor> {
+    let field = desc.fields.values().next()?;
+    (desc.fields.len() == 1
+        && !desc.is_map_entry
+        && !desc.message_set_wire_format
+        && desc.extension_ranges.is_empty()
+        && field.number <= 15
+        && field.cardinality == Cardinality::Optional
+        && field.presence == crate::dynamic::Presence::Implicit
+        && field.oneof_index.is_none()
+        && matches!(field.field_type, FieldType::String | FieldType::Bytes)
+        && !is_selected_bytes(field))
+    .then_some(field)
+}
+
 // These fields have plain Copy storage. Presence is exactly the condition
 // used by the binary writer. Closed enums may route a value to unknowns.
-fn can_merge_implicit_scalars(desc: &MessageDescriptor) -> bool {
+pub(super) fn can_merge_implicit_scalars(desc: &MessageDescriptor) -> bool {
     !desc.fields.is_empty()
         && !desc.is_map_entry
         && !desc.message_set_wire_format
@@ -634,10 +656,13 @@ pub(crate) fn emit_message(
         );
     }
     let _ = writeln!(src, "    unknown: {runtime}::UnknownFields,");
-    if OWNED_MESSAGE_FIELDS.with(|owned| owned.get()) {
-        src.push_str(&format!("    cached_size: {runtime}::rt::CachedSize32,\n"));
-    } else {
-        src.push_str(&format!("    cached_size: {runtime}::rt::CachedSize,\n"));
+    if needs_size_cache(desc) {
+        let cache = if OWNED_MESSAGE_FIELDS.with(|owned| owned.get()) {
+            "CachedSize32"
+        } else {
+            "CachedSize"
+        };
+        let _ = writeln!(src, "    cached_size: {runtime}::rt::{cache},");
     }
     let _ = writeln!(src, "}}");
     let _ = writeln!(src, "impl ::core::cmp::PartialEq for {name} {{");
@@ -722,6 +747,18 @@ pub(crate) fn emit_message(
             let _ = writeln!(src, "    {id}: {present},");
         }
         src.push_str("});\n");
+    } else if let Some(field) = single_payload(desc).filter(|_| !use_cold) {
+        let slot = field_id(field);
+        let tag = field.number * 8 + 2;
+        let (parse, verify) = if field.field_type == FieldType::String {
+            ("LazyStr::from_bytes", field.utf8_validate)
+        } else {
+            ("LazyBytes::from_borrowed", false)
+        };
+        let _ = writeln!(
+            src,
+            "{runtime}::impl_typed_message!({name}, {view}, {mut_}{shared_tail} @single({slot}, {tag}, {runtime}::rt::{parse}, {verify}));"
+        );
     } else if parse::uses_prevalidated_merge(desc) {
         let _ = writeln!(
             src,

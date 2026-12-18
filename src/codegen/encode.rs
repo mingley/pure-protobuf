@@ -1,4 +1,4 @@
-//! MX-01 split of `super`: encode (mechanical move, no behavior change).
+//! Generate message sizing and encoding.
 
 use super::*;
 use crate::dynamic::{Cardinality, FieldDescriptor, FieldType, MessageDescriptor};
@@ -44,6 +44,16 @@ pub(crate) fn map_val_ty(field: &FieldDescriptor) -> FieldType {
         .and_then(|e| e.field(2))
         .map(|f| f.field_type)
         .unwrap_or(FieldType::Int32)
+}
+
+// Generated packed codecs supply the encoded payload for every
+// nonempty field. Fixed-width fields can also borrow decoded memory.
+fn packed_bytes_method(field: &FieldDescriptor) -> &'static str {
+    if is_memcpy_packed(field) {
+        "fixed_run_bytes"
+    } else {
+        "packed_bytes"
+    }
 }
 
 pub(crate) fn packed_len_expr(v: &str, ty: FieldType) -> String {
@@ -117,16 +127,11 @@ pub(crate) fn emit_size(src: &mut String, f: &FieldDescriptor, p: &str) {
                 src,
                 "        for t in {fld}.iter() {{ n += {runtime}::rt::key_len_value_len({num}, t.compute_size()); }}"
             );
-        } else if is_memcpy_packed(f) {
+        } else if is_packed_scalar(f) {
+            let method = packed_bytes_method(f);
             let _ = writeln!(
                 src,
-                "        if let ::core::option::Option::Some(p) = {fld}.fixed_run_bytes() {{ n += {runtime}::rt::key_len_value_len({num}, p.len() as u64); }}"
-            );
-        } else if f.packed && f.field_type.is_packable() {
-            let plen = packed_len_expr("*t", f.field_type);
-            let _ = writeln!(
-                src,
-                "        if let ::core::option::Option::Some(p) = {fld}.packed_bytes() {{ n += {runtime}::rt::key_len_value_len({num}, p.len() as u64); }} else if !{fld}.is_empty() {{ let mut payload = 0u64; for t in {fld}.iter() {{ payload += {plen}; }} n += {runtime}::rt::key_len_value_len({num}, payload); }}"
+                "        if let ::core::option::Option::Some(p) = {fld}.{method}() {{ n += {runtime}::rt::key_len_value_len({num}, p.len() as u64); }}"
             );
         } else {
             let plen = packed_len_expr("*t", f.field_type);
@@ -333,17 +338,11 @@ pub(crate) fn emit_write(src: &mut String, f: &FieldDescriptor, p: &str) {
                 src,
                 "        for t in {fld}.iter() {{ {runtime}::rt::encode_len_header(out, {num}, t.compute_size()); t.write_to(out); }}"
             );
-        } else if is_memcpy_packed(f) {
+        } else if is_packed_scalar(f) {
+            let method = packed_bytes_method(f);
             let _ = writeln!(
                 src,
-                "        if let ::core::option::Option::Some(p) = {fld}.fixed_run_bytes() {{ {runtime}::rt::encode_len_field(out, {num}, p); }}"
-            );
-        } else if f.packed && f.field_type.is_packable() {
-            let plen = packed_len_expr("*t", f.field_type);
-            let stmt = write_packed_stmt("out", "*t", f.field_type);
-            let _ = writeln!(
-                src,
-                "        if let ::core::option::Option::Some(p) = {fld}.packed_bytes() {{ {runtime}::rt::encode_len_header(out, {num}, p.len() as u64); out.extend_from_slice(p); }} else if !{fld}.is_empty() {{ let mut payload = 0u64; for t in {fld}.iter() {{ payload += {plen}; }} {runtime}::rt::encode_len_header(out, {num}, payload); for t in {fld}.iter() {{ {stmt}; }} }}"
+                "        if let ::core::option::Option::Some(p) = {fld}.{method}() {{ {runtime}::rt::encode_len_field(out, {num}, p); }}"
             );
         } else {
             let w = wire_const(f.field_type);

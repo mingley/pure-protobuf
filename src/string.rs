@@ -102,9 +102,48 @@ impl fmt::Display for ProtoStr {
     }
 }
 
-// The tag and length use two bytes. A 26-byte payload keeps the
-// existing 28-byte layout on ARM32 and 32-byte layout on x86-64.
-pub(crate) const INLINE_CAP: usize = 26;
+// Use the padding after the tag and length without growing the enum.
+// The Vec variant sets the alignment on either pointer width.
+pub(crate) const INLINE_CAP: usize = if cfg!(target_pointer_width = "64") {
+    30
+} else {
+    26
+};
+
+// A short payload fits into two fixed-width copies, possibly overlapping.
+// Keep the unused tail zeroed for both string and byte storage.
+#[inline(always)]
+pub(crate) fn copy_inline<const N: usize>(s: &[u8]) -> [u8; N] {
+    let n = s.len();
+    let mut buf = [0; N];
+    let dst = &mut buf[..n];
+    match n {
+        0 => {}
+        1 => dst[0] = s[0],
+        2..=3 => {
+            dst[..2].copy_from_slice(&s[..2]);
+            dst[n - 2..].copy_from_slice(&s[n - 2..]);
+        }
+        4..=7 => {
+            dst[..4].copy_from_slice(&s[..4]);
+            dst[n - 4..].copy_from_slice(&s[n - 4..]);
+        }
+        8..=15 => {
+            dst[..8].copy_from_slice(&s[..8]);
+            dst[n - 8..].copy_from_slice(&s[n - 8..]);
+        }
+        16..=32 => {
+            dst[..16].copy_from_slice(&s[..16]);
+            dst[n - 16..].copy_from_slice(&s[n - 16..]);
+        }
+        33..=40 => {
+            dst[..32].copy_from_slice(&s[..32]);
+            dst[n - 8..].copy_from_slice(&s[n - 8..]);
+        }
+        _ => dst.copy_from_slice(s),
+    }
+    buf
+}
 
 #[derive(Clone)]
 #[repr(u8)]
@@ -133,11 +172,10 @@ impl ProtoString {
         })
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn from_bytes(bytes: &[u8]) -> Self {
         if bytes.len() <= INLINE_CAP {
-            let mut data = [0u8; INLINE_CAP];
-            data[..bytes.len()].copy_from_slice(bytes);
+            let data = copy_inline(bytes);
             Self(Repr::Inline {
                 len: bytes.len() as u8,
                 data,
@@ -147,6 +185,7 @@ impl ProtoString {
         }
     }
 
+    #[inline]
     fn heap_copy(bytes: &[u8]) -> Self {
         Self(Repr::Heap(bytes.to_vec()))
     }
@@ -392,6 +431,7 @@ impl fmt::Debug for ProtoBytes {
 }
 
 impl From<&[u8]> for ProtoBytes {
+    #[inline]
     fn from(v: &[u8]) -> Self {
         Self(bytes::Bytes::copy_from_slice(v))
     }
@@ -497,13 +537,16 @@ mod tests {
 
     #[test]
     fn owned_string_storage_and_clear_at_inline_capacity() {
-        for len in [23, 24, 25, 26, 27, 80] {
+        for len in [23, 24, 25, 26, 27, 30, 31, 80] {
             let text = "x".repeat(len);
             for original in [
                 ProtoString::from(text.clone()),
                 ProtoString::from_bytes(text.as_bytes()),
             ] {
-                assert_eq!(matches!(original.0, Repr::Inline { .. }), len <= 26);
+                assert_eq!(
+                    matches!(original.0, Repr::Inline { .. }),
+                    len <= super::INLINE_CAP
+                );
                 let mut copy = original.clone();
                 copy.clear();
                 assert!(copy.is_empty());

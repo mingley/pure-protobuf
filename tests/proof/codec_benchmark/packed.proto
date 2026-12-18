@@ -12,3 +12,15 @@ message Deltas32 {
 message Deltas64 {
   repeated sint64 values = 1;
 }
+
+message Signed32 {
+  repeated int32 values = 1;
+}
+
+message Counters32 {
+  repeated uint32 values = 1;
+}
+
+message Flags {
+  repeated bool values = 1;
+}

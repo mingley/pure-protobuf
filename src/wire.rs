@@ -191,7 +191,17 @@ impl UnknownFields {
         self.fields.clear();
     }
 
+    #[inline]
     pub fn encoded_len(&self) -> u64 {
+        if self.fields.is_empty() {
+            0
+        } else {
+            self.nonempty_len()
+        }
+    }
+
+    #[inline(never)]
+    fn nonempty_len(&self) -> u64 {
         self.fields.iter().map(UnknownField::encoded_len).sum()
     }
 

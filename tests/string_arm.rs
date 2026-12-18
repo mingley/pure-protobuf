@@ -139,7 +139,7 @@ fn checked_string_matches_utf8_at_inline_boundaries() {
                 wire[start..start + fragment.len()].copy_from_slice(fragment);
                 let expected = std::str::from_utf8(&wire[2..]);
                 // A following bytes field keeps the checked string out of
-                // the near-whole-field path, including at lengths 24–26.
+                // the near-whole-field path, including at the inline limit.
                 let mut padded = wire.clone();
                 padded.extend_from_slice(&[(15 << 3) | 2, 8]);
                 padded.extend_from_slice(b"abcdefgh");

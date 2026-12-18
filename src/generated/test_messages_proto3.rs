@@ -1030,6 +1030,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
             ::core::result::Result::Ok(())
         }
+        #[inline(always)]
         pub fn merge_bytes(
             &mut self,
             data: &[u8],
@@ -1037,6 +1038,17 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
             if data.is_empty() {
                 return self.check_required();
+            }
+            if data.first() == ::core::option::Option::Some(&((8 | ::pbrs::rt::WIRE_VARINT) as u8))
+                && depth <= ::pbrs::RECURSION_LIMIT
+            {
+                let mut end = 1;
+                let value = ::pbrs::rt::decode_varint(data, &mut end)? != 0;
+                if end == data.len() {
+                    self.value = value;
+                    self.cached_size.dirty();
+                    return ::core::result::Result::Ok(());
+                }
             }
             let mut pos = 0;
             let mut wire = ::core::option::Option::None;
@@ -1646,7 +1658,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(BytesValue, BytesValueView, BytesValueMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(BytesValue, BytesValueView, BytesValueMut; __pbrs_shared_bytes_len @single(value, 10, ::pbrs::rt::LazyBytes::from_borrowed, false));
     /// Wrapper message for `double`.
     ///
     /// The JSON representation for `DoubleValue` is JSON number.
@@ -1703,6 +1715,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
             ::core::result::Result::Ok(())
         }
+        #[inline(always)]
         pub fn merge_bytes(
             &mut self,
             data: &[u8],
@@ -1710,6 +1723,17 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
             if data.is_empty() {
                 return self.check_required();
+            }
+            if data.first() == ::core::option::Option::Some(&((8 | ::pbrs::rt::WIRE_I64) as u8))
+                && depth <= ::pbrs::RECURSION_LIMIT
+            {
+                let mut end = 1;
+                let value = f64::from_bits(::pbrs::rt::read_fixed64(data, &mut end)?);
+                if end == data.len() {
+                    self.value = value;
+                    self.cached_size.dirty();
+                    return ::core::result::Result::Ok(());
+                }
             }
             let mut pos = 0;
             let mut wire = ::core::option::Option::None;
@@ -2445,7 +2469,6 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct Empty {
         unknown: ::pbrs::UnknownFields,
-        cached_size: ::pbrs::rt::CachedSize,
     }
     impl ::core::cmp::PartialEq for Empty {
         fn eq(&self, other: &Self) -> bool {
@@ -2542,7 +2565,6 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                 ));
             }
             let _ = enforce;
-            self.cached_size.dirty();
             while *pos < data.len() {
                 let (n, w) = ::pbrs::rt::decode_tag(data, pos)?;
                 if let ::core::option::Option::Some(g) = until {
@@ -2612,13 +2634,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             }
             ::core::result::Result::Ok(())
         }
+        #[inline]
         pub fn compute_size(&self) -> u64 {
-            if let ::core::option::Option::Some(n) = self.cached_size.get() {
-                return n;
-            }
-            let mut n = self.unknown.encoded_len();
-            self.cached_size.set(n);
-            n
+            self.unknown.encoded_len()
         }
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
@@ -3312,6 +3330,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
             ::core::result::Result::Ok(())
         }
+        #[inline(always)]
         pub fn merge_bytes(
             &mut self,
             data: &[u8],
@@ -3319,6 +3338,17 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
             if data.is_empty() {
                 return self.check_required();
+            }
+            if data.first() == ::core::option::Option::Some(&((8 | ::pbrs::rt::WIRE_I32) as u8))
+                && depth <= ::pbrs::RECURSION_LIMIT
+            {
+                let mut end = 1;
+                let value = f32::from_bits(::pbrs::rt::read_fixed32(data, &mut end)?);
+                if end == data.len() {
+                    self.value = value;
+                    self.cached_size.dirty();
+                    return ::core::result::Result::Ok(());
+                }
             }
             let mut pos = 0;
             let mut wire = ::core::option::Option::None;
@@ -3643,6 +3673,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
             ::core::result::Result::Ok(())
         }
+        #[inline(always)]
         pub fn merge_bytes(
             &mut self,
             data: &[u8],
@@ -3650,6 +3681,17 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
             if data.is_empty() {
                 return self.check_required();
+            }
+            if data.first() == ::core::option::Option::Some(&((8 | ::pbrs::rt::WIRE_VARINT) as u8))
+                && depth <= ::pbrs::RECURSION_LIMIT
+            {
+                let mut end = 1;
+                let value = ::pbrs::rt::decode_varint(data, &mut end)? as i32;
+                if end == data.len() {
+                    self.value = value;
+                    self.cached_size.dirty();
+                    return ::core::result::Result::Ok(());
+                }
             }
             let mut pos = 0;
             let mut wire = ::core::option::Option::None;
@@ -3975,6 +4017,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
             ::core::result::Result::Ok(())
         }
+        #[inline(always)]
         pub fn merge_bytes(
             &mut self,
             data: &[u8],
@@ -3982,6 +4025,17 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
             if data.is_empty() {
                 return self.check_required();
+            }
+            if data.first() == ::core::option::Option::Some(&((8 | ::pbrs::rt::WIRE_VARINT) as u8))
+                && depth <= ::pbrs::RECURSION_LIMIT
+            {
+                let mut end = 1;
+                let value = ::pbrs::rt::decode_varint(data, &mut end)? as i64;
+                if end == data.len() {
+                    self.value = value;
+                    self.cached_size.dirty();
+                    return ::core::result::Result::Ok(());
+                }
             }
             let mut pos = 0;
             let mut wire = ::core::option::Option::None;
@@ -4976,7 +5030,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(StringValue, StringValueView, StringValueMut);
+    ::pbrs::impl_typed_message!(StringValue, StringValueView, StringValueMut @single(value, 10, ::pbrs::rt::LazyStr::from_bytes, true));
     /// Represents a JSON object.
     ///
     /// An unordered key-value map, intending to perfectly capture the semantics of a
@@ -5952,6 +6006,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
             ::core::result::Result::Ok(())
         }
+        #[inline(always)]
         pub fn merge_bytes(
             &mut self,
             data: &[u8],
@@ -5959,6 +6014,17 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
             if data.is_empty() {
                 return self.check_required();
+            }
+            if data.first() == ::core::option::Option::Some(&((8 | ::pbrs::rt::WIRE_VARINT) as u8))
+                && depth <= ::pbrs::RECURSION_LIMIT
+            {
+                let mut end = 1;
+                let value = ::pbrs::rt::decode_varint(data, &mut end)? as u32;
+                if end == data.len() {
+                    self.value = value;
+                    self.cached_size.dirty();
+                    return ::core::result::Result::Ok(());
+                }
             }
             let mut pos = 0;
             let mut wire = ::core::option::Option::None;
@@ -6284,6 +6350,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
             ::core::result::Result::Ok(())
         }
+        #[inline(always)]
         pub fn merge_bytes(
             &mut self,
             data: &[u8],
@@ -6291,6 +6358,17 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
             if data.is_empty() {
                 return self.check_required();
+            }
+            if data.first() == ::core::option::Option::Some(&((8 | ::pbrs::rt::WIRE_VARINT) as u8))
+                && depth <= ::pbrs::RECURSION_LIMIT
+            {
+                let mut end = 1;
+                let value = ::pbrs::rt::decode_varint(data, &mut end)?;
+                if end == data.len() {
+                    self.value = value;
+                    self.cached_size.dirty();
+                    return ::core::result::Result::Ok(());
+                }
             }
             let mut pos = 0;
             let mut wire = ::core::option::Option::None;
@@ -7462,7 +7540,6 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct EnumOnlyProto3 {
         unknown: ::pbrs::UnknownFields,
-        cached_size: ::pbrs::rt::CachedSize,
     }
     impl ::core::cmp::PartialEq for EnumOnlyProto3 {
         fn eq(&self, other: &Self) -> bool {
@@ -7559,7 +7636,6 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                 ));
             }
             let _ = enforce;
-            self.cached_size.dirty();
             while *pos < data.len() {
                 let (n, w) = ::pbrs::rt::decode_tag(data, pos)?;
                 if let ::core::option::Option::Some(g) = until {
@@ -7629,13 +7705,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             }
             ::core::result::Result::Ok(())
         }
+        #[inline]
         pub fn compute_size(&self) -> u64 {
-            if let ::core::option::Option::Some(n) = self.cached_size.get() {
-                return n;
-            }
-            let mut n = self.unknown.encoded_len();
-            self.cached_size.set(n);
-            n
+            self.unknown.encoded_len()
         }
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
@@ -7790,6 +7862,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
             ::core::result::Result::Ok(())
         }
+        #[inline(always)]
         pub fn merge_bytes(
             &mut self,
             data: &[u8],
@@ -7797,6 +7870,17 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
             if data.is_empty() {
                 return self.check_required();
+            }
+            if data.first() == ::core::option::Option::Some(&((8 | ::pbrs::rt::WIRE_VARINT) as u8))
+                && depth <= ::pbrs::RECURSION_LIMIT
+            {
+                let mut end = 1;
+                let value = ::pbrs::rt::decode_varint(data, &mut end)? as i32;
+                if end == data.len() {
+                    self.c = value;
+                    self.cached_size.dirty();
+                    return ::core::result::Result::Ok(());
+                }
             }
             let mut pos = 0;
             let mut wire = ::core::option::Option::None;
@@ -8099,7 +8183,6 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct NullHypothesisProto3 {
         unknown: ::pbrs::UnknownFields,
-        cached_size: ::pbrs::rt::CachedSize,
     }
     impl ::core::cmp::PartialEq for NullHypothesisProto3 {
         fn eq(&self, other: &Self) -> bool {
@@ -8196,7 +8279,6 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                 ));
             }
             let _ = enforce;
-            self.cached_size.dirty();
             while *pos < data.len() {
                 let (n, w) = ::pbrs::rt::decode_tag(data, pos)?;
                 if let ::core::option::Option::Some(g) = until {
@@ -8266,13 +8348,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             }
             ::core::result::Result::Ok(())
         }
+        #[inline]
         pub fn compute_size(&self) -> u64 {
-            if let ::core::option::Option::Some(n) = self.cached_size.get() {
-                return n;
-            }
-            let mut n = self.unknown.encoded_len();
-            self.cached_size.set(n);
-            n
+            self.unknown.encoded_len()
         }
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
@@ -19889,57 +19967,21 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
             if let ::core::option::Option::Some(c) = self.cold.as_deref() {
                 if let ::core::option::Option::Some(p) = c.repeated_int32.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(31, p.len() as u64);
-                } else if !c.repeated_int32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_int32.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    n += ::pbrs::rt::key_len_value_len(31, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_int64.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(32, p.len() as u64);
-                } else if !c.repeated_int64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_int64.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    n += ::pbrs::rt::key_len_value_len(32, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_uint32.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(33, p.len() as u64);
-                } else if !c.repeated_uint32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_uint32.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    n += ::pbrs::rt::key_len_value_len(33, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_uint64.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(34, p.len() as u64);
-                } else if !c.repeated_uint64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_uint64.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    n += ::pbrs::rt::key_len_value_len(34, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_sint32.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(35, p.len() as u64);
-                } else if !c.repeated_sint32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_sint32.iter() {
-                        payload += ::pbrs::rt::varint_len(::pbrs::rt::encode_zigzag32(*t));
-                    }
-                    n += ::pbrs::rt::key_len_value_len(35, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_sint64.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(36, p.len() as u64);
-                } else if !c.repeated_sint64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_sint64.iter() {
-                        payload += ::pbrs::rt::varint_len(::pbrs::rt::encode_zigzag64(*t));
-                    }
-                    n += ::pbrs::rt::key_len_value_len(36, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_fixed32.fixed_run_bytes() {
                     n += ::pbrs::rt::key_len_value_len(37, p.len() as u64);
@@ -19961,87 +20003,33 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_bool.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(43, p.len() as u64);
-                } else if !c.repeated_bool.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_bool.iter() {
-                        payload += ::pbrs::rt::varint_len(u64::from(*t));
-                    }
-                    n += ::pbrs::rt::key_len_value_len(43, payload);
                 }
                 for t in c.repeated_foreign_message.iter() {
                     n += ::pbrs::rt::key_len_value_len(49, t.compute_size());
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_nested_enum.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(51, p.len() as u64);
-                } else if !c.repeated_nested_enum.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_nested_enum.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    n += ::pbrs::rt::key_len_value_len(51, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_foreign_enum.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(52, p.len() as u64);
-                } else if !c.repeated_foreign_enum.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_foreign_enum.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    n += ::pbrs::rt::key_len_value_len(52, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_int32.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(75, p.len() as u64);
-                } else if !c.packed_int32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_int32.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    n += ::pbrs::rt::key_len_value_len(75, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_int64.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(76, p.len() as u64);
-                } else if !c.packed_int64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_int64.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    n += ::pbrs::rt::key_len_value_len(76, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_uint32.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(77, p.len() as u64);
-                } else if !c.packed_uint32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_uint32.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    n += ::pbrs::rt::key_len_value_len(77, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_uint64.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(78, p.len() as u64);
-                } else if !c.packed_uint64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_uint64.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    n += ::pbrs::rt::key_len_value_len(78, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_sint32.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(79, p.len() as u64);
-                } else if !c.packed_sint32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_sint32.iter() {
-                        payload += ::pbrs::rt::varint_len(::pbrs::rt::encode_zigzag32(*t));
-                    }
-                    n += ::pbrs::rt::key_len_value_len(79, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_sint64.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(80, p.len() as u64);
-                } else if !c.packed_sint64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_sint64.iter() {
-                        payload += ::pbrs::rt::varint_len(::pbrs::rt::encode_zigzag64(*t));
-                    }
-                    n += ::pbrs::rt::key_len_value_len(80, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_sfixed32.fixed_run_bytes() {
                     n += ::pbrs::rt::key_len_value_len(83, p.len() as u64);
@@ -20054,21 +20042,9 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                 }
                 if let ::core::option::Option::Some(p) = c.packed_bool.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(87, p.len() as u64);
-                } else if !c.packed_bool.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_bool.iter() {
-                        payload += ::pbrs::rt::varint_len(u64::from(*t));
-                    }
-                    n += ::pbrs::rt::key_len_value_len(87, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_nested_enum.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(88, p.len() as u64);
-                } else if !c.packed_nested_enum.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_nested_enum.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    n += ::pbrs::rt::key_len_value_len(88, payload);
                 }
                 for t in c.unpacked_int32.iter() {
                     n += ::pbrs::rt::tag_len(89, ::pbrs::rt::WIRE_VARINT)
@@ -20592,82 +20568,22 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     m.write_to(out);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_int32.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 31, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.repeated_int32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_int32.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    ::pbrs::rt::encode_len_header(out, 31, payload);
-                    for t in c.repeated_int32.iter() {
-                        ::pbrs::rt::encode_varint(out, *t as u64);
-                    }
+                    ::pbrs::rt::encode_len_field(out, 31, p);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_int64.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 32, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.repeated_int64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_int64.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    ::pbrs::rt::encode_len_header(out, 32, payload);
-                    for t in c.repeated_int64.iter() {
-                        ::pbrs::rt::encode_varint(out, *t as u64);
-                    }
+                    ::pbrs::rt::encode_len_field(out, 32, p);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_uint32.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 33, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.repeated_uint32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_uint32.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    ::pbrs::rt::encode_len_header(out, 33, payload);
-                    for t in c.repeated_uint32.iter() {
-                        ::pbrs::rt::encode_varint(out, *t as u64);
-                    }
+                    ::pbrs::rt::encode_len_field(out, 33, p);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_uint64.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 34, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.repeated_uint64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_uint64.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    ::pbrs::rt::encode_len_header(out, 34, payload);
-                    for t in c.repeated_uint64.iter() {
-                        ::pbrs::rt::encode_varint(out, *t as u64);
-                    }
+                    ::pbrs::rt::encode_len_field(out, 34, p);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_sint32.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 35, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.repeated_sint32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_sint32.iter() {
-                        payload += ::pbrs::rt::varint_len(::pbrs::rt::encode_zigzag32(*t));
-                    }
-                    ::pbrs::rt::encode_len_header(out, 35, payload);
-                    for t in c.repeated_sint32.iter() {
-                        ::pbrs::rt::encode_varint(out, ::pbrs::rt::encode_zigzag32(*t));
-                    }
+                    ::pbrs::rt::encode_len_field(out, 35, p);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_sint64.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 36, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.repeated_sint64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_sint64.iter() {
-                        payload += ::pbrs::rt::varint_len(::pbrs::rt::encode_zigzag64(*t));
-                    }
-                    ::pbrs::rt::encode_len_header(out, 36, payload);
-                    for t in c.repeated_sint64.iter() {
-                        ::pbrs::rt::encode_varint(out, ::pbrs::rt::encode_zigzag64(*t));
-                    }
+                    ::pbrs::rt::encode_len_field(out, 36, p);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_fixed32.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 37, p);
@@ -20688,17 +20604,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     ::pbrs::rt::encode_len_field(out, 42, p);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_bool.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 43, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.repeated_bool.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_bool.iter() {
-                        payload += ::pbrs::rt::varint_len(u64::from(*t));
-                    }
-                    ::pbrs::rt::encode_len_header(out, 43, payload);
-                    for t in c.repeated_bool.iter() {
-                        ::pbrs::rt::encode_varint(out, u64::from(*t));
-                    }
+                    ::pbrs::rt::encode_len_field(out, 43, p);
                 }
                 for t in self.repeated_string.iter() {
                     ::pbrs::rt::encode_len_field(out, 44, t.as_bytes());
@@ -20715,30 +20621,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     t.write_to(out);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_nested_enum.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 51, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.repeated_nested_enum.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_nested_enum.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    ::pbrs::rt::encode_len_header(out, 51, payload);
-                    for t in c.repeated_nested_enum.iter() {
-                        ::pbrs::rt::encode_varint(out, *t as u64);
-                    }
+                    ::pbrs::rt::encode_len_field(out, 51, p);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_foreign_enum.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 52, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.repeated_foreign_enum.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_foreign_enum.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    ::pbrs::rt::encode_len_header(out, 52, payload);
-                    for t in c.repeated_foreign_enum.iter() {
-                        ::pbrs::rt::encode_varint(out, *t as u64);
-                    }
+                    ::pbrs::rt::encode_len_field(out, 52, p);
                 }
                 for t in self.repeated_string_piece.iter() {
                     ::pbrs::rt::encode_len_field(out, 54, t.as_bytes());
@@ -20995,82 +20881,22 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     }
                 }
                 if let ::core::option::Option::Some(p) = c.packed_int32.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 75, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_int32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_int32.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    ::pbrs::rt::encode_len_header(out, 75, payload);
-                    for t in c.packed_int32.iter() {
-                        ::pbrs::rt::encode_varint(out, *t as u64);
-                    }
+                    ::pbrs::rt::encode_len_field(out, 75, p);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_int64.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 76, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_int64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_int64.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    ::pbrs::rt::encode_len_header(out, 76, payload);
-                    for t in c.packed_int64.iter() {
-                        ::pbrs::rt::encode_varint(out, *t as u64);
-                    }
+                    ::pbrs::rt::encode_len_field(out, 76, p);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_uint32.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 77, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_uint32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_uint32.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    ::pbrs::rt::encode_len_header(out, 77, payload);
-                    for t in c.packed_uint32.iter() {
-                        ::pbrs::rt::encode_varint(out, *t as u64);
-                    }
+                    ::pbrs::rt::encode_len_field(out, 77, p);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_uint64.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 78, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_uint64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_uint64.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    ::pbrs::rt::encode_len_header(out, 78, payload);
-                    for t in c.packed_uint64.iter() {
-                        ::pbrs::rt::encode_varint(out, *t as u64);
-                    }
+                    ::pbrs::rt::encode_len_field(out, 78, p);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_sint32.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 79, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_sint32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_sint32.iter() {
-                        payload += ::pbrs::rt::varint_len(::pbrs::rt::encode_zigzag32(*t));
-                    }
-                    ::pbrs::rt::encode_len_header(out, 79, payload);
-                    for t in c.packed_sint32.iter() {
-                        ::pbrs::rt::encode_varint(out, ::pbrs::rt::encode_zigzag32(*t));
-                    }
+                    ::pbrs::rt::encode_len_field(out, 79, p);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_sint64.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 80, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_sint64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_sint64.iter() {
-                        payload += ::pbrs::rt::varint_len(::pbrs::rt::encode_zigzag64(*t));
-                    }
-                    ::pbrs::rt::encode_len_header(out, 80, payload);
-                    for t in c.packed_sint64.iter() {
-                        ::pbrs::rt::encode_varint(out, ::pbrs::rt::encode_zigzag64(*t));
-                    }
+                    ::pbrs::rt::encode_len_field(out, 80, p);
                 }
                 if let ::core::option::Option::Some(p) = self.packed_fixed32.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 81, p);
@@ -21091,30 +20917,10 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
                     ::pbrs::rt::encode_len_field(out, 86, p);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_bool.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 87, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_bool.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_bool.iter() {
-                        payload += ::pbrs::rt::varint_len(u64::from(*t));
-                    }
-                    ::pbrs::rt::encode_len_header(out, 87, payload);
-                    for t in c.packed_bool.iter() {
-                        ::pbrs::rt::encode_varint(out, u64::from(*t));
-                    }
+                    ::pbrs::rt::encode_len_field(out, 87, p);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_nested_enum.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 88, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_nested_enum.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_nested_enum.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    ::pbrs::rt::encode_len_header(out, 88, payload);
-                    for t in c.packed_nested_enum.iter() {
-                        ::pbrs::rt::encode_varint(out, *t as u64);
-                    }
+                    ::pbrs::rt::encode_len_field(out, 88, p);
                 }
                 for t in c.unpacked_int32.iter() {
                     ::pbrs::rt::encode_tag(out, 89, ::pbrs::rt::WIRE_VARINT);

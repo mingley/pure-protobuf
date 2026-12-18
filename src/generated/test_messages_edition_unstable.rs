@@ -2420,12 +2420,6 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_foreign_enum.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(7, p.len() as u64);
-                } else if !c.repeated_foreign_enum.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_foreign_enum.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    n += ::pbrs::rt::key_len_value_len(7, payload);
                 }
                 if !c.map_int32_int32.is_empty() {
                     for (k, v) in c.map_int32_int32.pairs() {
@@ -2562,17 +2556,7 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                     t.write_to(out);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_foreign_enum.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 7, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.repeated_foreign_enum.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.repeated_foreign_enum.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    ::pbrs::rt::encode_len_header(out, 7, payload);
-                    for t in c.repeated_foreign_enum.iter() {
-                        ::pbrs::rt::encode_varint(out, *t as u64);
-                    }
+                    ::pbrs::rt::encode_len_field(out, 7, p);
                 }
                 if !c.map_int32_int32.is_empty() {
                     for (k, v) in c.map_int32_int32.pairs() {

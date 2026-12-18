@@ -39,7 +39,7 @@ objects; `FooView` borrows such an object and is not a view over raw wire bytes.
 |---|---|
 | Scalars | Decode inline; scalar-only messages need no wire backing allocation. |
 | Strings up to 23 bytes | The parser stores the bytes inline. |
-| Longer strings | Reuse a suitable wire window or copy the payload to limit retention. [Checked strings of 24–26 bytes](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sx-string-storage/README.md#storage-policy) can also fit inline near the end of a frame. |
+| Longer strings | Reuse a wire window or copy the payload to limit retention. A checked string near the end of a frame can still fit inline, up to 30 bytes on a 64-bit target or 26 on a 32-bit target. |
 | `bytes` | Fields of at least 4 KiB can share a `parse_bytes` buffer. Smaller fields copy into their own storage to avoid retaining a large frame. |
 | Packed varints | Validate the payload now; materialize the collection on access. Encoding produces canonical varints. |
 | Packed fixed-width scalars | Keep a payload-only wire buffer; materialize the collection on access. |
@@ -61,7 +61,8 @@ of the engine does not mean generated services already use it.
 
 `CachedSize` stores the encoded size in an `AtomicU64` and does not participate
 in equality. Setters, mutable accessors, clear, and merge invalidate it.
-The next size or serialization operation recomputes it.
+The next size or serialization operation recomputes it. An empty schema
+needs only its unknown fields and omits the cache.
 
 Packed fixed-width fields have a separate [payload cache](../src/packed.rs).
 A single validated wire run can be forwarded without reading each word.

@@ -127,7 +127,6 @@ mod __gen_google_protobuf_empty_proto {
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct Empty {
         unknown: ::pbrs::UnknownFields,
-        cached_size: ::pbrs::rt::CachedSize,
     }
     impl ::core::cmp::PartialEq for Empty {
         fn eq(&self, other: &Self) -> bool {
@@ -224,7 +223,6 @@ mod __gen_google_protobuf_empty_proto {
                 ));
             }
             let _ = enforce;
-            self.cached_size.dirty();
             while *pos < data.len() {
                 let (n, w) = ::pbrs::rt::decode_tag(data, pos)?;
                 if let ::core::option::Option::Some(g) = until {
@@ -294,13 +292,9 @@ mod __gen_google_protobuf_empty_proto {
             }
             ::core::result::Result::Ok(())
         }
+        #[inline]
         pub fn compute_size(&self) -> u64 {
-            if let ::core::option::Option::Some(n) = self.cached_size.get() {
-                return n;
-            }
-            let mut n = self.unknown.encoded_len();
-            self.cached_size.set(n);
-            n
+            self.unknown.encoded_len()
         }
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);

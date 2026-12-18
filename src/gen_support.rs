@@ -847,7 +847,8 @@ pub fn serialize_nonempty(
 #[macro_export]
 macro_rules! impl_typed_message {
     ($Owned:ident, $View:ident, $Mut:ident $(, $prevalidated:ident)? $(; $shared_len:ident)?
-        $(=> $from:ident { $($field:ident: $present:expr,)+ })?) => {
+        $(=> $from:ident { $($field:ident: $present:expr,)+ })?
+        $(@single($slot:ident, $tag:literal, $parse:path, $verify:literal))?) => {
         #[derive(::core::clone::Clone, ::core::marker::Copy, ::core::fmt::Debug)]
         pub struct $View<'msg>(pub &'msg $Owned);
         pub struct $Mut<'msg>(pub &'msg mut $Owned);
@@ -1052,6 +1053,33 @@ macro_rules! impl_typed_message {
         }
         impl $crate::ClearAndParse for $Owned {
             const EMPTY_PARSE_OK: bool = $Owned::EMPTY_PARSE_OK;
+            $(
+                // A complete, one-field message can be constructed in place.
+                // Duplicate tags, other wire forms and unknowns use normal merge.
+                #[inline(always)]
+                fn __parse_fresh(data: &[u8]) -> ::core::result::Result<Self, $crate::ParseError> {
+                    if let [$tag, len, body @ ..] = data {
+                        if *len < 128 && usize::from(*len) == body.len() {
+                            if $verify && !body.is_ascii() {
+                                $crate::rt::require_utf8(body)?;
+                            }
+                            let value = Self {
+                                $slot: $parse(body),
+                                unknown: ::core::default::Default::default(),
+                                cached_size: ::core::default::Default::default(),
+                            };
+                            if !body.is_empty() {
+                                value.cached_size.set(data.len() as u64);
+                            }
+                            return ::core::result::Result::Ok(value);
+                        }
+                    }
+                    let mut value = Self::new();
+                    value.merge_bytes(data, 0)?;
+                    ::core::result::Result::Ok(value)
+                }
+            )?
+
             fn clear_and_parse(&mut self, data: &[u8]) -> ::core::result::Result<(), $crate::ParseError> {
                 $crate::Clear::clear(self);
                 self.merge_bytes(data, 0)

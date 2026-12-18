@@ -26,11 +26,13 @@ PACKED_CASES = {
     "packed_uint64_256": 50_000,
     "packed_sint32_256": 50_000,
     "packed_sint64_256": 50_000,
+    **{f"packed_{kind}_{n}": 50_000 if n == 256 else 100_000
+       for kind in ("int32", "uint32", "bool") for n in (1, 8, 256)},
 }
 SHORT_CASES = {
     **CASES,
-    **{f"name_{n}": 100_000 for n in (3, 23, 24, 26, 27, 80)},
-    **{f"blob_{n}": 100_000 for n in (8, 32, 33)},
+    **{f"name_{n}": 100_000 for n in (3, 23, 24, 26, 27, 30, 31, 80)},
+    **{f"blob_{n}": 100_000 for n in (8, 32, 33, 34, 35)},
     "envelope": 50_000,
     "nested_2": 50_000,
     "nested_4": 50_000,
@@ -81,7 +83,7 @@ def main():
     suite = parser.add_mutually_exclusive_group()
     suite.add_argument(
         "--packed", action="store_const", dest="cases", const=PACKED_CASES,
-        help="compare four packed integer types and include parse plus re-encode",
+        help="compare packed integers and bools at different lengths, including parse plus re-encode",
     )
     suite.add_argument(
         "--short", action="store_const", dest="cases", const=SHORT_CASES,

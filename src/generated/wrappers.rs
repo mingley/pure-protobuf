@@ -170,6 +170,7 @@ mod __gen_google_protobuf_wrappers_proto {
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
             ::core::result::Result::Ok(())
         }
+        #[inline(always)]
         pub fn merge_bytes(
             &mut self,
             data: &[u8],
@@ -177,6 +178,17 @@ mod __gen_google_protobuf_wrappers_proto {
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
             if data.is_empty() {
                 return self.check_required();
+            }
+            if data.first() == ::core::option::Option::Some(&((8 | ::pbrs::rt::WIRE_VARINT) as u8))
+                && depth <= ::pbrs::RECURSION_LIMIT
+            {
+                let mut end = 1;
+                let value = ::pbrs::rt::decode_varint(data, &mut end)? != 0;
+                if end == data.len() {
+                    self.value = value;
+                    self.cached_size.dirty();
+                    return ::core::result::Result::Ok(());
+                }
             }
             let mut pos = 0;
             let mut wire = ::core::option::Option::None;
@@ -786,7 +798,7 @@ mod __gen_google_protobuf_wrappers_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(BytesValue, BytesValueView, BytesValueMut; __pbrs_shared_bytes_len);
+    ::pbrs::impl_typed_message!(BytesValue, BytesValueView, BytesValueMut; __pbrs_shared_bytes_len @single(value, 10, ::pbrs::rt::LazyBytes::from_borrowed, false));
     /// Wrapper message for `double`.
     ///
     /// The JSON representation for `DoubleValue` is JSON number.
@@ -843,6 +855,7 @@ mod __gen_google_protobuf_wrappers_proto {
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
             ::core::result::Result::Ok(())
         }
+        #[inline(always)]
         pub fn merge_bytes(
             &mut self,
             data: &[u8],
@@ -850,6 +863,17 @@ mod __gen_google_protobuf_wrappers_proto {
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
             if data.is_empty() {
                 return self.check_required();
+            }
+            if data.first() == ::core::option::Option::Some(&((8 | ::pbrs::rt::WIRE_I64) as u8))
+                && depth <= ::pbrs::RECURSION_LIMIT
+            {
+                let mut end = 1;
+                let value = f64::from_bits(::pbrs::rt::read_fixed64(data, &mut end)?);
+                if end == data.len() {
+                    self.value = value;
+                    self.cached_size.dirty();
+                    return ::core::result::Result::Ok(());
+                }
             }
             let mut pos = 0;
             let mut wire = ::core::option::Option::None;
@@ -1174,6 +1198,7 @@ mod __gen_google_protobuf_wrappers_proto {
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
             ::core::result::Result::Ok(())
         }
+        #[inline(always)]
         pub fn merge_bytes(
             &mut self,
             data: &[u8],
@@ -1181,6 +1206,17 @@ mod __gen_google_protobuf_wrappers_proto {
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
             if data.is_empty() {
                 return self.check_required();
+            }
+            if data.first() == ::core::option::Option::Some(&((8 | ::pbrs::rt::WIRE_I32) as u8))
+                && depth <= ::pbrs::RECURSION_LIMIT
+            {
+                let mut end = 1;
+                let value = f32::from_bits(::pbrs::rt::read_fixed32(data, &mut end)?);
+                if end == data.len() {
+                    self.value = value;
+                    self.cached_size.dirty();
+                    return ::core::result::Result::Ok(());
+                }
             }
             let mut pos = 0;
             let mut wire = ::core::option::Option::None;
@@ -1505,6 +1541,7 @@ mod __gen_google_protobuf_wrappers_proto {
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
             ::core::result::Result::Ok(())
         }
+        #[inline(always)]
         pub fn merge_bytes(
             &mut self,
             data: &[u8],
@@ -1512,6 +1549,17 @@ mod __gen_google_protobuf_wrappers_proto {
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
             if data.is_empty() {
                 return self.check_required();
+            }
+            if data.first() == ::core::option::Option::Some(&((8 | ::pbrs::rt::WIRE_VARINT) as u8))
+                && depth <= ::pbrs::RECURSION_LIMIT
+            {
+                let mut end = 1;
+                let value = ::pbrs::rt::decode_varint(data, &mut end)? as i32;
+                if end == data.len() {
+                    self.value = value;
+                    self.cached_size.dirty();
+                    return ::core::result::Result::Ok(());
+                }
             }
             let mut pos = 0;
             let mut wire = ::core::option::Option::None;
@@ -1837,6 +1885,7 @@ mod __gen_google_protobuf_wrappers_proto {
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
             ::core::result::Result::Ok(())
         }
+        #[inline(always)]
         pub fn merge_bytes(
             &mut self,
             data: &[u8],
@@ -1844,6 +1893,17 @@ mod __gen_google_protobuf_wrappers_proto {
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
             if data.is_empty() {
                 return self.check_required();
+            }
+            if data.first() == ::core::option::Option::Some(&((8 | ::pbrs::rt::WIRE_VARINT) as u8))
+                && depth <= ::pbrs::RECURSION_LIMIT
+            {
+                let mut end = 1;
+                let value = ::pbrs::rt::decode_varint(data, &mut end)? as i64;
+                if end == data.len() {
+                    self.value = value;
+                    self.cached_size.dirty();
+                    return ::core::result::Result::Ok(());
+                }
             }
             let mut pos = 0;
             let mut wire = ::core::option::Option::None;
@@ -2449,7 +2509,7 @@ mod __gen_google_protobuf_wrappers_proto {
             ::core::result::Result::Ok(msg)
         }
     }
-    ::pbrs::impl_typed_message!(StringValue, StringValueView, StringValueMut);
+    ::pbrs::impl_typed_message!(StringValue, StringValueView, StringValueMut @single(value, 10, ::pbrs::rt::LazyStr::from_bytes, true));
     /// Wrapper message for `uint32`.
     ///
     /// The JSON representation for `UInt32Value` is JSON number.
@@ -2506,6 +2566,7 @@ mod __gen_google_protobuf_wrappers_proto {
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
             ::core::result::Result::Ok(())
         }
+        #[inline(always)]
         pub fn merge_bytes(
             &mut self,
             data: &[u8],
@@ -2513,6 +2574,17 @@ mod __gen_google_protobuf_wrappers_proto {
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
             if data.is_empty() {
                 return self.check_required();
+            }
+            if data.first() == ::core::option::Option::Some(&((8 | ::pbrs::rt::WIRE_VARINT) as u8))
+                && depth <= ::pbrs::RECURSION_LIMIT
+            {
+                let mut end = 1;
+                let value = ::pbrs::rt::decode_varint(data, &mut end)? as u32;
+                if end == data.len() {
+                    self.value = value;
+                    self.cached_size.dirty();
+                    return ::core::result::Result::Ok(());
+                }
             }
             let mut pos = 0;
             let mut wire = ::core::option::Option::None;
@@ -2838,6 +2910,7 @@ mod __gen_google_protobuf_wrappers_proto {
         pub fn check_required(&self) -> ::core::result::Result<(), ::pbrs::ParseError> {
             ::core::result::Result::Ok(())
         }
+        #[inline(always)]
         pub fn merge_bytes(
             &mut self,
             data: &[u8],
@@ -2845,6 +2918,17 @@ mod __gen_google_protobuf_wrappers_proto {
         ) -> ::core::result::Result<(), ::pbrs::ParseError> {
             if data.is_empty() {
                 return self.check_required();
+            }
+            if data.first() == ::core::option::Option::Some(&((8 | ::pbrs::rt::WIRE_VARINT) as u8))
+                && depth <= ::pbrs::RECURSION_LIMIT
+            {
+                let mut end = 1;
+                let value = ::pbrs::rt::decode_varint(data, &mut end)?;
+                if end == data.len() {
+                    self.value = value;
+                    self.cached_size.dirty();
+                    return ::core::result::Result::Ok(());
+                }
             }
             let mut pos = 0;
             let mut wire = ::core::option::Option::None;

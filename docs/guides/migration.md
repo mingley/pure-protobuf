@@ -25,7 +25,7 @@ also distinct Rust traits from those exported by Google's crate.
 | **Merge another message** | Encode the source, then call `merge` | `dst.merge_from(src.as_view())` |
 | **Field Presence** | `Option<T>` for optional / message | Accessors: `has_foo()`, `foo()`, `clear_foo()` |
 | **Repeated Fields** | `Vec<T>` | `RepeatedView<T>` / `Vec<T>` |
-| **String Fields** | Standard `String` | `ProtoString` fits 26 bytes inline. [Parsed fields](../design.md#parsing-and-buffer-ownership) may share input storage. |
+| **String Fields** | Standard `String` | `ProtoString` fits 30 bytes inline on 64-bit targets and 26 on 32-bit targets. [Parsed fields](../design.md#parsing-and-buffer-ownership) may share input storage. |
 
 ### Code Migration Example
 

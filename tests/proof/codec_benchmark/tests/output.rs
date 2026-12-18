@@ -168,3 +168,80 @@ fn key_and_value_lengths_cross_varint_boundaries_independently() {
         }
     }
 }
+
+#[test]
+fn single_payloads_own_their_bytes_across_widths_and_edits() {
+    for n in (0..=38).chain([126, 127, 128, 129, 4096, 16_383, 16_384]) {
+        let name = "x".repeat(n);
+        let expected = peer::Name { name: name.clone() }.encode_to_vec();
+        let mut scratch = expected.clone();
+        let parsed = native::Name::parse(&scratch).unwrap();
+        scratch.fill(0xff);
+        for mut msg in [
+            parsed,
+            native::Name::parse_bytes(expected.clone().into()).unwrap(),
+        ] {
+            assert_eq!(msg.name().as_bytes(), name.as_bytes());
+            assert_eq!(msg.serialized_len(), expected.len());
+            let original = msg.clone();
+            msg.set_name("λ");
+            assert_eq!(msg.serialize().unwrap(), [10, 2, 0xce, 0xbb]);
+            assert_eq!(original.serialize().unwrap(), expected);
+        }
+        let payload: Vec<_> = (0..n).map(|i| (i ^ 0xaa) as u8).collect();
+        let expected = peer::Blob {
+            payload: payload.clone(),
+        }
+        .encode_to_vec();
+        let mut scratch = expected.clone();
+        let parsed = native::Blob::parse(&scratch).unwrap();
+        scratch.fill(0);
+        for mut msg in [
+            parsed,
+            native::Blob::parse_bytes(expected.clone().into()).unwrap(),
+        ] {
+            assert_eq!(msg.payload(), payload);
+            assert_eq!(msg.serialized_len(), expected.len());
+            let original = msg.clone();
+            msg.set_payload(&[0xff_u8][..]);
+            assert_eq!(msg.serialize().unwrap(), [10, 1, 255]);
+            assert_eq!(original.serialize().unwrap(), expected);
+        }
+    }
+}
+
+#[test]
+fn single_field_decode_keeps_protobuf_merge_and_unknown_semantics() {
+    use pbrs::ClearAndParse;
+
+    for (wire, expected) in [
+        (&[10, 0][..], &[][..]),
+        (&[10, 1, b'a', 10, 0], &[]),
+        (&[10, 1, b'a', 10, 1, b'b'], &[10, 1, b'b']),
+        (&[10, 0x81, 0, b'c'], &[10, 1, b'c']),
+        (&[0x8a, 0, 1, b'd'], &[10, 1, b'd']),
+        (&[10, 2, 0xce, 0xbb], &[10, 2, 0xce, 0xbb]),
+        (&[10, 1, b'e', 16, 1], &[10, 1, b'e', 16, 1]),
+    ] {
+        let mut name = native::Name::parse(wire).unwrap();
+        let blob = native::Blob::parse(wire).unwrap();
+        assert_eq!(name.serialized_len(), expected.len());
+        assert_eq!(blob.serialized_len(), expected.len());
+        name.merge_from_bytes(&[]).unwrap();
+        assert_eq!(name.serialize().unwrap(), expected);
+        assert_eq!(blob.serialize().unwrap(), expected);
+    }
+    for wire in [&[10][..], &[10, 1], &[10, 2, b'a'], &[10, 128], &[0]] {
+        assert!(native::Name::parse(wire).is_err());
+        assert!(native::Blob::parse(wire).is_err());
+    }
+    for wire in [&[10, 1, 255][..], &[10, 1, 255, 10, 0]] {
+        assert!(native::Name::parse(wire).is_err());
+        assert!(native::Blob::parse(wire).is_ok());
+    }
+    let mut empty = native::Empty::parse(&[8, 1]).unwrap();
+    assert_eq!(empty.serialized_len(), 2);
+    empty.merge_from_bytes(&[16, 2]).unwrap();
+    assert_eq!(empty.serialized_len(), 4);
+    assert_eq!(empty.serialize().unwrap(), [8, 1, 16, 2]);
+}

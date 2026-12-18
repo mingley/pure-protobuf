@@ -162,6 +162,25 @@ fn generated_integer_encode_and_merge_reuse_storage_across_widths() {
 }
 
 #[test]
+fn single_scalar_merge_observes_depth_and_trailing_fields() {
+    use pbrs::RECURSION_LIMIT;
+    use pbrs::gencode::Int64Value;
+
+    let mut value = Int64Value::parse(&[8, 1, 16, 7]).unwrap();
+    assert_eq!(value.serialized_len(), 4);
+    value.merge_bytes(&[8, 128, 1], RECURSION_LIMIT).unwrap();
+    assert!(value.merge_bytes(&[8, 2], RECURSION_LIMIT + 1).is_err());
+    assert_eq!(value.serialize().unwrap(), [8, 128, 1, 16, 7]);
+
+    // A second value wins, even with a nonminimal tag. Completed fields
+    // survive a later error, and unknown fields retain their order.
+    value.merge_from_bytes(&[8, 3, 136, 0, 4, 16, 9]).unwrap();
+    assert_eq!(value.serialize().unwrap(), [8, 4, 16, 7, 16, 9]);
+    assert!(value.merge_from_bytes(&[8, 5, 8, 128]).is_err());
+    assert_eq!(value.serialize().unwrap(), [8, 5, 16, 7, 16, 9]);
+}
+
+#[test]
 fn scalar_varint_merge_preserves_adjacent_payload_bits() {
     // Each shifted continuation bit overlaps the next group's low bit.
     // Toggle those payload bits independently, including bit 63 and
@@ -2149,21 +2168,26 @@ fn string_setters_reuse_exact_allocations_and_release_spare_capacity() {
     use std::borrow::Cow;
 
     let mut message = StringValue::new();
-    for len in [0, 26, 27, 4096] {
+    let inline = if cfg!(target_pointer_width = "64") {
+        30
+    } else {
+        26
+    };
+    for len in [0, 26, 27, 30, 31, 4096] {
         let expected = "x".repeat(len);
         let owned = String::from(Box::<str>::from(expected.as_str()));
         assert_eq!(owned.capacity(), len);
         let ptr = owned.as_ptr();
         message.set_value(Cow::<str>::Owned(owned));
         assert_eq!(message.value(), expected.as_str());
-        if len > 26 {
+        if len > inline {
             assert_eq!(message.value().as_bytes().as_ptr(), ptr);
         }
 
         let boxed = Box::<str>::from(expected.as_str());
         let ptr = boxed.as_ptr();
         message.set_value(boxed);
-        if len > 26 {
+        if len > inline {
             assert_eq!(message.value().as_bytes().as_ptr(), ptr);
         }
         let wire = message.serialize().unwrap();

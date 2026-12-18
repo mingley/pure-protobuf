@@ -480,7 +480,6 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct EnumOnlyProto2 {
         unknown: ::pbrs::UnknownFields,
-        cached_size: ::pbrs::rt::CachedSize,
     }
     impl ::core::cmp::PartialEq for EnumOnlyProto2 {
         fn eq(&self, other: &Self) -> bool {
@@ -577,7 +576,6 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 ));
             }
             let _ = enforce;
-            self.cached_size.dirty();
             while *pos < data.len() {
                 let (n, w) = ::pbrs::rt::decode_tag(data, pos)?;
                 if let ::core::option::Option::Some(g) = until {
@@ -647,13 +645,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             ::core::result::Result::Ok(())
         }
+        #[inline]
         pub fn compute_size(&self) -> u64 {
-            if let ::core::option::Option::Some(n) = self.cached_size.get() {
-                return n;
-            }
-            let mut n = self.unknown.encoded_len();
-            self.cached_size.set(n);
-            n
+            self.unknown.encoded_len()
         }
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
@@ -1581,7 +1575,6 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct NullHypothesisProto2 {
         unknown: ::pbrs::UnknownFields,
-        cached_size: ::pbrs::rt::CachedSize,
     }
     impl ::core::cmp::PartialEq for NullHypothesisProto2 {
         fn eq(&self, other: &Self) -> bool {
@@ -1679,7 +1672,6 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 ));
             }
             let _ = enforce;
-            self.cached_size.dirty();
             while *pos < data.len() {
                 let (n, w) = ::pbrs::rt::decode_tag(data, pos)?;
                 if let ::core::option::Option::Some(g) = until {
@@ -1749,13 +1741,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             ::core::result::Result::Ok(())
         }
+        #[inline]
         pub fn compute_size(&self) -> u64 {
-            if let ::core::option::Option::Some(n) = self.cached_size.get() {
-                return n;
-            }
-            let mut n = self.unknown.encoded_len();
-            self.cached_size.set(n);
-            n
+            self.unknown.encoded_len()
         }
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
@@ -17885,57 +17873,21 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 }
                 if let ::core::option::Option::Some(p) = c.packed_int32.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(75, p.len() as u64);
-                } else if !c.packed_int32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_int32.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    n += ::pbrs::rt::key_len_value_len(75, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_int64.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(76, p.len() as u64);
-                } else if !c.packed_int64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_int64.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    n += ::pbrs::rt::key_len_value_len(76, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_uint32.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(77, p.len() as u64);
-                } else if !c.packed_uint32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_uint32.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    n += ::pbrs::rt::key_len_value_len(77, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_uint64.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(78, p.len() as u64);
-                } else if !c.packed_uint64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_uint64.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    n += ::pbrs::rt::key_len_value_len(78, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_sint32.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(79, p.len() as u64);
-                } else if !c.packed_sint32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_sint32.iter() {
-                        payload += ::pbrs::rt::varint_len(::pbrs::rt::encode_zigzag32(*t));
-                    }
-                    n += ::pbrs::rt::key_len_value_len(79, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_sint64.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(80, p.len() as u64);
-                } else if !c.packed_sint64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_sint64.iter() {
-                        payload += ::pbrs::rt::varint_len(::pbrs::rt::encode_zigzag64(*t));
-                    }
-                    n += ::pbrs::rt::key_len_value_len(80, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_sfixed32.fixed_run_bytes() {
                     n += ::pbrs::rt::key_len_value_len(83, p.len() as u64);
@@ -17948,21 +17900,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 }
                 if let ::core::option::Option::Some(p) = c.packed_bool.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(87, p.len() as u64);
-                } else if !c.packed_bool.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_bool.iter() {
-                        payload += ::pbrs::rt::varint_len(u64::from(*t));
-                    }
-                    n += ::pbrs::rt::key_len_value_len(87, payload);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_nested_enum.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(88, p.len() as u64);
-                } else if !c.packed_nested_enum.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_nested_enum.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    n += ::pbrs::rt::key_len_value_len(88, payload);
                 }
                 for t in c.unpacked_int32.iter() {
                     n += ::pbrs::rt::tag_len(89, ::pbrs::rt::WIRE_VARINT)
@@ -18542,82 +18482,22 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     }
                 }
                 if let ::core::option::Option::Some(p) = c.packed_int32.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 75, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_int32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_int32.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    ::pbrs::rt::encode_len_header(out, 75, payload);
-                    for t in c.packed_int32.iter() {
-                        ::pbrs::rt::encode_varint(out, *t as u64);
-                    }
+                    ::pbrs::rt::encode_len_field(out, 75, p);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_int64.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 76, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_int64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_int64.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    ::pbrs::rt::encode_len_header(out, 76, payload);
-                    for t in c.packed_int64.iter() {
-                        ::pbrs::rt::encode_varint(out, *t as u64);
-                    }
+                    ::pbrs::rt::encode_len_field(out, 76, p);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_uint32.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 77, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_uint32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_uint32.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    ::pbrs::rt::encode_len_header(out, 77, payload);
-                    for t in c.packed_uint32.iter() {
-                        ::pbrs::rt::encode_varint(out, *t as u64);
-                    }
+                    ::pbrs::rt::encode_len_field(out, 77, p);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_uint64.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 78, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_uint64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_uint64.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    ::pbrs::rt::encode_len_header(out, 78, payload);
-                    for t in c.packed_uint64.iter() {
-                        ::pbrs::rt::encode_varint(out, *t as u64);
-                    }
+                    ::pbrs::rt::encode_len_field(out, 78, p);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_sint32.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 79, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_sint32.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_sint32.iter() {
-                        payload += ::pbrs::rt::varint_len(::pbrs::rt::encode_zigzag32(*t));
-                    }
-                    ::pbrs::rt::encode_len_header(out, 79, payload);
-                    for t in c.packed_sint32.iter() {
-                        ::pbrs::rt::encode_varint(out, ::pbrs::rt::encode_zigzag32(*t));
-                    }
+                    ::pbrs::rt::encode_len_field(out, 79, p);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_sint64.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 80, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_sint64.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_sint64.iter() {
-                        payload += ::pbrs::rt::varint_len(::pbrs::rt::encode_zigzag64(*t));
-                    }
-                    ::pbrs::rt::encode_len_header(out, 80, payload);
-                    for t in c.packed_sint64.iter() {
-                        ::pbrs::rt::encode_varint(out, ::pbrs::rt::encode_zigzag64(*t));
-                    }
+                    ::pbrs::rt::encode_len_field(out, 80, p);
                 }
                 if let ::core::option::Option::Some(p) = self.packed_fixed32.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 81, p);
@@ -18638,30 +18518,10 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                     ::pbrs::rt::encode_len_field(out, 86, p);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_bool.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 87, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_bool.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_bool.iter() {
-                        payload += ::pbrs::rt::varint_len(u64::from(*t));
-                    }
-                    ::pbrs::rt::encode_len_header(out, 87, payload);
-                    for t in c.packed_bool.iter() {
-                        ::pbrs::rt::encode_varint(out, u64::from(*t));
-                    }
+                    ::pbrs::rt::encode_len_field(out, 87, p);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_nested_enum.packed_bytes() {
-                    ::pbrs::rt::encode_len_header(out, 88, p.len() as u64);
-                    out.extend_from_slice(p);
-                } else if !c.packed_nested_enum.is_empty() {
-                    let mut payload = 0u64;
-                    for t in c.packed_nested_enum.iter() {
-                        payload += ::pbrs::rt::varint_len((*t) as u64);
-                    }
-                    ::pbrs::rt::encode_len_header(out, 88, payload);
-                    for t in c.packed_nested_enum.iter() {
-                        ::pbrs::rt::encode_varint(out, *t as u64);
-                    }
+                    ::pbrs::rt::encode_len_field(out, 88, p);
                 }
                 for t in c.unpacked_int32.iter() {
                     ::pbrs::rt::encode_tag(out, 89, ::pbrs::rt::WIRE_VARINT);
@@ -25028,7 +24888,6 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct A1 {
         unknown: ::pbrs::UnknownFields,
-        cached_size: ::pbrs::rt::CachedSize,
     }
     impl ::core::cmp::PartialEq for A1 {
         fn eq(&self, other: &Self) -> bool {
@@ -25126,7 +24985,6 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 ));
             }
             let _ = enforce;
-            self.cached_size.dirty();
             while *pos < data.len() {
                 let (n, w) = ::pbrs::rt::decode_tag(data, pos)?;
                 if let ::core::option::Option::Some(g) = until {
@@ -25196,13 +25054,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             ::core::result::Result::Ok(())
         }
+        #[inline]
         pub fn compute_size(&self) -> u64 {
-            if let ::core::option::Option::Some(n) = self.cached_size.get() {
-                return n;
-            }
-            let mut n = self.unknown.encoded_len();
-            self.cached_size.set(n);
-            n
+            self.unknown.encoded_len()
         }
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
@@ -25315,7 +25169,6 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct A2 {
         unknown: ::pbrs::UnknownFields,
-        cached_size: ::pbrs::rt::CachedSize,
     }
     impl ::core::cmp::PartialEq for A2 {
         fn eq(&self, other: &Self) -> bool {
@@ -25413,7 +25266,6 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 ));
             }
             let _ = enforce;
-            self.cached_size.dirty();
             while *pos < data.len() {
                 let (n, w) = ::pbrs::rt::decode_tag(data, pos)?;
                 if let ::core::option::Option::Some(g) = until {
@@ -25483,13 +25335,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             ::core::result::Result::Ok(())
         }
+        #[inline]
         pub fn compute_size(&self) -> u64 {
-            if let ::core::option::Option::Some(n) = self.cached_size.get() {
-                return n;
-            }
-            let mut n = self.unknown.encoded_len();
-            self.cached_size.set(n);
-            n
+            self.unknown.encoded_len()
         }
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
@@ -25602,7 +25450,6 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct A3 {
         unknown: ::pbrs::UnknownFields,
-        cached_size: ::pbrs::rt::CachedSize,
     }
     impl ::core::cmp::PartialEq for A3 {
         fn eq(&self, other: &Self) -> bool {
@@ -25700,7 +25547,6 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 ));
             }
             let _ = enforce;
-            self.cached_size.dirty();
             while *pos < data.len() {
                 let (n, w) = ::pbrs::rt::decode_tag(data, pos)?;
                 if let ::core::option::Option::Some(g) = until {
@@ -25770,13 +25616,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             ::core::result::Result::Ok(())
         }
+        #[inline]
         pub fn compute_size(&self) -> u64 {
-            if let ::core::option::Option::Some(n) = self.cached_size.get() {
-                return n;
-            }
-            let mut n = self.unknown.encoded_len();
-            self.cached_size.set(n);
-            n
+            self.unknown.encoded_len()
         }
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
@@ -25889,7 +25731,6 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct A4 {
         unknown: ::pbrs::UnknownFields,
-        cached_size: ::pbrs::rt::CachedSize,
     }
     impl ::core::cmp::PartialEq for A4 {
         fn eq(&self, other: &Self) -> bool {
@@ -25987,7 +25828,6 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 ));
             }
             let _ = enforce;
-            self.cached_size.dirty();
             while *pos < data.len() {
                 let (n, w) = ::pbrs::rt::decode_tag(data, pos)?;
                 if let ::core::option::Option::Some(g) = until {
@@ -26057,13 +25897,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             ::core::result::Result::Ok(())
         }
+        #[inline]
         pub fn compute_size(&self) -> u64 {
-            if let ::core::option::Option::Some(n) = self.cached_size.get() {
-                return n;
-            }
-            let mut n = self.unknown.encoded_len();
-            self.cached_size.set(n);
-            n
+            self.unknown.encoded_len()
         }
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);
@@ -26176,7 +26012,6 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
     #[derive(::core::clone::Clone, ::core::fmt::Debug)]
     pub struct A5 {
         unknown: ::pbrs::UnknownFields,
-        cached_size: ::pbrs::rt::CachedSize,
     }
     impl ::core::cmp::PartialEq for A5 {
         fn eq(&self, other: &Self) -> bool {
@@ -26274,7 +26109,6 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
                 ));
             }
             let _ = enforce;
-            self.cached_size.dirty();
             while *pos < data.len() {
                 let (n, w) = ::pbrs::rt::decode_tag(data, pos)?;
                 if let ::core::option::Option::Some(g) = until {
@@ -26344,13 +26178,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
             }
             ::core::result::Result::Ok(())
         }
+        #[inline]
         pub fn compute_size(&self) -> u64 {
-            if let ::core::option::Option::Some(n) = self.cached_size.get() {
-                return n;
-            }
-            let mut n = self.unknown.encoded_len();
-            self.cached_size.set(n);
-            n
+            self.unknown.encoded_len()
         }
         pub fn write_to(&self, out: &mut impl ::pbrs::rt::WireOut) {
             self.unknown.encode(out);

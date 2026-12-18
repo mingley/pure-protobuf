@@ -191,9 +191,39 @@ pub(crate) fn emit_codec(
     }
     let _ = writeln!(src, "        ::core::result::Result::Ok(())");
     let _ = writeln!(src, "    }}");
+    // A lone implicit scalar has no oneof, required fields or nested values.
+    // Commit only after consuming the entire input. Duplicates and unknown
+    // fields still go through the ordinary merge loop in wire order.
+    let scalar = desc.fields.values().next().filter(|f| {
+        f.number < 16
+            && desc.fields.len() == 1
+            && !cold.uses_cold_storage()
+            && messages::can_merge_implicit_scalars(desc)
+    });
+    let direct = if let Some(field) = scalar {
+        let _ = writeln!(src, "    #[inline(always)]");
+        let slot = field_id(field);
+        let key = field.number << 3;
+        let kind = encode::wire_const(field.field_type);
+        let read = read_scalar_expr(field.field_type, "data", "&mut end");
+        format!(
+            "if data.first() == ::core::option::Option::Some(&(({key} | {kind}) as u8)) && depth <= {runtime}::RECURSION_LIMIT {{
+            let mut end = 1;
+            let value = {read};
+            if end == data.len() {{
+                self.{slot} = value;
+                self.cached_size.dirty();
+                return ::core::result::Result::Ok(());
+            }}
+        }}
+        "
+        )
+    } else {
+        String::new()
+    };
     let _ = writeln!(
         src,
-        "    pub fn merge_bytes(&mut self, data: &[u8], depth: u32) -> ::core::result::Result<(), {runtime}::ParseError> {{ if data.is_empty() {{ return self.check_required(); }} let mut pos = 0; let mut wire = ::core::option::Option::None; self.merge_inner(data, &mut wire, &mut pos, depth, true, ::core::option::Option::None) }}"
+        "    pub fn merge_bytes(&mut self, data: &[u8], depth: u32) -> ::core::result::Result<(), {runtime}::ParseError> {{ if data.is_empty() {{ return self.check_required(); }} {direct}let mut pos = 0; let mut wire = ::core::option::Option::None; self.merge_inner(data, &mut wire, &mut pos, depth, true, ::core::option::Option::None) }}"
     );
     let _ = writeln!(
         src,
@@ -227,7 +257,9 @@ pub(crate) fn emit_codec(
         src,
         "        if depth > {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }} let _ = enforce;"
     );
-    let _ = writeln!(src, "        self.cached_size.dirty();");
+    if messages::needs_size_cache(desc) {
+        let _ = writeln!(src, "        self.cached_size.dirty();");
+    }
     let lights: Vec<_> = desc
         .fields
         .values()
@@ -434,32 +466,39 @@ pub(crate) fn emit_codec(
         let _ = writeln!(src, "    }}");
     }
 
-    let _ = writeln!(src, "    pub fn compute_size(&self) -> u64 {{");
-    let _ = writeln!(
-        src,
-        "        if let ::core::option::Option::Some(n) = self.cached_size.get() {{ return n; }}"
-    );
-    let _ = writeln!(src, "        let mut n = self.unknown.encoded_len();");
-    if desc.message_set_wire_format {
-        emit_message_set_size(src, desc);
-    } else {
-        for f in desc.fields.values().filter(|f| cold.stored_hot(f)) {
-            emit_size(src, f, "self");
-        }
-        if cold.uses_cold_storage() {
-            let _ = writeln!(
-                src,
-                "        if let ::core::option::Option::Some(c) = self.cold.as_deref() {{"
-            );
-            for f in desc.fields.values().filter(|f| cold.stored_cold(f)) {
-                emit_size(src, f, "c");
+    if messages::needs_size_cache(desc) {
+        let _ = writeln!(src, "    pub fn compute_size(&self) -> u64 {{");
+        let _ = writeln!(
+            src,
+            "        if let ::core::option::Option::Some(n) = self.cached_size.get() {{ return n; }}"
+        );
+        let _ = writeln!(src, "        let mut n = self.unknown.encoded_len();");
+        if desc.message_set_wire_format {
+            emit_message_set_size(src, desc);
+        } else {
+            for f in desc.fields.values().filter(|f| cold.stored_hot(f)) {
+                emit_size(src, f, "self");
             }
-            let _ = writeln!(src, "        }}");
+            if cold.uses_cold_storage() {
+                let _ = writeln!(
+                    src,
+                    "        if let ::core::option::Option::Some(c) = self.cold.as_deref() {{"
+                );
+                for f in desc.fields.values().filter(|f| cold.stored_cold(f)) {
+                    emit_size(src, f, "c");
+                }
+                let _ = writeln!(src, "        }}");
+            }
         }
+        let _ = writeln!(src, "        self.cached_size.set(n);");
+        let _ = writeln!(src, "        n");
+        let _ = writeln!(src, "    }}");
+    } else {
+        let _ = writeln!(
+            src,
+            "    #[inline] pub fn compute_size(&self) -> u64 {{ self.unknown.encoded_len() }}"
+        );
     }
-    let _ = writeln!(src, "        self.cached_size.set(n);");
-    let _ = writeln!(src, "        n");
-    let _ = writeln!(src, "    }}");
 
     if encode::message_can_share_bytes(desc) {
         let _ = writeln!(src, "    #[doc(hidden)]");

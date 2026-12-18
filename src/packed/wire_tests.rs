@@ -165,12 +165,13 @@ fn uint32_forwarding_preserves_canonical_windows_and_invalidates_on_merge() {
 }
 
 #[test]
-fn unsigned_and_zigzag32_normalize_the_suffix_after_the_first_mismatch() {
-    for prefix in [0, 1, 2, 7, 8, 15, 16, 31, 32, 256] {
+fn narrowing_and_overlong_values_normalize_across_word_boundaries() {
+    for prefix in (0..16).chain([16, 31, 32, 256]) {
         for value in [
             0,
             127,
             128,
+            (1 << 31) - 1,
             1 << 31,
             u32::MAX as u64,
             1 << 32,
@@ -181,8 +182,30 @@ fn unsigned_and_zigzag32_normalize_the_suffix_after_the_first_mismatch() {
             encode_varint(&mut run, value);
             run.extend_from_slice(&[0, 0x81, 0, 7]);
             encode_varint(&mut run, (1 << 32) + 1);
+            check_wire::<VarintI32>(&run);
             check_wire::<VarintU32>(&run);
             check_wire::<ZigZag32>(&run);
+        }
+    }
+}
+
+#[test]
+fn packed_int32_checks_sign_extension_across_words() {
+    for prefix in 0..8 {
+        for fifth in [0x07, 0x08, 0x0f, 0x10, 0xf7, 0xf8, 0xff] {
+            let mut bytes = vec![1; prefix];
+            bytes.extend([0x80, 0x80, 0x80, 0x80, fifth]);
+            if fifth >= 0x80 {
+                bytes.extend([0xff, 0xff, 0xff, 0xff, 1]);
+                // Every sign-extension byte matters, including the tenth.
+                for i in prefix + 5..prefix + 10 {
+                    bytes[i] ^= 1;
+                    check_wire::<VarintI32>(&bytes);
+                    bytes[i] ^= 1;
+                }
+            }
+            check_wire::<VarintI32>(&bytes);
+            check_wire::<VarintU32>(&bytes);
         }
     }
 }

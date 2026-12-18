@@ -27,8 +27,7 @@ where
         if serialized.is_empty() && T::EMPTY_PARSE_OK {
             return Ok(Self::default());
         }
-        let mut msg = Self::default();
-        ClearAndParse::merge_from_bytes(&mut msg, serialized).map(|()| msg)
+        T::__parse_fresh(serialized)
     }
 
     #[inline(always)]
@@ -132,6 +131,19 @@ pub trait Clear: SealedInternal {
 
 pub trait ClearAndParse: SealedInternal {
     const EMPTY_PARSE_OK: bool = false;
+
+    /// Parse into a new value. Merging into an existing value must preserve
+    /// absent fields, so generated bindings can specialize only this path.
+    #[doc(hidden)]
+    #[inline(always)]
+    fn __parse_fresh(data: &[u8]) -> Result<Self, ParseError>
+    where
+        Self: Default,
+    {
+        let mut msg = Self::default();
+        msg.merge_from_bytes(data).map(|()| msg)
+    }
+
     fn clear_and_parse(&mut self, data: &[u8]) -> Result<(), ParseError>;
     fn clear_and_parse_dont_enforce_required(&mut self, data: &[u8]) -> Result<(), ParseError>;
     /// Merge the encoded fields in `data` into this message without clearing it.

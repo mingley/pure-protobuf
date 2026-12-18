@@ -94,8 +94,13 @@ fn generated_small_payloads_avoid_backing_allocations() -> Result<(), Box<dyn st
     use pbrs::prelude::*;
     use pbrs::rt::encode_len_field;
 
-    let inline = 4 * size_of::<usize>();
-    for n in 1..=inline + 1 {
+    let inline = size_of::<bytes::Bytes>() + 2;
+    let string_inline = if cfg!(target_pointer_width = "64") {
+        30
+    } else {
+        26
+    };
+    for n in 1..=inline.max(string_inline) + 1 {
         let payload = vec![b'x'; n];
         let mut wire = Vec::new();
         encode_len_field(&mut wire, 1, &payload);
@@ -103,7 +108,7 @@ fn generated_small_payloads_avoid_backing_allocations() -> Result<(), Box<dyn st
         assert_eq!(calls, usize::from(n > inline), "bytes length {n}");
         assert_eq!(bytes?.value(), payload);
         let (text, calls) = measure(|| StringValue::parse(black_box(&wire)));
-        assert_eq!(calls, usize::from(n > 26), "string length {n}");
+        assert_eq!(calls, usize::from(n > string_inline), "string length {n}");
         assert_eq!(text?.value().as_bytes(), payload);
 
         let mut child = Vec::new();
@@ -953,7 +958,7 @@ fn packed_int32_first_write_sizes_one_byte_values_once() {
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
-fn packed_int32_forwarding_reuses_short_runs() -> Result<(), Box<dyn std::error::Error>> {
+fn packed_int32_forwarding_allocates_only_the_output() -> Result<(), Box<dyn std::error::Error>> {
     use pbrs::gencode::TestAllTypesProto3 as Message;
     use pbrs::rt::Bytes;
     use pbrs::{Parse, Serialize};
@@ -975,27 +980,14 @@ fn packed_int32_forwarding_reuses_short_runs() -> Result<(), Box<dyn std::error:
     signed.push(1); // -1, with its canonical sign extension
     // The same storage backs open enum values, including unknown numbers.
     let enumeration = vec![0xc2, 5, 4, 1, 0x80, 1, 0]; // packed_nested_enum
-    for (input, borrowed, shared) in [
-        (mixed, 2, 1),
-        (short, 2, 1),
-        (small, 2, 1),
-        (signed, 2, 1),
-        (negative, 3, 3),
-        (enumeration, 2, 1),
-    ] {
-        for (message, limit) in [
-            (Message::parse(&input)?, borrowed),
-            (
-                Message::parse_bytes(Bytes::copy_from_slice(&input))?,
-                shared,
-            ),
+    for input in [mixed, short, small, signed, negative, enumeration] {
+        for message in [
+            Message::parse(&input)?,
+            Message::parse_bytes(Bytes::copy_from_slice(&input))?,
         ] {
             let (first, requests) = measure(|| black_box(&message).serialize());
             assert_eq!(first?, input);
-            assert!(
-                requests <= limit,
-                "first write made {requests} requests, limit {limit}"
-            );
+            assert_eq!(requests, 1, "the first write only needs the output");
             let (second, requests) = measure(|| black_box(&message).serialize());
             let mut output = second?;
             assert_eq!(output, input);
@@ -1010,22 +1002,20 @@ fn packed_int32_forwarding_reuses_short_runs() -> Result<(), Box<dyn std::error:
         }
     }
 
-    // An int32 -1 uses ten bytes. Count the payload, not the elements
-    // or the field's tag and length, at the forwarding boundary.
+    // An int32 -1 uses ten bytes. Include prefixes that place its
+    // last byte on either side of a word boundary.
     for prefix in [8u8, 21, 22, 23] {
         let mut input = vec![0xda, 4, prefix + 10];
         input.extend(1..=prefix);
         input.extend([0xff; 9]);
         input.push(1);
-        for (msg, limit) in [
-            (Message::parse(&input)?, 2),
-            (Message::parse_bytes(Bytes::copy_from_slice(&input))?, 1),
+        for msg in [
+            Message::parse(&input)?,
+            Message::parse_bytes(Bytes::copy_from_slice(&input))?,
         ] {
             let (first, requests) = measure(|| black_box(&msg).serialize());
             assert_eq!(first?, input);
-            if prefix + 10 <= 32 {
-                assert_eq!(requests, limit, "prefix {prefix} before -1");
-            }
+            assert_eq!(requests, 1, "prefix {prefix} before -1");
             assert_eq!(msg.packed_int32().get(usize::from(prefix)), Some(-1));
             assert_eq!(msg.serialize()?, input);
         }
@@ -1033,9 +1023,52 @@ fn packed_int32_forwarding_reuses_short_runs() -> Result<(), Box<dyn std::error:
     Ok(())
 }
 
+#[test]
+fn coalesced_packed_runs_validate_each_input_and_clear_stale_output() -> Result<(), pbrs::ParseError>
+{
+    use pbrs::rt::PackedU64;
+
+    let mut values = PackedU64::new();
+    values.append_bytes(&[0x81, 0])?;
+    assert_eq!(values.packed_bytes().unwrap(), [1]);
+    let snapshot = values.clone();
+    assert!(values.append_bytes(&[0x80]).is_err());
+    assert_eq!(values.packed_bytes().unwrap(), [1]);
+    let (merged, calls) = measure(|| values.append_bytes(black_box(&[2, 3])));
+    merged?;
+    assert_eq!(calls, 0);
+    assert_eq!(values.packed_bytes().unwrap(), [1, 2, 3]);
+    assert_eq!(snapshot.packed_bytes().unwrap(), [1]);
+    assert!(values.iter().copied().eq([1, 2, 3]));
+    Ok(())
+}
+
+#[test]
+fn small_packed_runs_need_only_the_field_allocation() -> Result<(), pbrs::ParseError> {
+    use pbrs::rt::{PackedFx32, PackedU64};
+
+    let inline = size_of::<pbrs::rt::Bytes>() + 2;
+    for n in 1..=inline + 4 {
+        let input = vec![1; n];
+        let mut values = PackedU64::new();
+        let (parsed, calls) = measure(|| values.append_bytes(black_box(&input)));
+        parsed?;
+        assert_eq!(calls, 1 + usize::from(n > inline), "varint length {n}");
+        assert_eq!(values.packed_bytes().unwrap(), input);
+        if n % 4 == 0 {
+            let mut fixed = PackedFx32::new();
+            let (parsed, calls) = measure(|| fixed.append_fixed_run(black_box(&input)));
+            parsed?;
+            assert_eq!(calls, 1 + usize::from(n > inline), "fixed length {n}");
+            assert_eq!(fixed.fixed_run_bytes().unwrap(), input);
+        }
+    }
+    Ok(())
+}
+
 #[cfg(pbrs_std)]
 #[test]
-fn packed_int32_caches_only_the_private_window() {
+fn packed_int32_borrows_only_the_private_window() {
     use pbrs::rt::{PackedI32, Wire};
 
     // Neither neighboring byte belongs to this run.
@@ -1044,7 +1077,8 @@ fn packed_int32_caches_only_the_private_window() {
     let mut ids = PackedI32::new();
     ids.append_wire(frame.window(1, 5)).unwrap();
     let (first, calls, bytes) = measure_storage(|| black_box(&ids).packed_bytes().unwrap());
-    assert_eq!((calls, bytes), (1, expected.len()));
+    assert_eq!((calls, bytes), (0, 0));
+    assert!(std::ptr::eq(first, expected));
     assert_eq!(first, expected);
     let (second, calls) = measure(|| black_box(&ids).packed_bytes().unwrap());
     assert_eq!(calls, 0);
