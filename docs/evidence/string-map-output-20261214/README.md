@@ -46,7 +46,7 @@ writers. The executable code section shrank by 1,664 bytes for the
 plain loop and by 960 bytes for the short-length variant. File size,
 instruction count and elapsed time measure different things. The work
 checks stopped both trials before timing, tail or full conformance
-runs. See the [earlier public timings](../packed-output-cost-20261214/README.md)
+runs. See the [earlier public timings](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/packed-output-cost-20261214/README.md)
 for a different fixture. This experiment cannot establish a 3× speedup.
 
 **Next experiment.** Keep one entry in the generated caller and share
@@ -97,7 +97,7 @@ compatibility gates.
 Start at the repository root with `e149ba3d84318c38626c8dc6f9aef7669f4a2a7d`
 in Git history. Use Linux with Rust 1.100.0, `protoc` 35.1, Valgrind
 3.24.0, GNU binutils and sed, Bash and Python 3. This run used an
-AMD EPYC 9V74 virtual machine. The [preparation script](../packed-repeat-int32-20261214/build.sh)
+AMD EPYC 9V74 virtual machine. The [preparation script](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/packed-repeat-int32-20261214/build.sh)
 builds a pinned copy of the consumer. [build.sh](build.sh) adds the
 second schema, replaces the benchmark body in that copy and builds
 the release and allocation variants of each link. Only apply the
@@ -126,7 +126,7 @@ work=$(mktemp -d)
 )
 ```
 
-The [collector](../packed-field-group-20261214/collect.py) records
+The [collector](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/packed-field-group-20261214/collect.py) records
 500 and 1,000 iterations per case on each link. Subtract the two
 Callgrind `Ir` totals and divide by 500. Allocation requests and
 requested bytes come from a separate executable. The [report](results.py)

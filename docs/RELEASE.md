@@ -134,7 +134,7 @@ The ten successful main Quick runs through `3c86a3d` each used one Linux
 job. Median job time was 2 minutes 16 seconds, with a range of 31 seconds
 to 2 minutes 40 seconds. The last full Release rehearsal used 16 jobs and
 117.7 combined runner-minutes across Linux and macOS. These figures measure
-elapsed job time. [Per-job timings and GitHub runs](evidence/ci-runner-time-20261207.csv)
+elapsed job time. [Per-job timings and GitHub runs](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/ci-runner-time-20261207.csv)
 
 Pull requests that touch the selected HTTP/2 kernel paths also run focused
 Miri checks. Compatibility, broader Miri, performance and parity campaigns

@@ -1,3 +1,0 @@
-# Preserve byte-exact captured output and unified-patch context lines.
-*.patch -whitespace
-commands/*.log -whitespace

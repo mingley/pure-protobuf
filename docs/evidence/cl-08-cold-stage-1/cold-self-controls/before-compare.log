@@ -1,2 +1,0 @@
-rpc.prost.server_stream syscalls: improved 30.6 -> 29.6 (-3.52%)
-rpc.prost.server_stream locks: improved 14.7 -> 14.3 (-2.75%)

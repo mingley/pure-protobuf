@@ -31,7 +31,7 @@ assert!(inventory.stock_mut().remove("pens"));
 Generated string-key maps accept an owned `String`, a borrowed `&str` or
 a `ProtoString`. Move a long key into the map when the caller has finished
 using it. Both the default map and an ordered map can reuse its buffer,
-including any spare capacity it holds. [CPU and allocation costs by map size](../evidence/owned-map-keys-20261207/README.md)
+including any spare capacity it holds. [CPU and allocation costs by map size](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/owned-map-keys-20261207/README.md)
 
 ```rust
 let mut inventory = example::Inventory::new();
@@ -66,7 +66,7 @@ until removal. Use ordinary `insert` when a replacement should overwrite the
 previous value. A nonempty vector with excess capacity keeps that memory for
 the life of the map. If your application starts with a `HashMap`, include the
 cost of converting its keys and collecting the entries when comparing with
-Prost's direct field assignment. [Generated map construction measurements](../evidence/map-bulk-construction-20261207/README.md)
+Prost's direct field assignment. [Generated map construction measurements](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/map-bulk-construction-20261207/README.md)
 
 ### Copy a borrowed application map
 
@@ -89,7 +89,7 @@ For `map<string, string>`, convert both borrowed strings with
 generated entries. Long strings need their own buffers because the caller
 keeps the originals. A handler that owns the source can move long strings
 with `.into_iter().map(|(k, v)| (k.into(), v.into()))`. HashMap iteration
-order can vary across maps and processes. [Borrowed and owned source costs against Prost](../evidence/map-bulk-construction-20261207/hashmap-stages.md)
+order can vary across maps and processes. [Borrowed and owned source costs against Prost](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/map-bulk-construction-20261207/hashmap-stages.md)
 
 ## Select fields
 

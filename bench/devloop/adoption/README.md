@@ -120,7 +120,7 @@ unequal fingerprints in new comparisons. For auditable replay measurements,
 N/2N child's complete stderr and JSON without changing its arguments or result.
 Set `PBRS_REPLAY_VALGRIND` to the real executable and `PBRS_REPLAY_RAW` to the
 JSONL destination, then put a symlink named `valgrind` to this executable first
-on `PATH`. [SB-31 evidence](../../../docs/evidence/sb-31.md) records the pinned
+on `PATH`. [SB-31 evidence](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sb-31.md) records the pinned
 binary, commands, same-binary replay deltas and remaining measurement limits.
 
 The tests cover all sparse fields with explicitly present defaults, every
@@ -279,7 +279,7 @@ python3 bench/devloop/adoption/check-rpc-evidence.py \
 The eligible RPC floor is unmet: 286/366 instruction and 217/366 allocation
 losses against tonic/prost. Neither native profile meets either proposed P3
 margin on any of its 122 measured pairs. The
-[evidence summary](../../../docs/evidence/sb-26.md) retains every corpus's
+[evidence summary](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sb-26.md) retains every corpus's
 cost ranges and limits. These historical results do not include measurements
 of the revised map fixture and do not close the parent program or establish
 native latency.

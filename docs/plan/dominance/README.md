@@ -55,9 +55,9 @@ owning card. These losses are already recorded:
 
 | Cell | Metric | pbrs-grpc | tonic + prost | Evidence | Owner |
 |---|---|---:|---:|---|---|
-| prost messages, server streaming, 1 KiB | instructions per RPC | 170,930 | 150,409 | [TC-03](../../evidence/tc-03-prost.md) | SV-09 |
-| prost messages, unary and server streaming | bytes per RPC | 52,021 and 75,173 | 49,177 and 58,058 | [TC-03](../../evidence/tc-03-prost.md) | CL-08 |
-| Cold connect to first RPC, 1k connections | median | 2.280 ms | 1.760 ms | [SB-12](../../evidence/sb-12.md) | CL-07 |
+| prost messages, server streaming, 1 KiB | instructions per RPC | 170,930 | 150,409 | [TC-03](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/tc-03-prost.md) | SV-09 |
+| prost messages, unary and server streaming | bytes per RPC | 52,021 and 75,173 | 49,177 and 58,058 | [TC-03](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/tc-03-prost.md) | CL-08 |
+| Cold connect to first RPC, 1k connections | median | 2.280 ms | 1.760 ms | [SB-12](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sb-12.md) | CL-07 |
 | Empty unary | p99 latency | favors tonic | | [scoreboard C1](../../scoreboard.md) | CL-09 |
 | Bidirectional ping-pong | throughput | favors tonic | | [scoreboard C3](../../scoreboard.md) | CL-09 |
 | pbrs messages, deep or `Any`-heavy, reading every field | codec instructions | 2–5× prost | | [adoption program](../adoption/README.md) | PK-26, PK-27, PK-29 |
@@ -65,9 +65,9 @@ owning card. These losses are already recorded:
 | Encoding an 80-byte string field | instructions per op | 219.6 | 203.9 (prost) | [codec profiles](../../evidence/codec-profiles.md) | OP-02 |
 | Cloning built messages | instructions | +34% to +66% | | PK-19 notes | PK-19 |
 | Generated code and build time | B3, B4, B6 | broad losses | | [scoreboard](../../scoreboard.md) | GN-02, GN-03, GN-11 |
-| Gzip unary | instructions | gzip is 49.8% of the cell | | [h2 costs](../../evidence/h2-costs.md) | RX-11 |
+| Gzip unary | instructions | gzip is 49.8% of the cell | | [h2 costs](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/h2-costs.md) | RX-11 |
 
-The [2026-10-08 record](../../evidence/grpc-readiness-20261008/README.md)
+The [2026-10-08 record](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-readiness-20261008/README.md)
 includes functional checks for all five shapes, four payload sizes, h2c/TLS,
 identity/gzip, and 1 or 16 calls on one connection. Per-side instruction and
 allocation measurements cover only 1 KiB, h2c, identity, and one call. They
@@ -104,7 +104,7 @@ and 60-second outer watchdog remain in force.
 
 The runner keeps raw failures and partial results, checks source and binary
 hashes, and writes a per-group comparison ledger. Its
-[600 diagnostic captures](../../evidence/grpc-compatibility-20261009/README.md)
+[600 diagnostic captures](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-compatibility-20261009/README.md)
 check execution on an earlier source; they do not fill the current matrix.
 Read-all corpora, saturation, cold/idle lifecycles, task wakeups, observed
 cipher matching, measured noise, and dedicated-host timing still need their
@@ -124,16 +124,16 @@ into parts, inventories every file and checks the hashes before publication.
 
 ## Where the CPU goes
 
-The [SV-09 profile](../../evidence/sv-09.md) identifies large future construction
+The [SV-09 profile](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sv-09.md) identifies large future construction
 and copies as current candidates. Earlier scheduler percentages in
-[h2 costs](../../evidence/h2-costs.md) are not current per-side attribution;
+[h2 costs](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/h2-costs.md) are not current per-side attribution;
 inclusive instruction shares also include transport and application work.
-[RX-10a](../../evidence/rx-10a/README.md) counts library task spawns.
-[RX-10b](../../evidence/rx-10b/README.md) counts wake requests at the
+[RX-10a](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/rx-10a/README.md) counts library task spawns.
+[RX-10b](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/rx-10b/README.md) counts wake requests at the
 generated native server and both clients on a four-reply stream.
-[RX-10c](../../evidence/rx-10c/README.md) traced the default burst's single
+[RX-10c](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/rx-10c/README.md) traced the default burst's single
 server wait to the response channel. The one-slot burst picked up more input
-after each yield. [RX-10d](../../evidence/rx-10d/README.md) compared both
+after each yield. [RX-10d](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/rx-10d/README.md) compared both
 servers at 8,000 offers/s. The native server used less CPU in three blocks
 when the handler queued all four replies, but missed the timing budget twice.
 Keep the same spawned producer and depth across peers. First establish
@@ -142,7 +142,7 @@ first send to first drain, worker migration and per-side instruction
 attribution under load, including other call shapes and connection drivers.
 
 Measure structural changes to futures, task hops, and buffer ownership
-against the existing controls before adopting them. [RX-08](../../evidence/rx-08.md)
+against the existing controls before adopting them. [RX-08](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/rx-08.md)
 found only sub-2% local fixes. H2-04 stays blocked unless H2-16 finds a
 modeled gain of at least 15%. Owned arenas stay rejected
 ([decision](../../decisions/owned-arena.md)).

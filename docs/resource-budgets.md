@@ -160,7 +160,7 @@ existing sharing behavior. Message-size limits do not change.
 
 An experiment that extended anticipation to large identity input reduced
 requested bytes but increased CPU in longer confirmation runs, so it was
-rejected. The [measured record](evidence/decode-and-map-speed-20261027/README.md)
+rejected. The [measured record](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/decode-and-map-speed-20261027/README.md)
 separates that rejected tradeoff from compressed output reuse. The original
 framer-only adjustment did not reduce RPC allocation traffic, and allocation
 gains alone do not establish lower CPU.
@@ -312,7 +312,7 @@ binary. It records RSS and process high-water separately from exact accounted
 transport bytes, byte-permit tokens and observed streaming-call counts. The diagnostic
 also samples OS threads, file descriptors and Tokio alive tasks through warmup,
 slow readers, overload, cancellation, deadline recovery and drain. See the
-[commands, recovery tolerances and limitations](evidence/current-h2-soak.md).
+[commands, recovery tolerances and limitations](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/current-h2-soak.md).
 Its result always remains `qualified: false`; QG-06's complete 24-hour campaign
 is a separate acceptance requirement.
 
@@ -320,7 +320,7 @@ Current runtime `9d6fb9c4` passes 731 leak-detecting sanitizer tests with one
 existing ignore. The clean `deb0d1d6` all-feature workspace passes 3,755 tests,
 zero failures and nine existing ignores; only its serving fixture differs from
 the runtime. Original failed runs remain recorded in the
-[execution follow-up](evidence/grpc-architecture-20261022/README.md).
+[execution follow-up](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-architecture-20261022/README.md).
 Twenty-four supervisor offline controls pass. The actual `9d6fb9c4` preview passes
 **30.54 seconds and nine drains**, all with client/server byte charges, tokens and
 active calls at zero. Each drain records seven file descriptors and one shared

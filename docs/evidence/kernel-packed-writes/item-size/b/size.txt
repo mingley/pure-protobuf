@@ -1,7 +1,0 @@
-   text	   data	    bss	    dec	    hex	filename
- 432221	  15368	   1019	 448608	  6d860	base/time
- 432065	  15344	   1203	 448612	  6d864	base/control
- 432877	  15368	    363	 448608	  6d860	final/time
- 432721	  15344	    547	 448612	  6d864	final/control
- 432225	  15344	   1043	 448612	  6d864	scalar/base/control
- 432881	  15344	    387	 448612	  6d864	scalar/final/control

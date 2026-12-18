@@ -19,7 +19,7 @@ server, response validation and any further scheduling delays.
 
 ## Which calls exceeded 5 ms?
 
-The [8,000/s workload](../rx-10d/README.md) sends one request and reads
+The [8,000/s workload](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/rx-10d/README.md) sends one request and reads
 four replies. All 32,768 arrivals were offered. Of these, 647 could not
 get a permit. Every admitted RPC succeeded. Among the 32,121 completions,
 207 took more than 5 ms. This is a per-call diagnostic using the same
@@ -77,7 +77,7 @@ the ratio of the two reported medians.
 
 Use [the measured benchmark source](https://github.com/mingley/pure-protobuf/commit/e283f110f0e41d6c1879c6d9a635e9de2795e1b3)
 and the scripts from this checkout. The [driver](cases.py) uses the
-[earlier capture tools](../grpc-offer-trace-20261211/capture.py).
+[earlier capture tools](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-offer-trace-20261211/capture.py).
 One Linux x86-64 host ran both processes, each with two Tokio workers.
 The client was pinned to CPU 1 and the server to CPU 4 under a four-CPU
 quota. The host was shared. The optimized build used Rust 1.100.0,

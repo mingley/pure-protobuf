@@ -151,10 +151,10 @@ so this is a tonic-compatible proof rather than an upstream interop case.
 The complete-input policy first implemented at `90201458` remains in current
 runtime `9d6fb9c4`, as described in the
 [execution decision](grpc-execution.md). The older
-[streaming investigation](../evidence/grpc-streaming-20261022/README.md)
+[streaming investigation](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-streaming-20261022/README.md)
 records the original partial-data and trailing-input gaps; its untested proposal
 is historical material. The implemented candidate has separate source and
-qualification records in the [execution follow-up](../evidence/grpc-architecture-20261022/README.md).
+qualification records in the [execution follow-up](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-architecture-20261022/README.md).
 
 | Coding | Accepted content within one gRPC compressed payload | Rejected content |
 |---|---|---|

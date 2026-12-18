@@ -124,12 +124,12 @@ and the production soak remain separate checks.
 
 ## What is ready, and what is still missing
 
-The [SB-10 records](../docs/evidence/qps-sb10.md) show official async scenarios
+The [SB-10 records](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/qps-sb10.md) show official async scenarios
 running against native, Go, and C++ workers. These are compatibility and local
 performance diagnostics. The native worker rejects synchronous and generic
 byte-buffer modes explicitly.
 
-[SB-21](../docs/evidence/sb21-claims-scenarios.md) adds longer open-loop
+[SB-21](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sb21-claims-scenarios.md) adds longer open-loop
 scenario definitions, native worker accounting, and seeded per-repeat scenario
 and peer order (`--repeats=5 --order-seed=210021`). `--claim-check` requires
 independent accounting and schedule-relative histograms over the actual mark
@@ -300,7 +300,7 @@ Each streaming arrival opens a stream and exchanges one request/reply, matching
 the native worker. Go reference servers and closed-loop clients use the original
 pinned worker. The runner records source/overlay/binary hashes, passes the actual
 prepared warmup/measurement durations to the driver and rejects mismatched
-effective metadata. See [SB-21 evidence](../docs/evidence/sb21-claims-scenarios.md)
+effective metadata. See [SB-21 evidence](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sb21-claims-scenarios.md)
 for historical failures and qualification limits.
 
 ### Async thread controls
@@ -442,7 +442,7 @@ window closes the generator attempts up to 4,096 late calls, then drains
 admitted calls. If work remains, the command exits with failure and
 `first_unoffered_ns` gives the scheduled offset of the first missed call.
 Discard that run even if every recorded call succeeded. The field is absent
-on a complete schedule. [See the native and Tonic checks](../docs/evidence/grpc-schedule-window-20261213/README.md).
+on a complete schedule. [See the native and Tonic checks](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-schedule-window-20261213/README.md).
 
 `throughput_qps` divides successful RPCs by elapsed seconds from the start
 of the measured schedule through drain and task cleanup (`duration_nanos`).
@@ -450,7 +450,7 @@ Keep rejected offers in the success fraction. A high completion rate with
 many rejections can miss the admission budget. Older open-loop reports through
 `c756df6` stopped the clock before drain while counting successes during it.
 Rebuild both peers and rerun when comparing rates, especially for short runs.
-See the [four-reply client comparison](../docs/evidence/grpc-client-four-reply-20261211/README.md)
+See the [four-reply client comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-client-four-reply-20261211/README.md)
 for a worked example with rejected offers, scheduled latency and separate CPU
 and allocation runs.
 
@@ -484,13 +484,13 @@ generator timing before changing your server.
   exits with status 1. Invalid options exit with status 2.
 - Compare the control with a separate untraced RPC run. Do not subtract
   one run's percentiles from another's. Only the RPC run can establish
-  endpoint throughput or latency. See the [matched control and four-reply runs](../docs/evidence/grpc-generator-control/README.md).
+  endpoint throughput or latency. See the [matched control and four-reply runs](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-generator-control/README.md).
 
 For a four-reply run, compare `scheduling_lag_nanos.p50` with
 `e2e_latency_nanos.p50_nanos` from that same RPC report. If the first is
 over a tenth of the second, [the generator is already saturated at the median](../docs/benchmark-contract.md#41-coordinated-omission-prevention).
 Check lag p99 and rejected offers too. A good median alone cannot qualify
-a transport comparison. The [paired pacing experiment](../docs/evidence/grpc-driver-pacing/README.md)
+a transport comparison. The [paired pacing experiment](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-driver-pacing/README.md)
 shows how to check the CPU cost of reducing lag.
 
 ### Diagnose rejected offers
@@ -540,18 +540,18 @@ A lower value alone cannot qualify a run.
 The trace stores the first 1–4,096 decisions. `omitted` counts later offers,
 which still contribute to normal totals. Leave tracing off for performance
 comparisons because observation adds work. See the [four-reply example](../docs/evidence/grpc-offer-completion/README.md)
-and [overload controls](../docs/evidence/grpc-offer-trace-20261211/README.md).
+and [overload controls](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-offer-trace-20261211/README.md).
 
 ### Where does a streaming call wait?
 
-Use the [four-reply wake check](../docs/evidence/rx-10b/README.md) to see
+Use the [four-reply wake check](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/rx-10b/README.md) to see
 whether the native server, client request or response body needed another
 poll. It compares generated native and Tonic clients against one native server
 implementation, with a burst, a one-slot queue and a paced producer.
 The probe runs only in the `copy-counts` test build. Keep that feature off for
 timing comparisons.
 
-To see what made each call wait, run the [queue and HTTP/2 check](../docs/evidence/rx-10c/README.md).
+To see what made each call wait, run the [queue and HTTP/2 check](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/rx-10c/README.md).
 It separates producer waits, scheduling yields and send capacity on one or
 four simultaneous calls. The script works in a temporary copy of the measured
 revision.
@@ -617,7 +617,7 @@ native/Tonic client and server combinations. [TCP load-shape tests](tests/load_s
 
 A 200 RPC/s screen compares first-reply and stream-completion latency,
 scheduling lag and endpoint CPU with 0 and 10 ms between replies.
-[Matched native and Tonic server results](../docs/evidence/grpc-paced-replies-20261207/README.md)
+[Matched native and Tonic server results](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-paced-replies-20261207/README.md)
 
 Build with `--features allocation-counts` to print allocation operations and
 requested bytes since entry into `main`. Reallocation counts as an allocation

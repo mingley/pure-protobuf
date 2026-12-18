@@ -5,7 +5,7 @@ SB-13 (Apple M4 Pro, 14 CPUs). Base SHA `aab25667` (SB-13 done), head SHA
 `80502a27`. This card implements zero-copy plan phases 1a + 1b, then
 **reverts 1a**: the reserve-once wins 5x in isolation but reproducibly costs
 -18% on loopback 8 MiB RPCs. What ships is 1b. Raw captures:
-[pk09-zero-copy/](pk09-zero-copy/) (`devloop-base.json`,
+[pk09-zero-copy/](https://github.com/mingley/pure-protobuf/tree/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/pk09-zero-copy) (`devloop-base.json`,
 `devloop-head.json`, `compare.txt`, `rpc-sweep.json`).
 
 ## Hypothesis

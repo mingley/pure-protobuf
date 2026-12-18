@@ -78,7 +78,7 @@ On refresh the channel keeps the last valid method settings and can use newly
 resolved addresses.
 `Channel::service_config_doc` retains the valid alternatives in preference
 order. Direct `ServiceConfig::parse` still validates every supplied payload.
-[Native and grpc-go examples](evidence/grpc-a2-dns-20261208/README.md#dns-load-balancing-policy-validation)
+[Native and grpc-go examples](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a2-dns-20261208/README.md#dns-load-balancing-policy-validation)
 
 TXT character-strings within one resource record join before selection. Other
 records can carry unrelated attributes. Publish one `grpc_config` attribute
@@ -104,7 +104,7 @@ picker and rotation order. A pending pick can retry with a new routing policy
 within the original call's deadline and admission limits.
 
 To check a deployment, verify the destinations of actual calls as well as
-`Channel::service_config_doc()`. The [native and grpc-go results](evidence/grpc-a2-dns-20261208/README.md#native-load-balancer-refresh)
+`Channel::service_config_doc()`. The [native and grpc-go results](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a2-dns-20261208/README.md#native-load-balancer-refresh)
 show the difference with two backends and a parked stream.
 [Upstream A2](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A2-service-configs-in-dns.md) ·
 [A21 error handling](https://github.com/grpc/proposal/blob/80f4562cb5f659ab4c7c4ba07e83d9d29b495009/A21-service-config-error-handling.md)
@@ -150,9 +150,9 @@ your client. A DNS limit only tightens that cap. A unary request already
 waiting for a connection keeps its original limit. When DNS introduced a
 16-byte limit, both native and grpc-go sent the waiting 28-byte request
 and rejected a fresh copy. With malformed initial DNS, the pinned Go client
-ended the call before recovery. See [both test cases and the server counts](evidence/grpc-a2-dns-20261208/README.md#limits-on-a-waiting-request).
+ended the call before recovery. See [both test cases and the server counts](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a2-dns-20261208/README.md#limits-on-a-waiting-request).
 
-See the [loopback tests and grpc-go differences](evidence/grpc-a2-dns-20261208/README.md#startup-recovery)
+See the [loopback tests and grpc-go differences](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a2-dns-20261208/README.md#startup-recovery)
 for the full comparison.
 
 ## Proposed internal interface for FL-02

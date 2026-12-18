@@ -72,7 +72,7 @@ To reset that value, call `current.set_nanos(0)` directly. If the input
 is already encoded, use `current.merge_from_bytes(bytes)?`. A tag present
 in the bytes can explicitly write zero.
 
-On `main`, regenerate bindings to use [direct scalar merges](../evidence/scalar-merge-20261213/README.md).
+On `main`, regenerate bindings to use [direct scalar merges](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/scalar-merge-20261213/README.md).
 They skip the temporary encoding for messages like `Timestamp` when the
 source contains no unknown fields. Other message shapes can still use an
 intermediate buffer.
@@ -94,7 +94,7 @@ produce different bytes for the same values.
 | Prost 0.14.4 | 7, 4 | `38 03 20 02` |
 
 Prost places this `oneof` at the position of its lowest tag. Both Rust
-decoders accept both sequences. [Run the generated example](../evidence/writer-prefix-20261212/README.md#oneof-order)
+decoders accept both sequences. [Run the generated example](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/writer-prefix-20261212/README.md#oneof-order)
 to check both selections.
 
 Version or invalidate byte-keyed caches, fingerprints and golden files
@@ -173,7 +173,7 @@ let prost_request: old_api::Request =
 Each conversion performs one source encode, one target decode, and one owned
 wire-buffer allocation. The buffer is moved—not copied—into the decoder; on
 the prost-to-pbrs path it becomes pbrs' shared lazy backing storage. See the
-[coexistence evidence](../evidence/tc32-coexistence.md) for coverage and current
+[coexistence evidence](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/tc32-coexistence.md) for coverage and current
 qualification limits.
 
 This route changes integration cost, not codec performance. Current PK-27
@@ -406,7 +406,7 @@ Google's `protobuf` 4.x crate uses the upb kernel. `pbrs` uses its own runtime.
   message when processing a bounded batch of scalar payloads. A batch of 16
   six-scalar parses needed four heap requests in total. Nested children and
   string maps can retain storage until the message drops. The example shows
-  where to bound its lifetime. [Code and allocation measurements](../evidence/kernel-upb-lifecycle-20261207/message-reuse/README.md)
+  where to bound its lifetime. [Code and allocation measurements](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-upb-lifecycle-20261207/message-reuse/README.md)
 
 ---
 

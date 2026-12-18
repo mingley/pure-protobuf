@@ -1,4 +1,0 @@
-{"grpcio": "1.84.0", "method": "ClientHello", "initial_headers": false, "requests": 1, "status_at": "call", "cancellations": 2}
-{"grpcio": "1.84.0", "method": "ClientHello", "initial_headers": true, "requests": 1, "status_at": "call", "cancellations": 2}
-{"grpcio": "1.84.0", "method": "StreamHello", "initial_headers": false, "requests": 1, "status_at": "call", "cancellations": 2}
-{"grpcio": "1.84.0", "method": "StreamHello", "initial_headers": true, "requests": 1, "status_at": "stream", "cancellations": 0}

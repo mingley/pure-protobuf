@@ -46,7 +46,7 @@ transport-evidence replay rules for RT-02.
 method entry, then apply the configured policy. Both status-code sets accept
 JSON integers and case-insensitive names. Some official clients require the
 uppercase name even when the selected gRFC permits either form.
-[64 config and attempt observations across native, grpcio and grpc-java](evidence/grpc-a6-status-codes-20261207/README.md)
+[64 config and attempt observations across native, grpcio and grpc-java](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-status-codes-20261207/README.md)
 
 - `retryPolicy` retries a failed attempt while attempts remain, the status code
   is in `retryableStatusCodes`, throttling allows it, and no `DoNotRetry`
@@ -54,7 +54,7 @@ uppercase name even when the selected gRFC permits either form.
   supplies the delay before the next attempt. After any accepted delay,
   including zero, the next ordinary retry starts at `initialBackoff`.
   The total number of allowed attempts stays capped by `maxAttempts`.
-  [A6 server pushback](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#L203-L209) · [Official grpcio and native client observations](evidence/grpc-a6-pushback-20261207/README.md)
+  [A6 server pushback](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#L203-L209) · [Official grpcio and native client observations](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-pushback-20261207/README.md)
   In a valid parsed gRPC status block, negative,
   unparseable, non-ASCII, out-of-range, redundant-leading-zero, or repeated
   pushback values stop further retries per the pinned A6 wire syntax (`0` or
@@ -62,8 +62,8 @@ uppercase name even when the selected gRFC permits either form.
 - `perAttemptRecvTimeout` bounds each attempt. When it expires, the attempt
   can retry regardless of the status list. Use an explicit empty list to retry
   only on timer expiry. A prompt peer error then returns after one attempt,
-  even if the server reports [`DEADLINE_EXCEEDED`](evidence/grpc-peer-deadline-20261212/README.md).
-  [Native, grpcio and grpc-java behavior](evidence/grpc-a6-timeout-only-20261207/README.md)
+  even if the server reports [`DEADLINE_EXCEEDED`](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-peer-deadline-20261212/README.md).
+  [Native, grpcio and grpc-java behavior](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-timeout-only-20261207/README.md)
 - `hedgingPolicy` sends duplicate unary attempts. Ordinary initial response
   headers commit the hedge race to that attempt and cancel in-flight sibling
   attempts with `RST_STREAM(CANCEL)`; otherwise the first completed `OK` or
@@ -89,14 +89,14 @@ uppercase name even when the selected gRFC permits either form.
   An explicit refusal to retry costs one token. A retry requires more
   than half the capacity after this debit. Unary success refunds the
   configured ratio.
-  [A6 throttling](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#throttling-retry-attempts-and-hedged-rpcs) · [Official peer comparison](evidence/grpc-a6-throttle-20261207/README.md)
+  [A6 throttling](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#throttling-retry-attempts-and-hedged-rpcs) · [Official peer comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-throttle-20261207/README.md)
 - A unary hedge debits the original call's bucket as each qualifying attempt
   finishes. Reaching half the capacity suppresses new sends. Already-sent
   attempts can still win the call. A successful winner refunds the configured
   ratio once. Cancelling a losing sibling costs no token. The native client
   and grpc-java both sent two attempts and then one on consecutive calls with
   four tokens and immediate `UNAVAILABLE` responses.
-  [Attempt counts and differences after commitment](evidence/grpc-a6-hedge-throttle-20261207/README.md)
+  [Attempt counts and differences after commitment](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-hedge-throttle-20261207/README.md)
 - Transparent retry runs first, is at most once per attempt, requires proof
   of non-execution before response commitment, and does not consume a policy
   attempt. Each hedged attempt retains its own response commitment when
@@ -139,7 +139,7 @@ For a stream with a body, reading to clean completion credits the original
 bucket exactly once. A qualifying peer failure read from final trailers
 debits once and never replays the call. Dropping a stream, cancelling a read,
 or encountering a local decoding error leaves the balance alone.
-[Server-streaming cases and peer differences](evidence/grpc-a6-stream-throttle-20261207/README.md)
+[Server-streaming cases and peer differences](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-stream-throttle-20261207/README.md)
 
 ### Streaming request accounting
 
@@ -152,7 +152,7 @@ can retry before the sender closes. A completed client-streaming response
 can also end a call while a write is waiting for HTTP/2 credit. Always
 check the call result, including when a pending write returns `Cancelled`.
 [Buffer limits](service-config.md#63-replay-byte-budget-rt-06) ·
-[Upload replay, with closed and live inputs](evidence/grpc-a6-closed-upload-replay-20261207/README.md)
+[Upload replay, with closed and live inputs](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-closed-upload-replay-20261207/README.md)
 
 For a live request, the failed writer exits before the replacement takes
 the same receiver.
@@ -192,7 +192,7 @@ even if that error contains negative pushback.
 
 When a native server forwards a wire-backed response
 stream directly from an upstream bidirectional or server-streaming call,
-draining the forwarded stream also settles the upstream budget. [Wire regressions](../pbrs-grpc/tests/streaming_final_status.rs) · [24 cases against two official clients](evidence/grpc-a6-request-stream-throttle-20261207/README.md)
+draining the forwarded stream also settles the upstream budget. [Wire regressions](../pbrs-grpc/tests/streaming_final_status.rs) · [24 cases against two official clients](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-request-stream-throttle-20261207/README.md)
 
 ---
 
@@ -208,7 +208,7 @@ Native server handlers and interceptors can read the received count with
 `metadata().previous_rpc_attempts()`. The accessor accepts one unsigned
 decimal header that fits in a `u32`. It returns `None` for an absent,
 duplicate or malformed field. Applications can use the peer-reported value
-for diagnostics. [A6 exposed retry metadata](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#exposed-retry-metadata) · [HTTP/2 assertions](../pbrs-grpc/tests/policy_retry.rs) · [Official client to native handler](evidence/grpc-a6-peer-metadata-20261207/README.md) · [Native client to official server](evidence/grpc-a6-pushback-20261207/README.md#native-client-against-the-official-server)
+for diagnostics. [A6 exposed retry metadata](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#exposed-retry-metadata) · [HTTP/2 assertions](../pbrs-grpc/tests/policy_retry.rs) · [Official client to native handler](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-peer-metadata-20261207/README.md) · [Native client to official server](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-pushback-20261207/README.md#native-client-against-the-official-server)
 
 ## 2. Call and Attempt Lifecycle State Machine
 

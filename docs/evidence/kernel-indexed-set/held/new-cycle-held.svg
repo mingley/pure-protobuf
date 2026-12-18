@@ -1,4 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="310"><text x="10" y="18">Callgrind Ir, cycle through 256 fixed64 fields using a held view, 16384 edits, new-cycle-held.cg, up to 32 callers</text>
-<g><title>edit_view::record_window 557091</title><rect x="0" y="286" width="1200.0" height="21" fill="rgb(255,181,80)" stroke="white"/><text font-size="11" x="2" y="300">edit_view::record_window</text></g>
-<g><title>edit_view::held 442368</title><rect x="0" y="264" width="952.8813066446954" height="21" fill="rgb(255,188,80)" stroke="white"/><text font-size="11" x="2" y="278">edit_view::held</text></g>
-</svg>

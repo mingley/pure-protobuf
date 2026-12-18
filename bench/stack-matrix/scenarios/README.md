@@ -167,7 +167,7 @@ under `probe_resources[].saturation`.
 
 Run these checks from the repository root. The self-test uses scripted
 probes and a local ping listener. The second command replays the
-[archived RPC metrics](../../../docs/evidence/grpc-ready-admission/README.md#next-check-for-the-matrix)
+[archived RPC metrics](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-ready-admission/README.md#next-check-for-the-matrix)
 with the CPU flag held clear. It shows why the two checks matter. Of
 72 reports, 29 exceeded the lag limit without triggering the rejection
 check. Neither command requires a benchmark build.

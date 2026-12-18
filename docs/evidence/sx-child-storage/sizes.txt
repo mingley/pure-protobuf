@@ -1,8 +1,0 @@
-stock/time [24, 80, 112, 48, 88]
-stock/count [24, 80, 112, 48, 88]
-base/time [24, 80, 112, 48, 88]
-base/count [24, 80, 112, 48, 88]
-trial/time [24, 96, 128, 48, 88]
-trial/count [24, 96, 128, 48, 88]
-observe/time [24, 80, 112, 48, 88]
-observe-inline/time [24, 96, 128, 48, 88]

@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="540"><text x="10" y="18">Callgrind Ir, merge shuffled IDs (copy), reused destination, 1000 iterations, normal.cg, up to 32 callers visible</text>
-<g><title>packed_window 197619</title><rect x="0" y="516" width="1200.0" height="21" fill="rgb(255,189,80)" stroke="white"/><text font-size="11" x="2" y="530">packed_window</text></g>
-<g><title>probe::measure::&lt;(), probe::main::{closure#7}&gt;::{closure#0} 197612</title><rect x="0" y="494" width="1199.9574939656611" height="21" fill="rgb(255,182,80)" stroke="white"/><text font-size="11" x="2" y="508">probe::measure::&lt;(), probe::main::{closure#7}&gt;::{closure#0}</text></g>
-<g><title>probe::main::{closure#7} 193600</title><rect x="0" y="472" width="1175.595463998907" height="21" fill="rgb(255,130,80)" stroke="white"/><text font-size="11" x="2" y="486">probe::main::{closure#7}</text></g>
-<g><title>0x0000000000162b40 13800</title><rect x="0" y="450" width="83.79761055364109" height="21" fill="rgb(255,180,80)" stroke="white"/><text font-size="11" x="2" y="464">0x00000000</text></g>
-<g><title>&lt;probe::p::__gen_codec_cases_proto::Id&gt;::merge_bytes 119800</title><rect x="83.79761055364109" y="450" width="727.460416255522" height="21" fill="rgb(255,140,80)" stroke="white"/><text font-size="11" x="85.79761055364109" y="464">&lt;probe::p::__gen_codec_cases_proto::Id&gt;::merge_bytes</text></g>
-<g><title>pbrs::wire::decode_varint_slow 50300</title><rect x="83.79761055364109" y="428" width="305.436218177402" height="21" fill="rgb(255,160,80)" stroke="white"/><text font-size="11" x="85.79761055364109" y="442">pbrs::wire::decode_varint_slow</text></g>
-</svg>

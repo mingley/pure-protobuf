@@ -1,4 +1,0 @@
-{"calls": 40, "edges": {"flush": 80, "poll_reset": 120, "recv_many": 120}, "op": "burst", "role": "base"}
-{"calls": 40, "edges": {"flush": 120, "poll_reset": 200, "recv_many": 200}, "op": "tight", "role": "base"}
-{"calls": 40, "edges": {"flush": 40, "poll_reset": 120, "recv_many": 80}, "op": "burst", "role": "terminal"}
-{"calls": 40, "edges": {"flush": 80, "poll_reset": 200, "recv_many": 160}, "op": "tight", "role": "terminal"}

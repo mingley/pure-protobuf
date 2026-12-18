@@ -1,9 +1,0 @@
---- a/src/runtime/arena.rs
-+++ b/src/runtime/arena.rs
-@@ -173,0 +174,6 @@
-+        // Slots only read these headers. A nonnull empty value keeps its
-+        // presence, and needs no arena entry across growth or fusion.
-+        static EMPTY: Vec<u8> = Vec::new();
-+        if bytes.is_empty() {
-+            return &EMPTY;
-+        }

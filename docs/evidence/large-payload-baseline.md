@@ -6,7 +6,7 @@ pre-change record SB-13 exists to produce: no PK-09/10/11 zero-copy change
 may merge without measuring against these numbers. Claim-grade numbers
 (pinned Linux hosts, open loop, full latency accounting) come later.
 
-Raw captures live in [large-payload-baseline/](large-payload-baseline/)
+Raw captures live in [large-payload-baseline/](https://github.com/mingley/pure-protobuf/tree/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/large-payload-baseline)
 (`codec.jsonl`, `rpc.json`, `rpc-go.json`, `prof-*/cell.json` + `top.txt`).
 
 ## Pins
@@ -16,7 +16,7 @@ Raw captures live in [large-payload-baseline/](large-payload-baseline/)
 | Source | `39cf33ca` (SB-13a/b/c + emit counters; `pbrs-grpc` + `pbrs` `copy-counts` on in devloop) |
 | rustc | 1.98.1 (opt, devloop + rpc-bench release) |
 | grpc-go server | google.golang.org/grpc@dd51b1c90aaf (v1.85.0-dev), stock interop server, fixed 4 MiB cap |
-| tonic | in-tree `rpc-bench --transport=tonic` (pbrs codec via the protobuf-tonic adapter; no prost arm exists in rpc-bench — corrected 2026-09-29, see [TC-10 evidence](tc10-adapter.md)) |
+| tonic | in-tree `rpc-bench --transport=tonic` (pbrs codec via the protobuf-tonic adapter; no prost arm exists in rpc-bench — corrected 2026-09-29, see [TC-10 evidence](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/tc10-adapter.md)) |
 
 ## Copy attribution map
 

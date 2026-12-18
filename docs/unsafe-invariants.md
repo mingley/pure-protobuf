@@ -9,7 +9,7 @@ An invariant written here is a review obligation, not proof that all callers
 satisfy it. In particular, passing plugin-generated conformance does not
 qualify the separate Google `--rust_out` runtime. See
 [compatibility status](codegen-compatibility.md) for known failures and
-[fuzz evidence](evidence/fuzz-2026-09-28.md) for the recorded campaign.
+[fuzz evidence](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/fuzz-2026-09-28.md) for the recorded campaign.
 
 ---
 
@@ -141,57 +141,39 @@ bounded. Maps remain boxed in their owning vector.
 
 #### String Header Stability
 
-`MsgData.strs` and raw map/repeated string stores hold boxed `Vec<u8>` headers, not movable headers in `Vec<Vec<u8>>`. Therefore, `FieldKind::Bytes` pointers remain valid after later field insertions or collection growth.
+A `FieldKind::Bytes` points to a stable `Vec<u8>` header. The message
+and collection edit stores box their headers. The arena pins blocks of
+eight, boxes individual headers, or owns a boxed slice. Repeated empty
+values can point to the same static `EMPTY_BYTES` and still occupy distinct
+slots. A mutation replaces a slot. It can free only its own edit box.
 
-The arena keeps individual parsed headers in `bytes`. For a run of
-nonempty repeated bytes or strings, `byte_blocks` can hold eight complete
-headers per node. Different slots may share one of these headers after
-an exact match against an earlier validated field in the same run. Each
-header owns its buffer and stays immutable once published. Empty repeated values can share a static `Vec<u8>`
-header and still occupy distinct slots. Changing a value replaces its slot.
-Only the collection's own store may release a box on replacement. Headers
-in arena storage stay live until the owning arena drops.
+The [parser](../src/runtime/decode.rs) checks tags, lengths and the field's
+UTF-8 policy before publishing a header. A lookup or lookahead may choose
+how to store a run. Reuse requires an exact match with validated bytes.
+A failed merge retains only complete values. No view borrows the input.
 
-On a miss in the first 64 values' lookup table, the parser can remember
-up to eight more fields. Lookahead only selects a strategy. Before adding
-any header the parser checks the tag, length and any required UTF-8
-validation. Subsequent hits must match every wire byte. Only a validated
-prefix is committed before fallback. The input slices stay local to the
-parser and only the arena owns the copied bytes.
+A new array can own a chain of immutable blocks through one `Arc<ByteRun>`.
+The parser pins each block before taking header addresses and installs the
+owner with the slots, including on a failed parse. Each link owns the previous
+pin. Only the final owner runs [`ByteRun::drop`](../src/runtime/arena.rs).
+Its unchecked mutable access detaches one owning pin at a time. It cannot
+move the pinned allocation or its headers. This keeps stack usage bounded.
 
-Cloning an array copies a slice directly only after checking that every
-slot is scalar or unset, or that every slot points to the same static
-empty header. The scalar check covers every lane of an eight-item group
-and each remaining slot. A block of non-null byte slots gets fresh
-destination storage or the shared static empty header. A short clone can
-also reuse the static header.
+[`clone_array`](../src/runtime/layout.rs) holds an immutable borrow of the
+slots. It can copy their pointers with a cloned owner only when every
+nonstatic slot matches the corresponding pinned header in reverse order
+and both sequences are exhausted. The only skipped pointers are to
+`EMPTY_BYTES`. Each clone gets independent slots and edit storage. Clearing
+an array keeps its owner. Arena fusion moves pins without moving payloads.
 
-For long byte arrays, a pointer match in the first 64 slots can trigger
-a lookup. An exact match reuses the corresponding **destination** header.
-On a miss the clone can search the sample for an exact pointer match.
-If the next four blocks fit, it can also remember up to eight new
-source pointers. Each maps to a fresh copy or the shared empty header.
-The lookup lives only for this call. Nulls, mixed slots and excess
-misses resume ordinary copying at the first uncommitted slot.
-
-Without a reuse candidate, `clone_byte_run` may instead copy at least 256
-values into one boxed slice of headers. Its pointer reads require the
-source array and its owners to remain live under the same immutable
-borrow during validation and copying. A null pointer, mixed field or
-all-empty group falls back before allocation. The arena's `byte_blocks`
-list holds either an inline block of eight headers or a boxed slice
-for a long run. The address of each header is taken only after inserting
-its owner. Neither a published slice nor its buffers can grow. List
-growth and fusion move owning pins, leaving headers and payloads at
-stable addresses. The separate `bytes` list stores single headers.
-When adjacent short values repeat in both samples, the copy checks
-each neighboring pair for equal length and contents. A match may reuse
-the previous destination header. A fresh group starts after the 64-slot
-sample even on a match, so a subsequent clone never mistakes a single
-adjacent repeat for a reference into a cyclic sample. The grouping flags live only in the
-unpublished destination slots. Each group owns a fresh buffer, and
-editing a slot replaces that slot alone. No source arena header is
-transferred to the clone.
+If the ownership check fails, the clone falls back to copying. Direct slot
+copies on this path require every slot to be scalar or unset, or every
+slot to use the static empty header. A repeated pointer lookup maps an
+exact match to an already owned destination header. Nulls and mixed fields
+use the ordinary copy path. When coalescing a long run or equal neighbors,
+the source borrow spans validation and copying. Temporary grouping flags
+exist only in unpublished destination slots. The destination installs the
+boxed slice before taking pointers, and its published buffers never grow.
 
 `InnerProtoString::into_raw_parts` returns that owning arena with its `StringView` instead of leaking the buffer.
 
@@ -257,7 +239,7 @@ On fusion, moved collections' weak links are updated to the new owner without cr
 - **Scalar views are identity copies.** `View<'msg, i32>` is `i32` (`src/proxied.rs`), so `transmute_copy(&v)` for the `i32`/`i64`/`u32`/`u64`/`bool`/`f32`/`f64` arms copies the same type. Sound provided the `TypeId` gate matches the arm's type exactly.
 - **String/bytes views are reference copies.** `View<'msg, ProtoString>` is `&'msg ProtoStr` and `View<'msg, ProtoBytes>` is `&'msg [u8]` (`src/string.rs`); the transmutes copy the fat pointer bit-for-bit. The header must be static or retained by the live message or arena (see §2.3) and the caller must keep the arena alive for `'msg`.
 - **Message views are layout-gated copies.** `kernel_msg_ptr_to_view` builds a `MessageViewInner<'msg, ()>` and transmutes only when `size_of::<View<'msg, T>>()` equals `size_of::<MessageViewInner>()` or `size_of::<*mut MsgData>()`. This assumes generated message view wrappers share that layout; a wrapper with extra fields or a different representation would be misread. Same-size is necessary, not sufficient — reviewers must check the generated wrapper layout, not just the gate.
-- **Typed collection enum codec (QG-05).** The unsafe raw map/repeated constructors dispatch on the original generator's `EntityType::Tag`. `EnumTag` requires `__internal::Enum`, `TryFrom<i32>`, and `for<'a> Proxied<View<'a> = Self>`. A private `KernelEnumCodec<V>` constructor captures typed `TryFrom` and `Into<i32>` callbacks. Open enums preserve unknown numbers; closed enums reject them before constructing a value. Its sole representation copy moves a successfully constructed `V` into `View<'a, V>`: the constructor proves these are exactly the same `Copy` type for every lifetime. It does not reinterpret integer bytes, infer enum membership from size, or depend on the enum's representation. The callbacks capture no references, `V` is `'static`, and every view/reborrow carries the codec unchanged; the existing arena lifetime remains attached to the collection view. Both former four-byte insertion heuristics and the removed four-byte view fallback are absent. The raw mutable constructors require `unsafe` because callers must prove typed arena ownership, lifetime, and exclusive access. See [recovery evidence](evidence/shared-map-recovery.md).
+- **Typed collection enum codec (QG-05).** The unsafe raw map/repeated constructors dispatch on the original generator's `EntityType::Tag`. `EnumTag` requires `__internal::Enum`, `TryFrom<i32>`, and `for<'a> Proxied<View<'a> = Self>`. A private `KernelEnumCodec<V>` constructor captures typed `TryFrom` and `Into<i32>` callbacks. Open enums preserve unknown numbers; closed enums reject them before constructing a value. Its sole representation copy moves a successfully constructed `V` into `View<'a, V>`: the constructor proves these are exactly the same `Copy` type for every lifetime. It does not reinterpret integer bytes, infer enum membership from size, or depend on the enum's representation. The callbacks capture no references, `V` is `'static`, and every view/reborrow carries the codec unchanged; the existing arena lifetime remains attached to the collection view. Both former four-byte insertion heuristics and the removed four-byte view fallback are absent. The raw mutable constructors require `unsafe` because callers must prove typed arena ownership, lifetime, and exclusive access. See [recovery evidence](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/shared-map-recovery.md).
 - **Lifetime contract.** All three helpers are `pub(crate) unsafe fn`; callers must ensure the arena (or `bytes` slice) outlives `'msg`. Exclusive `Mut` casts additionally require no outstanding view borrows of the same message.
 
 ### 2.4.2 Closed-enum wire validation
@@ -276,7 +258,7 @@ and expanded encodings follow the same rule. An enum-map entry with an unknown
 closed-enum value or a wrong-wire enum value is preserved as a whole unknown entry;
 it does not replace an existing typed entry. The typed conversion codec remains
 a second boundary against constructing invalid Rust enum values. See the
-[closed-enum follow-up](evidence/closed-enum-recovery.md) for exact-source proof
+[closed-enum follow-up](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/closed-enum-recovery.md) for exact-source proof
 and the remaining kernel compatibility limits.
 
 ### 2.5 Unsafe Traits
@@ -341,7 +323,7 @@ SSO invariants:
   Longer inputs use `Repr::Heap(Vec<u8>)`. The parser can request an
   exact heap copy of shorter input through `heap_copy`.
 - The inline variant holds a tag, a length byte and 26 data bytes.
-  [Layout checks](evidence/sx-string-storage/README.md#storage-policy)
+  [Layout checks](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sx-string-storage/README.md#storage-policy)
   cover size and alignment on two targets. No code relies on those sizes.
 - The explicit zero-valued `Inline` tag makes an all-zero `ProtoString`
   empty. `clear()` restores `Repr::Inline { len: 0, data: [0; INLINE_CAP] }`.
@@ -393,11 +375,13 @@ Raw map keys are borrowed from the arena-owned entry for the immutable view's li
 
 Values inserted through raw map and repeated mutators use stable `Box<Vec<u8>>` headers. Overwritten and removed values are released. `clear()` and arena drop reclaim the remaining values.
 
-The arena owns parsed and cloned buffers. A repeated empty value can point to the shared immutable header. Allocation pointers are derived only after boxes enter their owners.
+The arena keeps the array and any shared immutable blocks alive. See
+[header stability](#string-header-stability) for the clone and drop rules.
 
 Returning a view while unsafely mutating the same raw collection would violate the view's exclusive borrow contract. Safe generated APIs prevent that pattern.
 
-Arena-owned parsed and cloned bytes are reclaimed when the arena drops, not necessarily when an individual field is cleared. Application memory budgets must count that retention.
+Clearing a field can retain parsed and cloned bytes. Shared blocks are
+reclaimed after the last owning arena drops. Include this in memory budgets.
 
 ### 4.2 Packed Fixed-Width Scalars & Memcpy Preconditions (`src/packed.rs`)
 
@@ -461,30 +445,26 @@ borrow validated wire bytes directly. Empty fields have no output.
 
 - [`fixed_run_bytes_borrow_wire_or_initialized_values`](../src/packed/wire_tests.rs)
   checks the borrowed addresses, edits and empty fields. The
-  [Miri replay](evidence/packed-fixed-view-20261212/README.md#compatibility)
+  [Miri replay](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/packed-fixed-view-20261212/README.md#compatibility)
   exercises both byte orders and the custom-codec control.
 - `alignment_and_endianness_safety` (`tests/runtime.rs`): LE round-trips, unaligned `read_fixed32/64`, float bitcasts incl. NaN, packed unaligned append, ZigZag extremals.
 - `packed_fixed_matches_big_endian_fallback_algorithm` (`tests/runtime.rs`): runs the big-endian `chunks_exact` + `from_le_bytes` fallback explicitly on the LE host and requires bit-equality with the memcpy path, since no big-endian runner exists (see §9).
 
-### 4.3 Packed Varints: Canonical Re-encoding
+### 4.3 Packed varints and canonical output
 
-Packed varint fields have `MEMCPY_SAFE = false`:
+A validated run can still contain overlong varints. Before reusing bytes,
+the built-in [packed codecs](../src/packed.rs) check the wire representation.
 
-- `int32`
-- `int64`
-- `uint32`
-- `uint64`
-- `sint32`
-- `sint64`
-- `bool`
+| Field | Condition for reuse |
+| --- | --- |
+| `int64`, `uint64`, `sint64` | Minimal varints. All 64 bits survive the conversion. |
+| `uint32`, `sint32` | Minimal varints that also fit in 32 bits. Wider values must be narrowed. |
+| `int32` | Minimal varints with the correct sign extension. |
 
-Reason:
-
-- Protobuf decoders must accept overlong varints, such as `0x81 0x00` for `1`.
-- Protobuf encoders must emit minimal canonical varints.
-- Direct memcpy would preserve non-canonical encodings and violate conformance.
-
-Therefore, varints are parsed into vector elements and re-encoded through `encode_varint` or `encode_zigzag32`/`encode_zigzag64`.
+ZigZag is reversible across the field's width. The built-in boolean codec
+normalizes nonzero values to one. Custom codecs opt out of borrowing by
+default. After a mutation the writer must use the edited elements.
+[Boundary and normalization tests](../src/packed/wire_tests.rs)
 
 ### 4.4 Zeroed Message Initialization (`src/rt.rs`)
 
@@ -514,7 +494,7 @@ Verification across field types:
 - Collections (`Repeated<T>`, `Map<K, V>`, `Packed<C>`, `LazyMsg<T>`): built on `Option<Box<_>>`, with a null pointer representing empty state.
 - `CachedSize(AtomicU64)`: initialized to `0`, the valid serialized length of an empty message.
 
-The [November 2 follow-up](evidence/readiness-followup-20261102/README.md)
+The [November 2 follow-up](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/readiness-followup-20261102/README.md)
 retains the detecting i686 Miri result, field-family audit, and checks of fresh
 default/lazy/owned generated consumers. There is no `ZeroInit` trait enforcing
 this contract. The unsafe helper's caller must establish validity for the
@@ -643,13 +623,13 @@ kernel tests. Both closed-enum fixtures exercise rejection of invalid Rust
 discriminants; no leak checks were disabled. The same source passed the Linux
 original-shared-consumer CI gate. Exact commands, pinned compiler identity,
 per-suite results, and hashed transcripts are retained in the
-[recovery report](evidence/shared-map-recovery.md). This proof does not qualify
+[recovery report](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/shared-map-recovery.md). This proof does not qualify
 Linux sanitizers, 32-bit/big-endian targets, or sustained fuzzing.
 
 The separate closed-enum decoding follow-up at `3a7aa128` passed clean-source
 ordinary and Miri runs: 233 original shared tests plus six regressions, 96 core
 library tests, 26 runtime tests and 18 kernel tests. Ordinary native shared
-tests also passed (38). Its [report](evidence/closed-enum-recovery.md) retains
+tests also passed (38). Its [report](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/closed-enum-recovery.md) retains
 the commands and hashed transcripts; it does not extend the architecture or
 campaign scope of the earlier proof.
 
@@ -738,7 +718,7 @@ a successful run; qualification needs their results at the measured revision.
   before waking the connection. Do not put a replacement owner inside a
   locked closure; its payload destructor could reenter that connection.
 
-The [October 30 readiness record](evidence/release-readiness-20261030/README.md)
+The [October 30 readiness record](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/release-readiness-20261030/README.md)
 keeps the detecting failures and validation scope for these repairs.
 
 These statements describe required invariants. Focused Miri passes do not
@@ -778,7 +758,7 @@ core has local `// SAFETY:` proofs and Miri strict-provenance coverage
 ## 9. Target Qualification Matrix (PB-07)
 
 The original PB-07 entries use base `fd4500c6` (2026-09-29). The updated i686
-rows below describe the [November 2 follow-up](evidence/readiness-followup-20261102/README.md);
+rows below describe the [November 2 follow-up](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/readiness-followup-20261102/README.md);
 other rows retain their older source pins. A result applies only to its named
 checks and recorded revision. Configuring a CI job does not establish a pass
 or full production qualification.
@@ -806,7 +786,7 @@ Items found while qualifying at `fd4500c6`. All four were fixed by the coordinat
 |---|---|---|
 | PB07-F1 | `src/packed.rs` (fixed_codec `encode`) | FIXED 2026-09-29: `// SAFETY:` rationale added verbatim from §4.2. |
 | PB07-F2 | `src/packed.rs` (fixed_codec `encode`) | FIXED 2026-09-29: `packed_byte_len` helper with `checked_mul`, fail-closed panic; unit tests for passthrough and overflow. |
-| PB07-F3 | `src/runtime/reflect.rs` (`kernel_fieldkind_to_view`) | The unsafe size-4 fallback was removed on 2026-09-29, but the claim that it was unreachable was incorrect: original generated enum-map views depended on it. QG-05 restores those views through an explicit typed enum codec without restoring size-based inference; see [recovery evidence](evidence/shared-map-recovery.md). |
+| PB07-F3 | `src/runtime/reflect.rs` (`kernel_fieldkind_to_view`) | The unsafe size-4 fallback was removed on 2026-09-29, but the claim that it was unreachable was incorrect: original generated enum-map views depended on it. QG-05 restores those views through an explicit typed enum codec without restoring size-based inference; see [recovery evidence](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/shared-map-recovery.md). |
 | PB07-F4 | `src/lazy.rs` (`Wire::from_slice`/`window`) | FIXED 2026-09-29: `u32_offset` helper with `checked_add` + `u32::try_from`, fail-closed panic; boundary unit tests. |
 
 Resolved in PB-05/PB-06 (kept for audit continuity): wire `usize` overflow, codegen char-boundary slice, JSON duration truncate, timestamp day-0/month-13 arithmetic, text map-default `value:0` — see §6.2 history. No unresolved fuzz crashers remain: no `crash-*` files exist under `fuzz/corpus/` (seeds only), and the minimized findings are embedded as constants in `tests/fuzz_parse.rs`, which passes (1 test feeding 5 corpus inputs).
@@ -927,30 +907,30 @@ is involved.
   adjacent widths and invalid endings across all seven codecs.
   `packed_zigzag_pairs_end_before_at_and_after_the_window` checks
   generated signed getters at second end offsets 15 through 18.
-  See the [paired decoder comparison](evidence/packed-pairs-20261211/README.md).
+  See the [paired decoder comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/packed-pairs-20261211/README.md).
 - `packed_decode_preserves_values_when_leaving_a_wide_run` checks a
   seven-byte and a nine-byte value in one window and the prefix left
   by a later overflow. `packed_wide_int64_handoff_matches_for_borrowed_and_shared_input`
   checks both generated parsers before and after editing the list.
-  [Compare the fixtures with C++ and Python](evidence/packed-wide-payload-20261212/README.md#compatibility).
+  [Compare the fixtures with C++ and Python](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/packed-wide-payload-20261212/README.md#compatibility).
 - `packed_decode_handles_adjacent_wide_values_and_cuts` checks each
   prefix of a mixed-width run against the scalar decoder for all seven
   codecs. It checks errors after valid values with 15 or 16 bytes left.
   `packed_wide_int64_runs_read_and_reserialize_in_order` reads a second
   16-byte run starting with an overlong zero through the generated
   getter and checks canonical serialization. See the
-  [wide-read comparison](evidence/packed-wide-reads-20261211/README.md).
+  [wide-read comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/packed-wide-reads-20261211/README.md).
 - `packed_uint64_tenth_byte_changes_only_the_top_bit` checks two
   distinct bit patterns across borrowed and shared generated input.
   Only bit 63 differs. Both parsers reject overflow and missing
-  terminators. [Compare Prost, C++ and Python results](evidence/packed-ten-byte-20261212/README.md#compatibility).
+  terminators. [Compare Prost, C++ and Python results](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/packed-ten-byte-20261212/README.md#compatibility).
 - `packed_mixed_widths_check_tenth_bytes_after_a_full_block` shifts a
   negative ID across nine offsets in a generated message and checks
   truncation and overflow before reading any field. The mask sweep
   below confirms that every accepted prefix is independently valid.
   `varint_validation_resumes_after_ten_byte_groups` distinguishes a
   nine-byte value followed by 2 from ten bytes ending in overflow.
-  See the [mixed-width trials](evidence/packed-boundaries-20261211/README.md).
+  See the [mixed-width trials](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/packed-boundaries-20261211/README.md).
 - `packed_decode_handles_reservation_boundaries_and_existing_values`
   checks sizes around the reservation thresholds and verifies existing
   storage survives an error with and without prior values.
@@ -958,7 +938,7 @@ is involved.
   `packed_decode_preserves_the_prefix_at_every_tenth_byte` compare all
   seven codecs with the scalar reference, including malformed inputs
   at both 15 and 16 bytes remaining. See the
-  [full-read results](evidence/packed-decode-20261211/README.md).
+  [full-read results](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/packed-decode-20261211/README.md).
 - `varint_validation_matches_scalar_for_every_continuation_mask` checks
   all 65,536 masks with two terminator values and two input lengths.
   `varint_validation_checks_the_tenth_byte_at_unaligned_boundaries`
@@ -968,7 +948,7 @@ is involved.
   `packed_varints_check_each_tenth_byte_before_the_first_read` checks
   four different tenth bytes and a truncated field through both public
   entry points. See the
-  [packed-field comparison](evidence/packed-construction-20261211/README.md).
+  [packed-field comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/packed-construction-20261211/README.md).
 - `simd_cont_mask_matches_scalar` (`src/wire.rs`): the intrinsic mask
   against the scalar loop over 200k deterministic chunks (500 under Miri).
 - `simd_chunk_edges_match_reference` (`src/wire.rs`): chunk-boundary
@@ -1024,7 +1004,7 @@ after the call returns success. Negative counters fail capture instead of
 being cast to large unsigned values. Other targets report unsupported.
 
 The native exited-thread test checks process-wide accounting. The
-[response-status evidence](evidence/grpc-response-status-20261008/README.md)
+[response-status evidence](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-response-status-20261008/README.md)
 also records the host C ABI layout check and isolated Miri caller checks.
 Miri cannot execute Linux `getrusage`; its direct-call failure is retained.
 The mock checks cover the Rust buffer and counter conversion, not the foreign

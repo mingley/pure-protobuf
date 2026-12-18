@@ -1,11 +1,11 @@
 # gRPC execution and ownership
 
 Source `af00f348` fixes required-field validation after proto2 message merging;
-[its checks](../evidence/grpc-required-merge-20261026/README.md) retain the detecting
+[its checks](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-required-merge-20261026/README.md) retain the detecting
 failures and consumer-regeneration requirement. Required-reachable validation can
 allocate a temporary tree. The earlier transport at `933bf877` retires completed
 DATA owners outside backend locks, preserves pre-shape reset ownership and adjusts
-batch reservations. Its [dated record](../evidence/grpc-ownership-20261024/README.md)
+batch reservations. Its [dated record](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-ownership-20261024/README.md)
 has 3,840 passing workspace tests and source-bound sanitizer/toolchain results.
 Those broader checks do not qualify later source changes.
 
@@ -49,7 +49,7 @@ release their slots. Runtime-specific cancellation work stays on its owner runti
 The connection uses a wake-indexed set of concrete admitted futures. It avoids
 polling sleeping handlers on unrelated wakes. Historical independent-peer controls
 establish that improvement; their details remain in the
-[execution record](../evidence/grpc-architecture-20261022/README.md).
+[execution record](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-architecture-20261022/README.md).
 
 Application polls still run on the connection task. A long synchronous handler,
 interceptor, codec or destructor can stop HTTP/2 progress and sibling calls.
@@ -66,7 +66,7 @@ The shipping trace diagnostic finds eventfd notifications and frequent changes
 of thread between adjacent TCP operations. Four native-server traces contain
 WAIT_BITSET_PRIVATE waits and no WAIT_PRIVATE engine-lock acquisition signature.
 Do not retune the engine lock from an aggregate futex count. The separate
-[ready-set experiment](../evidence/grpc-ready-set-20261024/README.md) drives its
+[ready-set experiment](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-ready-set-20261024/README.md) drives its
 controlled newly ready RPC in the same parent poll, preserves a sleeping sibling
 and passes 87 focused checks. Its 48 captures / 360,000 RPCs have mixed CPU results,
 so production adoption is deferred. Already queued notifications and another
@@ -129,7 +129,7 @@ RSS are separate. Release on DATA EOF, error, deadline, observed cancellation an
 Drop. An unpolled reader observes external cancellation only when polled or dropped.
 Unary reads and uncompressed decoding do not create this workspace.
 
-The [original decode reuse measurements](../evidence/grpc-decode-reuse-20261023/README.md)
+The [original decode reuse measurements](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-decode-reuse-20261023/README.md)
 belong to `beb4ecd9` versus `9d6fb9c4`. The [current benchmark tables](../benchmarks.md)
 use `933bf877` against `7c02eb38`, retaining losses and every source cost increase.
 

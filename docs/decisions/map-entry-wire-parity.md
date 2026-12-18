@@ -72,7 +72,7 @@ whole-message byte equality would also depend on entry order.
 
 ## Which floating-point values count as defaults?
 
-[PK-30c](../evidence/map-float-defaults/README.md) found a case where
+[PK-30c](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/map-float-defaults/README.md) found a case where
 omission changes the value's bits. Prost 0.14.4 and 0.14.6 read negative
 zero correctly in float and double maps, then omitted the value on write.
 Both readers recovered positive zero from that output. pbrs and protoc
@@ -89,10 +89,10 @@ generated sizing and writing and the runtime encoder. Preserve unknowns
 and the established closed-enum behavior.
 
 For proto2 enum-valued maps, test a legal zero-first enum and keep
-[the nonzero-first schema](../evidence/kernel-map-defaults-20261207/nonzero.proto)
+[the nonzero-first schema](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-map-defaults-20261207/nonzero.proto)
 as a compiler rejection control. Pinned protoc 35.1 rejects it even when
 a later enumerator is zero. Keep the separate [Google-generated kernel
-checks](../evidence/kernel-map-message-defaults-20261207/README.md) for
+checks](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-map-message-defaults-20261207/README.md) for
 message defaults and required fields.
 
 The compatibility cost is changed serialized bytes for default-valued map

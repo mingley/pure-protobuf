@@ -1,7 +1,7 @@
 # H2 engine decision
 
 Date: 2026-09-29. Card: H2-01. Evidence:
-[`docs/evidence/h2-costs.md`](../evidence/h2-costs.md).
+[`docs/evidence/h2-costs.md`](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/h2-costs.md).
 
 ## Decision
 

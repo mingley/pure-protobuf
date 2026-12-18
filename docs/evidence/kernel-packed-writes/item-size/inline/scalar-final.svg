@@ -1,5 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="310"><text x="10" y="18">Callgrind Ir, parsed protobuf Batch, 8 operations, all-size.cg, up to 32 callers</text>
-<g><title>kernel_packed::record_window 47416</title><rect x="0" y="286" width="1200.0" height="21" fill="rgb(255,136,80)" stroke="white"/><text font-size="11" x="2" y="300">kernel_packed::record_window</text></g>
-<g><title>pbrs::runtime::encode::message_len 47232</title><rect x="0" y="264" width="1195.3433440188967" height="21" fill="rgb(255,172,80)" stroke="white"/><text font-size="11" x="2" y="278">pbrs::runtime::encode::message_len</text></g>
-<g><title>pbrs::runtime::encode::slot_len 28464</title><rect x="0" y="242" width="720.3644339463473" height="21" fill="rgb(255,214,80)" stroke="white"/><text font-size="11" x="2" y="256">pbrs::runtime::encode::slot_len</text></g>
-</svg>

@@ -6139,7 +6139,10 @@
    "relates": [
     "OP-03"
    ],
-   "notes": "Track 3 implementation plan: switch PackedInner.encoded (src/packed.rs:192) from OnceLock<Vec<u8>> to OnceLock<ProtoBytes> (<=23B inline SSO) and borrow decoded slices directly on little-endian C::MEMCPY_SAFE fixed-width types instead of materializing a duplicate byte cache on fresh encode."
+   "notes": "Track 3 implementation plan: switch PackedInner.encoded (src/packed.rs:192) from OnceLock<Vec<u8>> to OnceLock<ProtoBytes> (<=23B inline SSO) and borrow decoded slices directly on little-endian C::MEMCPY_SAFE fixed-width types instead of materializing a duplicate byte cache on fresh encode.",
+   "evidence": [
+    "c7134a345 · docs/benchmarks/README.md#generated-rust · tests/proof/codec_benchmark/measure.py --packed with the baseline option in docs/benchmarks/running.md. Three canonical 256-element round trips use 3 allocation requests instead of 13. Parse-only CPU rose on those inputs. Large fixed-width controls remain open."
+   ]
   },
   {
    "id": "PK-14t",
@@ -8018,6 +8021,9 @@
    ],
    "relates": [
     "PK-16"
+   ],
+   "evidence": [
+    "883949904 · tests/json_nested_descriptors.rs covers borrowed descriptors, nested ownership and oneof replacement. Run cargo test --locked -p pbrs --test json_nested_descriptors. The escaped-name and independent-build comparisons remain open."
    ]
   },
   {
@@ -13029,7 +13035,9 @@
     "UK-07ah"
    ],
    "status": "pending",
-   "evidence": []
+   "evidence": [
+    "adc77e87a · docs/benchmarks/README.md#google-wire-kernel · bash bench/kernel.sh as in docs/benchmarks/running.md. Independent clones can share matching pinned byte runs. The strict-provenance Miri checks in runtime::decode::tests::byte_runs passed. Parsing costs one additional allocation on the distinct 1024-value input. Profile retention after edits and the short-run crossover."
+   ]
   },
   {
    "id": "UK-07e",
@@ -20577,6 +20585,7 @@
    ],
    "notes": " 2026-10-03 current-source audit: historical Tokio self/context-switch figures are not current per-side wake measurements. First bounded leaf RX-10a qualifies side/site-labelled library spawn counts only; parent wake/channel/migration/context-switch and <=5% instruction-attribution acceptance remains open. Frozen original workload worker counts and failed inline-dispatch controls must remain unchanged.",
    "evidence": [
+    "91b012c87 · docs/benchmarks/rpc.csv and docs/benchmarks/rpc-allocations.csv · run bench/rpc.py per docs/benchmarks/running.md. The closed-loop server swap measures CPU and bytes. Scheduler attribution and equal-rate first-response checks remain open.",
     "RX-10a and RX-10b cover named spawn expressions and three wake sites in isolation. See docs/evidence/rx-10b/README.md for the queue-depth control on 1fa75bf.",
     "RX-10c on 72886fb traced the default four-reply burst to one initial wait for the response queue. There were no deliberate yields or HTTP/2 capacity waits on this path in the fixture.",
     "RX-10d on 9126b32 compared the same producer strategies on native and Tonic servers at 8,000 offers/s. See docs/evidence/rx-10d/README.md. Admission and tails varied with generator lag. Keep spawned producers, queue depth and validation equal. Establish generator headroom and matched admission on isolated cores, then time first send to first drain and check worker migration. Other shapes, cross-thread work and endpoint instruction reconciliation within 5% remain open.",
@@ -21479,6 +21488,7 @@
    "implementer": "server_streaming",
    "notes": " Claimed 2026-10-02 from f5c4482f under renewed direct-main execution authorization. Isolated worktree; coordinator serializes shared write scopes and reviews exact acceptance evidence before closure. Four transport boundary/error/live-producer/cancel tests passed on integrated unchanged production streaming runtime. Experimental closed-producer yield patch remains separate and unqualified until paired original-threshold controls pass. 2026-10-02: five independent streaming regressions and source-pinned current attribution/evidence 4deca0e4 integrated. Matched native prost stream still loses 10.887% instructions and 7.848% heap bytes to tonic, despite lower allocation count. Closed-producer-only yield candidate 0f7fb8fd is rejected: original N200/400x3 screen improves instructions 1.534%, allocations 0.026%, bytes 0.0015%, below unchanged 2% target. Runtime restored exactly to baseline in fc109a11; no rejected runtime change ships. Full archived 51 artifacts/hashes include both experiment patches and raw profiles; allocation-stack/sampled profilers remain not_run. Future-construction copy costs are the next reviewed hypothesis, coordinated with CL-08; parent full acceptance remains open. Inline-writer source1ea1d3a0 is rejected and reverted: primaryIR\u22120.362%, allocations\u22121.754% miss the unchanged\u22652% target despite exactly3096B fewer bytes. Four cancellation/drop-order regressions plus narrowed fixture lint corrections remain; strictlib/all-testsClippy and4+5scoped regressions pass atb6c2c69f. Coordinator verifies33 primary-proof and7 restored-lint archive members. Runtime boxed helper is unchanged. New safe allocation-before-construction diagnostic is separate and unqualified. Diagnostic989fb406 is rejected before runtime mutation: actual native11536B servicefuture memcpy becomes11544B emptyOption memcpy plus8Bwrapper allocation. Fivepairedshape tests pass, but source prerequisite fails; all17archivedfiles/7symlinks verified. Borrowed unchanged timeout helper is next isolated diagnostic only, exact future-size/copy/drop-order prerequisite before any runtimecandidate. Borrowed request-timeout experiment6ffafa94 rejected and restored7db67c36; evidence4c97c978 integratedd33ebe08. PrimaryIR\u22121.68767%,alloccount0% miss unchanged\u22652% target despite2304Bbyte reduction; eight original-runtime lifetime/deadline/reset fixtures retained. Root independentlyverified219archivefiles/2links/18rawchildren/12fullgraphs/110uniqueall-featurechecks and restoredrpc.rs byteidentity. Nofull20/adoption claim.",
    "evidence": [
+    "91b012c87 · docs/benchmarks/README.md#grpc-with-the-same-codec · bench/rpc.py, with separate allocation-counts builds. Share response dispatch and reserve from a bounded ready count. The native server requested fewer bytes per stream than the baseline. Instruction counts and fixed-rate tail latency remain open.",
     "pbrs-grpc/tests/sv09_streaming.rs",
     "docs/evidence/current-improvements/integration.json",
     "docs/evidence/sv-09.md",

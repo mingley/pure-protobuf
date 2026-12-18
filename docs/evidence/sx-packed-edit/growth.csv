@@ -1,7 +1,0 @@
-input,build,operations,realloc_calls,inclusive_instructions
-slice,base,8,8000,2863628
-slice,trial,8,3200,1103968
-slice,prost,8,8000,2841024
-shared,base,8,8000,2841578
-shared,trial,8,3200,1107228
-shared,prost,8,8000,2828781

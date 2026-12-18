@@ -1,5 +1,0 @@
---- a/src/gen_support.rs
-+++ b/src/gen_support.rs
-@@ -933 +933 @@
--            #[inline]
-+            #[inline(always)]

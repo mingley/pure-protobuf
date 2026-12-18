@@ -4,10 +4,10 @@
 
 | Question | Evidence and remaining gaps |
 |---|---|
-| Does the protobuf runtime conform to the specification? | Google's v35.1 runner exercised 5,631 binary/JSON and 909 text cases through Edition 2023, with zero unexpected results in the [recorded suite](status.md#protobuf-compatibility). The [conformance job on `9b3b337`](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695700504) also passed. [Edition 2024](edition-2024.md#exclusions-blocking-a-full-2024-claim) has a tested subset, including option-only imports in a [compiled Rust consumer backed by the candidate archive](evidence/edition-2024-import-option-20261207/README.md). Repeated/map CLOSED enums and full typed extensions remain open. Google's unmodified Rust generator output has [separate, experimental runtime support](upb.md). |
+| Does the protobuf runtime conform to the specification? | Google's v35.1 runner exercised 5,631 binary/JSON and 909 text cases through Edition 2023, with zero unexpected results in the [recorded suite](status.md#protobuf-compatibility). The [conformance job on `9b3b337`](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695700504) also passed. [Edition 2024](edition-2024.md#exclusions-blocking-a-full-2024-claim) has a tested subset, including option-only imports in a [compiled Rust consumer backed by the candidate archive](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/edition-2024-import-option-20261207/README.md). Repeated/map CLOSED enums and full typed extensions remain open. Google's unmodified Rust generator output has [separate, experimental runtime support](upb.md). |
 | Is the native gRPC-over-HTTP/2 kernel fully qualified? | Full qualification remains open. Eight local client probes cover resets, GOAWAY, PING, concurrent streams and DATA padding. The original upstream runner for those client cases is still unrun. Against the native server, the original Go probes passed five of six framing cases and zero of three TLS cases. The [interop registry](../tests/interop/README.md) explains runner limitations and independent checks. Protocol references are [RFC 9113](https://www.rfc-editor.org/rfc/rfc9113.html) and the [gRPC wire protocol](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md). |
 | Can a Tonic or Prost application use it? | Applications can keep Prost messages with native gRPC, or keep Tonic with pbrs messages. Generated pbrs messages expose accessor methods and their own Rust traits. The [migration guide](guides/comparison.md#choose-a-migration-path) shows both integration paths. Native client and server passed the pinned [grpc-go](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701534) and [C++](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701101) interop jobs on `9b3b337`. The [gRFC inventory](grfc.md) tracks gaps including xDS and client-streaming/bidi policy retries. |
-| Where does it beat Tonic or Prost? | At `754d694`, pbrs won [70 of 140 comparisons](evidence/readme-20261214/README.md) in all three runs. Twelve reached 2× and seven reached 3×. Prost won 60, and 10 varied. Native dynamic parse/edit/encode took 397 ns against 770 ns for `prost-reflect` on one small message. Parse/read took 317 ns against 303 ns. The matched gRPC endpoint results below include both gains and losses. [Codec results and replay](scoreboard.md#generated-bindings-and-reflection) · [Reflection](evidence/reflection-person-20261207/README.md) · [December 16 endpoint matrix](evidence/grpc-endpoints-20261216/README.md) |
+| Where does it beat Tonic or Prost? | At `754d694`, pbrs won [70 of 140 comparisons](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/readme-20261214/README.md) in all three runs. Twelve reached 2× and seven reached 3×. Prost won 60, and 10 varied. Native dynamic parse/edit/encode took 397 ns against 770 ns for `prost-reflect` on one small message. Parse/read took 317 ns against 303 ns. The matched gRPC endpoint results below include both gains and losses. [Codec results and replay](scoreboard.md#generated-bindings-and-reflection) · [Reflection](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/reflection-person-20261207/README.md) · [December 16 endpoint matrix](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-endpoints-20261216/README.md) |
 
 On the December 7 candidate, gRPC-Go passed all 42 standard interop cases and
 four compression cases. Its matrix marks eight additional compression cases
@@ -18,7 +18,7 @@ because the runner lacked the expected clean grpc/grpc revision.
 [gRPC-Go job and probe reports](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701534)
 · [C++ results](https://github.com/mingley/pure-protobuf/actions/runs/47838504760/job/146695701101)
 
-**Isolating the server.** The [December 3 plaintext TCP screen](evidence/grpc-matched-endpoints-20261203/README.md)
+**Isolating the server.** The [December 3 plaintext TCP screen](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-matched-endpoints-20261203/README.md)
 completed 524,288 RPCs on `bc4f20bc` across four native/Tonic endpoint
 pairings, all using Prost 0.14.4 and 1 KiB payloads. With the native client
 fixed, replacing the Tonic server with the native server yielded 1.50× the
@@ -33,7 +33,7 @@ sixteen, with the native client held fixed. The four-reply native server made
 20.45 allocations per RPC against Tonic's 45.23, but its paired median p99
 was 1.75× Tonic's. A frame trace identifies separate initial and trailing
 header writes as a candidate for investigation.
-[Measurements, traces and reproduction](evidence/grpc-stream-shapes-20261203/README.md)
+[Measurements, traces and reproduction](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-stream-shapes-20261203/README.md)
 
 At the native writer's 4,096-byte DATA threshold, a matched experiment
 sent the same four replies through two routes in one server binary. Copying
@@ -42,8 +42,8 @@ traced streams and cut socket writes from 99 to 66. At 1,024 offered RPCs/s,
 copying increased completion p99 in two of four blocks and lowered estimated
 server CPU per RPC in all three complete pairs. Both routes used about 17
 server allocations per RPC. The shipping writer keeps the chained route.
-[Same-payload results, Tonic controls and replay](evidence/grpc-data-chain-boundary-20261207/same-payload/README.md) ·
-[Original one-byte boundary comparison](evidence/grpc-data-chain-boundary-20261207/README.md)
+[Same-payload results, Tonic controls and replay](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-data-chain-boundary-20261207/same-payload/README.md) ·
+[Original one-byte boundary comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-data-chain-boundary-20261207/README.md)
 
 At 500 offered RPCs/s with the native client and Prost held fixed, median
 first-reply p99 was 2.711 ms against the native server and 2.530 ms against
@@ -51,7 +51,7 @@ Tonic. Whole-stream p99 was 2.718 ms and 2.717 ms respectively. The client
 admitted 9,994 of 10,000 offers against native and all 10,000 against Tonic.
 All admitted calls completed. Generator lag affected the scheduled-arrival
 clocks, and the order of the first-reply tails varied across the five pairs.
-[Per-cell latency, CPU and replay](evidence/grpc-first-reply-20261207/README.md)
+[Per-cell latency, CPU and replay](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-first-reply-20261207/README.md)
 
 With 200 offers per second and three 10 ms application pauses per stream,
 the native server's whole-stream p50/p99 was 34.73/36.81 ms. Tonic's was
@@ -59,9 +59,9 @@ the native server's whole-stream p50/p99 was 34.73/36.81 ms. Tonic's was
 paced and burst controls, all 6,144 calls completed and the fixed native
 client validated all 24,576 replies. The client and server shared two
 logical CPUs. Generator lag varied across pairings, and peak throughput
-requires a separate load test. [Settings, CPU and all 12 cells](evidence/grpc-paced-replies-20261207/README.md)
+requires a separate load test. [Settings, CPU and all 12 cells](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-paced-replies-20261207/README.md)
 
-**Choosing nested-message storage.** On a [depth-eight recursive fixture](evidence/nested-read-20261203/README.md),
+**Choosing nested-message storage.** On a [depth-eight recursive fixture](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/nested-read-20261203/README.md),
 default pbrs took 107 ns to decode and read the root, versus 178 ns for Prost.
 Reading every level took 482 ns with default pbrs, 164 ns with eager owned
 fields and 173 ns with Prost. Choose storage using your application's mix of
@@ -169,12 +169,12 @@ std-only. HTTP/1.1 gRPC-Web is available through the documented Tower/Hyper reci
 
 At `bc8cec38`, pinned protobuf 35.1 conformance passed for clean default
 bindings and a fresh owned-binding overlay, through Edition 2023. The
-[October 29 record](evidence/runtime-and-codegen-20261029/README.md) explains
+[October 29 record](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/runtime-and-codegen-20261029/README.md) explains
 the two source scopes.
 
 At `71422f00`, both lazy and owned bindings passed the pinned protobuf 35.1
 binary/JSON and text conformance suite through maximum Edition 2023. The
-[October 27 record](evidence/decode-and-map-speed-20261027/README.md) retains fresh
+[October 27 record](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/decode-and-map-speed-20261027/README.md) retains fresh
 isolated owned regeneration at `71422f00`. Its full workspace run passes 3,968
 tests with nine existing ignores. Seven of 13 default bindings change for the
 new lazy decoder; the remaining six are unchanged and the drift check passes.
@@ -204,7 +204,7 @@ of six release rows below Prost. Small release generation remains slower,
 output remains much larger, and downstream build costs are unmeasured for this
 source. Streaming scheduling and some transport allocation costs also remain
 open. See [benchmarks](benchmarks.md#latest-runtime-and-generator-results-october-27)
-for the October 27 tables and [raw evidence](evidence/decode-and-map-speed-20261027/README.md)
+for the October 27 tables and [raw evidence](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/decode-and-map-speed-20261027/README.md)
 for every row and rejected prototype.
 
 The earlier map and nested-message results below describe their pinned sources.
@@ -272,17 +272,17 @@ large sizes are recomputed rather than truncated. This does not impose a
 message-size limit. The original owned-profile addition preserved default
 generated output; the later lazy-decoder path requires regeneration.
 
-The [complete performance record](evidence/performance-fixes-20261027/README.md)
+The [complete performance record](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/performance-fixes-20261027/README.md)
 separates parsing, full and partial reads, encoding, requested allocation bytes
 and endpoint CPU. It retains slower cases and rejected experiments. The
-[original audit](evidence/parity-proof-20261027/README.md) explains why lazy
+[original audit](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/parity-proof-20261027/README.md) explains why lazy
 read-all traversal is expensive: a 64-node chain revalidates 2,016 descendant
 nodes before materialization. The owned profile avoids that traversal; it does
 not change the default lazy layout.
 
 The compatibility audit checks generated behavior. The latest corrected
 generator comparison measures CLI elapsed time, while consumer build speed
-remains unmeasured for that source. The [earlier codegen matrix](evidence/sb09-codegen-matrix.md) retains
+remains unmeasured for that source. The [earlier codegen matrix](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sb09-codegen-matrix.md) retains
 build-cost losses; it does not establish a ranking for the current generator.
 A follow-up output-buffer experiment reduced peak RSS but increased CPU in all
 six measured generator cases, so it was rejected.

@@ -8,8 +8,8 @@ At audited commit `37683917`, the
 [compatibility CI run](https://github.com/mingley/pure-protobuf/actions/runs/36594563929)
 failed `test_map_int32_enum`: the raw map reported one entry but iteration
 returned none. The run stopped in the first suite (34 passed, 1 failed).
-The [enum-map repair](evidence/shared-map-recovery.md) and
-[closed-enum follow-up](evidence/closed-enum-recovery.md) subsequently passed
+The [enum-map repair](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/shared-map-recovery.md) and
+[closed-enum follow-up](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/closed-enum-recovery.md) subsequently passed
 all 233 original tests, with ordinary and Miri runs recorded at their source revisions.
 
 ---
@@ -213,7 +213,7 @@ and runtime versions before editing the file.
 3. Regenerate the bindings from the original schema or descriptor set
    and run `cargo test` in the application.
 
-The [packed-field example](evidence/packed-fallback-20261212/README.md#runtime-versions)
+The [packed-field example](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/packed-fallback-20261212/README.md#runtime-versions)
 hit both errors on 0.2.0 and ran on 0.2.1 through 0.2.4. Other schemas
 can require different helpers. Use a matching pair for supported builds.
 
@@ -226,7 +226,7 @@ The tests in `tests/codegen_compat.rs` validate schema evolution across frozen v
 ### 8.1 Forward Compatibility: Old Consumer Reading New Wire Data
 
 - **Unknown field preservation.** When a v1 consumer reads wire data containing fields added in v2, such as tags 12, 13, 14, 15, and 16, the unknown fields are captured in `msg.unknown` (`UnknownFields`).
-- **Round-trip fidelity.** The v2 reader recovers the added field values in these fixtures. The encoded bytes can change. For example, a v1 reader can accept a [non-minimal field tag](evidence/bounded-tags-20261212/README.md) or a longer varint for the value 7 and write the shorter encoding. Keep the original bytes when exact forwarding matters.
+- **Round-trip fidelity.** The v2 reader recovers the added field values in these fixtures. The encoded bytes can change. For example, a v1 reader can accept a [non-minimal field tag](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/bounded-tags-20261212/README.md) or a longer varint for the value 7 and write the shorter encoding. Keep the original bytes when exact forwarding matters.
 - **Open enum forward compatibility.** Newly added enum variants in proto3, such as `STATUS_SUSPENDED = 3` and `STATUS_ARCHIVED = 4`, parse into `Status(3)` without error and are preserved across round-trips.
 - **Oneof forward compatibility.** Newly added branches in a `oneof`, such as tag 16, are preserved as unknown fields. Older oneof branches remain cleanly unset.
 

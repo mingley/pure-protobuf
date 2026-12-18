@@ -1,6 +1,6 @@
 # Run pbrs in the SX benchmark
 
-[Benchmark tables](../../docs/benchmarks/README.md#sx-workloads) · [Codec results and gaps](../../docs/evidence/sx-codec/README.md) · [SX's 50 comparisons](https://git.swipelab.com/sx/sx/src/commit/a120d8b1b4f27cb8e48ce96fc52770d29e4b3e1e/bench/BENCH-GRPC.md) · [Generated bindings](build.rs)
+[Benchmark tables](../../docs/benchmarks/README.md#sx-workloads) · [Codec results and gaps](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sx-codec/README.md) · [SX's 50 comparisons](https://git.swipelab.com/sx/sx/src/commit/a120d8b1b4f27cb8e48ce96fc52770d29e4b3e1e/bench/BENCH-GRPC.md) · [Generated bindings](build.rs)
 
 Use Linux with `protoc`, Cargo, Python 3.10+, `taskset` and two source
 trees. The adapter consumes the original schema and binary inputs. It does
@@ -72,7 +72,7 @@ python3 -B "$s/test_report.py"
 
 ## Compare pbrs-grpc and Tonic servers
 
-[One-core results](../../docs/evidence/sx-server/README.md) · [Server source](server/src/main.rs) · [Run wrapper](server/run.sh)
+[One-core results](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sx-server/README.md) · [Server source](server/src/main.rs) · [Run wrapper](server/run.sh)
 
 Use the exported paths from the [codec setup](#compare-the-rust-codecs).
 You can skip the codec builds and timings. Build the original load
@@ -141,7 +141,7 @@ affinity or binary provenance. Archive those alongside the raw JSONL.
 
 ## Compare pbrs-grpc and Tonic clients
 
-[Tonic server](../../docs/evidence/sx-client/README.md) · [grpc-go server](../../docs/evidence/sx-client-go/README.md) · [Go setup](../../docs/evidence/sx-client-go/reproduce.md) · [Generated calls](client/src/driver.rs) · [Run wrapper](client/run.sh)
+[Tonic server](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sx-client/README.md) · [grpc-go server](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sx-client-go/README.md) · [Go setup](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sx-client-go/reproduce.md) · [Generated calls](client/src/driver.rs) · [Run wrapper](client/run.sh)
 
 Use the path exports and fixture check from the [codec setup](#compare-the-rust-codecs)
 and the Linux tools from the [server setup](#compare-pbrs-grpc-and-tonic-servers).

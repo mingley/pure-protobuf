@@ -95,7 +95,7 @@ Selecting the field shares even a one-byte payload. An empty field keeps
 no input. `parse(&[u8])` has to own the data it keeps in either mode.
 
 **Check the size of the original buffer.** A `Bytes` slice can be a
-small view of a larger allocation. In a [generated example](../evidence/packed-byte-sibling-20261214/README.md#what-stays-alive),
+small view of a larger allocation. In a [generated example](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/packed-byte-sibling-20261214/README.md#what-stays-alive),
 a 1,025-byte message holds one packed ID and a 1,019-byte payload. With
 the default parser the original buffer can be released immediately.
 Selecting the payload keeps the entire buffer alive, even when the

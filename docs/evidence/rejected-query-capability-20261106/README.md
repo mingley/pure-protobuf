@@ -41,7 +41,7 @@ output to control this source of variation.
 
 The repeated small LazyStr loss is the rejection condition. No timing grid or
 attribute retuning followed these observations. Earlier
-[borrowed-map candidates](../rejected-map-lookups-20261103/README.md) found the
+[borrowed-map candidates](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/rejected-map-lookups-20261103/README.md) found the
 same kind of small-map loss; merely outlining indexed search had already been
 tried there.
 

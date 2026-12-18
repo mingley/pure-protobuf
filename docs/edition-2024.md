@@ -145,7 +145,7 @@ Protocol Buffers Edition 2024 is the second official edition release. It builds 
 | Change | Edition 2024 behavior |
 |---|---|
 | `import weak` removed | `import weak "dep.proto";` is illegal. `protoc` emits: `weak import is not supported in edition 2024 and above. Consider using option import instead.` |
-| `import option` introduced | `import option "opt.proto";` is valid in Edition 2024 and disallowed in Edition 2023. The imported file supplies options without exposing its ordinary message types. The [packaged Rust consumer and Python/upb reference](evidence/edition-2024-import-option-20261207/README.md) agree on the file option, dependency lists and explicit-zero wire bytes. |
+| `import option` introduced | `import option "opt.proto";` is valid in Edition 2024 and disallowed in Edition 2023. The imported file supplies options without exposing its ordinary message types. The [packaged Rust consumer and Python/upb reference](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/edition-2024-import-option-20261207/README.md) agree on the file option, dependency lists and explicit-zero wire bytes. |
 | `ctype` option removed | `[ctype = STRING_PIECE]` is illegal. `protoc` emits: `ctype option is not allowed under edition 2024 and beyond. Use the feature string_type = VIEW|CORD|STRING|... instead.` |
 | `java_multiple_files` option removed | `option java_multiple_files = true;` is illegal. Multiple files are mandatory by default; overrides move to `features.(pb.java).nest_in_file_class`. |
 | `group` keyword removed | `group Foo = 1 { ... }` is rejected. Delimited framing must use `features.message_encoding = DELIMITED`. |
@@ -354,12 +354,12 @@ Google's official `rust_upb` implementation has an empty typed extension test st
   canonical unknown values and order are retained, without promising arbitrary
   noncanonical original byte fidelity.
 - Extension fields parsed on typed messages are retained in the `UnknownFields` bag and can be inspected through dynamic reflection. `CG-14` qualifies this wire-preserving behavior for the approved fixture extensions and every extension kind in the original `rust/test/extensions.proto` schema (see §8).
-- [GN-15](evidence/typed-int32-extensions-20261003.md) covers `int32`.
-  [GN-15a](evidence/typed-varint-extensions-20261213/README.md) checks
+- [GN-15](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/typed-int32-extensions-20261003.md) covers `int32`.
+  [GN-15a](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/typed-varint-extensions-20261213/README.md) checks
   five varint types against C++ and Python upb.
-  [GN-15b](evidence/typed-float-extensions-20261213/README.md) compares both
+  [GN-15b](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/typed-float-extensions-20261213/README.md) compares both
   floating-point types and lists differences for hand-built descriptors.
-  [GN-15c](evidence/typed-integer-extensions-20261213/README.md) checks
+  [GN-15c](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/typed-integer-extensions-20261213/README.md) checks
   all six ZigZag and fixed-width integer types against C++ and both Python
   backends. Strings, bytes, repeated values, enums, messages, groups, cross-file
   declarations and view/mut access remain open under
@@ -553,7 +553,7 @@ and response variants. None of the requested schemas declares Edition 2024.
 The candidate's native testee passed both required and recommended enforcement
 at both caps. Keep the max-2023 gate in `scripts/conformance.sh` and qualify
 2024 features with real 2024 schemas until the runner adds cases for them.
-[Runner comparison and 2024 option-import fixture](evidence/edition-2024-import-option-20261207/README.md)
+[Runner comparison and 2024 option-import fixture](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/edition-2024-import-option-20261207/README.md)
 
 #### Retained-options note
 

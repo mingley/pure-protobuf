@@ -1,2 +1,0 @@
-{"role": "base", "stack_size": 102400, "request_bytes": 0, "exited_while_idle": false, "exit_status": 0, "overflow": false}
-{"role": "shared", "stack_size": 102400, "request_bytes": 0, "exited_while_idle": true, "exit_status": -6, "overflow": true}

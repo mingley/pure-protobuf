@@ -96,14 +96,14 @@ shapes, TLS and dedicated-host qualification remain open.
 
 ## What changes between runs?
 
-The [previous trial](../grpc-driver-pacing/README.md) cut median scheduling
+The [previous trial](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-driver-pacing/README.md) cut median scheduling
 lag at a cost in CPU. We used three scratch builds at
 [`5a3e543`](https://github.com/mingley/pure-protobuf/commit/5a3e54319af0f93b12c2785544e30ed358b71598).
 
 | Build | How the client waits for an offer that is still in the future |
 | --- | --- |
 | `base` | The current [Tokio timer](../../../rpc-bench/src/load.rs) |
-| `spin` | The [SB-27j driver](../grpc-driver-pacing/driver.patch) yields, sleeps until 60 µs before the due time if possible, then spins until due |
+| `spin` | The [SB-27j driver](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-driver-pacing/driver.patch) yields, sleeps until 60 µs before the due time if possible, then spins until due |
 | `sleep` | The [same driver without spinning](sleep.patch) yields and sleeps for the full remaining time |
 
 The two experimental waits run only on the root future of a multithreaded
@@ -114,7 +114,7 @@ overshoot, changing which tasks run together. The difference between
 
 ### Matched calls and controls
 
-[Capture](wakes.py) reuses the [earlier workloads](../grpc-driver-pacing/sweep.py).
+[Capture](wakes.py) reuses the [earlier workloads](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-driver-pacing/sweep.py).
 Each block has two rates, a ready task without network I/O and four RPC
 pairings at each rate. The native and Tonic clients each call both servers.
 Every server uses the `base` executable. Each RPC returns four replies on
@@ -131,7 +131,7 @@ one order twice and the other order once.
 
 Six additional runs use a Tonic server with a 10 ms reply gap and
 256 offers at 2,000/s. They test the rejection path only.
-The schedule [probe](../grpc-schedule-window-20261213/probe.py) checks
+The schedule [probe](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-schedule-window-20261213/probe.py) checks
 constant, traced, Poisson, count-limited, slow and incomplete schedules.
 The scratch driver tests check exact offsets, cancellation with a pending
 call and fallback on workers and a single-thread runtime.
@@ -153,7 +153,7 @@ Lag covers all scheduled offers, including rejected ones. Completion
 latency runs from scheduled arrival through validation and final status
 for admitted calls. The report counts rejections separately and the client
 exits with status 1 if any occur. Only successes contribute to served/s.
-The [workload check](../rx-10d/README.md) requires at least 99% served,
+The [workload check](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/rx-10d/README.md) requires at least 99% served,
 no RPC errors or timeouts and completion p99 at most 5 ms. We also check
 whether median scheduling lag is within 10% of median completion.
 Passing that screen alone cannot establish
@@ -182,7 +182,7 @@ python3 -B "$study/windows.py"
 Use Rust 1.100.0, protoc 35.1, Linux CPUs 1 and 4 on separate cores and
 no preload hooks. The lockfile pins Tonic 0.14.6 and Tokio 1.53.1. Run in
 Bash. The commands keep patches and binaries in a temporary tree. The
-[earlier test fix](../grpc-driver-pacing/test-samples.patch) applies
+[earlier test fix](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-driver-pacing/test-samples.patch) applies
 only to test code. The experiment leaves the shipping driver unchanged.
 
 ```bash

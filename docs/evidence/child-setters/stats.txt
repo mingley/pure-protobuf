@@ -1,2 +1,0 @@
-pinned_cpu=3
-cgroup_delta={'usage_usec': 16790220, 'user_usec': 15771291, 'system_usec': 1018928, 'nice_usec': 0, 'nr_periods': 42, 'nr_throttled': 15, 'throttled_usec': 146298, 'nr_bursts': 0, 'burst_usec': 0}

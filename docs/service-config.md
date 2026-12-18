@@ -43,7 +43,7 @@ The service config is a JSON document, attached with
    `retryPolicy` / `hedgingPolicy`;
 2. channel-wide `retryThrottling`;
 3. `loadBalancingConfig` selection (A24; policies land in FL-03/FL-04/CH lanes);
-4. [`healthCheckConfig`](evidence/grpc-health-config/README.md) (A17). A missing or null setting disables the watch. An object enables it unless the channel switch is off. Set `serviceName` to a nonempty string to watch one service. An omitted, null or empty name requests server-wide health. A malformed setting invalidates the config. On refresh the last valid policy stays active.
+4. [`healthCheckConfig`](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-health-config/README.md) (A17). A missing or null setting disables the watch. An object enables it unless the channel switch is off. Set `serviceName` to a nonempty string to watch one service. An omitted, null or empty name requests server-wide health. A malformed setting invalidates the config. On refresh the last valid policy stays active.
 
 Retry rules:
 
@@ -182,7 +182,7 @@ deadline, never a reset full duration.
   list gives you the original error after one attempt. List that code only
   if it is safe to send the request again. A retry triggered by the peer
   status counts toward `policy_retries` and leaves `per_attempt_timeouts`
-  unchanged. [Compare the two policies against grpcio](evidence/grpc-peer-deadline-20261212/README.md).
+  unchanged. [Compare the two policies against grpcio](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-peer-deadline-20261212/README.md).
 - Overall-deadline expiry surfaces `DEADLINE_EXCEEDED` (or the transport's
   terminal mapping); it is never converted into a success and never retried
   past the deadline. Overflow/rounding in remaining-time computation must
@@ -254,8 +254,8 @@ before the first poll.
 then returns a retryable error in trailers only. You can still send
 `c`. The replacement attempt sends the buffered `a` and `b` before `c`,
 even if the sender is still open. A full queue can make you wait
-during backoff. The [public example](evidence/grpc-a6-closed-upload-replay-20261207/native.rs)
-and [three-client comparison](evidence/grpc-a6-closed-upload-replay-20261207/README.md#when-the-server-rejects-an-open-upload)
+during backoff. The [public example](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-closed-upload-replay-20261207/native.rs)
+and [three-client comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-closed-upload-replay-20261207/README.md#when-the-server-rejects-an-open-upload)
 show how the caller and server observe the retry.
 
 **Check the final response.** A successful send means the local queue
@@ -320,14 +320,14 @@ Commitment here means "this call will not be re-sent by the kernel":
   `grpc-previous-rpc-attempts`. Ordinary response headers commit. Missing
   replay data, a local input error or a transport reset alone cannot
   trigger replay.
-  [Closed and live uploads across three clients](evidence/grpc-a6-closed-upload-replay-20261207/README.md)
+  [Closed and live uploads across three clients](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-closed-upload-replay-20261207/README.md)
 - **Native bidirectional calls.** A retryable trailers-only error can
   trigger replay while a sender is open. Every consumed message must fit
   the same buffer limits. A replacement starts at message one and resumes
   the queue after sending the saved bytes. An input closed before the
   first poll still requires successful request half-close. Ordinary
   response headers commit the call even if you keep sending.
-  [Bidirectional commitment across three clients](evidence/grpc-a6-bidi-replay/README.md)
+  [Bidirectional commitment across three clients](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-bidi-replay/README.md)
 - **Tower input streams.** Callers must supply fresh input for another call.
 - In the sequential retry path, committed, oversized, cancelled, or expired
   calls cannot retry. A retryable code on an already-committed stream is a
@@ -340,7 +340,7 @@ can process every message and still return `UNAVAILABLE` without sending
 initial headers. Both attempts can run the handler. For writes, use
 application-level deduplication or resume from a server-confirmed position.
 
-For the [two-message example](evidence/grpc-a6-bidi-replay/native.rs),
+For the [two-message example](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-bidi-replay/native.rs),
 change the method name in the [upload policy](#retrying-a-small-client-upload)
 from `Upload` to `Bidi`. Start polling the call with `tokio::spawn(call)`
 before filling the queue. Send the messages, then call `sender.close()`
@@ -349,7 +349,7 @@ when finished. The response side stays open.
 - **Keep the same sender.** If the server reads `a` and `b` and returns
   only retryable error trailers, the client can start another attempt
   without waiting for `c` or a half-close. It sends `a` and `b` again
-  before any new input. In the [three-client comparison](evidence/grpc-a6-bidi-replay/README.md#retrying-with-an-open-sender),
+  before any new input. In the [three-client comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-bidi-replay/README.md#retrying-with-an-open-sender),
   all three replacement handlers read `a`, `b`, `c` in order.
 - **Respect queue pressure.** During backoff a full queue makes
   `sender.send(message).await` wait. A successful send means the local
@@ -380,7 +380,7 @@ tokens, two refusals and ten successes at `tokenRatio: 0.1`, a failed
 probe leaves exactly two tokens and its retry is suppressed. With a ratio
 of `0.5004` the native client preserves the genuine surplus after two
 successes. Java and C-core truncate that ratio to `0.500`.
-[Measured attempts across three clients](evidence/grpc-a6-throttle-precision-20261207/README.md) · [A6 validation](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#validation-of-retrythrottling) · [grpc-go parser](https://github.com/grpc/grpc-go/blob/12f41e017d38ce2bc477775348b0f94fa98d168e/service_config.go#L211-L266) · [C-core parser](https://github.com/grpc/grpc/blob/507a953784e9ea8e02b2bae95f0c0568eb1b6ac1/src/core/client_channel/retry_service_config.cc#L56-L110)
+[Measured attempts across three clients](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-throttle-precision-20261207/README.md) · [A6 validation](https://github.com/grpc/proposal/blob/6342be729b96478a2897ceb208a8cddcd832a17b/A6-client-retries.md#validation-of-retrythrottling) · [grpc-go parser](https://github.com/grpc/grpc-go/blob/12f41e017d38ce2bc477775348b0f94fa98d168e/service_config.go#L211-L266) · [C-core parser](https://github.com/grpc/grpc/blob/507a953784e9ea8e02b2bae95f0c0568eb1b6ac1/src/core/client_channel/retry_service_config.cc#L56-L110)
 
 - The bucket starts full. Sequential unary, server-streaming and eligible
   client-upload attempts debit one token, down to zero, on a retryable
@@ -393,12 +393,12 @@ successes. Java and C-core truncate that ratio to `0.500`.
   a listed code, a refusal to retry, or both costs **one** token. The client
   returns the peer status without scheduling another attempt. A request
   rejected locally before dispatch costs zero. In the
-  [same-channel comparison](evidence/grpc-replay-throttle-20261212/README.md),
+  [same-channel comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-replay-throttle-20261212/README.md),
   the next call made two attempts with the native client and three with
   grpcio 1.84.0 and grpc-go `dd51b1c90aaf` after a qualifying response.
   If you share a channel across request sizes, a large failure can
   suppress a retry on a later small call. In the
-  [overlapping call test](evidence/grpc-replay-throttle-20261212/README.md#overlapping-a-large-and-a-small-call),
+  [overlapping call test](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-replay-throttle-20261212/README.md#overlapping-a-large-and-a-small-call),
   all three clients made two attempts when the large request fit the
   replay buffer.
 - A successful sequential unary call credits `tokenRatio` up to the
@@ -416,7 +416,7 @@ successes. Java and C-core truncate that ratio to `0.500`.
   An open or abandoned stream earns no credit. After commitment an observed
   retryable peer status or a peer refusal debits the bucket once. Commitment
   prevents another attempt on that call. Local read and framing errors leave
-  the bucket alone. [Public clients against an official server](evidence/grpc-a6-stream-throttle-20261207/README.md)
+  the bucket alone. [Public clients against an official server](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-stream-throttle-20261207/README.md)
 - While throttling stays enabled, a resolver update preserves the fraction
   of the channel's retry budget that remains. For instance, a balance of
   two out of four tokens becomes four out of eight. A new credit ratio
@@ -429,7 +429,7 @@ successes. Java and C-core truncate that ratio to `0.500`.
   and forwards old call completions to the replacement. grpc-go creates a
   fresh full bucket when it reapplies service config.
   [Native DNS and wire regressions](../pbrs-grpc/tests/service_config.rs) ·
-  [Contention measurements and balance conversion](evidence/grpc-a6-resolver-throttle-20261207/README.md) ·
+  [Contention measurements and balance conversion](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-resolver-throttle-20261207/README.md) ·
   [C-core](https://github.com/grpc/grpc/blob/3252a89f10d8e92997862167ca7d095ecda85973/src/core/client_channel/retry_throttle.cc#L44-L126) ·
   [grpc-go](https://github.com/grpc/grpc-go/blob/dd51b1c90aaf9b7ee0b07b1d14fa8e3a89132bef/clientconn.go#L1133-L1153)
 - A client-streaming call credits a complete, decoded OK response. A
@@ -446,7 +446,7 @@ successes. Java and C-core truncate that ratio to `0.500`.
   statuses leave the budget alone. Against grpcio, two consecutive failing
   calls with four initial tokens sent two attempts and then one, matching
   grpc-java. The peers differ on in-flight attempts and committed failures.
-  [Hedging attempts and peer differences](evidence/grpc-a6-hedge-throttle-20261207/README.md)
+  [Hedging attempts and peer differences](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-hedge-throttle-20261207/README.md)
 - A throttled call reports its last RPC status and increments `throttled`
   (§10).
 
@@ -457,7 +457,7 @@ the first seven retryable failures can each schedule a retry. The eighth
 brings the balance to half, so further failures cannot schedule retries
 until enough calls succeed.
 
-In [four waves of eight failed unary calls](evidence/grpc-outage-retry/README.md),
+In [four waves of eight failed unary calls](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-outage-retry/README.md),
 pbrs-grpc, grpc-go and grpcio each sent **39 attempts with throttling and
 96 without**. A fixed 25 ms server pushback made retries arrive closer
 together than jittered backoff. If you send the same delay to many callers,
@@ -469,7 +469,7 @@ If workers should share one retry budget, apply `service_config` once and
 clone the configured `Channel`. Creating a new channel per worker can increase
 the load on an already failing service, even when the address is identical.
 
-With the same 16-token policy, [32 failed unary calls](evidence/grpc-outage-load/README.md)
+With the same 16-token policy, [32 failed unary calls](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-outage-load/README.md)
 sent **39 attempts on one channel and 46 on two**. Recovery differed too.
 After 16 successes, one channel could retry both probes. With two channels
 each had only eight successes, so both probes returned `UNAVAILABLE` without
@@ -528,7 +528,7 @@ return `OK` on the second attempt.
 If you switch from grpcio, a call that recovered on retry can now
 return `UNAVAILABLE` in the first row. The grpcio server saw the same
 native counts with and without a busy trailer logger.
-[Replay the three clients](evidence/grpc-a6-throttle-20261207/README.md#compare-a-refusal-across-three-clients).
+[Replay the three clients](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-throttle-20261207/README.md#compare-a-refusal-across-three-clients).
 
 The native client records the failure and checks the resulting balance
 in one synchronous step. This removes a chance to lose the charge if
@@ -583,7 +583,7 @@ with scripted DNS answers, run
 The tests force both reply orders for a pair, then release groups of two
 and three together. They compare handler starts with `Channel::retry_stats()`.
 
-**Migrating from grpc-go?** In [two resolver update tests](evidence/grpc-a6-throttle-20261207/README.md#what-changes-when-the-retry-budget-is-refreshed),
+**Migrating from grpc-go?** In [two resolver update tests](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a6-throttle-20261207/README.md#what-changes-when-the-retry-budget-is-refreshed),
 the pinned Go client started new calls with a full budget. Its first
 new failure reached the server three times. The native client shared
 the remaining balance, so that call reached the server once.
@@ -671,7 +671,7 @@ receive it. If the first attempt stops partway through the upload, the
 first complete write supplies the message and half-close. If no attempt
 finishes writing, only the client header appears on the request side.
 
-In the [two-server grpcio example](evidence/grpc-a16-hedge-20261212/README.md),
+In the [two-server grpcio example](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a16-hedge-20261212/README.md),
 both servers receive `hello` and B answers `ok`. The client log contains
 six entries, in this order.
 
@@ -724,7 +724,7 @@ After a successful bidi reply, keep the sender open and call
 `ServerMessage` before the same final event. Both paths return
 `Code::Cancelled` on that read. If the peer sent the error, use
 `status.message()` and `status.metadata()` to inspect its explanation
-and trailing metadata. The [generated clients](evidence/grpc-a16-live-cancel-20261212/README.md#after-the-first-bidi-reply)
+and trailing metadata. The [generated clients](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a16-live-cancel-20261212/README.md#after-the-first-bidi-reply)
 show both cases against a Go server.
 
 Enqueuing `StreamSender::fail` is a separate operation. A response
@@ -732,7 +732,7 @@ can win before the upload loop reads that error. [Run the upload tests](../pbrs-
 with `cargo test --locked -p pbrs-grpc --test binlog_stream_sender`.
 
 When comparing logs across SDKs, also record when the application
-cancelled. In the [grpc-go comparison](evidence/grpc-a16-live-cancel-20261212/README.md),
+cancelled. In the [grpc-go comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a16-live-cancel-20261212/README.md),
 an immediate receive after local cancellation could log a trailer.
 [A16](https://github.com/grpc/proposal/blob/master/A16-binary-logging.md#L70-L84)
 allows client-side trailers for locally generated statuses.
@@ -786,7 +786,7 @@ status. If you only need the trailers, `trailers()` discards unread messages
 and waits for that status. Both reads can time out while the status is
 still unread.
 
-[Compare the native client, Tonic and Python gRPC](evidence/grpc-message-cancel/deadline.md)
+[Compare the native client, Tonic and Python gRPC](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-message-cancel/deadline.md)
 or run the native checks with a paused clock.
 
 ```sh
@@ -903,7 +903,7 @@ closes and the shared retry budget stays unchanged. Keep the original
 sender error if you need it for diagnostics. After headers, the reset
 doesn't carry that error back to the reader.
 
-[Check all three outcomes](evidence/grpc-message-cancel/README.md#when-the-upload-stops-during-a-reply)
+[Check all three outcomes](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-message-cancel/README.md#when-the-upload-stops-during-a-reply)
 with and without a retry policy on the bidi method. The result changes if
 [the final trailers have already arrived](#why-did-servertrailer-follow-cancel).
 
@@ -933,7 +933,7 @@ For example, if both sides report `CANCELLED`, check the returned
 the peer can spend retry credit. A local cancellation cannot. Ordinary
 response headers already prevent replay of this call.
 
-[Reproduce the buffered response and check the next RPC](evidence/grpc-message-cancel/README.md#when-final-trailers-arrive-before-the-first-read).
+[Reproduce the buffered response and check the next RPC](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-message-cancel/README.md#when-final-trailers-arrive-before-the-first-read).
 For the opposite order, see [cancellation while logging a trailer](#what-if-i-cancel-while-the-client-logs-a-trailer).
 
 ### Can the server finish successfully while my upload fails?
@@ -952,7 +952,7 @@ If the peer reports an error instead, only a selected peer failure
 that qualifies under [retry throttling](#8-throttling) can spend a token.
 The current call has already received response headers, so it cannot
 replay. Calling `handle.cancel()` while logging the reply interrupts
-that read in all three [tested orders](evidence/grpc-message-cancel/README.md#when-trailers-cross-an-upload-reset).
+that read in all three [tested orders](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-message-cancel/README.md#when-trailers-cross-an-upload-reset).
 Keep log sinks nonblocking. The test pauses a sink to make the order
 reproducible.
 
@@ -965,7 +965,7 @@ cargo test --locked -p pbrs-grpc --test streaming_final_status final_write_durin
 Keep reading after the first reply. A server can finish writing
 trailers while your client is still waiting for part of them.
 
-In the [native bidirectional tests](evidence/grpc-message-cancel/README.md#when-the-reset-falls-between-trailer-frames),
+In the [native bidirectional tests](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-message-cancel/README.md#when-the-reset-falls-between-trailer-frames),
 an upload failure reset the stream between HTTP/2 `HEADERS` and
 `CONTINUATION`. The next `message()` returned `CANCELLED`. The
 client exposed no partial trailers, logged no `ServerTrailer` and
@@ -990,7 +990,7 @@ retry pushback. The caller sees the error and pushback. Neither this local
 error nor cancellation changes the target's retry budget. If the client
 already selected a peer trailer, see [trailer logging](#what-if-i-cancel-while-the-client-logs-a-trailer).
 
-[Check the next RPC's retry count](evidence/grpc-message-cancel/decoder.md)
+[Check the next RPC's retry count](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-message-cancel/decoder.md)
 on all four native call shapes. Those tests close upload senders before
 polling.
 For an open sender, see [blocked writes](#why-did-a-blocked-send-return-cancelled).
@@ -1006,7 +1006,7 @@ a reply, the client closes the upload queue. A waiting `send()` then
 returns `CANCELLED` even when nobody called `cancel()`.
 
 To find the cause, await the client-streaming call or check the current
-`message()` read on a bidirectional stream. In the [live upload tests](evidence/grpc-message-cancel/decoder.md#when-a-write-is-still-pending),
+`message()` read on a bidirectional stream. In the [live upload tests](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-message-cancel/decoder.md#when-a-write-is-still-pending),
 a decoder forwards another call's `INVALID_ARGUMENT` and negative retry
 pushback. The caller sees both, while the blocked writer sees `CANCELLED`.
 If the decoder cancels before returning, both see `CANCELLED` and the
@@ -1056,7 +1056,7 @@ from the call. Count completed RPCs with `on_call_end`.
   `Ok(None)` or an error. A successful call event at headers doesn't
   guarantee that the stream will end successfully.
 
-[Compare both cases against grpcio](evidence/grpc-upload-deadline-20261212/README.md).
+[Compare both cases against grpcio](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-upload-deadline-20261212/README.md).
 A server reply and a request sender failing before expiry both preserve
 the error without reporting a local timeout.
 

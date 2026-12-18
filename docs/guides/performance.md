@@ -49,13 +49,13 @@ needs to own a separate vector, use `update.serialize()?`.
 `merge_from_bytes` borrows a slice for the call. If you already have
 a payload in memory, pass `current.merge_from_bytes(&payload)?`.
 You can reuse the payload buffer once the call returns. In a
-[local ID comparison](../evidence/merge-input-20261213/copy/README.md),
+[local ID comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/merge-input-20261213/copy/README.md),
 copying each payload into a second reusable buffer before merging took
 2.16–2.37× as much pbrs CPU as reading the original. Neither path
 allocated during the measured loop.
 
 If a complete message is already in one slice, pass it in one call.
-In a [520-byte ID test](../evidence/varint-merge-20261213/splits/README.md),
+In a [520-byte ID test](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/varint-merge-20261213/splits/README.md),
 splitting that slice into 80 single-field merges used 52–56% more pbrs
 CPU. The test starts with one contiguous message. It excludes any cost
 to join separate buffers. Preserve RPC message boundaries.
@@ -70,7 +70,7 @@ Use the original bytes when that distinction matters.
 
 A byte merge can apply earlier fields before it reports an error.
 Even decoders that reject the same input can leave [different values
-behind](../evidence/varint-merge-20261213/splits/README.md#what-survives-an-error).
+behind](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/varint-merge-20261213/splits/README.md#what-survives-an-error).
 If an update must succeed as a whole, merge into a clone and replace
 the original only on success.
 
@@ -126,7 +126,7 @@ With bindings generated on `main`, simple scalar messages like
 Regenerate older bindings to pick up that path. Other message shapes
 and sources with unknown fields can still require a temporary encoding.
 
-In a [local generated ID comparison](../evidence/merge-input-20261213/README.md),
+In a [local generated ID comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/merge-input-20261213/README.md),
 keeping the encoded bytes and merging from the typed source used 39–41%
 less pbrs CPU than merging those bytes immediately. The consumer started
 with a valid generated message. Incoming bytes still require validation.

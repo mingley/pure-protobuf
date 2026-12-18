@@ -283,7 +283,7 @@ or an invalid value. It still sends the valid `traceparent`.
 The pinned OpenTelemetry Rust 0.31 API drops a member with a 14-byte system
 identifier in a multi-tenant key. Other valid members still propagate.
 [Working interceptor setup](../../pbrs-grpc/tests/otel_trace.rs) ·
-[Python peer results and wire examples](../evidence/grpc-w3c-tracestate-20261207/README.md)
+[Python peer results and wire examples](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-w3c-tracestate-20261207/README.md)
 
 ### Safe Diagnostic Formatting
 

@@ -155,7 +155,7 @@ and records unary cancellations both before logger setup and when a unary
 
 [Sequential retries](service-config.md#what-does-a-retry-look-like-in-the-log)
 log one logical request and the selected response. In the
-[Python gRPC comparison](evidence/grpc-a16-retry-20261212/README.md),
+[Python gRPC comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a16-retry-20261212/README.md),
 the peer saw two attempts and the client logged a single successful call.
 With [unary hedging](service-config.md#which-server-answered-a-hedged-call),
 the client also logs one request and the selected response. Even if
@@ -380,7 +380,7 @@ See the [interceptors and context guide](guides/interceptors.md).
   are omitted. Native clients record the connected TCP address once on the
   first incoming response header, or on the trailer for a trailers-only reply.
   A CONNECT tunnel records the immediate proxy. A channel built from generic
-  I/O leaves the peer address empty. [Capture examples and Java interop](evidence/grpc-a16-header-budget-20261207/README.md) ·
+  I/O leaves the peer address empty. [Capture examples and Java interop](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a16-header-budget-20261207/README.md) ·
   [Retry, hedging and other A16 coverage](grfc.md)
 - **OpenTelemetry**: optional `otel` Cargo feature. Install `otel::Metrics` and tracing observers explicitly; without the feature the module compiles out.
 - **ORCA**: backends can publish per-call or out-of-band load reports, and `weighted_round_robin` consumes them when selected.

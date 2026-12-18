@@ -160,7 +160,7 @@ fixed-width field can share its first run when it holds at least 32 KiB
 and covers at least a quarter of the input. Reading or editing values
 can still allocate. A retained slice can keep a larger backing buffer
 alive. Use `parse(&frame)` for a private copy of the run when that
-lifetime matters. [Compare time and memory](../evidence/packed-fixed-shared/README.md).
+lifetime matters. [Compare time and memory](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/packed-fixed-shared/README.md).
 
 Regenerated parsers use `append_fixed_span` and require a runtime newer
 than `pbrs 0.2.4`. Older generated code still works on the new runtime.
@@ -185,7 +185,7 @@ assert_eq!(message.ids().iter().collect::<Vec<_>>(), [2, 3]);
 Use `set_ids` to replace the field. If you already have a slice, passing
 `iter().copied()` lets the backing vector reserve enough space for the batch.
 You can also pass a filtered iterator directly. It may need to grow the
-buffer as it goes. See the [append comparison](../evidence/repeated-extend-20261212/README.md)
+buffer as it goes. See the [append comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/repeated-extend-20261212/README.md)
 for the cost of fresh and parsed messages.
 
 ### Reuse or release a list of messages
@@ -212,7 +212,7 @@ assert!(list.values().is_empty());
 ```
 
 Even a short list can reserve extra space when a large field follows it
-on the wire. [See what each option keeps and what the next insert costs](../evidence/repeated-child-clear-20261214/README.md).
+on the wire. [See what each option keeps and what the next insert costs](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/repeated-child-clear-20261214/README.md).
 
 ### Choose a type for negative numbers
 
@@ -256,7 +256,7 @@ For a batch of `fixed32` values, the first write after replacing the field can
 allocate a packed copy even if the output vector has enough capacity.
 Calling `serialized_len()` can prepare that copy. When measuring a
 producer, time the setter and the first write together. See the
-[buffer reuse example](../evidence/packed-fixed-20261212/README.md#reuse-a-buffer-when-sending-several-messages).
+[buffer reuse example](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/packed-fixed-20261212/README.md#reuse-a-buffer-when-sending-several-messages).
 
 ### Compare packed floats by their bits
 
@@ -357,7 +357,7 @@ the first getter.
 
 **Do you need the original bytes?** Keep the input buffer if you need
 byte-for-byte forwarding. A read-only getter can leave an unchanged lazy
-child's bytes intact, including a [non-minimal field tag](../evidence/bounded-tags-20261212/README.md#forwarding-a-lazy-child).
+child's bytes intact, including a [non-minimal field tag](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/bounded-tags-20261212/README.md#forwarding-a-lazy-child).
 Editing that field writes a new tag. Other fields, including map entries,
 can be re-encoded even when their values stay the same.
 
@@ -368,7 +368,7 @@ across six allocations. The second requested none. Including decode and
 drop, a complete read took 387 ns of CPU by default, 132 ns with owned
 children and 120 ns with Prost. Reading only the root favored the default
 at 92 ns against 129 ns and 128 ns. These are single-host examples.
-[Compare first and repeated reads](../evidence/codec-first-read-20261212/README.md)
+[Compare first and repeated reads](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/codec-first-read-20261212/README.md)
 or [check both profiles against Prost](../../tests/proof/owned_messages/README.md).
 
 If your message contains repeated children, this setting only affects
@@ -376,7 +376,7 @@ singular fields inside the tree. For example, it can construct each record's
 `Any` field during parsing. Your handler still has to unpack the bytes inside
 each `Any`. With 100 records, the default decoded faster in all 12 pairs on
 one host. Owned fields won all 12 when the handler also unpacked and read
-every record. [Compare queries and Any payloads](../evidence/adoption-child-cost-20261212/README.md).
+every record. [Compare queries and Any payloads](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/adoption-child-cost-20261212/README.md).
 
 The option changes generated storage layout. Imported or extern-mapped child
 types keep their own layout; generate those schemas with the same profile to
@@ -408,7 +408,7 @@ that field cut borrowed-slice parse CPU from 88 to 36 ns on one host. Prost
 took 27 ns. Reading only the root of a depth-eight shared message took
 110 ns with the default and 279 ns with the selected field. For applications
 that forward unread messages, the default also retained 32,774 bytes of a
-large child for segmented output. See the [selector, sample wires and replay](../evidence/native-self-parse-20261207/second-occurrence/boxed-profile/README.md).
+large child for segmented output. See the [selector, sample wires and replay](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/native-self-parse-20261207/second-occurrence/boxed-profile/README.md).
 
 Field shape matters, too. For an envelope parsed from a borrowed slice with
 a present empty `meta` child beside a 64 KiB body, selecting only
@@ -417,7 +417,7 @@ Prost took 2.53 µs. When the metadata itself held a 32 KiB value and the
 caller forwarded it unread, default segmented output retained 32,774 input
 bytes. The boxed profile copied the value. Measure both the common read
 path and any large forwarded fields before selecting a storage profile.
-[Generated envelope, allocation counts and forwarding controls](../evidence/native-self-parse-20261207/empty-child-backing/README.md)
+[Generated envelope, allocation counts and forwarding controls](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/native-self-parse-20261207/empty-child-backing/README.md)
 
 Selectors use protobuf names: `.` selects all eligible fields, a qualified
 prefix selects its descendants, and a relative suffix matches across
@@ -816,7 +816,7 @@ runtime instead of in the emitted source:
 No configuration is needed. The accessor-only profile
 (`emit_reflection=false,emit_json=false,emit_text=false`) skips embedding
 descriptor bytes entirely; see
-[GN-03 evidence](../evidence/gn-03-descriptor-sharing.md) for measurements.
+[GN-03 evidence](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/gn-03-descriptor-sharing.md) for measurements.
 
 ### Read and edit a message with runtime descriptors
 
@@ -926,7 +926,7 @@ new message while retaining capacity. To remove all readings, use
 `message.clear_extension(field.number)`. Choose the `Value` variant that
 matches your schema. `push` accepts any variant.
 
-[Run the example against C++ and Python upb](../evidence/reflection-packed-20261213/README.md#check-the-repeated-extension).
+[Run the example against C++ and Python upb](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/reflection-packed-20261213/README.md#check-the-repeated-extension).
 Generated `typed_extension` selections still require singular fields.
 
 ### Which Value should I push?

@@ -1,5 +1,0 @@
-fa93a983036efc9825b11fcff4c9ffedea1bc456d0da49cb41043913857a8d27  base.text
-fa93a983036efc9825b11fcff4c9ffedea1bc456d0da49cb41043913857a8d27  same-path.text
-861e08ea1617fae9f25c4e54f0b5f1403ed825606aee3e184ef15e2ead5100b7  trial.text
-trial text sizes 312278 312278 byte differences 2264
-same-path text sizes 312278 312278 byte differences 0

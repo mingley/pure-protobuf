@@ -3,8 +3,8 @@
 **Status:** Proposed for maintainer review; no code ships with this document.
 **Baseline:** `2598aa12` on 2026-09-29. **Card:** H2-03 (depends on H2-01, H2-02).
 **Supersedes:** nothing. **Related:** [H2 engine decision](h2-engine.md) (H2-01
-no-go record), [h2 cost attribution](../evidence/h2-costs.md),
-[transport seam](../evidence/h202-transport.md),
+no-go record), [h2 cost attribution](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/h2-costs.md),
+[transport seam](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/h202-transport.md),
 [resource budgets](../resource-budgets.md).
 
 **Review gate:** the maintainer must approve this design and the crate-placement

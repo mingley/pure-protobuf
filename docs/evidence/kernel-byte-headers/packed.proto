@@ -1,6 +1,0 @@
-syntax = "proto3";
-message Batch {
-  repeated bytes values = 1;
-  repeated string labels = 2;
-  bytes single = 3;
-}

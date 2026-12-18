@@ -1,4 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="310"><text x="10" y="18">Callgrind Ir, replace first of 256 fixed64 values, 1024 operations, edit.cg, up to 32 callers</text>
-<g><title>kernel_packed::record_window 54305</title><rect x="0" y="286" width="1200.0" height="21" fill="rgb(255,205,80)" stroke="white"/><text font-size="11" x="2" y="300">kernel_packed::record_window</text></g>
-<g><title>kernel_packed::edit 43008</title><rect x="0" y="264" width="950.3655280360924" height="21" fill="rgb(255,238,80)" stroke="white"/><text font-size="11" x="2" y="278">kernel_packed::edit</text></g>
-</svg>

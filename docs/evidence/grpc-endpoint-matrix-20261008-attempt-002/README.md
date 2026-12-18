@@ -1,7 +1,0 @@
-# Endpoint matrix outcome
-
-Source `50ac70e5c9818fe870719b37acede99f12710fe9`. The raw capsule retains the source-pinned release build, functional cells, native N/2N endpoint counters, separate Callgrind captures, and all failed cells. Overall qualification remains false.
-
-The requested functional matrix covers 2,560 cells at 20 RPCs per cell, with a 60-second cutoff. This checks wiring and completion, not saturation. The N/2N captures cover five endpoint pairings, five shapes, one KiB h2c identity, concurrency one, and three repeats. Read-all corpora, cold/idle, higher loads, task wakeups, syscalls, dedicated-host statistics, and measured noise bounds remain open. See outcome.json and archived report/ledger files for actual results; a requested command is not a successful measurement.
-
-Run `python3 check.py` to verify every retained file.

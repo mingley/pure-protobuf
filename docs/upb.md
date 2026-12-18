@@ -51,18 +51,18 @@ for the different workloads and measurement limits.
 
 Run `bash scripts/conformance.sh` for native bindings. Run
 `bash scripts/conformance.sh --testee rust-out` for Google-generated
-bindings. The [paired check at `941864b`](evidence/kernel-indexed-set/held/README.md#conformance)
+bindings. The [paired check at `941864b`](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-indexed-set/held/README.md#conformance)
 used the official v35.1 runner through Edition 2023.
 
 | Public consumer | Result | Coverage |
 | --- | --- | --- |
-| [Native bindings](evidence/kernel-indexed-set/held/native.json) from `protoc-gen-pbrs` | **Passed** both required runs and the recommended run. | Each passed 5,631 binary/JSON and 909 text cases. |
-| [Google's unmodified `conformance_rust.rs`](evidence/kernel-indexed-set/held/rust-out.json) with generated types linked to the pure-Rust kernel | **Fails the repository gate** (exit 1). The upstream runner accepted both required runs. Enforcing recommendations failed on a string extension. | Each required run had 2,834 successes, 2,796 binary/JSON skips and 909 text skips. All 6,540 named response categories matched Google Rust/C upb, including skips. |
+| [Native bindings](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-indexed-set/held/native.json) from `protoc-gen-pbrs` | **Passed** both required runs and the recommended run. | Each passed 5,631 binary/JSON and 909 text cases. |
+| [Google's unmodified `conformance_rust.rs`](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-indexed-set/held/rust-out.json) with generated types linked to the pure-Rust kernel | **Fails the repository gate** (exit 1). The upstream runner accepted both required runs. Enforcing recommendations failed on a string extension. | Each required run had 2,834 successes, 2,796 binary/JSON skips and 909 text skips. All 6,540 named response categories matched Google Rust/C upb, including skips. |
 
 Extension 133 reproduces the recommendation with four bytes, `aa 08 01 ff`.
 The official C decoder rejects the invalid UTF-8 when given the extension's
 descriptor. Without the registry it retains the same unknown bytes as the
-two Rust test programs. [Eight registry and wire controls](evidence/kernel-google-conformance-20261207/controls.csv)
+two Rust test programs. [Eight registry and wire controls](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-google-conformance-20261207/controls.csv)
 
 The separate [shared Rust behavior tests](../tests/google_shared.rs) exercise
 plugin-generated types. Their 38 Cargo tests cover caller-visible operations.
@@ -83,7 +83,7 @@ plugin-generated types. Their 38 Cargo tests cover caller-visible operations.
 | cpp kernel, lite runtime | None. | Not offered. |
 | `no_std` | `default-features = false` with `alloc-only` (`Config::alloc_only(true)`). | Supported on `target_os = "none"` with pointer and 32-bit CAS atomics; reflection, JSON/text, transports, and `rust_out` remain `std`-only. See the [alloc-only guide](guides/alloc-only.md). |
 | Cargo swap for `protobuf` 4.x | Different package name, gencode, and `__internal`. | Application traits match. Rebuild. |
-| Fuzzing | In-tree `fuzz/` targets exercise wire data, descriptors, formats, varints, and gRPC frames. | A checked corpus and smoke test are not a sustained campaign; see the [recorded fuzz run](evidence/fuzz-2026-09-28.md). |
+| Fuzzing | In-tree `fuzz/` targets exercise wire data, descriptors, formats, varints, and gRPC frames. | A checked corpus and smoke test are not a sustained campaign; see the [recorded fuzz run](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/fuzz-2026-09-28.md). |
 | 2 GiB cap | `MAX_MESSAGE_BYTES = 2^31 - 1`. | Same order as C++. |
 | Nested `field.message` on a raw FileDescriptorSet skeleton | Look up by `type_name` in the pool. | Pointers on the skeleton are empty. |
 
@@ -108,7 +108,7 @@ For example, after `address.copy_from(Person::new().address())`,
 kernel lost the field on serialization in both cases. The corrected kernel
 matches the official Rust/upb 4.35.1-release peer.
 [Generated consumer and wire assertions](../rust_out_person/tests/roundtrip.rs) ·
-[Eight controls against Google Rust/upb and replay](evidence/kernel-default-view-copy-20261207/README.md)
+[Eight controls against Google Rust/upb and replay](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-default-view-copy-20261207/README.md)
 
 ### Field presence with Google's generated Rust bindings
 
@@ -145,7 +145,7 @@ older table builder could encode field 64 as field 2 and expose a received
 field 4095 as unknown. The fixed runtime matched Google's Rust and C upb
 on typed reads, presence and exact output bytes in 51 cases, including
 two oneofs and field 536870911.
-[Schemas, exact wire bytes and replay](evidence/kernel-sparse-fields-20261207/README.md)
+[Schemas, exact wire bytes and replay](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-sparse-fields-20261207/README.md)
 
 ### Map defaults in Google's generated Rust bindings
 
@@ -162,7 +162,7 @@ All five malformed inputs were rejected. Of 54 successful encodings, 48
 matched byte for byte. In the other six, the order of fields inside a
 forwarded unknown entry differed. Direct C/upb decoded every successful
 Rust output to the expected value.
-[Fixtures, all 92 results and replay](evidence/kernel-map-defaults-20261207/README.md)
+[Fixtures, all 92 results and replay](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-map-defaults-20261207/README.md)
 
 For a message-valued map, a key-only entry gets its own default child.
 Accessors can read a proto2 default from it, and editing one child leaves
@@ -172,7 +172,7 @@ the field or a later entry replaces the value. Partial mode returns the
 completed value. The generated lookup and parse results matched Google
 Rust and direct C/upb on all 105 inputs. Google reparsed all 62 successful
 outputs to the expected result. Nine cases differed in the order of tags
-inside a forwarded unknown entry. [Map results and mutable API controls](evidence/kernel-map-message-defaults-20261207/README.md#required-field-checks-during-map-decoding)
+inside a forwarded unknown entry. [Map results and mutable API controls](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-map-message-defaults-20261207/README.md#required-field-checks-during-map-decoding)
 
 ### Serialization depth in Google's generated Rust bindings
 
@@ -184,7 +184,7 @@ read, `Clone`, and `CopyFrom` still work. `MergeFrom` uses a wire round trip
 and panics if encoding or decoding fails, as it does in Google's Rust API.
 The encoder matched Google Rust and C/upb on all 126 constructed and parsed
 cases, including the two previously divergent map outputs.
-[Depth cases, copy and merge controls, and replay](evidence/kernel-encode-depth-20261207/README.md)
+[Depth cases, copy and merge controls, and replay](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-encode-depth-20261207/README.md)
 
 ### UTF-8 validation in Google's generated Rust bindings
 
@@ -196,15 +196,15 @@ byte sequence in a value. Explicit `NONE` strings can carry arbitrary bytes.
 
 A single message can mix `VERIFY` and `NONE`. For example, `0a 01 ff`
 and `1a 01 ff` are rejected for the strict singular and repeated strings
-in the [mixed fixture](evidence/kernel-utf8-20261207/field-policy/wire.csv).
+in the [mixed fixture](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-utf8-20261207/field-policy/wire.csv).
 Unchecked siblings still accept those bytes. The kernel at `33901a6`
 agreed with Google Rust and C upb on all 54 wire cases and all
-[72 field decisions](evidence/kernel-utf8-20261207/field-policy/typed.csv)
+[72 field decisions](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-utf8-20261207/field-policy/typed.csv)
 using unmodified protoc 35.1 output.
 
 Use `MiniTable::verifies_utf8` to query a field's policy. Verified
 strings in mixed tables carry a marker in the existing `MiniField.sub`
-link. Uniform tables keep null string links. The [compatibility checks](evidence/kernel-utf8-20261207/field-policy/README.md)
+link. Uniform tables keep null string links. The [compatibility checks](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-utf8-20261207/field-policy/README.md)
 cover moved fields, address reuse and public struct literals.
 [Extension 133](#protobuf-conformance-by-rust-backend) still needs a
 registered descriptor for the decoder to recognize the field as a string.
@@ -350,13 +350,13 @@ storage. It uses two rules at `bcfe675`.
   `repeated_nested_message`. Those stay inline in `TestAllTypesProto3`.
 
 A rename can move one field or change placement for the entire message.
-The [dev-loop rename comparison](evidence/field-names-20261213/README.md)
+The [dev-loop rename comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/field-names-20261213/README.md)
 separates those cases. Measure your generated bindings before applying
 a TestAllTypes result to your schema. Google's generated Rust API uses
 a separate kernel.
 
 Include empty messages in a layout comparison. A [dev-loop trial on
-gRPC's `ScenarioResult`](evidence/field-names-20261213/first-child/README.md)
+gRPC's `ScenarioResult`](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/field-names-20261213/first-child/README.md)
 saved an allocation on populated inputs but increased the cost of dropping
 an empty result. All 13 bundled bindings stayed byte-identical.
 

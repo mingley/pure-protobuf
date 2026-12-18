@@ -21,7 +21,7 @@ implementation task is not a qualified comparative result.
 
 The thresholds below describe the target contract. Existing harnesses implement
 different subsets: read their limitations before scheduling a campaign. In
-particular, [SB-21](evidence/sb21-claims-scenarios.md) records claim-shaped
+particular, [SB-21](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sb21-claims-scenarios.md) records claim-shaped
 scenario definitions with runner integration still outstanding. No current
 scoreboard category has a qualified performance win.
 
@@ -294,7 +294,7 @@ and carried-in completions across resets; a mark has no drain. The QPS runner's
 `--claim-check` requires this independent evidence and reconciles actual window
 duration and driver counts; upstream peers without equivalent accounting fail
 the check. This is an accounting preflight, not full claim qualification. See
-[SB-21](evidence/sb21-claims-scenarios.md) for semantics and limitations.
+[SB-21](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sb21-claims-scenarios.md) for semantics and limitations.
 For Poisson reference-client cells, the QPS harness uses an explicitly labeled
 **overlaid pinned grpc-go benchmark client**. The original worker starts one
 arrival chain per configured slot at the full `offered_load`; the overlay uses
@@ -445,7 +445,7 @@ error budget (error rate below 0.001%). Report whole-stack pairings as a
 third comparison. Track all four RPC shapes, paced and bulk replies, and
 both endpoint CPU and allocations. Apply the same method to official SDK
 peers before making a cross-implementation leadership claim.
-[Endpoint screen](evidence/grpc-matched-endpoints-20261203/README.md) · [gRFC inventory](grfc.md)
+[Endpoint screen](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-matched-endpoints-20261203/README.md) · [gRFC inventory](grfc.md)
 
 For production qualification, retain the existing limits on peak and
 steady-state RSS (within 10% of the reference), zero growing memory trend

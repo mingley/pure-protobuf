@@ -39,7 +39,7 @@ objects; `FooView` borrows such an object and is not a view over raw wire bytes.
 |---|---|
 | Scalars | Decode inline; scalar-only messages need no wire backing allocation. |
 | Strings up to 23 bytes | The parser stores the bytes inline. |
-| Longer strings | Reuse a suitable wire window or copy the payload to limit retention. [Checked strings of 24–26 bytes](evidence/sx-string-storage/README.md#storage-policy) can also fit inline near the end of a frame. |
+| Longer strings | Reuse a suitable wire window or copy the payload to limit retention. [Checked strings of 24–26 bytes](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sx-string-storage/README.md#storage-policy) can also fit inline near the end of a frame. |
 | `bytes` | Fields of at least 4 KiB can share a `parse_bytes` buffer. Smaller fields copy into their own storage to avoid retaining a large frame. |
 | Packed varints | Validate the payload now; materialize the collection on access. Encoding produces canonical varints. |
 | Packed fixed-width scalars | Keep a payload-only wire buffer; materialize the collection on access. |

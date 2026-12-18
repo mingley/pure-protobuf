@@ -1,6 +1,6 @@
 # Does the client do extra work on a single plaintext stream?
 
-**RX-10e · local diagnostic · December 15, 2026 · [Run it](../../../bench/sx/README.md#diagnose-a-single-plaintext-stream) · [Original client matrix](../sx-client/README.md)**
+**RX-10e · local diagnostic · December 15, 2026 · [Run it](../../../bench/sx/README.md#diagnose-a-single-plaintext-stream) · [Original client matrix](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sx-client/README.md)**
 
 **Tonic still led on median throughput.** With one request in flight on a
 persistent stream, pbrs completed 22,922 exchanges/s against Tonic's 25,033.
@@ -113,12 +113,12 @@ python3 -B bench/sx/client/test_stream_profile.py
 ```
 
 The [runner](../../../bench/sx/client/profile-stream.sh) uses the same
-[host, fixture and generated clients](../sx-client/README.md#environment-and-limits)
+[host, fixture and generated clients](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sx-client/README.md#environment-and-limits)
 as the original client comparison. The server used CPU 0 and each
 single-threaded client used CPU 1, with two seconds of warmup and five
 seconds of measurement. No CPU quota throttling occurred during either
 run. Physical CPU isolation was unavailable. Timing and Callgrind used
-the saved [`c360bdf` build](../sx-client/hashes.txt) on main at
+the saved [`c360bdf` build](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sx-client/hashes.txt) on main at
 [`7136e43`](https://github.com/mingley/pure-protobuf/commit/7136e43e1bbe29e232913ccb5a353bb46b46aeb2).
 The scheduler build's SHA-256 was
 `b676d9f9dfb3eac839e93d956f32e5a8e7f50d4c88df20adfe5960390f4d7cfb`.

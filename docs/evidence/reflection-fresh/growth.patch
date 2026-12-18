@@ -1,6 +1,0 @@
---- a/src/dynamic.rs
-+++ b/src/dynamic.rs
-@@ -1696,3 +1696,2 @@
-         let len = scalar_size(field, value);
--        out.reserve(key_len_value_len(parent.number, len) as usize);
-         wire::encode_len_header(out, parent.number, len);

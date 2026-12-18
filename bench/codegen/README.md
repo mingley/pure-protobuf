@@ -24,14 +24,14 @@ pbrs, prost, buffa, and v4 across seeded and realistic corpora. The older
 `--reference-protoc` flow below preserves a stricter single-reference
 diagnostic. Their provenance rules and recorded runs differ.
 
-The [SB-09 evidence](../../docs/evidence/sb09-codegen-matrix.md) includes
+The [SB-09 evidence](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sb09-codegen-matrix.md) includes
 100/1,000-message consumer builds and broad pbrs compile-cost losses. Statements
 below about unrun large reference cases apply only to the legacy
 `--reference-protoc` flow. No controlled-host comparative campaign is complete.
 
 Each run writes corpus inputs, `summary.json`, and raw per-phase logs to a new
 `target/codegen-bench/` directory. No existing evidence is deleted. The
-recorded matrix is [SB-09](../../docs/evidence/sb09-codegen-matrix.md). The
+recorded matrix is [SB-09](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/sb09-codegen-matrix.md). The
 [benchmark report](../../docs/benchmarks.md) is the short results page, not
 this procedure.
 
