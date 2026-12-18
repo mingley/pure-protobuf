@@ -8,9 +8,7 @@
     reason = "bounded synchronous test gate and wire-frame witness"
 )]
 
-#[cfg(feature = "grpc-web")]
-use super::send_web_stream_response;
-use super::{CancelFlag, send_stream_response};
+use super::{CancelFlag, ResponseWriter};
 use crate::binlog::{BinaryLogFilter, BinaryLogger, EventType, LogRecord, Logger, Sink};
 use crate::channelz::Registry;
 use crate::compression::CompressionAlgorithm;
@@ -284,61 +282,37 @@ async fn terminal_case(shape: Shape, ending: Ending, reset: bool) {
     start_call(&flag, Some(&observer), None, Some(server_id), None);
     let mut writer = AbortOnDrop(tokio::spawn(async move {
         let labels = CallLabels::UNLABELED_SERVER;
-        let status = match shape {
-            Shape::Native => {
-                send_stream_response(
-                    reply,
-                    respond,
-                    wire,
-                    None,
-                    false,
-                    true,
-                    false,
-                    #[cfg(feature = "zstd")]
-                    false,
-                    &budget,
-                    Some(&observer),
-                    &labels,
-                    Some(&tap),
-                    None,
-                    &flag,
-                )
-                .await
-            }
-            #[cfg(feature = "grpc-web")]
+        #[cfg(feature = "grpc-web")]
+        let web = match shape {
+            Shape::Native => None,
             Shape::WebBinary | Shape::WebText => {
                 let mode = if matches!(shape, Shape::WebBinary) {
                     crate::web::Mode::Binary
                 } else {
                     crate::web::Mode::Text
                 };
-                let web = crate::web::WebContext::new(
+                Some(crate::web::WebContext::new(
                     mode,
                     &http::HeaderMap::new(),
                     crate::web::CorsPolicy::DenyAll,
                     false,
-                );
-                send_web_stream_response(
-                    reply,
-                    respond,
-                    web,
-                    wire,
-                    None,
-                    false,
-                    true,
-                    false,
-                    #[cfg(feature = "zstd")]
-                    false,
-                    &budget,
-                    Some(&observer),
-                    &labels,
-                    Some(&tap),
-                    None,
-                    &flag,
-                )
-                .await
+                ))
             }
         };
+        let writer = ResponseWriter {
+            wire,
+            deadline: None,
+            prefer_gzip: false,
+            negotiated: Some(CompressionAlgorithm::Gzip),
+            budget,
+            observer: Some(Arc::new(observer.clone())),
+            binlog: Some(tap),
+            channelz_socket: None,
+            call: Arc::clone(&flag),
+            #[cfg(feature = "grpc-web")]
+            web,
+        };
+        let status = writer.stream(reply, respond, &labels).await;
         end_call(
             &flag,
             Some(&observer),
@@ -542,23 +516,20 @@ async fn ownership_flush_case(reset: bool) {
         let labels = CallLabels::UNLABELED_SERVER;
         let budget = ByteBudgetTracker::unlimited();
         let flag = CancelFlag::new();
-        let future = send_stream_response(
-            reply,
-            respond,
+        let writer = ResponseWriter {
             wire,
-            None,
-            false,
-            true,
-            false,
-            #[cfg(feature = "zstd")]
-            false,
-            &budget,
-            None,
-            &labels,
-            None,
-            None,
-            &flag,
-        );
+            deadline: None,
+            prefer_gzip: false,
+            negotiated: Some(CompressionAlgorithm::Gzip),
+            budget,
+            observer: None,
+            binlog: None,
+            channelz_socket: None,
+            call: flag,
+            #[cfg(feature = "grpc-web")]
+            web: None,
+        };
+        let future = writer.stream(reply, respond, &labels);
         tokio::pin!(future);
         std::future::poll_fn(|cx| {
             *writer_probe.waker.lock().expect("writer waker") = Some(cx.waker().clone());

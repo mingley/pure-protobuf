@@ -802,13 +802,12 @@ fn append_frame_in_mode<T: CodecMessage>(
         return Ok(());
     }
     let (prefix, need) = identity_frame_size(len, shared, sink.head.len())?;
-    // A single already-ready message is flushed before polling for more.
-    // Reserve only its frame. Multiple ready messages keep the existing
-    // four-frame prefetch, including mixed-size bursts. No second length
-    // traversal or speculative wait is needed. Unknown counts stay conservative.
-    if sink.is_empty() && need <= 8 * 1024 {
-        let prefetch = if ready_messages == 1 { 1 } else { 4 };
-        sink.reserve_new(need.saturating_mul(prefetch));
+    // Only estimate from messages already in hand. A batch flushes on
+    // reaching its byte target, so round up to include the last frame.
+    // A shared segment freezes the head and cannot reuse its spare space.
+    if sink.is_empty() && shared == 0 && need <= 8 * 1024 {
+        let frames = ready_messages.clamp(1, STREAM_BATCH_BYTES.div_ceil(need));
+        sink.reserve_new(need * frames);
     } else {
         sink.reserve(need);
     }
@@ -1219,51 +1218,67 @@ mod tests {
     }
 
     #[test]
-    fn multiple_ready_messages_keep_the_existing_capacity_trace() {
-        for count in [2, 3, 4, 64] {
-            for mixed in [false, true] {
-                let mut before = SegSink::new();
-                let mut after = SegSink::new();
-                let mut old_scratch = EncodeScratch::new();
-                let mut new_scratch = EncodeScratch::new();
-                for index in 0..count {
-                    let size = if mixed {
-                        match index % 5 {
-                            0 => 1,
-                            1 => 2048,
-                            2 => 8192,
-                            3 => 33,
-                            _ => 32768,
-                        }
-                    } else {
-                        1024
-                    };
-                    let message = ContiguousMessage(size);
-                    append_frame(
-                        &mut before,
-                        &mut old_scratch,
-                        &message,
-                        None,
-                        MessageLimits::unlimited(),
-                        0,
-                    )
-                    .expect("existing burst frame");
+    fn ready_burst_reserves_through_the_first_flush_without_growth() {
+        for size in [0, 1, 1024, 8187] {
+            let message = ContiguousMessage(size);
+            let frame = frame_from_msg(&message, size).expect("frame").concat();
+            for count in [2, 3, 4, 8, 64, usize::MAX] {
+                let mut sink = SegSink::new();
+                let mut scratch = EncodeScratch::new();
+                let mut messages = 0;
+                let mut capacity = 0;
+                while messages < count && sink.len() < STREAM_BATCH_BYTES {
                     append_frame_with_ready(
-                        &mut after,
-                        &mut new_scratch,
+                        &mut sink,
+                        &mut scratch,
                         &message,
                         None,
                         MessageLimits::unlimited(),
                         0,
-                        FrameBatchHint::ready(count - index),
+                        FrameBatchHint::ready(count - messages),
                     )
-                    .expect("ready burst frame");
-                    assert_eq!(after.head.len(), before.head.len());
-                    assert_eq!(after.head.capacity(), before.head.capacity());
+                    .expect("ready frame");
+                    if messages == 0 {
+                        capacity = sink.head.capacity();
+                    }
+                    assert_eq!(sink.head.capacity(), capacity);
+                    messages += 1;
                 }
-                assert_eq!(after.finish().concat(), before.finish().concat());
+                assert_eq!(capacity, frame.len() * messages);
+                assert!(capacity < STREAM_BATCH_BYTES + frame.len());
+                assert_eq!(sink.finish().concat(), frame.repeat(messages));
             }
         }
+    }
+
+    #[test]
+    fn mixed_burst_grows_on_demand_and_keeps_valid_frames_on_limit_error() {
+        let mut sink = SegSink::new();
+        let mut scratch = EncodeScratch::new();
+        let mut expected = Vec::new();
+        let sizes = [1, 2048, 8192, 33, 32768];
+        for (index, size) in sizes.into_iter().enumerate() {
+            let message = ContiguousMessage(size);
+            let result = append_frame_with_ready(
+                &mut sink,
+                &mut scratch,
+                &message,
+                None,
+                MessageLimits::unlimited().with_max_encoding(8192),
+                0,
+                FrameBatchHint::ready(sizes.len() - index),
+            );
+            if size > 8192 {
+                assert_eq!(
+                    result.expect_err("encode limit").code(),
+                    crate::Code::ResourceExhausted
+                );
+            } else {
+                result.expect("valid frame");
+                expected.extend(frame_from_msg(&message, size).expect("frame").concat());
+            }
+        }
+        assert_eq!(sink.finish().concat(), expected);
     }
 
     #[test]

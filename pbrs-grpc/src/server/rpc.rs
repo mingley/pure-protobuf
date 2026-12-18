@@ -8,12 +8,7 @@ use super::accept::Server;
 use super::accept::{IncomingAccept, PeerCred};
 #[allow(unused_imports, reason = "intra-doc links resolve against these names")]
 use super::dispatch::Service;
-use super::drain::{
-    CancelOnDrop, Prepared, hold_cancel, notify_deadline, run_handler, send_stream_response,
-    send_unary_response,
-};
-#[cfg(feature = "grpc-web")]
-use super::drain::{send_web_stream_response, send_web_unary_response};
+use super::drain::{CancelOnDrop, ResponseWriter, hold_cancel, notify_deadline, run_handler};
 use super::http_name::HttpStr;
 use super::router::split_path;
 use crate::codec::CodecMessage;
@@ -697,169 +692,10 @@ impl Rpc {
         F: FnOnce(Request<Req>) -> Fut,
         Fut: Future<Output = Result<Response<Resp>, Status>>,
     {
-        let hook = self.response_interceptor.clone();
-        let Some(Prepared {
-            mut respond,
-            wire,
-            outcome,
-            prefer_gzip,
-            peer_accepts_gzip,
-            peer_accepts_deflate,
-            #[cfg(feature = "zstd")]
-            peer_accepts_zstd,
-            cancel,
-            path,
-            gzip_level,
-            deadline,
-            timeout,
-            peer_timeout,
-            rpc_timeout,
-            budget,
-            observer,
-            call_start,
-            binlog,
-            channelz_server,
-            channelz_socket,
-            #[cfg(feature = "grpc-web")]
-            web,
-        }) = self.run_unary_request(handler).await
-        else {
-            return;
-        };
-        let call_cancel = Arc::clone(cancel.flag());
-        hold_cancel(cancel, async move {
-            let path_for_labels = observer.as_ref().and_then(|_| path.clone());
-            let call_labels = match &path_for_labels {
-                Some(path) => CallLabels::new(path.as_str(), None, CallRole::Server),
-                None => CallLabels::UNLABELED_SERVER,
-            };
-            match outcome
-                .and_then(|mut response| {
-                    let Some(hook) = hook.as_deref() else {
-                        return Ok(response);
-                    };
-                    response.apply_outbound(
-                        path,
-                        gzip_level,
-                        prefer_gzip,
-                        peer_accepts_gzip,
-                        wire.accept_gzip,
-                        deadline,
-                        timeout,
-                        peer_timeout,
-                        rpc_timeout,
-                        Some(wire.limits),
-                        Some(wire.send_buffer),
-                    );
-                    crate::interceptor::intercept_response(response, Some(hook))
-                })
-                .and_then(|response| {
-                    if call_cancel.deadline.expired() {
-                        Err(Status::deadline_exceeded())
-                    } else {
-                        Ok(response)
-                    }
-                }) {
-                Err(status) => {
-                    super::deadline::before_commit(&call_cancel).await;
-
-                    #[cfg(feature = "grpc-web")]
-                    if let Some(web) = web {
-                        crate::web::send_trailers_only(
-                            &mut respond,
-                            web,
-                            status.clone(),
-                            &Metadata::new(),
-                        );
-                    } else {
-                        send_trailers_only(&mut respond, status.clone(), &Metadata::new());
-                    }
-                    #[cfg(not(feature = "grpc-web"))]
-                    send_trailers_only(&mut respond, status.clone(), &Metadata::new());
-                    if let Some(tap) = &binlog {
-                        tap.log_trailer(&Metadata::new(), &status);
-                    }
-                    end_call(
-                        &call_cancel,
-                        observer.as_deref(),
-                        Some(&call_labels),
-                        channelz_server,
-                        channelz_socket,
-                        &status,
-                        || call_start.elapsed(),
-                    );
-                }
-                Ok(response) => {
-                    #[cfg(feature = "grpc-web")]
-                    let final_status = if let Some(web) = web {
-                        send_web_unary_response(
-                            response,
-                            respond,
-                            web,
-                            wire,
-                            prefer_gzip,
-                            peer_accepts_gzip,
-                            peer_accepts_deflate,
-                            #[cfg(feature = "zstd")]
-                            peer_accepts_zstd,
-                            &budget,
-                            observer.as_deref(),
-                            &call_labels,
-                            binlog.as_ref(),
-                            channelz_socket,
-                            &call_cancel,
-                        )
-                        .await
-                    } else {
-                        send_unary_response(
-                            response,
-                            respond,
-                            wire,
-                            prefer_gzip,
-                            peer_accepts_gzip,
-                            peer_accepts_deflate,
-                            #[cfg(feature = "zstd")]
-                            peer_accepts_zstd,
-                            &budget,
-                            observer.as_deref(),
-                            &call_labels,
-                            binlog.as_ref(),
-                            channelz_socket,
-                            &call_cancel,
-                        )
-                        .await
-                    };
-                    #[cfg(not(feature = "grpc-web"))]
-                    let final_status = send_unary_response(
-                        response,
-                        respond,
-                        wire,
-                        prefer_gzip,
-                        peer_accepts_gzip,
-                        peer_accepts_deflate,
-                        #[cfg(feature = "zstd")]
-                        peer_accepts_zstd,
-                        &budget,
-                        observer.as_deref(),
-                        &call_labels,
-                        binlog.as_ref(),
-                        channelz_socket,
-                        &call_cancel,
-                    )
-                    .await;
-                    end_call(
-                        &call_cancel,
-                        observer.as_deref(),
-                        Some(&call_labels),
-                        channelz_server,
-                        channelz_socket,
-                        &final_status,
-                        || call_start.elapsed(),
-                    );
-                }
-            }
-        })
-        .await;
+        self.run_unary_request(handler)
+            .await
+            .write(ResponseWriter::unary)
+            .await;
     }
 
     /// Serve a client-streaming method: many request messages, one response.
@@ -892,115 +728,10 @@ impl Rpc {
             ));
             return;
         }
-        let hook = self.response_interceptor.clone();
-        let prepared = self.run_streaming_request(handler).await;
-        let Prepared {
-            mut respond,
-            wire,
-            outcome,
-            prefer_gzip,
-            peer_accepts_gzip,
-            peer_accepts_deflate,
-            #[cfg(feature = "zstd")]
-            peer_accepts_zstd,
-            cancel,
-            path,
-            gzip_level,
-            deadline,
-            timeout,
-            peer_timeout,
-            rpc_timeout,
-            budget,
-            observer,
-            call_start,
-            binlog,
-            channelz_server,
-            channelz_socket,
-            #[cfg(feature = "grpc-web")]
-                web: _,
-        } = prepared;
-        let call_cancel = Arc::clone(cancel.flag());
-        hold_cancel(cancel, async move {
-            let path_for_labels = observer.as_ref().and_then(|_| path.clone());
-            let call_labels = match &path_for_labels {
-                Some(path) => CallLabels::new(path.as_str(), None, CallRole::Server),
-                None => CallLabels::UNLABELED_SERVER,
-            };
-            match outcome
-                .and_then(|mut response| {
-                    let Some(hook) = hook.as_deref() else {
-                        return Ok(response);
-                    };
-                    response.apply_outbound(
-                        path,
-                        gzip_level,
-                        prefer_gzip,
-                        peer_accepts_gzip,
-                        wire.accept_gzip,
-                        deadline,
-                        timeout,
-                        peer_timeout,
-                        rpc_timeout,
-                        Some(wire.limits),
-                        Some(wire.send_buffer),
-                    );
-                    crate::interceptor::intercept_response(response, Some(hook))
-                })
-                .and_then(|response| {
-                    if call_cancel.deadline.expired() {
-                        Err(Status::deadline_exceeded())
-                    } else {
-                        Ok(response)
-                    }
-                }) {
-                Err(status) => {
-                    super::deadline::before_commit(&call_cancel).await;
-
-                    send_trailers_only(&mut respond, status.clone(), &Metadata::new());
-                    if let Some(tap) = &binlog {
-                        tap.log_trailer(&Metadata::new(), &status);
-                    }
-                    end_call(
-                        &call_cancel,
-                        observer.as_deref(),
-                        Some(&call_labels),
-                        channelz_server,
-                        channelz_socket,
-                        &status,
-                        || call_start.elapsed(),
-                    );
-                }
-                Ok(response) => {
-                    let final_status = send_unary_response(
-                        response,
-                        respond,
-                        wire,
-                        prefer_gzip,
-                        peer_accepts_gzip,
-                        peer_accepts_deflate,
-                        #[cfg(feature = "zstd")]
-                        peer_accepts_zstd,
-                        &budget,
-                        observer.as_deref(),
-                        &call_labels,
-                        binlog.as_ref(),
-                        channelz_socket,
-                        &call_cancel,
-                    )
-                    .await;
-                    end_call(
-                        &call_cancel,
-                        observer.as_deref(),
-                        Some(&call_labels),
-                        channelz_server,
-                        channelz_socket,
-                        &final_status,
-                        || call_start.elapsed(),
-                    );
-                }
-            }
-        })
-        .await;
+        self.run_streaming_request(handler)
+            .await
+            .write(ResponseWriter::unary)
+            .await;
     }
 
     /// Serve a server-streaming method: one request message, many responses.
@@ -1033,172 +764,10 @@ impl Rpc {
         F: FnOnce(Request<Req>) -> Fut,
         Fut: Future<Output = Result<Response<Streaming<Resp>>, Status>>,
     {
-        let hook = self.response_interceptor.clone();
-        let Some(Prepared {
-            mut respond,
-            wire,
-            deadline,
-            outcome,
-            prefer_gzip,
-            peer_accepts_gzip,
-            peer_accepts_deflate,
-            #[cfg(feature = "zstd")]
-            peer_accepts_zstd,
-            cancel,
-            path,
-            gzip_level,
-            timeout,
-            peer_timeout,
-            rpc_timeout,
-            budget,
-            observer,
-            call_start,
-            binlog,
-            channelz_server,
-            channelz_socket,
-            #[cfg(feature = "grpc-web")]
-            web,
-        }) = self.run_unary_request(handler).await
-        else {
-            return;
-        };
-        let call_cancel = Arc::clone(cancel.flag());
-        hold_cancel(cancel, async move {
-            let path_for_labels = observer.as_ref().and_then(|_| path.clone());
-            let call_labels = match &path_for_labels {
-                Some(path) => CallLabels::new(path.as_str(), None, CallRole::Server),
-                None => CallLabels::UNLABELED_SERVER,
-            };
-            match outcome
-                .and_then(|mut response| {
-                    let Some(hook) = hook.as_deref() else {
-                        return Ok(response);
-                    };
-                    response.apply_outbound(
-                        path,
-                        gzip_level,
-                        prefer_gzip,
-                        peer_accepts_gzip,
-                        wire.accept_gzip,
-                        deadline,
-                        timeout,
-                        peer_timeout,
-                        rpc_timeout,
-                        Some(wire.limits),
-                        Some(wire.send_buffer),
-                    );
-                    crate::interceptor::intercept_response(response, Some(hook))
-                })
-                .and_then(|response| {
-                    if call_cancel.deadline.expired() {
-                        Err(Status::deadline_exceeded())
-                    } else {
-                        Ok(response)
-                    }
-                }) {
-                Err(status) => {
-                    super::deadline::before_commit(&call_cancel).await;
-
-                    #[cfg(feature = "grpc-web")]
-                    if let Some(web) = web {
-                        crate::web::send_trailers_only(
-                            &mut respond,
-                            web,
-                            status.clone(),
-                            &Metadata::new(),
-                        );
-                    } else {
-                        send_trailers_only(&mut respond, status.clone(), &Metadata::new());
-                    }
-                    #[cfg(not(feature = "grpc-web"))]
-                    send_trailers_only(&mut respond, status.clone(), &Metadata::new());
-                    if let Some(tap) = &binlog {
-                        tap.log_trailer(&Metadata::new(), &status);
-                    }
-                    end_call(
-                        &call_cancel,
-                        observer.as_deref(),
-                        Some(&call_labels),
-                        channelz_server,
-                        channelz_socket,
-                        &status,
-                        || call_start.elapsed(),
-                    );
-                }
-                Ok(response) => {
-                    #[cfg(feature = "grpc-web")]
-                    let final_status = if let Some(web) = web {
-                        send_web_stream_response(
-                            response,
-                            respond,
-                            web,
-                            wire,
-                            deadline,
-                            prefer_gzip,
-                            peer_accepts_gzip,
-                            peer_accepts_deflate,
-                            #[cfg(feature = "zstd")]
-                            peer_accepts_zstd,
-                            &budget,
-                            observer.as_deref(),
-                            &call_labels,
-                            binlog.as_ref(),
-                            channelz_socket,
-                            &call_cancel,
-                        )
-                        .await
-                    } else {
-                        send_stream_response(
-                            response,
-                            respond,
-                            wire,
-                            deadline,
-                            prefer_gzip,
-                            peer_accepts_gzip,
-                            peer_accepts_deflate,
-                            #[cfg(feature = "zstd")]
-                            peer_accepts_zstd,
-                            &budget,
-                            observer.as_deref(),
-                            &call_labels,
-                            binlog.as_ref(),
-                            channelz_socket,
-                            &call_cancel,
-                        )
-                        .await
-                    };
-                    #[cfg(not(feature = "grpc-web"))]
-                    let final_status = send_stream_response(
-                        response,
-                        respond,
-                        wire,
-                        deadline,
-                        prefer_gzip,
-                        peer_accepts_gzip,
-                        peer_accepts_deflate,
-                        #[cfg(feature = "zstd")]
-                        peer_accepts_zstd,
-                        &budget,
-                        observer.as_deref(),
-                        &call_labels,
-                        binlog.as_ref(),
-                        channelz_socket,
-                        &call_cancel,
-                    )
-                    .await;
-                    end_call(
-                        &call_cancel,
-                        observer.as_deref(),
-                        Some(&call_labels),
-                        channelz_server,
-                        channelz_socket,
-                        &final_status,
-                        || call_start.elapsed(),
-                    );
-                }
-            }
-        })
-        .await;
+        self.run_unary_request(handler)
+            .await
+            .write(ResponseWriter::stream)
+            .await;
     }
 
     /// Serve a bidirectional-streaming method.
@@ -1231,160 +800,30 @@ impl Rpc {
         F: FnOnce(Request<Streaming<Req>>) -> Fut,
         Fut: Future<Output = Result<Response<Streaming<Resp>>, Status>>,
     {
-        // `Rpc` is 960 bytes. Keeping it in this generator made every resume
-        // copy it. The read future is built only after `self` has moved.
+        #[cfg(feature = "grpc-web")]
+        if self.web.is_some() {
+            self.reject(Status::unimplemented(
+                "gRPC-Web supports unary and server-streaming methods",
+            ));
+            return BidiDrive::Done;
+        }
+        // Build the read before the future to avoid capturing a second Rpc.
+        let read = self.run_streaming_request(handler);
+        let fut = async move {
+            read.await.write(ResponseWriter::stream).await;
+        };
         #[cfg(feature = "grpc-web")]
         {
-            if self.web.is_some() {
-                self.reject(Status::unimplemented(
-                    "gRPC-Web supports unary and server-streaming methods",
-                ));
-                return BidiDrive::Done;
-            }
-            let hook = self.response_interceptor.clone();
-            let read = self.run_streaming_request(handler);
-            BidiDrive::Run {
-                fut: async move {
-                    Self::write_bidi_response(read.await, hook).await;
-                },
-            }
+            BidiDrive::Run { fut }
         }
         #[cfg(not(feature = "grpc-web"))]
         {
-            let hook = self.response_interceptor.clone();
-            let read = self.run_streaming_request(handler);
-            async move {
-                Self::write_bidi_response(read.await, hook).await;
-            }
+            fut
         }
     }
 
-    // Construct the response future at the await site. Returning it across
-    // a call boundary copies the entire writer into the polling frame.
-    #[inline(always)]
-    fn write_bidi_response<Resp>(
-        prepared: Prepared<Response<Streaming<Resp>>>,
-        hook: Option<crate::interceptor::ResponseHook>,
-    ) -> impl Future<Output = ()>
-    where
-        Resp: CodecMessage + Send,
-    {
-        let Prepared {
-            mut respond,
-            wire,
-            deadline,
-            outcome,
-            prefer_gzip,
-            peer_accepts_gzip,
-            peer_accepts_deflate,
-            #[cfg(feature = "zstd")]
-            peer_accepts_zstd,
-            cancel,
-            path,
-            gzip_level,
-            timeout,
-            peer_timeout,
-            rpc_timeout,
-            budget,
-            observer,
-            call_start,
-            binlog,
-            channelz_server,
-            channelz_socket,
-            #[cfg(feature = "grpc-web")]
-                web: _,
-        } = prepared;
-        let call_cancel = Arc::clone(cancel.flag());
-        hold_cancel(cancel, async move {
-            let path_for_labels = observer.as_ref().and_then(|_| path.clone());
-            let call_labels = match &path_for_labels {
-                Some(path) => CallLabels::new(path.as_str(), None, CallRole::Server),
-                None => CallLabels::UNLABELED_SERVER,
-            };
-            match outcome
-                .and_then(|mut response| {
-                    let Some(hook) = hook.as_deref() else {
-                        return Ok(response);
-                    };
-                    response.apply_outbound(
-                        path,
-                        gzip_level,
-                        prefer_gzip,
-                        peer_accepts_gzip,
-                        wire.accept_gzip,
-                        deadline,
-                        timeout,
-                        peer_timeout,
-                        rpc_timeout,
-                        Some(wire.limits),
-                        Some(wire.send_buffer),
-                    );
-                    crate::interceptor::intercept_response(response, Some(hook))
-                })
-                .and_then(|response| {
-                    if call_cancel.deadline.expired() {
-                        Err(Status::deadline_exceeded())
-                    } else {
-                        Ok(response)
-                    }
-                }) {
-                Err(status) => {
-                    super::deadline::before_commit(&call_cancel).await;
-
-                    send_trailers_only(&mut respond, status.clone(), &Metadata::new());
-                    if let Some(tap) = &binlog {
-                        tap.log_trailer(&Metadata::new(), &status);
-                    }
-                    end_call(
-                        &call_cancel,
-                        observer.as_deref(),
-                        Some(&call_labels),
-                        channelz_server,
-                        channelz_socket,
-                        &status,
-                        || call_start.elapsed(),
-                    );
-                }
-                Ok(response) => {
-                    let final_status = send_stream_response(
-                        response,
-                        respond,
-                        wire,
-                        deadline,
-                        prefer_gzip,
-                        peer_accepts_gzip,
-                        peer_accepts_deflate,
-                        #[cfg(feature = "zstd")]
-                        peer_accepts_zstd,
-                        &budget,
-                        observer.as_deref(),
-                        &call_labels,
-                        binlog.as_ref(),
-                        channelz_socket,
-                        &call_cancel,
-                    )
-                    .await;
-                    end_call(
-                        &call_cancel,
-                        observer.as_deref(),
-                        Some(&call_labels),
-                        channelz_server,
-                        channelz_socket,
-                        &final_status,
-                        || call_start.elapsed(),
-                    );
-                }
-            }
-        })
-    }
-
     /// Read the single request message, then run `handler` under the deadline.
-    ///
-    /// `None` means the request was rejected and already answered.
-    fn run_unary_request<Req, T, F, Fut>(
-        self,
-        handler: F,
-    ) -> impl Future<Output = Option<Prepared<T>>>
+    fn run_unary_request<Req, T, F, Fut>(mut self, handler: F) -> impl Future<Output = Prepared<T>>
     where
         Req: CodecMessage,
         F: FnOnce(Request<Req>) -> Fut,
@@ -1393,18 +832,22 @@ impl Rpc {
         // Move the request record before constructing the read future. An
         // async fn would retain another Rpc-sized argument slot until its
         // first poll even though the live state already belongs on the heap.
-        let retain_path = self.observer.is_some() || self.response_interceptor.is_some();
+        let hook = self.response_interceptor.take();
+        let retain_path = self.observer.is_some() || hook.is_some();
         let mut inbound = InboundRpc::from_rpc(self);
         async move {
             // Box the read here, in a synchronous helper, so this future stores
             // a pointer instead of the read state machine.
             let outcome = read_unary_fut(&mut inbound, handler, retain_path).await;
-            Some(inbound.into_prepared(outcome))
+            inbound.into_prepared(outcome, hook)
         }
     }
 
     /// Hand the request stream to `handler`, under the deadline.
-    fn run_streaming_request<Req, T, F, Fut>(self, handler: F) -> impl Future<Output = Prepared<T>>
+    fn run_streaming_request<Req, T, F, Fut>(
+        mut self,
+        handler: F,
+    ) -> impl Future<Output = Prepared<T>>
     where
         Req: CodecMessage + Send + 'static,
         F: FnOnce(Request<Streaming<Req>>) -> Fut,
@@ -1413,14 +856,109 @@ impl Rpc {
         // `Rpc` is 960 bytes. An `async fn` keeps that argument in the
         // generator and the connection task copies it on every resume.
         // Move it into the heap before the future is built.
-        let retain_path = self.observer.is_some() || self.response_interceptor.is_some();
+        let hook = self.response_interceptor.take();
+        let retain_path = self.observer.is_some() || hook.is_some();
         let mut inbound = InboundRpc::from_rpc(self);
         async move {
             let outcome = read_streaming_fut(&mut inbound, handler, retain_path).await;
             // The writer consumes the result immediately. Keep the read future
             // boxed but avoid allocating another box for the handoff.
-            inbound.into_prepared(outcome)
+            inbound.into_prepared(outcome, hook)
         }
+    }
+}
+
+/// A completed handler and the state needed to finish this call.
+struct Prepared<T> {
+    respond: SendResponse,
+    outcome: Result<T, Status>,
+    cancel: CancelOnDrop,
+    writer: ResponseWriter,
+    hook: Option<crate::interceptor::ResponseHook>,
+    path: Option<HttpStr>,
+    peer_accepts_gzip: bool,
+    timeout: Option<Duration>,
+    peer_timeout: Option<Duration>,
+    rpc_timeout: Option<Duration>,
+    call_start: tokio::time::Instant,
+    channelz_server: Option<crate::channelz::ServerId>,
+}
+
+impl<T> Prepared<Response<T>> {
+    // Construct the writer directly in the dispatch future. All four methods
+    // have the same response lifecycle. Only the body writer varies.
+    #[inline(always)]
+    fn write(
+        self,
+        send: impl AsyncFnOnce(&ResponseWriter, Response<T>, SendResponse, &CallLabels<'_>) -> Status,
+    ) -> impl Future<Output = ()> {
+        let Self {
+            mut respond,
+            outcome,
+            cancel,
+            writer,
+            hook,
+            mut path,
+            peer_accepts_gzip,
+            timeout,
+            peer_timeout,
+            rpc_timeout,
+            call_start,
+            channelz_server,
+        } = self;
+        hold_cancel(cancel, async move {
+            let outcome = outcome.and_then(|mut response| {
+                if let Some(hook) = hook.as_deref() {
+                    // Only an observer needs the path after interception.
+                    let stamp = if writer.observer.is_some() {
+                        path.clone()
+                    } else {
+                        path.take()
+                    };
+                    response.apply_outbound(
+                        stamp,
+                        writer.wire.gzip_level,
+                        writer.prefer_gzip,
+                        peer_accepts_gzip,
+                        writer.wire.accept_gzip,
+                        writer.deadline,
+                        timeout,
+                        peer_timeout,
+                        rpc_timeout,
+                        Some(writer.wire.limits),
+                        Some(writer.wire.send_buffer),
+                    );
+                    response = crate::interceptor::intercept_response(response, Some(hook))?;
+                }
+                if writer.call.deadline.expired() {
+                    return Err(Status::deadline_exceeded());
+                }
+                Ok(response)
+            });
+            let labels = match &path {
+                Some(path) if writer.observer.is_some() => {
+                    CallLabels::new(path.as_str(), None, CallRole::Server)
+                }
+                _ => CallLabels::UNLABELED_SERVER,
+            };
+            let status = match outcome {
+                Ok(response) => send(&writer, response, respond, &labels).await,
+                Err(status) => {
+                    super::deadline::before_commit(&writer.call).await;
+                    writer.reject(&mut respond, &status);
+                    status
+                }
+            };
+            end_call(
+                &writer.call,
+                writer.observer.as_deref(),
+                Some(&labels),
+                channelz_server,
+                writer.channelz_socket,
+                &status,
+                || call_start.elapsed(),
+            );
+        })
     }
 }
 
@@ -1503,7 +1041,7 @@ impl InboundRpc {
         };
         let request_codec = crate::wire::inbound_codec_from_token(enc_token);
         let encoding = enc_token.map(str::to_owned);
-        let observer = rpc.observer.clone();
+        let observer = &rpc.observer;
         let channelz_server = rpc.channelz_server;
         let channelz_socket = rpc.channelz_socket;
         #[cfg(feature = "grpc-web")]
@@ -1552,7 +1090,7 @@ impl InboundRpc {
             timeout: _,
             response_interceptor: _,
             byte_budget,
-            observer: _,
+            observer,
             binlog,
             channelz_server: _,
             channelz_socket: _,
@@ -1618,7 +1156,11 @@ impl InboundRpc {
     // Take the existing box so the writer can move out the response fields
     // without first copying the entire inbound record onto the poll stack.
     #[inline(always)]
-    fn into_prepared<T>(self: Box<Self>, outcome: Result<T, Status>) -> Prepared<T> {
+    fn into_prepared<T>(
+        self: Box<Self>,
+        outcome: Result<T, Status>,
+        hook: Option<crate::interceptor::ResponseHook>,
+    ) -> Prepared<T> {
         notify_deadline(&outcome, self.cancel_tx.flag());
         if matches!(&outcome, Err(status) if status.code() == Code::DeadlineExceeded)
             && self.cancel_tx.flag().deadline.record_cancellation()
@@ -1639,30 +1181,39 @@ impl InboundRpc {
                 });
             }
         }
+        let wire = self.config.wire();
+        let negotiated = crate::wire::preferred_codec(
+            wire.send_codec,
+            self.peer_accepts_gzip,
+            self.peer_accepts_deflate,
+            #[cfg(feature = "zstd")]
+            self.peer_accepts_zstd,
+        );
         Prepared {
             respond: self.respond,
-            wire: self.config.wire(),
-            deadline: self.deadline,
             outcome,
-            prefer_gzip: self.prefer_gzip,
-            peer_accepts_gzip: self.peer_accepts_gzip,
-            peer_accepts_deflate: self.peer_accepts_deflate,
-            #[cfg(feature = "zstd")]
-            peer_accepts_zstd: self.peer_accepts_zstd,
+            hook,
+            writer: ResponseWriter {
+                wire,
+                deadline: self.deadline,
+                prefer_gzip: self.prefer_gzip,
+                negotiated,
+                budget: self.byte_budget,
+                observer: self.observer,
+                binlog: self.binlog,
+                channelz_socket: self.channelz_socket,
+                call: Arc::clone(self.cancel_tx.flag()),
+                #[cfg(feature = "grpc-web")]
+                web: self.web,
+            },
             cancel: self.cancel_tx,
             path: self.path,
-            gzip_level: self.config.gzip_level(),
+            peer_accepts_gzip: self.peer_accepts_gzip,
             timeout: self.timeout,
             peer_timeout: self.peer_timeout,
             rpc_timeout: self.rpc_timeout,
-            budget: self.byte_budget,
-            observer: self.observer,
             call_start: self.call_start,
-            binlog: self.binlog,
             channelz_server: self.channelz_server,
-            channelz_socket: self.channelz_socket,
-            #[cfg(feature = "grpc-web")]
-            web: self.web,
         }
     }
 
@@ -1989,6 +1540,23 @@ mod layout_tests {
         assert!(
             bytes < rpc / 2,
             "the already heap-owned request record must not be copied into the read future"
+        );
+    }
+
+    #[test]
+    fn suspended_unary_write_keeps_only_one_copy_of_the_message() {
+        fn bytes<T: CodecMessage>() -> usize {
+            future_size(
+                |(writer, reply, send): (&'static ResponseWriter, Response<T>, SendResponse)| {
+                    writer.unary(reply, send, &CallLabels::UNLABELED_SERVER)
+                },
+            )
+        }
+        use crate::testing::{Empty, SimpleResponse};
+        assert!(std::mem::size_of::<SimpleResponse>() > std::mem::size_of::<Empty>());
+        assert!(
+            bytes::<SimpleResponse>() <= bytes::<Empty>() + std::mem::size_of::<SimpleResponse>(),
+            "the writer needs the message through commit, but no second copy in the envelope"
         );
     }
 

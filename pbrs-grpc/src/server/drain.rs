@@ -1,7 +1,8 @@
 //! Response draining: handler race, cancel guards, and wire writers.
 
-use super::http_name::HttpStr;
+use super::deadline::before_commit;
 use crate::codec::CodecMessage;
+use crate::compression::CompressionAlgorithm;
 use crate::config::Wire;
 use crate::limits::ByteBudgetTracker;
 use crate::metadata::Metadata;
@@ -13,7 +14,7 @@ use crate::telemetry::{CallLabels, LifecycleObserver};
 use crate::transport::{SendResponse, SendStream, h2 as backend};
 use crate::wire::encode::checked_budget_frame_len;
 use crate::wire::{
-    ImmediateSend, OutBatch, encode_msg, grpc_trailers, let_producer_catch_up, preferred_codec,
+    ImmediateSend, OutBatch, encode_msg, grpc_trailers, let_producer_catch_up,
     select_outbound_codec, select_stream_codec, send_frame, send_frame_if_ready, send_ok_headers,
 };
 use std::future::{Future, poll_fn};
@@ -26,7 +27,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::task::{Context, Poll, Waker};
-use std::time::Duration;
 
 /// Server-side cancel signal.
 ///
@@ -323,155 +323,6 @@ impl<F: Future<Output = ()>> Future for HoldCancel<F> {
     }
 }
 
-/// A handler result plus the response channel it still has to be written to.
-pub(crate) struct Prepared<T> {
-    pub(crate) respond: backend::SendResponse,
-    pub(crate) wire: Wire,
-    /// The RPC's deadline, shared by the handler, the inbound stream, and the
-    /// response writer, so no stage can outlive it.
-    pub(crate) deadline: Option<tokio::time::Instant>,
-    pub(crate) outcome: Result<T, Status>,
-    pub(crate) prefer_gzip: bool,
-    pub(crate) peer_accepts_gzip: bool,
-    pub(crate) peer_accepts_deflate: bool,
-    #[cfg(feature = "zstd")]
-    pub(crate) peer_accepts_zstd: bool,
-    pub(crate) cancel: CancelOnDrop,
-    /// Kernel-stamped onto the handler [`Response`] before `on_response`.
-    pub(crate) path: Option<HttpStr>,
-    pub(crate) gzip_level: u32,
-    pub(crate) timeout: Option<Duration>,
-    pub(crate) peer_timeout: Option<Duration>,
-    pub(crate) rpc_timeout: Option<Duration>,
-    pub(crate) budget: ByteBudgetTracker,
-    pub(crate) observer: Option<Arc<dyn LifecycleObserver>>,
-    pub(crate) call_start: tokio::time::Instant,
-    pub(crate) binlog: Option<crate::binlog::CallLogger>,
-    /// Channelz server owning this RPC, for call counters.
-    pub(crate) channelz_server: Option<crate::channelz::ServerId>,
-    /// Channelz socket serving this RPC, for stream/message counters.
-    pub(crate) channelz_socket: Option<crate::channelz::SocketId>,
-    #[cfg(feature = "grpc-web")]
-    pub(crate) web: Option<crate::web::WebContext>,
-}
-
-#[allow(
-    clippy::too_many_arguments,
-    reason = "internal write helper with observer and options"
-)]
-pub(crate) async fn send_unary_response<Resp: CodecMessage>(
-    response: Response<Resp>,
-    mut respond: backend::SendResponse,
-    wire: Wire,
-    prefer_gzip: bool,
-    peer_accepts_gzip: bool,
-    peer_accepts_deflate: bool,
-    #[cfg(feature = "zstd")] peer_accepts_zstd: bool,
-    budget: &ByteBudgetTracker,
-    observer: Option<&dyn LifecycleObserver>,
-    call_labels: &CallLabels<'_>,
-    tap: Option<&crate::binlog::CallLogger>,
-    channelz_socket: Option<crate::channelz::SocketId>,
-    call: &CancelFlag,
-) -> Status {
-    let (msg, headers, trailers, compress) = response.split();
-    let negotiated = preferred_codec(
-        wire.send_codec,
-        peer_accepts_gzip,
-        peer_accepts_deflate,
-        #[cfg(feature = "zstd")]
-        peer_accepts_zstd,
-    );
-    let codec = select_outbound_codec(compress, prefer_gzip, negotiated);
-    let encoded = encode_msg(&msg, codec, wire.limits, wire.gzip_level);
-    super::deadline::before_commit(call).await;
-    let frame = match encoded {
-        Ok(frame) => frame,
-        Err(status) => {
-            if let Some(tap) = tap {
-                tap.log_trailer(&Metadata::new(), &status);
-            }
-            super::deadline::before_commit(call).await;
-            return crate::wire::send::try_send_trailers_only(
-                &mut respond,
-                &status,
-                &Metadata::new(),
-            )
-            .map_or_else(|error| error, |()| status);
-        }
-    };
-    let permit = match budget.acquire(frame.total_len()) {
-        Ok(p) => p,
-        Err(status) => {
-            if let Some(tap) = tap {
-                tap.log_trailer(&Metadata::new(), &status);
-            }
-            super::deadline::before_commit(call).await;
-            return crate::wire::send::try_send_trailers_only(
-                &mut respond,
-                &status,
-                &Metadata::new(),
-            )
-            .map_or_else(|error| error, |()| status);
-        }
-    };
-    super::deadline::before_commit(call).await;
-    let mut send = match send_ok_headers(&mut respond, &headers, codec, wire.accept_gzip) {
-        Ok(send) => send,
-        Err(status) => return status,
-    };
-    if let Some(tap) = tap {
-        tap.log_server_header(&headers);
-        tap.log_written_frame(&frame);
-    }
-
-    if let Some(obs) = observer {
-        obs.on_bytes_sent(call_labels, frame.total_len());
-    }
-    if let Some(socket) = channelz_socket {
-        crate::channelz::Registry::global().note_messages(socket, true, 1);
-    }
-    super::deadline::before_commit(call).await;
-    let written = match send_frame_if_ready(&mut send, frame, false, wire.send_buffer) {
-        ImmediateSend::Done(result) => result,
-        ImmediateSend::Blocked(frame) => {
-            send_frame(&mut send, frame, false, wire.send_buffer).await
-        }
-    };
-    if let Err(status) = written {
-        return status;
-    }
-    drop(permit);
-    // An empty OK trailer is the pooled map. Building a `Status` and then
-    // proving it is bare repeats that work on every successful RPC.
-    if trailers.is_empty() {
-        if let Some(tap) = tap {
-            let status = Status::ok();
-            tap.log_trailer(status.metadata(), &status);
-        }
-        super::deadline::before_commit(call).await;
-        return match send.send_trailers(crate::wire::bare_ok_trailer_map()) {
-            Ok(()) => Status::ok(),
-            Err(error) => Status::from_h2_send(error),
-        };
-    }
-    super::deadline::before_commit(call).await;
-    let mut status = Status::ok();
-    *status.metadata_mut() = trailers;
-    if let Some(tap) = tap {
-        tap.log_trailer(status.metadata(), &status);
-    }
-    super::deadline::before_commit(call).await;
-    let map = match grpc_trailers(&status) {
-        Ok(map) => map,
-        Err(error) => return error,
-    };
-    match send.send_trailers(map) {
-        Ok(()) => status,
-        Err(error) => Status::from_h2_send(error),
-    }
-}
-
 #[cfg(feature = "grpc-web")]
 struct WebWriter<'a> {
     text: crate::web::TextEncoder,
@@ -506,412 +357,493 @@ impl Drop for WebWriter<'_> {
     }
 }
 
-#[cfg(feature = "grpc-web")]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "internal write helper with observer and options"
-)]
-pub(crate) async fn send_web_unary_response<Resp: CodecMessage>(
-    response: Response<Resp>,
-    mut respond: backend::SendResponse,
-    web: crate::web::WebContext,
-    wire: Wire,
-    prefer_gzip: bool,
-    peer_accepts_gzip: bool,
-    peer_accepts_deflate: bool,
-    #[cfg(feature = "zstd")] peer_accepts_zstd: bool,
-    budget: &ByteBudgetTracker,
-    observer: Option<&dyn LifecycleObserver>,
-    call_labels: &CallLabels<'_>,
-    tap: Option<&crate::binlog::CallLogger>,
-    channelz_socket: Option<crate::channelz::SocketId>,
-    call: &CancelFlag,
-) -> Status {
-    let (msg, headers, trailers, compress) = response.split();
-    let negotiated = preferred_codec(
-        wire.send_codec,
-        peer_accepts_gzip,
-        peer_accepts_deflate,
-        #[cfg(feature = "zstd")]
-        peer_accepts_zstd,
-    );
-    let codec = select_outbound_codec(compress, prefer_gzip, negotiated);
-    let encoded = encode_msg(&msg, codec, wire.limits, wire.gzip_level);
-    super::deadline::before_commit(call).await;
-    let frame = match encoded {
-        Ok(frame) => frame,
-        Err(status) => {
-            if let Some(tap) = tap {
-                tap.log_trailer(&Metadata::new(), &status);
-            }
-            super::deadline::before_commit(call).await;
-            return crate::web::try_send_trailers_only(
-                &mut respond,
-                web,
-                &status,
-                &Metadata::new(),
-            )
-            .map_or_else(|error| error, |()| status);
-        }
-    };
-    let permit = match budget.acquire(frame.total_len()) {
-        Ok(p) => p,
-        Err(status) => {
-            if let Some(tap) = tap {
-                tap.log_trailer(&Metadata::new(), &status);
-            }
-            super::deadline::before_commit(call).await;
-            return crate::web::try_send_trailers_only(
-                &mut respond,
-                web,
-                &status,
-                &Metadata::new(),
-            )
-            .map_or_else(|error| error, |()| status);
-        }
-    };
-    super::deadline::before_commit(call).await;
-    let mut send =
-        match crate::web::send_ok_headers(&mut respond, web, &headers, codec, wire.accept_gzip) {
-            Ok(send) => send,
-            Err(status) => return status,
-        };
-    if let Some(tap) = tap {
-        tap.log_server_header(&headers);
-        tap.log_written_frame(&frame);
-    }
-    if let Some(obs) = observer {
-        obs.on_bytes_sent(call_labels, frame.total_len());
-    }
-    if let Some(socket) = channelz_socket {
-        crate::channelz::Registry::global().note_messages(socket, true, 1);
-    }
-    let mut text = WebWriter::new(call);
-    call.deadline.web_frame_started();
-    if let Err(status) =
-        crate::web::send_frame(&mut send, web.mode, &mut text, frame, wire.send_buffer).await
-    {
-        return status;
-    }
-    call.deadline.web_frame_finished();
-    drop(permit);
-    super::deadline::before_commit(call).await;
-    let mut status = Status::ok();
-    if !trailers.is_empty() {
-        *status.metadata_mut() = trailers;
-    }
-    if let Some(tap) = tap {
-        tap.log_trailer(status.metadata(), &status);
-    }
-    super::deadline::before_commit(call).await;
-    call.deadline.web_frame_started();
-    match crate::web::send_trailers(&mut send, web.mode, &mut text, &status, wire.send_buffer).await
-    {
-        Ok(()) => {
-            call.deadline.web_frame_finished();
-            status
-        }
-        Err(error) => error,
-    }
+/// Per-call settings shared by headers, body frames and trailers. Negotiate
+/// compression once so the header and each compressed frame use the same codec.
+pub(super) struct ResponseWriter {
+    pub(super) wire: Wire,
+    pub(super) deadline: Option<tokio::time::Instant>,
+    pub(super) prefer_gzip: bool,
+    pub(super) negotiated: Option<CompressionAlgorithm>,
+    pub(super) budget: ByteBudgetTracker,
+    pub(super) observer: Option<Arc<dyn LifecycleObserver>>,
+    pub(super) binlog: Option<crate::binlog::CallLogger>,
+    pub(super) channelz_socket: Option<crate::channelz::SocketId>,
+    pub(super) call: Arc<CancelFlag>,
+    #[cfg(feature = "grpc-web")]
+    pub(super) web: Option<crate::web::WebContext>,
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "internal stream write helper with observer and options"
-)]
-pub(crate) async fn send_stream_response<Resp: CodecMessage + Send>(
-    response: Response<Streaming<Resp>>,
-    mut respond: backend::SendResponse,
-    wire: Wire,
-    deadline: Option<tokio::time::Instant>,
-    prefer_gzip: bool,
-    peer_accepts_gzip: bool,
-    peer_accepts_deflate: bool,
-    #[cfg(feature = "zstd")] peer_accepts_zstd: bool,
-    budget: &ByteBudgetTracker,
-    observer: Option<&dyn LifecycleObserver>,
-    call_labels: &CallLabels<'_>,
-    tap: Option<&crate::binlog::CallLogger>,
-    channelz_socket: Option<crate::channelz::SocketId>,
-    call: &CancelFlag,
-) -> Status {
-    let (mut stream, headers, trailers, compress) = response.split();
-    // Headers go out before the first message so a client that only wants
-    // initial metadata is not blocked behind handler work.
-    let negotiated = preferred_codec(
-        wire.send_codec,
-        peer_accepts_gzip,
-        peer_accepts_deflate,
-        #[cfg(feature = "zstd")]
-        peer_accepts_zstd,
-    );
-    let codec = select_outbound_codec(compress, prefer_gzip, negotiated);
-    super::deadline::before_commit(call).await;
-    let Ok(mut send) = send_ok_headers(&mut respond, &headers, codec, wire.accept_gzip) else {
-        return Status::unavailable("failed to send response headers");
-    };
-    if let Some(tap) = tap {
-        tap.log_server_header(&headers);
-    }
-    let ok_trailers = trailers;
-    super::deadline::before_commit(call).await;
-    let mut status = Status::ok();
-    // The deadline has to cover the whole response, not just the handler
-    // future: a producer that stops early because *its* deadline expired must
-    // not be reported as a clean end of stream.
-    let drained = drain_to_wire(
-        &mut stream,
-        &mut send,
-        wire,
-        compress,
-        prefer_gzip,
-        peer_accepts_gzip,
-        peer_accepts_deflate,
-        #[cfg(feature = "zstd")]
-        peer_accepts_zstd,
-        budget,
-        observer,
-        call_labels,
-        tap.cloned(),
-        channelz_socket,
-        call,
-        false,
-    )
-    .await;
-    if let Err(err) = drained {
-        // A transport failure cannot be reported; a producer failure becomes
-        // the stream's trailing status.
-        match err {
-            DrainError::Transport => return Status::unavailable("transport closed during stream"),
-            DrainError::Producer(producer) => status = producer,
+impl ResponseWriter {
+    /// Rejected by the handler or interceptor before response headers.
+    pub(super) fn reject(&self, respond: &mut backend::SendResponse, status: &Status) {
+        #[cfg(feature = "grpc-web")]
+        if let Some(web) = self.web {
+            crate::web::send_trailers_only(respond, web, status.clone(), &Metadata::new());
+        } else {
+            crate::wire::send_trailers_only(respond, status.clone(), &Metadata::new());
+        }
+        #[cfg(not(feature = "grpc-web"))]
+        crate::wire::send_trailers_only(respond, status.clone(), &Metadata::new());
+        if let Some(tap) = &self.binlog {
+            tap.log_trailer(&Metadata::new(), status);
         }
     }
-    // If the deadline elapsed, the RPC did not finish in time, however the
-    // drain ended. A handler reading its request stream sees the deadline as an
-    // error on the read and will usually just stop producing, which would
-    // otherwise be indistinguishable from a clean end of stream.
-    if let Some(at) = deadline {
-        if status.is_ok() && tokio::time::Instant::now() >= at {
-            status = Status::deadline_exceeded();
+
+    fn headers(
+        &self,
+        respond: &mut backend::SendResponse,
+        headers: &Metadata,
+        codec: Option<CompressionAlgorithm>,
+    ) -> Result<backend::SendStream, Status> {
+        #[cfg(feature = "grpc-web")]
+        if let Some(web) = self.web {
+            return crate::web::send_ok_headers(
+                respond,
+                web,
+                headers,
+                codec,
+                self.wire.accept_gzip,
+            );
+        }
+        send_ok_headers(respond, headers, codec, self.wire.accept_gzip)
+    }
+
+    // Split the handler's envelope before building the future. Extensions and
+    // other local response state need no space in a suspended write.
+    pub(super) fn unary<Resp: CodecMessage>(
+        &self,
+        response: Response<Resp>,
+        mut respond: backend::SendResponse,
+        labels: &CallLabels<'_>,
+    ) -> impl Future<Output = Status> {
+        let (msg, headers, trailers, compress) = response.split();
+        let codec = select_outbound_codec(compress, self.prefer_gzip, self.negotiated);
+        async move {
+            // Keep the reply alive through the terminal write. A user-defined
+            // destructor may consume the remaining deadline.
+            let encoded = encode_msg(&msg, codec, self.wire.limits, self.wire.gzip_level);
+            before_commit(&self.call).await;
+            let (frame, permit) = match encoded.and_then(|frame| {
+                let permit = self.budget.acquire(frame.total_len())?;
+                Ok((frame, permit))
+            }) {
+                Ok(pair) => pair,
+                Err(status) => {
+                    if let Some(tap) = &self.binlog {
+                        tap.log_trailer(&Metadata::new(), &status);
+                    }
+                    before_commit(&self.call).await;
+                    #[cfg(feature = "grpc-web")]
+                    if let Some(web) = self.web {
+                        return crate::web::try_send_trailers_only(
+                            &mut respond,
+                            web,
+                            &status,
+                            &Metadata::new(),
+                        )
+                        .map_or_else(|error| error, |()| status);
+                    }
+                    return crate::wire::send::try_send_trailers_only(
+                        &mut respond,
+                        &status,
+                        &Metadata::new(),
+                    )
+                    .map_or_else(|error| error, |()| status);
+                }
+            };
+            before_commit(&self.call).await;
+            let mut send = match self.headers(&mut respond, &headers, codec) {
+                Ok(send) => send,
+                Err(status) => return status,
+            };
+            if let Some(tap) = &self.binlog {
+                tap.log_server_header(&headers);
+                tap.log_written_frame(&frame);
+            }
+            if let Some(observer) = &self.observer {
+                observer.on_bytes_sent(labels, frame.total_len());
+            }
+            if let Some(socket) = self.channelz_socket {
+                crate::channelz::Registry::global().note_messages(socket, true, 1);
+            }
+            before_commit(&self.call).await;
+            #[cfg(feature = "grpc-web")]
+            if let Some(web) = self.web {
+                let mut text = WebWriter::new(&self.call);
+                self.call.deadline.web_frame_started();
+                if let Err(status) = crate::web::send_frame(
+                    &mut send,
+                    web.mode,
+                    &mut text,
+                    frame,
+                    self.wire.send_buffer,
+                )
+                .await
+                {
+                    return status;
+                }
+                self.call.deadline.web_frame_finished();
+                drop(permit);
+                before_commit(&self.call).await;
+                return self
+                    .web_trailers(&mut send, web.mode, &mut text, Status::ok(), trailers)
+                    .await;
+            }
+            let written = match send_frame_if_ready(&mut send, frame, false, self.wire.send_buffer)
+            {
+                ImmediateSend::Done(result) => result,
+                ImmediateSend::Blocked(frame) => {
+                    send_frame(&mut send, frame, false, self.wire.send_buffer).await
+                }
+            };
+            if let Err(status) = written {
+                return status;
+            }
+            drop(permit);
+            self.trailers(&mut send, Status::ok(), trailers).await
         }
     }
-    super::deadline::before_commit(call).await;
-    if status.is_ok() && ok_trailers.is_empty() {
-        if let Some(tap) = tap {
+
+    pub(super) fn stream<Resp: CodecMessage + Send>(
+        &self,
+        response: Response<Streaming<Resp>>,
+        mut respond: backend::SendResponse,
+        labels: &CallLabels<'_>,
+    ) -> impl Future<Output = Status> {
+        let (mut stream, headers, trailers, compress) = response.split();
+        async move {
+            // Send headers before waiting for the first message. A client can
+            // request initial metadata while the producer is still working.
+            let codec = select_outbound_codec(compress, self.prefer_gzip, self.negotiated);
+            before_commit(&self.call).await;
+            let Ok(mut send) = self.headers(&mut respond, &headers, codec) else {
+                return Status::unavailable("failed to send response headers");
+            };
+            if let Some(tap) = &self.binlog {
+                tap.log_server_header(&headers);
+            }
+            before_commit(&self.call).await;
+            #[cfg(feature = "grpc-web")]
+            let mut web = self.web.map(|web| (web.mode, WebWriter::new(&self.call)));
+            #[cfg(feature = "grpc-web")]
+            let drained = match &mut web {
+                Some((mode, text)) if mode.is_text() => {
+                    self.drain_to_web_text(&mut stream, &mut send, *mode, text, compress, labels)
+                        .await
+                }
+                _ => {
+                    self.drain_to_wire(&mut stream, &mut send, compress, labels, web.is_some())
+                        .await
+                }
+            };
+            #[cfg(not(feature = "grpc-web"))]
+            let drained = self
+                .drain_to_wire(&mut stream, &mut send, compress, labels, false)
+                .await;
+            let mut status = match drained {
+                Ok(()) => Status::ok(),
+                Err(DrainError::Transport) => {
+                    return Status::unavailable("transport closed during stream");
+                }
+                Err(DrainError::Producer(status)) => status,
+            };
+            // A producer that stopped because its own deadline expired must
+            // not appear to the client as a clean end of stream.
+            if status.is_ok()
+                && self
+                    .deadline
+                    .is_some_and(|at| tokio::time::Instant::now() >= at)
+            {
+                status = Status::deadline_exceeded();
+            }
+            #[cfg(feature = "grpc-web")]
+            if let Some((mode, mut text)) = web {
+                return self
+                    .web_trailers(&mut send, mode, &mut text, status, trailers)
+                    .await;
+            }
+            self.trailers(&mut send, status, trailers).await
+        }
+    }
+
+    async fn trailers(
+        &self,
+        send: &mut backend::SendStream,
+        mut status: Status,
+        trailers: Metadata,
+    ) -> Status {
+        before_commit(&self.call).await;
+        let bare = status.is_ok() && trailers.is_empty();
+        if status.is_ok() && !bare {
+            *status.metadata_mut() = trailers;
+        }
+        if let Some(tap) = &self.binlog {
             tap.log_trailer(status.metadata(), &status);
         }
-        super::deadline::before_commit(call).await;
-        return match send.send_trailers(crate::wire::bare_ok_trailer_map()) {
+        before_commit(&self.call).await;
+        let map = if bare {
+            crate::wire::bare_ok_trailer_map()
+        } else {
+            match grpc_trailers(&status) {
+                Ok(map) => map,
+                Err(error) => return error,
+            }
+        };
+        match send.send_trailers(map) {
             Ok(()) => status,
             Err(error) => Status::from_h2_send(error),
-        };
+        }
     }
-    if status.is_ok() {
-        *status.metadata_mut() = ok_trailers;
-    }
-    if let Some(tap) = tap {
-        tap.log_trailer(status.metadata(), &status);
-    }
-    super::deadline::before_commit(call).await;
-    let map = match grpc_trailers(&status) {
-        Ok(map) => map,
-        Err(error) => return error,
-    };
-    match send.send_trailers(map) {
-        Ok(()) => status,
-        Err(error) => Status::from_h2_send(error),
-    }
-}
 
-#[cfg(feature = "grpc-web")]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "internal stream write helper with observer and options"
-)]
-pub(crate) async fn send_web_stream_response<Resp: CodecMessage + Send>(
-    response: Response<Streaming<Resp>>,
-    mut respond: backend::SendResponse,
-    web: crate::web::WebContext,
-    wire: Wire,
-    deadline: Option<tokio::time::Instant>,
-    prefer_gzip: bool,
-    peer_accepts_gzip: bool,
-    peer_accepts_deflate: bool,
-    #[cfg(feature = "zstd")] peer_accepts_zstd: bool,
-    budget: &ByteBudgetTracker,
-    observer: Option<&dyn LifecycleObserver>,
-    call_labels: &CallLabels<'_>,
-    tap: Option<&crate::binlog::CallLogger>,
-    channelz_socket: Option<crate::channelz::SocketId>,
-    call: &CancelFlag,
-) -> Status {
-    let (mut stream, headers, trailers, compress) = response.split();
-    let negotiated = preferred_codec(
-        wire.send_codec,
-        peer_accepts_gzip,
-        peer_accepts_deflate,
-        #[cfg(feature = "zstd")]
-        peer_accepts_zstd,
-    );
-    let codec = select_outbound_codec(compress, prefer_gzip, negotiated);
-    super::deadline::before_commit(call).await;
-    let Ok(mut send) =
-        crate::web::send_ok_headers(&mut respond, web, &headers, codec, wire.accept_gzip)
-    else {
-        return Status::unavailable("failed to send response headers");
-    };
-    if let Some(tap) = tap {
-        tap.log_server_header(&headers);
-    }
-    let ok_trailers = trailers;
-    super::deadline::before_commit(call).await;
-    let mut status = Status::ok();
-    let mut text = WebWriter::new(call);
-    let drained = if web.mode.is_text() {
-        drain_to_web_text(
-            &mut stream,
-            &mut send,
-            web.mode,
-            &mut text,
-            wire,
-            compress,
-            prefer_gzip,
-            peer_accepts_gzip,
-            peer_accepts_deflate,
-            #[cfg(feature = "zstd")]
-            peer_accepts_zstd,
-            budget,
-            observer,
-            call_labels,
-            tap.cloned(),
-            channelz_socket,
-            call,
-        )
-        .await
-    } else {
-        drain_to_wire(
-            &mut stream,
-            &mut send,
-            wire,
-            compress,
-            prefer_gzip,
-            peer_accepts_gzip,
-            peer_accepts_deflate,
-            #[cfg(feature = "zstd")]
-            peer_accepts_zstd,
-            budget,
-            observer,
-            call_labels,
-            tap.cloned(),
-            channelz_socket,
-            call,
-            true,
-        )
-        .await
-    };
-    if let Err(err) = drained {
-        match err {
-            DrainError::Transport => return Status::unavailable("transport closed during stream"),
-            DrainError::Producer(producer) => status = producer,
+    #[cfg(feature = "grpc-web")]
+    async fn web_trailers(
+        &self,
+        send: &mut backend::SendStream,
+        mode: crate::web::Mode,
+        text: &mut crate::web::TextEncoder,
+        mut status: Status,
+        trailers: Metadata,
+    ) -> Status {
+        if status.is_ok() && !trailers.is_empty() {
+            *status.metadata_mut() = trailers;
         }
-    }
-    if let Some(at) = deadline {
-        if status.is_ok() && tokio::time::Instant::now() >= at {
-            status = Status::deadline_exceeded();
+        if let Some(tap) = &self.binlog {
+            tap.log_trailer(status.metadata(), &status);
         }
-    }
-    if status.is_ok() && !ok_trailers.is_empty() {
-        *status.metadata_mut() = ok_trailers;
-    }
-    if let Some(tap) = tap {
-        tap.log_trailer(status.metadata(), &status);
-    }
-    super::deadline::before_commit(call).await;
-    call.deadline.web_frame_started();
-    match crate::web::send_trailers(&mut send, web.mode, &mut text, &status, wire.send_buffer).await
-    {
-        Ok(()) => {
-            call.deadline.web_frame_finished();
-            status
-        }
-        Err(error) => error,
-    }
-}
-
-#[cfg(feature = "grpc-web")]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "internal stream write helper with observer and options"
-)]
-pub(crate) async fn drain_to_web_text<Resp: CodecMessage + Send>(
-    stream: &mut Streaming<Resp>,
-    send: &mut backend::SendStream,
-    web: crate::web::Mode,
-    text: &mut crate::web::TextEncoder,
-    wire: Wire,
-    envelope: Option<bool>,
-    prefer_gzip: bool,
-    peer_accepts_gzip: bool,
-    peer_accepts_deflate: bool,
-    #[cfg(feature = "zstd")] peer_accepts_zstd: bool,
-    budget: &ByteBudgetTracker,
-    observer: Option<&dyn LifecycleObserver>,
-    call_labels: &CallLabels<'_>,
-    tap: Option<crate::binlog::CallLogger>,
-    channelz_socket: Option<crate::channelz::SocketId>,
-    call: &CancelFlag,
-) -> Result<(), DrainError> {
-    let negotiated = preferred_codec(
-        wire.send_codec,
-        peer_accepts_gzip,
-        peer_accepts_deflate,
-        #[cfg(feature = "zstd")]
-        peer_accepts_zstd,
-    );
-    let channelz_entry = channelz_socket.and_then(crate::channelz::socket_entry);
-    loop {
-        super::deadline::before_commit(call).await;
-        let item = tokio::select! {
-            biased;
-            reset = poll_fn(|cx| send.poll_reset(cx)) => {
-                drop(reset);
-                return Err(DrainError::Transport);
+        before_commit(&self.call).await;
+        self.call.deadline.web_frame_started();
+        match crate::web::send_trailers(send, mode, text, &status, self.wire.send_buffer).await {
+            Ok(()) => {
+                self.call.deadline.web_frame_finished();
+                status
             }
-            item = stream.next_framed() => item,
-        };
-        let item = match item {
-            Ok(Some(item)) => item,
-            Ok(None) => break,
-            Err(status) => return Err(DrainError::Producer(status)),
-        };
-        let codec = select_stream_codec(item.compressed, envelope, prefer_gzip, negotiated);
-        let frame = encode_msg(&item.message, codec, wire.limits, wire.gzip_level)
-            .map_err(DrainError::Producer)?;
-        let permit = budget
-            .acquire(frame.total_len())
-            .map_err(DrainError::Producer)?;
-        if let Some(tap) = &tap {
-            tap.log_written_frame(&frame);
+            Err(error) => error,
         }
-        if let Some(obs) = observer {
-            obs.on_bytes_sent(call_labels, frame.total_len());
-        }
-        if let Some(entry) = &channelz_entry {
-            entry.add_messages(true, 1);
-        }
-        super::deadline::before_commit(call).await;
-        call.deadline.web_frame_started();
-        crate::web::send_frame(send, web, text, frame, wire.send_buffer)
-            .await
-            .map_err(|_| DrainError::Transport)?;
-        call.deadline.web_frame_finished();
-        drop(permit);
     }
-    Ok(())
+
+    #[cfg(feature = "grpc-web")]
+    async fn drain_to_web_text<Resp: CodecMessage + Send>(
+        &self,
+        stream: &mut Streaming<Resp>,
+        send: &mut backend::SendStream,
+        web: crate::web::Mode,
+        text: &mut crate::web::TextEncoder,
+        envelope: Option<bool>,
+        call_labels: &CallLabels<'_>,
+    ) -> Result<(), DrainError> {
+        let call = &self.call;
+        let wire = self.wire;
+        let channelz_entry = self.channelz_socket.and_then(crate::channelz::socket_entry);
+        loop {
+            before_commit(call).await;
+            let item = tokio::select! {
+                biased;
+                reset = poll_fn(|cx| send.poll_reset(cx)) => {
+                    drop(reset);
+                    return Err(DrainError::Transport);
+                }
+                item = stream.next_framed() => item,
+            };
+            let item = match item {
+                Ok(Some(item)) => item,
+                Ok(None) => break,
+                Err(status) => return Err(DrainError::Producer(status)),
+            };
+            let codec =
+                select_stream_codec(item.compressed, envelope, self.prefer_gzip, self.negotiated);
+            let frame = encode_msg(&item.message, codec, wire.limits, wire.gzip_level)
+                .map_err(DrainError::Producer)?;
+            let permit = self
+                .budget
+                .acquire(frame.total_len())
+                .map_err(DrainError::Producer)?;
+            if let Some(tap) = &self.binlog {
+                tap.log_written_frame(&frame);
+            }
+            if let Some(obs) = &self.observer {
+                obs.on_bytes_sent(call_labels, frame.total_len());
+            }
+            if let Some(entry) = &channelz_entry {
+                entry.add_messages(true, 1);
+            }
+            before_commit(call).await;
+            call.deadline.web_frame_started();
+            crate::web::send_frame(send, web, text, frame, wire.send_buffer)
+                .await
+                .map_err(|_| DrainError::Transport)?;
+            call.deadline.web_frame_finished();
+            drop(permit);
+        }
+        Ok(())
+    }
+
+    /// Copy every message from `stream` onto `send`, batching each burst.
+    async fn drain_to_wire<Resp: CodecMessage + Send>(
+        &self,
+        stream: &mut Streaming<Resp>,
+        send: &mut backend::SendStream,
+        envelope: Option<bool>,
+        call_labels: &CallLabels<'_>,
+        web: bool,
+    ) -> Result<(), DrainError> {
+        let call = &self.call;
+        let mut wire = self.wire;
+        wire.send_codec = self.negotiated.unwrap_or_default();
+        let mut batch = OutBatch::new(wire);
+        if let Some(tap) = &self.binlog {
+            batch.set_tap(tap.clone());
+        }
+        // One map lookup for the whole response. Each encoded message then
+        // touches the entry's atomics.
+        let channelz_entry = self.channelz_socket.and_then(crate::channelz::socket_entry);
+        let mut items = Vec::with_capacity(stream.initial_batch_capacity(OutBatch::BURST));
+        let mut batch_permit = crate::limits::BytePermit::empty();
+        let mut interactive = false;
+        loop {
+            before_commit(call).await;
+            items.clear();
+            let initial_taken = stream.try_recv_many(&mut items, OutBatch::BURST);
+            let initial_taken = if initial_taken > 0 {
+                initial_taken
+            } else {
+                // A client RST while we wait for the next message must abort: a
+                // producer that is itself waiting (Health Watch, a timer) will not
+                // send, so the write path would never see the reset.
+                let n = tokio::select! {
+                    biased;
+                    reset = poll_fn(|cx| send.poll_reset(cx)) => {
+                        drop(reset);
+                        return Err(DrainError::Transport);
+                    }
+                    n = stream.recv_many(&mut items, OutBatch::BURST) => n,
+                };
+                if n == 0 {
+                    break;
+                }
+                n
+            };
+            if initial_taken > 1 {
+                interactive = false;
+            }
+            let mut seen_in_batch = initial_taken;
+            let mut yielded = false;
+            loop {
+                let mut ready = items.drain(..);
+                while let Some(item) = ready.next() {
+                    let ready_messages = ready.len() + 1;
+                    let mut item = match item {
+                        Ok(item) => item,
+                        Err(status) => {
+                            let status = consume_item_error(status);
+                            return flush_queued_before_error(
+                                &mut batch,
+                                send,
+                                &mut batch_permit,
+                                status,
+                                call,
+                                web,
+                            )
+                            .await;
+                        }
+                    };
+                    item.compressed = select_stream_codec(
+                        item.compressed,
+                        envelope,
+                        self.prefer_gzip,
+                        self.negotiated,
+                    )
+                    .is_some();
+                    let encoded_len = item.message.encoded_len();
+                    let frame_len = match checked_budget_frame_len(encoded_len, wire.limits) {
+                        Ok(len) => len,
+                        Err(status) => {
+                            return flush_queued_before_error(
+                                &mut batch,
+                                send,
+                                &mut batch_permit,
+                                status,
+                                call,
+                                web,
+                            )
+                            .await;
+                        }
+                    };
+                    if batch.needs_reclaim_flush() {
+                        wait_reclaim_drain(&mut batch, send, call).await?;
+                    }
+                    if let Err(status) = self.budget.acquire_into(&mut batch_permit, frame_len) {
+                        return flush_queued_before_error(
+                            &mut batch,
+                            send,
+                            &mut batch_permit,
+                            status,
+                            call,
+                            web,
+                        )
+                        .await;
+                    }
+                    if let Err(status) =
+                        batch.encode_ready_with_len(item, encoded_len, ready_messages)
+                    {
+                        return flush_queued_before_error(
+                            &mut batch,
+                            send,
+                            &mut batch_permit,
+                            status,
+                            call,
+                            web,
+                        )
+                        .await;
+                    }
+                    if let Some(obs) = &self.observer {
+                        obs.on_bytes_sent(call_labels, frame_len);
+                    }
+                    if let Some(entry) = &channelz_entry {
+                        entry.add_messages(true, 1);
+                    }
+                    if batch.is_full() {
+                        flush_batch(&mut batch, send, call, web).await?;
+                        batch_permit = crate::limits::BytePermit::empty();
+                    }
+                }
+                drop(ready);
+                if batch.is_full() || stream.producer_finished() {
+                    break;
+                }
+                let newly_drained = stream.try_recv_many(&mut items, OutBatch::BURST);
+                if newly_drained > 0 {
+                    seen_in_batch += newly_drained;
+                    interactive = false;
+                    continue;
+                }
+                if !yielded && (seen_in_batch > 1 || !interactive) {
+                    yielded = true;
+                    let_producer_catch_up().await;
+                    let caught_up = stream.try_recv_many(&mut items, OutBatch::BURST);
+                    if caught_up > 0 {
+                        seen_in_batch += caught_up;
+                        interactive = false;
+                        continue;
+                    }
+                    if seen_in_batch == 1 {
+                        interactive = true;
+                    }
+                }
+                break;
+            }
+            if !batch.is_full() {
+                flush_batch(&mut batch, send, call, web).await?;
+                batch_permit = crate::limits::BytePermit::empty();
+            }
+        }
+        flush_batch(&mut batch, send, call, web).await?;
+        drop(batch_permit);
+        Ok(())
+    }
 }
 
 /// Why a stream stopped before its clean end.
-pub(crate) enum DrainError {
+enum DrainError {
     /// The wire is gone, so no status can be delivered.
     Transport,
     /// The handler ended the stream with a status.
@@ -924,7 +856,7 @@ async fn flush_batch(
     call: &CancelFlag,
     web: bool,
 ) -> Result<(), DrainError> {
-    super::deadline::before_commit(call).await;
+    before_commit(call).await;
     if web {
         call.deadline.web_frame_started();
     }
@@ -943,7 +875,7 @@ async fn wait_reclaim_drain(
     if !batch.needs_reclaim_flush() {
         return Ok(());
     }
-    super::deadline::before_commit(call).await;
+    before_commit(call).await;
     poll_fn(|cx| {
         if send.poll_reset(cx).is_ready() {
             return Poll::Ready(Err(DrainError::Transport));
@@ -951,7 +883,7 @@ async fn wait_reclaim_drain(
         send.poll_send_drained(cx).map(Ok)
     })
     .await?;
-    super::deadline::before_commit(call).await;
+    before_commit(call).await;
     Ok(())
 }
 
@@ -976,186 +908,6 @@ async fn flush_queued_before_error(
     flush_batch(batch, send, call, web).await?;
     *batch_permit = crate::limits::BytePermit::empty();
     Err(DrainError::Producer(status))
-}
-
-/// Copy every message from `stream` onto `send`, batching each burst.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "internal stream drain helper with observer and options"
-)]
-pub(crate) async fn drain_to_wire<Resp: CodecMessage + Send>(
-    stream: &mut Streaming<Resp>,
-    send: &mut backend::SendStream,
-    mut wire: Wire,
-    envelope: Option<bool>,
-    prefer_gzip: bool,
-    peer_accepts_gzip: bool,
-    peer_accepts_deflate: bool,
-    #[cfg(feature = "zstd")] peer_accepts_zstd: bool,
-    budget: &ByteBudgetTracker,
-    observer: Option<&dyn LifecycleObserver>,
-    call_labels: &CallLabels<'_>,
-    tap: Option<crate::binlog::CallLogger>,
-    channelz_socket: Option<crate::channelz::SocketId>,
-    call: &CancelFlag,
-    web: bool,
-) -> Result<(), DrainError> {
-    // Negotiated once per response: every frame shares the `grpc-encoding`
-    // the headers advertised, so per-message selection only decides the
-    // Compressed-Flag.
-    let negotiated = preferred_codec(
-        wire.send_codec,
-        peer_accepts_gzip,
-        peer_accepts_deflate,
-        #[cfg(feature = "zstd")]
-        peer_accepts_zstd,
-    );
-    wire.send_codec = negotiated.unwrap_or_default();
-    let mut batch = OutBatch::new(wire);
-    if let Some(tap) = tap {
-        batch.set_tap(tap);
-    }
-    // One map lookup for the whole response. Each encoded message then
-    // touches the entry's atomics.
-    let channelz_entry = channelz_socket.and_then(crate::channelz::socket_entry);
-    let mut items = Vec::with_capacity(stream.initial_batch_capacity(OutBatch::BURST));
-    let mut batch_permit = crate::limits::BytePermit::empty();
-    let mut interactive = false;
-    loop {
-        super::deadline::before_commit(call).await;
-        items.clear();
-        let initial_taken = stream.try_recv_many(&mut items, OutBatch::BURST);
-        let initial_taken = if initial_taken > 0 {
-            initial_taken
-        } else {
-            // A client RST while we wait for the next message must abort: a
-            // producer that is itself waiting (Health Watch, a timer) will not
-            // send, so the write path would never see the reset.
-            let n = tokio::select! {
-                biased;
-                reset = poll_fn(|cx| send.poll_reset(cx)) => {
-                    drop(reset);
-                    return Err(DrainError::Transport);
-                }
-                n = stream.recv_many(&mut items, OutBatch::BURST) => n,
-            };
-            if n == 0 {
-                break;
-            }
-            n
-        };
-        if initial_taken > 1 {
-            interactive = false;
-        }
-        let mut seen_in_batch = initial_taken;
-        let mut yielded = false;
-        loop {
-            let mut ready = items.drain(..);
-            while let Some(item) = ready.next() {
-                let ready_messages = ready.len() + 1;
-                let mut item = match item {
-                    Ok(item) => item,
-                    Err(status) => {
-                        let status = consume_item_error(status);
-                        return flush_queued_before_error(
-                            &mut batch,
-                            send,
-                            &mut batch_permit,
-                            status,
-                            call,
-                            web,
-                        )
-                        .await;
-                    }
-                };
-                item.compressed =
-                    select_stream_codec(item.compressed, envelope, prefer_gzip, negotiated)
-                        .is_some();
-                let encoded_len = item.message.encoded_len();
-                let frame_len = match checked_budget_frame_len(encoded_len, wire.limits) {
-                    Ok(len) => len,
-                    Err(status) => {
-                        return flush_queued_before_error(
-                            &mut batch,
-                            send,
-                            &mut batch_permit,
-                            status,
-                            call,
-                            web,
-                        )
-                        .await;
-                    }
-                };
-                if batch.needs_reclaim_flush() {
-                    wait_reclaim_drain(&mut batch, send, call).await?;
-                }
-                if let Err(status) = budget.acquire_into(&mut batch_permit, frame_len) {
-                    return flush_queued_before_error(
-                        &mut batch,
-                        send,
-                        &mut batch_permit,
-                        status,
-                        call,
-                        web,
-                    )
-                    .await;
-                }
-                if let Err(status) = batch.encode_ready_with_len(item, encoded_len, ready_messages)
-                {
-                    return flush_queued_before_error(
-                        &mut batch,
-                        send,
-                        &mut batch_permit,
-                        status,
-                        call,
-                        web,
-                    )
-                    .await;
-                }
-                if let Some(obs) = observer {
-                    obs.on_bytes_sent(call_labels, frame_len);
-                }
-                if let Some(entry) = &channelz_entry {
-                    entry.add_messages(true, 1);
-                }
-                if batch.is_full() {
-                    flush_batch(&mut batch, send, call, web).await?;
-                    batch_permit = crate::limits::BytePermit::empty();
-                }
-            }
-            drop(ready);
-            if batch.is_full() || stream.producer_finished() {
-                break;
-            }
-            let newly_drained = stream.try_recv_many(&mut items, OutBatch::BURST);
-            if newly_drained > 0 {
-                seen_in_batch += newly_drained;
-                interactive = false;
-                continue;
-            }
-            if !yielded && (seen_in_batch > 1 || !interactive) {
-                yielded = true;
-                let_producer_catch_up().await;
-                let caught_up = stream.try_recv_many(&mut items, OutBatch::BURST);
-                if caught_up > 0 {
-                    seen_in_batch += caught_up;
-                    interactive = false;
-                    continue;
-                }
-                if seen_in_batch == 1 {
-                    interactive = true;
-                }
-            }
-            break;
-        }
-        if !batch.is_full() {
-            flush_batch(&mut batch, send, call, web).await?;
-            batch_permit = crate::limits::BytePermit::empty();
-        }
-    }
-    flush_batch(&mut batch, send, call, web).await?;
-    drop(batch_permit);
-    Ok(())
 }
 
 #[cfg(test)]
