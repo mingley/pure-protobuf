@@ -79,6 +79,63 @@ fn nested_maps_resolve_singular_repeated_map_and_oneof_children() {
 }
 
 #[test]
+fn nested_messages_keep_the_pool_when_detached() {
+    let parent = decode(
+        r#"{"children":[{"states":{"a":"READY"}}],"byName":{"b":{}},"selected":{}}"#,
+        false,
+    )
+    .unwrap();
+    let pool = Arc::downgrade(parent.pool().unwrap());
+    let children = [
+        message(parent.get_repeated(2).unwrap().first().unwrap()).clone(),
+        message(map_value(&parent, 3, "b")).clone(),
+        message(parent.get_singular(4).unwrap()).clone(),
+    ];
+    drop(parent);
+    for child in &children {
+        assert!(Arc::ptr_eq(child.pool().unwrap(), &pool.upgrade().unwrap()));
+    }
+    assert_eq!(map_value(&children[0], 4, "a"), &Value::Enum(1));
+    drop(children);
+    assert!(pool.upgrade().is_none());
+}
+
+#[test]
+fn repeated_enum_names_resolve_from_a_link_or_the_pool() {
+    let pool = pool();
+    let state = pool.get_enum("json_nested.State").unwrap();
+    for (linked, pool) in [(Some(state), None), (None, Some(pool))] {
+        let mut field = FieldDescriptor::new(
+            "states",
+            1,
+            FieldType::Enum,
+            Cardinality::Repeated,
+            Presence::Explicit,
+        );
+        field.type_name = Some(".json_nested.State".into());
+        field.enum_ty = linked;
+        let desc = Arc::new(
+            MessageDescriptor::builder("manual.Batch")
+                .field(field)
+                .build(),
+        );
+        let read = |ignore| {
+            DynamicMessage::from_json_with_pool(
+                desc.clone(),
+                pool.clone(),
+                r#"{"states":["READY","UNKNOWN_NAME",0,"READY"]}"#,
+                ignore,
+            )
+        };
+        assert!(read(false).is_err());
+        assert_eq!(
+            read(true).unwrap().get_repeated(1).unwrap(),
+            [Value::Enum(1), Value::Enum(0), Value::Enum(1)]
+        );
+    }
+}
+
+#[test]
 fn recursive_and_imported_map_values_use_resolved_children() {
     let parsed = decode(
         r#"{"child":{"descendants":{"left":{"descendants":{"right":{"numbers":{"x":11}}}}},"imported":{"foreign":{"numbers":{"y":13}}},"states":{"ready":"READY"}}}"#,

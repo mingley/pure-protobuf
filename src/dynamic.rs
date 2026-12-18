@@ -862,10 +862,11 @@ impl DescriptorPool {
     }
 
     pub fn get_enum(&self, full_name: &str) -> Option<Arc<EnumDescriptor>> {
-        self.inner
-            .enums
-            .get(full_name.trim_start_matches('.'))
-            .cloned()
+        self.enum_ref(full_name).cloned()
+    }
+
+    pub(crate) fn enum_ref(&self, full_name: &str) -> Option<&Arc<EnumDescriptor>> {
+        self.inner.enums.get(full_name.trim_start_matches('.'))
     }
 
     /// Compiled parse table for `desc` (PK-18).
@@ -1239,6 +1240,14 @@ pub struct DynamicMessage {
     unknown: UnknownFields,
 }
 
+fn clear_siblings(fields: &mut BTreeMap<u32, FieldValue>, number: u32, members: &[u32]) {
+    for other in members {
+        if *other != number {
+            fields.remove(other);
+        }
+    }
+}
+
 impl PartialEq for DynamicMessage {
     fn eq(&self, other: &Self) -> bool {
         self.desc.full_name == other.desc.full_name
@@ -1347,21 +1356,19 @@ impl DynamicMessage {
     }
 
     pub fn set(&mut self, number: u32, value: Value) {
-        // Borrow the descriptor through a local `Arc` so clearing oneof
-        // siblings needs no per-call member-vector clone.
-        let desc = self.desc.clone();
-        if let Some(field) = desc.field(number) {
-            if let Some(idx) = field.oneof_index {
-                if let Some(members) = desc.oneofs.get(idx as usize) {
-                    for n in members {
-                        if *n != number {
-                            self.fields.remove(n);
-                        }
-                    }
-                }
-            }
-        }
+        self.clear_oneof_siblings(number);
         self.fields.insert(number, FieldValue::Singular(value));
+    }
+
+    fn clear_oneof_siblings(&mut self, number: u32) {
+        if let Some(members) = self
+            .desc
+            .field(number)
+            .and_then(|field| field.oneof_index)
+            .and_then(|index| self.desc.oneofs.get(index as usize))
+        {
+            clear_siblings(&mut self.fields, number, members);
+        }
     }
 
     /// Unknown-field sink for the table-driven parse loop.
@@ -1378,11 +1385,7 @@ impl DynamicMessage {
 
     pub(crate) fn clear_prepared_oneof(&mut self, number: u32, oneof: Option<&[u32]>) {
         if let Some(members) = oneof {
-            for other in members {
-                if *other != number {
-                    self.fields.remove(other);
-                }
-            }
+            clear_siblings(&mut self.fields, number, members);
         }
     }
 
@@ -1621,18 +1624,7 @@ impl DynamicMessage {
                     {
                         continue;
                     }
-                    if let Some(members) = self
-                        .desc
-                        .field(*n)
-                        .and_then(|field| field.oneof_index)
-                        .and_then(|index| self.desc.oneofs.get(index as usize))
-                    {
-                        for member in members {
-                            if member != n {
-                                self.fields.remove(member);
-                            }
-                        }
-                    }
+                    self.clear_oneof_siblings(*n);
 
                     if let Value::Message(child) = value {
                         if let Some(FieldValue::Singular(Value::Message(dst))) =

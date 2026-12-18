@@ -297,7 +297,8 @@ pub(crate) fn decode(
     // Well-known types have custom JSON shapes. Empty uses the ordinary
     // representation inside Any, so it isn't included in is_wkt.
     if desc.full_name == "google.protobuf.Empty" || is_wkt(&desc.full_name) {
-        return decode_message(desc, &parse_json_no_dup(json)?, ignore_unknown, pool);
+        let value = parse_json_no_dup(json)?;
+        return decode_message(desc, &value, ignore_unknown, pool.as_ref());
     }
     let mut msg = DynamicMessage::new(desc.clone());
     let mut de = serde_json::Deserializer::from_str(json);
@@ -362,13 +363,7 @@ impl<'de> Visitor<'de> for RootMessage<'_> {
         let mut oneofs = JsonMap::new();
         let mut pending = None;
         let mut decode = |field: &FieldDescriptor, value: &Json| {
-            decode_into(
-                self.msg,
-                field,
-                value,
-                self.ignore_unknown,
-                self.pool.cloned(),
-            )
+            decode_into(self.msg, field, value, self.ignore_unknown, self.pool)
         };
         while let Some(key) = next {
             // Resolve early only when we may skip materializing a value.
@@ -711,11 +706,13 @@ fn map_key_json(k: &MapKeyValue) -> String {
     }
 }
 
+// Borrow the pool throughout the read. Only messages that retain it need
+// another handle, regardless of the number of fields or repeated values.
 fn decode_message(
     desc: Arc<MessageDescriptor>,
     v: &Json,
     ignore_unknown: bool,
-    pool: Option<Arc<DescriptorPool>>,
+    pool: Option<&Arc<DescriptorPool>>,
 ) -> Result<DynamicMessage, ParseError> {
     match desc.full_name.as_str() {
         "google.protobuf.Timestamp" => return decode_timestamp(desc, v),
@@ -741,9 +738,6 @@ fn decode_message(
         .as_object()
         .ok_or_else(|| ParseError::new("json message must be an object"))?;
     let mut msg = DynamicMessage::new(desc.clone());
-    if let Some(p) = pool.clone() {
-        msg.set_pool(p);
-    }
     let mut seen = SeenFields::default();
     for (key, val) in obj {
         let Some(field) = desc.field_by_name(key) else {
@@ -755,7 +749,10 @@ fn decode_message(
         if !seen.insert(field.number) {
             return Err(ParseError::new("duplicate json field"));
         }
-        decode_into(&mut msg, field, val, ignore_unknown, pool.clone())?;
+        decode_into(&mut msg, field, val, ignore_unknown, pool)?;
+    }
+    if let Some(p) = pool {
+        msg.set_pool(p.clone());
     }
     Ok(msg)
 }
@@ -765,7 +762,7 @@ fn decode_into(
     field: &FieldDescriptor,
     val: &Json,
     ignore_unknown: bool,
-    pool: Option<Arc<DescriptorPool>>,
+    pool: Option<&Arc<DescriptorPool>>,
 ) -> Result<(), ParseError> {
     if val.is_null() {
         if field.field_type == FieldType::Enum
@@ -788,8 +785,7 @@ fn decode_into(
                 .is_some_and(|n| n.trim_start_matches('.') == "google.protobuf.Value")
         {
             let mut inner = DynamicMessage::new(
-                field_message_desc(field, pool.as_ref())
-                    .map_err(|_| ParseError::new("unresolved Value"))?,
+                field_message_desc(field, pool).map_err(|_| ParseError::new("unresolved Value"))?,
             );
             inner.set(1, Value::Enum(0));
             msg.set(field.number, Value::Message(inner));
@@ -812,8 +808,8 @@ fn decode_into(
         let obj = val
             .as_object()
             .ok_or_else(|| ParseError::new("json map must be an object"))?;
-        let entry = field_message_desc(field, pool.as_ref())
-            .map_err(|_| ParseError::new("map missing entry"))?;
+        let entry =
+            field_message_desc(field, pool).map_err(|_| ParseError::new("map missing entry"))?;
         let kf = entry
             .field(1)
             .ok_or_else(|| ParseError::new("map missing key"))?;
@@ -822,9 +818,8 @@ fn decode_into(
             .ok_or_else(|| ParseError::new("map missing value"))?;
         for (k, v) in obj {
             let key = parse_map_key(kf.field_type, k)?;
-            match decode_leaf(vf, v, ignore_unknown, pool.clone())? {
-                Some(value) => msg.insert_map(field.number, key, value),
-                None => continue,
+            if let Some(value) = decode_leaf(vf, v, ignore_unknown, pool)? {
+                msg.insert_map(field.number, key, value);
             }
         }
         return Ok(());
@@ -834,9 +829,8 @@ fn decode_into(
             .as_array()
             .ok_or_else(|| ParseError::new("json repeated must be an array"))?;
         for item in arr {
-            match decode_leaf(field, item, ignore_unknown, pool.clone())? {
-                Some(v) => msg.push(field.number, v),
-                None => continue,
+            if let Some(value) = decode_leaf(field, item, ignore_unknown, pool)? {
+                msg.push(field.number, value);
             }
         }
         return Ok(());
@@ -851,7 +845,7 @@ fn decode_leaf(
     field: &FieldDescriptor,
     val: &Json,
     ignore_unknown: bool,
-    pool: Option<Arc<DescriptorPool>>,
+    pool: Option<&Arc<DescriptorPool>>,
 ) -> Result<Option<Value>, ParseError> {
     Ok(Some(match field.field_type {
         FieldType::Double => Value::Double(json_as_f64(val)?),
@@ -880,7 +874,7 @@ fn decode_leaf(
             .as_slice(),
         )),
         FieldType::Enum => {
-            let Some(n) = parse_enum(field, val, ignore_unknown, pool.as_ref())? else {
+            let Some(n) = parse_enum(field, val, ignore_unknown, pool)? else {
                 return Ok(None);
             };
             Value::Enum(n)
@@ -888,7 +882,7 @@ fn decode_leaf(
         FieldType::Message | FieldType::Group => {
             // Pool descriptors contain the resolved map and enum metadata;
             // embedded descriptors can still be first-pass snapshots.
-            let desc = field_message_desc(field, pool.as_ref())?;
+            let desc = field_message_desc(field, pool)?;
             Value::Message(decode_message(desc, val, ignore_unknown, pool)?)
         }
     }))
@@ -900,28 +894,18 @@ fn parse_enum(
     ignore_unknown: bool,
     pool: Option<&Arc<DescriptorPool>>,
 ) -> Result<Option<i32>, ParseError> {
-    if let Some(s) = val.as_str() {
-        let en = field.enum_ty.clone().or_else(|| {
-            field
-                .type_name
-                .as_deref()
-                .and_then(|tn| pool.and_then(|p| p.get_enum(tn.trim_start_matches('.'))))
-        });
-        if let Some(en) = en {
-            if let Some(n) = en.names.get(s) {
-                return Ok(Some(*n));
-            }
-            if ignore_unknown {
-                return Ok(None);
-            }
-            return Err(ParseError::owned(format!("unknown enum {s}")));
-        }
-        if ignore_unknown {
-            return Ok(None);
-        }
-        return Err(ParseError::owned(format!("unknown enum {s}")));
+    let Some(name) = val.as_str() else {
+        return Ok(Some(json_as_i64(val)? as i32));
+    };
+    let number = field
+        .enum_ty
+        .as_ref()
+        .or_else(|| pool?.enum_ref(field.type_name.as_deref()?))
+        .and_then(|en| en.names.get(name).copied());
+    if number.is_none() && !ignore_unknown {
+        return Err(ParseError::new("unknown enum"));
     }
-    Ok(Some(json_as_i64(val)? as i32))
+    Ok(number)
 }
 
 fn parse_map_key(ty: FieldType, s: &str) -> Result<MapKeyValue, ParseError> {
@@ -1339,7 +1323,7 @@ fn encode_struct(msg: &DynamicMessage) -> Result<Json, SerializeError> {
 fn decode_struct(
     desc: Arc<MessageDescriptor>,
     v: &Json,
-    pool: Option<Arc<DescriptorPool>>,
+    pool: Option<&Arc<DescriptorPool>>,
 ) -> Result<DynamicMessage, ParseError> {
     let obj = v
         .as_object()
@@ -1350,13 +1334,10 @@ fn decode_struct(
         .and_then(|f| f.message.as_ref())
         .and_then(|entry| entry.field(2))
         .and_then(|vf| vf.message.clone())
-        .or_else(|| {
-            pool.as_ref()
-                .and_then(|p| p.get_message("google.protobuf.Value"))
-        });
+        .or_else(|| pool?.get_message("google.protobuf.Value"));
     if let Some(vd) = value_desc {
         for (k, val) in obj {
-            let inner = decode_message(vd.clone(), val, true, pool.clone())?;
+            let inner = decode_message(vd.clone(), val, true, pool)?;
             msg.insert_map(
                 1,
                 MapKeyValue::String(ProtoString::from(k.as_str())),
@@ -1397,7 +1378,7 @@ fn encode_proto_value(msg: &DynamicMessage) -> Result<Json, SerializeError> {
 fn decode_proto_value(
     desc: Arc<MessageDescriptor>,
     v: &Json,
-    pool: Option<Arc<DescriptorPool>>,
+    pool: Option<&Arc<DescriptorPool>>,
 ) -> Result<DynamicMessage, ParseError> {
     let mut msg = DynamicMessage::new(desc);
     match v {
@@ -1414,12 +1395,9 @@ fn decode_proto_value(
                 .descriptor()
                 .field(5)
                 .and_then(|f| f.message.clone())
-                .or_else(|| {
-                    pool.as_ref()
-                        .and_then(|p| p.get_message("google.protobuf.Struct"))
-                });
+                .or_else(|| pool?.get_message("google.protobuf.Struct"));
             if let Some(d) = d {
-                msg.set(5, Value::Message(decode_message(d, v, true, pool.clone())?));
+                msg.set(5, Value::Message(decode_message(d, v, true, pool)?));
             }
         }
         Json::Array(_) => {
@@ -1427,10 +1405,7 @@ fn decode_proto_value(
                 .descriptor()
                 .field(6)
                 .and_then(|f| f.message.clone())
-                .or_else(|| {
-                    pool.as_ref()
-                        .and_then(|p| p.get_message("google.protobuf.ListValue"))
-                });
+                .or_else(|| pool?.get_message("google.protobuf.ListValue"));
             if let Some(d) = d {
                 msg.set(6, Value::Message(decode_message(d, v, true, pool)?));
             }
@@ -1454,21 +1429,21 @@ fn encode_list_value(msg: &DynamicMessage) -> Result<Json, SerializeError> {
 fn decode_list_value(
     desc: Arc<MessageDescriptor>,
     v: &Json,
-    pool: Option<Arc<DescriptorPool>>,
+    pool: Option<&Arc<DescriptorPool>>,
 ) -> Result<DynamicMessage, ParseError> {
     let arr = v
         .as_array()
         .ok_or_else(|| ParseError::new("list must be array"))?;
     let mut msg = DynamicMessage::new(desc.clone());
-    let vd = desc.field(1).and_then(|f| f.message.clone()).or_else(|| {
-        pool.as_ref()
-            .and_then(|p| p.get_message("google.protobuf.Value"))
-    });
+    let vd = desc
+        .field(1)
+        .and_then(|f| f.message.clone())
+        .or_else(|| pool?.get_message("google.protobuf.Value"));
     if let Some(vd) = vd {
         for item in arr {
             msg.push(
                 1,
-                Value::Message(decode_message(vd.clone(), item, true, pool.clone())?),
+                Value::Message(decode_message(vd.clone(), item, true, pool)?),
             );
         }
     }
@@ -1607,11 +1582,11 @@ fn is_wkt(name: &str) -> bool {
 fn decode_any(
     desc: Arc<MessageDescriptor>,
     v: &Json,
-    pool: Option<Arc<DescriptorPool>>,
+    pool: Option<&Arc<DescriptorPool>>,
 ) -> Result<DynamicMessage, ParseError> {
     let mut msg = DynamicMessage::new(desc);
-    if let Some(p) = pool.clone() {
-        msg.set_pool(p);
+    if let Some(p) = pool {
+        msg.set_pool(p.clone());
     }
     let Some(obj) = v.as_object() else {
         return Err(ParseError::new("any must be object"));
