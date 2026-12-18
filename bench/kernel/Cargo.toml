@@ -9,10 +9,20 @@ publish = false
 [[bin]]
 name = "kernel-bench"
 path = "driver.rs"
+required-features = ["native"]
+
+[[bin]]
+name = "records"
+path = "records.rs"
+required-features = ["records"]
 
 [features]
+default = ["native"]
+native = ["dep:protobuf"]
 count = []
+records = []
 
 [dependencies]
 libc = "0.2"
-protobuf = { package = "pbrs", path = "../..", default-features = false }
+protobuf = { package = "pbrs", path = "../..", default-features = false, optional = true }
+google = { package = "protobuf", version = "=4.35.1-release", optional = true }

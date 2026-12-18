@@ -10,6 +10,16 @@ out=${1:?new absolute output directory}
 
 mkdir -p "$out"
 protoc -Ibench/kernel --rust_out="$out" --rust_opt=experimental-codegen=enabled,kernel=upb batch.proto
+# Compile schema families separately because the two GoogleMessage1s
+# have the same Rust identifier. No generated source is patched.
+export RECORDS="$out/records"
+for file in message1_proto2 message1_proto3 message2; do
+    mkdir -p "$RECORDS/$file"
+    protoc -Ibench/corpora/google-messages/protos --rust_out="$RECORDS/$file" \
+        --rust_opt=experimental-codegen=enabled,kernel=upb "benchmarks/$file.proto"
+done
+protoc -Ibench/corpora/grpc-testing/protos --rust_out="$RECORDS" \
+    --rust_opt=experimental-codegen=enabled,kernel=upb src/proto/grpc/testing/messages.proto
 export BATCH_RS="$out/generated.rs" CARGO_TARGET_DIR="$out/target"
 {
     git rev-parse HEAD
@@ -30,11 +40,16 @@ build() {
     local role=$1
     local root=$2
     for suffix in '' -alloc; do
-        cargo build --locked --release --manifest-path "$root/bench/kernel/Cargo.toml" ${suffix:+--features count}
+        cargo build --locked --release --bin kernel-bench --manifest-path "$root/bench/kernel/Cargo.toml" ${suffix:+--features count}
         cp "$CARGO_TARGET_DIR/release/kernel-bench" "$out/$role$suffix"
     done
+    cargo build --locked --release --bin records --features records --manifest-path "$root/bench/kernel/Cargo.toml"
+    cp "$CARGO_TARGET_DIR/release/records" "$out/records-$role"
 }
 build current .
+cargo build --locked --release --bin records --no-default-features --features records,google \
+    --manifest-path bench/kernel/Cargo.toml
+cp "$CARGO_TARGET_DIR/release/records" "$out/records-google"
 if [[ -n ${2:-} ]]; then
     git rev-parse --verify "$2^{commit}" >> "$out/versions.txt"
     mkdir -p "$out/baseline/bench"

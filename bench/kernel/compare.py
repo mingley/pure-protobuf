@@ -57,40 +57,64 @@ def prepare(name, values, labels, single):
     return n, checksum
 
 
+def record_inputs():
+    fixtures = Path(__file__).resolve().parents[1] / "corpora" / "payloads"
+    for corpus, schemas in (("google-messages", ("gm1_proto2", "gm1_proto3", "gm2")),
+                            ("grpc-testing", ("request", "response"))):
+        for schema in schemas:
+            for tier in ("tiny", "typical"):
+                path = fixtures / corpus / schema / f"{tier}.bin"
+                n = max(8, min(512, 32768 // path.stat().st_size))
+                for op in ("parse", "clone", "encode", "forward"):
+                    yield f"{schema}_{tier}", op, n, [schema, op, str(path), str(n)]
+
+
+def batch_inputs():
+    for case in cases():
+        name = case[0]
+        n, checksum = prepare(*case)
+        for op in OPERATIONS:
+            yield name, op, n, [op, name, name + ".canonical", str(n), str(checksum)]
+
+
+def measure(inputs, prefix, peer, samples, alloc=None):
+    roles = (["base"] if Path(prefix + "base").is_file() else []) + ["current", peer]
+    rng = random.Random(7164)
+    print("Median CPU ns/op", *roles, flush=True)
+    for name, op, n, args in inputs:
+        if alloc is not None:
+            for role in roles:
+                totals = subprocess.check_output(["./" + prefix + role + "-alloc", *args])
+                calls, size = map(int, totals.split())
+                alloc.writerow([name, op, role, n, calls, size])
+        times = {role: [] for role in roles}
+        orders = list(itertools.permutations(roles))
+        orders *= 6 // len(orders)
+        rng.shuffle(orders)
+        for block, order in enumerate(orders):
+            for role in order:
+                output = subprocess.check_output(["./" + prefix + role, *args])
+                cpu, p50, p99 = map(int, output.split())
+                times[role].append(cpu / (256 * n))
+                samples.writerow([name, op, block, "-".join(order), role, n, cpu, p50, p99])
+        print(f"{name:18} {op:10}", *(f"{median(t):8.1f}" for t in times.values()), flush=True)
+
+
 def main(path):
     os.chdir(path)
     # Give C exactly the mini descriptor emitted by this version of protoc.
     source = Path("batch.u.pb.rs").read_text()
     (table,) = re.findall(r'build_mini_table\("([^"\\]+)"\)', source)
     Path("table").write_bytes(table.encode())
-    roles = (["base"] if Path("base").is_file() else []) + ["current", "upb"]
-    rng = random.Random(7164)
     with open("raw.csv", "x") as raw, open("alloc.csv", "x") as counts:
         samples = csv.writer(raw, lineterminator="\n")
         alloc = csv.writer(counts, lineterminator="\n")
         samples.writerow(["case", "operation", "block", "order", "role", "batch",
                           "cpu_ns", "batch_p50_ns", "batch_p99_ns"])
         alloc.writerow(["case", "operation", "role", "batch", "calls", "requested_bytes"])
-        print("Median CPU ns/op", *roles, flush=True)
-        for case in cases():
-            name = case[0]
-            n, checksum = prepare(*case)
-            for op in OPERATIONS:
-                args = [op, name, name + ".canonical", str(n), str(checksum)]
-                for role in roles:
-                    calls, size = subprocess.check_output(["./" + role + "-alloc", *args]).split()
-                    alloc.writerow([name, op, role, n, int(calls), int(size)])
-                times = {role: [] for role in roles}
-                orders = list(itertools.permutations(roles))
-                orders *= 6 // len(orders)
-                rng.shuffle(orders)
-                for block, order in enumerate(orders):
-                    for role in order:
-                        output = subprocess.check_output(["./" + role, *args])
-                        cpu, p50, p99 = map(int, output.split())
-                        times[role].append(cpu / (256 * n))
-                        samples.writerow([name, op, block, "-".join(order), role, n, cpu, p50, p99])
-                print(f"{name:14} {op:10}", *(f"{median(t):8.1f}" for t in times.values()), flush=True)
+        measure(batch_inputs(), "", "upb", samples, alloc)
+        # The Rust allocator can't see allocations performed by the C library.
+        measure(record_inputs(), "records-", "google", samples)
 
 
 if __name__ == "__main__":
