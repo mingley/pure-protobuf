@@ -1036,9 +1036,15 @@ async fn terminal_error_drop_returns_rpc_and_byte_permits_for_recovery() {
             .await
             .expect_err("missing status is terminal error"),
     );
-    // The documented RPC slot belongs to the received stream until Drop.
+    // Reapplying the same cap to a configured clone must preserve the
+    // original stream's charge, even after its final status was observed.
+    let clone = channel
+        .clone()
+        .service_config("{}")
+        .expect("service config")
+        .max_concurrent_rpcs(1);
     let rejected =
-        bounded(channel.unary::<HelloRequest, HelloReply>(UNARY, Request::new(request()))).await;
+        bounded(clone.unary::<HelloRequest, HelloReply>(UNARY, Request::new(request()))).await;
     assert_eq!(
         rejected
             .expect_err("live stream still owns its RPC slot")

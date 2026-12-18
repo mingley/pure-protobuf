@@ -1623,7 +1623,9 @@ impl super::Channel {
     /// (a well-behaved peer waits) and from [`crate::Server::max_concurrent_rpcs`]
     /// (the server refuses inbound). Distinct from [`Self::wait_for_ready`],
     /// which waits for a connection rather than refusing. Disabled by default.
-    /// Clones share the budget. Calling this twice replaces the cap.
+    /// Clones share the budget. Reapplying the same effective cap keeps
+    /// outstanding RPCs charged. A different cap starts a separate budget
+    /// for this handle and its future clones.
     /// Overlay: does not change how a dead slot is redialed.
     /// A server-streaming or bidi slot is held until the received
     /// [`Streaming`] is dropped.
@@ -1631,10 +1633,13 @@ impl super::Channel {
     /// Equivalent to [`ChannelConfig::max_concurrent_rpcs`].
     #[must_use]
     pub fn max_concurrent_rpcs(self, n: usize) -> Self {
-        let config = Arc::new(self.local.config.max_concurrent_rpcs(n));
-        let rpc_slots = pool::rpc_slots_from(*config);
+        let config = self.local.config.max_concurrent_rpcs(n);
+        if config.concurrent_rpc_limit() == self.concurrent_rpc_limit() {
+            return self;
+        }
+        let rpc_slots = pool::rpc_slots_from(config);
         self.with_local(|local| {
-            local.config = config;
+            local.config = Arc::new(config);
             local.rpc_slots = rpc_slots;
         })
     }
@@ -2145,6 +2150,30 @@ mod tests {
         assert!(dbg.contains("tls: false"), "{dbg}");
         assert!(dbg.contains("interceptors: 0"), "{dbg}");
         assert!(dbg.contains("response_interceptors: 0"), "{dbg}");
+    }
+
+    #[test]
+    fn only_a_different_effective_rpc_cap_starts_a_new_budget() {
+        use tokio::sync::Semaphore;
+
+        let channel = super::Channel::connect_lazy("127.0.0.1:9").expect("lazy");
+        let free = |ch: &super::Channel| {
+            ch.local
+                .rpc_slots
+                .as_ref()
+                .expect("cap")
+                .available_permits()
+        };
+        for (limit, alias) in [(1, 0), (Semaphore::MAX_PERMITS, usize::MAX)] {
+            let capped = channel.clone().max_concurrent_rpcs(limit);
+            let held = capped.take_rpc_slot().expect("admitted").expect("capped");
+            let reapplied = capped.clone().max_concurrent_rpcs(alias);
+            assert_eq!(free(&reapplied), limit - 1);
+            let changed = reapplied.clone().max_concurrent_rpcs(2);
+            assert_eq!(free(&changed), 2);
+            drop(held);
+            assert_eq!(free(&reapplied), limit);
+        }
     }
 
     #[test]
