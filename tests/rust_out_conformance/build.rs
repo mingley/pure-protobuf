@@ -142,4 +142,38 @@ fn add_extension_policies(modules: &mut String, upstream: &Path, out: &Path, pro
         }
     }
     modules.push_str("registry\n}\n");
+    #[cfg(feature = "formats")]
+    add_format_handlers(modules, &pool);
+}
+
+// Public rust_out emits no full-name trait. Provide it alongside each
+// top-level generated message, using the same canonical name for dispatch.
+#[cfg(feature = "formats")]
+fn add_format_handlers(modules: &mut String, pool: &protobuf::DescriptorPool) {
+    use std::fmt::Write as _;
+
+    let mut handlers = String::new();
+    for name in pool.collect_names() {
+        let host = pool.get_message(&name).unwrap();
+        let file = pool.get_file(&host.file_name).unwrap();
+        if name.rsplit_once('.').map_or("", |(scope, _)| scope) != file.package {
+            continue;
+        }
+        let (module, _) = SCHEMAS
+            .iter()
+            .find(|(_, input)| *input == host.file_name)
+            .expect("message must have a generated module");
+        let ty = format!("crate::{module}::{}", host.name);
+        writeln!(
+            modules,
+            "impl protobuf::MessageName for {ty} {{ const FULL_NAME: &'static str = {name:?}; }}"
+        )
+        .unwrap();
+        writeln!(handlers, "({name:?}, formats::roundtrip::<{ty}>),").unwrap();
+    }
+    writeln!(
+        modules,
+        "static FORMAT_HANDLERS: &[(&str, formats::Handler)] = &[{handlers}];"
+    )
+    .unwrap();
 }

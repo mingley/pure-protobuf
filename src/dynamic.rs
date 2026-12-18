@@ -3,8 +3,8 @@
 use crate::error::{ParseError, SerializeError};
 use crate::internal::SealedInternal;
 use crate::message::{
-    Clear, ClearAndParse, CopyFrom, MergeFrom, Message, MessageMut, MessageType, MessageView,
-    Serialize, TakeFrom,
+    Clear, ClearAndParse, CopyFrom, MergeFrom, Message, MessageMut, MessageName, MessageType,
+    MessageView, Serialize, TakeFrom,
 };
 use crate::proxied::{AsMut, AsView, IntoMut, IntoView, MutProxied, Proxied};
 use crate::string::{ProtoBytes, ProtoString};
@@ -1289,6 +1289,37 @@ impl DynamicMessage {
 
     pub(crate) fn raw_fields(&self) -> &BTreeMap<u32, FieldValue> {
         &self.fields
+    }
+
+    /// Convert a generated message using its protobuf full name in `pool`.
+    ///
+    /// This serializes once and parses the wire data with the selected schema.
+    /// Keep the pool for the lifetime of the application to reuse compiled
+    /// tables. The pool must contain a wire-compatible version of the message.
+    /// Bindings from Google's Rust generator can provide [`MessageName`] in
+    /// the crate defining the generated type.
+    pub fn from_message<M: Message + MessageName>(
+        pool: Arc<DescriptorPool>,
+        message: &M,
+    ) -> Result<Self, SerializeError> {
+        let desc = pool
+            .get_message(M::FULL_NAME)
+            .filter(|desc| desc.full_name == M::FULL_NAME)
+            .ok_or_else(|| SerializeError::new("missing message descriptor"))?;
+        Self::parse_with_pool(desc, Some(pool), &message.serialize()?)
+            .map_err(|_| SerializeError::new("message does not match descriptor"))
+    }
+
+    /// Convert to a generated message through its binary parser. The protobuf
+    /// full names must match even when two types share the same wire layout.
+    pub fn to_message<M: Message + MessageName>(&self) -> Result<M, ParseError> {
+        if self.desc.full_name != M::FULL_NAME {
+            return Err(ParseError::new("message name mismatch"));
+        }
+        let bytes = self
+            .serialize()
+            .map_err(|_| ParseError::new("message serialization"))?;
+        M::parse(&bytes)
     }
 
     /// Parse using the descriptor's linked types. Nonempty input compiles a field table per call.

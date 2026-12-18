@@ -185,36 +185,34 @@ printf '%s\\n' "$binary" >> fixture-runs
         (crate / "src").mkdir(parents=True)
         (crate / "Cargo.toml").write_text(
             '[workspace]\n[package]\nname="conformance-rust-out"\nversion="0.0.0"\nedition="2021"\n'
-            '[features]\nregistered-extensions=[]\n')
+            '[features]\nregistered-extensions=[]\nformats=["registered-extensions"]\n')
         (crate / "src/main.rs").write_text(
-            'fn main() { println!("{}", if cfg!(feature="registered-extensions") '
-            '{ "registered" } else { "generated" }); }\n')
+            'fn main() { println!("{}", if cfg!(feature="formats") { "formats" } '
+            'else if cfg!(feature="registered-extensions") { "registered" } else { "generated" }); }\n')
         subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=crate, env=self.env, check=True)
         self.env["CARGO_TARGET_DIR"] = str(self.root / "separate target")
-        result = self.qualify("--testee", "rust-out")
-        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        self.assertEqual((self.root / "fixture-output").read_text().splitlines(),
-                         ["current"] * 3 + ["generated"] * 3)
-        self.assertEqual(native.read_bytes(), before)
-        summary = self.root / "target/conformance-rust-out/summary.json"
-        self.assertEqual(json.loads(summary.read_bytes())["testee"], "rust-out")
+        expected = ["current"] * 3
         self.assertEqual(json.loads(before)["testee"], "native")
-
-        stock = summary.read_bytes()
-        result = self.qualify("--testee", "rust-out-registered")
-        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        self.assertEqual((self.root / "fixture-output").read_text().splitlines(),
-                         ["current"] * 3 + ["generated"] * 3 + ["registered"] * 3)
-        registered = self.root / "target/conformance-rust-out-registered/summary.json"
-        self.assertEqual(json.loads(registered.read_bytes())["testee"], "rust-out-registered")
-        self.assertEqual(summary.read_bytes(), stock)
+        summaries = {native: before}
+        for variant, marker in (("rust-out", "generated"), ("rust-out-registered", "registered"),
+                                ("rust-out-formats", "formats")):
+            result = self.qualify("--testee", variant)
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            expected.extend([marker] * 3)
+            self.assertEqual((self.root / "fixture-output").read_text().splitlines(), expected)
+            summary = self.root / f"target/conformance-{variant}/summary.json"
+            self.assertEqual(json.loads(summary.read_bytes())["testee"], variant)
+            for path, saved in summaries.items():
+                self.assertEqual(path.read_bytes(), saved)
+            summaries[summary] = summary.read_bytes()
 
         # A missing generated testee must never fall back to the native one.
         runs = (self.root / "fixture-runs").read_bytes()
         (crate / "Cargo.toml").unlink()
         self.assertNotEqual(self.qualify("--testee", "rust-out").returncode, 0)
         self.assertEqual((self.root / "fixture-runs").read_bytes(), runs)
-        self.assertFalse(json.loads(summary.read_bytes())["overall_passed"])
+        stock = self.root / "target/conformance-rust-out/summary.json"
+        self.assertFalse(json.loads(stock.read_bytes())["overall_passed"])
         self.assertEqual(native.read_bytes(), before)
 
     def test_invalid_testee_does_not_start_a_native_run(self):

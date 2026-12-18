@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Build official conformance_test_runner from the vendored pin and run it
-# against the native testee or Google's Rust program (required ×2, then recommended).
+# against native messages or a rust_out mode (required ×2, then recommended).
 # Uses cmake's protoc from that same build; does not require system protoc.
 set -euo pipefail
 TESTEE=native
 if (( $# )); then
-  if [[ $# != 2 || $1 != --testee || ( $2 != native && $2 != rust-out && $2 != rust-out-registered ) ]]; then
-    echo 'usage: scripts/conformance.sh [--testee native|rust-out|rust-out-registered]' >&2
+  if [[ $# != 2 || $1 != --testee || ! $2 =~ ^(native|rust-out|rust-out-registered|rust-out-formats)$ ]]; then
+    echo 'usage: scripts/conformance.sh [--testee native|rust-out|rust-out-registered|rust-out-formats]' >&2
     exit 2
   fi
   TESTEE="$2"
@@ -17,14 +17,15 @@ MANIFEST="$ROOT/Cargo.toml"
 TARGET=conformance
 DEFAULT_OUT="$ROOT/target/conformance-out"
 CARGO_ARGS=(--release)
-if [[ $TESTEE == rust-out || $TESTEE == rust-out-registered ]]; then
+if [[ $TESTEE != native ]]; then
   MANIFEST="$ROOT/tests/rust_out_conformance/Cargo.toml"
   TARGET=conformance-rust-out
   DEFAULT_OUT="$ROOT/target/conformance-$TESTEE"
   CARGO_ARGS=(--locked)
-  if [[ $TESTEE == rust-out-registered ]]; then
-    CARGO_ARGS+=(--features registered-extensions)
-  fi
+  case "$TESTEE" in
+    rust-out-registered) CARGO_ARGS+=(--features registered-extensions) ;;
+    rust-out-formats) CARGO_ARGS+=(--features formats) ;;
+  esac
 fi
 OUT="${CONFORMANCE_OUTPUT_DIR:-$DEFAULT_OUT}"
 OUT_REQ1="$OUT/required_1"
