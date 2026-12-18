@@ -730,9 +730,8 @@ impl<S: Service> Server<S> {
         self
     }
 
-    /// After age or idle fires, wait this long for in-flight RPCs,
-    /// including over TLS, mTLS, Unix, and [`Self::serve_connection`].
-    /// Applies to every call shape. See [`ServerConfig::max_connection_age_grace`].
+    /// Limit how long in-flight RPCs can drain after shutdown, maximum
+    /// connection age or idle timeout. See [`ServerConfig::max_connection_age_grace`].
     #[must_use]
     pub fn max_connection_age_grace(mut self, grace: Duration) -> Self {
         self.config = self.config.max_connection_age_grace(grace);
@@ -1015,22 +1014,18 @@ impl<S: Service> Server<S> {
             .await
     }
 
-    /// Serve until `shutdown` resolves, then drain. Applies to every call
-    /// shape. In-flight RPCs finish; new connections are refused. TLS and
-    /// Unix drain the same way (`serve_tls_with_shutdown`,
-    /// `serve_unix_with_shutdown`).
+    /// Serve on a bound listener until `shutdown` resolves. Stop accepting
+    /// connections, interrupt pending handshakes and send HTTP/2 GOAWAY on
+    /// each established connection. TLS and Unix listeners drain the same way.
     ///
-    /// `listener` must already be bound. Draining stops accepting, sends
-    /// `GOAWAY` on every live connection, and waits for in-flight RPCs to
-    /// finish. To bind an address and then drain, use
-    /// [`Self::serve_until_shutdown`].
-    /// There is no grpc-go `WaitForHandlers` setter: grpc-go `Stop` can
-    /// return before handlers exit; this drain always waits for in-flight
-    /// RPCs. Distinct from [`ServerConfig::max_connection_age_grace`]: that
-    /// is GOAWAY then force-close, not this process-wide drain. Distinct
-    /// from [`crate::health::HealthReporter::shutdown`]: that flips serving
-    /// status, it does not drain. [`Self::serve_connection`] is one duplex:
-    /// no accept loop to refuse.
+    /// In-flight RPCs have [`ServerConfig::max_connection_age_grace`] to
+    /// finish (10 s by default). When grace expires the server closes the
+    /// connection and cancels unfinished calls. A connection already draining
+    /// keeps its original deadline. Allow additional time for scheduling and
+    /// application cleanup before terminating the process.
+    ///
+    /// Use [`Self::serve_until_shutdown`] to bind an address before serving.
+    /// [`crate::health::HealthReporter::shutdown`] changes readiness only.
     pub async fn serve_with_shutdown(
         self,
         listener: TcpListener,
@@ -1087,9 +1082,7 @@ impl<S: Service> Server<S> {
             .await
     }
 
-    /// Serve h2c on a Unix listener until `shutdown` resolves, then drain.
-    /// Applies to every call shape. In-flight RPCs finish; new connections
-    /// are refused. See [`Self::serve_with_shutdown`].
+    /// Drain the Unix listener on shutdown. See [`Self::serve_with_shutdown`].
     #[cfg(unix)]
     pub async fn serve_unix_with_shutdown(
         self,
@@ -1137,9 +1130,7 @@ impl<S: Service> Server<S> {
             .await
     }
 
-    /// Serve over TLS until `shutdown` resolves, then drain.
-    /// Applies to every call shape, including mTLS. In-flight RPCs finish;
-    /// new connections are refused.
+    /// Drain the TLS or mTLS listener on shutdown. See [`Self::serve_with_shutdown`].
     pub async fn serve_tls_with_shutdown(
         self,
         listener: TcpListener,
@@ -1173,9 +1164,8 @@ impl<S: Service> Server<S> {
     /// drained on one thread without task migration or work stealing.
     /// RPC admission only takes a shared permit when a cap is configured.
     ///
-    /// Shutdown and drain match [`Self::serve_with_shutdown`]: in-flight
-    /// RPCs finish on every shard before this returns, and a shard whose
-    /// accept loop fails stops the rest, like the single loop failing.
+    /// Each shard follows [`Self::serve_with_shutdown`]. This waits for
+    /// every shard to drain. If an accept loop fails, it stops the others.
     /// All shards share the configured connection and RPC limits. A busy
     /// shard can use all available permits even when the cap is smaller
     /// than the number of shards.
@@ -1308,8 +1298,8 @@ impl<S: Service> Server<S> {
             .await
     }
 
-    /// [`Self::serve_with_incoming`] until `shutdown` resolves, then drain.
-    /// Applies to every call shape.
+    /// Accept until `shutdown` resolves or `incoming` ends, then drain
+    /// existing connections as in [`Self::serve_with_shutdown`].
     pub async fn serve_with_incoming_shutdown<I: Incoming>(
         self,
         incoming: I,

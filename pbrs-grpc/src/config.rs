@@ -76,8 +76,8 @@ pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// latency than the saved bytes buy back. 0 stores; 9 is best.
 pub const DEFAULT_GZIP_COMPRESSION_LEVEL: u32 = 1;
 
-/// After [`ServerConfig::max_connection_age`] or idle fires, how long to wait
-/// for in-flight RPCs before dropping the socket. Default 10 s.
+/// Default time for in-flight RPCs to finish after shutdown, maximum
+/// connection age or idle timeout.
 pub const DEFAULT_MAX_CONNECTION_AGE_GRACE: Duration = Duration::from_secs(10);
 
 /// HTTP/2 rapid-reset cap: remotely-reset streams waiting in the accept queue.
@@ -607,10 +607,14 @@ impl ServerConfig {
         self
     }
 
-    /// After age or idle fires, wait this long for in-flight RPCs before
-    /// dropping the socket. Default 10 s. Values below 1 ms are raised to 1 ms.
-    /// Applies to every call shape, including over TLS, mTLS, Unix, and
-    /// [`crate::Server::serve_connection`].
+    /// Give in-flight RPCs this long to finish before closing the socket.
+    /// The default is 10 s. Values below 1 ms are raised to 1 ms.
+    ///
+    /// Each connection starts one grace period when shutdown, maximum age,
+    /// or the idle timeout first triggers GOAWAY. Another trigger cannot
+    /// restart it. Shutdown uses this limit even if age and idle timers are
+    /// disabled. [`crate::Server::serve_connection`] has no shutdown signal
+    /// and uses it only for age and idle.
     ///
     /// [`crate::Server::max_connection_age_grace`],
     /// [`crate::Router::max_connection_age_grace`], and generated
@@ -956,7 +960,7 @@ impl ServerConfig {
         self.max_connection_idle
     }
 
-    /// Grace after age or idle. See [`Self::max_connection_age_grace`].
+    /// Grace after shutdown, age or idle. See [`Self::max_connection_age_grace`].
     #[must_use]
     pub fn age_grace(self) -> Duration {
         self.max_connection_age_grace

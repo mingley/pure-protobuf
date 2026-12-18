@@ -695,9 +695,8 @@ impl Router {
         self
     }
 
-    /// After age or idle fires, wait this long for in-flight RPCs,
-    /// including over TLS, mTLS, Unix, and [`Self::serve_connection`].
-    /// Applies to every call shape. See [`ServerConfig::max_connection_age_grace`].
+    /// Limit how long in-flight RPCs can drain after shutdown, maximum
+    /// connection age or idle timeout. See [`ServerConfig::max_connection_age_grace`].
     #[must_use]
     pub fn max_connection_age_grace(mut self, grace: Duration) -> Self {
         self.config = self.config.max_connection_age_grace(grace);
@@ -942,10 +941,8 @@ impl Router {
             .await
     }
 
-    /// Serve until `shutdown` resolves, then drain. Applies to every call
-    /// shape. In-flight RPCs finish; new connections are refused. TLS and
-    /// Unix drain the same way (`serve_tls_with_shutdown`,
-    /// `serve_unix_with_shutdown`). See [`Server::serve_with_shutdown`].
+    /// Stop accepting on shutdown and drain within the configured grace
+    /// period. See [`Server::serve_with_shutdown`].
     pub async fn serve_with_shutdown(
         self,
         listener: TcpListener,
@@ -996,9 +993,7 @@ impl Router {
             .await
     }
 
-    /// Serve h2c on a Unix listener until `shutdown` resolves, then drain.
-    /// Applies to every call shape. In-flight RPCs finish; new connections
-    /// are refused. See [`Server::serve_with_shutdown`].
+    /// Drain the Unix listener on shutdown. See [`Server::serve_with_shutdown`].
     #[cfg(unix)]
     pub async fn serve_unix_with_shutdown(
         self,
@@ -1043,9 +1038,7 @@ impl Router {
             .await
     }
 
-    /// Serve over TLS until `shutdown` resolves, then drain.
-    /// Applies to every call shape, including mTLS. In-flight RPCs finish;
-    /// new connections are refused. See [`Server::serve_with_shutdown`].
+    /// Drain the TLS or mTLS listener on shutdown. See [`Server::serve_with_shutdown`].
     pub async fn serve_tls_with_shutdown(
         self,
         listener: TcpListener,
@@ -1106,8 +1099,8 @@ impl Router {
             .await
     }
 
-    /// [`Self::serve_with_incoming`] until `shutdown` resolves, then drain.
-    /// Applies to every call shape.
+    /// Accept until `shutdown` resolves or `incoming` ends, then drain
+    /// existing connections as in [`Server::serve_with_shutdown`].
     pub async fn serve_with_incoming_shutdown<I: Incoming>(
         self,
         incoming: I,

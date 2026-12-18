@@ -598,7 +598,7 @@ pub(crate) fn emit_kernel_server(
     );
     let _ = writeln!(
         src,
-        "    /// After age or idle fires, wait this long for in-flight RPCs, including over TLS, mTLS, Unix, and [`{g}::Server::serve_connection`]. Applies to every call shape. See [`{g}::ServerConfig::max_connection_age_grace`]."
+        "    /// Limit how long in-flight RPCs can drain after shutdown, maximum connection age or idle timeout. See [`{g}::ServerConfig::max_connection_age_grace`]."
     );
     let _ = writeln!(src, "    #[must_use]");
     let _ = writeln!(
@@ -731,7 +731,7 @@ pub(crate) fn emit_kernel_server(
     );
     let _ = writeln!(
         src,
-        "    /// Serve until `shutdown` resolves, then drain. Applies to every call shape. In-flight RPCs finish; new connections are refused. TLS and Unix drain the same way (`serve_tls_with_shutdown`, `serve_unix_with_shutdown`)."
+        "    /// Stop accepting on shutdown and drain within the configured grace period. See [`{g}::Server::serve_with_shutdown`]."
     );
     let _ = writeln!(
         src,
@@ -774,7 +774,7 @@ pub(crate) fn emit_kernel_server(
     );
     let _ = writeln!(
         src,
-        "    /// Serve h2c on a Unix listener until `shutdown` resolves, then drain. Applies to every call shape. In-flight RPCs finish; new connections are refused. See [`{g}::Server::serve_with_shutdown`]."
+        "    /// Drain the Unix listener on shutdown. See [`{g}::Server::serve_with_shutdown`]."
     );
     let _ = writeln!(src, "    #[cfg(unix)]");
     let _ = writeln!(
@@ -809,7 +809,7 @@ pub(crate) fn emit_kernel_server(
     );
     let _ = writeln!(
         src,
-        "    /// Serve over TLS until `shutdown` resolves, then drain. Applies to every call shape, including mTLS. In-flight RPCs finish; new connections are refused."
+        "    /// Drain the TLS or mTLS listener on shutdown. See [`{g}::Server::serve_with_shutdown`]."
     );
     let _ = writeln!(
         src,
@@ -849,7 +849,7 @@ pub(crate) fn emit_kernel_server(
     );
     let _ = writeln!(
         src,
-        "    /// Serve from `incoming` until `shutdown` resolves, then drain. Applies to every call shape."
+        "    /// Accept until `shutdown` resolves or `incoming` ends, then drain as in [`{g}::Server::serve_with_shutdown`]."
     );
     let _ = writeln!(
         src,

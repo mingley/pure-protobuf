@@ -1,4 +1,4 @@
-//! Public server lifetime options must not overflow the monotonic clock.
+//! Public server lifetime and graceful shutdown limits.
 
 #![allow(
     clippy::expect_used,
@@ -6,8 +6,8 @@
 )]
 
 use pbrs_grpc::{
-    Channel, HelloReply, HelloRequest, Request, Response, Rpc, Server, ServerConfig, Service,
-    Status,
+    Channel, HelloReply, HelloRequest, Incoming, IncomingAccept, Request, Response, Rpc, Server,
+    ServerConfig, Service, Status,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -159,4 +159,67 @@ async fn unrepresentable_age_grace_allows_an_inflight_response_after_goaway() {
         .expect("peer connection closed")
         .expect("peer driver did not panic")
         .expect("peer connection completed");
+}
+
+struct OneConnection(Option<tokio::io::DuplexStream>);
+
+impl Incoming for OneConnection {
+    type Io = tokio::io::DuplexStream;
+
+    async fn accept(&mut self) -> IncomingAccept<Self::Io> {
+        match self.0.take() {
+            Some(io) => Some(Ok((io, None))),
+            None => std::future::pending().await,
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_and_connection_age_share_one_grace_period() {
+    let grace = Duration::from_millis(500);
+    // Advance a paused clock in one step. The age timer is due at 90–110 ms
+    // after jitter. Exercise shutdown first, age first, and both due together.
+    for (shutdown_ms, step_ms) in [(20, 30), (300, 150), (100, 150)] {
+        let gate = Arc::new(Gate {
+            entered: Notify::new(),
+            release: Semaphore::new(0),
+        });
+        let (peer, io) = tokio::io::duplex(65_536);
+        let shutdown = tokio::time::sleep(Duration::from_millis(shutdown_ms));
+        let server = Server::new(Echo(Some(Arc::clone(&gate))))
+            .max_connection_age(Duration::from_millis(100))
+            .max_connection_age_grace(grace);
+        let serving =
+            tokio::spawn(server.serve_with_incoming_shutdown(OneConnection(Some(io)), shutdown));
+        let channel = Channel::from_io(peer, "localhost")
+            .await
+            .expect("handshake");
+        let call =
+            tokio::spawn(channel.unary::<_, HelloReply>(PATH, Request::new(HelloRequest::new())));
+        tokio::time::timeout(BOUND, gate.entered.notified())
+            .await
+            .expect("handler admitted");
+
+        tokio::time::advance(Duration::from_millis(step_ms)).await;
+        let drain = tokio::time::Instant::now();
+        tokio::time::timeout(BOUND, serving)
+            .await
+            .expect("drain stays bounded")
+            .expect("server task")
+            .expect("clean shutdown");
+        // Allow timer rounding, but a second grace period would overshoot.
+        assert!(
+            (grace..grace + Duration::from_millis(10)).contains(&drain.elapsed()),
+            "shutdown at {shutdown_ms} ms, drain took {:?}",
+            drain.elapsed()
+        );
+        assert!(
+            tokio::time::timeout(BOUND, call)
+                .await
+                .expect("RPC ends at force close")
+                .expect("client task")
+                .is_err()
+        );
+        assert_eq!(Arc::strong_count(&gate), 1, "server released the handler");
+    }
 }
