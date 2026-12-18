@@ -69,7 +69,8 @@ impl OutBatch {
     ///
     /// Encode-cap and serialize failures stay [`Status`] so a server drain
     /// can ship them as trailers instead of treating them as a dead socket.
-    pub(crate) fn encode_ready<T: CodecMessage>(
+    #[cfg(test)]
+    fn encode_ready<T: CodecMessage>(
         &mut self,
         item: Framed<T>,
         ready_messages: usize,

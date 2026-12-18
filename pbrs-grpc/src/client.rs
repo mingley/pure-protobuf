@@ -12,8 +12,3 @@ pub(crate) mod unary;
 
 pub use channel::{Channel, Endpoint, Target};
 pub use retry::RetryStats;
-
-#[allow(dead_code, reason = "silence dead code")]
-fn _silence_dead_code() {
-    let _ = crate::wire::pump_outbound::<crate::hello::HelloRequest>;
-}

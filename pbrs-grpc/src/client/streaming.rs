@@ -27,9 +27,7 @@ use crate::telemetry::{
 use crate::timeout::{deadline_from, remaining_timeout};
 use crate::transport::{Error as TransportError, Reason, SendStream, h2 as backend};
 use crate::wire::encode::checked_budget_frame_len;
-use crate::wire::{
-    OutBatch, PumpEnd, SegFrame, encode_msg, finish_stream, finish_unary, reset_on_cancel,
-};
+use crate::wire::{OutBatch, SegFrame, encode_msg, finish_stream, finish_unary, reset_on_cancel};
 use bytes::Bytes;
 use http::HeaderValue;
 use std::future::Future;
@@ -535,6 +533,17 @@ fn upload_batch<T>(
         || Vec::with_capacity(rx.initial_batch_capacity(OutBatch::BURST)),
         std::mem::take,
     )
+}
+
+/// What the caller still needs to do with the request stream.
+enum PumpEnd {
+    /// Keep the half-closed send handle available for cancellation.
+    HalfClosed,
+    /// Cancellation or a write failure already reset the stream.
+    Reset,
+    /// Deliver the upload error before resetting. Otherwise a transport
+    /// error can hide the status supplied by [`crate::StreamSender::fail`].
+    Failed(Status),
 }
 
 #[allow(

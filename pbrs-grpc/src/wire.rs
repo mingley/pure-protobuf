@@ -19,9 +19,9 @@ pub(crate) use headers::{
 };
 pub(crate) use out_batch::{OutBatch, let_producer_catch_up};
 pub(crate) use send::{
-    ImmediateSend, PumpEnd, bare_ok_trailer_map, grpc_trailers, hold_half_closed_send,
-    pump_outbound, reject, reject_request, reset_on_cancel, send_frame, send_frame_if_ready,
-    send_ok_headers, send_trailers_only,
+    ImmediateSend, bare_ok_trailer_map, grpc_trailers, hold_half_closed_send, reject,
+    reject_request, reset_on_cancel, send_frame, send_frame_if_ready, send_ok_headers,
+    send_trailers_only,
 };
 // Re-exported for the unit tests below, which drive internals directly.
 #[cfg(test)]

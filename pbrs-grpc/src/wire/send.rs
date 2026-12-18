@@ -1,4 +1,4 @@
-//! Outbound writes: headers, trailers, rejects, request pump.
+//! Outbound headers, trailers, frames and stream resets.
 
 use super::encode::SegFrame;
 use super::headers::{
@@ -6,13 +6,9 @@ use super::headers::{
     GRPC_STATUS, GRPC_STATUS_DETAILS_BIN, RequestReject, STATUS_OK, accept_encoding_value,
     encoding_value,
 };
-use super::out_batch::{OutBatch, let_producer_catch_up};
-use crate::codec::CodecMessage;
 use crate::compression::CompressionAlgorithm;
-use crate::config::Wire;
 use crate::metadata::Metadata;
 use crate::status::{Code, Pushback, Status};
-use crate::stream::Streaming;
 use crate::transport::{Reason, SendResponse, SendStream, h2 as backend};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD_NO_PAD;
@@ -439,141 +435,8 @@ fn send_ok_headers_slow(
         .map_err(|e| Status::internal(e.to_string()))
 }
 
-/// How [`pump_outbound`] stopped.
-pub(crate) enum PumpEnd {
-    /// Request half-closed with `end_stream`. Park `SendStream` on cancel.
-    HalfClosed,
-    /// Already `RST_STREAM` (Call cancel, or a write failed). Do not park.
-    Reset,
-    /// [`crate::StreamSender::fail`]: the caller `RST_STREAM`s CANCEL after
-    /// delivering this status. Bidi holds that RST until the [`crate::Call`]
-    /// takes the status (or is dropped), so the Call sees this rather than
-    /// `UNAVAILABLE` from h2. A client-streaming [`crate::Call`], or a bidi
-    /// [`crate::Call`] that has not yet seen headers, resolves with this
-    /// status.
-    Failed(Status),
-}
-
-/// Encode a client's outbound stream, watching for cancellation.
-///
-/// The caller keeps `send` so a client-streaming [`crate::CallHandle`] can
-/// still `RST_STREAM` after a clean half-close. [`PumpEnd::HalfClosed`]
-/// means this pump half-closed; [`PumpEnd::Reset`] means it already reset;
-/// [`PumpEnd::Failed`] is [`crate::StreamSender::fail`]. The caller RSTs
-/// CANCEL; bidi holds that RST until the Call takes the status.
-pub(crate) async fn pump_outbound<T: CodecMessage>(
-    send: &mut backend::SendStream,
-    mut rx: Streaming<T>,
-    cancel_rx: crate::rpc_cancel::RpcCancel,
-    wire: Wire,
-) -> PumpEnd {
-    let mut batch = OutBatch::new(wire);
-    let mut items = Vec::with_capacity(OutBatch::BURST);
-    let mut watch_cancel = true;
-    let mut interactive = false;
-    loop {
-        if watch_cancel && cancel_rx.is_cancelled() {
-            send.send_reset(Reason::CANCEL);
-            return PumpEnd::Reset;
-        }
-        items.clear();
-        let initial_taken = rx.try_recv_many(&mut items, OutBatch::BURST);
-        let initial_taken = if initial_taken > 0 {
-            initial_taken
-        } else {
-            let taken = tokio::select! {
-                cancelled = async {
-                    cancel_rx.wait().await;
-                    cancel_rx.is_cancelled()
-                }, if watch_cancel => {
-                    if cancelled {
-                        send.send_reset(Reason::CANCEL);
-                        return PumpEnd::Reset;
-                    }
-                    // The Call finished and dropped its sender, and no received
-                    // stream is holding a clone. Stop watching.
-                    watch_cancel = false;
-                    continue;
-                }
-                taken = rx.recv_many(&mut items, OutBatch::BURST) => taken,
-            };
-            if taken == 0 {
-                // Half-close, carrying whatever is still batched.
-                if batch.flush(send).await.is_err() {
-                    send.send_reset(Reason::INTERNAL_ERROR);
-                    return PumpEnd::Reset;
-                }
-                send.send_data(Bytes::new(), true).ok();
-                return PumpEnd::HalfClosed;
-            }
-            taken
-        };
-        if initial_taken > 1 {
-            interactive = false;
-        }
-        let mut seen_in_batch = initial_taken;
-        let mut yielded = false;
-        loop {
-            let mut ready = items.drain(..);
-            while let Some(item) = ready.next() {
-                let ready_messages = ready.len() + 1;
-                let item = match item {
-                    Ok(item) => item,
-                    Err(status) => {
-                        // Do not RST here: the caller delivers this status first
-                        // (in-task on client-streaming, oneshot on bidi) so the
-                        // Call does not lose it to h2 UNAVAILABLE from the reset.
-                        return PumpEnd::Failed((*status).into_status());
-                    }
-                };
-                if let Err(status) = batch.encode_ready(item, ready_messages) {
-                    return PumpEnd::Failed(status);
-                }
-                if batch.is_full() && batch.flush(send).await.is_err() {
-                    send.send_reset(Reason::INTERNAL_ERROR);
-                    return PumpEnd::Reset;
-                }
-            }
-            drop(ready);
-            if batch.is_full() || rx.producer_finished() {
-                break;
-            }
-            let newly_drained = rx.try_recv_many(&mut items, OutBatch::BURST);
-            if newly_drained > 0 {
-                seen_in_batch += newly_drained;
-                interactive = false;
-                continue;
-            }
-            if !yielded && (seen_in_batch > 1 || !interactive) {
-                yielded = true;
-                let_producer_catch_up().await;
-                let caught_up = rx.try_recv_many(&mut items, OutBatch::BURST);
-                if caught_up > 0 {
-                    seen_in_batch += caught_up;
-                    interactive = false;
-                    continue;
-                }
-                if seen_in_batch == 1 {
-                    interactive = true;
-                }
-            }
-            break;
-        }
-        if !batch.is_full() && batch.flush(send).await.is_err() {
-            send.send_reset(Reason::INTERNAL_ERROR);
-            return PumpEnd::Reset;
-        }
-    }
-}
-
-/// After a server-streaming request or a bidi sender is half-closed, keep
-/// `send` so a [`crate::CallHandle`] (or dropping the received [`Streaming`]
-/// before the end) can still `RST_STREAM`. RecvStream drop is not a last-ref
-/// reset while this handle lives. The deadline RSTs too: the [`crate::Call`]
-/// is already Ready, so it will not set `cancel_rx`. Client-streaming keeps
-/// the send half on the Call task instead.
-/// Half-closed bidi upload: `finished` fires when the response stream ends
-/// or is dropped, and that must not RST. Cancel and the deadline still do.
+/// Keep a half-closed bidi send handle for cancellation and deadline resets.
+/// A clean response completion releases it without resetting.
 pub(crate) fn hold_half_closed_send(
     send: backend::SendStream,
     cancel_rx: crate::rpc_cancel::RpcCancel,
