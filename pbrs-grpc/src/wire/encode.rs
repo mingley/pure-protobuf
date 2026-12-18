@@ -210,14 +210,13 @@ impl SegSink {
             };
         }
         self.freeze_head();
-        let mut segs = self.segs.into_iter();
-        let first = segs.next().unwrap_or_default();
-        let rest: Vec<Bytes> = segs.collect();
-        let total_len = first.len() + rest.iter().map(Bytes::len).sum::<usize>();
+        // Keep the sink's allocation. Collecting the tail can allocate a
+        // second vector for a prefix and one shared field.
+        let first = self.segs.remove(0);
         SegFrame {
             first,
-            rest,
-            total_len,
+            rest: self.segs,
+            total_len: self.total_len,
         }
     }
 }
@@ -1585,6 +1584,20 @@ mod tests {
         assert!(after.shared_segments - before.shared_segments >= 1);
         assert!(after.shared_bytes - before.shared_bytes >= ONE_MIB as u64);
         assert!(after.encode_bytes - before.encode_bytes < 100_000);
+    }
+
+    #[test]
+    fn a_shared_field_keeps_the_sinks_segment_allocation() {
+        let payload = Bytes::from(vec![42; pbrs::rt::SHARED_SEND_THRESHOLD]);
+        let mut sink = SegSink::new();
+        write_uncompressed_prefix(&mut sink, u32::try_from(payload.len()).unwrap());
+        sink.put_shared(&payload);
+        let allocation = sink.segs.as_ptr();
+        let frame = sink.finish();
+        assert_eq!(frame.rest.as_ptr(), allocation);
+        assert_eq!(frame.total_len(), payload.len() + codec::HEADER_LEN);
+        assert_eq!(frame.rest.len(), 1);
+        assert_eq!(frame.rest[0].as_ptr(), payload.as_ptr());
     }
 
     #[test]
