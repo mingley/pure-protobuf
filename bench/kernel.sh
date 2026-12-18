@@ -8,11 +8,11 @@ out=${1:?new absolute output directory}
 : "${UPB_INCLUDE:?protobuf 4.35.1-release libupb directory}"
 [[ $(protoc --version) == 'libprotoc 35.1' ]] || { echo 'Use protoc 35.1' >&2; exit 1; }
 
-mkdir -p "$out"
-protoc -Ibench/kernel --rust_out="$out" --rust_opt=experimental-codegen=enabled,kernel=upb batch.proto
+mkdir -p "$out/protos"
+protoc -Ibench/kernel --rust_out="$out/protos" --rust_opt=experimental-codegen=enabled,kernel=upb batch.proto
 # Compile schema families separately because the two GoogleMessage1s
-# have the same Rust identifier. No generated source is patched.
-export RECORDS="$out/records"
+# have the same Rust identifier.
+export RECORDS="$out/protos/records"
 for file in message1_proto2 message1_proto3 message2; do
     mkdir -p "$RECORDS/$file"
     protoc -Ibench/corpora/google-messages/protos --rust_out="$RECORDS/$file" \
@@ -20,7 +20,12 @@ for file in message1_proto2 message1_proto3 message2; do
 done
 protoc -Ibench/corpora/grpc-testing/protos --rust_out="$RECORDS" \
     --rust_opt=experimental-codegen=enabled,kernel=upb src/proto/grpc/testing/messages.proto
-export BATCH_RS="$out/generated.rs" CARGO_TARGET_DIR="$out/target"
+export BATCH_RS="$out/protos/generated.rs" CARGO_TARGET_DIR="$out/target"
+# Keep the originals for Google and historical kernels. The current kernel
+# requires shorter lifetimes on the generated mutable proxy methods.
+cp -R "$out/protos" "$out/adjusted"
+rustc --edition=2021 scripts/prepare-rust-out.rs -o "$out/prepare"
+"$out/prepare" "$out/adjusted"
 {
     git rev-parse HEAD
     rustc -Vv
@@ -39,6 +44,9 @@ done
 build() {
     local role=$1
     local root=$2
+    if [[ -f "$root/src/codegen/rust_out.rs" ]]; then
+        local -x RECORDS="$out/adjusted/records" BATCH_RS="$out/adjusted/generated.rs"
+    fi
     for suffix in '' -alloc; do
         cargo build --locked --release --bin kernel-bench --manifest-path "$root/bench/kernel/Cargo.toml" ${suffix:+--features count}
         cp "$CARGO_TARGET_DIR/release/kernel-bench" "$out/$role$suffix"

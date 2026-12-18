@@ -103,7 +103,7 @@ def measure(inputs, prefix, peer, samples, alloc=None):
 def main(path):
     os.chdir(path)
     # Give C exactly the mini descriptor emitted by this version of protoc.
-    source = Path("batch.u.pb.rs").read_text()
+    source = Path("protos/batch.u.pb.rs").read_text()
     (table,) = re.findall(r'build_mini_table\("([^"\\]+)"\)', source)
     Path("table").write_bytes(table.encode())
     with open("raw.csv", "x") as raw, open("alloc.csv", "x") as counts:

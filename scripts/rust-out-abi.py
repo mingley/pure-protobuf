@@ -423,6 +423,10 @@ def main():
     surface.update(assoc_surface)
     body_stubs = find_body_stubs()
 
+    os.makedirs(SCRATCH, exist_ok=True)
+    prepare = os.path.join(SCRATCH, "prepare-rust-out")
+    subprocess.run(["rustc", "--edition=2021", os.path.join(ROOT, "scripts/prepare-rust-out.rs"),
+                    "-o", prepare], check=True)
     runs = []
     uses = {}  # path -> {(protoc, proto): count}
     compile_errors = {}
@@ -464,6 +468,8 @@ def main():
                                 uses.setdefault(path, {}).setdefault(key, 0)
                                 uses[path][key] += cnt
         crate_dir = os.path.join(SCRATCH, label, "crate")
+        # Inventory the original names above, then tighten proxy borrows.
+        subprocess.run([prepare, os.path.join(SCRATCH, label)], check=True)
         errors = build_crate(label, [(m, g) for m, g, _ in mods], crate_dir)
         compile_errors[label] = errors
         print(f"{label}: {len(mods)} mods, {len(errors)} errors", flush=True)

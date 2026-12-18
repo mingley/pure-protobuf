@@ -1,10 +1,7 @@
 //! Port the v36.2 shared repeated-message tests to the checked-in protoc
 //! 36.2 bindings. The nested integer here is called `a` instead of `bb`.
 
-#[allow(nonstandard_style, unused, clippy::all)]
-#[path = "../../../bench/src/peer_gen/gpb36_tat/generated.rs"]
-mod generated;
-use generated::{test_all_types_proto3::NestedMessage, TestAllTypesProto3};
+use crate::all_types::{test_all_types_proto3::NestedMessage, TestAllTypesProto3};
 use protobuf::{Parse, Repeated, Serialize};
 
 fn message() -> TestAllTypesProto3 {

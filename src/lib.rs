@@ -3,8 +3,9 @@
 //! [Benchmarks against Prost, prost-reflect and Google upb](https://github.com/mingley/pure-protobuf/blob/main/docs/benchmarks/README.md)
 //!
 //! Use [`Parse`] and [`Serialize`] for binary messages. Generate bindings with
-//! `protoc-gen-pbrs` or `pbrs::codegen`. Google's `protoc --rust_out` output
-//! uses the separate compatibility runtime.
+//! `protoc-gen-pbrs` or `pbrs::codegen`. For Google's experimental
+//! `protoc --rust_out` path, call `pbrs::codegen::prepare_rust_out` on the
+//! output directory before including the generated bindings.
 //!
 //! ```toml
 //! [dependencies]

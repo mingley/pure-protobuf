@@ -24,6 +24,9 @@ const fn build_hex_byte_chunk() -> [[u8; 5]; 256] {
     table
 }
 
+mod rust_out;
+pub use rust_out::prepare_rust_out;
+
 mod boxed;
 mod btree;
 mod bytes;

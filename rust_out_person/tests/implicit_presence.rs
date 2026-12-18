@@ -1,4 +1,4 @@
-//! Exercise unmodified official 4.35.1 Rust bindings on the pbrs kernel.
+//! Exercise lifetime-adjusted 4.35.1 Rust bindings on the pbrs kernel.
 extern crate pbrs as protobuf;
 
 use pbrs::{ClearAndParse, MergeFrom, Parse, Serialize};
@@ -7,7 +7,7 @@ use rust_out_person::Person;
 #[allow(nonstandard_style, unused, clippy::all)]
 mod cases {
     mod generated {
-        include!("../../tonic-bench/checked_v4/codec_cases.u.pb.rs");
+        include!(concat!(env!("OUT_DIR"), "/codec_cases.u.pb.rs"));
     }
     pub use generated::*;
 }

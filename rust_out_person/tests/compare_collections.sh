@@ -31,11 +31,15 @@ SHA
     --rust_opt=experimental-codegen=enabled,kernel=upb \
     rust/test/unittest.proto rust/test/unittest_import.proto rust/test/map_unittest.proto
 
+cp -R "$root/bench/src/peer_gen/gpb36_person" "$work/person"
+cp -R "$root/bench/src/peer_gen/gpb36_tat" "$work/all_types"
 cat >"$work/upstream.rs" <<'RS'
 extern crate pbrs as protobuf;
-#[path = "repo/bench/src/peer_gen/gpb36_person/generated.rs"]
+#[path = "person/generated.rs"]
 mod person;
 use person::Person;
+#[path = "all_types/generated.rs"]
+mod all_types;
 #[path = "repo/rust_out_person/tests/roundtrip/map_membership.rs"]
 mod map_membership;
 #[path = "repo/rust_out_person/tests/roundtrip/repeated_mut.rs"]
@@ -69,6 +73,8 @@ TOML
     if [[ "$runtime" == google ]]; then
         echo 'pbrs = { package = "google-protobuf", version = "=0.36.2-release" }' >>"$manifest"
     else
+        rustc --edition=2021 "$root/scripts/prepare-rust-out.rs" -o "$work/prepare"
+        "$work/prepare" "$work/person" "$work/all_types" "$work/generated"
         echo 'pbrs = { path = "../repo", default-features = false }' >>"$manifest"
     fi
     echo "Testing $runtime"

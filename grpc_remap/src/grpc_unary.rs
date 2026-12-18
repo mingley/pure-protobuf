@@ -3,8 +3,9 @@
 
 #![allow(nonstandard_style, unused, dead_code, clippy::all)]
 
-#[path = "../generated/helloworld.rs"]
-mod helloworld;
+mod helloworld {
+    include!(concat!(env!("OUT_DIR"), "/helloworld.rs"));
+}
 
 use bytes::Buf;
 use grpc::core::{RecvMessage, SendMessage};

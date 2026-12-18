@@ -12,7 +12,7 @@ macro_rules! schema {
             nonstandard_style,
             unused,
             clippy::all,
-            reason = "Unedited protoc output"
+            reason = "Generated Rust bindings"
         )]
         mod $name {
             include!(concat!(env!("RECORDS"), "/", $file, "/generated.rs"));

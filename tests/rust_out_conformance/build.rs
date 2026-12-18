@@ -1,3 +1,6 @@
+#[path = "../../src/codegen/rust_out.rs"]
+mod rust_out;
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -80,6 +83,7 @@ fn main() {
             .status()
             .expect("cannot run pinned protoc");
         assert!(status.success(), "protoc failed on {file}");
+        rust_out::prepare_rust_out(&dest).expect("prepare Rust proxies");
         let entry = dest.join(file).with_file_name("generated.rs");
         modules.push_str(&format!(
             "#[allow(nonstandard_style, unused, clippy::all)] #[path = {entry:?}] mod {module};\n"

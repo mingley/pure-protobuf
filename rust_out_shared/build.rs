@@ -1,5 +1,8 @@
 //! Generate official `protoc --rust_out` (kernel=upb) for rust/test/shared.
 
+#[path = "../src/codegen/rust_out.rs"]
+mod rust_out;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -242,6 +245,7 @@ fn main() {
                 String::from_utf8_lossy(&output.stderr)
             );
         }
+        rust_out::prepare_rust_out(&dest).expect("prepare Rust proxies");
         let entry = find_generated_rs(&dest).unwrap_or_else(|| {
             panic!(
                 "expected generated.rs under {} for {}",

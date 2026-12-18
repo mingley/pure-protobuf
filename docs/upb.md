@@ -1,9 +1,8 @@
 # Relative to upb
 
-`pbrs` implements the Google protobuf application API with
-`protoc-gen-pbrs` and Rust message structs. The
-separate path for Google's unmodified `--rust_out` output is experimental
-and incomplete; neither path is a drop-in implementation of the upb C ABI.
+Generate native Rust bindings with [`pbrs::codegen`](guides/codegen.md).
+You can also link Google's generated Rust bindings against the experimental
+pbrs kernel. Both paths expose Rust types. Neither implements the upb C ABI.
 
 The comparison below uses the repository's pinned protobuf 4.x/upb baseline.
 See [compatibility status](codegen-compatibility.md) for tested shared
@@ -22,6 +21,24 @@ message against `pbrs`. To use the native bindings, generate messages with
 `pbrs` implements the application traits of that Rust API: `Parse`,
 `Serialize`, `Clear`, `proto!`, `ProtoStr`, `RepeatedView`, and
 `DynamicMessage`. Its storage and generated code differ from upb.
+
+## Prepare Google-generated bindings
+
+Use `pbrs` with its `codegen` feature as a build dependency. After
+`protoc --rust_out` succeeds, run this step in `build.rs` on a dedicated
+output directory. Use the same directory when including `generated.rs`.
+
+```rust
+pbrs::codegen::prepare_rust_out(&out_dir)?;
+```
+
+This is a **source compatibility change** for the experimental kernel.
+The step shortens the lifetimes of two mutable reborrows and uses an
+ownership transfer when a mutable proxy becomes a read view. Protoc 35
+and 36 otherwise allow a hidden helper to outlive its receiver borrow.
+An unprepared proxy fails to compile. Keep checked-in files pristine by
+[preparing copies under `OUT_DIR`](../rust_out_person/build.rs).
+Native bindings and Google's own runtime need no changes.
 
 ## Same job, different object
 
@@ -121,7 +138,7 @@ behaviors. The fix follows the `0.2.4` candidate at `9b3b337`.
 [Field-presence specification](https://protobuf.dev/programming-guides/field_presence/) ·
 [Generated Rust regression](../rust_out_person/tests/implicit_presence.rs)
 
-The regression checks unmodified Rust gencode from protoc 35.1, including
+The regression checks prepared Rust bindings from protoc 35.1, including
 unknown fields, map, repeated and oneof defaults, and negative zero.
 The same fixture passed with the official upb-backed Python packages
 `protobuf 7.35.1` and `7.36.1`. The broader pinned suite passed 248 tests

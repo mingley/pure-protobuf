@@ -775,16 +775,19 @@ impl<'msg, T> MessageMutInner<'msg, T> {
     pub fn arena(&self) -> &Arena {
         self.arena
     }
-    pub fn as_view(&self) -> MessageViewInner<'msg, T> {
+    pub fn as_view(&self) -> MessageViewInner<'_, T> {
         MessageViewInner {
             ptr: self.ptr,
             _phantom: PhantomData,
         }
     }
-    pub fn reborrow<'shorter>(&mut self) -> MessageMutInner<'shorter, T>
-    where
-        'msg: 'shorter,
-    {
+    pub fn into_view(self) -> MessageViewInner<'msg, T> {
+        MessageViewInner {
+            ptr: self.ptr,
+            _phantom: PhantomData,
+        }
+    }
+    pub fn reborrow(&mut self) -> MessageMutInner<'_, T> {
         Self {
             ptr: self.ptr,
             arena: self.arena,

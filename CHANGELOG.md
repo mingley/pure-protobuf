@@ -4,6 +4,13 @@
 
 ### pbrs
 
+- **Experimental Google bindings require a build change.** Run
+  [`prepare_rust_out`](docs/upb.md#prepare-google-generated-bindings) after
+  protoc to tie mutable proxy borrows to their receiver. Native generation
+  stays unchanged. The internal arena no longer implements `Clone`, raw
+  fusion requires exclusive access, and map handles remain valid during
+  ownership transfers.
+
 - Regenerate bindings to share large fixed-width packed fields with
   `parse_bytes` input. Shared fields can keep a larger allocation alive.
   [Input lifetimes](docs/guides/bytes.md)

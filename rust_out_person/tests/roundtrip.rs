@@ -1,5 +1,10 @@
 extern crate pbrs as protobuf;
 
+#[allow(nonstandard_style, unused, clippy::all)]
+mod all_types {
+    include!(concat!(env!("OUT_DIR"), "/all_types/generated.rs"));
+}
+
 #[path = "roundtrip/map_membership.rs"]
 mod map_membership;
 #[path = "roundtrip/repeated_mut.rs"]
