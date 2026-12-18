@@ -7,9 +7,8 @@
 
 use crate::internal::{Private, SealedInternal};
 use crate::message::{Message, MessageMut, MessageView};
-use crate::proxied::{AsView, IntoProxied};
+use crate::proxied::IntoProxied;
 use crate::string::{ProtoBytes, ProtoStr, ProtoString};
-use std::fmt::Debug;
 use std::marker::PhantomData;
 
 use super::{
@@ -454,11 +453,4 @@ pub unsafe fn message_set_map_field<
     unsafe {
         parent.ptr.set_map_at_index(index, m);
     }
-}
-
-pub fn message_eq<T>(_a: &T, _b: &T) -> bool
-where
-    T: AsView + Debug,
-{
-    false
 }

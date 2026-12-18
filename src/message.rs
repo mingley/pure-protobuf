@@ -96,6 +96,14 @@ pub trait Serialize: SealedInternal {
     /// the length after editing the message.
     fn serialized_len(&self) -> usize;
 
+    #[doc(hidden)]
+    fn __message_eq(&self, other: &Self) -> bool {
+        match (self.serialize(), other.serialize()) {
+            (Ok(x), Ok(y)) => x == y,
+            _ => false,
+        }
+    }
+
     /// Payload bytes that [`Self::encode`] hands to [`crate::WireOut::put_shared`]
     /// on a shared-capable sink instead of copying into contiguous head storage.
     #[doc(hidden)]
@@ -340,10 +348,14 @@ impl<T: Enum> core::fmt::Display for UnknownEnumValue<T> {
 
 impl<T: Enum> core::error::Error for UnknownEnumValue<T> {}
 
-/// Message equality which may have false-negatives in the face of unknown fields.
+/// Compare two protobuf messages, including unknown fields in retained order.
+///
+/// For Google's `protoc --rust_out` bindings this compares maps by key,
+/// repeated values in order, floating-point values by their bits and
+/// presence on fields that track it. Other serializers compare their
+/// encoded bytes. Different unknown-field orderings can compare unequal.
+/// Returns `false` if comparison exceeds the kernel's recursion limit or
+/// either fallback serialization fails.
 pub fn message_eq<T: Serialize>(a: &T, b: &T) -> bool {
-    match (a.serialize(), b.serialize()) {
-        (Ok(x), Ok(y)) => x == y,
-        _ => false,
-    }
+    a.__message_eq(b)
 }

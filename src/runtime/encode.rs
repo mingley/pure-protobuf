@@ -296,7 +296,7 @@ fn encode_msg(
     Ok(())
 }
 
-fn slot_u32(slot: FieldKind) -> u32 {
+pub(super) fn slot_u32(slot: FieldKind) -> u32 {
     match slot {
         FieldKind::U32(v) => v,
         FieldKind::I32(v) => v as u32,
@@ -305,7 +305,7 @@ fn slot_u32(slot: FieldKind) -> u32 {
     }
 }
 
-fn slot_u64(slot: FieldKind) -> u64 {
+pub(super) fn slot_u64(slot: FieldKind) -> u64 {
     match slot {
         FieldKind::U64(v) => v,
         FieldKind::I64(v) => v as u64,
@@ -640,6 +640,10 @@ where
         encode_msg(self.get_ptr(Private).raw, &mut out, ROOT_BUDGET)?;
         Ok(out)
     }
+    fn __message_eq(&self, other: &Self) -> bool {
+        super::compare::equal(self, other)
+    }
+
     fn serialized_len(&self) -> usize {
         // An unencodable tree has no representable payload length. Preserve
         // the existing sentinel for callers checking a frame or size limit.

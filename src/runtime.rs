@@ -4,6 +4,7 @@
 mod arena;
 mod array;
 mod byte_run;
+mod compare;
 mod decode;
 mod encode;
 mod extension;
@@ -13,6 +14,7 @@ mod mini_table;
 mod reflect;
 mod slots;
 
+pub use crate::message_eq;
 pub use arena::Arena;
 pub use arena::ArenaInner;
 pub use array::InnerRepeatedMut;
@@ -63,7 +65,6 @@ pub use reflect::UpbGetArena;
 pub use reflect::UpbGetMessagePtr;
 pub use reflect::UpbGetMessagePtrMut;
 pub use reflect::debug_string;
-pub use reflect::message_eq;
 pub use reflect::message_set_bytes_field;
 pub use reflect::message_set_map_field;
 pub use reflect::message_set_repeated_field;

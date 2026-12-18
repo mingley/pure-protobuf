@@ -23,3 +23,6 @@ mod enum_map_regression;
 
 #[cfg(test)]
 mod presence_regression;
+
+#[cfg(test)]
+mod message_eq;
