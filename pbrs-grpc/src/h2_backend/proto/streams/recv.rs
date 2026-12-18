@@ -1436,116 +1436,54 @@ impl Recv {
     }
 
     #[inline]
-    pub fn buffer_pending<T, B>(
+    pub(super) fn buffer_pending<T, B>(
         &mut self,
         store: &mut Store,
         counts: &mut Counts,
         dst: &mut Codec<T, Prioritized<B>>,
-    ) -> io::Result<BufferStatus>
-    where
-        T: AsyncWrite + Unpin,
-        B: Buf,
-    {
-        // Most polls have nothing to advertise. Skip both update walks.
-        if self.flow.unclaimed_capacity().is_none() && self.pending_window_updates.is_empty() {
-            return Ok(BufferStatus::Idle);
-        }
-        // Send any pending connection level window updates
-        if self.send_connection_window_update(dst)? == BufferStatus::CodecFull {
-            return Ok(BufferStatus::CodecFull);
-        }
-
-        // Send any pending stream level window updates
-        if self.send_stream_window_updates(store, counts, dst)? == BufferStatus::CodecFull {
-            return Ok(BufferStatus::CodecFull);
-        }
-
-        Ok(BufferStatus::Complete)
-    }
-
-    /// Send connection level window update
-    fn send_connection_window_update<T, B>(
-        &mut self,
-        dst: &mut Codec<T, Prioritized<B>>,
-    ) -> io::Result<BufferStatus>
+    ) -> BufferStatus
     where
         T: AsyncWrite + Unpin,
         B: Buf,
     {
         if let Some(incr) = self.flow.unclaimed_capacity() {
-            let frame = frame::WindowUpdate::new(StreamId::zero(), incr);
-
-            // Ensure the codec has capacity
             if !dst.has_send_capacity() {
-                return Ok(BufferStatus::CodecFull);
+                return BufferStatus::CodecFull;
             }
-
-            // Buffer the WINDOW_UPDATE frame
+            let frame = frame::WindowUpdate::new(StreamId::zero(), incr);
             dst.buffer(frame.into())
                 .expect("invalid WINDOW_UPDATE frame");
-
-            // Update flow control
             self.flow
                 .inc_window(incr)
                 .expect("unexpected flow control state");
+        } else if self.pending_window_updates.is_empty() {
+            return BufferStatus::Idle;
         }
 
-        Ok(BufferStatus::Complete)
-    }
-
-    /// Send stream level window update
-    pub fn send_stream_window_updates<T, B>(
-        &mut self,
-        store: &mut Store,
-        counts: &mut Counts,
-        dst: &mut Codec<T, Prioritized<B>>,
-    ) -> io::Result<BufferStatus>
-    where
-        T: AsyncWrite + Unpin,
-        B: Buf,
-    {
+        // Leave the next stream queued if the codec needs a flush first.
         loop {
-            // Ensure the codec has capacity
             if !dst.has_send_capacity() {
-                return Ok(BufferStatus::CodecFull);
+                return BufferStatus::CodecFull;
             }
-
-            // Get the next stream
-            let stream = match self.pending_window_updates.pop(store) {
-                Some(stream) => stream,
-                None => return Ok(BufferStatus::Complete),
+            let Some(stream) = self.pending_window_updates.pop(store) else {
+                return BufferStatus::Complete;
             };
-
             counts.transition(stream, |_, stream| {
                 tracing::trace!("pending_window_updates -- pop; stream={:?}", stream.id);
                 debug_assert!(!stream.is_pending_window_update);
-
                 if !stream.state.is_recv_streaming() {
-                    // No need to send window updates on the stream if the stream is
-                    // no longer receiving data.
-                    //
-                    // TODO: is this correct? We could possibly send a window
-                    // update on a ReservedRemote stream if we already know
-                    // we want to stream the data faster...
                     return;
                 }
-
-                // TODO: de-dup
                 if let Some(incr) = stream.recv_flow.unclaimed_capacity() {
-                    // Create the WINDOW_UPDATE frame
                     let frame = frame::WindowUpdate::new(stream.id, incr);
-
-                    // Buffer it
                     dst.buffer(frame.into())
                         .expect("invalid WINDOW_UPDATE frame");
-
-                    // Update flow control
                     stream
                         .recv_flow
                         .inc_window(incr)
                         .expect("unexpected flow control state");
                 }
-            })
+            });
         }
     }
 

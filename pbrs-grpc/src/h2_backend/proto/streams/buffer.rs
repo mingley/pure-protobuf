@@ -23,10 +23,8 @@ struct Slot<T> {
     next: Option<usize>,
 }
 
-/// Same free list as `slab`, inlined into the send path.
-///
-/// `slab::insert` is a separate call, so a queued frame is copied onto the
-/// stack and then again into the slot. The reuse path writes it once.
+/// All stream queues share one free list. The next vacant index equals
+/// `entries.len()` when every slot is occupied.
 #[derive(Debug)]
 struct FrameSlab<T> {
     entries: Vec<Entry<T>>,
@@ -57,22 +55,24 @@ impl<T> FrameSlab<T> {
     fn insert(&mut self, val: T) -> usize {
         let key = self.next;
         self.len += 1;
-        if key == self.entries.len() {
+        let Some(entry) = self.entries.get_mut(key) else {
             self.insert_new(key, val);
             return key;
-        }
-        let next = match self.entries.get(key) {
-            Some(Entry::Vacant(next)) => *next,
-            _ => broken_frame_slab(),
         };
-        self.next = next;
-        self.entries[key] = Entry::Occupied(val);
+        let Entry::Vacant(next) = entry else {
+            broken_frame_slab()
+        };
+        self.next = *next;
+        *entry = Entry::Occupied(val);
         key
     }
 
     #[cold]
     #[inline(never)]
     fn insert_new(&mut self, key: usize, val: T) {
+        if key != self.entries.len() {
+            broken_frame_slab();
+        }
         self.entries.push(Entry::Occupied(val));
         self.next = key + 1;
     }
@@ -83,62 +83,18 @@ impl<T> FrameSlab<T> {
             _ => None,
         }
     }
-}
 
-impl<T> FrameSlab<Slot<T>> {
-    /// Queue a frame into a free slot. The frame is written once; a vacant
-    /// entry holds only a link, so it is overwritten in place.
     #[inline(always)]
-    #[allow(
-        unsafe_code,
-        reason = "the frame is written over a vacant link without dropping a live frame"
-    )]
-    fn insert_frame(&mut self, value: T) -> usize {
-        let key = self.next;
-        self.len += 1;
-        if key == self.entries.len() {
-            self.insert_new(key, Slot { value, next: None });
-            return key;
-        }
-        // SAFETY: `key` came from the free list. A non-vacant entry is a
-        // corrupt slab. `ptr::write` does not drop the vacant link.
-        unsafe {
-            let entry = self.entries.as_mut_ptr().add(key);
-            let free_next = match &*entry {
-                Entry::Vacant(next) => *next,
-                Entry::Occupied(_) => broken_frame_slab(),
-            };
-            self.next = free_next;
-            std::ptr::write(entry, Entry::Occupied(Slot { value, next: None }));
-        }
-        key
-    }
-
-    /// Take the queued frame. It is read once; the slot becomes vacant in
-    /// place instead of copying the entry out and then the frame again.
-    #[inline(always)]
-    #[allow(
-        unsafe_code,
-        reason = "the occupied frame is moved out and the slot is overwritten with vacant"
-    )]
-    fn remove_frame(&mut self, key: usize) -> (T, Option<usize>) {
-        let free = self.next;
-        // SAFETY: `key` is a live deque index. A vacant slot is a corrupt
-        // queue. `ptr::read` takes the frame; `ptr::write` does not drop it.
-        unsafe {
-            let entry = self.entries.as_mut_ptr().add(key);
-            let (val, next) = match &mut *entry {
-                Entry::Occupied(slot) => {
-                    let val = std::ptr::read(&slot.value);
-                    (val, slot.next)
-                }
-                Entry::Vacant(_) => broken_frame_slab(),
-            };
-            std::ptr::write(entry, Entry::Vacant(free));
-            self.len -= 1;
-            self.next = key;
-            (val, next)
-        }
+    fn remove(&mut self, key: usize) -> T {
+        let Some(entry) = self.entries.get_mut(key) else {
+            broken_frame_slab()
+        };
+        let Entry::Occupied(value) = std::mem::replace(entry, Entry::Vacant(self.next)) else {
+            broken_frame_slab()
+        };
+        self.len -= 1;
+        self.next = key;
+        value
     }
 }
 
@@ -200,7 +156,7 @@ impl Deque {
 
     #[inline(always)]
     pub fn push_back<T>(&mut self, buf: &mut Buffer<T>, value: T) {
-        let key = buf.slab.insert_frame(value);
+        let key = buf.slab.insert(Slot { value, next: None });
 
         match self.indices {
             Some(ref mut idxs) => {
@@ -238,7 +194,7 @@ impl Deque {
         let Some(mut idxs) = self.indices else {
             return None;
         };
-        let (value, next) = buf.slab.remove_frame(idxs.head);
+        let Slot { value, next } = buf.slab.remove(idxs.head);
 
         if idxs.head == idxs.tail {
             if next.is_some() {
@@ -261,4 +217,46 @@ impl Deque {
 #[inline(never)]
 fn broken_frame_deque() -> ! {
     panic!("http2 stream frame deque is corrupt");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Buffer, Deque};
+    use std::cell::Cell;
+
+    #[test]
+    fn reusing_slots_keeps_each_frame_alive_until_its_owner_drops() {
+        struct Frame<'a>(usize, &'a Cell<u8>);
+
+        impl Drop for Frame<'_> {
+            fn drop(&mut self) {
+                self.1.set(self.1.get() + 1);
+            }
+        }
+
+        let drops = [const { Cell::new(0) }; 5];
+        let frame = |id: usize| Frame(id, &drops[id]);
+        let mut buffer = Buffer::new();
+        let mut first = Deque::new();
+        let mut second = Deque::new();
+        first.push_back(&mut buffer, frame(0));
+        second.push_back(&mut buffer, frame(1));
+        first.push_back(&mut buffer, frame(2));
+
+        // Reuse a popped slot on the other stream while its owner is held.
+        let held = first.pop_front(&mut buffer);
+        second.push_back(&mut buffer, frame(3));
+        assert_eq!(second.pop_front(&mut buffer).map(|f| f.0), Some(1));
+        first.push_front(&mut buffer, frame(4));
+        assert_eq!(buffer.slab.entries.len(), 3);
+        assert_eq!(held.as_ref().map(|f| f.0), Some(0));
+        assert_eq!(first.pop_front(&mut buffer).map(|f| f.0), Some(4));
+        assert_eq!(second.pop_front(&mut buffer).map(|f| f.0), Some(3));
+        assert_eq!(drops.each_ref().map(Cell::get), [0, 1, 0, 1, 1]);
+
+        drop(buffer);
+        assert_eq!(drops.each_ref().map(Cell::get), [0, 1, 1, 1, 1]);
+        drop(held);
+        assert_eq!(drops.each_ref().map(Cell::get), [1; 5]);
+    }
 }

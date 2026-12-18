@@ -1607,49 +1607,29 @@ impl Inner {
         T: AsyncWrite + Unpin,
         B: Buf,
     {
-        // Send WINDOW_UPDATE frames first. They do not touch the frame slab,
-        // so an idle send side never takes that lock.
-        //
-        // TODO: It would probably be better to interleave updates w/ data
-        // frames.
-        let recv_status =
-            self.actions
-                .recv
-                .buffer_pending(&mut self.store, &mut self.counts, dst)?;
-        if recv_status == BufferStatus::CodecFull {
-            return Ok(BufferStatus::CodecFull);
-        }
-        if self.actions.send.is_idle() {
-            return Ok(if recv_status == BufferStatus::Idle {
-                BufferStatus::Idle
-            } else {
-                BufferStatus::Complete
-            });
+        // WINDOW_UPDATE never needs the frame slab lock.
+        let updates = self
+            .actions
+            .recv
+            .buffer_pending(&mut self.store, &mut self.counts, dst);
+        if updates == BufferStatus::CodecFull || self.actions.send.is_idle() {
+            return Ok(updates);
         }
 
         let mut send_buffer = send_buffer.inner.lock().unwrap();
-        let send_buffer = &mut *send_buffer;
-
-        // Send any other pending frames
-        let send_status = self.actions.send.buffer_pending(
-            send_buffer,
+        let sent = self.actions.send.buffer_pending(
+            &mut send_buffer,
             &mut self.store,
             &mut self.counts,
             dst,
             retired,
             discarded,
         )?;
-        if matches!(
-            send_status,
-            BufferStatus::CodecFull | BufferStatus::RetiredFull
-        ) {
-            return Ok(send_status);
-        }
-        if recv_status == BufferStatus::Idle && send_status == BufferStatus::Idle {
-            Ok(BufferStatus::Idle)
+        Ok(if sent == BufferStatus::Idle {
+            updates
         } else {
-            Ok(BufferStatus::Complete)
-        }
+            sent
+        })
     }
 
     fn reclaim_written_frame<T, B>(
