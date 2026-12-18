@@ -6,7 +6,19 @@
 #include <string.h>
 #include <time.h>
 
+#ifdef UPB_ENABLE_FASTTABLE
+#include "google/protobuf/descriptor.upb.h"
+#include "upb/message/accessors.h"
+#include "upb/message/array.h"
+#include "upb/message/compare.h"
+#include "upb/message/copy.h"
+#include "upb/mini_descriptor/decode.h"
+#include "upb/reflection/def.h"
+#include "upb/wire/decode.h"
+#include "upb/wire/encode.h"
+#else
 #include "upb/upb.h"
+#endif
 
 #ifdef COUNT
 static uint64_t calls, requested;
@@ -87,9 +99,9 @@ static upb_StringView encode(const upb_Message* msg, upb_Arena* arena) {
   return upb_StringView_FromDataAndSize(buf, size);
 }
 
-enum operation { PARSE, CLONE, SCAN, PARSE_SCAN, CLONE_SCAN, ENCODE };
+enum operation { PARSE, CLONE, SCAN, PARSE_SCAN, CLONE_SCAN, ENCODE, FORWARD };
 static const char* names[] = {"parse", "clone", "scan", "parse_scan",
-                              "clone_scan", "encode"};
+                              "clone_scan", "encode", "forward"};
 
 // An optimization barrier keeps the result observable before its arena dies.
 #define observe(x) __asm__ __volatile__("" : : "r"(x) : "memory")
@@ -102,8 +114,9 @@ static void batch(enum operation op, size_t n) {
       continue;
     }
     upb_Arena* arena = fresh();
-    if (op == ENCODE) {
-      upb_StringView out = encode(source, arena);
+    if (op == ENCODE || op == FORWARD) {
+      const upb_Message* value = op == FORWARD ? parse(arena) : source;
+      upb_StringView out = encode(value, arena);
       observe(out.data);
       observe(out.size);
     } else {
@@ -121,18 +134,12 @@ static void batch(enum operation op, size_t n) {
   }
 }
 
-int main(int argc, char** argv) {
-  if (argc != 6) return 2;
-  int op = PARSE;
-  while (op <= ENCODE && strcmp(names[op], argv[1])) ++op;
-  if (op > ENCODE) return 2;
+static void init_batch(char** argv, upb_Arena* owner) {
   char desc[128], expected[sizeof wire];
   size_t desc_len = read_file("table", desc, sizeof desc);
   wire_len = read_file(argv[2], wire, sizeof wire);
   size_t len = read_file(argv[3], expected, sizeof expected);
-  size_t n = strtoull(argv[4], NULL, 10);
   uint64_t checksum = strtoull(argv[5], NULL, 10);
-  upb_Arena* owner = upb_Arena_New();
   table = upb_MiniTable_Build(desc, desc_len, owner, NULL);
   if (!table) abort();
   for (int i = 0; i < 3; ++i) {
@@ -145,6 +152,71 @@ int main(int argc, char** argv) {
     upb_StringView out = encode(msg, owner);
     if (out.size != len || (len && memcmp(out.data, expected, len)) ||
         scan(msg) != checksum) abort();
+  }
+}
+
+// Build all tables once, outside the timed region. Descriptors and owned
+// messages come from the same version of upb as the Rust peer.
+static void init_records(char** argv, upb_DefPool* pool, upb_Arena* owner) {
+  char data[65536];
+  size_t size = read_file("records.pb", data, sizeof data);
+  google_protobuf_FileDescriptorSet* set =
+      google_protobuf_FileDescriptorSet_parse(data, size, owner);
+  if (!set) abort();
+  size_t count;
+  const google_protobuf_FileDescriptorProto* const* files =
+      google_protobuf_FileDescriptorSet_file(set, &count);
+  for (size_t i = 0; i < count; ++i) {
+    if (!upb_DefPool_AddFile(pool, files[i], NULL)) abort();
+  }
+  static const struct { const char* label; const char* name; } types[] = {
+      {"gm1_proto2", "benchmarks.proto2.GoogleMessage1"},
+      {"gm1_proto3", "benchmarks.proto3.GoogleMessage1"},
+      {"gm2", "benchmarks.proto2.GoogleMessage2"},
+      {"request", "grpc.testing.SimpleRequest"},
+      {"response", "grpc.testing.SimpleResponse"},
+  };
+  for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); ++i) {
+    if (strcmp(argv[1], types[i].label)) continue;
+    const upb_MessageDef* def = upb_DefPool_FindMessageByName(pool, types[i].name);
+    if (!def) abort();
+    table = upb_MessageDef_MiniTable(def);
+    break;
+  }
+  if (!table) abort();
+  wire_len = read_file(argv[3], wire, sizeof wire);
+  const upb_Message* msg = parse(owner);
+  for (int i = 0; i < 2; ++i) {
+    const upb_Message* value = i ? upb_Message_DeepClone(msg, table, owner) : msg;
+    if (!value) abort();
+    upb_StringView out = encode(value, owner);
+    if (out.size != wire_len) abort();
+    // ORCA maps are unordered. Match the Rust driver's round-trip check.
+    if (!strcmp(argv[1], "request")) {
+      upb_Message* copy = upb_Message_New(table, owner);
+      if (upb_Decode(out.data, out.size, copy, table, NULL,
+                     kUpb_DecodeOption_CheckRequired, owner) != kUpb_DecodeStatus_Ok ||
+          !upb_Message_IsEqual(msg, copy, table, 0)) abort();
+    } else if (wire_len && memcmp(out.data, wire, wire_len)) {
+      abort();
+    }
+  }
+}
+
+int main(int argc, char** argv) {
+  if (argc != 5 && argc != 6) return 2;
+  const int records = argc == 5;
+  int op = PARSE;
+  while (op <= FORWARD && strcmp(names[op], argv[records ? 2 : 1])) ++op;
+  if (op > FORWARD || (records && op >= SCAN && op <= CLONE_SCAN)) return 2;
+  size_t n = strtoull(argv[4], NULL, 10);
+  upb_Arena* owner = upb_Arena_New();
+  upb_DefPool* pool = NULL;
+  if (records) {
+    pool = upb_DefPool_New();
+    init_records(argv, pool, owner);
+  } else {
+    init_batch(argv, owner);
   }
   source = parse(owner);
   for (int i = 0; i < 16; ++i) batch(op, n);
@@ -165,5 +237,6 @@ int main(int argc, char** argv) {
   printf("%" PRIu64 " %" PRIu64 " %" PRIu64 "\n", cpu, samples[127], samples[253]);
 #endif
   upb_Arena_Free(owner);
+  if (pool) upb_DefPool_Free(pool);
   return 0;
 }

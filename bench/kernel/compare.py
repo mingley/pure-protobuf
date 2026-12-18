@@ -1,7 +1,6 @@
 """Compare owned operations. Process CPU includes destruction of each result."""
 
 import csv
-import itertools
 import os
 import random
 import re
@@ -83,26 +82,36 @@ def run_binary(path, args):
     return subprocess.check_output(["kernel-bench", *args], executable=path)
 
 
-def measure(inputs, prefix, peer, samples, alloc=None):
-    roles = (["base"] if Path(prefix + "base").is_file() else []) + ["current", peer]
+def orders(roles, rng):
+    """Give every build each position twice and reverse the neighbor order."""
+    first = rng.sample(roles, len(roles))
+    rotations = [first[i:] + first[:i] for i in range(len(first))]
+    blocks = rotations + [row[::-1] for row in rotations]
+    rng.shuffle(blocks)
+    return blocks
+
+
+def measure(inputs, prefix, samples, alloc):
+    roles = (["base"] if Path(prefix + "base").is_file() else []) + ["current", "upb", "upb-fast"]
+    if prefix:
+        roles.append("google")
     rng = random.Random(7164)
+    binaries = {role: "./" + ("" if role.startswith("upb") else prefix) + role for role in roles}
     print("Median CPU ns/op", *roles, flush=True)
     for name, op, n, args in inputs:
-        if alloc is not None:
-            for role in roles:
-                totals = run_binary("./" + prefix + role + "-alloc", args)
-                calls, size = map(int, totals.split())
-                alloc.writerow([name, op, role, n, calls, size])
+        for role in roles:
+            # The Rust allocator cannot account for Google's C arena.
+            if role == "google":
+                continue
+            calls, size = map(int, run_binary(binaries[role] + "-alloc", args).split())
+            alloc.writerow([name, op, role, n, calls, size])
         times = {role: [] for role in roles}
-        orders = list(itertools.permutations(roles))
-        orders *= 6 // len(orders)
-        rng.shuffle(orders)
-        for block, order in enumerate(orders):
+        for block, order in enumerate(orders(roles, rng)):
             for role in order:
-                output = run_binary("./" + prefix + role, args)
+                output = run_binary(binaries[role], args)
                 cpu, p50, p99 = map(int, output.split())
                 times[role].append(cpu / (256 * n))
-                samples.writerow([name, op, block, "-".join(order), role, n, cpu, p50, p99])
+                samples.writerow([name, op, block, "/".join(order), role, n, cpu, p50, p99])
         print(f"{name:18} {op:10}", *(f"{median(t):8.1f}" for t in times.values()), flush=True)
 
 
@@ -118,9 +127,8 @@ def main(path):
         samples.writerow(["case", "operation", "block", "order", "role", "batch",
                           "cpu_ns", "batch_p50_ns", "batch_p99_ns"])
         alloc.writerow(["case", "operation", "role", "batch", "calls", "requested_bytes"])
-        measure(batch_inputs(), "", "upb", samples, alloc)
-        # The Rust allocator can't see allocations performed by the C library.
-        measure(record_inputs(), "records-", "google", samples)
+        measure(batch_inputs(), "", samples, alloc)
+        measure(record_inputs(), "records-", samples, alloc)
 
 
 if __name__ == "__main__":
