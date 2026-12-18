@@ -1,112 +1,86 @@
 # Codegen Layout & Path Mapping Contract
 
-Generated files mirror include-relative `.proto` paths. Multi-file builds
-also emit a root `mod.rs`, which must be included at the Rust crate root.
-This contract explains naming, imports, and external crate mappings; start
-with the [codegen guide](guides/codegen.md) for a working `build.rs`.
+The include root determines output paths. The protobuf package determines
+Rust modules. Generation targets and `extern_path` determine where types
+are defined. See the [codegen guide](guides/codegen.md) for `build.rs`,
+stub modes and Cargo features.
 
-This document is the design authority for:
+<a id="1-overview-and-problem-statement"></a>
+<a id="2-canonical-proto-input-identity"></a>
+<a id="3-output-file--module-layouts"></a>
+<a id="3-output-file-module-layouts"></a>
+<a id="31-hierarchical-file-mirroring-layout-default"></a>
 
-- **CG-04:** canonical input identity and collision-safe output layout.
-- **CG-05:** external type and runtime crate mappings (`extern_path`, crate renaming).
+## Input and output paths
 
----
+Use the include-relative name from `FileDescriptorProto.name` or
+`CodeGeneratorRequest.file_to_generate` when selecting targets. The
+generator mirrors that path under `OUT_DIR` and replaces `.proto` with
+`.rs`. The builder and plugin create intermediate directories.
 
-## 1. Overview and Problem Statement
+| Input | Include root | Descriptor name | Primary Rust file |
+|---|---|---|---|
+| `proto/person.proto` | `proto` | `person.proto` | `person.rs` |
+| `proto/user/person.proto` | `proto` | `user/person.proto` | `user/person.rs` |
+| `proto/user/person.proto` | `.` | `proto/user/person.proto` | `proto/user/person.rs` |
 
-The old generator wrote every input file to a root file named after the basename:
+Paths use `/`, collapse repeated separators and strip leading `./`.
+Keep `.proto` for descriptor queries. The generator's `file_matches`
+also accepts a suffix at a slash boundary and tolerates a missing `.proto`
+extension. Always pass the full relative name to disambiguate same-name files.
 
-```rust
-let stem = std::path::Path::new(target)
-    .file_stem()
-    .and_then(|s| s.to_str())
-    .unwrap_or("generated");
-out_files.push((format!("{stem}.rs"), src));
-```
+<a id="4-backwards-compatibility-single-file-invariant"></a>
+<a id="41-unique-stem-alias-rule"></a>
+<a id="42-ambiguous-collision-guard"></a>
 
-That worked for one file:
+### Compatibility copies and ambiguous stems
+
+For a nested target with a unique stem among **requested files**, the
+generator also writes a root copy. A standalone `user/person.proto`
+therefore keeps the old include path. A self-contained file may be
+included inside any module.
 
 ```rust
 include!(concat!(env!("OUT_DIR"), "/person.rs"));
 ```
 
-It failed in real multi-file builds:
-
-| Problem | Example | Required fix |
-|---|---|---|
-| Silent file overwrite | `pkg_a/common.proto` and `pkg_b/common.proto` both wrote `common.rs`. | Include the relative proto path in generated output. |
-| Ambiguous filtering | `file_matches(&wanted, &desc.file_name)` matched `w_stem == file_stem` and mixed unrelated packages. | Match canonical paths or include-root anchored suffixes, never unanchored stems. |
-| Public import gaps | `DescriptorPool::public_import_files` checked only direct dependencies. Multi-hop public imports duplicated structs. | Walk `import public` transitively and re-export instead of redefining. |
-| Hardcoded dependencies | Generated paths assumed `pbrs::`, `::pbrs_grpc::`, `protobuf_tonic::`, and local Well-Known Types. | Let users remap runtime crates, stub crates, and external protobuf packages. |
-
-The layout preserves the existing single-file include form. Multi-file
-consumers must follow the crate-root inclusion rule below; compatibility is
-checked by the [layout fixtures](../tests/fixtures/codegen-layout/README.md).
-
----
-
-## 2. Canonical Proto Input Identity
-
-A proto file's identity is its normalized, slash-delimited relative path from the include root (`-I`). This matches both `FileDescriptorProto.name` and `CodeGeneratorRequest.file_to_generate`.
-
-- **Canonical examples:** `pkg_a/common.proto` and `pkg_b/common.proto`.
-- **Normalization rules:**
-  - Normalize path separators to `/` on every platform, including Windows.
-  - Strip leading `./` and duplicate slashes.
-  - Preserve the `.proto` extension in descriptor queries.
-- **Matching rule:** `file_matches(wanted, desc_file)` **MUST** match the exact canonical path or an anchored suffix at an include-root boundary. It **MUST NOT** match by unanchored stem, such as `file_stem == target_stem`.
-
----
-
-## 3. Output File & Module Layouts
-
-### 3.1 Hierarchical File-Mirroring Layout (Default)
-
-Each proto file `<relative_dir>/<file_stem>.proto` generates:
-
-```text
-$OUT_DIR/<relative_dir>/<file_stem>.rs
-```
-
-Example:
+The [layout fixtures](../tests/fixtures/codegen-layout/README.md) use
+`pkg_a/common.proto`, `pkg_b/common.proto` and `pkg_b/service.proto`.
+Both `common.rs` files keep their paths. Only `service.rs` gets an extra
+copy. The Rust output is as follows.
 
 ```text
 $OUT_DIR/
+├── mod.rs
 ├── pkg_a/
 │   └── common.rs
 ├── pkg_b/
 │   ├── common.rs
 │   └── service.rs
-└── mod.rs                 <-- Root module entrypoint
+└── service.rs
 ```
 
-`Config::compile_protos` creates subdirectories automatically. `protoc` does the same when running the generator as a plugin.
+A real root target such as `common.proto` always keeps its primary path.
+With no exact root match, a bare target such as `common.proto` can produce
+`CodegenError::AmbiguousStem` listing the candidate paths and packages.
+An unmatched target gives `CodegenError::UnknownFile`.
 
-### 3.2 Root Entrypoint (`mod.rs`)
+<a id="32-root-entrypoint-modrs"></a>
+<a id="33-package-centric-layout-non-normative-future-alternative"></a>
 
-`Config::compile_protos` also generates an aggregated `$OUT_DIR/mod.rs`, so consumers can include all compiled protos once:
+## Root registry
+
+Include `mod.rs` once at the **crate root** for multiple files.
+`.include_file("registry.rs")` changes the registry name.
+Nesting the registry in `mod protos` breaks generated `crate::` paths.
 
 ```rust
-// In lib.rs or main.rs, at the crate root (not nested in another module).
 include!(concat!(env!("OUT_DIR"), "/mod.rs"));
 ```
 
-**Crate-root inclusion rule (normative).** Generated cross-file references use `crate::`-anchored package paths. Examples include:
-
-- `pbrs::rt::LazyMsg<crate::pkg::a::CommonMsg>`
-- `pub use crate::reexport::grandparent::*;`
-
-These paths resolve only when `mod.rs` is included at the crate root. Nesting the include inside another module breaks compilation:
-
-```rust
-pub mod protos {
-    include!(concat!(env!("OUT_DIR"), "/mod.rs"));
-}
-```
-
-That nested form fails with errors like `cannot find ... in crate`. Single-file `stem.rs` outputs that reference no other compilation target remain includable at any module level.
-
-The generated `mod.rs` mirrors protobuf packages as nested Rust modules:
+`emit_root_mod_rs` sorts and deduplicates targets and includes each
+primary file in its package module. Package-less files go at the root.
+The fixture above generates the following registry.
 
 ```rust
 // @generated by protoc-gen-pbrs
@@ -121,331 +95,228 @@ pub mod pkg {
 }
 ```
 
-When several files share one protobuf package, their contents are included inside the same Rust module. For example, `pkg_b/common.proto` and `pkg_b/service.proto` in `package pkg.b;` both appear inside `pkg::b`.
+Several files can share a module. There is no `Config::package_layout`
+or `default_package_filename` option to combine them into one package file.
 
-### 3.3 Package-Centric Layout (Non-Normative Future Alternative)
+<a id="5-package-collisions--same-basename-disambiguation"></a>
+<a id="5-package-collisions-same-basename-disambiguation"></a>
+<a id="51-namespacing-by-proto-package"></a>
+<a id="52-cross-package-type-references"></a>
+<a id="53-nested-types"></a>
 
-Some workflows prefer one Rust file per protobuf package, similar to prost:
+## Rust names
 
-- `pkg.a.rs`, combining all files in package `pkg.a`
-- `pkg.b.rs`, combining all files in package `pkg.b`
+Cross-file references use the package path even for another target in
+the same package. Types emitted together can use local identifiers.
+For the fixture's `pkg.b.ServiceRequest`, default lazy getters refer to
+these distinct types.
 
-This layout is **out of scope** for CG-04/CG-05. There is no `Config::package_layout` API, and CG-04 implements only the file-mirroring layout in §3.1.
+| Protobuf name | Rust type |
+|---|---|
+| `pkg.a.CommonMsg` | `crate::pkg::a::CommonMsg` |
+| `pkg.b.CommonMsg` | `crate::pkg::b::CommonMsg` |
+| `pkg.a.CommonMsg.NestedA` | `crate::pkg::a::common_msg::NestedA` |
+| `pkg.b.CommonMsg.NestedB` | `crate::pkg::b::common_msg::NestedB` |
 
-A future card may propose package-centric output, but it **MUST NOT** change the §3.1 default paths or the §4 single-file invariant without a new compatibility review.
+For example, the `a_msg` field can use
+`pbrs::rt::LazyMsg<crate::pkg::a::CommonMsg>`. The packages also keep
+their own `CommonEnum`. A nested `Parent.Child` is available through
+`parent::Child`. Use that path in consumers because flat aliases can
+change as new messages appear.
 
----
+The generator reserves `View` and `Mut` companions and disambiguates
+flattened names. Singular message and group fields also have a `_view`
+accessor. A colliding field accessor gets a numbered Rust suffix.
+Scalar, repeated and map fields have no such accessor. Protobuf names
+and field numbers stay unchanged. Avoid schema names that produce the
+same snake-case module name.
 
-## 4. Backwards Compatibility: Single-File Invariant
+For direct `impl_generated_message!` calls, the sixth `default_view`
+argument adds a shared default view. With five arguments, implement
+`Default` on the view yourself.
 
-Existing code using this pattern **MUST** continue to work without modification:
+<a id="6-import-public-transitive-export-chains"></a>
+<a id="61-protobuf-specification-semantics"></a>
+<a id="62-multi-hop-transitive-chaining"></a>
+<a id="63-single-definition-invariant-no-type-duplication"></a>
+<a id="64-transitive-closure-computation"></a>
 
-```rust
-include!(concat!(env!("OUT_DIR"), "/person.rs"));
-```
+## Imports and re-exports
 
-### 4.1 Unique Stem Alias Rule
+A plain `import` makes the dependency visible within the importing schema.
+An `import public` also exposes it to downstream importers. For one Rust
+definition per type, request each local owner explicitly, leave `emit_deps`
+off and map external owners with `extern_path`.
 
-For every input file `dir/foo.proto`:
-
-- If the stem `foo` is unique across the compilation set, emit `OUT_DIR/foo.rs` at the root in addition to any hierarchical path.
-- For a single-file input such as `compile_protos(&["proto/person.proto"], &["proto"])`, the canonical name is `person.proto`, so `OUT_DIR/person.rs` is emitted directly.
-- For a nested single-file input such as `compile_protos(&["proto/user/person.proto"], &["."])`, emit `user/person.rs` and a root shim or copy named `person.rs`.
-
-### 4.2 Ambiguous Collision Guard
-
-If two or more input files share a stem, the compiler **MUST NOT** emit an arbitrary root file.
-
-Example:
-
-- `pkg_a/common.proto`
-- `pkg_b/common.proto`
-
-Emitting `OUT_DIR/common.rs` would silently break one package, so it is prohibited. If a consumer requests an ambiguous stem without package qualification, the build script fails with an actionable diagnostic:
-
-```text
-Error: ambiguous proto stem 'common' across multiple files:
-  - pkg_a/common.proto (package pkg.a)
-  - pkg_b/common.proto (package pkg.b)
-Use the hierarchical path or include the root mod.rs instead.
-```
-
----
-
-## 5. Package Collisions & Same-Basename Disambiguation
-
-### 5.1 Namespacing by Proto Package
-
-Protobuf packages define Rust module namespaces:
-
-- `package pkg.a;` -> `pub mod pkg { pub mod a { ... } }`
-- `package pkg.b;` -> `pub mod pkg { pub mod b { ... } }`
-
-Both packages can define `CommonMsg` and `CommonEnum`. In Rust, they stay distinct:
-
-- `crate::pkg::a::CommonMsg`
-- `crate::pkg::b::CommonMsg`
-
-**No type mangling.** Types keep their exact proto identifier, such as `CommonMsg`. `pbrs` does not rename them to older-style collision names like `ACommonMsg` or `BCommonMsg`. Rust module scope provides the disambiguation.
-
-### 5.2 Cross-Package Type References
-
-When `pkg_b/service.proto` references `pkg.a.CommonMsg`, generated code inside `pkg::b` uses crate-qualified paths:
+For the fixture chain `child.proto` → `parent.proto` → `grandparent.proto`,
+both edges are public. With all three targets selected, the generator walks
+the transitive public imports and emits a re-export for each direct edge.
 
 ```rust
-pbrs::rt::LazyMsg<crate::pkg::a::CommonMsg>
+// reexport/parent.rs
+pub use crate::reexport::grandparent::*;
+
+// reexport/child.rs
+pub use crate::reexport::parent::*;
 ```
 
-References to same-package types defined in another target file of the same compilation also use crate-qualified paths:
+Only `grandparent.rs` defines `GrandparentData`. The same type is visible
+through `crate::reexport::grandparent`, `crate::reexport::parent` and
+`crate::reexport::child`.
+
+Unrequested ordinary imports generally require bindings at their `crate::`
+package paths. Public imports without a selected owner and unrequested
+dependencies sharing the target stem can emit inline. With `emit_deps=true`,
+each target can include all non-WKT messages and enums in the descriptor
+set. Use that setting for a standalone output to avoid duplicate definitions
+across targets.
+
+<a id="7-external-rust-crate-paths-and-package-mapping"></a>
+<a id="71-motivation"></a>
+<a id="72-configuration-api-config"></a>
+<a id="74-path-resolution-rules"></a>
+
+## External types and renamed crates
+
+`Config::extern_path` maps a protobuf package or type to a Rust module or
+type. A mapping suppresses local generation of matching messages, enums
+and services. For example, a crate using shared bindings might configure
+its build script as follows.
 
 ```rust
-pbrs::rt::LazyMsg<crate::pkg::b::CommonMsg>
+pbrs::codegen::Config::new()
+    .extern_path(".google.protobuf", "::pbrs::wkt")
+    .extern_path(".company.common", "::common_crate::company::common")
+    .compile_protos(&["proto/service.proto"], &["proto"])?;
 ```
 
-Only types emitted into the same generated file use bare local identifiers.
+The longest matching prefix on a whole-name boundary wins before local
+name lookup. Exact matches use the supplied Rust path. For a package
+mapping, nested parent names become snake-case module segments.
+Conflicting mappings for the same prefix fail generation.
 
-### 5.3 Nested Types
+| Mapping | Protobuf name | Resolved Rust path |
+|---|---|---|
+| `.google.protobuf` → `::pbrs::wkt` | `.google.protobuf.Timestamp` | `::pbrs::wkt::Timestamp` |
+| `.pkg.a` → `::shared_types::pkg::a` | `.pkg.a.CommonMsg.NestedA` | `::shared_types::pkg::a::common_msg::NestedA` |
 
-A message `Parent` containing nested message `Child` produces:
+For renamed Cargo dependencies, keep just the adapter your service uses.
 
-- top-level struct: `pub struct Parent { ... }`
-- nested submodule: `pub mod parent { pub struct Child { ... } }`
-- identifier access: `Parent::Child` or `parent::Child`
-
-Inside nested modules within `pkg::a`, references use fully qualified paths such as:
-
-- `crate::pkg::a::common_msg::NestedA`
-- `crate::pkg::b::common_msg::NestedB`
-
----
-
-## 6. `import public` Transitive Export Chains
-
-### 6.1 Protobuf Specification Semantics
-
-Protocol Buffers defines two import styles:
-
-- `import "file.proto";` makes types from `file.proto` available only inside the current proto file.
-- `import public "file.proto";` re-exports all types from `file.proto` to downstream proto files that import the current file.
-
-### 6.2 Multi-Hop Transitive Chaining
-
-Given this chain:
-
-```text
-reexport/grandparent.proto (`GrandparentData`)
-  ^
-  | import public
-reexport/parent.proto (`ParentData`)
-  ^
-  | import public
-reexport/child.proto (`ChildData`)
+```toml
+[dependencies]
+custom_pbrs = { package = "pbrs", version = "0.2" }
+custom_grpc = { package = "pbrs-grpc", version = "0.1" }
+custom_tonic = { package = "protobuf-tonic", version = "0.1" }
 ```
 
-The transitive exports are:
+| What the generated code references | Default crate | Builder override |
+|---|---|---|
+| Message runtime | `pbrs` | `.runtime_crate("::custom_pbrs")` |
+| Native gRPC | `pbrs_grpc` | `.grpc_crate("::custom_grpc")` |
+| Tonic adapter | `protobuf_tonic` | `.tonic_crate("::custom_tonic")` |
 
-1. `reexport/parent.proto` re-exports `reexport.grandparent.*`.
-2. `reexport/child.proto` re-exports `reexport.parent.*`, which transitively includes `reexport.grandparent.*`.
+Generated framework paths are qualified against schema names, including
+`::std` and `::core`. Supply the renamed paths yourself in `extern_path`
+and attribute strings. The generator preserves user paths and doc literals.
 
-### 6.3 Single Definition Invariant (No Type Duplication)
+<a id="73-plugin-cli-options-protoc-gen-pbrs"></a>
 
-- `GrandparentData` **MUST** be defined exactly once as a Rust struct: in `grandparent.rs`.
-- `parent.rs` **MUST NOT** emit a second `struct GrandparentData`. It emits:
+### Plugin invocation
 
-  ```rust
-  pub use crate::reexport::grandparent::*;
-  ```
-
-- `child.rs` **MUST NOT** emit duplicate definitions. It emits:
-
-  ```rust
-  pub use crate::reexport::parent::*;
-  ```
-
-Downstream Rust code can access `GrandparentData` through any level of the chain:
-
-- `crate::reexport::grandparent::GrandparentData`
-- `crate::reexport::parent::GrandparentData`
-- `crate::reexport::child::GrandparentData`
-
-### 6.4 Transitive Closure Computation
-
-`DescriptorPool` extends `public_import_files` from a one-hop lookup to a recursive graph walk. The result is the transitive closure of all publicly imported files for each target.
-
-All types from files in the transitive public closure are excluded from local struct emission in the importing file.
-
----
-
-## 7. External Rust Crate Paths and Package Mapping
-
-### 7.1 Motivation
-
-Users need to:
-
-1. Share generated types from an external or workspace crate, such as `shared-proto-crate`, without recompiling or duplicating structs.
-2. Map Well-Known Types (`google.protobuf.*`) to a dedicated library like `pbrs::wkt`.
-3. Support renamed dependencies in `Cargo.toml`:
-
-   ```toml
-   [dependencies]
-   custom_pbrs = { package = "pbrs", version = "0.1" }
-   custom_grpc = { package = "pbrs-grpc", version = "0.1" }
-   custom_tonic = { package = "protobuf-tonic", version = "0.1" }
-   ```
-
-### 7.2 Configuration API (`Config`)
-
-```rust
-impl Config {
-    /// Map a protobuf package prefix to an external Rust module or crate path.
-    ///
-    /// # Example
-    /// ```no_run
-    /// pbrs::codegen::Config::new()
-    ///     .extern_path(".google.protobuf", "::pbrs::wkt")
-    ///     .extern_path(".company.common", "::common_crate::company::common")
-    ///     .compile_protos(&["service.proto"], &["."])
-    ///     .unwrap();
-    /// ```
-    pub fn extern_path(&mut self, proto_package: impl Into<String>, rust_path: impl Into<String>) -> &mut Self;
-
-    /// Override the runtime crate path (default: "pbrs" or "::pbrs").
-    pub fn runtime_crate(&mut self, rust_path: impl Into<String>) -> &mut Self;
-
-    /// Override the native pbrs-grpc crate path (default: "::pbrs_grpc").
-    pub fn grpc_crate(&mut self, rust_path: impl Into<String>) -> &mut Self;
-
-    /// Override the protobuf-tonic crate path (default: "protobuf_tonic").
-    pub fn tonic_crate(&mut self, rust_path: impl Into<String>) -> &mut Self;
-}
-```
-
-### 7.3 Plugin CLI Options (`protoc-gen-pbrs`)
-
-When using the `protoc` plugin directly:
+With `protoc-gen-pbrs` on `PATH`, pass each mapping as a separate option.
+Use [`stubs=tonic`](guides/codegen.md#stub-generation-summary) for the
+Tonic adapter.
 
 ```bash
-protoc \
-  --plugin=protoc-gen-pbrs \
+mkdir -p target/gen
+protoc -I proto \
   --pbrs_out=target/gen \
   --pbrs_opt=extern_path=.google.protobuf=::custom_pbrs::wkt \
   --pbrs_opt=extern_path=.company.common=::common_crate::company::common \
   --pbrs_opt=runtime_crate=::custom_pbrs \
   --pbrs_opt=grpc_crate=::custom_grpc \
   --pbrs_opt=tonic_crate=::custom_tonic \
-  -I proto \
   proto/service.proto
 ```
 
-### 7.4 Path Resolution Rules
+<a id="75-well-known-type-ownership-normative"></a>
 
-1. **Longest prefix matching.** When resolving field types, the fully-qualified proto type name, such as `.google.protobuf.Timestamp`, is matched against configured `extern_path` prefixes using longest-prefix match. The matching prefix is replaced with the Rust path:
+## Well-known types
 
-   ```text
-   .google.protobuf.Timestamp -> ::pbrs::wkt::Timestamp
-   ```
+| Configuration | Owner of imported `google.protobuf` types |
+|---|---|
+| One requested target | Its generated file includes the definitions in `__gen_*`. Standalone inclusion works without the runtime `conformance` feature. |
+| Multiple requested targets | One generated owner per imported source in the root registry. For example, schemas importing `descriptor.proto` share `google/protobuf/descriptor.rs` via `crate::google::protobuf`. Automatically added files get no flat compatibility copy. |
+| `.no_wkt(true)`, `no_wkt=true` or `PURE_PROTOBUF_NO_WKT=1` | Supply imported types yourself. Explicitly requested unmapped sources still generate their types. |
+| `.extern_path(".google.protobuf", "::pbrs::wkt")` | Use the bundled runtime bindings with `conformance` enabled (the default). Remove mapped Google sources from the target list or generation fails. |
 
-2. **Deduplication of external types.** Any proto message or enum whose package matches an `extern_path` entry is **never** emitted into local generated files.
-3. **Crate name overrides.** All references to `pbrs::` respect `runtime_crate`. All generated stubs respect `grpc_crate` or `tonic_crate`.
-4. **Nested extern types.** Dots below the matched prefix become snake_case module segments, matching the §5.3 nested-module convention:
+The `pbrs::wkt` module re-exports `Any`, `Duration`, `Timestamp`, `Empty`,
+`FieldMask`, `Struct`, `ListValue`, `Value` (as `PbValue`), `NullValue`
+and the scalar wrappers, including message `View` and `Mut` companions.
 
-   ```text
-   .pkg.a.CommonMsg.NestedA
-   + .extern_path(".pkg.a", "::shared_types::pkg::a")
-   = ::shared_types::pkg::a::common_msg::NestedA
-   ```
+Mappings to that module fail for unsupported tooling types from
+`descriptor.proto`, `api.proto` and `type.proto`. Keep the default owners
+or map to your own module providing all required types.
 
-### 7.5 Well-Known Type Ownership (Normative)
+<a id="76-opt-in-shared-descriptor-storage"></a>
 
-`google.protobuf.*` types follow these ownership rules:
+## Descriptor storage
 
-1. **Default: one owner in multi-file builds.** With multiple requested inputs, imported `google.protobuf.*` sources are added to the generated root registry once. For example, three option schemas importing `descriptor.proto` share `google/protobuf/descriptor.rs` instead of each containing a copy of `DescriptorProto`. References use `crate::google::protobuf` (or the source's actual package). Include the generated root `mod.rs` at crate root. Automatically added owner files do not also get a flat compatibility copy; explicitly requested inputs retain the unique-stem alias rule.
-2. **Single input remains self-contained.** A single application input retains private copies of imported WKTs inside its `__gen_*` module, with the same local public type names and field signatures. Its flat `stem.rs` remains includable inside an arbitrary Rust module. Single-file generation does not require the bundled `conformance` runtime feature.
-3. **Non-WKT imports are not owned.** A referenced non-WKT type whose file is not in the compilation target set is **not** emitted into the referencing file. It is referenced through its `crate::` package path, which requires including the root `mod.rs` at the crate root (§3.2).
-4. **`no_wkt` suppresses imported owners.** With `Config::no_wkt(true)`, or the `PURE_PROTOBUF_NO_WKT` plugin equivalent, imported WKTs are not emitted or automatically added. The consumer **MUST** supply them. An explicitly requested unmapped WKT source still generates its own types.
-5. **`extern_path` remaps and suppresses.** A mapped imported type is referenced through its external path and never emitted locally. Explicitly requesting a `google.protobuf` source whose types are also mapped is an error explaining which source/type conflicts with `extern_path`; remove that target or mapping instead of accepting silently empty output.
+Reflective output defaults to a byte-string literal in each generated
+source. `.shared_descriptor_set(true)` or `shared_descriptor_set=true`
+stores the descriptor bytes once when reflection is enabled for multiple
+generated sources. It has no environment override. Single-source output
+stays byte-identical. Reflection-free output omits the bytes and helper.
 
-The additive `::pbrs::wkt` module exists with the runtime `conformance` feature,
-which is enabled by default. It re-exports the bundled Any, Duration, Timestamp,
-Empty, FieldMask, Struct, ListValue, Value (named `PbValue`), NullValue, and scalar
-wrapper types, including their `View` and `Mut` companions. The `.google.protobuf`
-mapping shown above compiles for those standard schemas. With a trimmed runtime,
-enable `conformance` explicitly to use that mapping. `wkt` is a facade over the
-existing bindings; it adds no separate generated definitions.
+In shared mode, each public `FILE_DESCRIPTOR_SET` aliases the same slice.
+The root registry adds a private `__pbrs_shared_descriptors` module with
+one lazy `OnceLock<Arc<DescriptorPool>>`. For manual flat includes, supply
+the module at crate root along with the required package paths.
 
-`::pbrs::wkt` does not include `descriptor.proto`, `api.proto`, `type.proto`, or
-other Google tooling schemas. Mapping those types to this bundled facade fails
-generation with a named unsupported-type error. Use the default multi-file
-ownership or generate those schemas separately and map their package to the
-resulting module. Custom external modules remain responsible for providing all
-mapped types.
+```rust
+mod __pbrs_shared_descriptors {
+    include!(concat!(env!("OUT_DIR"), "/__pbrs_shared_descriptors.rs"));
+}
+```
 
----
+Active sharing reserves the module and file names. Keep `include_file`
+at the output root, distinct from the helper and application files.
+Root packages and emitted items cannot claim the reserved module.
+`shared_pool=true` uses the bundled conformance pool and conflicts with
+active descriptor sharing. Message APIs, binary wire format, reflection
+data, JSON and text stay the same. See [pool lifetime and reuse](guides/codegen.md#descriptor-sharing-and-lazy-loading).
 
-### 7.6 Opt-in Shared Descriptor Storage
+<a id="8-migration--backwards-compatibility-guide"></a>
+<a id="8-migration-backwards-compatibility-guide"></a>
 
-By default, reflective output embeds its descriptor bytes in a Rust byte-string
-literal. New generator versions intentionally change this source spelling while
-preserving the bytes. A self-contained generated file can still be included on
-its own, and previously compatible generated code does not need regeneration
-solely for the literal. Regenerate bindings to use the repeated-tag loop
-optimization; the varint runtime fast path also works with compatible existing
-bindings.
+## Migrating generated bindings
 
-`Config::shared_descriptor_set(true)` and plugin `shared_descriptor_set=true`
-change metadata ownership for reflective requests with multiple generated
-sources. The compiler emits one `__pbrs_shared_descriptors.rs` and registers its
-private `__pbrs_shared_descriptors` module in the root include file. Consumers
-must include that registry at crate root, or explicitly include the helper
-under that reserved module name at crate root. Each source keeps its public
-`FILE_DESCRIPTOR_SET` as an alias to the same slice and delegates descriptor
-pool access to one lazy `OnceLock<Arc<DescriptorPool>>` in the helper.
+- Keep existing self-contained single-file includes. When combining
+  targets, use the registry at crate root and remove duplicate flat includes.
+- If a basename becomes ambiguous, select the complete include-relative
+  target. For missing `crate::` paths, check the registry location, targets
+  and external mappings.
+- The byte-string literal preserves the old descriptor contents. Regenerate
+  for generated repeated-tag loops. The runtime varint fast path also works
+  with compatible existing bindings. Check [runtime requirements](guides/codegen.md#generated-names-and-regeneration)
+  before updating checked-in sources.
 
-The option defaults off, without an ambient environment override. Default
-output, single-source output even with the option enabled, and reflection-free
-output retain their existing layout and standalone inclusion contracts.
-Reflection-free output emits no helper or metadata. Active sharing rejects the
-separate conformance `shared_pool` mode, registry/application output collisions,
-reserved output-path collisions, nested registry paths, and
-packages or emitted root items using the reserved module name. Message types, wire formats,
-reflection contents, JSON, and text behavior remain unchanged.
+<a id="9-mechanical-conformance-checklist"></a>
+<a id="91-checklist-for-cg-04-canonical-identity--layout"></a>
+<a id="91-checklist-for-cg-04-canonical-identity-layout"></a>
+<a id="92-checklist-for-cg-05-external-paths--crate-renaming"></a>
+<a id="92-checklist-for-cg-05-external-paths-crate-renaming"></a>
 
----
+## Contract tests
 
-## 8. Migration & Backwards Compatibility Guide
+The [fixtures](../tests/fixtures/codegen-layout/README.md) and
+[expected paths and types](../tests/fixtures/codegen-layout/expected.json)
+cover layout (CG-04) and external mappings (CG-05).
 
-| Use Case | Legacy Behavior | Contract Behavior | Migration Action |
-|---|---|---|---|
-| Single file `proto/person.proto` | Emitted `OUT_DIR/person.rs` | Emits `OUT_DIR/person.rs` | None. Existing `include!(.../person.rs)` works as-is. |
-| Multi-file distinct stems (`a.proto`, `b.proto`) | Emitted `a.rs`, `b.rs` | Emits `a.rs`, `b.rs` + `mod.rs` | None required. You may optionally switch to `include!(.../mod.rs)`. |
-| Multiple inputs importing `google.protobuf` | Private imported copies inside each file | One generated owner per imported source, registered in `mod.rs` | Include `mod.rs` at crate root. Separate flat includes from a multi-input request must supply the generated package paths; a single-input request stays self-contained. |
-| Multi-file colliding stems (`pkg_a/common.proto`, `pkg_b/common.proto`) | Silently overwrote `common.rs` with the last file | Emits `pkg_a/common.rs` and `pkg_b/common.rs`; errors on bare `common.rs` | Include `mod.rs` or specific subpaths. |
-| External crate types / WKTs | Environment variables (`PURE_PROTOBUF_NO_WKT`) | Typed `.extern_path(...)` | Use `Config::extern_path` in `build.rs`. |
-| Renamed `pbrs` crate | Broken imports | `.runtime_crate("::renamed")` | Configure `runtime_crate` in `Config`. |
-
----
-
-## 9. Mechanical Conformance Checklist
-
-CG-04/CG-05 verify each behavior below against fixtures in `tests/fixtures/codegen-layout/`:
-
-- inputs: `proto/`
-- prose oracle: `README.md`
-- machine-readable oracle: `expected.json`
-
-Any deviation from the cited section is an implementation defect, not a new design decision. Function names identify the current behavior owners; keep the behavior contract even if helpers move.
-
-### 9.1 Checklist for CG-04 (Canonical Identity & Layout)
-
-1. **Canonical identity (§2).** `compile_protos` retains include-root-relative paths. `file_matches` matches exact canonical paths or include-root anchored suffixes, never unanchored stems. Unknown or ambiguous requested files fail explicitly with the `AmbiguousStem` diagnostic from §4.2.
-2. **Hierarchical emission (§3.1).** Each target emits `$OUT_DIR/<rel_dir>/<stem>.rs`. `emit_root_mod_rs` generates `$OUT_DIR/mod.rs` with package modules and relative `include!` lines.
-3. **Unique stem alias (§4.1).** A root `$OUT_DIR/<stem>.rs` copy is emitted if and only if the stem is unique across targets. Colliding stems emit no root file.
-4. **Transitive public imports (§6).** Multi-hop `import public` chains resolve to the transitive closure. `DescriptorPool::public_import_files` is walked transitively. Publicly imported types are re-exported through `pub use crate::<pkg>::*;`, never redefined.
-5. **Single-file compatibility (§4, §8).** A self-contained single input still emits an includable root `stem.rs`. Existing `include!(OUT_DIR/stem.rs)` consumers compile unchanged.
-
-### 9.2 Checklist for CG-05 (External Paths & Crate Renaming)
-
-1. **Config surface (§7.2).** `Config::extern_path`, `runtime_crate`, `grpc_crate`, and `tonic_crate`; plugin `--pbrs_opt` key-value parsing with conflict diagnostics for duplicate mappings.
-2. **Longest-prefix resolution (§7.4).** Extern matching runs before local identifier fallback, including nested-type suffix segments.
-3. **Deduplication (§7.4-7.5).** Messages, enums, and services whose package matches an `extern_path` entry, including WKTs, are never emitted locally.
-4. **Crate overrides (§7.4).** Generated `pbrs::`, `::pbrs_grpc::`, and `protobuf_tonic` references honor configured aliases consistently in message code and in both stub flavors.
+| Behavior | Tests |
+|---|---|
+| Target selection, ambiguous stems, same-package references, public imports and descriptor parity | [Build scripts](../tests/pbrs_build.rs) |
+| Plugin output, external paths and renamed dependencies | [Plugin consumers](../tests/plugin.rs) |
+| WKT ownership and unsupported mappings | [WKT sharing](../tests/codegen_wkt_sharing.rs) |
+| Shared bytes, lazy initialization, reserved names and flat includes | [Shared descriptors](../tests/codegen_shared_descriptors.rs) |
+| Generated message and stub compatibility | [Evolution tests](../tests/codegen_compat.rs) |
