@@ -23112,7 +23112,7 @@
     "pbrs-grpc/src/interop_cases.rs",
     "pbrs-grpc/tests/compression.rs",
     "pbrs-grpc/tests/hostile.rs",
-    "pbrs-grpc/tests/serving.rs",
+    "pbrs-grpc/tests/serving/main.rs",
     "tests/interop/tonic/src/main.rs",
     "examples/tonic-ports/src/lib.rs",
     "docs/decisions/",
@@ -23140,7 +23140,7 @@
     "pbrs-grpc/tests/compression.rs#published_codec_remains_exhaustive_with_original_discriminants",
     "pbrs-grpc/tests/compression.rs#extended_compression_selection_reports_and_restores_legacy_settings",
     "docs/decisions/compression.md#preserve-the-published-compression-selector-ad-03c",
-    "pbrs-grpc/tests/serving.rs#zstd_algorithm_round_trips_both_directions_every_shape",
+    "pbrs-grpc/tests/serving/codecs.rs#zstd_algorithm_round_trips_both_directions_every_shape",
     "tests/interop/tonic/src/main.rs#zstd_server_falls_back_for_gzip_only_tonic_peer",
     "docs/evidence/alpha-api-compatibility.json"
    ]
@@ -27820,7 +27820,7 @@
     "docs/retry-contract.md",
     "pbrs-grpc/src/stream.rs",
     "pbrs-grpc/src/wire/frame_reader.rs",
-    "pbrs-grpc/tests/serving.rs",
+    "pbrs-grpc/tests/serving/main.rs",
     "pbrs-grpc/tests/streaming_final_status.rs"
    ],
    "write": [
@@ -27882,7 +27882,7 @@
     "pbrs-grpc/src/wire/send.rs",
     "pbrs-grpc/src/wire/frame_reader.rs",
     "pbrs-grpc/src/stream.rs",
-    "pbrs-grpc/tests/serving.rs",
+    "pbrs-grpc/tests/serving/main.rs",
     "pbrs-grpc/tests/streaming_final_status.rs"
    ],
    "write": [

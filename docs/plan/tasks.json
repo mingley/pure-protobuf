@@ -1750,7 +1750,7 @@
       "read": [
         "pbrs-grpc/src/server.rs",
         "pbrs-grpc/src/stream.rs",
-        "pbrs-grpc/tests/serving.rs"
+        "pbrs-grpc/tests/serving/main.rs"
       ],
       "write": [
         "pbrs-grpc/tests/lifecycle.rs",
@@ -1815,7 +1815,7 @@
         "docs/architecture.md",
         "docs/status.md",
         "pbrs-grpc/README.md",
-        "pbrs-grpc/tests/serving.rs"
+        "pbrs-grpc/tests/serving/main.rs"
       ],
       "write": [
         "docs/documentation-map.md"
@@ -1842,11 +1842,11 @@
       ],
       "read": [
         "docs/documentation-map.md",
-        "pbrs-grpc/tests/serving.rs",
+        "pbrs-grpc/tests/serving/main.rs",
         "tests/onboarding.rs"
       ],
       "write": [
-        "pbrs-grpc/tests/serving.rs",
+        "pbrs-grpc/tests/serving/main.rs",
         "tests/documentation.rs"
       ],
       "deliverable": "Extract focused assertions for crucial caveats and links while retaining executable API/behavior coverage instead of requiring thousands of repeated prose fragments.",
