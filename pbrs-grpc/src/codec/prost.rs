@@ -138,6 +138,20 @@ impl<T> Streaming<T> {
         self.inner
     }
 
+    /// Produce Prost responses directly from a [`Stream`](futures_core::Stream).
+    ///
+    /// See [`crate::Streaming::from_stream`] for batching and cancellation.
+    #[must_use]
+    pub fn from_stream<S>(stream: S) -> Self
+    where
+        S: FuturesStream<Item = Result<T, Status>> + Send + 'static,
+    {
+        use futures_util::StreamExt;
+        Self::from_native(crate::Streaming::from_stream(
+            stream.map(|item| item.map(Message)),
+        ))
+    }
+
     /// Create an application stream carrying prost messages.
     #[must_use]
     pub fn channel(buffer: usize) -> (StreamSender<T>, Self) {

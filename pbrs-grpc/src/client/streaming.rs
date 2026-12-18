@@ -2206,8 +2206,27 @@ impl super::Channel {
         })
     }
 
-    #[cfg(feature = "tower")]
-    pub(crate) fn client_streaming_from_stream<Req, Resp, S>(
+    /// Upload a [`Stream`](futures_core::Stream) of requests and receive one reply.
+    ///
+    /// The upload task polls the source in batches bounded by
+    /// [`Self::stream_buffer_size`]. End of input half-closes the request.
+    /// The source is consumed once. To use a method retry policy with
+    /// buffered requests, use [`Self::client_streaming`].
+    ///
+    /// ```no_run
+    /// # use pbrs_grpc::{Channel, HelloReply, HelloRequest, Request, Status};
+    /// # async fn upload(channel: Channel) -> Result<(), Status> {
+    /// let requests = futures_util::stream::iter([Ok(HelloRequest::new())]);
+    /// let reply = channel.client_streaming_from_stream::<_, HelloReply, _>(
+    ///     "/helloworld.Greeter/ClientHello",
+    ///     Request::new(requests),
+    /// ).await?;
+    /// # let _ = reply;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use = "dropping a client-streaming Call resets the stream"]
+    pub fn client_streaming_from_stream<Req, Resp, S>(
         &self,
         path: &'static str,
         request: Request<S>,
@@ -2309,8 +2328,7 @@ impl super::Channel {
                         return Err(status);
                     }
                 };
-                // Only the native sender participates. Tower owns its input
-                // stream and its own replay semantics.
+                // Only sender-backed calls opt into buffered replay.
                 if let Some(policy) = Self::method_entry(state.as_deref(), path)
                     .and_then(|method| method.retry_policy.as_ref())
                     .filter(|policy| native_sender && !policy.retryable_status_codes.is_empty())
@@ -2598,8 +2616,14 @@ impl super::Channel {
         })
     }
 
-    #[cfg(feature = "tower")]
-    pub(crate) fn bidi_from_stream<Req, Resp, S>(
+    /// Send an owned [`Stream`](futures_core::Stream) while receiving replies.
+    ///
+    /// The call resolves at response headers. Upload continues while the
+    /// reply stream is live. Dropping it early cancels the RPC. As with
+    /// [`Self::client_streaming_from_stream`], a method retry policy does
+    /// not replay this input. Use [`Self::bidi`] for buffered retries.
+    #[must_use = "dropping a bidi Call resets the stream"]
+    pub fn bidi_from_stream<Req, Resp, S>(
         &self,
         path: &'static str,
         request: Request<S>,
@@ -2702,8 +2726,7 @@ impl super::Channel {
                         return Err(status);
                     }
                 };
-                // Only the native sender participates. Tower owns its input
-                // stream and its own replay semantics.
+                // Only sender-backed calls opt into buffered replay.
                 if let Some(policy) = Self::method_entry(state.as_deref(), path)
                     .and_then(|method| method.retry_policy.as_ref())
                     .filter(|policy| native_sender && !policy.retryable_status_codes.is_empty())

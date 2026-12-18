@@ -66,10 +66,14 @@ impl Service for Burst {
 }
 
 async fn connect<S: Service>(service: S) -> (Channel, ServerGuard) {
+    connect_server(Server::new(service)).await
+}
+
+async fn connect_server<S: Service>(server: Server<S>) -> (Channel, ServerGuard) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let guard = ServerGuard(tokio::spawn(async move {
-        Server::new(service).serve_listener(listener).await.unwrap();
+        server.serve_listener(listener).await.unwrap();
     }));
     (Channel::connect(addr).await.unwrap(), guard)
 }
@@ -260,4 +264,129 @@ async fn wire_backed_bidi_echo_keeps_progressing_and_cancels_its_sender() {
     tokio::time::timeout(Duration::from_secs(2), tx.closed())
         .await
         .expect("wire response cancellation closed the request sender");
+}
+
+struct Direct;
+
+impl Service for Direct {
+    const NAME: &'static str = "sv09.Direct";
+
+    async fn call(&self, rpc: Rpc) {
+        rpc.server_streaming(|request: Request<HelloRequest>| async move {
+            let oversized = request.get_ref().name().to_str().unwrap() == "oversized";
+            let replies = (0..).map(move |i| match i {
+                0..=32 => Ok(reply(i)),
+                33 if oversized => Ok(common::reply("x".repeat(256))),
+                33 => Err(Status::aborted("source error")),
+                _ if oversized => Ok(reply(i)),
+                _ => panic!("polled after terminal status"),
+            });
+            Ok::<_, Status>(Response::new(Streaming::from_stream(tokio_stream::iter(
+                replies,
+            ))))
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn direct_stream_flushes_ready_replies_before_error_or_size_limit() {
+    let (channel, _server) =
+        connect_server(Server::new(Direct).max_encoding_message_size(32)).await;
+    for (name, code) in [
+        ("fail", Code::Aborted),
+        ("oversized", Code::ResourceExhausted),
+    ] {
+        let mut stream = channel
+            .server_streaming::<_, HelloReply>("/sv09.Direct/Read", Request::new(req(name)))
+            .await
+            .unwrap()
+            .into_inner();
+        for i in 0..33 {
+            assert_eq!(
+                common::name_of(&stream.message().await.unwrap().unwrap()),
+                i.to_string()
+            );
+        }
+        assert_eq!(stream.message().await.unwrap_err().code(), code);
+        assert!(stream.message().await.unwrap().is_none());
+    }
+}
+
+struct Pending(CancellationSender);
+
+impl Service for Pending {
+    const NAME: &'static str = "sv09.Pending";
+
+    async fn call(&self, rpc: Rpc) {
+        let guard = self.0.lock().unwrap().take().unwrap();
+        rpc.server_streaming(move |_: Request<HelloRequest>| async move {
+            use futures_util::stream::{self, StreamExt};
+            let wait = stream::once(async move {
+                std::future::pending::<()>().await;
+                drop(guard);
+                Ok(reply(1))
+            });
+            let replies = stream::iter([Ok(reply(0))]).chain(wait);
+            Ok::<_, Status>(Response::new(Streaming::from_stream(replies)))
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn direct_stream_flushes_on_pending_and_drops_the_source_on_reset() {
+    let (guard, dropped) = oneshot::channel();
+    let (channel, _server) = connect(Pending(CancellationSender::from(Some(guard)))).await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        let mut stream = channel
+            .server_streaming::<_, HelloReply>("/sv09.Pending/Read", Request::new(req("")))
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(
+            common::name_of(&stream.message().await.unwrap().unwrap()),
+            "0"
+        );
+        drop(stream);
+        assert!(dropped.await.is_err());
+    })
+    .await
+    .expect("pending producer cancelled");
+}
+
+#[tokio::test]
+async fn direct_request_streams_half_close_and_apply_limits() {
+    use common::{Echo, serve};
+    let (addr, _guard) = serve(Echo, pbrs_grpc::ServerConfig::default())
+        .await
+        .unwrap();
+    let channel = Channel::connect(addr).await.unwrap();
+    let input = || Request::new(tokio_stream::iter([Ok(req("ada")), Ok(req("grace"))]));
+    let upload = "/helloworld.Greeter/ClientHello";
+    let summary = channel
+        .client_streaming_from_stream::<_, HelloReply, _>(upload, input())
+        .await
+        .unwrap();
+    assert_eq!(common::name_of(summary.get_ref()), "ada,grace");
+
+    let mut replies = channel
+        .bidi_from_stream::<_, HelloReply, _>("/helloworld.Greeter/StreamHello", input())
+        .await
+        .unwrap()
+        .into_inner();
+    for expected in ["ada", "grace"] {
+        assert_eq!(
+            common::name_of(&replies.message().await.unwrap().unwrap()),
+            expected
+        );
+    }
+    assert!(replies.message().await.unwrap().is_none());
+
+    let limited = channel.max_encoding_message_size(1);
+    let error = limited
+        .client_streaming_from_stream::<_, HelloReply, _>(upload, input())
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), Code::ResourceExhausted);
 }

@@ -3,7 +3,7 @@
 //! Both halves are used on both sides of an RPC. A client-streaming call
 //! hands you a [`StreamSender`] for requests; a server-streaming handler
 //! returns a [`Streaming`] of responses. The pair is created with
-//! [`Streaming::channel`].
+//! [`Streaming::channel`]. An existing producer can use [`Streaming::from_stream`].
 
 use crate::codec::CodecMessage;
 use crate::limits::MessageLimits;
@@ -85,13 +85,10 @@ enum Source<T> {
     Channel(mpsc::Receiver<Item<T>>),
     /// Decoded straight off an HTTP/2 stream, with no pump task in between.
     Wire(Box<crate::wire::WireStream<T>>),
-    /// Cold Tower input path. The outer box keeps the default stream layout
-    /// unchanged rather than placing a fat stream pointer in every source.
-    #[cfg(feature = "tower")]
+    /// A stream polled in place. Keep its state out of the channel and wire variants.
     External(Box<External<T>>),
 }
 
-#[cfg(feature = "tower")]
 struct External<T> {
     // A Send input need not be Sync, while Streaming has always been Sync
     // when T permits it. Exclusive polls use get_mut, so this preserves that
@@ -105,7 +102,6 @@ struct External<T> {
     max_batch: usize,
 }
 
-#[cfg(feature = "tower")]
 impl<T> External<T> {
     fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Item<T>>> {
         if self.done {
@@ -156,45 +152,6 @@ impl<T> External<T> {
             budget.made_progress();
         }
         Poll::Ready(out.len() - before)
-    }
-}
-
-#[cfg(feature = "tower")]
-pin_project_lite::pin_project! {
-    struct FramedInput<S> {
-        #[pin]
-        stream: S,
-        limits: MessageLimits,
-        compress: bool,
-    }
-}
-
-#[cfg(feature = "tower")]
-impl<T, S> Stream for FramedInput<S>
-where
-    T: CodecMessage,
-    S: Stream<Item = Result<T, Status>>,
-{
-    type Item = Item<T>;
-
-    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        let this = self.project();
-        this.stream.poll_next(cx).map(|item| {
-            item.map(|item| match item {
-                Ok(message) => {
-                    if this.limits.max_encoding().is_some() {
-                        this.limits
-                            .check_encode(message.encoded_len())
-                            .map_err(|status| Box::new(ItemError::Other(status)))?;
-                    }
-                    Ok(Framed {
-                        message,
-                        compressed: *this.compress,
-                    })
-                }
-                Err(status) => Err(Box::new(ItemError::Other(status))),
-            })
-        })
     }
 }
 
@@ -306,35 +263,9 @@ fn channelz_binding(
 }
 
 impl<T> Streaming<T> {
-    /// An owned application stream read directly by the outbound RPC pump.
-    /// No intermediate channel or producer task is created.
-    #[cfg(feature = "tower")]
-    pub(crate) fn from_input<S>(
-        stream: S,
-        limits: MessageLimits,
-        compress: bool,
-        buffer: usize,
-    ) -> Self
-    where
-        T: CodecMessage + Send + 'static,
-        S: Stream<Item = Result<T, Status>> + Send + 'static,
-    {
-        let stream: Pin<Box<dyn Stream<Item = Item<T>> + Send>> = Box::pin(FramedInput {
-            stream,
-            limits,
-            compress,
-        });
-        #[allow(
-            clippy::disallowed_types,
-            reason = "Sync wrapper accessed only with get_mut; no lock or guard is created"
-        )]
-        let stream = std::sync::Mutex::new(stream);
+    fn new(source: Source<T>) -> Self {
         Self {
-            source: Source::External(Box::new(External {
-                stream,
-                done: false,
-                max_batch: buffer.max(1),
-            })),
+            source,
             lease: None,
             driver: None,
             reset: None,
@@ -344,6 +275,82 @@ impl<T> Streaming<T> {
             terminated: false,
             channelz: None,
         }
+    }
+
+    /// Produce responses directly from an asynchronous [`Stream`].
+    ///
+    /// The RPC polls the source in bounded batches without a forwarding task
+    /// or a channel. Returning `Pending` flushes ready replies. The first
+    /// error ends the stream after earlier replies. Cancellation drops the
+    /// source, so keep its polls short and avoid blocking in them.
+    ///
+    /// The server applies the same size limits and compression settings as
+    /// for [`Self::channel`]. Use a channel for independent producers.
+    ///
+    /// ```
+    /// use pbrs_grpc::{HelloReply, Streaming};
+    ///
+    /// let replies = (0..100).map(|i| {
+    ///     let mut reply = HelloReply::new();
+    ///     reply.set_message(format!("tick {i}"));
+    ///     Ok(reply)
+    /// });
+    /// let stream = Streaming::from_stream(futures_util::stream::iter(replies));
+    /// # drop(stream);
+    /// ```
+    #[must_use]
+    pub fn from_stream<S>(stream: S) -> Self
+    where
+        S: Stream<Item = Result<T, Status>> + Send + 'static,
+    {
+        use futures_util::StreamExt;
+        Self::from_items(
+            stream.map(|item| {
+                item.map(Framed::new)
+                    .map_err(|s| Box::new(ItemError::Other(s)))
+            }),
+            crate::DEFAULT_STREAM_BUFFER,
+        )
+    }
+
+    pub(crate) fn from_input<S>(
+        stream: S,
+        limits: MessageLimits,
+        compress: bool,
+        buffer: usize,
+    ) -> Self
+    where
+        T: CodecMessage,
+        S: Stream<Item = Result<T, Status>> + Send + 'static,
+    {
+        use futures_util::StreamExt;
+        let stream = stream.map(move |item| {
+            item.and_then(|message| {
+                if limits.max_encoding().is_some() {
+                    limits.check_encode(message.encoded_len())?;
+                }
+                Ok(Framed {
+                    message,
+                    compressed: compress,
+                })
+            })
+            .map_err(|s| Box::new(ItemError::Other(s)))
+        });
+        Self::from_items(stream, buffer)
+    }
+
+    fn from_items(stream: impl Stream<Item = Item<T>> + Send + 'static, buffer: usize) -> Self {
+        #[allow(
+            clippy::disallowed_types,
+            reason = "Sync wrapper accessed only with get_mut; no lock or guard is created"
+        )]
+        let stream =
+            std::sync::Mutex::new(Box::pin(stream) as Pin<Box<dyn Stream<Item = Item<T>> + Send>>);
+        Self::new(Source::External(Box::new(External {
+            stream,
+            done: false,
+            max_batch: buffer.max(1),
+        })))
     }
 
     /// A connected [`StreamSender`] / [`Streaming`] pair holding `buffer`
@@ -398,17 +405,7 @@ impl<T> Streaming<T> {
                 limits: MessageLimits::unlimited(),
                 compress: false,
             },
-            Self {
-                source: Source::Channel(rx),
-                lease: None,
-                driver: None,
-                reset: None,
-                cancel_log: None,
-                outbound_completion: None,
-                rpc_slot: None,
-                terminated: false,
-                channelz: None,
-            },
+            Self::new(Source::Channel(rx)),
         )
     }
 
@@ -421,17 +418,7 @@ impl<T> Streaming<T> {
     }
 
     pub(crate) fn from_wire(inner: crate::wire::WireStream<T>) -> Self {
-        Self {
-            source: Source::Wire(Box::new(inner)),
-            lease: None,
-            driver: None,
-            reset: None,
-            cancel_log: None,
-            outbound_completion: None,
-            rpc_slot: None,
-            terminated: false,
-            channelz: None,
-        }
+        Self::new(Source::Wire(Box::new(inner)))
     }
 
     pub(crate) fn bind_retry_throttle(
@@ -539,10 +526,8 @@ impl<T> Streaming<T> {
 
     fn finished(&self) -> bool {
         match &self.source {
-            Source::Channel(_) => true,
+            Source::Channel(_) | Source::External(_) => true,
             Source::Wire(wire) => wire.finished(),
-            #[cfg(feature = "tower")]
-            Source::External(_) => true,
         }
     }
 
@@ -591,7 +576,6 @@ impl<T> Streaming<T> {
     /// Poll without counting messages: `trailers()` discards unread ones.
     fn poll_source(&mut self, cx: &mut Context<'_>) -> Poll<Result<Option<Framed<T>>, Status>> {
         match &mut self.source {
-            #[cfg(feature = "tower")]
             Source::External(input) => input
                 .poll_next(cx)
                 .map(|item| item.transpose().map_err(|error| (*error).into_status())),
@@ -659,9 +643,8 @@ impl<T> Streaming<T> {
     /// the initial headers, including over TLS, mTLS, Unix, and
     /// [`crate::Channel::from_io`].
     ///
-    /// Application-produced streams ([`Self::channel`]) have no HTTP/2
-    /// trailers: this returns empty metadata without consuming remaining
-    /// messages.
+    /// Streams made with [`Self::channel`] or [`Self::from_stream`] return empty
+    /// metadata without consuming remaining messages.
     pub async fn trailers(&mut self) -> Result<Metadata, Status> {
         if !matches!(&self.source, Source::Wire(_)) {
             return Ok(Metadata::new());
@@ -672,9 +655,7 @@ impl<T> Streaming<T> {
                 Ok(None) => {
                     break Ok(match &self.source {
                         Source::Wire(wire) => wire.trailers().clone(),
-                        Source::Channel(_) => Metadata::new(),
-                        #[cfg(feature = "tower")]
-                        Source::External(_) => Metadata::new(),
+                        Source::Channel(_) | Source::External(_) => Metadata::new(),
                     });
                 }
                 Err(status) => break Err(status),
@@ -697,7 +678,6 @@ impl<T> Streaming<T> {
     /// or zero at end of stream.
     pub(crate) async fn recv_many(&mut self, out: &mut Vec<Item<T>>, limit: usize) -> usize {
         match &mut self.source {
-            #[cfg(feature = "tower")]
             Source::External(input) => poll_fn(|cx| input.poll_many(cx, out, limit)).await,
             Source::Channel(rx) => rx.recv_many(out, limit).await,
             // A server can relay a received response stream directly. Observe its
@@ -747,18 +727,17 @@ impl<T> Streaming<T> {
     pub(crate) fn producer_finished(&self) -> bool {
         match &self.source {
             Source::Channel(rx) => rx.is_closed(),
-            Source::Wire(_) => true,
-            #[cfg(feature = "tower")]
-            Source::External(_) => true,
+            Source::Wire(_) | Source::External(_) => true,
         }
     }
 
-    /// Size the initial receiver scratch to the channel's capacity. The caller
-    /// can still drain up to the full burst if the producer refills concurrently.
+    /// Reserve only the number of messages this source can supply in a burst.
+    /// The buffer can grow if a channel refills concurrently.
     pub(crate) fn initial_batch_capacity(&self, burst: usize) -> usize {
         match &self.source {
             Source::Channel(rx) => rx.max_capacity().min(burst),
-            _ => burst,
+            Source::External(input) => input.max_batch.min(burst),
+            Source::Wire(_) => 1.min(burst),
         }
     }
 
@@ -807,7 +786,6 @@ impl<T> std::fmt::Debug for Streaming<T> {
         let source = match &self.source {
             Source::Channel(_) => "channel",
             Source::Wire(_) => "wire",
-            #[cfg(feature = "tower")]
             Source::External(_) => "external",
         };
         f.debug_struct("Streaming")
@@ -1101,7 +1079,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "tower")]
     #[tokio::test]
     async fn external_input_accepts_send_without_sync_and_preserves_stream_auto_traits() {
         struct SendInput(std::cell::Cell<bool>, std::marker::PhantomPinned);
@@ -1119,12 +1096,10 @@ mod tests {
 
         fn assert_auto_traits<T: Send + Sync + Unpin>() {}
         assert_auto_traits::<Streaming<HelloReply>>();
-        let mut stream = Streaming::from_input(
-            SendInput(std::cell::Cell::new(false), std::marker::PhantomPinned),
-            crate::MessageLimits::unlimited(),
-            false,
-            1,
-        );
+        let mut stream = Streaming::from_stream(SendInput(
+            std::cell::Cell::new(false),
+            std::marker::PhantomPinned,
+        ));
         assert_eq!(
             text(&stream.message().await.expect("item").expect("message")),
             "send"
@@ -1132,15 +1107,15 @@ mod tests {
         assert!(stream.message().await.expect("end").is_none());
     }
 
-    #[cfg(feature = "tower")]
     #[tokio::test]
     async fn external_input_bursts_respect_the_configured_message_bound() {
         for bound in [1, 2, 16] {
-            let input =
-                crate::compat::iter((0..128).map(|_| Ok::<_, crate::Status>(reply("ready"))));
+            let input = futures_util::stream::iter(
+                (0..128).map(|_| Ok::<_, crate::Status>(reply("ready"))),
+            );
             let mut stream =
                 Streaming::from_input(input, crate::MessageLimits::unlimited(), false, bound);
-            assert_eq!(stream.initial_batch_capacity(64), 64);
+            assert_eq!(stream.initial_batch_capacity(64), bound);
             let mut batch = Vec::new();
             assert_eq!(stream.recv_many(&mut batch, 64).await, bound);
             assert_eq!(batch.len(), bound);
@@ -1152,7 +1127,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "tower")]
     #[tokio::test]
     async fn always_ready_external_input_observes_the_cooperative_budget() {
         struct ReadyInput;
