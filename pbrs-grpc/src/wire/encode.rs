@@ -253,19 +253,9 @@ impl WireOut for SegSink {
     }
 }
 
-/// Reusable protobuf bytes for independently compressed stream messages.
-///
-/// This buffer belongs to one outbound stream, so concurrent RPCs never share
-/// mutable codec state. Append-only codecs may retain large canonical buffers
-/// under an independent finite capacity budget. Custom contiguous codecs keep
-/// their existing path and release large buffers after compression.
+/// Idle plaintext for one compressed stream. Release the allocation before
+/// its charge. Large buffers are retained only for append-only codecs.
 pub(crate) struct EncodeScratch {
-    bytes: BytesMut,
-    append: Option<Box<AppendWorkspace>>,
-}
-
-// Field order frees the allocation before releasing its idle-capacity charge.
-struct AppendWorkspace {
     bytes: Vec<u8>,
     lease: Option<RetainedEncodeLease>,
 }
@@ -275,8 +265,8 @@ const MAX_RETAINED_SCRATCH_BYTES: usize = 64 * 1024;
 impl EncodeScratch {
     pub(crate) fn new() -> Self {
         Self {
-            bytes: BytesMut::new(),
-            append: None,
+            bytes: Vec::new(),
+            lease: None,
         }
     }
 
@@ -290,65 +280,68 @@ impl EncodeScratch {
         len: usize,
         use_payload: impl FnOnce(&[u8]) -> Result<R, Status>,
     ) -> Result<R, Status> {
-        // Arbitrary codec/compressor code may unwind. Leave no allocation in
-        // self until encoding and compression succeed and retention is charged.
-        let mut active = std::mem::replace(self, Self::new());
-        if T::ENCODE_APPEND_ONLY && (len > MAX_RETAINED_SCRATCH_BYTES || active.append.is_some()) {
-            active.bytes = BytesMut::new();
-            let mut workspace = active.append.take().unwrap_or_else(|| {
-                Box::new(AppendWorkspace {
-                    bytes: Vec::new(),
-                    lease: None,
-                })
-            });
-            // This storage is now active encoding, governed by message limits.
-            workspace.lease = None;
-            workspace.bytes.clear();
-            workspace.bytes.reserve(len);
-            let result = msg
-                .encode_payload_bufmut(&mut workspace.bytes)
-                .and_then(|()| {
-                    crate::copy_counts::note_serialize(workspace.bytes.len());
-                    use_payload(&workspace.bytes)
-                });
-            if result.is_ok() {
-                if let Some(lease) = RetainedEncodeLease::try_acquire(workspace.bytes.capacity()) {
-                    workspace.bytes.clear();
-                    workspace.lease = Some(lease);
-                    active.append = Some(workspace);
-                    *self = active;
-                }
-                // Oversize/full retention is a cache miss, never an RPC error.
+        // Releasing the idle charge activates the workspace. Leave the cache
+        // empty until both the codec and compressor have succeeded.
+        let large = self.lease.take().is_some() || len > MAX_RETAINED_SCRATCH_BYTES;
+        let bytes = std::mem::take(&mut self.bytes);
+        let (result, bytes) = with_plaintext(bytes, msg, len, use_payload)?;
+        if bytes.capacity() <= MAX_RETAINED_SCRATCH_BYTES {
+            self.bytes = bytes;
+        } else if T::ENCODE_APPEND_ONLY && large {
+            if let Some(lease) = RetainedEncodeLease::try_acquire(bytes.capacity()) {
+                self.lease = Some(lease);
+                self.bytes = bytes;
             }
-            return result;
         }
-        active.append = None;
-        active.bytes.clear();
-        active.bytes.reserve(len);
-        let result = msg.encode_payload(&mut active).and_then(|()| {
-            crate::copy_counts::note_serialize(active.bytes.len());
-            use_payload(&active.bytes)
-        });
-        if result.is_ok() && active.bytes.capacity() <= MAX_RETAINED_SCRATCH_BYTES {
-            active.bytes.clear();
-            *self = active;
-        }
-        result
+        Ok(result)
     }
 }
 
-impl WireOut for EncodeScratch {
+struct Plaintext(BytesMut);
+
+impl WireOut for Plaintext {
     fn put_u8(&mut self, byte: u8) {
-        BufMut::put_u8(&mut self.bytes, byte);
+        BufMut::put_u8(&mut self.0, byte);
     }
 
     fn put_slice(&mut self, data: &[u8]) {
-        WireOut::put_slice(&mut self.bytes, data);
+        WireOut::put_slice(&mut self.0, data);
     }
 
     fn write_contiguous<R>(&mut self, write: impl FnOnce(&mut BytesMut) -> R) -> R {
-        write(&mut self.bytes)
+        write(&mut self.0)
     }
+}
+
+/// Keep only whole Vec allocations in either cache. A contiguous codec can
+/// replace its BytesMut with a tiny suffix of a much larger backing. After
+/// clear, conversion recovers that allocation or releases a shared suffix.
+fn with_plaintext<T: CodecMessage, R>(
+    mut bytes: Vec<u8>,
+    msg: &T,
+    len: usize,
+    use_payload: impl FnOnce(&[u8]) -> Result<R, Status>,
+) -> Result<(R, Vec<u8>), Status> {
+    debug_assert!(bytes.is_empty());
+    let consume = |body: &[u8]| {
+        crate::copy_counts::note_serialize(body.len());
+        use_payload(body)
+    };
+    if T::ENCODE_APPEND_ONLY {
+        bytes.reserve(len);
+        msg.encode_payload_bufmut(&mut bytes)?;
+        let result = consume(&bytes)?;
+        bytes.clear();
+        return Ok((result, bytes));
+    }
+
+    // from_iter can reuse the idle Vec. Reserve even if it did not.
+    let mut plain = Plaintext(BytesMut::from_iter(bytes));
+    plain.0.reserve(len);
+    msg.encode_payload(&mut plain)?;
+    let result = consume(&plain.0)?;
+    plain.0.clear();
+    Ok((result, Vec::from(plain.0)))
 }
 
 /// One framed gRPC message as an ordered segment list (PK-11).
@@ -466,49 +459,9 @@ pub(crate) fn frame_from_msg<T: CodecMessage>(msg: &T, len: usize) -> Result<Seg
     Ok(frame)
 }
 
-const MAX_UNARY_PLAIN_SCRATCH_BYTES: usize = 64 * 1024;
-
 thread_local! {
-    static UNARY_PLAIN_SCRATCH: std::cell::Cell<BytesMut> =
-        std::cell::Cell::new(BytesMut::new());
-}
-
-struct UnaryPlainScratch(BytesMut);
-
-impl pbrs::WireOut for UnaryPlainScratch {
-    #[inline]
-    fn put_u8(&mut self, byte: u8) {
-        BufMut::put_u8(&mut self.0, byte);
-    }
-
-    #[inline]
-    fn put_slice(&mut self, bytes: &[u8]) {
-        self.0.extend_from_slice(bytes);
-    }
-
-    #[inline]
-    fn write_contiguous<R>(&mut self, write: impl FnOnce(&mut BytesMut) -> R) -> R {
-        write(&mut self.0)
-    }
-}
-
-struct UnaryPlainLease(BytesMut);
-
-impl Drop for UnaryPlainLease {
-    fn drop(&mut self) {
-        let mut buf = std::mem::take(&mut self.0);
-        if buf.capacity() > 0 && buf.capacity() <= MAX_UNARY_PLAIN_SCRATCH_BYTES {
-            buf.clear();
-            UNARY_PLAIN_SCRATCH.with(|slot| {
-                let existing = slot.take();
-                if buf.capacity() >= existing.capacity() {
-                    slot.set(buf);
-                } else {
-                    slot.set(existing);
-                }
-            });
-        }
-    }
+    static UNARY_PLAIN_SCRATCH: std::cell::Cell<Vec<u8>> =
+        const { std::cell::Cell::new(Vec::new()) };
 }
 
 pub(crate) fn encode_msg<T: CodecMessage>(
@@ -528,17 +481,23 @@ pub(crate) fn encode_msg<T: CodecMessage>(
     if len > usize::MAX >> 1 {
         return Err(Status::internal("message too large"));
     }
-    if len <= MAX_UNARY_PLAIN_SCRATCH_BYTES {
-        let mut scratch = UnaryPlainLease(UNARY_PLAIN_SCRATCH.with(|slot| slot.take()));
-        scratch.0.clear();
-        scratch.0.reserve(len);
-        let mut out = UnaryPlainScratch(std::mem::take(&mut scratch.0));
-        let encode_res = msg.encode_payload(&mut out);
-        scratch.0 = out.0;
-        encode_res?;
-        crate::copy_counts::note_serialize(scratch.0.len());
+    if len <= MAX_RETAINED_SCRATCH_BYTES {
+        let bytes = UNARY_PLAIN_SCRATCH.with(std::cell::Cell::take);
         let mut buf = BytesMut::new();
-        append_compressed(&mut buf, &scratch.0, codec, gzip_level)?;
+        let (_, cache) = with_plaintext(bytes, msg, len, |body| {
+            append_compressed(&mut buf, body, codec, gzip_level)
+        })?;
+        if cache.capacity() <= MAX_RETAINED_SCRATCH_BYTES {
+            UNARY_PLAIN_SCRATCH.with(|slot| {
+                // A reentrant encode may have returned a larger buffer.
+                let existing = slot.take();
+                slot.set(if cache.capacity() >= existing.capacity() {
+                    cache
+                } else {
+                    existing
+                });
+            });
+        }
         return Ok(SegFrame::single(buf.freeze()));
     }
     let body = msg.encode_to_vec()?;
@@ -1036,6 +995,129 @@ mod tests {
         }
     }
 
+    struct ShiftedInput<const APPEND: bool> {
+        len: usize,
+        fail: bool,
+        share: bool,
+        prefix: std::cell::Cell<Option<BytesMut>>,
+    }
+
+    impl<const APPEND: bool> CodecMessage for ShiftedInput<APPEND> {
+        const ENCODE_APPEND_ONLY: bool = APPEND;
+
+        fn encoded_len(&self) -> usize {
+            self.len
+        }
+
+        fn encode_payload<W: WireOut>(&self, out: &mut W) -> Result<(), Status> {
+            out.write_contiguous(|buf| {
+                assert!(buf.is_empty());
+                let mut backing = BytesMut::zeroed(ONE_MIB + self.len);
+                let prefix = backing.split_to(ONE_MIB);
+                if self.share {
+                    self.prefix.set(Some(prefix));
+                }
+                *buf = backing;
+            });
+            if self.fail {
+                Err(Status::internal("intentional codec failure"))
+            } else {
+                Ok(())
+            }
+        }
+
+        fn decode_payload(_: Bytes) -> Result<Self, Status> {
+            Ok(Self::empty())
+        }
+
+        fn empty() -> Self {
+            Self {
+                len: 0,
+                fail: false,
+                share: false,
+                prefix: Default::default(),
+            }
+        }
+    }
+
+    fn check_plain_cache<const APPEND: bool, B: Into<Vec<u8>>>(
+        mut run: impl FnMut(&ShiftedInput<APPEND>) -> B,
+    ) {
+        for share in [false, true] {
+            for (len, fail) in [(1, false), (0, false), (64 * 1024, false), (1, true)] {
+                let msg = ShiftedInput {
+                    len,
+                    fail,
+                    share,
+                    ..ShiftedInput::empty()
+                };
+                let cached = run(&msg);
+                // Release the codec's remaining alias before measuring the
+                // full allocation. A live alias would force a copy instead.
+                drop(msg);
+                let backing = cached.into();
+                assert!(backing.capacity() <= MAX_RETAINED_SCRATCH_BYTES);
+            }
+        }
+    }
+
+    #[test]
+    fn compressed_stream_scratch_cannot_retain_a_hidden_prefix() {
+        fn check<const APPEND: bool>() {
+            check_plain_cache::<APPEND, _>(|msg| {
+                let mut scratch = EncodeScratch::new();
+                let result = scratch.with_payload(msg, msg.len, |bytes| {
+                    assert_eq!(bytes.len(), msg.len);
+                    Ok(())
+                });
+                assert_eq!(result.is_err(), msg.fail);
+                scratch.bytes
+            });
+        }
+        check::<false>();
+        check::<true>();
+    }
+
+    #[test]
+    fn compressed_unary_scratch_cannot_retain_a_hidden_prefix() {
+        fn check<const APPEND: bool>() {
+            check_plain_cache::<APPEND, _>(|msg| {
+                let result = encode_msg(
+                    msg,
+                    Some(CompressionAlgorithm::Gzip),
+                    MessageLimits::unlimited(),
+                    1,
+                );
+                assert_eq!(result.is_err(), msg.fail);
+                UNARY_PLAIN_SCRATCH.with(|slot| slot.take())
+            });
+        }
+        check::<false>();
+        check::<true>();
+    }
+
+    #[test]
+    fn generated_small_plaintext_stays_reusable_on_both_paths() {
+        let mut message = Payload::new();
+        message.set_body(vec![1; 1024]);
+        let len = message.encoded_len();
+        let mut scratch = EncodeScratch::new();
+        scratch
+            .with_payload(&message, len, |_| Ok(()))
+            .expect("stream");
+        assert!(scratch.bytes.is_empty() && scratch.bytes.capacity() >= len);
+
+        encode_msg(
+            &message,
+            Some(CompressionAlgorithm::Gzip),
+            MessageLimits::unlimited(),
+            1,
+        )
+        .expect("unary");
+        let bytes = UNARY_PLAIN_SCRATCH.with(std::cell::Cell::take);
+        assert!(bytes.is_empty() && bytes.capacity() >= len);
+    }
+
     #[test]
     fn generated_large_scratch_is_reused_across_flushes_and_mixed_sizes() {
         const { assert!(<Payload as CodecMessage>::ENCODE_APPEND_ONLY) };
@@ -1055,10 +1137,9 @@ mod tests {
                 assert_eq!(pointer, previous, "same canonical allocation reused");
             }
             previous = Some(pointer);
-            let workspace = scratch.append.as_ref().expect("retained large allocation");
-            assert!(workspace.bytes.is_empty());
-            assert!(workspace.lease.is_some());
-            assert_eq!(scratch.bytes.capacity(), 0);
+            assert!(scratch.bytes.is_empty());
+            assert!(scratch.lease.is_some());
+            assert_eq!(scratch.bytes.as_ptr(), pointer);
         }
     }
 
@@ -1073,7 +1154,7 @@ mod tests {
                     Ok(())
                 })
                 .expect("legacy contiguous codec");
-            assert!(scratch.append.is_none());
+            assert!(scratch.lease.is_none());
             assert!(scratch.bytes.capacity() <= MAX_RETAINED_SCRATCH_BYTES);
         }
     }
@@ -1090,7 +1171,7 @@ mod tests {
                 Ok(())
             })
             .expect("message limits and cache limits are independent");
-        assert!(scratch.append.is_none());
+        assert!(scratch.lease.is_none());
         assert_eq!(scratch.bytes.capacity(), 0);
     }
 
@@ -1134,7 +1215,7 @@ mod tests {
             scratch
                 .with_payload(&FailingAppend(0), ONE_MIB, |_| Ok(()))
                 .expect("warm scratch");
-            assert!(scratch.append.is_some());
+            assert!(scratch.lease.is_some());
             let result = catch_unwind(AssertUnwindSafe(|| {
                 scratch.with_payload(&FailingAppend(mode), ONE_MIB, |_| match mode {
                     3 => Err(Status::internal("compressor failure")),
@@ -1147,7 +1228,7 @@ mod tests {
             } else {
                 assert!(result.expect("error without panic").is_err());
             }
-            assert!(scratch.append.is_none());
+            assert!(scratch.lease.is_none());
             assert_eq!(scratch.bytes.capacity(), 0);
             scratch
                 .with_payload(&FailingAppend(0), ONE_MIB, |body| {
@@ -1365,7 +1446,10 @@ mod tests {
                     );
                 }
                 assert_eq!(sink.finish().concat(), expected);
-                assert!(scratch.bytes.capacity() <= MAX_RETAINED_SCRATCH_BYTES);
+                assert!(
+                    scratch.bytes.capacity() <= MAX_RETAINED_SCRATCH_BYTES
+                        || scratch.lease.is_some()
+                );
             }
         }
     }
