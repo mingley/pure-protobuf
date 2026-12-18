@@ -1544,6 +1544,10 @@ where
                     biased;
                     _ = &mut completed_rx => None,
                     () = &mut until_deadline => None,
+                    // Headers can return before an upload clears HTTP/2 flow
+                    // control. Keep cancellation active even if the caller
+                    // retains the response stream without polling it.
+                    () = cancel_rx.wait() => None,
                     end = &mut pump => Some(end),
                 }
             };

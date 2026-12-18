@@ -533,3 +533,36 @@ async fn bidi_direct() {
 async fn bidi_with_retry_policy() {
     exercise(BIDI, RetryScope::All).await;
 }
+
+#[tokio::test]
+async fn bidi_cancel_unblocks_a_flow_controlled_writer_before_the_next_read() {
+    let reply = Reply {
+        terminal: Terminal::ReplyDuringUpload,
+        ..Reply::ok(BIDI)
+    };
+    let (channel, peer) = Peer::start(vec![reply]).await;
+    let channel = channel
+        .stream_buffer(1)
+        .max_send_buffer_size(1024)
+        .byte_budget(256 * 1024);
+    let (sender, call) = channel.bidi::<HelloRequest, HelloReply>(BIDI, Request::new(()));
+    let handle = call.handle();
+    let budget = channel.byte_budget_tracker();
+    let cancel = async {
+        let replies = call.await.expect("bidi headers").into_inner();
+        assert!(budget.allocated() > 0);
+        handle.cancel();
+        replies
+    };
+
+    // Hold the unread response until the blocked writer has woken and
+    // the peer has observed RST_STREAM(CANCEL).
+    let (mut replies, ()) =
+        bounded(async { tokio::join!(cancel, blocked_writer(&sender, &peer.observed)) }).await;
+    assert_eq!(budget.allocated(), 0);
+    assert_eq!(budget.active_byte_permit_tokens(), 0);
+    let status = bounded(replies.message()).await.expect_err("cancelled");
+    assert_eq!(status.code(), Code::Cancelled);
+    assert!(bounded(replies.message()).await.expect("fused").is_none());
+    peer.finish_counts(1, 0).await;
+}
