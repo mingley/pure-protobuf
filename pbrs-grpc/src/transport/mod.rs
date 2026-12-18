@@ -1,15 +1,7 @@
-//! Crate-internal HTTP/2 transport seam (H2-02).
+//! HTTP/2 operations used by the RPC client and server.
 //!
-//! These traits define every transport operation the client and server use:
-//! connection handshake, stream open/accept, send headers/data/trailers,
-//! receive, flow-control release, reset, and keepalive ping. The [`h2`]
-//! module provides the current h2-backed implementation; no `h2::` type may
-//! appear outside it. A future native engine (H2-04) implements these same
-//! traits, so call sites migrate by swapping the backend import.
-//!
-//! Value types shared by every backend ([`Error`], [`Reason`]) are
-//! re-exported here. Backend machinery (streams, connections, builders)
-//! lives in [`h2`] and is imported from there.
+//! [`h2`] adapts the embedded HTTP/2 engine to these traits. Its stream
+//! handles keep frame scheduling and flow control inside the transport.
 
 use self::h2 as backend;
 

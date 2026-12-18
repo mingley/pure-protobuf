@@ -1,8 +1,7 @@
-//! h2-backed implementation of the [`super`] transport seam (H2-02).
+//! RPC transport adapters for the embedded HTTP/2 engine.
 //!
-//! The transport wrappers use a native DATA body that can hold one buffer
-//! or a pair of shared buffers. The HTTP/2 backend applies the peer's DATA
-//! size and flow-control limits before writing each frame.
+//! Outbound DATA can hold one buffer or a pair of shared buffers. The
+//! engine applies the peer's frame size and flow-control limits to both.
 
 use crate::bdp;
 use bytes::{Buf, Bytes, buf::Chain};
@@ -433,9 +432,7 @@ impl super::SendStream for SendStream {
     }
 
     fn poll_capacity(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<usize, Error>>> {
-        self.0
-            .poll_capacity(cx)
-            .map(|opt| opt.map(|r| r.map_err(Error)))
+        self.0.poll_capacity(cx).map_err(Error)
     }
 
     fn send_data(&mut self, data: Bytes, end_of_stream: bool) -> Result<(), Error> {
@@ -471,7 +468,7 @@ impl super::SendStream for SendStream {
     }
 
     fn poll_reset(&mut self, cx: &mut Context<'_>) -> Poll<Result<Reason, Error>> {
-        self.0.poll_reset(cx).map(|r| r.map(Reason).map_err(Error))
+        self.0.poll_reset(cx).map_ok(Reason).map_err(Error)
     }
 
     fn poll_send_drained(&mut self, cx: &mut Context<'_>) -> Poll<()> {
@@ -503,15 +500,13 @@ impl RecvStream {
         &mut self,
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<Bytes, Error>>> {
-        match self.inner.poll_data_released(cx) {
-            Poll::Pending => Poll::Pending,
-            Poll::Ready(None) => Poll::Ready(None),
-            Poll::Ready(Some(Ok(bytes))) => {
+        self.inner
+            .poll_data_released(cx)
+            .map_ok(|bytes| {
                 self.recorder.record_data(bytes.len());
-                Poll::Ready(Some(Ok(bytes)))
-            }
-            Poll::Ready(Some(Err(error))) => Poll::Ready(Some(Err(Error(error)))),
-        }
+                bytes
+            })
+            .map_err(Error)
     }
 
     /// Next DATA chunk plus queued follow-on chunks, releasing their combined
@@ -521,15 +516,13 @@ impl RecvStream {
         cx: &mut Context<'_>,
         rest: &mut std::collections::VecDeque<Bytes>,
     ) -> Poll<Option<Result<Bytes, Error>>> {
-        match self.inner.poll_data_batch_released(cx, rest) {
-            Poll::Pending => Poll::Pending,
-            Poll::Ready(None) => Poll::Ready(None),
-            Poll::Ready(Some(Ok((bytes, total)))) => {
+        self.inner
+            .poll_data_batch_released(cx, rest)
+            .map_ok(|(bytes, total)| {
                 self.recorder.record_data(total);
-                Poll::Ready(Some(Ok(bytes)))
-            }
-            Poll::Ready(Some(Err(error))) => Poll::Ready(Some(Err(Error(error)))),
-        }
+                bytes
+            })
+            .map_err(Error)
     }
 
     /// Release receive window without cloning the stream ref.
@@ -557,19 +550,17 @@ impl fmt::Debug for RecvStream {
 
 impl super::RecvStream for RecvStream {
     fn poll_data(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<Bytes, Error>>> {
-        match self.inner.poll_data(cx) {
-            Poll::Pending => Poll::Pending,
-            Poll::Ready(None) => Poll::Ready(None),
-            Poll::Ready(Some(Ok(bytes))) => {
+        self.inner
+            .poll_data(cx)
+            .map_ok(|bytes| {
                 self.recorder.record_data(bytes.len());
-                Poll::Ready(Some(Ok(bytes)))
-            }
-            Poll::Ready(Some(Err(error))) => Poll::Ready(Some(Err(Error(error)))),
-        }
+                bytes
+            })
+            .map_err(Error)
     }
 
     fn poll_trailers(&mut self, cx: &mut Context<'_>) -> Poll<Result<Option<HeaderMap>, Error>> {
-        self.inner.poll_trailers(cx).map(|r| r.map_err(Error))
+        self.inner.poll_trailers(cx).map_err(Error)
     }
 
     fn trailers(&mut self) -> impl Future<Output = Result<Option<HeaderMap>, Error>> {
@@ -1117,7 +1108,7 @@ impl super::SendResponse for SendResponse {
     }
 
     fn poll_reset(&mut self, cx: &mut Context<'_>) -> Poll<Result<Reason, Error>> {
-        self.0.poll_reset(cx).map(|r| r.map(Reason).map_err(Error))
+        self.0.poll_reset(cx).map_ok(Reason).map_err(Error)
     }
 }
 
@@ -1363,7 +1354,7 @@ impl PingPong {
     }
 
     pub(crate) fn poll_pong(&mut self, cx: &mut Context<'_>) -> Poll<Result<Pong, Error>> {
-        self.0.poll_pong(cx).map(|r| r.map(Pong).map_err(Error))
+        self.0.poll_pong(cx).map_ok(Pong).map_err(Error)
     }
 }
 
