@@ -271,16 +271,23 @@ impl<'msg, T> RepeatedView<'msg, T> {
         self.inner.get(index).map(crate::proxied::AsView::as_view)
     }
 
+    #[inline]
     pub fn iter(self) -> RepeatedIter<'msg, T> {
-        RepeatedIter {
-            inner: self.inner.iter(),
-            #[cfg(pbrs_std)]
-            raw: self.raw,
-            #[cfg(pbrs_std)]
-            enum_codec: self.enum_codec,
-            #[cfg(pbrs_std)]
-            raw_i: 0,
+        #[cfg(pbrs_std)]
+        if let Some(raw) = self.raw {
+            // SAFETY: the view borrows this array and its payloads for 'msg.
+            let items = unsafe { &(*raw).items };
+            let source = match items.untouched() {
+                Some(run) => IterSource::Bytes { run, index: 0 },
+                None => IterSource::Slots {
+                    raw,
+                    enum_codec: self.enum_codec,
+                    index: 0,
+                },
+            };
+            return RepeatedIter(source);
         }
+        RepeatedIter(IterSource::Slice(self.inner.iter()))
     }
 }
 
@@ -639,45 +646,63 @@ impl<T: fmt::Debug> fmt::Debug for RepeatedMut<'_, T> {
     }
 }
 
-pub struct RepeatedIter<'msg, T> {
-    inner: core::slice::Iter<'msg, T>,
+pub struct RepeatedIter<'msg, T>(IterSource<'msg, T>);
+
+enum IterSource<'a, T> {
+    Slice(core::slice::Iter<'a, T>),
     #[cfg(pbrs_std)]
-    raw: Option<*const crate::runtime::RawArrayInner>,
+    Bytes {
+        run: &'a crate::runtime::ByteRun,
+        index: usize,
+    },
     #[cfg(pbrs_std)]
-    enum_codec: Option<crate::runtime::KernelEnumCodec<T>>,
-    #[cfg(pbrs_std)]
-    raw_i: usize,
+    Slots {
+        raw: crate::runtime::RawRepeatedField,
+        enum_codec: Option<crate::runtime::KernelEnumCodec<T>>,
+        index: usize,
+    },
 }
 
 impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg, T> {
     type Item = crate::proxied::View<'msg, T>;
+
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        #[cfg(pbrs_std)]
-        if let Some(raw) = self.raw {
-            let v = unsafe {
-                crate::runtime::kernel_repeated_get::<T>(raw, self.raw_i, self.enum_codec)
-            };
-            if v.is_some() {
-                self.raw_i += 1;
+        match &mut self.0 {
+            IterSource::Slice(values) => values.next().map(crate::proxied::AsView::as_view),
+            #[cfg(pbrs_std)]
+            IterSource::Bytes { run, index } => {
+                let bytes = run.get(*index)?;
+                *index += 1;
+                crate::runtime::bytes_to_view::<T>(bytes)
             }
-            return v;
-        }
-        self.inner.next().map(crate::proxied::AsView::as_view)
-    }
-    #[cfg(pbrs_std)]
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        if let Some(raw) = self.raw {
-            let n = unsafe { (*raw).items.len() };
-            let rem = n.saturating_sub(self.raw_i);
-            (rem, Some(rem))
-        } else {
-            self.inner.size_hint()
+            #[cfg(pbrs_std)]
+            IterSource::Slots {
+                raw,
+                enum_codec,
+                index,
+            } => {
+                // SAFETY: the source view keeps the array live for 'msg.
+                let item =
+                    unsafe { crate::runtime::kernel_repeated_get::<T>(*raw, *index, *enum_codec) }?;
+                *index += 1;
+                Some(item)
+            }
         }
     }
 
-    #[cfg(not(pbrs_std))]
     fn size_hint(&self) -> (usize, Option<usize>) {
-        self.inner.size_hint()
+        let n = match &self.0 {
+            IterSource::Slice(values) => values.len(),
+            #[cfg(pbrs_std)]
+            IterSource::Bytes { run, index } => run.len() - index,
+            #[cfg(pbrs_std)]
+            IterSource::Slots { raw, index, .. } => {
+                // SAFETY: the source view keeps the array live for 'msg.
+                unsafe { (**raw).items.len() }.saturating_sub(*index)
+            }
+        };
+        (n, Some(n))
     }
 }
 
@@ -701,21 +726,14 @@ impl<'a, T: crate::proxied::Proxied + 'static> IntoIterator for RepeatedMut<'a, 
     type Item = crate::proxied::View<'a, T>;
     type IntoIter = RepeatedIter<'a, T>;
     fn into_iter(self) -> Self::IntoIter {
-        let inner = if let Some(v) = self.inner {
-            v.iter()
-        } else {
-            let e: &[T] = &[];
-            e.iter()
-        };
-        RepeatedIter {
-            inner,
+        RepeatedView {
+            inner: self.inner.map_or(&[] as &[T], |values| values.as_slice()),
             #[cfg(pbrs_std)]
             raw: self.raw,
             #[cfg(pbrs_std)]
             enum_codec: self.enum_codec,
-            #[cfg(pbrs_std)]
-            raw_i: 0,
         }
+        .iter()
     }
 }
 

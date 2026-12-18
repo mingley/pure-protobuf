@@ -273,7 +273,7 @@ pub(crate) unsafe fn kernel_fieldkind_to_view<'msg, T: crate::proxied::Proxied +
 }
 
 #[inline]
-pub(super) fn bytes_to_view<'msg, T: crate::proxied::Proxied + 'static>(
+pub(crate) fn bytes_to_view<'msg, T: crate::proxied::Proxied + 'static>(
     bytes: &'msg [u8],
 ) -> Option<crate::proxied::View<'msg, T>> {
     use std::any::TypeId;

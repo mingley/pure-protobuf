@@ -71,6 +71,7 @@ pub use reflect::message_set_string_field;
 pub use reflect::message_set_sub_message;
 
 pub(crate) use array::*;
+pub(crate) use byte_run::ByteRun;
 pub(crate) use layout::*;
 pub(crate) use map::*;
 pub(crate) use reflect::*;

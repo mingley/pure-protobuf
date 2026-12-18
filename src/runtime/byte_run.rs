@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock, RwLockReadGuard, RwLockWriteGuard};
 // this field's run. Fixed records include their canonical wire headers.
 // Variable records store only checked offsets into the copied span.
 #[derive(Debug, Clone)]
-pub(super) struct ByteRun(Run);
+pub(crate) struct ByteRun(Run);
 
 #[derive(Debug, Clone)]
 enum Run {
@@ -45,7 +45,7 @@ impl ByteRun {
         Some(Self(Run::Variable(Arc::new(Variable { wire, ranges }))))
     }
 
-    pub(super) fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         match &self.0 {
             Run::Fixed { count, .. } => *count as usize,
             Run::Variable(values) => values.ranges.len(),
@@ -53,7 +53,7 @@ impl ByteRun {
     }
 
     #[inline]
-    pub(super) fn get(&self, index: usize) -> Option<&[u8]> {
+    pub(crate) fn get(&self, index: usize) -> Option<&[u8]> {
         match &self.0 {
             Run::Fixed {
                 wire,
@@ -159,7 +159,7 @@ impl ArrayItems {
     }
 
     #[inline]
-    pub(super) fn untouched(&self) -> Option<&ByteRun> {
+    pub(crate) fn untouched(&self) -> Option<&ByteRun> {
         match &self.0 {
             Storage::Parsed { run, edits } if edits.get().is_none() => Some(run),
             _ => None,

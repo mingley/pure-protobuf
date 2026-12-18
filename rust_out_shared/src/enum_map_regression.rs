@@ -521,3 +521,39 @@ fn scoped_collection_readers() {
         }
     });
 }
+
+#[test]
+fn repeated_iterators_track_remaining_values_across_clones_and_edits() {
+    use crate::unittest_rust_proto::TestRepeatedString;
+
+    let mut wire = [10, 2, b'h', b'i'].repeat(64);
+    for i in 0..32u8 {
+        wire.extend([90, 1, i, 90, 0]);
+    }
+    let original = TestRepeatedString::parse(&wire).unwrap();
+    drop(wire);
+    let mut copy = original.clone();
+    let mut strings = original.repeated_string1().iter();
+    assert_eq!(strings.len(), 64);
+    assert_eq!(strings.nth(62).unwrap().as_bytes(), b"hi");
+    assert_eq!(strings.size_hint(), (1, Some(1)));
+    assert_eq!(strings.next().unwrap().as_bytes(), b"hi");
+    assert_eq!(strings.len(), 0);
+    assert!(strings.next().is_none());
+    assert!(strings.next().is_none());
+
+    let mut bytes = original.repeated_bytes11().iter();
+    copy.repeated_bytes11_mut().set(62, b"changed".as_slice());
+    assert_eq!(bytes.nth(62).unwrap(), &[31]);
+    assert_eq!(bytes.len(), 1);
+    assert_eq!(bytes.next().unwrap(), b"");
+    assert_eq!(bytes.len(), 0);
+    assert!(bytes.next().is_none());
+    let mut changed = copy.repeated_bytes11_mut().into_iter();
+    assert_eq!(changed.nth(62), Some(b"changed".as_slice()));
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed.last().unwrap(), b"");
+    copy.repeated_bytes11_mut().clear();
+    assert!(copy.repeated_bytes11().iter().next().is_none());
+    assert_eq!(original.repeated_bytes11().iter().count(), 64);
+}
