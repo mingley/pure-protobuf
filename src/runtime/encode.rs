@@ -119,6 +119,8 @@ fn packed_varint_len(ty: FieldType, items: &[FieldKind]) -> u64 {
     items.iter().map(|&item| packed_item_len(ty, item)).sum()
 }
 
+// Keep the scalar path in the field loop. Collection sizing stays out of line.
+#[inline(always)]
 fn slot_len(field: &MiniField, slot: FieldKind, remaining: u32) -> Result<u64, SerializeError> {
     Ok(match slot {
         FieldKind::Empty => 0,
@@ -141,86 +143,92 @@ fn slot_len(field: &MiniField, slot: FieldKind, remaining: u32) -> Result<u64, S
         FieldKind::Repeated(raw) if !raw.is_null() => {
             // SAFETY: array slots belong to the live message's arena.
             let array = unsafe { &*raw };
-            if let Some(run) = array.items.untouched() {
-                if let Some(wire) = run.canonical(field.number) {
-                    return Ok(wire.len() as u64);
-                }
-                return (0..run.len())
-                    .map(|i| {
-                        let value = run
-                            .get(i)
-                            .ok_or_else(|| SerializeError::new("invalid byte index"))?;
-                        Ok(delimited_len(field.number, value.len() as u64))
-                    })
-                    .sum();
-            }
-            let items = array.items.borrow();
-            if field.packed {
-                let payload = match fixed_packing(field.ty) {
-                    Some(width) => width as u64 * items.len() as u64,
-                    None => packed_varint_len(field.ty, &items),
-                };
-                if payload == 0 {
-                    0
-                } else {
-                    delimited_len(field.number, payload)
-                }
-            } else {
-                let element = MiniField {
-                    repeated: false,
-                    packed: false,
-                    ..*field
-                };
-                items
-                    .iter()
-                    .map(|item| match *item {
-                        FieldKind::ByteIndex { owner, index } => {
-                            let bytes = array.items.indexed(owner, index).ok_or_else(|| {
-                                SerializeError::new("invalid repeated byte range")
-                            })?;
-                            Ok(delimited_len(field.number, bytes.len() as u64))
-                        }
-                        item => slot_len(&element, item, remaining),
-                    })
-                    .sum::<Result<u64, _>>()?
-            }
+            repeated_len(field, array, remaining)?
         }
         FieldKind::Map(raw) if !raw.is_null() => {
-            let (key_type, value) = map_fields(field);
-            let value = MiniField {
-                number: 2,
-                repeated: false,
-                packed: false,
-                is_map: false,
-                ..value
-            };
             // SAFETY: map slots belong to the live message's arena.
-            let entries = unsafe { (*raw).entries.borrow() };
-            let mut length = 0;
-            for (key, item) in entries.iter() {
-                let payload = map_key_len(key_type, key) + slot_len(&value, *item, remaining)?;
-                length += delimited_len(field.number, payload);
-            }
-            length
+            let map = unsafe { &*raw };
+            map_len(field, map, remaining)?
         }
         _ => {
             let payload = packed_item_len(field.ty, slot);
             if payload == 0 {
                 return Ok(0);
             }
-            let wire = match field.ty {
-                FieldType::Float | FieldType::Fixed32 | FieldType::SFixed32 => WIRE_I32,
-                FieldType::Double | FieldType::Fixed64 | FieldType::SFixed64 => WIRE_I64,
-                _ => WIRE_VARINT,
-            };
-            crate::wire::tag_len(field.number, wire) + payload
+            // The low three bits of a tag do not affect its varint width.
+            crate::wire::tag_len(field.number, WIRE_VARINT) + payload
         }
     })
 }
 
+fn repeated_len(
+    field: &MiniField,
+    array: &super::RawArrayInner,
+    remaining: u32,
+) -> Result<u64, SerializeError> {
+    if let Some(run) = array.items.untouched() {
+        if let Some(wire) = run.canonical(field.number) {
+            return Ok(wire.len() as u64);
+        }
+        return (0..run.len())
+            .map(|i| {
+                let value = run
+                    .get(i)
+                    .ok_or_else(|| SerializeError::new("invalid byte index"))?;
+                Ok(delimited_len(field.number, value.len() as u64))
+            })
+            .sum();
+    }
+    let items = array.items.borrow();
+    if field.packed {
+        let payload = match fixed_packing(field.ty) {
+            Some(width) => width as u64 * items.len() as u64,
+            None => packed_varint_len(field.ty, &items),
+        };
+        return Ok(if payload == 0 {
+            0
+        } else {
+            delimited_len(field.number, payload)
+        });
+    }
+    let element = MiniField {
+        repeated: false,
+        packed: false,
+        ..*field
+    };
+    items
+        .iter()
+        .map(|item| match *item {
+            FieldKind::ByteIndex { owner, index } => {
+                let bytes = array
+                    .items
+                    .indexed(owner, index)
+                    .ok_or_else(|| SerializeError::new("invalid repeated byte range"))?;
+                Ok(delimited_len(field.number, bytes.len() as u64))
+            }
+            item => slot_len(&element, item, remaining),
+        })
+        .sum()
+}
+
+fn map_len(
+    field: &MiniField,
+    map: &super::RawMapInner,
+    remaining: u32,
+) -> Result<u64, SerializeError> {
+    let (key_type, value) = map_fields(field);
+    let entries = map.entries.borrow();
+    let mut length = 0;
+    for (key, item) in entries.iter() {
+        let payload = map_key_len(key_type, key) + slot_len(&value, *item, remaining)?;
+        length += delimited_len(field.number, payload);
+    }
+    Ok(length)
+}
+
 fn encode_map_key(ty: FieldType, k: &[u8], out: &mut Vec<u8>) {
     match ty {
-        FieldType::String | FieldType::Bytes => encode_len_field(out, 1, k),
+        FieldType::String | FieldType::Bytes => encode_bytes(out, 1, k),
         FieldType::Bool => {
             encode_tag(out, 1, WIRE_VARINT);
             encode_varint(out, k.first().copied().unwrap_or(0) as u64);
@@ -282,6 +290,35 @@ fn u64_from_key_bytes(k: &[u8]) -> u64 {
     i64_from_key_bytes(k) as u64
 }
 
+fn encode_bytes(out: &mut Vec<u8>, number: u32, payload: &[u8]) {
+    if payload.len() >= 8 && payload.len() > out.capacity() - out.len() {
+        // When a large field fills its parent, leave space for the parent's
+        // length to widen too. The estimate only affects capacity.
+        let size = delimited_len(number, payload.len() as u64);
+        let extra = if out.is_empty() {
+            0
+        } else {
+            crate::wire::varint_len(size) - 1
+        };
+        out.reserve((size + extra) as usize);
+    }
+    write_bytes(out, number, payload);
+}
+
+// Common short tags and lengths fit in a single two-byte append.
+#[inline(always)]
+fn write_bytes(out: &mut Vec<u8>, number: u32, payload: &[u8]) {
+    if number < 16 && payload.len() < 128 {
+        out.extend_from_slice(&[
+            ((number << 3) | crate::wire::WIRE_LEN) as u8,
+            payload.len() as u8,
+        ]);
+        crate::wire::WireOut::put_slice(out, payload);
+    } else {
+        encode_len_field(out, number, payload);
+    }
+}
+
 fn encode_msg(
     data: *const MsgData,
     out: &mut Vec<u8>,
@@ -293,17 +330,20 @@ fn encode_msg(
             return Ok(());
         }
         let table = &*d.mt.0;
+        if out.is_empty() {
+            out.reserve(initial_capacity(&d.slots));
+        }
         for (field, slot) in table.fields.iter().zip(d.slots.iter()) {
-            if !slot.is_present() {
-                continue;
-            }
-            if let FieldKind::ByteIndex { owner, index } = *slot {
-                let bytes = d
-                    .indexed(owner, index)
-                    .ok_or_else(|| SerializeError::new("missing byte payload"))?;
-                encode_len_field(out, field.number, bytes);
-            } else {
-                encode_slot_at_depth(field, *slot, out, remaining)?;
+            match slot {
+                FieldKind::Empty => {}
+                FieldKind::Inline(value) => encode_bytes(out, field.number, value.as_slice()),
+                FieldKind::ByteIndex { owner, index } => {
+                    let bytes = d
+                        .indexed(*owner, *index)
+                        .ok_or_else(|| SerializeError::new("missing byte payload"))?;
+                    encode_bytes(out, field.number, bytes);
+                }
+                other => encode_slot_at_depth(field, *other, out, remaining)?,
             }
         }
         d.unknown.encode(out);
@@ -465,99 +505,112 @@ fn encode_packed_varints(f: &MiniField, items: &[FieldKind], out: &mut Vec<u8>) 
 }
 
 fn encode_scalar_slot(f: &MiniField, slot: FieldKind, out: &mut Vec<u8>) {
-    match f.ty {
-        FieldType::SInt32 => {
-            encode_tag(out, f.number, WIRE_VARINT);
-            encode_varint(out, crate::wire::encode_zigzag32(slot_i32(slot)));
-        }
-        FieldType::SInt64 => {
-            encode_tag(out, f.number, WIRE_VARINT);
-            encode_varint(out, crate::wire::encode_zigzag64(slot_i64(slot)));
-        }
+    let value = match f.ty {
+        FieldType::SInt32 => crate::wire::encode_zigzag32(slot_i32(slot)),
+        FieldType::SInt64 => crate::wire::encode_zigzag64(slot_i64(slot)),
         FieldType::Fixed32 | FieldType::SFixed32 | FieldType::Float => {
-            encode_i32_bits(out, f.number, slot_u32(slot));
+            return encode_i32_bits(out, f.number, slot_u32(slot));
         }
         FieldType::Fixed64 | FieldType::SFixed64 | FieldType::Double => {
-            encode_i64_bits(out, f.number, slot_u64(slot));
+            return encode_i64_bits(out, f.number, slot_u64(slot));
         }
-        FieldType::Int32 | FieldType::Enum => {
-            encode_tag(out, f.number, WIRE_VARINT);
-            encode_varint(out, slot_i32(slot) as i64 as u64);
-        }
-        FieldType::UInt32 => {
-            encode_tag(out, f.number, WIRE_VARINT);
-            encode_varint(out, slot_u32(slot) as u64);
-        }
-        FieldType::Int64 => {
-            encode_tag(out, f.number, WIRE_VARINT);
-            encode_varint(out, slot_i64(slot) as u64);
-        }
-        FieldType::UInt64 => {
-            encode_tag(out, f.number, WIRE_VARINT);
-            encode_varint(out, slot_u64(slot));
-        }
-        FieldType::Bool => {
-            encode_tag(out, f.number, WIRE_VARINT);
-            let v = matches!(slot, FieldKind::Bool(true)) || slot_u32(slot) != 0;
-            encode_varint(out, v as u64);
-        }
-        _ => {}
-    }
+        FieldType::Int32 | FieldType::Enum => slot_i32(slot) as i64 as u64,
+        FieldType::UInt32 => u64::from(slot_u32(slot)),
+        FieldType::Int64 => slot_i64(slot) as u64,
+        FieldType::UInt64 => slot_u64(slot),
+        FieldType::Bool => u64::from(matches!(slot, FieldKind::Bool(true)) || slot_u32(slot) != 0),
+        _ => return,
+    };
+    encode_tag(out, f.number, WIRE_VARINT);
+    encode_varint(out, value);
 }
 
 fn map_fields(f: &MiniField) -> (FieldType, MiniField) {
     // SAFETY: linked MiniTables outlive their arena messages.
-    unsafe {
-        f.sub
-            .0
-            .as_ref()
-            .map(|t| {
-                let kf = t
-                    .fields
-                    .iter()
-                    .find(|x| x.number == 1)
-                    .map(|x| x.ty)
-                    .unwrap_or(FieldType::String);
-                let vf = t
-                    .fields
-                    .iter()
-                    .copied()
-                    .find(|x| x.number == 2)
-                    .unwrap_or(MiniField {
-                        number: 2,
-                        ty: FieldType::Int32,
-                        repeated: false,
-                        packed: false,
-                        proto3_singular: false,
-                        required: false,
-                        is_map: false,
-                        sub: MiniTablePtr::dangling(),
-                        closed_enum: None,
-                        oneof_group: 0,
-                    });
-                (kf, vf)
-            })
-            .unwrap_or((
-                FieldType::String,
-                MiniField {
-                    number: 2,
-                    ty: FieldType::Int32,
-                    repeated: false,
-                    packed: false,
-                    proto3_singular: false,
-                    required: false,
-                    is_map: false,
-                    sub: MiniTablePtr::dangling(),
-                    closed_enum: None,
-                    oneof_group: 0,
-                },
-            ))
-    }
+    let fields = unsafe { f.sub.0.as_ref() }
+        .map(|table| table.fields.as_slice())
+        .unwrap_or_default();
+    let key = fields
+        .iter()
+        .find(|field| field.number == 1)
+        .map_or(FieldType::String, |field| field.ty);
+    let mut value = fields
+        .iter()
+        .find(|field| field.number == 2)
+        .copied()
+        .unwrap_or(MiniField {
+            number: 2,
+            ty: FieldType::Int32,
+            repeated: false,
+            packed: false,
+            proto3_singular: false,
+            required: false,
+            is_map: false,
+            sub: MiniTablePtr::dangling(),
+            closed_enum: None,
+            oneof_group: 0,
+        });
+    value.repeated = false;
+    value.packed = false;
+    value.is_map = false;
+    (key, value)
 }
 
 #[cfg(test)]
 pub(crate) fn encode_slot(f: &MiniField, slot: FieldKind, out: &mut Vec<u8>) {
     encode_slot_at_depth(f, slot, out, ROOT_BUDGET).expect("test slot fits the encoding depth");
+}
+
+// Write a child or map entry directly into the parent. A one-byte length
+// leaves short payloads in place. Grow the prefix only for longer payloads.
+fn encode_delimited(
+    out: &mut Vec<u8>,
+    number: u32,
+    write: impl FnOnce(&mut Vec<u8>) -> Result<(), SerializeError>,
+) -> Result<(), SerializeError> {
+    encode_tag(out, number, crate::wire::WIRE_LEN);
+    let prefix = out.len();
+    out.push(0);
+    write(out)?;
+    let len = out.len() - prefix - 1;
+    if len < 128 {
+        out[prefix] = len as u8;
+    } else {
+        widen_length(out, prefix, len);
+    }
+    Ok(())
+}
+
+#[inline(never)]
+fn widen_length(out: &mut Vec<u8>, prefix: usize, len: usize) {
+    let end = out.len();
+    let extra = crate::wire::varint_len(len as u64) as usize - 1;
+    // A few extra prefix bytes should not double a large buffer.
+    out.reserve_exact(extra);
+    out.resize(end + extra, 0);
+    crate::copy_counts::note_emit(len);
+    out.copy_within(prefix + 1..end, prefix + 1 + extra);
+    let mut header = &mut out[prefix..prefix + 1 + extra];
+    encode_varint(&mut header, len as u64);
+}
+
+#[inline(never)]
+fn encode_variable_run(
+    out: &mut Vec<u8>,
+    number: u32,
+    run: &super::ByteRun,
+) -> Result<(), SerializeError> {
+    // Estimate once per run. Bound both the contribution of an unusual first
+    // value and the total speculative reservation.
+    let width = 2 + run.get(0).map_or(0, |value| value.len().min(16));
+    out.reserve(run.len().saturating_mul(width).min(16 * 1024));
+    for i in 0..run.len() {
+        let value = run
+            .get(i)
+            .ok_or_else(|| SerializeError::new("invalid byte index"))?;
+        write_bytes(out, number, value);
+    }
+    Ok(())
 }
 
 fn encode_slot_at_depth(
@@ -569,9 +622,9 @@ fn encode_slot_at_depth(
     match slot {
         FieldKind::Empty => {}
         FieldKind::ByteIndex { .. } => return Err(SerializeError::new("missing byte array")),
-        FieldKind::Inline(value) => encode_len_field(out, f.number, value.as_slice()),
+        FieldKind::Inline(value) => encode_bytes(out, f.number, value.as_slice()),
         FieldKind::Bytes(p) if !p.is_null() => unsafe {
-            encode_len_field(out, f.number, &*p);
+            encode_bytes(out, f.number, &*p);
         },
         FieldKind::Msg(p) if !p.is_null() => {
             let remaining = child_budget(remaining)?;
@@ -580,9 +633,7 @@ fn encode_slot_at_depth(
                 encode_msg(p, out, remaining)?;
                 encode_tag(out, f.number, WIRE_EGROUP);
             } else {
-                let mut tmp = Vec::new();
-                encode_msg(p, &mut tmp, remaining)?;
-                encode_len_field(out, f.number, &tmp);
+                encode_delimited(out, f.number, |out| encode_msg(p, out, remaining))?;
             }
         }
         FieldKind::Repeated(p) if !p.is_null() => unsafe {
@@ -590,16 +641,16 @@ fn encode_slot_at_depth(
                 if let Some(wire) = run.canonical(f.number) {
                     out.extend_from_slice(wire);
                 } else {
-                    for i in 0..run.len() {
-                        let value = run
-                            .get(i)
-                            .ok_or_else(|| SerializeError::new("invalid byte index"))?;
-                        encode_len_field(out, f.number, value);
-                    }
+                    encode_variable_run(out, f.number, run)?;
                 }
             } else if f.packed {
                 encode_packed(f, &(*p).items.borrow(), out);
             } else {
+                let element = MiniField {
+                    repeated: false,
+                    packed: false,
+                    ..*f
+                };
                 for item in (*p).items.borrow().iter() {
                     if let FieldKind::ByteIndex { owner, index } = *item {
                         let bytes = (*p)
@@ -609,42 +660,41 @@ fn encode_slot_at_depth(
                         encode_len_field(out, f.number, bytes);
                         continue;
                     }
-                    encode_slot_at_depth(
-                        &MiniField {
-                            repeated: false,
-                            packed: false,
-                            ..*f
-                        },
-                        *item,
-                        out,
-                        remaining,
-                    )?;
+                    encode_slot_at_depth(&element, *item, out, remaining)?;
                 }
             }
         },
         FieldKind::Map(p) if !p.is_null() => unsafe {
             let (key_ty, val_f) = map_fields(f);
             for (k, v) in (*p).entries.borrow().iter() {
-                let mut tmp = Vec::new();
-                encode_map_key(key_ty, k, &mut tmp);
-                encode_slot_at_depth(
-                    &MiniField {
-                        number: 2,
-                        repeated: false,
-                        packed: false,
-                        is_map: false,
-                        ..val_f
-                    },
-                    *v,
-                    &mut tmp,
-                    remaining,
-                )?;
-                encode_len_field(out, f.number, &tmp);
+                encode_delimited(out, f.number, |out| {
+                    encode_map_key(key_ty, k, out);
+                    encode_slot_at_depth(&val_f, *v, out, remaining)
+                })?;
             }
         },
         _ => encode_scalar_slot(f, slot, out),
     }
     Ok(())
+}
+
+// Sample at most eight root fields instead of traversing the whole tree.
+// Three fields can overflow Vec's initial eight bytes. For denser roots,
+// budget a scalar and tag per field, capped at 512 bytes on wide schemas.
+fn initial_capacity(slots: &[FieldKind]) -> usize {
+    if slots.len() < 4 {
+        return 0;
+    }
+    let present = slots
+        .iter()
+        .take(8)
+        .filter(|slot| slot.is_present())
+        .count();
+    match present {
+        0..=2 => 0,
+        3 => 16,
+        _ => 16 * slots.len().clamp(8, 32),
+    }
 }
 
 impl<T> Serialize for T
@@ -702,6 +752,45 @@ mod length_tests {
             encoded.len() as u64,
             "{field:?} {slot:?}"
         );
+    }
+
+    #[test]
+    fn gathered_bytes_keep_canonical_tags_and_lengths() {
+        let values = [0, 1, 127, 128, 16_383, 16_384].map(|n| vec![42; n]);
+        let run = crate::runtime::ByteRun::gathered(values.iter().map(Vec::as_slice));
+        for number in [1, 15, 16, 2048] {
+            let mut expected = vec![8, 1];
+            for value in &values {
+                encode_len_field(&mut expected, number, value);
+            }
+            let mut actual = vec![8, 1];
+            encode_variable_run(&mut actual, number, &run).unwrap();
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    fn child_prefixes_widen_without_disturbing_adjacent_fields() {
+        for len in [0, 1, 122, 123, 127, 128, 16_377, 16_378, 16_383, 16_384] {
+            let payload: Vec<_> = (0..len).map(|n| n as u8).collect();
+            let mut expected = vec![8, 42];
+            let mut entry = vec![10, 1, b'k'];
+            encode_len_field(&mut entry, 2, &payload);
+            encode_len_field(&mut expected, 16_384, &entry);
+            encode_len_field(&mut expected, 16_384, &[]);
+
+            let mut actual = vec![8, 42];
+            encode_delimited(&mut actual, 16_384, |out| {
+                encode_map_key(FieldType::String, b"k", out);
+                encode_delimited(out, 2, |out| {
+                    out.extend_from_slice(&payload);
+                    Ok(())
+                })
+            })
+            .unwrap();
+            encode_delimited(&mut actual, 16_384, |_| Ok(())).unwrap();
+            assert_eq!(actual, expected, "payload length {len}");
+        }
     }
 
     #[test]
