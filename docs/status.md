@@ -44,14 +44,17 @@ package and protocol checks. [Release workflow](RELEASE.md)
 
 ### Protobuf compatibility
 
-The [December 16 conformance report](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/kernel-neighbor-copies/README.md#compatibility)
-records 5,631 binary and JSON cases and 909 text cases with Google's v35.1
-runner through Edition 2023. The Google-generated test program has its
-[own results and exclusions](upb.md). On December 18 the
-[Google kernel](https://github.com/mingley/pure-protobuf/commit/adc77e87ae8b822e8b52f83f101ad5fe51e61fa0)
-passed 248 tests in the [shared consumer suite](../rust_out_shared).
-The separate Google test program passed both required runs. As on the
-previous revision, it failed the recommended UTF-8 check for extension 133.
+On December 18, Google's v35.1 conformance runner exercised the
+[updated runtime](https://github.com/mingley/pure-protobuf/commit/adc77e87ae8b822e8b52f83f101ad5fe51e61fa0)
+through Edition 2023.
+
+| Bindings | Required runs | Recommended run |
+| --- | --- | --- |
+| Native pbrs | Both passed 5,631 binary and JSON cases and 909 text cases | All 6,540 passed |
+| Google `--rust_out` | Both passed 2,834 cases and skipped 3,705 | One failure on [UTF-8 extension 133](upb.md#protobuf-conformance-by-rust-backend), also reproduced at `770d5d517` |
+
+The [shared consumer suite](../rust_out_shared) passed 248 tests across
+19 upstream suites and one local recursion suite. See exclusions below.
 
 ### gRPC interoperability
 
@@ -59,6 +62,10 @@ The [response writer](https://github.com/mingley/pure-protobuf/commit/91b012c87b
 passed 18 native and 28 cross-language calls on each of plaintext and TLS
 with the [pinned Go peer](../tests/interop/README.md). The Go peer has no
 compression cases. Those ran between the native endpoints.
+
+The [Tonic 0.14.6 matrix](../scripts/grpc-interop-tonic.sh) passed 54 cases
+over plaintext using both Prost and pbrs messages. It excludes per-message
+compression checks and midstream cancellation initiated by a Tonic client.
 
 ### Public guide recipes (QG-07)
 
