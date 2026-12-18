@@ -80,14 +80,6 @@ fn child_budget(remaining: u32) -> Result<u32, SerializeError> {
         .ok_or_else(|| SerializeError::new("maximum encoding depth exceeded"))
 }
 
-// Collections can have data without a presence bit. Skip them only
-// when their slot is empty. Missing trailing slots also emit nothing.
-#[inline(always)]
-fn skip_field(data: &MsgData, i: usize, field: &MiniField, slot: &FieldKind) -> bool {
-    !data.has.get(i).copied().unwrap_or(false)
-        && (matches!(slot, FieldKind::Empty) || !field.repeated && !field.is_map)
-}
-
 fn message_len(data: *const MsgData, remaining: u32) -> Result<u64, SerializeError> {
     // SAFETY: serialization's caller owns the live message and linked tables.
     let data = unsafe { &*data };
@@ -95,8 +87,8 @@ fn message_len(data: *const MsgData, remaining: u32) -> Result<u64, SerializeErr
         return Ok(0);
     };
     let mut length = data.unknown.encoded_len();
-    for (i, (field, slot)) in table.fields.iter().zip(data.slots.iter()).enumerate() {
-        if skip_field(data, i, field, slot) {
+    for (field, slot) in table.fields.iter().zip(data.slots.iter()) {
+        if !slot.is_present() {
             continue;
         }
         length += slot_len(field, *slot, remaining)?;
@@ -293,8 +285,8 @@ fn encode_msg(
             return Ok(());
         }
         let table = &*d.mt.0;
-        for (i, (field, slot)) in table.fields.iter().zip(d.slots.iter()).enumerate() {
-            if skip_field(d, i, field, slot) {
+        for (field, slot) in table.fields.iter().zip(d.slots.iter()) {
+            if !slot.is_present() {
                 continue;
             }
             encode_slot_at_depth(field, *slot, out, remaining)?;
@@ -716,13 +708,12 @@ mod length_tests {
             // all previously allocated descendants remain stable in the arena.
             let node = unsafe { &mut *parent };
             node.slots[0] = FieldKind::Msg(root);
-            node.has[0] = true;
             root = parent;
         }
     }
 
     #[test]
-    fn sparse_slots_preserve_repeated_and_unknown_fields_without_presence() {
+    fn sparse_slots_preserve_repeated_unknown_and_explicit_default_values() {
         let words = MiniField {
             number: 1,
             repeated: true,
@@ -747,13 +738,7 @@ mod length_tests {
         crate::runtime::kernel_array_push(raw, 0x0403_0201u32, Some(&arena), None);
         let mut message = MsgData {
             mt: MiniTablePtr(&table),
-            slots: vec![
-                FieldKind::Repeated(raw),
-                FieldKind::I32(9),
-                FieldKind::Empty,
-            ]
-            .into(),
-            has: Vec::new().into(),
+            slots: vec![FieldKind::Repeated(raw), FieldKind::Empty, FieldKind::Empty].into(),
             strs: Vec::new(),
             unknown: Default::default(),
         };
@@ -773,7 +758,6 @@ mod length_tests {
         );
 
         // An explicitly present scalar still contributes its default value.
-        message.has = vec![false, true].into();
         message.slots[1] = FieldKind::I32(0);
         encoded.clear();
         encode_msg(&message, &mut encoded, ROOT_BUDGET).unwrap();
@@ -1034,7 +1018,6 @@ mod length_tests {
         unsafe {
             let data = &mut *child;
             data.slots[0] = FieldKind::I32(-1);
-            data.has[0] = true;
             data.unknown
                 .fields
                 .push(crate::wire::UnknownField::LengthDelimited {

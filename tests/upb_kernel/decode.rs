@@ -168,7 +168,6 @@ impl Fixture {
         Self {
             root: Box::new(MsgData {
                 slots: vec![FieldKind::Empty; parent.fields.len()].into(),
-                has: vec![false; parent.fields.len()].into(),
                 strs: Vec::new(),
                 unknown: pbrs::rt::UnknownFields::default(),
                 mt: parent_ptr,
@@ -277,9 +276,9 @@ fn clearing_parse_modes_keep_required_checks_independent() {
     message
         .clear_and_parse_dont_enforce_required(&len_field(1, &[8, 33]))
         .unwrap();
-    assert!(!child(&message.root, 0).has[1]);
+    assert!(!child(&message.root, 0).has(1));
     assert!(message.clear_and_parse(&len_field(1, &[16, 44])).is_err());
-    assert!(!child(&message.root, 0).has[0]);
+    assert!(!child(&message.root, 0).has(0));
     message.clear_and_parse(&complete).unwrap();
     assert_eq!(integer(child(&message.root, 0), 0), 11);
     assert_eq!(integer(child(&message.root, 0), 1), 22);
@@ -438,8 +437,8 @@ fn incompatible_scalar_wire_tags_preserve_oneof_case_presence_and_value() {
     for wrong in [vec![34, 0], vec![37, 0, 0, 0, 0], vec![35, 36]] {
         let message =
             Fixture::parse(&[len_field(3, &[8, 11, 16, 22]), wrong.clone()].concat()).unwrap();
-        assert!(message.root.has[2]);
-        assert!(!message.root.has[3]);
+        assert!(message.root.has(2));
+        assert!(!message.root.has(3));
         assert_eq!(integer(child(&message.root, 2), 0), 11);
         assert_eq!(integer(child(&message.root, 2), 1), 22);
         assert!(
@@ -578,7 +577,7 @@ fn known_groups_decode_contents_and_stop_before_parent_siblings() {
     assert_eq!(integer(child(&message.root, 10), 0), 11);
     assert_eq!(integer(child(&message.root, 10), 1), 22);
     assert_eq!(integer(&message.root, 3), 9);
-    assert!(message.root.has[10]);
+    assert!(message.root.has(10));
 }
 
 #[test]
@@ -604,7 +603,7 @@ fn singular_groups_merge_before_required_initialization() {
         .clear_and_parse_dont_enforce_required(&group_field(11, &[8, 55]))
         .unwrap();
     assert!(message.merge_from_bytes(&[]).is_err());
-    assert!(!child(&message.root, 10).has[1]);
+    assert!(!child(&message.root, 10).has(1));
     assert!(
         message
             .clear_and_parse(&group_field(11, &[16, 66]))
@@ -630,9 +629,9 @@ fn repeated_groups_keep_elements_independent_and_validate_each_one() {
     };
     assert_ne!(first, second);
     assert_eq!(integer(unsafe { &*first }, 0), 11);
-    assert!(!unsafe { &*first }.has[1]);
+    assert!(!unsafe { &*first }.has(1));
     assert_eq!(integer(unsafe { &*second }, 1), 22);
-    assert!(!unsafe { &*second }.has[0]);
+    assert!(!unsafe { &*second }.has(0));
 
     let message = Fixture::parse(
         &[
@@ -654,12 +653,12 @@ fn group_oneofs_merge_the_active_case_and_forget_replaced_children() {
         Fixture::parse(&[group_field(13, &[8, 11]), group_field(13, &[16, 22])].concat()).unwrap();
     assert_eq!(integer(child(&message.root, 12), 0), 11);
     assert_eq!(integer(child(&message.root, 12), 1), 22);
-    assert!(message.root.has[12]);
-    assert!(!message.root.has[13]);
+    assert!(message.root.has(12));
+    assert!(!message.root.has(13));
 
     let message = Fixture::parse(&[group_field(13, &[8, 11]), vec![112, 9]].concat()).unwrap();
-    assert!(!message.root.has[12]);
-    assert!(message.root.has[13]);
+    assert!(!message.root.has(12));
+    assert!(message.root.has(13));
     assert_eq!(integer(&message.root, 13), 9);
     assert!(
         Fixture::parse(
@@ -676,7 +675,7 @@ fn group_oneofs_merge_the_active_case_and_forget_replaced_children() {
     // Wrong-wire input for the group cannot clear an already selected scalar.
     let message = Fixture::parse(&[vec![112, 9], len_field(13, &[0x7b])].concat()).unwrap();
     assert_eq!(integer(&message.root, 13), 9);
-    assert!(!message.root.has[12]);
+    assert!(!message.root.has(12));
 }
 
 #[test]
@@ -719,7 +718,7 @@ fn required_group_presence_and_its_child_fields_are_checked_separately() {
     message
         .merge_from_bytes(&group_field(11, &[8, 11, 16, 22]))
         .unwrap();
-    assert!(message.root.has[10]);
+    assert!(message.root.has(10));
     assert_eq!(integer(child(&message.root, 10), 0), 11);
 }
 
@@ -734,7 +733,7 @@ fn known_groups_share_recursion_budget_with_messages_and_unknown_groups() {
     for _ in 0..pbrs::RECURSION_LIMIT {
         node = child(node, 14);
     }
-    assert!(!node.has[14]);
+    assert!(!node.has(14));
     assert!(Fixture::parse_dont_enforce_required(&group_field(15, &groups)).is_err());
     assert!(Fixture::parse_dont_enforce_required(&len_field(6, &groups)).is_err());
 
@@ -864,8 +863,8 @@ fn wrong_wire_oneof_fields_roundtrip_without_changing_the_active_group() {
     ]
     .concat();
     let message = Fixture::parse(&bytes).unwrap();
-    assert!(message.root.has[12]);
-    assert!(!message.root.has[13]);
+    assert!(message.root.has(12));
+    assert!(!message.root.has(13));
     assert_eq!(integer(child(&message.root, 12), 0), 11);
     assert_eq!(message.root.unknown.fields.as_slice().len(), 2);
     assert_eq!(message.serialize().unwrap(), bytes);
@@ -885,8 +884,8 @@ fn malformed_group_merges_preserve_the_previous_oneof_and_complete_unknowns() {
                 .merge_from_bytes_dont_enforce_required(&malformed)
                 .is_err()
         );
-        assert!(!message.root.has[12]);
-        assert!(message.root.has[13]);
+        assert!(!message.root.has(12));
+        assert!(message.root.has(13));
         assert_eq!(integer(&message.root, 13), 9);
         assert!(message.root.unknown.fields.is_empty());
         assert_eq!(message.serialize().unwrap(), varint_field(14, 9));
@@ -950,7 +949,10 @@ fn decoded_strings_keep_presence_and_replaced_oneof_rules() {
         .clear_and_parse(&[10, 1, b'a', 26, 1, b'b'])
         .unwrap();
     message.merge_from_bytes(&[10, 0, 18, 0, 34, 0]).unwrap();
-    assert_eq!(&message.root.has[..4], &[false, true, false, true]);
+    assert_eq!(
+        [0, 1, 2, 3].map(|i| message.root.has(i)),
+        [false, true, false, true]
+    );
     assert_eq!(message.serialize().unwrap(), [18, 0, 34, 0]);
 
     // Validate the replacement before removing the previous case.
@@ -1444,4 +1446,44 @@ fn unregistered_unknown_bytes_freeze_extension_policy() {
     let parsed = Fixture::parse(&wire).unwrap();
     assert_eq!(parsed.serialize().unwrap(), wire);
     assert!(pbrs::RustOutUtf8Extensions::default().install().is_err());
+}
+
+#[test]
+fn raw_slots_clear_implicit_defaults_and_retain_explicit_zeros() {
+    let mut message = Fixture::default();
+    let schema = Rc::new(table(
+        vec![
+            MiniField {
+                proto3_singular: true,
+                ..field(1, FieldType::Int32)
+            },
+            field(2, FieldType::Int32),
+        ],
+        false,
+    ));
+    message.root.mt = MiniTablePtr(Rc::as_ptr(&schema));
+    message._tables.push(schema);
+    // SAFETY: the fixture owns the table and slots for all accesses. No
+    // outstanding view or mutable borrow spans a write.
+    unsafe {
+        let ptr = message.get_ptr_mut(Private);
+        ptr.set_base_field_i32_at_index(0, 7);
+        ptr.set_base_field_i32_at_index(1, 0);
+        assert!(ptr.has_field_at_index(0));
+        assert!(ptr.has_field_at_index(1));
+        ptr.set_base_field_i32_at_index(0, 0);
+        assert!(!ptr.has_field_at_index(0));
+        assert_eq!(ptr.get_i32_at_index(0, 0), 0);
+        assert_eq!(ptr.get_i32_at_index(1, 41), 0);
+    }
+    assert!(matches!(message.root.slots[0], FieldKind::Empty));
+    assert_eq!(message.serialize().unwrap(), [16, 0]);
+    // SAFETY: the message and table are still live and exclusively held.
+    unsafe {
+        let ptr = message.get_ptr_mut(Private);
+        ptr.clear_field_at_index(1);
+        assert_eq!(ptr.get_i32_at_index(1, 41), 41);
+        assert!(!ptr.has_field_at_index(1));
+    }
+    assert!(message.serialize().unwrap().is_empty());
 }

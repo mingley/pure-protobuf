@@ -6,7 +6,7 @@
 )]
 
 use super::byte_run::ArrayItems;
-use super::layout::Fields;
+use super::layout::FieldSlots;
 use crate::wire::UnknownFields;
 use std::cell::{Cell, RefCell};
 use std::fmt::Debug;
@@ -215,8 +215,7 @@ impl Arena {
     pub(crate) fn alloc_msg(&self, mt: MiniTablePtr) -> *mut MsgData {
         let n = unsafe { mt.0.as_ref().map(|t| t.fields.len()).unwrap_or(0) };
         self.inner.borrow_mut().msgs.push(MsgData {
-            slots: Fields::filled(n, FieldKind::Empty),
-            has: Fields::filled(n, false),
+            slots: FieldSlots::new(n),
             strs: Vec::new(),
             unknown: UnknownFields::default(),
             mt,

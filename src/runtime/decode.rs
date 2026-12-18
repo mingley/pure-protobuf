@@ -84,14 +84,13 @@ struct DecodeContext<'a> {
 impl DecodeContext<'_> {
     // upb remembers a direct required-field failure after each value fragment,
     // even if a later fragment completes it or another entry replaces it.
-    fn note_map_value(&mut self, table: MiniTablePtr, presence: &[bool]) {
+    fn note_map_value(&mut self, table: MiniTablePtr, slots: &[FieldKind]) {
         if self.enforce_required && !self.missing_map_required {
             // SAFETY: the map value's linked table outlives the parse.
             if let Some(table) = unsafe { table.0.as_ref() } {
-                self.missing_map_required =
-                    table.fields.iter().enumerate().any(|(i, field)| {
-                        field.required && !presence.get(i).copied().unwrap_or(false)
-                    });
+                self.missing_map_required = table.fields.iter().enumerate().any(|(i, field)| {
+                    field.required && !slots.get(i).is_some_and(FieldKind::is_present)
+                });
             }
         }
     }
@@ -233,12 +232,12 @@ fn check_initialized(data: &MsgData, depth: u32) -> Result<(), ParseError> {
     }
     for (index, field) in table.fields.iter().enumerate() {
         // Optional scalar fields cannot contain an uninitialized child.
-        // Skip them before reading the message's presence bitmap.
+        // Skip them before reading the message slot.
         let nested = matches!(field.ty, FieldType::Message | FieldType::Group);
         if !nested && !field.required {
             continue;
         }
-        if !data.has.get(index).copied().unwrap_or(false) {
+        if !data.has(index) {
             if field.required {
                 return Err(ParseError::new("required"));
             }
@@ -302,7 +301,7 @@ fn check_map_child(
                 return Ok(());
             };
             if entry_depth < crate::RECURSION_LIMIT
-                || child.has.iter().any(|present| *present)
+                || child.slots.iter().any(FieldKind::is_present)
                 || !child.unknown.fields.is_empty()
             {
                 return check_initialized(child, descend(entry_depth)?);
@@ -631,7 +630,7 @@ fn decode_map_entry(
                         };
                         decode_into(child, payload, context, child_depth)?;
                         // SAFETY: child is live in this parse's arena.
-                        context.note_map_value(f.sub, unsafe { &(*child).has });
+                        context.note_map_value(f.sub, unsafe { &(*child).slots });
                         val = FieldKind::Msg(child);
                         continue;
                     }
@@ -1354,7 +1353,7 @@ mod tests {
         };
         assert!(!a.is_null() && !b.is_null());
         assert_ne!(a, b);
-        assert!((unsafe { &**a }).has.iter().all(|present| !present));
+        assert!(!(unsafe { &**a }).slots.iter().any(FieldKind::is_present));
         drop(stored);
         // Encoding a child on the wire introduces another recursion level.
         let other = arena.alloc_msg(MiniTablePtr(&*parent));

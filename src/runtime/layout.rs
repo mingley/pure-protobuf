@@ -98,6 +98,22 @@ pub enum FieldKind {
 }
 
 impl FieldKind {
+    #[inline]
+    pub(super) fn is_present(&self) -> bool {
+        !matches!(self, Self::Empty)
+    }
+
+    // Normalize implicit fields at assignment, including wire merges.
+    // An explicit default or oneof case keeps its typed slot.
+    #[inline]
+    fn singular(self, field: &MiniField) -> Self {
+        if field.proto3_singular && self.is_implicit_default() {
+            Self::Empty
+        } else {
+            self
+        }
+    }
+
     fn is_implicit_default(self) -> bool {
         match self {
             Self::Empty
@@ -150,66 +166,60 @@ pub struct RawMapInner {
     pub(crate) owner: Weak<RefCell<ArenaInner>>,
 }
 
-// A generated message has one slot and one presence flag per field.
-// Keep short tables in the message node, and size larger ones exactly.
+// Presence lives in the slot. Keep short tables in the message node
+// and allocate larger tables once.
+const INLINE_FIELDS: usize = 4;
+
 #[derive(Debug, Clone)]
-pub enum Fields<T, const N: usize> {
-    Inline { values: [T; N], len: usize },
-    Heap(Vec<T>),
+pub enum FieldSlots {
+    Inline {
+        values: [FieldKind; INLINE_FIELDS],
+        len: usize,
+    },
+    Heap(Vec<FieldKind>),
 }
 
-impl<T, const N: usize> From<Vec<T>> for Fields<T, N> {
-    fn from(values: Vec<T>) -> Self {
+impl From<Vec<FieldKind>> for FieldSlots {
+    fn from(values: Vec<FieldKind>) -> Self {
         Self::Heap(values)
     }
 }
 
-impl<T: Copy, const N: usize> Fields<T, N> {
-    #[inline]
-    pub(super) fn filled(len: usize, value: T) -> Self {
-        if len <= N {
+impl FieldSlots {
+    pub(super) fn new(len: usize) -> Self {
+        if len <= INLINE_FIELDS {
             Self::Inline {
-                values: [value; N],
+                values: [FieldKind::Empty; INLINE_FIELDS],
                 len,
             }
         } else {
-            Self::Heap(vec![value; len])
+            Self::Heap(vec![FieldKind::Empty; len])
         }
     }
 
-    fn resize(&mut self, size: usize, value: T) {
+    fn resize(&mut self, size: usize) {
         match self {
-            Self::Inline { len, values } if size <= N => {
+            Self::Heap(values) => values.resize(size, FieldKind::Empty),
+            Self::Inline { len, values } if size <= INLINE_FIELDS => {
                 if size > *len {
-                    values[*len..size].fill(value);
+                    values[*len..size].fill(FieldKind::Empty);
                 }
                 *len = size;
             }
             Self::Inline { .. } => {
                 let mut values = Vec::with_capacity(size);
                 values.extend_from_slice(self);
-                values.resize(size, value);
+                values.resize(size, FieldKind::Empty);
                 *self = Self::Heap(values);
             }
-            Self::Heap(values) => values.resize(size, value),
-        }
-    }
-
-    #[inline]
-    fn copy_from(&mut self, other: &Self) {
-        if self.len() == other.len() {
-            self.copy_from_slice(other);
-        } else {
-            *self = other.clone();
         }
     }
 }
 
-impl<T, const N: usize> Deref for Fields<T, N> {
-    type Target = [T];
+impl Deref for FieldSlots {
+    type Target = [FieldKind];
 
-    #[inline]
-    fn deref(&self) -> &[T] {
+    fn deref(&self) -> &[FieldKind] {
         match self {
             Self::Inline { values, len } => &values[..*len],
             Self::Heap(values) => values,
@@ -217,8 +227,8 @@ impl<T, const N: usize> Deref for Fields<T, N> {
     }
 }
 
-impl<T, const N: usize> DerefMut for Fields<T, N> {
-    fn deref_mut(&mut self) -> &mut [T] {
+impl DerefMut for FieldSlots {
+    fn deref_mut(&mut self) -> &mut [FieldKind] {
         match self {
             Self::Inline { values, len } => &mut values[..*len],
             Self::Heap(values) => values,
@@ -228,8 +238,7 @@ impl<T, const N: usize> DerefMut for Fields<T, N> {
 
 #[derive(Debug)]
 pub struct MsgData {
-    pub slots: Fields<FieldKind, 4>,
-    pub has: Fields<bool, 16>,
+    pub slots: FieldSlots,
     #[allow(
         clippy::vec_box,
         reason = "FieldKind::Bytes holds pointers to these Vec headers across growth"
@@ -237,6 +246,12 @@ pub struct MsgData {
     pub strs: Vec<Box<Vec<u8>>>,
     pub unknown: UnknownFields,
     pub mt: MiniTablePtr,
+}
+
+impl MsgData {
+    pub fn has(&self, index: usize) -> bool {
+        self.slots.get(index).is_some_and(FieldKind::is_present)
+    }
 }
 
 #[repr(C)]
@@ -291,7 +306,6 @@ impl<T> MessagePtr<T> {
     pub unsafe fn clear(self) {
         let d = self.data_mut();
         d.slots.fill(FieldKind::Empty);
-        d.has.fill(false);
         d.strs.clear();
         d.unknown.clear();
     }
@@ -312,7 +326,7 @@ impl<T> MessagePtr<T> {
             .map(|f| f.oneof_group)
             .unwrap_or(0);
         if group == 0 {
-            if d.has.get(oneof_index as usize).copied().unwrap_or(false) {
+            if d.has(oneof_index as usize) {
                 return mt
                     .fields
                     .get(oneof_index as usize)
@@ -322,7 +336,7 @@ impl<T> MessagePtr<T> {
             return 0;
         }
         for (i, f) in mt.fields.iter().enumerate() {
-            if f.oneof_group == group && d.has.get(i).copied().unwrap_or(false) {
+            if f.oneof_group == group && d.has(i) {
                 return f.number;
             }
         }
@@ -337,7 +351,7 @@ impl<T> MessagePtr<T> {
         }
     }
     pub unsafe fn set_base_field_i32_at_index(self, index: u32, value: i32) {
-        self.set_slot(index, FieldKind::I32(value), true);
+        self.set_slot(index, FieldKind::I32(value));
     }
     pub unsafe fn get_i64_at_index(self, index: u32, default_value: i64) -> i64 {
         match self.slot(index) {
@@ -347,7 +361,7 @@ impl<T> MessagePtr<T> {
         }
     }
     pub unsafe fn set_base_field_i64_at_index(self, index: u32, value: i64) {
-        self.set_slot(index, FieldKind::I64(value), true);
+        self.set_slot(index, FieldKind::I64(value));
     }
     pub unsafe fn get_u32_at_index(self, index: u32, default_value: u32) -> u32 {
         match self.slot(index) {
@@ -356,7 +370,7 @@ impl<T> MessagePtr<T> {
         }
     }
     pub unsafe fn set_base_field_u32_at_index(self, index: u32, value: u32) {
-        self.set_slot(index, FieldKind::U32(value), true);
+        self.set_slot(index, FieldKind::U32(value));
     }
     pub unsafe fn get_u64_at_index(self, index: u32, default_value: u64) -> u64 {
         match self.slot(index) {
@@ -365,7 +379,7 @@ impl<T> MessagePtr<T> {
         }
     }
     pub unsafe fn set_base_field_u64_at_index(self, index: u32, value: u64) {
-        self.set_slot(index, FieldKind::U64(value), true);
+        self.set_slot(index, FieldKind::U64(value));
     }
     pub unsafe fn get_bool_at_index(self, index: u32, default_value: bool) -> bool {
         match self.slot(index) {
@@ -374,7 +388,7 @@ impl<T> MessagePtr<T> {
         }
     }
     pub unsafe fn set_base_field_bool_at_index(self, index: u32, value: bool) {
-        self.set_slot(index, FieldKind::Bool(value), true);
+        self.set_slot(index, FieldKind::Bool(value));
     }
     pub unsafe fn get_f32_at_index(self, index: u32, default_value: f32) -> f32 {
         match self.slot(index) {
@@ -384,7 +398,7 @@ impl<T> MessagePtr<T> {
         }
     }
     pub unsafe fn set_base_field_f32_at_index(self, index: u32, value: f32) {
-        self.set_slot(index, FieldKind::F32(value), true);
+        self.set_slot(index, FieldKind::F32(value));
     }
     pub unsafe fn get_f64_at_index(self, index: u32, default_value: f64) -> f64 {
         match self.slot(index) {
@@ -394,7 +408,7 @@ impl<T> MessagePtr<T> {
         }
     }
     pub unsafe fn set_base_field_f64_at_index(self, index: u32, value: f64) {
-        self.set_slot(index, FieldKind::F64(value), true);
+        self.set_slot(index, FieldKind::F64(value));
     }
     pub unsafe fn get_string_at_index(self, index: u32, default_value: StringView) -> StringView {
         match self.slot(index) {
@@ -404,25 +418,24 @@ impl<T> MessagePtr<T> {
     }
     pub unsafe fn set_base_field_string_at_index(self, index: u32, value: StringView) {
         let bytes = unsafe { value.as_ref() }.to_vec();
-        self.set_slot(index, self.store_string(bytes), true);
+        self.set_slot(index, self.store_string(bytes));
     }
 
     pub(super) fn store_string(self, bytes: Vec<u8>) -> FieldKind {
+        if bytes.is_empty() {
+            return FieldKind::Bytes(&EMPTY_BYTES);
+        }
         let d = self.data_mut();
         d.strs.push(Box::new(bytes));
         FieldKind::Bytes(d.strs.last().expect("string was just inserted").as_ref())
     }
 
     pub unsafe fn has_field_at_index(self, index: u32) -> bool {
-        self.data()
-            .has
-            .get(index as usize)
-            .copied()
-            .unwrap_or(false)
+        self.data().has(index as usize)
     }
 
     pub unsafe fn clear_field_at_index(self, index: u32) {
-        self.set_slot(index, FieldKind::Empty, false);
+        self.set_slot(index, FieldKind::Empty);
     }
 
     pub unsafe fn get_message_at_index<ChildT>(self, index: u32) -> Option<MessagePtr<ChildT>> {
@@ -440,7 +453,7 @@ impl<T> MessagePtr<T> {
         index: u32,
         value: MessagePtr<ChildT>,
     ) {
-        self.set_slot(index, FieldKind::Msg(value.raw), true);
+        self.set_slot(index, FieldKind::Msg(value.raw));
     }
 
     /// # Safety
@@ -471,7 +484,7 @@ impl<T> MessagePtr<T> {
     }
 
     pub unsafe fn set_array_at_index(self, index: u32, value: RawRepeatedField) {
-        self.set_slot(index, FieldKind::Repeated(value), true);
+        self.set_slot(index, FieldKind::Repeated(value));
     }
 
     #[inline]
@@ -490,7 +503,7 @@ impl<T> MessagePtr<T> {
     #[inline(never)]
     fn init_array_at_index(self, index: u32, arena: &Arena) -> RawRepeatedField {
         let p = arena.alloc_array();
-        self.set_slot(index, FieldKind::Repeated(p), true);
+        self.set_slot(index, FieldKind::Repeated(p));
         p
     }
 
@@ -502,7 +515,7 @@ impl<T> MessagePtr<T> {
     }
 
     pub unsafe fn set_map_at_index(self, index: u32, value: RawMap) {
-        self.set_slot(index, FieldKind::Map(value), true);
+        self.set_slot(index, FieldKind::Map(value));
     }
 
     pub unsafe fn get_or_create_mutable_map_at_index(
@@ -530,40 +543,34 @@ impl<T> MessagePtr<T> {
     pub(crate) fn set_decoded_slot(self, index: usize, field: &MiniField, value: FieldKind) {
         if field.oneof_group == 0 {
             let data = self.data_mut();
-            if let (Some(slot), Some(has)) = (data.slots.get_mut(index), data.has.get_mut(index)) {
-                *slot = value;
-                *has = !field.proto3_singular || !value.is_implicit_default();
+            if let Some(slot) = data.slots.get_mut(index) {
+                *slot = value.singular(field);
                 return;
             }
         }
-        self.set_slot(index as u32, value, true);
+        self.set_slot(index as u32, value);
     }
 
-    pub(crate) fn set_slot(self, index: u32, v: FieldKind, mut has: bool) {
-        let d = self.data_mut();
+    fn set_slot(self, index: u32, mut value: FieldKind) {
+        let data = self.data_mut();
         let i = index as usize;
-        if i >= d.slots.len() {
-            d.slots.resize(i + 1, FieldKind::Empty);
-            d.has.resize(i + 1, false);
+        if i >= data.slots.len() {
+            data.slots.resize(i + 1);
         }
-        if has {
-            if let Some(mt) = unsafe { d.mt.0.as_ref() } {
-                let field = mt.fields.get(i);
-                let group = field.map_or(0, |f| f.oneof_group);
-                if group != 0 {
-                    for (j, f) in mt.fields.iter().enumerate() {
-                        if f.oneof_group == group && j != i && j < d.has.len() {
-                            d.has[j] = false;
-                            d.slots[j] = FieldKind::Empty;
-                        }
+        // SAFETY: the associated table lives at least as long as the message.
+        let fields: &[MiniField] = unsafe { data.mt.0.as_ref() }.map_or(&[], |t| &t.fields);
+        if let Some(field) = fields.get(i) {
+            if field.oneof_group == 0 {
+                value = value.singular(field);
+            } else if value.is_present() {
+                for (other, slot) in fields.iter().zip(data.slots.iter_mut()) {
+                    if other.oneof_group == field.oneof_group {
+                        *slot = FieldKind::Empty;
                     }
-                } else if field.is_some_and(|f| f.proto3_singular) {
-                    has = !v.is_implicit_default();
                 }
             }
         }
-        d.slots[i] = v;
-        d.has[i] = has;
+        data.slots[i] = value;
     }
 }
 
@@ -640,13 +647,11 @@ fn copy_msg(dst: *mut MsgData, src: *mut MsgData, arena: &Arena) {
         // table and must still be writable after copying this default value.
         if s.slots.is_empty() {
             d.slots.fill(FieldKind::Empty);
-            d.has.fill(false);
             d.strs.clear();
             return;
         }
-        d.has.copy_from(&s.has);
         if d.slots.len() != s.slots.len() {
-            d.slots.resize(s.slots.len(), FieldKind::Empty);
+            d.slots.resize(s.slots.len());
         }
         // Copy each live string slot once. The source owner list can also
         // contain bytes from earlier assignments. Keep the destination's
@@ -654,6 +659,7 @@ fn copy_msg(dst: *mut MsgData, src: *mut MsgData, arena: &Arena) {
         let old_strings = d.strs.len();
         for (slot, &value) in d.slots.iter_mut().zip(s.slots.iter()) {
             *slot = match value {
+                FieldKind::Bytes(p) if std::ptr::eq(p, &EMPTY_BYTES) => value,
                 FieldKind::Bytes(p) if !p.is_null() => {
                     d.strs.push(Box::new((*p).clone()));
                     FieldKind::Bytes(d.strs.last().expect("string was just copied").as_ref())
@@ -813,7 +819,6 @@ impl<T: AssociatedMiniTable> Default for MessageViewInner<'static, T> {
         let raw = EMPTY.get_or_init(|| {
             EmptyMsg(MsgData {
                 slots: Vec::new().into(),
-                has: Vec::new().into(),
                 strs: Vec::new(),
                 unknown: UnknownFields::default(),
                 mt: MiniTablePtr::dangling(),
@@ -961,6 +966,26 @@ mod tests {
             sub: MiniTablePtr::dangling(),
             closed_enum: None,
             oneof_group: 0,
+        }
+    }
+
+    #[test]
+    fn raw_slot_growth_preserves_presence_and_initializes_gaps() {
+        let arena = Arena::new();
+        let ptr = MessagePtr::<()> {
+            raw: arena.alloc_msg(MiniTablePtr::dangling()),
+            _phantom: PhantomData,
+        };
+        // SAFETY: this raw message has no linked table. Its live arena
+        // holds the slots exclusively for this test.
+        unsafe {
+            ptr.set_base_field_i32_at_index(0, 0);
+            ptr.set_base_field_i32_at_index(INLINE_FIELDS as u32, 17);
+            assert!(ptr.has_field_at_index(0));
+            assert!(!ptr.has_field_at_index(1));
+            assert_eq!(ptr.get_i32_at_index(INLINE_FIELDS as u32, 0), 17);
+            ptr.clear();
+            assert!(ptr.data().slots.iter().all(|slot| !slot.is_present()));
         }
     }
 
