@@ -89,6 +89,42 @@ fn measure_storage<R>(action: impl FnOnce() -> R) -> (R, usize, usize) {
 
 #[cfg(feature = "conformance")]
 #[test]
+fn generated_small_payloads_avoid_backing_allocations() -> Result<(), Box<dyn std::error::Error>> {
+    use pbrs::gencode::{BytesValue, NestedMessage, StringValue};
+    use pbrs::prelude::*;
+    use pbrs::rt::encode_len_field;
+
+    let inline = 4 * size_of::<usize>();
+    for n in 1..=inline + 1 {
+        let payload = vec![b'x'; n];
+        let mut wire = Vec::new();
+        encode_len_field(&mut wire, 1, &payload);
+        let (bytes, calls) = measure(|| BytesValue::parse(black_box(&wire)));
+        assert_eq!(calls, usize::from(n > inline), "bytes length {n}");
+        assert_eq!(bytes?.value(), payload);
+        let (text, calls) = measure(|| StringValue::parse(black_box(&wire)));
+        assert_eq!(calls, usize::from(n > 26), "string length {n}");
+        assert_eq!(text?.value().as_bytes(), payload);
+
+        let mut child = Vec::new();
+        encode_len_field(&mut child, 15, &payload); // TestAllTypesProto3.optional_bytes
+        wire.clear();
+        encode_len_field(&mut wire, 2, &child); // NestedMessage.corecursive
+        let (parsed, calls) = measure(|| NestedMessage::parse(black_box(&wire)));
+        assert_eq!(
+            calls,
+            1 + usize::from(child.len() > inline),
+            "child length {n}"
+        );
+        let parsed = parsed?;
+        assert_eq!(parsed.corecursive().optional_bytes(), payload);
+        assert_eq!(parsed.serialize()?, wire);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "conformance")]
+#[test]
 fn replacing_generated_children_preserves_presence_and_reuses_storage()
 -> Result<(), Box<dyn std::error::Error>> {
     use pbrs::gencode::{NestedMessage, TestAllTypesProto3 as Message};

@@ -6,6 +6,7 @@
 
 use crate::error::ParseError;
 use crate::map::MapKey;
+use crate::rt::MemoCell;
 use crate::string::{ProtoBytes, ProtoStr, ProtoString};
 use alloc::sync::Arc;
 #[cfg(not(pbrs_std))]
@@ -24,12 +25,12 @@ pub fn require_utf8(b: &[u8]) -> Result<(), ParseError> {
     }
 }
 
-/// Shared immutable wire bytes. Windows are cheap (refcount clone + range).
+/// Immutable wire bytes. Windows retain the backing buffer or copy a few inline words.
 ///
-/// Two backings (PK-09 variant B): [`Self::from_slice`] keeps the historical
-/// private `Arc` copy whose windows never allocate, while [`Self::from_bytes`]
-/// shares the caller's [`Bytes`] with zero copies. Empty values normalize to
-/// the static empty so they never pin a large backing buffer.
+/// [`Self::from_slice`] makes a private `Arc` copy. [`Self::from_bytes`]
+/// shares the caller's [`Bytes`]. Generated parsers can store a small private
+/// payload inline when no parent buffer exists. Empty windows release the
+/// backing buffer.
 #[derive(Clone, Debug)]
 pub struct Wire {
     inner: WireInner,
@@ -37,6 +38,11 @@ pub struct Wire {
 
 #[derive(Clone, Debug)]
 enum WireInner {
+    Inline {
+        buf: [u8; Wire::INLINE],
+        start: u8,
+        end: u8,
+    },
     Private {
         buf: Arc<[u8]>,
         start: u32,
@@ -57,6 +63,9 @@ fn u32_offset(base: usize, rel: usize) -> u32 {
 }
 
 impl Wire {
+    // Four words fit in the space already needed by the shared Bytes handle.
+    const INLINE: usize = 4 * core::mem::size_of::<usize>();
+
     pub fn empty() -> Self {
         Self {
             inner: WireInner::Shared {
@@ -71,6 +80,37 @@ impl Wire {
             return Self::empty();
         }
         Self::private(Self::copy_buffer(data), 0, u32_offset(data.len(), 0))
+    }
+
+    /// A detached payload has no sibling fields to share its backing allocation.
+    fn detached(data: &[u8]) -> Self {
+        if data.is_empty() || data.len() > Self::INLINE {
+            return Self::from_slice(data);
+        }
+        let mut buf = [0; Self::INLINE];
+        buf[..data.len()].copy_from_slice(data);
+        Self {
+            inner: WireInner::Inline {
+                buf,
+                start: 0,
+                end: data.len() as u8,
+            },
+        }
+    }
+
+    /// Acquire one child window for both validation and subsequent lazy reads.
+    #[doc(hidden)]
+    pub fn child_window(slot: &mut Option<Self>, data: &[u8], start: usize, end: usize) -> Self {
+        if let Some(parent) = slot {
+            return parent.window(start, end);
+        }
+        // Keep the same private frame bound as Wire::ensure.
+        let _ = u32_offset(data.len(), 0);
+        let payload = &data[start..end];
+        if payload.len() <= Self::INLINE || end == data.len() {
+            return Self::detached(payload);
+        }
+        Self::first_window(slot, data, start, end)
     }
 
     fn copy_buffer(data: &[u8]) -> Arc<[u8]> {
@@ -128,6 +168,7 @@ impl Wire {
 
     pub fn as_slice(&self) -> &[u8] {
         match &self.inner {
+            WireInner::Inline { buf, start, end } => &buf[usize::from(*start)..usize::from(*end)],
             WireInner::Private { buf, start, end } => &buf[*start as usize..*end as usize],
             WireInner::Shared { bytes, .. } => bytes,
         }
@@ -137,8 +178,8 @@ impl Wire {
     /// backing; a copy for private backing (only `parse_bytes` shares).
     pub fn as_bytes(&self) -> Bytes {
         match &self.inner {
-            WireInner::Private { buf, start, end } => {
-                Bytes::copy_from_slice(&buf[*start as usize..*end as usize])
+            WireInner::Inline { .. } | WireInner::Private { .. } => {
+                Bytes::copy_from_slice(self.as_slice())
             }
             WireInner::Shared { bytes, .. } => bytes.clone(),
         }
@@ -160,7 +201,7 @@ impl Wire {
     #[inline]
     pub fn should_window_span(&self, span_len: usize) -> bool {
         match &self.inner {
-            WireInner::Private { .. } => true,
+            WireInner::Inline { .. } | WireInner::Private { .. } => true,
             WireInner::Shared { root_len, .. } => {
                 let root = *root_len as usize;
                 span_len >= LazyBytes::SHARE_THRESHOLD
@@ -200,6 +241,16 @@ impl Wire {
             return Self::empty();
         }
         match &self.inner {
+            WireInner::Inline { buf, start, end } => {
+                assert!(rel_start <= rel_end && rel_end <= usize::from(end - start));
+                Self {
+                    inner: WireInner::Inline {
+                        buf: *buf,
+                        start: start + rel_start as u8,
+                        end: start + rel_end as u8,
+                    },
+                }
+            }
             WireInner::Private { buf, start, end } => {
                 let base = *start as usize;
                 debug_assert!(base + rel_end <= *end as usize);
@@ -299,18 +350,13 @@ impl LazyStr {
 
     /// Parse a string span from the parent message bytes.
     ///
-    /// `len <= 23` copies into inline [`ProtoString`] and does **not**
-    /// [`Wire::ensure`] the parent frame (hello `"ada"` would otherwise
-    /// Arc the 5-byte message and drop it).
+    /// Strings up to 23 bytes always fit in inline [`ProtoString`] storage.
     ///
-    /// Near-whole fields copy exact storage without touching the parent:
-    /// [`ProtoString`] heap at `len <= 256` (`name_80`), one-pass
-    /// copy-and-validate payload [`Wire`] above it (`name_4kib`). Sparse
-    /// fields (under a quarter of the frame) in frames over 1024 bytes
-    /// copy the same way instead of pinning the large parent (PK-15).
-    /// For other fields, reuse any existing parent. Before the first
-    /// private parent copy, a 24–26 byte field can still fit inline
-    /// if at most 26 bytes of the message remain.
+    /// Reuse eligible shared input. Otherwise, near-whole fields and sparse
+    /// fields in large frames copy just the payload. Up to 256 bytes use
+    /// [`ProtoString`], larger values use a private [`Wire`]. Before making
+    /// a private parent, a 24–26 byte field can also stay inline if at most
+    /// 26 bytes of the message remain.
     ///
     /// proto3 / `utf8_validation = VERIFY`. proto2 NONE uses
     /// [`Self::from_parse_span_unchecked`].
@@ -444,9 +490,7 @@ impl LazyStr {
             if VERIFY {
                 require_utf8(s)?;
             }
-            // Keep exact copies out of line. Repeated writes of sparse
-            // fields can use their stored pointer and length directly.
-            return Ok(Self::Owned(ProtoString::heap_copy(s)));
+            return Ok(Self::Owned(ProtoString::from_bytes(s)));
         }
         if copy_exact {
             let _ = slot;
@@ -745,7 +789,7 @@ impl LazyBytes {
             // No later field can use the parent. A large prefix may contain
             // many already decoded messages. Keep the original offset check
             // on the parent path for oversized frames.
-            return Self::Wire(Wire::from_slice(&data[rel_start..rel_end]));
+            return Self::Wire(Wire::detached(&data[rel_start..rel_end]));
         }
         Self::from_wire(Wire::ensure(slot, data).window(rel_start, rel_end))
     }
@@ -999,10 +1043,36 @@ pub trait MergeBytes: Default + Sized {
     }
 }
 
+#[derive(Default)]
 struct LazyInner<T> {
-    parsed: crate::rt::MemoCell<T>,
+    parsed: MemoCell<T>,
     wire: Option<Wire>,
     prevalidated: bool,
+}
+
+impl<T> LazyInner<T> {
+    fn parsed(value: T, wire: Option<Wire>) -> Self {
+        Self {
+            parsed: MemoCell::from(value),
+            wire,
+            prevalidated: false,
+        }
+    }
+}
+
+impl<T: MergeBytes> LazyInner<T> {
+    fn materialize(&self) -> T {
+        let mut value = T::default();
+        if let Some(wire) = &self.wire {
+            let mut pos = 0;
+            let _ = if self.prevalidated {
+                value.merge_prevalidated(wire, &mut pos, 0, true, None)
+            } else {
+                value.merge_inner(wire, &mut pos, 0, true, None)
+            };
+        }
+        value
+    }
 }
 
 /// Nested LEN message. Empty is null (8 bytes, zero-valid). Parse stores wire
@@ -1036,7 +1106,7 @@ impl<T> LazyMsg<T> {
     fn from_wire_state(w: Wire, prevalidated: bool) -> Self {
         Self {
             inner: Some(Box::new(LazyInner {
-                parsed: crate::rt::MemoCell::new(),
+                parsed: MemoCell::new(),
                 wire: Some(w),
                 prevalidated,
             })),
@@ -1044,14 +1114,8 @@ impl<T> LazyMsg<T> {
     }
 
     pub fn from_parsed(msg: T, w: Wire) -> Self {
-        let parsed = crate::rt::MemoCell::new();
-        let _ = parsed.set(msg);
         Self {
-            inner: Some(Box::new(LazyInner {
-                parsed,
-                wire: Some(w),
-                prevalidated: false,
-            })),
+            inner: Some(Box::new(LazyInner::parsed(msg, Some(w)))),
         }
     }
 
@@ -1062,11 +1126,7 @@ impl<T> LazyMsg<T> {
     // including leaf calls that never set a child.
     #[inline(never)]
     pub fn set_owned(&mut self, msg: T) {
-        let owned = LazyInner {
-            parsed: crate::rt::MemoCell::from(msg),
-            wire: None,
-            prevalidated: false,
-        };
+        let owned = LazyInner::parsed(msg, None);
         match &mut self.inner {
             Some(inner) => **inner = owned,
             None => self.inner = Some(Box::new(owned)),
@@ -1074,14 +1134,8 @@ impl<T> LazyMsg<T> {
     }
 
     pub fn from_owned(msg: T) -> Self {
-        let parsed = crate::rt::MemoCell::new();
-        let _ = parsed.set(msg);
         Self {
-            inner: Some(Box::new(LazyInner {
-                parsed,
-                wire: None,
-                prevalidated: false,
-            })),
+            inner: Some(Box::new(LazyInner::parsed(msg, None))),
         }
     }
 
@@ -1100,18 +1154,7 @@ impl<T> LazyMsg<T> {
         T: MergeBytes,
     {
         let inner = self.inner.as_ref()?;
-        Some(inner.parsed.get_or_init(|| {
-            let mut m = T::default();
-            if let Some(w) = &inner.wire {
-                let mut pos = 0;
-                let _ = if inner.prevalidated {
-                    MergeBytes::merge_prevalidated(&mut m, w, &mut pos, 0, true, None)
-                } else {
-                    MergeBytes::merge_inner(&mut m, w, &mut pos, 0, true, None)
-                };
-            }
-            m
-        }))
+        Some(inner.parsed.get_or_init(|| inner.materialize()))
     }
 
     pub fn wire_bytes(&self) -> Option<&[u8]> {
@@ -1145,27 +1188,11 @@ impl<T> LazyMsg<T> {
     where
         T: MergeBytes,
     {
-        let inner = self.inner.get_or_insert_with(|| {
-            Box::new(LazyInner {
-                parsed: crate::rt::MemoCell::new(),
-                wire: None,
-                prevalidated: false,
-            })
-        });
-        if inner.parsed.get().is_none() {
-            let mut m = T::default();
-            if let Some(w) = inner.wire.take() {
-                let mut pos = 0;
-                let _ = if inner.prevalidated {
-                    MergeBytes::merge_prevalidated(&mut m, &w, &mut pos, 0, true, None)
-                } else {
-                    MergeBytes::merge_inner(&mut m, &w, &mut pos, 0, true, None)
-                };
-            }
-            let _ = inner.parsed.set(m);
-        } else {
-            inner.wire = None;
+        let inner = self.inner.get_or_insert_with(Box::default);
+        if inner.parsed.get_mut().is_none() {
+            inner.parsed = MemoCell::from(inner.materialize());
         }
+        inner.wire = None;
         inner.parsed.get_mut().expect("lazy parsed")
     }
 
@@ -1178,10 +1205,11 @@ impl<T: Clone> Clone for LazyMsg<T> {
     fn clone(&self) -> Self {
         Self {
             inner: self.inner.as_ref().map(|i| {
-                let parsed = crate::rt::MemoCell::new();
-                if let Some(m) = i.parsed.get() {
-                    let _ = parsed.set(m.clone());
-                }
+                let parsed = i
+                    .parsed
+                    .get()
+                    .cloned()
+                    .map_or_else(MemoCell::new, MemoCell::from);
                 Box::new(LazyInner {
                     parsed,
                     wire: i.wire.clone(),
@@ -1208,6 +1236,33 @@ impl<T: MergeBytes + core::fmt::Debug> core::fmt::Debug for LazyMsg<T> {
 mod tests {
     use super::{LazyBytes, LazyStr, Wire};
     use crate::ProtoString;
+
+    #[test]
+    fn child_windows_preserve_ranges_and_existing_owners() {
+        assert!(size_of::<Wire>() <= size_of::<bytes::Bytes>() + 8);
+        for len in 1..=Wire::INLINE + 1 {
+            let frame: Vec<u8> = (0..len + 3).map(|n| n as u8).collect();
+            let mut slot = None;
+            let child = Wire::child_window(&mut slot, &frame, 2, 2 + len);
+            assert_eq!(slot.is_some(), len > Wire::INLINE);
+            assert_eq!(child.as_slice(), &frame[2..2 + len]);
+            let copy = child.clone().window(1, len);
+            drop((slot, child));
+            assert_eq!(copy.as_slice(), &frame[3..2 + len]);
+            assert_eq!(copy.as_bytes(), &frame[3..2 + len]);
+
+            let mut slot = None;
+            let tail = Wire::child_window(&mut slot, &frame, 3, frame.len());
+            assert!(slot.is_none());
+            assert_eq!(tail.as_slice(), &frame[3..]);
+
+            let shared = bytes::Bytes::from(frame);
+            let mut slot = Some(Wire::from_bytes(shared.clone()));
+            let child = Wire::child_window(&mut slot, &shared, 1, 1 + len);
+            assert!(child.is_shared());
+            assert_eq!(child.as_slice().as_ptr(), shared[1..].as_ptr());
+        }
+    }
 
     #[test]
     fn default_bytes_span_policy_matches_direct_and_map_paths() {

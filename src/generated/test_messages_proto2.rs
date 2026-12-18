@@ -4626,23 +4626,21 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                     ::core::option::Option::None,
                                 )?;
                             } else {
-                                let mut ip = 0;
                                 if depth >= ::pbrs::RECURSION_LIMIT {
                                     return ::core::result::Result::Err(::pbrs::ParseError::new(
                                         "recursion limit exceeded",
                                     ));
                                 }
+                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                                 if !prevalidated {
                                     ForeignMessageProto2::validate_inner(
-                                        &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                        &mut ip,
+                                        &child_wire,
+                                        &mut 0,
                                         depth + 1,
                                     )?;
                                 }
                                 self.required_foreign_message =
-                                    ::pbrs::rt::LazyMsg::from_validated_wire(
-                                        ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                    );
+                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -11980,23 +11978,21 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                     ::core::option::Option::None,
                                 )?;
                             } else {
-                                let mut ip = 0;
                                 if depth >= ::pbrs::RECURSION_LIMIT {
                                     return ::core::result::Result::Err(::pbrs::ParseError::new(
                                         "recursion limit exceeded",
                                     ));
                                 }
+                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                                 if !prevalidated {
                                     TestAllTypesProto2NestedMessage::validate_inner(
-                                        &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                        &mut ip,
+                                        &child_wire,
+                                        &mut 0,
                                         depth + 1,
                                     )?;
                                 }
                                 self.optional_nested_message =
-                                    ::pbrs::rt::LazyMsg::from_validated_wire(
-                                        ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                    );
+                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -12021,23 +12017,21 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                     ::core::option::Option::None,
                                 )?;
                             } else {
-                                let mut ip = 0;
                                 if depth >= ::pbrs::RECURSION_LIMIT {
                                     return ::core::result::Result::Err(::pbrs::ParseError::new(
                                         "recursion limit exceeded",
                                     ));
                                 }
+                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                                 if !prevalidated {
                                     ForeignMessageProto2::validate_inner(
-                                        &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                        &mut ip,
+                                        &child_wire,
+                                        &mut 0,
                                         depth + 1,
                                     )?;
                                 }
                                 self.optional_foreign_message =
-                                    ::pbrs::rt::LazyMsg::from_validated_wire(
-                                        ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                    );
+                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -12122,22 +12116,21 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                     ::core::option::Option::None,
                                 )?;
                             } else {
-                                let mut ip = 0;
                                 if depth >= ::pbrs::RECURSION_LIMIT {
                                     return ::core::result::Result::Err(::pbrs::ParseError::new(
                                         "recursion limit exceeded",
                                     ));
                                 }
+                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                                 if !prevalidated {
                                     TestAllTypesProto2::validate_inner(
-                                        &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                        &mut ip,
+                                        &child_wire,
+                                        &mut 0,
                                         depth + 1,
                                     )?;
                                 }
-                                self.recursive_message = ::pbrs::rt::LazyMsg::from_validated_wire(
-                                    ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                );
+                                self.recursive_message =
+                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -15035,23 +15028,21 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                     ::core::option::Option::None,
                                 )?;
                             } else {
-                                let mut ip = 0;
                                 if depth >= ::pbrs::RECURSION_LIMIT {
                                     return ::core::result::Result::Err(::pbrs::ParseError::new(
                                         "recursion limit exceeded",
                                     ));
                                 }
+                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                                 if !prevalidated {
                                     TestAllTypesProto2NestedMessage::validate_inner(
-                                        &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                        &mut ip,
+                                        &child_wire,
+                                        &mut 0,
                                         depth + 1,
                                     )?;
                                 }
                                 self.oneof_nested_message =
-                                    ::pbrs::rt::LazyMsg::from_validated_wire(
-                                        ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                    );
+                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -15762,22 +15753,21 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                     ::core::option::Option::None,
                                 )?;
                             } else {
-                                let mut ip = 0;
                                 if depth >= ::pbrs::RECURSION_LIMIT {
                                     return ::core::result::Result::Err(::pbrs::ParseError::new(
                                         "recursion limit exceeded",
                                     ));
                                 }
+                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                                 if !prevalidated {
                                     TestAllTypesProto2MessageSetCorrect::validate_inner(
-                                        &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                        &mut ip,
+                                        &child_wire,
+                                        &mut 0,
                                         depth + 1,
                                     )?;
                                 }
-                                self.message_set_correct = ::pbrs::rt::LazyMsg::from_validated_wire(
-                                    ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                );
+                                self.message_set_correct =
+                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -21772,19 +21762,18 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                         ::core::option::Option::None,
                                     )?;
                                 } else {
-                                    let mut ip = 0;
                                     if depth >= ::pbrs::RECURSION_LIMIT {
                                         return ::core::result::Result::Err(
                                             ::pbrs::ParseError::new("recursion limit exceeded"),
                                         );
                                     }
+                                    let child_wire =
+                                        ::pbrs::rt::Wire::child_window(wire, data, s, e);
                                     if !prevalidated {
-                                        TestAllTypesProto2MessageSetCorrectExtension1::validate_inner(&::pbrs::rt::Wire::ensure(wire, data).window(s, e), &mut ip, depth + 1)?;
+                                        TestAllTypesProto2MessageSetCorrectExtension1::validate_inner(&child_wire, &mut 0, depth + 1)?;
                                     }
                                     self.message_set_extension =
-                                        ::pbrs::rt::LazyMsg::from_validated_wire(
-                                            ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                        );
+                                        ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                                 }
                             }
                             _ => self
@@ -21813,19 +21802,18 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                             ::core::option::Option::None,
                                         )?;
                                 } else {
-                                    let mut ip = 0;
                                     if depth >= ::pbrs::RECURSION_LIMIT {
                                         return ::core::result::Result::Err(
                                             ::pbrs::ParseError::new("recursion limit exceeded"),
                                         );
                                     }
+                                    let child_wire =
+                                        ::pbrs::rt::Wire::child_window(wire, data, s, e);
                                     if !prevalidated {
-                                        TestAllTypesProto2MessageSetCorrectExtension2::validate_inner(&::pbrs::rt::Wire::ensure(wire, data).window(s, e), &mut ip, depth + 1)?;
+                                        TestAllTypesProto2MessageSetCorrectExtension2::validate_inner(&child_wire, &mut 0, depth + 1)?;
                                     }
                                     self.message_set_extension_4135312 =
-                                        ::pbrs::rt::LazyMsg::from_validated_wire(
-                                            ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                        );
+                                        ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                                 }
                             }
                             _ => self
@@ -21851,23 +21839,21 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                     ::core::option::Option::None,
                                 )?;
                             } else {
-                                let mut ip = 0;
                                 if depth >= ::pbrs::RECURSION_LIMIT {
                                     return ::core::result::Result::Err(::pbrs::ParseError::new(
                                         "recursion limit exceeded",
                                     ));
                                 }
+                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                                 if !prevalidated {
                                     ExtensionWithOneof::validate_inner(
-                                        &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                        &mut ip,
+                                        &child_wire,
+                                        &mut 0,
                                         depth + 1,
                                     )?;
                                 }
                                 self.extension_with_oneof =
-                                    ::pbrs::rt::LazyMsg::from_validated_wire(
-                                        ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                    );
+                                    ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -22764,22 +22750,20 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                 ::core::option::Option::None,
                             )?;
                         } else {
-                            let mut ip = 0;
                             if depth >= ::pbrs::RECURSION_LIMIT {
                                 return ::core::result::Result::Err(::pbrs::ParseError::new(
                                     "recursion limit exceeded",
                                 ));
                             }
+                            let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                             if !prevalidated {
                                 TestAllTypesProto2MessageSetCorrect::validate_inner(
-                                    &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                    &mut ip,
+                                    &child_wire,
+                                    &mut 0,
                                     depth + 1,
                                 )?;
                             }
-                            self.sub_msg = ::pbrs::rt::LazyMsg::from_validated_wire(
-                                ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                            );
+                            self.sub_msg = ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                         }
                     }
                     _ => self
@@ -23701,22 +23685,16 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                 ::core::option::Option::None,
                             )?;
                         } else {
-                            let mut ip = 0;
                             if depth >= ::pbrs::RECURSION_LIMIT {
                                 return ::core::result::Result::Err(::pbrs::ParseError::new(
                                     "recursion limit exceeded",
                                 ));
                             }
+                            let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                             if !prevalidated {
-                                TestAllTypesProto2::validate_inner(
-                                    &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                    &mut ip,
-                                    depth + 1,
-                                )?;
+                                TestAllTypesProto2::validate_inner(&child_wire, &mut 0, depth + 1)?;
                             }
-                            self.corecursive = ::pbrs::rt::LazyMsg::from_validated_wire(
-                                ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                            );
+                            self.corecursive = ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                         }
                     }
                     _ => self
@@ -24304,22 +24282,16 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                     ::core::option::Option::None,
                                 )?;
                             } else {
-                                let mut ip = 0;
                                 if depth >= ::pbrs::RECURSION_LIMIT {
                                     return ::core::result::Result::Err(::pbrs::ParseError::new(
                                         "recursion limit exceeded",
                                     ));
                                 }
+                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                                 if !prevalidated {
-                                    A1::validate_inner(
-                                        &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                        &mut ip,
-                                        depth + 1,
-                                    )?;
+                                    A1::validate_inner(&child_wire, &mut 0, depth + 1)?;
                                 }
-                                self.a1 = ::pbrs::rt::LazyMsg::from_validated_wire(
-                                    ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                );
+                                self.a1 = ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -24348,22 +24320,16 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                     ::core::option::Option::None,
                                 )?;
                             } else {
-                                let mut ip = 0;
                                 if depth >= ::pbrs::RECURSION_LIMIT {
                                     return ::core::result::Result::Err(::pbrs::ParseError::new(
                                         "recursion limit exceeded",
                                     ));
                                 }
+                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                                 if !prevalidated {
-                                    A2::validate_inner(
-                                        &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                        &mut ip,
-                                        depth + 1,
-                                    )?;
+                                    A2::validate_inner(&child_wire, &mut 0, depth + 1)?;
                                 }
-                                self.a2 = ::pbrs::rt::LazyMsg::from_validated_wire(
-                                    ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                );
+                                self.a2 = ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -24392,22 +24358,16 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                     ::core::option::Option::None,
                                 )?;
                             } else {
-                                let mut ip = 0;
                                 if depth >= ::pbrs::RECURSION_LIMIT {
                                     return ::core::result::Result::Err(::pbrs::ParseError::new(
                                         "recursion limit exceeded",
                                     ));
                                 }
+                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                                 if !prevalidated {
-                                    A3::validate_inner(
-                                        &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                        &mut ip,
-                                        depth + 1,
-                                    )?;
+                                    A3::validate_inner(&child_wire, &mut 0, depth + 1)?;
                                 }
-                                self.a3 = ::pbrs::rt::LazyMsg::from_validated_wire(
-                                    ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                );
+                                self.a3 = ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -24436,22 +24396,16 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                     ::core::option::Option::None,
                                 )?;
                             } else {
-                                let mut ip = 0;
                                 if depth >= ::pbrs::RECURSION_LIMIT {
                                     return ::core::result::Result::Err(::pbrs::ParseError::new(
                                         "recursion limit exceeded",
                                     ));
                                 }
+                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                                 if !prevalidated {
-                                    A4::validate_inner(
-                                        &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                        &mut ip,
-                                        depth + 1,
-                                    )?;
+                                    A4::validate_inner(&child_wire, &mut 0, depth + 1)?;
                                 }
-                                self.a4 = ::pbrs::rt::LazyMsg::from_validated_wire(
-                                    ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                );
+                                self.a4 = ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -24480,22 +24434,16 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                     ::core::option::Option::None,
                                 )?;
                             } else {
-                                let mut ip = 0;
                                 if depth >= ::pbrs::RECURSION_LIMIT {
                                     return ::core::result::Result::Err(::pbrs::ParseError::new(
                                         "recursion limit exceeded",
                                     ));
                                 }
+                                let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                                 if !prevalidated {
-                                    A5::validate_inner(
-                                        &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                        &mut ip,
-                                        depth + 1,
-                                    )?;
+                                    A5::validate_inner(&child_wire, &mut 0, depth + 1)?;
                                 }
-                                self.a5 = ::pbrs::rt::LazyMsg::from_validated_wire(
-                                    ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                );
+                                self.a5 = ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                             }
                         }
                         _ => self
@@ -26974,23 +26922,21 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                 ::core::option::Option::None,
                             )?;
                         } else {
-                            let mut ip = 0;
                             if depth >= ::pbrs::RECURSION_LIMIT {
                                 return ::core::result::Result::Err(::pbrs::ParseError::new(
                                     "recursion limit exceeded",
                                 ));
                             }
+                            let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                             if !prevalidated {
                                 ForeignMessageProto2::validate_inner(
-                                    &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                    &mut ip,
+                                    &child_wire,
+                                    &mut 0,
                                     depth + 1,
                                 )?;
                             }
                             self.cold_mut().nested_message =
-                                ::pbrs::rt::LazyMsg::from_validated_wire(
-                                    ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                );
+                                ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                         }
                     }
                     _ => self

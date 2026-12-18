@@ -1586,22 +1586,17 @@ mod __gen_google_protobuf_struct_proto {
                                 ::core::option::Option::None,
                             )?;
                         } else {
-                            let mut ip = 0;
                             if depth >= ::pbrs::RECURSION_LIMIT {
                                 return ::core::result::Result::Err(::pbrs::ParseError::new(
                                     "recursion limit exceeded",
                                 ));
                             }
+                            let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                             if !prevalidated {
-                                Struct::validate_inner(
-                                    &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                    &mut ip,
-                                    depth + 1,
-                                )?;
+                                Struct::validate_inner(&child_wire, &mut 0, depth + 1)?;
                             }
-                            self.cold_mut().struct_value = ::pbrs::rt::LazyMsg::from_validated_wire(
-                                ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                            );
+                            self.cold_mut().struct_value =
+                                ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                         }
                     }
                     _ => self
@@ -1631,22 +1626,17 @@ mod __gen_google_protobuf_struct_proto {
                                 ::core::option::Option::None,
                             )?;
                         } else {
-                            let mut ip = 0;
                             if depth >= ::pbrs::RECURSION_LIMIT {
                                 return ::core::result::Result::Err(::pbrs::ParseError::new(
                                     "recursion limit exceeded",
                                 ));
                             }
+                            let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                             if !prevalidated {
-                                ListValue::validate_inner(
-                                    &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                    &mut ip,
-                                    depth + 1,
-                                )?;
+                                ListValue::validate_inner(&child_wire, &mut 0, depth + 1)?;
                             }
-                            self.cold_mut().list_value = ::pbrs::rt::LazyMsg::from_validated_wire(
-                                ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                            );
+                            self.cold_mut().list_value =
+                                ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                         }
                     }
                     _ => self

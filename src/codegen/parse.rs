@@ -1139,7 +1139,16 @@ pub(crate) fn emit_merge_arm(
                 } else {
                     let _ = writeln!(
                         src,
-                        "                    if {st}.is_some() {{ let mut ip = 0; let mut sw = {child_wire}; {st}.get_or_insert().merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, true, ::core::option::Option::None)?; }} else {{ let mut ip = 0; if depth >= {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }} if !prevalidated {{ {t}::validate_inner(&{runtime}::rt::Wire::ensure(wire, data).window(s, e), &mut ip, depth + 1)?; }} {st} = {runtime}::rt::LazyMsg::from_validated_wire({runtime}::rt::Wire::ensure(wire, data).window(s, e)); }}"
+                        "                    if {st}.is_some() {{
+                        let mut ip = 0;
+                        let mut sw = {child_wire};
+                        {st}.get_or_insert().merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, true, ::core::option::Option::None)?;
+                    }} else {{
+                        if depth >= {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }}
+                        let child_wire = {runtime}::rt::Wire::child_window(wire, data, s, e);
+                        if !prevalidated {{ {t}::validate_inner(&child_wire, &mut 0, depth + 1)?; }}
+                        {st} = {runtime}::rt::LazyMsg::from_validated_wire(child_wire);
+                    }}"
                     );
                 }
             } else {

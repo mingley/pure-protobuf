@@ -106,6 +106,23 @@ pub(super) fn verify() {
     assert_eq!(raw_window.as_deref().unwrap().0, 7);
     assert_eq!(MODERN_MERGES.load(Ordering::Relaxed), 2);
     assert_eq!(PREVALIDATED_MERGES.load(Ordering::Relaxed), 2);
+
+    // An exclusive first access still uses the validated merge exactly once.
+    let mut unread = LazyMsg::<Modern>::from_validated_wire(wire.clone());
+    unread.get_or_insert().0 += 1;
+    assert_eq!(unread.as_deref().unwrap().0, 8);
+    assert!(unread.wire_bytes().is_none());
+    assert_eq!(PREVALIDATED_MERGES.load(Ordering::Relaxed), 3);
+
+    let original = LazyMsg::from_parsed(Modern(7), wire.clone());
+    let mut changed = original.clone();
+    changed.get_or_insert().0 = 9;
+    assert_eq!(original.wire_bytes(), Some(wire.as_slice()));
+    assert!(changed.wire_bytes().is_none());
+    assert_eq!(original.as_deref().unwrap().0, 7);
+    assert_eq!(changed.as_deref().unwrap().0, 9);
+    assert_eq!(MODERN_MERGES.load(Ordering::Relaxed), 2);
+    assert_eq!(PREVALIDATED_MERGES.load(Ordering::Relaxed), 3);
     println!(
         "PASS legacy MergeBytes default fallback, opt-in dispatch, constructor isolation and mutation"
     );

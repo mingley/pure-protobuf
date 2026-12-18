@@ -989,6 +989,7 @@ pub fn read_len_bytes<'a>(buf: &'a [u8], pos: &mut usize) -> Result<&'a [u8], Pa
 /// Length-delimited prefix decoded and bounds-checked against the remaining
 /// buffer. Lengths that exceed the remaining bytes — including varints that
 /// would overflow `usize` arithmetic — are errors, never panics.
+#[inline]
 fn decode_len(buf: &[u8], pos: &mut usize) -> Result<usize, ParseError> {
     let raw = decode_varint(buf, pos)?;
     let Ok(len) = usize::try_from(raw) else {
@@ -1001,6 +1002,7 @@ fn decode_len(buf: &[u8], pos: &mut usize) -> Result<usize, ParseError> {
 }
 
 /// Length-delimited payload as `start..end` indices into `buf` (after the length varint).
+#[inline]
 pub fn read_len_span(buf: &[u8], pos: &mut usize) -> Result<(usize, usize), ParseError> {
     let len = decode_len(buf, pos)?;
     let start = *pos;

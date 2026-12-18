@@ -1657,23 +1657,21 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                                     ::core::option::Option::None,
                                 )?;
                         } else {
-                            let mut ip = 0;
                             if depth >= ::pbrs::RECURSION_LIMIT {
                                 return ::core::result::Result::Err(::pbrs::ParseError::new(
                                     "recursion limit exceeded",
                                 ));
                             }
+                            let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                             if !prevalidated {
                                 ForeignMessageEditionUnstable::validate_inner(
-                                    &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                    &mut ip,
+                                    &child_wire,
+                                    &mut 0,
                                     depth + 1,
                                 )?;
                             }
                             self.cold_mut().optional_foreign_message =
-                                ::pbrs::rt::LazyMsg::from_validated_wire(
-                                    ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                );
+                                ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                         }
                     }
                     _ => self
@@ -1701,23 +1699,21 @@ mod __gen_conformance_test_protos_test_messages_edition_unstable_proto {
                                     ::core::option::Option::None,
                                 )?;
                         } else {
-                            let mut ip = 0;
                             if depth >= ::pbrs::RECURSION_LIMIT {
                                 return ::core::result::Result::Err(::pbrs::ParseError::new(
                                     "recursion limit exceeded",
                                 ));
                             }
+                            let child_wire = ::pbrs::rt::Wire::child_window(wire, data, s, e);
                             if !prevalidated {
                                 TestAllTypesEditionUnstable::validate_inner(
-                                    &::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                    &mut ip,
+                                    &child_wire,
+                                    &mut 0,
                                     depth + 1,
                                 )?;
                             }
                             self.cold_mut().recursive_message =
-                                ::pbrs::rt::LazyMsg::from_validated_wire(
-                                    ::pbrs::rt::Wire::ensure(wire, data).window(s, e),
-                                );
+                                ::pbrs::rt::LazyMsg::from_validated_wire(child_wire);
                         }
                     }
                     _ => self

@@ -133,6 +133,7 @@ impl ProtoString {
         })
     }
 
+    #[inline]
     pub fn from_bytes(bytes: &[u8]) -> Self {
         if bytes.len() <= INLINE_CAP {
             let mut data = [0u8; INLINE_CAP];
@@ -146,7 +147,7 @@ impl ProtoString {
         }
     }
 
-    pub(crate) fn heap_copy(bytes: &[u8]) -> Self {
+    fn heap_copy(bytes: &[u8]) -> Self {
         Self(Repr::Heap(bytes.to_vec()))
     }
 
