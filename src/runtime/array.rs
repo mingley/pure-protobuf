@@ -116,13 +116,22 @@ fn write_array_value<T: 'static>(
     }
 }
 
+#[inline(always)]
 pub(crate) unsafe fn kernel_repeated_get<'msg, T: crate::proxied::Proxied + 'static>(
     raw: RawRepeatedField,
     index: usize,
     enum_codec: Option<super::KernelEnumCodec<T>>,
 ) -> Option<crate::proxied::View<'msg, T>> {
-    let items = unsafe { (*raw).items.borrow() };
-    let fk = *items.get(index)?;
+    // SAFETY: the raw repeated view keeps the array and its backing alive
+    // for 'msg. The slice is borrowed from the owner, never from a slot.
+    let array = unsafe { &*raw };
+    if let Some(run) = array.items.untouched() {
+        return super::reflect::bytes_to_view::<T>(run.get(index)?);
+    }
+    let fk = *array.items.borrow().get(index)?;
+    if let FieldKind::ByteIndex { owner, index } = fk {
+        return super::reflect::bytes_to_view::<T>(array.items.indexed(owner, index)?);
+    }
     unsafe { kernel_collection_value_to_view::<'msg, T>(fk, enum_codec) }
 }
 

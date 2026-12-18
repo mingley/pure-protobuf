@@ -17,7 +17,10 @@ use crate::wire::{
 use std::collections::HashSet;
 use std::marker::PhantomData;
 
-use super::arena::{BYTE_SAMPLE, ByteRun, EMPTY_BYTES, MIN_BYTE_RUN};
+use super::arena::EMPTY_BYTES;
+#[cfg(test)]
+use super::arena::MIN_BYTE_RUN;
+use super::byte_run::{ArrayItems, ByteRun};
 use super::{
     Arena, AssociatedMiniTable, FieldKind, FieldType, MessagePtr, MiniField, MiniTablePtr, MsgData,
     RawMap, UpbGetArena, UpbGetMessagePtr, UpbGetMessagePtrMut,
@@ -56,7 +59,9 @@ fn parse_into(
     let result = decode_into(data, buf, &mut context, depth);
     // Normalize partial successful entries even when a later wire field fails.
     // A subsequent merge must see the same logical map as this parse produced.
-    context.finish_maps();
+    if !context.maps.is_empty() {
+        context.finish_maps();
+    }
     result?;
     if context.missing_map_required {
         return Err(ParseError::new("required"));
@@ -91,6 +96,7 @@ impl DecodeContext<'_> {
         }
     }
 
+    #[inline(never)]
     fn finish_maps(&mut self) {
         self.maps.sort_unstable();
         self.maps.dedup();
@@ -373,23 +379,21 @@ fn decode_field(
             // SAFETY: this nonrecursive decoder has exclusive access to a
             // live array for the duration of the call.
             let mut previous = existing.map(|arr| unsafe { (*arr).items.borrow_mut() });
-            let mut storage = StringStorage {
-                arena: context.arena,
-                run: (existing.is_none() && buf.len() - *pos >= 2 * MIN_BYTE_RUN - 1)
-                    .then(ByteRun::default),
-            };
-            let result = append_strings(
+            let (result, bytes) = append_strings(
                 previous.as_deref_mut().unwrap_or(&mut pending),
-                &mut storage,
+                context.arena,
                 f.number,
                 buf,
                 pos,
                 verify_string(),
+                existing.is_none(),
             );
             let arr = existing.unwrap_or_else(|| {
-                context
-                    .arena
-                    .alloc_array_storage(pending, storage.run.and_then(ByteRun::into_owner))
+                let items = match bytes {
+                    Some(run) => ArrayItems::parsed(run),
+                    None => pending.into(),
+                };
+                context.arena.alloc_array_storage(items)
             });
             ptr.set_decoded_slot(idx, f, FieldKind::Repeated(arr));
             return result;
@@ -785,209 +789,6 @@ fn append_varints(
     Ok(())
 }
 
-struct StringStorage<'a> {
-    arena: &'a Arena,
-    run: Option<ByteRun>,
-}
-
-// Commit only complete values. Stop before the next tag on malformed
-// input so the normal path reports the error after retaining the prefix.
-#[inline(never)]
-fn append_nonempty<'a>(
-    first: &'a [u8],
-    tag: u8,
-    buf: &'a [u8],
-    pos: &mut usize,
-    verify: bool,
-    items: &mut Vec<FieldKind>,
-    storage: &mut StringStorage<'_>,
-) {
-    const N: usize = super::arena::BYTE_BLOCK;
-    let mut values = [first; N];
-    let mut count = 1;
-    // A short interruption need not break a block. Only nonempty
-    // payloads need owned headers. Keep the lookahead bounded even
-    // for a single nonempty value followed by a long run of empties.
-    let mut gaps = [0; N];
-    let mut empty = 0;
-    let mut first_gap = *pos;
-    while count < N {
-        if buf.get(*pos) != Some(&tag) {
-            break;
-        }
-        let mut cursor = *pos + 1;
-        let Ok(payload) = read_string_bytes(buf, &mut cursor, verify) else {
-            break;
-        };
-        if payload.is_empty() {
-            // A new long run can include a gap in its first block. Avoid a
-            // second allocation for short runs. Leave consecutive empty
-            // values to the existing run reader.
-            if (storage.run.is_none() && items.capacity() < N)
-                || (empty > 0 && gaps[empty - 1] == count)
-            {
-                break;
-            }
-            if empty == 0 {
-                first_gap = *pos;
-            }
-            gaps[empty] = count;
-            empty += 1;
-        } else {
-            values[count] = payload;
-            count += 1;
-        }
-        *pos = cursor;
-    }
-    let start = items.len();
-    if count == N {
-        if let Some(run) = &mut storage.run {
-            run.push(values, items);
-        } else {
-            storage.arena.append_byte_block(values, items);
-        }
-    } else {
-        if empty != 0 {
-            *pos = first_gap;
-            count = gaps[0];
-            empty = 0;
-        }
-        for payload in values.into_iter().take(count) {
-            items.push(FieldKind::Bytes(
-                storage.arena.alloc_bytes(payload.to_vec()),
-            ));
-        }
-    }
-    // Positions count the preceding nonempty values. Restoring them
-    // from right to left moves only the new block, never older fields.
-    for &offset in gaps[..empty].iter().rev() {
-        items.insert(start + offset, FieldKind::Bytes(&EMPTY_BYTES));
-    }
-}
-
-// Only examine long runs. Each candidate must exactly match an encoded
-// field from this run, including its tag, length and verified payload.
-// A match copies an arena-owned slot. Overwrites replace individual slots
-// and never change their parsed headers. No input references escape.
-#[inline(never)]
-fn reuse_byte_slots(
-    items: &mut Vec<FieldKind>,
-    tag: u8,
-    buf: &[u8],
-    start: usize,
-    pos: &mut usize,
-    verify: bool,
-    arena: &Arena,
-) {
-    const N: usize = super::arena::BYTE_BLOCK;
-    let (known, following) = buf[start..].split_at(*pos - start);
-    let len = known[1];
-    let width = usize::from(len) + 2;
-    if !(1..128).contains(&len)
-        || known.len() != usize::from(BYTE_SAMPLE) * width
-        || following.len() < width * N
-    {
-        return;
-    }
-
-    // One candidate per bucket in the original sample. An empty bucket
-    // tries slot zero. The byte comparison also checks the tag and length.
-    let mut slots = [0u8; 256];
-    for (index, field) in (0..BYTE_SAMPLE).zip(known.chunks_exact(width)) {
-        if field[..2] != [tag, len] {
-            return;
-        }
-        slots[byte_key(field)] = index;
-    }
-
-    // A later field may be absent from the sample, or two labels may
-    // share a bucket. Keep a bounded list of additional exact matches.
-    let base = items.len() - usize::from(BYTE_SAMPLE);
-    let mut extra = [(&[][..], FieldKind::Empty); N];
-    let mut used = 0;
-    for group in following.chunks_exact(width * N) {
-        let mut matches = [FieldKind::Empty; N];
-        for (i, field) in group.chunks_exact(width).enumerate() {
-            let index = usize::from(slots[byte_key(field)]);
-            let offset = width * index;
-            if same_wire(field, &known[offset..offset + width]) {
-                matches[i] = items[base + index];
-            } else if let Some((_, slot)) = extra[..used].iter().find(|(v, _)| same_wire(field, v))
-            {
-                matches[i] = *slot;
-            } else {
-                // Look ahead before committing any new labels. For mostly
-                // distinct data let ordinary blocks own the entire group.
-                let first = *pos == start + known.len();
-                if used == 0
-                    && ((first && i == 0)
-                        || !dense_matches(&buf[*pos..], width, &slots, known, first))
-                {
-                    return;
-                }
-                // Commit only the valid prefix before an unsupported field.
-                if used == extra.len()
-                    || field[..2] != [tag, len]
-                    || (verify && std::str::from_utf8(&field[2..]).is_err())
-                {
-                    items.extend_from_slice(&matches[..i]);
-                    *pos += i * width;
-                    return;
-                }
-                let slot = FieldKind::Bytes(arena.alloc_bytes(field[2..].to_vec()));
-                extra[used] = (field, slot);
-                used += 1;
-                matches[i] = slot;
-            }
-        }
-        items.extend_from_slice(&matches);
-        *pos += group.len();
-    }
-}
-
-// Avoid turning an isolated match into block copies of a long distinct
-// suffix. Require two more samples with at most one block of new labels.
-#[inline(never)]
-fn dense_matches(rest: &[u8], width: usize, slots: &[u8; 256], known: &[u8], first: bool) -> bool {
-    const N: usize = super::arena::BYTE_BLOCK;
-    let Some(window) = rest.get(..2 * usize::from(BYTE_SAMPLE) * width) else {
-        return false;
-    };
-    // Sharing slot 64 changes the clone strategy for the whole array.
-    // Check the whole suffix if this would create its first alias.
-    let window = if first { rest } else { window };
-    let mut extra = [&[][..]; N];
-    let mut used = 0;
-    for field in window.chunks_exact(width) {
-        let offset = width * usize::from(slots[byte_key(field)]);
-        if same_wire(field, &known[offset..offset + width]) || extra[..used].contains(&field) {
-            continue;
-        }
-        if used == N || field[..2] != known[..2] {
-            return false;
-        }
-        extra[used] = field;
-        used += 1;
-    }
-    true
-}
-
-// For short labels a pair of overlapping word comparisons covers
-// the entire slice after checking that the widths match.
-#[inline]
-pub(super) fn same_wire(a: &[u8], b: &[u8]) -> bool {
-    if (8..=16).contains(&a.len()) && b.len() == a.len() {
-        a.first_chunk::<8>() == b.first_chunk::<8>() && a.last_chunk::<8>() == b.last_chunk::<8>()
-    } else {
-        a == b
-    }
-}
-
-fn byte_key(field: &[u8]) -> usize {
-    let width = field.len();
-    usize::from(field[2] ^ field[width - 2].rotate_left(3) ^ field[width - 1].rotate_left(5))
-}
-
 // Match several complete empty values at a time. A partial block may
 // still contain a valid prefix before an unrelated or malformed field.
 fn empty_run(buf: &[u8], tag: u8) -> usize {
@@ -1005,27 +806,71 @@ fn empty_run(buf: &[u8], tag: u8) -> usize {
         .count()
 }
 
-// Keep the string run out of the shared scalar and packed decoder.
+// The LEN prefix must match literally. An ASCII tag and one-byte
+// length are UTF-8 boundaries, so adjacent payloads cannot complete an
+// invalid string. Fall back to the scalar reader on any error.
+#[inline]
+fn uniform_bytes(tag: u8, wire: &[u8], verify: bool) -> Option<(usize, ByteRun)> {
+    let header = match wire {
+        [t, len @ 0..=127, ..] if *t == tag => (2, usize::from(*len)),
+        [t, lo @ 128..=255, hi @ 1..=127, ..] if *t == tag && !verify => {
+            (3, usize::from(*lo & 127) | (usize::from(*hi) << 7))
+        }
+        _ => return None,
+    };
+    let (prefix, len) = header;
+    let width = prefix + len;
+    let n = if prefix == 2 {
+        wire.chunks_exact(width)
+            .take_while(|chunk| chunk[..2] == wire[..2])
+            .count()
+    } else {
+        wire.chunks_exact(width)
+            .take_while(|chunk| chunk[..3] == wire[..3])
+            .count()
+    };
+    let end = width * n;
+    if n == 0 || wire.get(end) == Some(&tag) {
+        return None;
+    }
+    let payload = &wire[prefix..end];
+    if verify && simdutf8::basic::from_utf8(payload).is_err() {
+        return None;
+    }
+    Some((end, ByteRun::fixed(&wire[..end], prefix, width, n)))
+}
+
+// Decode one consecutive string run. Publish exactly the successfully
+// validated prefix on a malformed merge, even when the cursor advanced.
 #[inline(never)]
 fn append_strings(
     items: &mut Vec<FieldKind>,
-    storage: &mut StringStorage<'_>,
+    arena: &Arena,
     number: u32,
     buf: &[u8],
     pos: &mut usize,
     verify_utf8: bool,
-) -> Result<(), ParseError> {
+    fresh: bool,
+) -> (Result<(), ParseError>, Option<ByteRun>) {
     let tag = (number << 3) | WIRE_LEN;
-    // The outer decoder has already consumed the first tag.
-    let start = *pos - 1;
-    let sample_end = items.len() + usize::from(BYTE_SAMPLE);
-    loop {
-        let payload = read_string_bytes(buf, pos, verify_utf8)?;
-        // A repeated empty value needs a nonnull header for the getter,
-        // but no owned buffer. Mutations replace the slot, never the header.
-        if payload.is_empty() {
-            // Count only complete canonical tag/zero-length pairs. The
-            // normal decoder still handles alternate encodings and tails.
+    let compact = fresh && buf.len() <= u32::MAX as usize;
+    if compact && tag < 128 {
+        if let Some((used, bytes)) = uniform_bytes(tag as u8, &buf[*pos - 1..], verify_utf8) {
+            *pos += used - 1;
+            return (Ok(()), Some(bytes));
+        }
+    }
+    let start = *pos;
+    let mut ranges = Vec::new();
+    let result = loop {
+        let payload = match read_string_bytes(buf, pos, verify_utf8) {
+            Ok(value) => value,
+            Err(error) => break Err(error),
+        };
+        if compact {
+            let end = (*pos - start) as u32;
+            ranges.push(end - payload.len() as u32..end);
+        } else if payload.is_empty() {
             let more = if tag < 128 {
                 empty_run(&buf[*pos..], tag as u8)
             } else {
@@ -1033,35 +878,24 @@ fn append_strings(
             };
             *pos += 2 * more;
             items.resize(items.len() + 1 + more, FieldKind::Bytes(&EMPTY_BYTES));
-        } else if tag < 128
-            && (buf.len() - *pos) / (super::arena::BYTE_BLOCK - 1) >= payload.len() + 2
-        {
-            // Use the first length plus a tag and length byte as an estimate.
-            // The block reader still checks every tag, length and payload.
-            append_nonempty(payload, tag as u8, buf, pos, verify_utf8, items, storage);
-            if items.len() == sample_end {
-                reuse_byte_slots(
-                    items,
-                    tag as u8,
-                    buf,
-                    start,
-                    pos,
-                    verify_utf8,
-                    storage.arena,
-                );
-            }
         } else {
-            items.push(FieldKind::Bytes(
-                storage.arena.alloc_bytes(payload.to_vec()),
-            ));
+            items.push(FieldKind::Bytes(arena.alloc_bytes(payload.to_vec())));
         }
-        // Only consume an exact one-byte tag. Longer encodings and other
-        // fields go through the ordinary tag decoder.
-        if tag >= 128 || buf.get(*pos) != Some(&(tag as u8)) {
-            return Ok(());
+        if tag < 128 {
+            if buf.get(*pos) != Some(&(tag as u8)) {
+                break Ok(());
+            }
+            *pos += 1;
+        } else {
+            let mut next = *pos;
+            if !matches!(decode_tag(buf, &mut next), Ok((n, WIRE_LEN)) if number == n) {
+                break Ok(());
+            }
+            *pos = next;
         }
-        *pos += 1;
-    }
+    };
+    let bytes = ByteRun::variable(&buf[start..], ranges);
+    (result, bytes)
 }
 
 #[inline(never)]
@@ -1393,8 +1227,15 @@ mod tests {
         expected[2] = 42;
         // SAFETY: each live array has its own slots and edit storage.
         unsafe {
-            let bytes = (*array(raw)).parsed_bytes.as_ref().unwrap();
-            assert_eq!(std::sync::Arc::strong_count(bytes), 3);
+            let bytes = (*array(raw)).items.untouched().unwrap();
+            assert_eq!(
+                bytes.owner(),
+                (*array(a)).items.untouched().unwrap().owner()
+            );
+            assert_eq!(
+                bytes.owner(),
+                (*array(b)).items.untouched().unwrap().owner()
+            );
             let mut original = crate::RepeatedMut::<ProtoBytes>::from_raw_inner(array(raw));
             original.set(0, ProtoBytes::from(b"x"));
             original.clear();

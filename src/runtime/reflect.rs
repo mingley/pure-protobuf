@@ -253,21 +253,11 @@ pub(crate) unsafe fn kernel_fieldkind_to_view<'msg, T: crate::proxied::Proxied +
             };
             return Some(std::mem::transmute_copy(&v));
         }
-        if TypeId::of::<T>() == TypeId::of::<ProtoString>() {
+        if TypeId::of::<T>() == TypeId::of::<ProtoString>()
+            || TypeId::of::<T>() == TypeId::of::<ProtoBytes>()
+        {
             let FieldKind::Bytes(p) = fk else { return None };
-            if p.is_null() {
-                return None;
-            }
-            let s = ProtoStr::from_bytes((*p).as_slice());
-            return Some(std::mem::transmute_copy(&s));
-        }
-        if TypeId::of::<T>() == TypeId::of::<ProtoBytes>() {
-            let FieldKind::Bytes(p) = fk else { return None };
-            if p.is_null() {
-                return None;
-            }
-            let s: &[u8] = (*p).as_slice();
-            return Some(std::mem::transmute_copy(&s));
+            return bytes_to_view::<T>(p.as_ref()?);
         }
         if let FieldKind::Msg(p) = fk {
             if p.is_null() {
@@ -280,6 +270,24 @@ pub(crate) unsafe fn kernel_fieldkind_to_view<'msg, T: crate::proxied::Proxied +
         let _ = fk;
         None
     }
+}
+
+#[inline]
+pub(super) fn bytes_to_view<'msg, T: crate::proxied::Proxied + 'static>(
+    bytes: &'msg [u8],
+) -> Option<crate::proxied::View<'msg, T>> {
+    use std::any::TypeId;
+    // SAFETY: TypeId fixes T and therefore its associated View type.
+    // In both cases the returned slice borrows its owner for 'msg.
+    unsafe {
+        if TypeId::of::<T>() == TypeId::of::<ProtoString>() {
+            return Some(std::mem::transmute_copy(&ProtoStr::from_bytes(bytes)));
+        }
+        if TypeId::of::<T>() == TypeId::of::<ProtoBytes>() {
+            return Some(std::mem::transmute_copy(&bytes));
+        }
+    }
+    None
 }
 
 unsafe fn kernel_msg_ptr_to_view<'msg, T: crate::proxied::Proxied + 'static>(

@@ -405,7 +405,7 @@ fn empty_slots_in_long_runs_survive_fusion_and_edits() {
 }
 
 #[test]
-fn distinct_and_paired_byte_buffers_belong_to_the_clone() {
+fn distinct_and_paired_bytes_share_immutable_backing_until_edited() {
     check_cloned_buffers(false);
     check_cloned_buffers(true);
 }
@@ -454,7 +454,7 @@ fn check_cloned_buffers(paired: bool) {
             let new = copy.repeated_bytes11().get(i).unwrap();
             assert_eq!(old, new);
             if !old.is_empty() {
-                assert_ne!(old.as_ptr(), new.as_ptr());
+                assert_eq!(old.as_ptr(), new.as_ptr());
             }
         }
         if paired {
@@ -462,18 +462,19 @@ fn check_cloned_buffers(paired: bool) {
             for i in [1, 7, 61, 64, 70, 74, 168, 174, 255] {
                 let first = bytes.get(i).unwrap();
                 let second = bytes.get(i + 1).unwrap();
-                assert!(std::ptr::eq(first, second));
+                assert_eq!(first, second);
             }
         }
         donor.repeated_bytes11_mut().set(63, b"donor".as_slice());
         assert_eq!(copy.serialize().unwrap(), expected.serialize().unwrap());
         copy.repeated_bytes11_mut().set(64, b"first".as_slice());
         assert_eq!(donor.repeated_bytes11().get(64).unwrap(), &[0xfe_u8]);
+        assert_eq!(copy.repeated_bytes11().get(65).unwrap(), &[0xfe_u8]);
         copy
     };
 
     expected.repeated_bytes11_mut().set(64, b"first".as_slice());
-    // Transfer ownership before mutating independently copied headers.
+    // Transfer ownership before applying further independent edits.
     let parent = Arena::new();
     let ptr = copy.get_ptr_mut(Private);
     // SAFETY: each donor is dropped immediately, leaving parent as sole owner.

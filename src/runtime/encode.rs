@@ -95,7 +95,7 @@ fn message_len(data: *const MsgData, remaining: u32) -> Result<u64, SerializeErr
         return Ok(0);
     };
     let mut length = data.unknown.encoded_len();
-    for (i, (field, slot)) in table.fields.iter().zip(&data.slots).enumerate() {
+    for (i, (field, slot)) in table.fields.iter().zip(data.slots.iter()).enumerate() {
         if skip_field(data, i, field, slot) {
             continue;
         }
@@ -123,6 +123,7 @@ fn packed_varint_len(ty: FieldType, items: &[FieldKind]) -> u64 {
 fn slot_len(field: &MiniField, slot: FieldKind, remaining: u32) -> Result<u64, SerializeError> {
     Ok(match slot {
         FieldKind::Empty => 0,
+        FieldKind::ByteIndex { .. } => return Err(SerializeError::new("missing byte array")),
         FieldKind::Bytes(raw) if !raw.is_null() => {
             // SAFETY: byte slots belong to the live message's arena.
             delimited_len(field.number, unsafe { (*raw).len() } as u64)
@@ -139,7 +140,21 @@ fn slot_len(field: &MiniField, slot: FieldKind, remaining: u32) -> Result<u64, S
         }
         FieldKind::Repeated(raw) if !raw.is_null() => {
             // SAFETY: array slots belong to the live message's arena.
-            let items = unsafe { (*raw).items.borrow() };
+            let array = unsafe { &*raw };
+            if let Some(run) = array.items.untouched() {
+                if let Some(wire) = run.canonical(field.number) {
+                    return Ok(wire.len() as u64);
+                }
+                return (0..run.len())
+                    .map(|i| {
+                        let value = run
+                            .get(i)
+                            .ok_or_else(|| SerializeError::new("invalid byte index"))?;
+                        Ok(delimited_len(field.number, value.len() as u64))
+                    })
+                    .sum();
+            }
+            let items = array.items.borrow();
             if field.packed {
                 let payload = match fixed_packing(field.ty) {
                     Some(width) => width as u64 * items.len() as u64,
@@ -158,7 +173,15 @@ fn slot_len(field: &MiniField, slot: FieldKind, remaining: u32) -> Result<u64, S
                 };
                 items
                     .iter()
-                    .map(|item| slot_len(&element, *item, remaining))
+                    .map(|item| match *item {
+                        FieldKind::ByteIndex { owner, index } => {
+                            let bytes = array.items.indexed(owner, index).ok_or_else(|| {
+                                SerializeError::new("invalid repeated byte range")
+                            })?;
+                            Ok(delimited_len(field.number, bytes.len() as u64))
+                        }
+                        item => slot_len(&element, item, remaining),
+                    })
                     .sum::<Result<u64, _>>()?
             }
         }
@@ -270,7 +293,7 @@ fn encode_msg(
             return Ok(());
         }
         let table = &*d.mt.0;
-        for (i, (field, slot)) in table.fields.iter().zip(&d.slots).enumerate() {
+        for (i, (field, slot)) in table.fields.iter().zip(d.slots.iter()).enumerate() {
             if skip_field(d, i, field, slot) {
                 continue;
             }
@@ -538,6 +561,7 @@ fn encode_slot_at_depth(
 ) -> Result<(), SerializeError> {
     match slot {
         FieldKind::Empty => {}
+        FieldKind::ByteIndex { .. } => return Err(SerializeError::new("missing byte array")),
         FieldKind::Bytes(p) if !p.is_null() => unsafe {
             encode_len_field(out, f.number, &*p);
         },
@@ -554,10 +578,29 @@ fn encode_slot_at_depth(
             }
         }
         FieldKind::Repeated(p) if !p.is_null() => unsafe {
-            if f.packed {
+            if let Some(run) = (*p).items.untouched() {
+                if let Some(wire) = run.canonical(f.number) {
+                    out.extend_from_slice(wire);
+                } else {
+                    for i in 0..run.len() {
+                        let value = run
+                            .get(i)
+                            .ok_or_else(|| SerializeError::new("invalid byte index"))?;
+                        encode_len_field(out, f.number, value);
+                    }
+                }
+            } else if f.packed {
                 encode_packed(f, &(*p).items.borrow(), out);
             } else {
                 for item in (*p).items.borrow().iter() {
+                    if let FieldKind::ByteIndex { owner, index } = *item {
+                        let bytes = (*p)
+                            .items
+                            .indexed(owner, index)
+                            .ok_or_else(|| SerializeError::new("invalid repeated byte range"))?;
+                        encode_len_field(out, f.number, bytes);
+                        continue;
+                    }
                     encode_slot_at_depth(
                         &MiniField {
                             repeated: false,
@@ -708,8 +751,9 @@ mod length_tests {
                 FieldKind::Repeated(raw),
                 FieldKind::I32(9),
                 FieldKind::Empty,
-            ],
-            has: Vec::new(),
+            ]
+            .into(),
+            has: Vec::new().into(),
             strs: Vec::new(),
             unknown: Default::default(),
         };
@@ -729,7 +773,7 @@ mod length_tests {
         );
 
         // An explicitly present scalar still contributes its default value.
-        message.has = vec![false, true];
+        message.has = vec![false, true].into();
         message.slots[1] = FieldKind::I32(0);
         encoded.clear();
         encode_msg(&message, &mut encoded, ROOT_BUDGET).unwrap();
@@ -909,7 +953,6 @@ mod length_tests {
                 let array = crate::runtime::RawArrayInner {
                     items: vec![value; n].into(),
                     strs: Default::default(),
-                    parsed_bytes: None,
                     owner: Default::default(),
                 };
                 let slot = FieldKind::Repeated(&array);

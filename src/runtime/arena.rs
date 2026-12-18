@@ -5,6 +5,8 @@
     reason = "null MiniTable/MessagePtr is a rust_out kernel invariant, not a user Result"
 )]
 
+use super::byte_run::ArrayItems;
+use super::layout::Fields;
 use crate::wire::UnknownFields;
 use std::cell::{Cell, RefCell};
 use std::fmt::Debug;
@@ -12,7 +14,6 @@ use std::marker::PhantomPinned;
 use std::pin::Pin;
 use std::ptr::{NonNull, addr_of_mut};
 use std::rc::Rc;
-use std::sync::Arc;
 
 use super::{FieldKind, MiniTablePtr, MsgData, RawArrayInner, RawMapInner};
 
@@ -72,7 +73,7 @@ impl Drop for MessageList {
     }
 }
 
-// One allocation per array or full block of headers. Generated getters
+// One allocation per array. Generated getters
 // can keep raw pointers into the payload across list growth and fusion.
 // Pinning the private node leaves the public payload types unchanged.
 struct StableNode<T> {
@@ -131,109 +132,15 @@ impl<T> Drop for StableList<T> {
     }
 }
 
-// Limit lookahead and stack use. Partial runs use single headers.
 pub(super) const BYTE_BLOCK: usize = 8;
-// Number of independent headers inspected for reuse in a long run.
-pub(super) const BYTE_SAMPLE: u8 = 64;
-// A run of this size amortizes a shared owner or a contiguous copy.
-pub(super) const MIN_BYTE_RUN: usize = 32 * BYTE_BLOCK;
+#[cfg(test)]
+pub(super) const MIN_BYTE_RUN: usize = 256;
 pub(super) static EMPTY_BYTES: Vec<u8> = Vec::new();
-
-#[inline]
-fn copy_block(values: [&[u8]; BYTE_BLOCK]) -> [Vec<u8>; BYTE_BLOCK] {
-    // Building the fixed block directly avoids an extra temporary and
-    // out-of-line array mapping in optimized builds.
-    [
-        values[0].to_vec(),
-        values[1].to_vec(),
-        values[2].to_vec(),
-        values[3].to_vec(),
-        values[4].to_vec(),
-        values[5].to_vec(),
-        values[6].to_vec(),
-        values[7].to_vec(),
-    ]
-}
-
-// A decoded array shares only its immutable headers across copies. The
-// linked blocks grow without moving pointers already published to slots.
-#[derive(Default)]
-pub(super) struct ByteRun(Option<Pin<Box<ByteBlock>>>);
-
-struct ByteBlock {
-    headers: [Vec<u8>; BYTE_BLOCK],
-    previous: Option<Pin<Box<ByteBlock>>>,
-    _pin: PhantomPinned,
-}
-
-impl ByteRun {
-    pub(super) fn push(&mut self, values: [&[u8]; BYTE_BLOCK], items: &mut Vec<FieldKind>) {
-        let block = Box::pin(ByteBlock {
-            headers: copy_block(values),
-            previous: self.0.take(),
-            _pin: PhantomPinned,
-        });
-        let block = self.0.insert(block);
-        items.extend(block.headers.iter().map(|v| FieldKind::Bytes(v)));
-    }
-
-    pub(super) fn into_owner(self) -> Option<Arc<Self>> {
-        self.0.is_some().then(|| Arc::new(self))
-    }
-
-    pub(super) fn matches(&self, items: &[FieldKind]) -> bool {
-        // Blocks are newest first. Empty values use a static header and
-        // need no owner. All other slots must match in order and in full.
-        let mut items = items
-            .iter()
-            .rev()
-            .filter(|slot| !matches!(slot, FieldKind::Bytes(p) if std::ptr::eq(*p, &EMPTY_BYTES)));
-        let mut block = self.0.as_deref();
-        while let Some(current) = block {
-            for header in current.headers.iter().rev() {
-                if !matches!(items.next(), Some(FieldKind::Bytes(p)) if std::ptr::eq(*p, header)) {
-                    return false;
-                }
-            }
-            block = current.previous.as_deref();
-        }
-        items.next().is_none()
-    }
-}
-
-impl Drop for ByteRun {
-    fn drop(&mut self) {
-        while let Some(mut block) = self.0.take() {
-            // SAFETY: this uniquely owned list is being destroyed. Move
-            // only the owning pin to the previous node, never any pinned
-            // allocation or header. Detaching keeps drop stack use constant.
-            self.0 = unsafe { block.as_mut().get_unchecked_mut() }
-                .previous
-                .take();
-        }
-    }
-}
-
-#[derive(Debug)]
-enum ByteHeaders {
-    Block([Vec<u8>; BYTE_BLOCK]),
-    Run(Box<[Vec<u8>]>),
-}
-
-impl ByteHeaders {
-    fn as_slice(&self) -> &[Vec<u8>] {
-        match self {
-            Self::Block(v) => v,
-            Self::Run(v) => v,
-        }
-    }
-}
 
 #[derive(Debug)]
 pub struct ArenaInner {
     msgs: MessageList,
     arrays: StableList<RawArrayInner>,
-    byte_blocks: StableList<ByteHeaders>,
     #[expect(
         clippy::vec_box,
         reason = "upb-shaped repeated message slots are Box<Msg>"
@@ -265,7 +172,6 @@ impl Arena {
             inner: Rc::new(RefCell::new(ArenaInner {
                 msgs: MessageList::default(),
                 arrays: StableList::new(),
-                byte_blocks: StableList::new(),
                 maps: Vec::new(),
                 bytes: Vec::new(),
             })),
@@ -297,7 +203,6 @@ impl Arena {
         s.msgs.append(&mut o.msgs);
         s.maps.append(&mut o.maps);
         s.bytes.append(&mut o.bytes);
-        s.byte_blocks.transfer(&mut o.byte_blocks, |_| {});
         // Raw mutators must resolve the owner after a collection changes arenas.
         s.arrays.transfer(&mut o.arrays, |array| {
             array.owner.set(Rc::downgrade(&self.inner));
@@ -310,8 +215,8 @@ impl Arena {
     pub(crate) fn alloc_msg(&self, mt: MiniTablePtr) -> *mut MsgData {
         let n = unsafe { mt.0.as_ref().map(|t| t.fields.len()).unwrap_or(0) };
         self.inner.borrow_mut().msgs.push(MsgData {
-            slots: vec![FieldKind::Empty; n],
-            has: vec![false; n],
+            slots: Fields::filled(n, FieldKind::Empty),
+            has: Fields::filled(n, false),
             strs: Vec::new(),
             unknown: UnknownFields::default(),
             mt,
@@ -324,44 +229,15 @@ impl Arena {
 
     #[inline]
     pub(super) fn alloc_array_with_items(&self, items: Vec<FieldKind>) -> *const RawArrayInner {
-        self.alloc_array_storage(items, None)
+        self.alloc_array_storage(items.into())
     }
 
-    pub(super) fn alloc_array_storage(
-        &self,
-        items: Vec<FieldKind>,
-        parsed_bytes: Option<Arc<ByteRun>>,
-    ) -> *const RawArrayInner {
+    pub(super) fn alloc_array_storage(&self, items: ArrayItems) -> *const RawArrayInner {
         self.inner.borrow_mut().arrays.insert(RawArrayInner {
-            items: items.into(),
+            items,
             strs: RefCell::new(Vec::new()),
-            parsed_bytes,
             owner: Rc::downgrade(&self.inner).into(),
         })
-    }
-
-    pub(super) fn append_byte_block(
-        &self,
-        values: [&[u8]; BYTE_BLOCK],
-        items: &mut Vec<FieldKind>,
-    ) {
-        let mut owner = self.inner.borrow_mut();
-        let block = owner
-            .byte_blocks
-            .insert(ByteHeaders::Block(copy_block(values)));
-        items.extend(block.as_slice().iter().map(|bytes| FieldKind::Bytes(bytes)));
-    }
-
-    // Transfer ownership before exposing pointers. Fusion relinks pinned
-    // nodes without moving the boxed slice or growing the singles vector.
-    pub(super) fn with_byte_run(
-        &self,
-        values: Box<[Vec<u8>]>,
-        publish: impl FnOnce(&[Vec<u8>]) -> Vec<FieldKind>,
-    ) -> Vec<FieldKind> {
-        let mut owner = self.inner.borrow_mut();
-        let run = owner.byte_blocks.insert(ByteHeaders::Run(values));
-        publish(run.as_slice())
     }
 
     pub(crate) fn alloc_map(&self) -> *const RawMapInner {

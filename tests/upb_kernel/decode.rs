@@ -167,8 +167,8 @@ impl Fixture {
         let parent_ptr = MiniTablePtr(Rc::as_ptr(&parent));
         Self {
             root: Box::new(MsgData {
-                slots: vec![FieldKind::Empty; parent.fields.len()],
-                has: vec![false; parent.fields.len()],
+                slots: vec![FieldKind::Empty; parent.fields.len()].into(),
+                has: vec![false; parent.fields.len()].into(),
                 strs: Vec::new(),
                 unknown: pbrs::rt::UnknownFields::default(),
                 mt: parent_ptr,
@@ -1349,5 +1349,90 @@ fn packed_integer_runs_preserve_boundaries_when_short_values_follow_wide_ones() 
             message.serialize().unwrap(),
             len_field(8, &[&[7][..], prefix].concat())
         );
+    }
+}
+
+#[test]
+fn repeated_byte_indices_are_checked_against_their_array() {
+    let mut message = Fixture::default();
+    let schema = Rc::new(table(
+        [1, 2]
+            .map(|number| MiniField {
+                repeated: true,
+                ..field(number, FieldType::Bytes)
+            })
+            .to_vec(),
+        false,
+    ));
+    message.root.mt = MiniTablePtr(Rc::as_ptr(&schema));
+    message._tables.push(schema);
+    let wire = [10, 1, 1, 10, 1, 2, 18, 1, 3, 18, 1, 4];
+    message.clear_and_parse(&wire).unwrap();
+    let [FieldKind::Repeated(left), FieldKind::Repeated(right)] = message.root.slots[..2] else {
+        panic!("expected two arrays")
+    };
+    // SAFETY: the message retains both arrays throughout. Each raw write
+    // completes before reading a view, and no view outlives an edit.
+    unsafe {
+        let foreign = (*left).items.borrow()[0];
+        let valid = (*right).items.borrow()[0];
+        let FieldKind::ByteIndex { owner, .. } = valid else {
+            panic!("expected compact bytes")
+        };
+        for invalid in [
+            foreign,
+            FieldKind::ByteIndex {
+                owner,
+                index: u32::MAX,
+            },
+        ] {
+            (*right).items.borrow_mut()[0] = invalid;
+            let view = pbrs::RepeatedView::<pbrs::ProtoBytes>::from_raw_ptr(right);
+            assert_eq!(view.get(0), None);
+            assert_eq!(view.get(1), Some([4].as_slice()));
+            assert!(message.serialize().is_err());
+            assert_eq!(message.serialized_len(), usize::MAX);
+        }
+        (*right).items.borrow_mut()[0] = valid;
+        (*right).items.borrow_mut().swap(0, 1);
+    }
+    assert_eq!(
+        message.serialize().unwrap(),
+        [10, 1, 1, 10, 1, 2, 18, 1, 4, 18, 1, 3]
+    );
+}
+
+#[test]
+fn repeated_byte_runs_canonicalize_wide_tags_and_retain_only_complete_values() {
+    for number in [1, 16, 2048, (1 << 29) - 1] {
+        let mut message = Fixture::default();
+        let schema = Rc::new(table(
+            vec![MiniField {
+                repeated: true,
+                ..field(number, FieldType::Bytes)
+            }],
+            false,
+        ));
+        message.root.mt = MiniTablePtr(Rc::as_ptr(&schema));
+        message._tables.push(schema);
+        let mut wire = len_field(number, b"a");
+        let mut tag = Vec::new();
+        pbrs::rt::encode_tag(&mut tag, number, pbrs::rt::WIRE_LEN);
+        wire.extend_from_slice(&tag);
+        wire.extend([0x81, 0, b'b']);
+        wire.extend(len_field(number, b""));
+        let mut expected = [b"a".as_slice(), b"b", b""]
+            .into_iter()
+            .flat_map(|v| len_field(number, v))
+            .collect::<Vec<_>>();
+        if number == 1 {
+            wire.extend([0x8a, 0, 1, b'c']);
+            expected.extend(len_field(number, b"c"));
+        }
+        wire.extend(tag);
+        wire.extend([2, 0xff]);
+        assert!(message.clear_and_parse(&wire).is_err());
+        assert_eq!(message.serialize().unwrap(), expected);
+        assert_eq!(message.serialized_len(), expected.len());
     }
 }

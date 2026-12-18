@@ -243,7 +243,7 @@ impl<'msg, T> RepeatedView<'msg, T> {
     #[cfg(pbrs_std)]
     pub fn len(self) -> usize {
         if let Some(raw) = self.raw {
-            unsafe { (*raw).items.borrow().len() }
+            unsafe { (*raw).items.len() }
         } else {
             self.inner.len()
         }
@@ -388,7 +388,7 @@ impl<'msg, T> RepeatedMut<'msg, T> {
         if let Some(v) = self.inner.as_ref() {
             v.len()
         } else if let Some(raw) = self.raw {
-            unsafe { (*raw).items.borrow().len() }
+            unsafe { (*raw).items.len() }
         } else {
             0
         }
@@ -528,7 +528,7 @@ impl<'msg, T> RepeatedMut<'msg, T> {
             v.clear();
         } else if let Some(raw) = self.raw {
             unsafe {
-                (*raw).items.borrow_mut().clear();
+                (*raw).items.clear();
                 (*raw).strs.borrow_mut().clear();
             }
         }
@@ -667,7 +667,7 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
     #[cfg(pbrs_std)]
     fn size_hint(&self) -> (usize, Option<usize>) {
         if let Some(raw) = self.raw {
-            let n = unsafe { (*raw).items.borrow().len() };
+            let n = unsafe { (*raw).items.len() };
             let rem = n.saturating_sub(self.raw_i);
             (rem, Some(rem))
         } else {

@@ -3,6 +3,7 @@
 
 mod arena;
 mod array;
+mod byte_run;
 mod decode;
 mod encode;
 mod extension;
