@@ -120,7 +120,7 @@ deployment:
 
 | Budget | Server | Client |
 |---|---|---|
-| Connections and RPCs | 4 concurrent connections; 1 RPC process-wide; 4 HTTP/2 streams per connection | 1 pooled connection; 4 concurrent RPCs |
+| Connections and RPCs | 4 concurrent connections; 1 RPC across this listener; 4 HTTP/2 streams per connection | 1 pooled connection; 4 concurrent RPCs |
 | Byte charges and messages | 64 KiB shared byte-charge limit; 1 KiB inbound/outbound uncompressed message caps | 1 KiB inbound/outbound uncompressed message caps |
 | Flow control and metadata | 64 KiB connection / 32 KiB stream windows; 32 KiB send buffer; 4 KiB header list; 1 KiB HPACK table | Same windows, send buffer, header list and HPACK table |
 | Application streams | At most 4 upload/bidi names, 128 bytes each; 3 download replies, channel capacity 2 | 2-message sender buffer; reads terminate at the declared counts and final status |
@@ -131,7 +131,7 @@ deployment:
 client/channel and server timeout overlays also bound calls that omit it.
 `ChannelConfig::connect_timeout` bounds dialing, **not** an RPC's handler.
 The demo leaves `wait_for_ready` off; enabling it without a finite deadline
-can queue indefinitely. With one process-wide RPC slot, an in-flight upload
+can queue indefinitely. With one shared RPC slot, an in-flight upload
 can also reject a health probe as `RESOURCE_EXHAUSTED`. Real services must
 budget probe capacity separately rather than treating this tiny test cap as
 a universal production value. These are application and transport caps, **not

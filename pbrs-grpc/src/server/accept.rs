@@ -384,16 +384,16 @@ impl<S: Service> Server<S> {
         self.config.limits()
     }
 
-    /// Cap how many RPCs the process will run at once.
-    /// Applies to every call shape, including over TLS, mTLS, Unix, and
-    /// [`Self::serve_connection`]. See [`ServerConfig::max_concurrent_rpcs`].
+    /// Cap concurrent RPCs across all connections in one serving invocation.
+    /// Per-core listeners share the cap. Each [`Self::serve_connection`] call
+    /// has its own limit. See [`ServerConfig::max_concurrent_rpcs`].
     #[must_use]
     pub fn max_concurrent_rpcs(mut self, n: usize) -> Self {
         self.config = self.config.max_concurrent_rpcs(n);
         self
     }
 
-    /// Configured process-wide RPC cap, if any. See [`Self::max_concurrent_rpcs`].
+    /// Configured server RPC cap, if any. See [`Self::max_concurrent_rpcs`].
     /// Applies to every call shape.
     /// Distinct from [`Self::max_concurrent_rpcs`], which sets it.
     #[must_use]
@@ -1170,16 +1170,15 @@ impl<S: Service> Server<S> {
     /// Each shard is its own OS thread running its own current-thread
     /// runtime, pinned to its core on Linux, accepting on its own
     /// `SO_REUSEPORT` listener. A connection is accepted, served, and
-    /// drained on one thread: no task migration, no work stealing, no
-    /// cross-core synchronization on the RPC path.
+    /// drained on one thread without task migration or work stealing.
+    /// RPC admission only takes a shared permit when a cap is configured.
     ///
     /// Shutdown and drain match [`Self::serve_with_shutdown`]: in-flight
     /// RPCs finish on every shard before this returns, and a shard whose
     /// accept loop fails stops the rest, like the single loop failing.
-    /// Limits: the connection budget is shared across shards (exact
-    /// aggregate; the accept path is cold), while `max_concurrent_rpcs`
-    /// divides into `max(1, limit / cores)` per shard. Keep the RPC limit
-    /// at least `cores` for an exact aggregate.
+    /// All shards share the configured connection and RPC limits. A busy
+    /// shard can use all available permits even when the cap is smaller
+    /// than the number of shards.
     ///
     /// Returns `invalid_argument` when `cores` is zero. Pass a shard count
     /// near the machine's CPU count; oversubscribing only adds threads.
@@ -1267,6 +1266,8 @@ impl<S: Service> Server<S> {
     /// Applies to every call shape.
     ///
     /// No accept loop, no TLS, no TCP options. Pair with [`crate::Channel::from_io`].
+    /// Each call gets a separate RPC budget. Use [`Self::serve_with_incoming`]
+    /// to share a cap across several already-accepted connections.
     /// [`Rpc::remote_addr`], [`Rpc::local_addr`], [`Rpc::peer_identity`],
     /// and [`Rpc::peer_cred`] are `None`. Generated handlers see the same
     /// empty facts on [`Request`] and [`crate::Parts`]. [`Rpc::scheme`] is the peer's
@@ -1292,7 +1293,7 @@ impl<S: Service> Server<S> {
         IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
     {
         let (dispatch, config) = self.into_single();
-        serve_one(Arc::new(dispatch), io, None, config).await
+        serve_one(Arc::new(dispatch), io, None, config, rpc_slots(config)).await
     }
 
     /// Serve connections from `incoming` until it is exhausted or the
@@ -1435,7 +1436,7 @@ async fn serve_per_core_shards<D: Dispatch>(
         ));
     }
     let conn_slots = connection_slots(config);
-    let rpc_each = config.concurrent_rpc_limit().map(|n| (n / cores).max(1));
+    let rpc_slots = rpc_slots(config);
     // Stateful broadcast: a shard that boots after shutdown still sees
     // it, which a `Notify` would miss.
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -1446,7 +1447,7 @@ async fn serve_per_core_shards<D: Dispatch>(
         let finished = done_tx.clone();
         let tls = tls.clone();
         let conn_slots = conn_slots.clone();
-        let rpc_slots = rpc_each.map(|n| Arc::new(Semaphore::new(n)));
+        let rpc_slots = rpc_slots.clone();
         let worker = std::thread::Builder::new()
             .name(format!("pbrs-per-core-{core}"))
             .spawn(move || {
@@ -1548,9 +1549,8 @@ impl Router {
     /// Opt-in thread-per-core serve: `cores` pinned current-thread
     /// shards on `SO_REUSEPORT` listeners, each owning its connections.
     /// Same contract as [`Server::serve_per_core`], for multi-service
-    /// routers. The connection budget is shared across shards (exact
-    /// aggregate), while `max_concurrent_rpcs` divides into
-    /// `max(1, limit / cores)` per shard. Applies to every call shape.
+    /// routers. All shards share the configured connection and RPC limits.
+    /// Applies to every call shape.
     ///
     /// Returns `invalid_argument` when `cores` is zero. TCP only.
     /// Pair [`Self::bind_per_core`] with [`Self::serve_per_core_on`]
@@ -1645,9 +1645,7 @@ impl Router {
     }
 }
 
-/// Returns `None` when `max_concurrent_rpcs` is unset. Otherwise a semaphore
-/// of that many permits, created once per accept loop so every connection
-/// shares the process-wide budget.
+/// Create the optional RPC budget once per serving invocation.
 pub(crate) fn rpc_slots(config: ServerConfig) -> Option<Arc<Semaphore>> {
     config
         .concurrent_rpc_limit()
@@ -1678,9 +1676,7 @@ pub(crate) async fn accept_loop<D: Dispatch>(
     accept_loop_with_slots(dispatch, listener, config, shutdown, tls, slots, rpcs).await
 }
 
-/// [`accept_loop`] with caller-supplied limit semaphores, so the per-core
-/// mode can share the connection budget across shards while dividing the
-/// per-RPC budget.
+/// [`accept_loop`] with shared connection and RPC budgets for per-core serving.
 pub(crate) async fn accept_loop_with_slots<D: Dispatch>(
     dispatch: Arc<D>,
     listener: TcpListener,

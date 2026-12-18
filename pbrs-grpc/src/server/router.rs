@@ -349,16 +349,16 @@ impl Router {
         self.config.limits()
     }
 
-    /// Cap how many RPCs the process will run at once.
-    /// Applies to every call shape, including over TLS, mTLS, Unix, and
-    /// [`Self::serve_connection`]. See [`ServerConfig::max_concurrent_rpcs`].
+    /// Cap concurrent RPCs across all connections in one serving invocation.
+    /// Per-core listeners share the cap. Each [`Self::serve_connection`] call
+    /// has its own limit. See [`ServerConfig::max_concurrent_rpcs`].
     #[must_use]
     pub fn max_concurrent_rpcs(mut self, n: usize) -> Self {
         self.config = self.config.max_concurrent_rpcs(n);
         self
     }
 
-    /// Configured process-wide RPC cap, if any. See [`Self::max_concurrent_rpcs`].
+    /// Configured server RPC cap, if any. See [`Self::max_concurrent_rpcs`].
     /// Applies to every call shape.
     /// Distinct from [`Self::max_concurrent_rpcs`], which sets it.
     #[must_use]
@@ -1082,8 +1082,17 @@ impl Router {
     where
         IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
     {
+        let slots = super::accept::rpc_slots(self.config);
+        self.serve_connection_with_slots(io, slots).await
+    }
+
+    pub(crate) async fn serve_connection_with_slots<IO: crate::rt::Io>(
+        self,
+        io: IO,
+        slots: Option<Arc<tokio::sync::Semaphore>>,
+    ) -> Result<(), Status> {
         let config = self.config;
-        serve_one(Arc::new(self.with_channelz()), io, None, config).await
+        serve_one(Arc::new(self.with_channelz()), io, None, config, slots).await
     }
 
     /// Serve connections from `incoming` until it is exhausted.

@@ -39,6 +39,7 @@ fn server_identity() -> Identity {
 #[derive(Clone)]
 struct PerCoreSvc {
     seen: Arc<AtomicUsize>,
+    entered: Arc<tokio::sync::Notify>,
     gate: Arc<tokio::sync::Notify>,
 }
 
@@ -59,10 +60,13 @@ impl Service for PerCoreSvc {
                 .await;
             }
             "Block" => {
+                let entered = Arc::clone(&self.entered);
                 let gate = Arc::clone(&self.gate);
                 let seen = Arc::clone(&self.seen);
                 rpc.unary(move |_request: Request<HelloRequest>| async move {
-                    gate.notified().await;
+                    let release = gate.notified();
+                    entered.notify_one();
+                    release.await;
                     seen.fetch_add(1, Ordering::Relaxed);
                     Ok(Response::new(reply("unblocked")))
                 })
@@ -79,6 +83,7 @@ fn svc() -> (PerCoreSvc, Arc<AtomicUsize>, Arc<tokio::sync::Notify>) {
     (
         PerCoreSvc {
             seen: Arc::clone(&seen),
+            entered: Arc::new(tokio::sync::Notify::new()),
             gate: Arc::clone(&gate),
         },
         seen,
@@ -221,100 +226,132 @@ async fn per_core_drain_waits_for_inflight() {
     assert_eq!(seen.load(Ordering::Relaxed), 2);
 }
 
-#[tokio::test]
-async fn per_core_rpc_limit_exact_on_one_shard() {
-    let (service, seen, gate) = svc();
-    let (bound, serve) = serve_shards(
-        Server::new(service).max_concurrent_rpcs(2),
-        1,
-        std::future::pending(),
-    )
-    .await;
-    let channel = channel(bound).await;
-    let mut parked = Vec::new();
-    for _ in 0..2 {
-        let channel = channel.clone();
-        parked.push(tokio::spawn(async move {
-            channel
-                .unary::<HelloRequest, HelloReply>("/test.PerCore/Block", Request::new(req("hold")))
-                .await
-        }));
+#[test]
+fn admission_limits_preserve_zero_policies_and_saturate() {
+    use pbrs_grpc::{ChannelConfig, ServerConfig, Streaming};
+    let max = tokio::sync::Semaphore::MAX_PERMITS;
+    for (limit, connections, rpcs) in [
+        (0, 0, 1),
+        (5, 5, 5),
+        (max, max, max),
+        (usize::MAX, max, max),
+    ] {
+        let server = ServerConfig::new()
+            .max_concurrent_connections(limit)
+            .max_concurrent_rpcs(limit);
+        let client = ChannelConfig::new()
+            .max_concurrent_rpcs(limit)
+            .stream_buffer(limit);
+        assert_eq!(server.connection_limit(), Some(connections));
+        assert_eq!(server.concurrent_rpc_limit(), Some(rpcs));
+        assert_eq!(client.concurrent_rpc_limit(), Some(rpcs));
+        assert_eq!(client.stream_buffer_size(), rpcs);
+        // Direct channel constructors accept the same range and do not
+        // reserve one message slot per permit up front.
+        drop(Streaming::<HelloRequest>::channel(limit));
     }
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    // Both permits are held: the third RPC is rejected, fast.
-    let rejected = tokio::time::timeout(
-        Duration::from_secs(5),
-        channel
-            .unary::<HelloRequest, HelloReply>("/test.PerCore/Block", Request::new(req("extra"))),
-    )
-    .await
-    .expect("rejection must not stall")
-    .expect_err("third RPC over the limit");
-    assert_eq!(rejected.code(), Code::ResourceExhausted);
+}
+
+async fn hold_rpc(channel: &Channel, entered: &tokio::sync::Notify) -> tokio::task::JoinHandle<()> {
+    let channel = channel.clone();
+    let mut task = tokio::spawn(async move {
+        let _response = channel
+            .unary::<HelloRequest, HelloReply>("/test.PerCore/Block", Request::new(req("hold")))
+            .await
+            .expect("available permit");
+    });
+    tokio::select! {
+        () = entered.notified() => {},
+        result = &mut task => panic!("RPC did not park: {result:?}"),
+    }
+    task
+}
+
+async fn assert_at_limit(channel: &Channel) {
+    let status = channel
+        .unary::<HelloRequest, HelloReply>("/test.PerCore/Ping", Request::new(req("extra")))
+        .await
+        .expect_err("RPC above cap");
+    assert_eq!(status.code(), Code::ResourceExhausted);
+}
+
+async fn check_shard_limit(limit: usize, cores: usize, on_first: usize) {
+    let (service, seen, gate) = svc();
+    let entered = service.entered.clone();
+    // Distinct addresses let us target a shard without depending on how
+    // SO_REUSEPORT distributes connections on this platform.
+    let listeners: Vec<_> = (0..cores)
+        .map(|_| {
+            let listener = std::net::TcpListener::bind(loopback0()).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            listener
+        })
+        .collect();
+    let first = listeners[0].local_addr().unwrap();
+    let last = listeners[cores - 1].local_addr().unwrap();
+    let (stop, shutdown) = tokio::sync::oneshot::channel();
+    let server = Server::new(service).max_concurrent_rpcs(limit);
+    let serve = tokio::spawn(server.serve_per_core_on(listeners, async move {
+        shutdown.await.ok();
+    }));
+    let first = channel(first).await;
+    let last = channel(last).await;
+    let cap = limit.max(1);
+    let mut parked = Vec::new();
+    for index in 0..cap {
+        let target = if index < on_first { &first } else { &last };
+        parked.push(hold_rpc(target, &entered).await);
+    }
+    assert_at_limit(&first).await;
+    assert_at_limit(&last).await;
+
     gate.notify_waiters();
     for task in parked {
-        let _reply = task
-            .await
-            .expect("rpc joins")
-            .expect("parked rpc completes")
-            .into_inner();
+        task.await.expect("parked RPC completes");
     }
-    assert_eq!(seen.load(Ordering::Relaxed), 2);
-    serve.abort();
+    assert_eq!(seen.load(Ordering::Relaxed), cap);
+    let _reply = ping(&last, "reused").await;
+    drop((first, last));
+    stop.send(()).expect("signal shutdown");
+    serve.await.expect("serve joins").expect("serve ok");
 }
 
 #[tokio::test]
-async fn per_core_rpc_limit_divides_across_shards() {
-    // 4 RPCs over 2 shards: each shard admits at most 2, whatever the
-    // kernel's spray. 8 RPCs across 4 connections must settle with 2..=4
-    // parked and the rest rejected.
-    let (service, _, gate) = svc();
-    let (bound, serve) = serve_shards(
-        Server::new(service).max_concurrent_rpcs(4),
-        2,
-        std::future::pending(),
-    )
-    .await;
-    let mut tasks = Vec::new();
-    for _ in 0..4 {
-        let channel = channel(bound).await;
-        for _ in 0..2 {
-            let channel = channel.clone();
-            tasks.push(tokio::spawn(async move {
-                channel
-                    .unary::<HelloRequest, HelloReply>(
-                        "/test.PerCore/Block",
-                        Request::new(req("hold")),
-                    )
-                    .await
-            }));
-        }
+async fn per_core_rpc_limit_is_exact_across_shards() {
+    // Single shard, zero clamp, fewer permits than shards, balanced load,
+    // and a non-divisible limit fully used by one busy shard.
+    for (limit, cores, on_first) in [(2, 1, 2), (0, 2, 1), (1, 4, 1), (4, 2, 2), (5, 2, 5)] {
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            check_shard_limit(limit, cores, on_first),
+        )
+        .await
+        .expect("admission and shutdown must not stall");
     }
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let mut parked = 0;
-    let mut rejected = 0;
-    for task in &tasks {
-        if task.is_finished() {
-            rejected += 1;
-        } else {
-            parked += 1;
-        }
-    }
-    assert!(
-        (2..=4).contains(&parked),
-        "expected 2..=4 parked, got {parked} (spray-dependent)"
-    );
-    assert_eq!(parked + rejected, 8);
-    gate.notify_waiters();
-    let mut ok = 0;
-    for task in tasks {
-        match task.await.expect("rpc joins") {
-            Ok(_) => ok += 1,
-            Err(status) => assert_eq!(status.code(), Code::ResourceExhausted),
-        }
-    }
-    assert_eq!(ok, parked, "every parked RPC completes after release");
-    serve.abort();
+}
+
+#[tokio::test]
+async fn separate_serve_connection_calls_have_independent_rpc_limits() {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let (service, _, gate) = svc();
+        let entered = service.entered.clone();
+        let server = Server::new(service).max_concurrent_rpcs(1);
+        let (left, a) = tokio::io::duplex(8192);
+        let (right, b) = tokio::io::duplex(8192);
+        let one = tokio::spawn(server.clone().serve_connection(a));
+        let two = tokio::spawn(server.serve_connection(b));
+        let first = Channel::from_io(left, "localhost").await.unwrap();
+        let second = Channel::from_io(right, "localhost").await.unwrap();
+        let parked = hold_rpc(&first, &entered).await;
+        assert_at_limit(&first).await;
+        let _reply = ping(&second, "separate").await;
+        gate.notify_waiters();
+        parked.await.expect("parked RPC completes");
+        one.abort();
+        two.abort();
+    })
+    .await
+    .expect("manual serving must not stall");
 }
 
 #[tokio::test]

@@ -2055,7 +2055,7 @@ impl Parts {
         self.accepts_compressed
     }
 
-    /// Server process RPC cap overlay. See [`Request::concurrent_rpc_limit`].
+    /// Server RPC cap overlay. See [`Request::concurrent_rpc_limit`].
     ///
     /// Distinct from [`crate::Outgoing::concurrent_rpc_limit`]: that is a client interceptor overlay, not this split envelope's server overlay.
     #[must_use]

@@ -6,6 +6,12 @@ use std::net::{IpAddr, SocketAddr};
 use std::num::NonZeroU32;
 use std::time::Duration;
 
+// Clamp at configuration time so the reported cap matches admission and
+// oversized settings never reach Tokio's panicking semaphore constructor.
+pub(crate) fn semaphore_limit(n: usize) -> usize {
+    n.min(tokio::sync::Semaphore::MAX_PERMITS)
+}
+
 /// Default HTTP/2 stream and connection window: 16 MiB.
 ///
 /// A 4 MiB message fits within an unused default receive window.
@@ -634,20 +640,27 @@ impl ServerConfig {
     /// Disabled by default. Further accepted sockets are dropped immediately,
     /// before starting a handshake task. Already-connected
     /// [`crate::Server::serve_connection`] calls are outside this accept cap.
+    /// Zero rejects every connection. Larger limits saturate at
+    /// [`tokio::sync::Semaphore::MAX_PERMITS`].
     #[must_use]
     pub fn max_concurrent_connections(mut self, n: usize) -> Self {
-        self.max_concurrent_connections = Some(n);
+        self.max_concurrent_connections = Some(semaphore_limit(n));
         self
     }
 
-    /// Cap in-flight RPCs across all server connections. Disabled by default.
+    /// Cap in-flight RPCs in one serving invocation. Disabled by default.
+    ///
+    /// All listeners in [`crate::Server::serve_per_core`] share the cap.
+    /// Separate [`crate::Server::serve_connection`] calls are independent.
+    /// To share a cap across custom connections, supply them together via
+    /// [`crate::Server::serve_with_incoming`].
     ///
     /// Extra RPCs receive [`crate::Code::ResourceExhausted`] before the handler
-    /// runs. Zero becomes one. HTTP/2 stream admission remains controlled
-    /// by [`Self::max_concurrent_streams`].
+    /// runs. The cap is clamped to 1 through [`tokio::sync::Semaphore::MAX_PERMITS`].
+    /// HTTP/2 stream admission remains controlled by [`Self::max_concurrent_streams`].
     #[must_use]
     pub fn max_concurrent_rpcs(mut self, n: usize) -> Self {
-        self.max_concurrent_rpcs = Some(n.max(1));
+        self.max_concurrent_rpcs = Some(semaphore_limit(n.max(1)));
         self
     }
 
@@ -753,7 +766,7 @@ impl ServerConfig {
         self.max_concurrent_connections
     }
 
-    /// Configured process-wide RPC cap, if any. See [`Self::max_concurrent_rpcs`].
+    /// Configured server RPC cap, if any. See [`Self::max_concurrent_rpcs`].
     #[must_use]
     pub fn concurrent_rpc_limit(self) -> Option<usize> {
         self.max_concurrent_rpcs
@@ -1374,6 +1387,7 @@ impl ChannelConfig {
 
     /// Messages queued between a client-streaming caller and the wire.
     /// Default 16. Applies to client-streaming and bidi request streams.
+    /// The capacity is clamped to 1 through [`tokio::sync::Semaphore::MAX_PERMITS`].
     ///
     /// The wire layer sends whatever is queued as one batch, so deeper means
     /// fewer and larger writes at the cost of memory. Received streams are
@@ -1382,7 +1396,7 @@ impl ChannelConfig {
     /// building a [`ChannelConfig`].
     #[must_use]
     pub fn stream_buffer(mut self, messages: usize) -> Self {
-        self.stream_buffer = messages.max(1);
+        self.stream_buffer = semaphore_limit(messages.max(1));
         self
     }
 
@@ -1740,11 +1754,11 @@ impl ChannelConfig {
     /// Cap in-flight RPCs across all pooled connections. Disabled by default.
     ///
     /// Extra RPCs receive [`crate::Code::ResourceExhausted`] before opening
-    /// a stream. Zero becomes one. Streaming RPCs retain their slot until
-    /// the received stream is dropped.
+    /// a stream. The cap is clamped to 1 through [`tokio::sync::Semaphore::MAX_PERMITS`].
+    /// Streaming RPCs retain their slot until the received stream is dropped.
     #[must_use]
     pub fn max_concurrent_rpcs(mut self, n: usize) -> Self {
-        self.max_concurrent_rpcs = Some(n.max(1));
+        self.max_concurrent_rpcs = Some(semaphore_limit(n.max(1)));
         self
     }
 

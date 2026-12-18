@@ -196,6 +196,13 @@ async fn start_echo_bidi(
     let service = Router::new()
         .add_service(GreeterServer::new(Echo))
         .into_tower_service();
+    start_echo_bidi_on(service, grpc_timeout).await
+}
+
+async fn start_echo_bidi_on(
+    service: pbrs_grpc::tower_server::RouterService,
+    grpc_timeout: Option<&str>,
+) -> (Upload, Response<pbrs_grpc::tower_server::TowerBody>) {
     let (upload, receiver) = tokio::sync::mpsc::channel(1);
     let frame = codec::encode(
         &Serialize::serialize(&req("first")).expect("serialize"),
@@ -226,6 +233,39 @@ async fn start_echo_bidi(
     assert!(!data.is_empty());
     assert!(!upload.is_closed());
     (upload, response)
+}
+
+#[tokio::test]
+async fn router_clones_share_admission_for_the_lifetime_of_a_stream() {
+    tokio::time::timeout(BRIDGE_TEST_TIMEOUT, async {
+        let service = Router::new()
+            .add_service(GreeterServer::new(Echo))
+            .max_concurrent_rpcs(1)
+            .into_tower_service();
+        let (upload, streaming) = start_echo_bidi_on(service.clone(), None).await;
+        let path = "/helloworld.Greeter/SayHello";
+        let unary = || grpc_request(path, Serialize::serialize(&req("again")).unwrap());
+
+        // Even when full, protocol errors take precedence over admission.
+        let invalid = Request::post(path)
+            .header("content-type", "text/plain")
+            .body(Full::new(Bytes::new()))
+            .unwrap();
+        let refused = service.clone().oneshot(invalid).await.unwrap();
+        assert_eq!(refused.status(), http::StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        let excess = service.clone().oneshot(unary()).await.unwrap();
+        assert_eq!(excess.headers().get("grpc-status").unwrap(), "8");
+        assert!(excess.body().is_end_stream());
+
+        drop(upload);
+        let (_, trailers) = collect(streaming).await;
+        assert_eq!(trailers.unwrap().get("grpc-status").unwrap(), "0");
+        let (data, _) = collect(service.oneshot(unary()).await.unwrap()).await;
+        let reply = HelloReply::parse_bytes(first_payload(data)).unwrap();
+        assert_eq!(name_of(&reply), "again");
+    })
+    .await
+    .expect("shared RPC admission must not stall");
 }
 
 #[tokio::test]

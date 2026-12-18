@@ -478,7 +478,7 @@ impl Rpc {
         self.config.accepts_compressed()
     }
 
-    /// Configured process-wide RPC cap, if any.
+    /// Configured server RPC cap, if any.
     ///
     /// Same overlay as [`crate::Server::concurrent_rpc_limit`].
     /// Generated handlers see the same value on [`Request::concurrent_rpc_limit`].

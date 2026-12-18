@@ -354,7 +354,8 @@ impl<T> Streaming<T> {
     }
 
     /// A connected [`StreamSender`] / [`Streaming`] pair holding `buffer`
-    /// messages in flight.
+    /// messages in flight. Capacity is clamped to 1 through
+    /// [`tokio::sync::Semaphore::MAX_PERMITS`]. The queue grows on demand.
     ///
     /// For a small, ready batch, a server handler can queue every reply before
     /// returning the stream. **The whole batch must fit.** A send to a full
@@ -398,7 +399,7 @@ impl<T> Streaming<T> {
     /// [`ResourceExhausted`](crate::Code::ResourceExhausted) trailers.
     #[must_use]
     pub fn channel(buffer: usize) -> (StreamSender<T>, Self) {
-        let (tx, rx) = mpsc::channel(buffer.max(1));
+        let (tx, rx) = mpsc::channel(crate::config::semaphore_limit(buffer.max(1)));
         (
             StreamSender {
                 tx,

@@ -1,11 +1,7 @@
 //! Connection serving: [`serve_io`], [`ConnectionInfo`], drain waits.
 
 #[allow(unused_imports, reason = "intra-doc links resolve against these names")]
-use super::accept::Incoming;
-#[allow(unused_imports, reason = "intra-doc links resolve against these names")]
-use super::accept::{IncomingAccept, PeerCred};
-#[allow(unused_imports, reason = "intra-doc links resolve against these names")]
-use super::accept::{Server, rpc_slots};
+use super::accept::{Incoming, IncomingAccept, PeerCred, Server};
 use super::dispatch::Dispatch;
 use super::rpc::Rpc;
 use crate::config::ServerConfig;
@@ -42,12 +38,13 @@ pub(crate) fn serve_one<D, IO>(
     io: IO,
     peer: Option<SocketAddr>,
     config: ServerConfig,
+    slots: Option<Arc<Semaphore>>,
 ) -> impl std::future::Future<Output = Result<(), Status>>
 where
     D: Dispatch,
     IO: crate::rt::Io,
 {
-    serve_one_in::<TokioRuntime, D, IO>(dispatch, io, peer, config)
+    serve_one_in::<TokioRuntime, D, IO>(dispatch, io, peer, config, slots)
 }
 
 /// [`serve_one`] on runtime `R`; production callers use Tokio.
@@ -56,6 +53,7 @@ pub(crate) async fn serve_one_in<R: Runtime, D, IO>(
     io: IO,
     peer: Option<SocketAddr>,
     config: ServerConfig,
+    slots: Option<Arc<Semaphore>>,
 ) -> Result<(), Status>
 where
     D: Dispatch,
@@ -69,7 +67,7 @@ where
         ConnectionInfo::from_accept(peer),
         Arc::clone(&config),
         goaway_rx,
-        rpc_slots(*config),
+        slots,
     )
     .await;
     drop(goaway_tx);

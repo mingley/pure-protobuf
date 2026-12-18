@@ -15,14 +15,20 @@ use std::future::{Future, pending, poll_fn};
 #[cfg(feature = "tonic")]
 use std::marker::PhantomData;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
+use tokio::sync::Semaphore;
 use tokio::task::JoinHandle;
 use tower::Service;
 
 /// A [`Router`] exposed as `tower::Service<http::Request<B>>`.
+///
+/// Clones share the configured [`Router::max_concurrent_rpcs`] limit, even
+/// though each request uses a separate in-memory HTTP/2 connection.
 #[derive(Clone, Debug)]
 pub struct RouterService {
     router: Router,
+    rpc_slots: Option<Arc<Semaphore>>,
     duplex_buffer: usize,
 }
 
@@ -31,6 +37,7 @@ impl RouterService {
     #[must_use]
     pub fn new(router: Router) -> Self {
         Self {
+            rpc_slots: crate::server::accept::rpc_slots(router.server_config()),
             router,
             duplex_buffer: 1024 * 1024,
         }
@@ -144,10 +151,9 @@ where
     }
 
     fn call(&mut self, request: Request<B>) -> Self::Future {
-        let router = self.router.clone();
-        let duplex_buffer = self.duplex_buffer;
+        let service = self.clone();
         Box::pin(async move {
-            let response = match call_router(router, request, duplex_buffer).await {
+            let response = match call_router(service, request).await {
                 Ok(response) => response,
                 Err(status) => status_response(status),
             };
@@ -178,9 +184,8 @@ struct UploadFailure {
 }
 
 async fn call_router<B>(
-    router: Router,
+    service: RouterService,
     request: Request<B>,
-    duplex_buffer: usize,
 ) -> Result<Response<TowerBody>, Status>
 where
     B: Body + Send + Unpin + 'static,
@@ -190,8 +195,14 @@ where
     let (mut parts, body) = request.into_parts();
     parts.uri = bridge_uri(&parts.uri)?;
 
-    let (client_io, server_io) = tokio::io::duplex(duplex_buffer);
-    let server = AbortOnDrop(tokio::spawn(router.serve_connection(server_io)));
+    let (client_io, server_io) = tokio::io::duplex(service.duplex_buffer);
+    // Native admission runs after protocol validation and holds the permit
+    // through the handler's completion, including streaming responses.
+    let server = AbortOnDrop(tokio::spawn(
+        service
+            .router
+            .serve_connection_with_slots(server_io, service.rpc_slots),
+    ));
     let (mut send_request, connection) = h2::client::handshake(client_io)
         .await
         .map_err(bridge_error)?;

@@ -470,7 +470,13 @@ Payload Data Received
   - **HTTP/2 Active Alternative:** If connection limiting is applied after preface or during connection recycling, the server immediately transmits an HTTP/2 `GOAWAY` frame with error code `NO_ERROR` (graceful drain) or `ENHANCE_YOUR_CALM` (rate/concurrency exceeded) with `last_stream_id = 0`, then terminates the connection.
 - **Resource Guarantee:** Zero server heap memory is committed to TLS or HTTP/2 connection tracking for rejected connections.
 
-### 5.2 Process-Wide RPC Concurrency Limit (`max_concurrent_rpcs`)
+### 5.2 RPC concurrency (`max_concurrent_rpcs`)
+
+One server invocation shares its RPC limit across connections and per-core
+listeners. Separate `serve_connection` calls each get a fresh limit. Use
+`serve_with_incoming` to share one cap across custom connections. Clients
+share the cap across a channel's pool. Each channel from `connect_per_core`
+has an independent pool and limit.
 
 - **Enforcement Location:**
   - **Server:** Connection worker loop in `pbrs-grpc/src/server/connection.rs` (`serve_io`) upon receiving an incoming stream via `conn.poll_accept()`, **before** reading request DATA frames and admitting the handler future.
