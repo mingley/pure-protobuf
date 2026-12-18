@@ -77,6 +77,12 @@ def batch_inputs():
             yield name, op, n, [op, name, name + ".canonical", str(n), str(checksum)]
 
 
+def run_binary(path, args):
+    # Keep the argument allocation in the same size class across executables.
+    # For very short decodes, changing argv[0] can change allocator reuse.
+    return subprocess.check_output(["kernel-bench", *args], executable=path)
+
+
 def measure(inputs, prefix, peer, samples, alloc=None):
     roles = (["base"] if Path(prefix + "base").is_file() else []) + ["current", peer]
     rng = random.Random(7164)
@@ -84,7 +90,7 @@ def measure(inputs, prefix, peer, samples, alloc=None):
     for name, op, n, args in inputs:
         if alloc is not None:
             for role in roles:
-                totals = subprocess.check_output(["./" + prefix + role + "-alloc", *args])
+                totals = run_binary("./" + prefix + role + "-alloc", args)
                 calls, size = map(int, totals.split())
                 alloc.writerow([name, op, role, n, calls, size])
         times = {role: [] for role in roles}
@@ -93,7 +99,7 @@ def measure(inputs, prefix, peer, samples, alloc=None):
         rng.shuffle(orders)
         for block, order in enumerate(orders):
             for role in order:
-                output = subprocess.check_output(["./" + prefix + role, *args])
+                output = run_binary("./" + prefix + role, args)
                 cpu, p50, p99 = map(int, output.split())
                 times[role].append(cpu / (256 * n))
                 samples.writerow([name, op, block, "-".join(order), role, n, cpu, p50, p99])

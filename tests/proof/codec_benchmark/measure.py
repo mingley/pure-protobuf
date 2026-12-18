@@ -67,6 +67,15 @@ def write_samples(path, records, summary):
                              alloc["allocation_calls"], alloc["requested_bytes"]))
 
 
+# A build path can change allocator reuse through its command-line length.
+# Preserve the actual executable path in the manifest and per-sample command.
+ARGV0 = "pbrs-codec-proof"
+
+
+def run_binary(command):
+    return subprocess.run([ARGV0, *command[1:]], executable=command[0], text=True, capture_output=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     suite = parser.add_mutually_exclusive_group()
@@ -103,6 +112,7 @@ def main():
     os.sched_setaffinity(0, {core})
     manifest = {
         "schema": "codec-proof-campaign/1",
+        "argv0": ARGV0,
         "qualification": "shared-host diagnostic, not performance leadership",
         "seed": args.seed,
         "pairs": args.pairs,
@@ -144,7 +154,7 @@ def main():
         for index, entry in enumerate(plan):
             codec, binary, _ = builds[entry["backend"]]
             command = [str(binary), entry["case"], codec, entry["operation"], str(cases[entry["case"]]), str(args.samples)]
-            proc = subprocess.run(command, text=True, capture_output=True)
+            proc = run_binary(command)
             (args.output / f"{index:03d}.stderr").write_text(proc.stderr)
             record = {**entry, "command": command, "returncode": proc.returncode}
             if proc.returncode != 0:
@@ -166,7 +176,7 @@ def main():
         for op in ops:
             for backend, (codec, _, binary) in builds.items():
                 command = [str(binary), case, codec, op, "1000", "1"]
-                proc = subprocess.run(command, text=True, capture_output=True)
+                proc = run_binary(command)
                 assert proc.returncode == 0, (command, proc.stderr)
                 result = json.loads(proc.stdout)
                 assert result["semantic_prechecks"] and result["allocation_instrumentation"]
