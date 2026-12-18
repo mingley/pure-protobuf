@@ -860,7 +860,10 @@ async fn flush_batch(
     if web {
         call.deadline.web_frame_started();
     }
-    batch.flush(send).await.map_err(|_| DrainError::Transport)?;
+    batch
+        .flush(send, false)
+        .await
+        .map_err(|_| DrainError::Transport)?;
     if web {
         call.deadline.web_frame_finished();
     }

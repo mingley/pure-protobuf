@@ -399,6 +399,7 @@ enum CompletedShape {
     ServerStream,
     ClientStream,
     Bidi,
+    LiveBidi,
 }
 
 #[derive(Clone, Copy)]
@@ -466,6 +467,7 @@ async fn response_after_complete_upload(
     shape: CompletedShape,
 ) -> Result<usize, Status> {
     let (client, server) = tokio::io::duplex(64 * 1024);
+    let (opened, headers) = tokio::sync::oneshot::channel();
     let peer = tokio::spawn(async move {
         let mut connection = h2::server::handshake(server).await.expect("peer handshake");
         let (request, mut respond) = connection
@@ -473,11 +475,13 @@ async fn response_after_complete_upload(
             .await
             .expect("client connection")
             .expect("request headers");
+        opened.send(()).ok();
         let handler = async move {
             let mut body = request.into_body();
             let mut request_bytes = 0;
             while let Some(chunk) = body.data().await {
                 let chunk = chunk.expect("request DATA");
+                assert!(!chunk.is_empty(), "END_STREAM belongs on the final payload");
                 request_bytes += chunk.len();
                 body.flow_control()
                     .release_capacity(chunk.len())
@@ -605,12 +609,22 @@ async fn response_after_complete_upload(
                 .expect("client-streaming response timed out")
                 .map(|response| inspect_unary_response(response, peer_body))
         }
-        CompletedShape::Bidi => {
-            let (sender, call) = channel.bidi::<HelloRequest, HelloReply>(
+        CompletedShape::Bidi | CompletedShape::LiveBidi => {
+            let (sender, mut call) = channel.bidi::<HelloRequest, HelloReply>(
                 "/helloworld.Greeter/StreamHello",
                 Request::new(()),
             );
-            tokio::time::timeout(Duration::from_secs(5), sender.send(HelloRequest::new()))
+            let mut message = HelloRequest::new();
+            if matches!(shape, CompletedShape::LiveBidi) {
+                // Open with a live sender, then fill a whole upload batch.
+                message.set_name("x".repeat(32 * 1024));
+                tokio::select! {
+                    result = headers => result.expect("request opened"),
+                    _ = &mut call => panic!("response before upload"),
+                    () = tokio::time::sleep(Duration::from_secs(5)) => panic!("request open timed out"),
+                }
+            }
+            tokio::time::timeout(Duration::from_secs(5), sender.send(message))
                 .await
                 .expect("queue request timed out")
                 .expect("queue request");
@@ -739,7 +753,11 @@ async fn completed_upload_honors_initial_ok_and_validates_later_status() {
 
 #[tokio::test]
 async fn half_closed_streaming_uploads_use_response_header_mapping() {
-    for shape in [CompletedShape::ClientStream, CompletedShape::Bidi] {
+    for shape in [
+        CompletedShape::ClientStream,
+        CompletedShape::Bidi,
+        CompletedShape::LiveBidi,
+    ] {
         let fallback = response_after_complete_upload(503, None, PeerBody::Hold, shape)
             .await
             .expect_err("HTTP error must fail");

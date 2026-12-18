@@ -176,17 +176,17 @@ impl OutBatch {
     }
 
     /// Hand whatever has accumulated to HTTP/2.
-    pub(crate) async fn flush(&mut self, send: &mut SendStream) -> Result<(), Status> {
-        if self.sink.is_empty() {
+    pub(crate) async fn flush(&mut self, send: &mut SendStream, end: bool) -> Result<(), Status> {
+        if self.sink.is_empty() && !end {
             return Ok(());
         }
         let frame = self
             .sink
             .take_reusing(std::mem::replace(&mut self.can_retain, true));
-        match send_frame_if_ready(send, frame, false, self.wire.send_buffer) {
+        match send_frame_if_ready(send, frame, end, self.wire.send_buffer) {
             ImmediateSend::Done(result) => result,
             ImmediateSend::Blocked(frame) => {
-                send_frame(send, frame, false, self.wire.send_buffer).await
+                send_frame(send, frame, end, self.wire.send_buffer).await
             }
         }
     }

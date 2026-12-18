@@ -373,6 +373,25 @@ async fn reached_sender_failure_preserves_status_and_logs_once() {
     }
 }
 
+#[tokio::test]
+async fn live_bidi_cancellation_while_a_sender_failure_waits_for_ack() {
+    let mut peer = Peer::new(false, false, false).await;
+    let (sender, mut call, handle) = upload(&peer.channel, true, Request::new(()));
+    tokio::select! {
+        result = &mut call => panic!("unexpected response {result:?}"),
+        () = peer.accepted() => {}
+    }
+    // Leave the call unpolled until the writer reaches the failure and
+    // closes the upload queue. Cancellation wins at the next poll, so the
+    // writer must also finish without an explicit acknowledgement.
+    bounded(sender.clone().fail(status(Code::InvalidArgument))).await;
+    bounded(sender.closed()).await;
+    handle.cancel();
+    let returned = bounded(call).await.expect_err("cancelled upload");
+    assert_eq!(returned.code(), Code::Cancelled);
+    assert_eq!(cancels(&peer.sink), 1);
+}
+
 #[derive(Debug)]
 struct FailedEncode(Arc<AtomicUsize>);
 

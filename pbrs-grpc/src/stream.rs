@@ -754,6 +754,12 @@ impl<T> Streaming<T> {
         }
     }
 
+    /// No sender, queued item or outstanding permit can contribute more
+    /// input. Application and wire streams must report EOF by polling.
+    pub(crate) fn channel_drained(&self) -> bool {
+        matches!(&self.source, Source::Channel(rx) if rx.is_closed() && rx.capacity() == rx.max_capacity())
+    }
+
     /// Reserve only the number of messages this source can supply in a burst.
     /// The buffer can grow if a channel refills concurrently.
     pub(crate) fn initial_batch_capacity(&self, burst: usize) -> usize {
@@ -1074,13 +1080,16 @@ mod tests {
             let permit = tx.tx.clone().reserve_owned().await.expect("spare slot");
             tx.close();
             assert!(stream.drain_closed_channel().is_none());
+            assert!(!stream.channel_drained());
             drop(permit);
+            assert_eq!(stream.channel_drained(), queued == 0);
             if queued == 5 {
                 exhaust_task_budget().await;
             }
             let items = stream.drain_closed_channel().expect("closed channel");
             assert_eq!(items.len(), queued);
             assert_eq!(items.capacity(), queued);
+            assert!(stream.channel_drained());
             for (i, item) in items.into_iter().enumerate() {
                 assert_eq!(text(&item.expect("message").message), i.to_string());
             }

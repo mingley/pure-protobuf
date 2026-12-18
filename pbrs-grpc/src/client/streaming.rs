@@ -571,7 +571,6 @@ async fn pump_outbound_budget<T: CodecMessage>(
     let channelz_entry = channelz_socket.and_then(crate::channelz::socket_entry);
     let rx = source.borrow_mut();
     let mut items = upload_batch(rx, pending.as_deref_mut());
-    let mut interactive = false;
     // A channel may refill during encoding and an application stream can
     // stay ready indefinitely. Bound total work across refills and flushes.
     let mut remaining = OutBatch::BURST;
@@ -597,11 +596,9 @@ async fn pump_outbound_budget<T: CodecMessage>(
             }
         }
         let mut batch_permit = crate::limits::BytePermit::empty();
-        let initial_taken = items.len();
-        if initial_taken > 1 {
-            interactive = false;
-        }
-        let mut seen_in_batch = initial_taken;
+        // A lone message may be waiting for a response before the caller
+        // can send again. Only give bulk producers a turn to refill.
+        let mut bulk = items.len() > 1;
         let mut yielded = false;
         loop {
             remaining = remaining.saturating_sub(items.len());
@@ -651,8 +648,10 @@ async fn pump_outbound_budget<T: CodecMessage>(
                 if let Some(entry) = &channelz_entry {
                     entry.add_messages(true, 1);
                 }
-                if batch.is_full() {
-                    if batch.flush(send).await.is_err() {
+                // Flush between queued messages. If the last one fills the
+                // batch, the final flush below can also send END_STREAM.
+                if ready_messages > 1 && batch.is_full() {
+                    if batch.flush(send, false).await.is_err() {
                         send.send_reset(Reason::INTERNAL_ERROR);
                         return PumpEnd::Reset;
                     }
@@ -667,35 +666,35 @@ async fn pump_outbound_budget<T: CodecMessage>(
                 send.send_reset(Reason::CANCEL);
                 return PumpEnd::Reset;
             }
-            if remaining == 0 || rx.producer_finished() {
+            if remaining == 0 || batch.is_full() || rx.producer_finished() {
                 break;
             }
-            let newly_drained = rx.try_recv_many(&mut items, remaining);
-            if newly_drained > 0 {
-                seen_in_batch += newly_drained;
-                interactive = false;
+            if rx.try_recv_many(&mut items, remaining) > 0 {
+                bulk = true;
                 continue;
             }
-            if !yielded && (seen_in_batch > 1 || !interactive) {
+            if bulk && !yielded {
                 yielded = true;
                 crate::wire::let_producer_catch_up().await;
-                let caught_up = rx.try_recv_many(&mut items, remaining);
-                if caught_up > 0 {
-                    seen_in_batch += caught_up;
-                    interactive = false;
+                if rx.try_recv_many(&mut items, remaining) > 0 {
                     continue;
-                }
-                if seen_in_batch == 1 {
-                    interactive = true;
                 }
             }
             break;
         }
-        // Full frames were flushed during encoding. Flush the remainder
-        // before releasing this burst's byte permit and awaiting more input.
-        if batch.flush(send).await.is_err() {
+        // The last channel item can carry END_STREAM. Retry handoffs
+        // publish EOF separately, after recording the complete upload.
+        let end = pending.is_none() && rx.channel_drained();
+        if batch.flush(send, end).await.is_err() {
             send.send_reset(Reason::INTERNAL_ERROR);
             return PumpEnd::Reset;
+        }
+        if end {
+            drop(batch_permit);
+            if let Some(tap) = tap {
+                tap.log_sequential_half_close();
+            }
+            return PumpEnd::HalfClosed;
         }
     }
 }
@@ -810,15 +809,16 @@ fn write_closed_upload<T: CodecMessage>(
     drop(ready);
     // The common single batch can be sent without flattening its segments
     // into another allocation. Preserve the full upload validation above.
-    let last = batch.take_frame();
-    let segment_count = queued.len() + last.as_ref().map_or(0, SegFrame::seg_count);
+    // Send END_STREAM with the last payload. Only an empty upload needs
+    // its own empty DATA frame.
+    let last = batch
+        .take_frame()
+        .unwrap_or_else(|| SegFrame::single(Bytes::new()));
+    let segment_count = queued.len() + last.seg_count();
     drop(batch);
-    let mut remaining = queued
-        .into_iter()
-        .chain(last.into_iter().flat_map(SegFrame::into_segments))
-        .enumerate();
+    let mut remaining = queued.into_iter().chain(last.into_segments()).enumerate();
     while let Some((sent_segments, seg)) = remaining.next() {
-        match send.try_send_data(seg, false) {
+        match send.try_send_data(seg, sent_segments + 1 == segment_count) {
             Ok(Ok(())) => {}
             Ok(Err(err)) => {
                 if err.is_remote() && err.is_reset() && err.reason() == Some(Reason::NO_ERROR) {
@@ -841,15 +841,6 @@ fn write_closed_upload<T: CodecMessage>(
                 }));
             }
         }
-    }
-    if let Err(err) = send.send_data(Bytes::new(), true) {
-        if err.is_remote() && err.is_reset() && err.reason() == Some(Reason::NO_ERROR) {
-            return Ok(ClosedUpload::PeerFinished);
-        }
-        return Ok(ClosedUpload::TransportFailed {
-            status: Status::from_h2_send(err),
-            permit,
-        });
     }
     if let Some(tap) = tap {
         tap.log_half_close();
@@ -1143,16 +1134,16 @@ where
     ))
 }
 
-/// Build the partial-upload wait inside this function so the caller stores a pointer.
+/// Box the independent upload so its state stays out of the call future.
 #[inline(never)]
 #[allow(
     clippy::too_many_arguments,
-    reason = "build the cold encoded-upload future from the existing transport and call state"
+    reason = "build an upload from the opened transport and call state"
 )]
-fn box_bidi_rest<Req, Resp>(
+fn box_bidi_upload<Req, Resp>(
     resp_fut: backend::ResponseFuture,
     send_stream: backend::SendStream,
-    rest: EncodedUpload,
+    upload: BidiUpload<Req>,
     cancel_rx: crate::rpc_cancel::RpcCancel,
     wire: Wire,
     tap: Option<CallLogger>,
@@ -1166,41 +1157,7 @@ where
     Box::pin(run_bidi_live(
         resp_fut,
         send_stream,
-        BidiUpload::<Req>::Encoded(rest),
-        |_| {},
-        cancel_rx,
-        wire,
-        tap,
-        deadline,
-        socket,
-    ))
-}
-
-/// Build the live upload inside this function so the caller stores a pointer.
-#[inline(never)]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "build the cold live-upload future from the existing transport and call state"
-)]
-fn box_bidi_live<Req, Resp>(
-    resp_fut: backend::ResponseFuture,
-    send_stream: backend::SendStream,
-    rx: Streaming<Req>,
-    cancel_rx: crate::rpc_cancel::RpcCancel,
-    wire: Wire,
-    tap: Option<CallLogger>,
-    deadline: Option<tokio::time::Instant>,
-    budget: ByteBudgetTracker,
-    socket: Option<crate::channelz::SocketId>,
-) -> BidiFut<Resp>
-where
-    Req: CodecMessage + Send + 'static,
-    Resp: CodecMessage + Send + 'static,
-{
-    Box::pin(run_bidi_live(
-        resp_fut,
-        send_stream,
-        BidiUpload::Messages { rx, budget },
+        upload,
         |_| {},
         cancel_rx,
         wire,
@@ -1289,91 +1246,6 @@ where
     }
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "dispatch the opened stream with its upload, cancellation, deadline, and resource state"
-)]
-async fn run_bidi<Req, Resp>(
-    resp_fut: backend::ResponseFuture,
-    mut send_stream: backend::SendStream,
-    mut rx: Streaming<Req>,
-    cancel_rx: crate::rpc_cancel::RpcCancel,
-    wire: Wire,
-    tap: Option<CallLogger>,
-    deadline: Option<tokio::time::Instant>,
-    budget: ByteBudgetTracker,
-    socket: Option<crate::channelz::SocketId>,
-) -> Result<Response<Streaming<Resp>>, Status>
-where
-    Req: CodecMessage + Send + 'static,
-    Resp: CodecMessage + Send + 'static,
-{
-    // A closed producer can still be blocked on HTTP/2 request credit.
-    // Bypass the independent upload pump only when every byte queues here.
-    if rx.producer_finished() {
-        // The messages are already queued. Writing them before the first
-        // await keeps the upload state machine out of the call future when
-        // they fit in the HTTP/2 send buffer.
-        if let Some(items) = rx.drain_closed_channel() {
-            match write_closed_upload(&mut send_stream, items, wire, &budget, &tap, socket) {
-                Ok(ClosedUpload::Sent | ClosedUpload::PeerFinished) if deadline.is_none() => {
-                    let ready = wait_ready_bidi_http(resp_fut, send_stream, cancel_rx).await;
-                    return finish_ready_bidi(ready, wire, tap, socket);
-                }
-                Ok(ClosedUpload::Sent | ClosedUpload::PeerFinished) => {
-                    return box_bidi_deadline(
-                        resp_fut,
-                        send_stream,
-                        cancel_rx,
-                        wire,
-                        tap,
-                        deadline,
-                        socket,
-                    )
-                    .await;
-                }
-                Ok(ClosedUpload::Rest(rest)) => {
-                    return box_bidi_rest::<Req, Resp>(
-                        resp_fut,
-                        send_stream,
-                        rest,
-                        cancel_rx,
-                        wire,
-                        tap,
-                        deadline,
-                        socket,
-                    )
-                    .await;
-                }
-                Ok(ClosedUpload::TransportFailed { status, permit }) => {
-                    return Err(closed_upload_transport_failure(
-                        resp_fut,
-                        &mut send_stream,
-                        &cancel_rx,
-                        deadline,
-                        status,
-                        permit,
-                        tap.as_ref(),
-                    ));
-                }
-                Err(status) => return Err(status),
-            }
-        }
-    }
-    box_bidi_live(
-        resp_fut,
-        send_stream,
-        rx,
-        cancel_rx,
-        wire,
-        tap,
-        deadline,
-        budget,
-        socket,
-    )
-    .await
-}
-
 /// Closed uploads that exceed the send buffer need the same independent
 /// response and upload lifetimes as a live producer. Fully queued uploads
 /// continue to use the smaller, task-free header wait.
@@ -1393,27 +1265,23 @@ async fn pump_encoded_rest(
     tap: Option<&CallLogger>,
 ) -> PumpEnd {
     let EncodedUpload { segments, permit } = rest;
-    let result = async {
-        for segment in segments {
-            crate::wire::send::send_bytes(send, segment, false, wire.send_buffer).await?;
-        }
-        send.send_data(Bytes::new(), true)
-            .map_err(Status::from_h2_send)
-    }
-    .await;
-    drop(permit);
-    match result {
-        Ok(()) => {
-            if let Some(tap) = tap {
-                tap.log_half_close();
-            }
-            PumpEnd::HalfClosed
-        }
-        Err(_) => {
+    let mut remaining = segments.into_iter();
+    while let Some(segment) = remaining.next() {
+        let end = remaining.len() == 0;
+        if crate::wire::send::send_bytes(send, segment, end, wire.send_buffer)
+            .await
+            .is_err()
+        {
+            drop(permit);
             send.send_reset(Reason::INTERNAL_ERROR);
-            PumpEnd::Reset
+            return PumpEnd::Reset;
         }
     }
+    drop(permit);
+    if let Some(tap) = tap {
+        tap.log_half_close();
+    }
+    PumpEnd::HalfClosed
 }
 
 #[allow(
@@ -1440,8 +1308,7 @@ where
     // The Call deadline does not set cancel_rx (`is_cancelled` is not
     // deadline). Watch the same Instant here so a Ready DEADLINE_EXCEEDED
     // Call does not leave SendStream parked on a watch that never fires.
-    let (fail_tx, mut fail_rx) = tokio::sync::oneshot::channel();
-    let (hold_tx, hold_rx) = tokio::sync::oneshot::channel::<()>();
+    let (fail_tx, fail_rx) = tokio::sync::oneshot::channel();
     let (completed_tx, mut completed_rx) = tokio::sync::oneshot::channel::<()>();
     let pump_tap = tap.clone();
     #[cfg(feature = "copy-counts")]
@@ -1516,11 +1383,12 @@ where
                     // Hold RST until the Call takes this status. RST first
                     // and resp_fut surfaces CANCEL as UNAVAILABLE
                     // ("stream no longer needed") on the same poll.
-                    fail_tx.send(status).ok();
+                    let (ack, received) = tokio::sync::oneshot::channel();
+                    fail_tx.send((status, ack)).ok();
                     // A selected failure is logged by the Call before it
                     // acknowledges. If the Call finished or was dropped, the
                     // pump owns the pending event before it resets the stream.
-                    if hold_rx.await.is_err() {
+                    if received.await.is_err() {
                         if let Some(tap) = &tap {
                             tap.log_pending_streaming_sender_failure();
                         }
@@ -1571,7 +1439,9 @@ where
         tokio::pin!(until_deadline);
         let cancelled = cancel_rx;
         let mut fail_done = false;
-        let mut hold_tx = Some(hold_tx);
+        // Drop any unselected failure and its acknowledgement before
+        // joining the writer, which may already be waiting for that ack.
+        let mut fail_rx = fail_rx;
         loop {
             tokio::select! {
                 biased;
@@ -1579,16 +1449,14 @@ where
                 _ = cancelled.wait() => break (Err(Status::cancelled()), false),
                 status = &mut fail_rx, if !fail_done => {
                     match status {
-                        Ok(status) => {
+                        Ok((status, ack)) => {
                             // Fix deadline preference before calling the sink:
                             // the callback must not change the selected status.
                             let result = prefer_deadline(Err(status), deadline);
                             if let Some(tap) = &tap {
                                 tap.log_pending_streaming_sender_failure();
                             }
-                            if let Some(hold_tx) = hold_tx.take() {
-                                hold_tx.send(()).ok();
-                            }
+                            ack.send(()).ok();
                             break (result, true);
                         }
                         Err(_) => fail_done = true,
@@ -2809,79 +2677,74 @@ impl super::Channel {
                 drop(channel);
                 drop(user_agent);
                 drop(md);
-                // The common case is a closed upload and no deadline. Await
-                // only that small wait here so the call future does not also
-                // carry the colder upload state machines.
+                // A closed producer can still be blocked on HTTP/2 credit.
+                // Only fully queued uploads can skip the independent writer.
                 let mut rx = rx;
-                let bidi_result = if deadline.is_none() && rx.producer_finished() {
-                    if let Some(items) = rx.drain_closed_channel() {
-                        match write_closed_upload(
-                            &mut send,
-                            items,
-                            wire,
-                            &budget,
-                            &tap,
-                            channelz_socket,
-                        ) {
-                            Ok(ClosedUpload::Sent | ClosedUpload::PeerFinished) => {
-                                let ready =
-                                    wait_ready_bidi_http(resp_fut, send, cancel_rx.clone()).await;
-                                finish_ready_bidi(ready, wire, tap.clone(), channelz_socket)
-                            }
-                            Ok(ClosedUpload::Rest(rest)) => {
-                                box_bidi_rest::<Req, Resp>(
-                                    resp_fut,
-                                    send,
-                                    rest,
-                                    cancel_rx.clone(),
-                                    wire,
-                                    tap.clone(),
-                                    deadline,
-                                    channelz_socket,
-                                )
-                                .await
-                            }
-                            Ok(ClosedUpload::TransportFailed { status, permit }) => {
-                                Err(closed_upload_transport_failure(
-                                    resp_fut,
-                                    &mut send,
-                                    &cancel_rx,
-                                    deadline,
-                                    status,
-                                    permit,
-                                    tap.as_ref(),
-                                ))
-                            }
-                            Err(status) => Err(status),
+                let bidi_result = if let Some(items) = rx.drain_closed_channel() {
+                    match write_closed_upload(
+                        &mut send,
+                        items,
+                        wire,
+                        &budget,
+                        &tap,
+                        channelz_socket,
+                    ) {
+                        Ok(ClosedUpload::Sent | ClosedUpload::PeerFinished)
+                            if deadline.is_none() =>
+                        {
+                            let ready =
+                                wait_ready_bidi_http(resp_fut, send, cancel_rx.clone()).await;
+                            finish_ready_bidi(ready, wire, tap.clone(), channelz_socket)
                         }
-                    } else {
-                        // Cold: the upload is not a closed channel. Box it so
-                        // the call future's hot state does not include it.
-                        Box::pin(run_bidi(
-                            resp_fut,
-                            send,
-                            rx,
-                            cancel_rx.clone(),
-                            wire,
-                            tap.clone(),
-                            deadline,
-                            budget.clone(),
-                            channelz_socket,
-                        ))
-                        .await
+                        Ok(ClosedUpload::Sent | ClosedUpload::PeerFinished) => {
+                            box_bidi_deadline(
+                                resp_fut,
+                                send,
+                                cancel_rx.clone(),
+                                wire,
+                                tap.clone(),
+                                deadline,
+                                channelz_socket,
+                            )
+                            .await
+                        }
+                        Ok(ClosedUpload::Rest(rest)) => {
+                            box_bidi_upload::<Req, Resp>(
+                                resp_fut,
+                                send,
+                                BidiUpload::Encoded(rest),
+                                cancel_rx.clone(),
+                                wire,
+                                tap.clone(),
+                                deadline,
+                                channelz_socket,
+                            )
+                            .await
+                        }
+                        Ok(ClosedUpload::TransportFailed { status, permit }) => {
+                            Err(closed_upload_transport_failure(
+                                resp_fut,
+                                &mut send,
+                                &cancel_rx,
+                                deadline,
+                                status,
+                                permit,
+                                tap.as_ref(),
+                            ))
+                        }
+                        Err(status) => Err(status),
                     }
                 } else {
-                    Box::pin(run_bidi(
+                    box_bidi_upload(
                         resp_fut,
                         send,
-                        rx,
+                        BidiUpload::Messages { rx, budget },
                         cancel_rx.clone(),
                         wire,
                         tap.clone(),
                         deadline,
-                        budget,
                         channelz_socket,
-                    ))
+                    )
                     .await
                 };
                 load.observe_headers(&bidi_result);
