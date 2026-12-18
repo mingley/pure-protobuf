@@ -832,7 +832,9 @@ fn uniform_bytes(tag: u8, wire: &[u8], verify: bool) -> Option<(usize, ByteRun)>
     };
     let (prefix, len) = header;
     let width = prefix + len;
-    let n = if prefix == 2 {
+    let n = if len == 0 {
+        empty_run(wire, tag)
+    } else if prefix == 2 {
         wire.chunks_exact(width)
             .take_while(|chunk| chunk[..2] == wire[..2])
             .count()
@@ -846,7 +848,7 @@ fn uniform_bytes(tag: u8, wire: &[u8], verify: bool) -> Option<(usize, ByteRun)>
         return None;
     }
     let payload = &wire[prefix..end];
-    if verify && simdutf8::basic::from_utf8(payload).is_err() {
+    if verify && len != 0 && simdutf8::basic::from_utf8(payload).is_err() {
         return None;
     }
     Some((end, ByteRun::fixed(&wire[..end], prefix, width, n)))
