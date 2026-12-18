@@ -2,23 +2,34 @@
 
 use super::byte_run::ArrayItems;
 use super::{FieldKind, MsgData, RawArrayInner, RawMapInner, UpbGetMessagePtr};
-use crate::internal::Private;
+use crate::internal::{MatcherEq, Private, SealedInternal};
 use std::collections::HashMap;
 use std::ptr;
 
+// Google's proto_eq matcher ignores unknown fields at every depth.
+impl<T: UpbGetMessagePtr + SealedInternal + std::fmt::Debug> MatcherEq for T {
+    fn matches(&self, other: &Self) -> bool {
+        compare::<false, _>(self, other)
+    }
+}
+
 pub(super) fn equal<T: UpbGetMessagePtr>(a: &T, b: &T) -> bool {
-    messages(
+    compare::<true, _>(a, b)
+}
+
+fn compare<const CHECK_UNKNOWN: bool, T: UpbGetMessagePtr>(a: &T, b: &T) -> bool {
+    messages::<CHECK_UNKNOWN>(
         a.get_ptr(Private).data(),
         b.get_ptr(Private).data(),
         crate::RECURSION_LIMIT,
     )
 }
 
-fn messages(a: &MsgData, b: &MsgData, remaining: u32) -> bool {
+fn messages<const CHECK_UNKNOWN: bool>(a: &MsgData, b: &MsgData, remaining: u32) -> bool {
     let Some(depth) = remaining.checked_sub(1) else {
         return false;
     };
-    if a.unknown != b.unknown {
+    if CHECK_UNKNOWN && a.unknown != b.unknown {
         return false;
     }
     // A view of an absent submessage has no slots. A freshly allocated
@@ -40,11 +51,11 @@ fn messages(a: &MsgData, b: &MsgData, remaining: u32) -> bool {
                 .zip(b.string_bytes(&right))
                 .is_some_and(|(x, y)| x == y);
         }
-        values(left, right, depth)
+        values::<CHECK_UNKNOWN>(left, right, depth)
     })
 }
 
-fn values(a: FieldKind, b: FieldKind, depth: u32) -> bool {
+fn values<const CHECK_UNKNOWN: bool>(a: FieldKind, b: FieldKind, depth: u32) -> bool {
     use FieldKind::*;
     match (a, b) {
         (Empty, Empty) => true,
@@ -60,15 +71,12 @@ fn values(a: FieldKind, b: FieldKind, depth: u32) -> bool {
         // SAFETY: only live slots reached from the two borrowed generated
         // messages enter this module. Their arenas retain nested headers.
         (Bytes(_) | Inline(_), Bytes(_) | Inline(_)) => a.string_bytes() == b.string_bytes(),
-        (Msg(a), Msg(b)) => {
-            unsafe { a.as_ref().zip(b.as_ref()) }.is_some_and(|(a, b)| messages(a, b, depth))
-        }
-        (Map(a), Map(b)) => {
-            unsafe { a.as_ref().zip(b.as_ref()) }.is_some_and(|(a, b)| maps(a, b, depth))
-        }
-        (Repeated(a), Repeated(b)) => {
-            unsafe { a.as_ref().zip(b.as_ref()) }.is_some_and(|(a, b)| arrays(a, b, depth))
-        }
+        (Msg(a), Msg(b)) => unsafe { a.as_ref().zip(b.as_ref()) }
+            .is_some_and(|(a, b)| messages::<CHECK_UNKNOWN>(a, b, depth)),
+        (Map(a), Map(b)) => unsafe { a.as_ref().zip(b.as_ref()) }
+            .is_some_and(|(a, b)| maps::<CHECK_UNKNOWN>(a, b, depth)),
+        (Repeated(a), Repeated(b)) => unsafe { a.as_ref().zip(b.as_ref()) }
+            .is_some_and(|(a, b)| arrays::<CHECK_UNKNOWN>(a, b, depth)),
         // Opening a mutable collection or clearing it does not set presence.
         (Map(m), Empty) | (Empty, Map(m)) => {
             unsafe { m.as_ref() }.is_none_or(|map| map.entries.borrow().is_empty())
@@ -80,7 +88,7 @@ fn values(a: FieldKind, b: FieldKind, depth: u32) -> bool {
     }
 }
 
-fn arrays(a: &RawArrayInner, b: &RawArrayInner, depth: u32) -> bool {
+fn arrays<const CHECK_UNKNOWN: bool>(a: &RawArrayInner, b: &RawArrayInner, depth: u32) -> bool {
     let len = a.items.len();
     len == b.items.len()
         && (0..len).all(|index| {
@@ -88,7 +96,7 @@ fn arrays(a: &RawArrayInner, b: &RawArrayInner, depth: u32) -> bool {
             // hold either guard across a nested comparison.
             match (item(&a.items, index), item(&b.items, index)) {
                 (Some(Item::Bytes(a)), Some(Item::Bytes(b))) => a == b,
-                (Some(Item::Slot(a)), Some(Item::Slot(b))) => values(a, b, depth),
+                (Some(Item::Slot(a)), Some(Item::Slot(b))) => values::<CHECK_UNKNOWN>(a, b, depth),
                 _ => false,
             }
         })
@@ -114,7 +122,7 @@ fn item(items: &ArrayItems, index: usize) -> Option<Item<'_>> {
     })
 }
 
-fn maps(a: &RawMapInner, b: &RawMapInner, depth: u32) -> bool {
+fn maps<const CHECK_UNKNOWN: bool>(a: &RawMapInner, b: &RawMapInner, depth: u32) -> bool {
     let mut children = Vec::new();
     {
         let left = a.entries.borrow();
@@ -146,12 +154,12 @@ fn maps(a: &RawMapInner, b: &RawMapInner, depth: u32) -> bool {
             // here, then release both maps before visiting child messages.
             match (*a, b) {
                 (FieldKind::Msg(a), FieldKind::Msg(b)) => children.push((a, b)),
-                _ if !values(*a, b, depth) => return false,
+                _ if !values::<CHECK_UNKNOWN>(*a, b, depth) => return false,
                 _ => {}
             }
         }
     }
     children
         .into_iter()
-        .all(|(a, b)| values(FieldKind::Msg(a), FieldKind::Msg(b), depth))
+        .all(|(a, b)| values::<CHECK_UNKNOWN>(FieldKind::Msg(a), FieldKind::Msg(b), depth))
 }

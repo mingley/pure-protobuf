@@ -34,6 +34,7 @@ License: BSD-3 (see `LICENSE`). Source: `github.com/protocolbuffers/protobuf`.
 | `conformance/failure_list_rust_upb.txt` | rust_upb recommended skips |
 | `rust/test/*.proto` | unittest protos those shared tests compile |
 | `rust-tests/shared/` | Google rust shared tests (source) |
+| `rust/gtest_matchers_impl.rs` | Upstream Rust `proto_eq` matcher for the shared consumer tests |
 
 The full protobuf tree (C++/upb needed to build the runner) is not in git
 (~115 MiB). Fetch it:

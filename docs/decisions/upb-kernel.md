@@ -398,14 +398,10 @@ inputs.
 
 **Black-box portable (run unmodified — UK-11):**
 
-- `rust/test/shared/*` — the kernel-independent suites, already vendored in
-  `rust_out_shared/tests` (19 crates, 233 tests): accessors (incl. proto3,
-  map, repeated), bad_names, child_parent, edition2023, enum,
-  fields_with_imported_types, import_public, message_copy_merge,
-  message_generics, nested_types, package, proto_macro, serialization,
-  simple_nested, threading, utf8.
-- `rust/test/shared/extensions_test.rs` — portable once UK-08 + CG-14 land
-  (a license-only stub at the v35.1 pin; no runnable extension cases).
+- The [shared Rust suites](../codegen-compatibility.md#local-execution)
+  include ordinary byte accessors for `ctype=CORD` and Google's Rust
+  `proto_eq` matcher.
+- `rust/test/shared/extensions_test.rs` contains no cases at v35.1.
 - Official conformance suites (binary, JSON, text) via the UK-12 testee.
 - `rust/test/upb/*` **behavioral** cases, where they assert through the public
   Rust API rather than FFI (triage per file at UK-11; e.g. text/JSON behavior
@@ -426,11 +422,8 @@ inputs.
 
 **Not applicable at all (documented, not ported):**
 
-- `gtest_matchers_test.rs` (needs `protobuf_gtest_matchers`; skipped per
-  `tests/google_shared.rs`).
 - `no_internal_access_test.rs` (asserts `__internal == ()`; ours is
   deliberately a module — `docs/upb.md`).
-- `ctype_cord_test.rs` (C++ cord/STRING_PIECE storage; ordinary strings here).
 - `package_disambiguation_test.rs` (empty upstream).
 - cpp-kernel-only suites under `rust/test/cpp/` (different kernel by
   definition; shared-behavior overlap already covered).

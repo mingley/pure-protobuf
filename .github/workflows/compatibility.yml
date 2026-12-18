@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 jobs:
-  # Run 19 original Google shared suites plus the local arena recursion suite.
+  # Run 21 original Google shared suites plus the local arena recursion suite.
   # against protoc --rust_out kernel=upb and pure-protobuf (pbrs) runtime.
   shared-consumers:
     runs-on: ubuntu-latest
@@ -40,7 +40,7 @@ jobs:
           key: pinned-protoc-${{ runner.os }}-${{ hashFiles('vendor/google/PIN', 'vendor/google/SHA') }}
       - name: Build pinned protoc
         run: ./scripts/build-pinned-protoc.sh
-      - name: Run shared consumer tests (19 upstream + 1 local)
+      - name: Run shared consumer tests (21 upstream + 1 local)
         env:
           PROTOC: ${{ github.workspace }}/target/pinned-protoc-build/protoc
         run: ./scripts/test-rust-out-shared.sh

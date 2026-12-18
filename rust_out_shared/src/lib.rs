@@ -1,8 +1,8 @@
 //! Official `protoc --rust_out` (kernel=upb) linked as `protobuf` → pbrs.
 //!
 //! Runs `third_party/protobuf/rust/test/shared/*.rs` as-is. Skipped (docs/status.md):
-//! ctype_cord_test, gtest_matchers_test, no_internal_access_test,
-//! package_disambiguation_test, extensions_test (edition 2024).
+//! no_internal_access_test,
+//! package_disambiguation_test and extensions_test (empty at v35.1).
 //! Not compiled: proto! `#[cfg(bzl)]` qualified paths (no `--cfg=bzl`).
 //! edition2023 `str_view` is ordinary string (upb; cpp VIEW skipped).
 

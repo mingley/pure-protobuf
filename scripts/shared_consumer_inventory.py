@@ -7,16 +7,15 @@ import tomllib
 
 UPSTREAM_SUITES = (
     "accessors_map_test", "accessors_proto3_test", "accessors_repeated_test",
-    "accessors_test", "bad_names_test", "child_parent_test", "edition2023_test",
-    "enum_test", "fields_with_imported_types_test", "import_public_test",
-    "message_copy_merge_test", "message_generics_test", "nested_types_test",
+    "accessors_test", "bad_names_test", "child_parent_test", "ctype_cord_test",
+    "edition2023_test", "enum_test", "fields_with_imported_types_test", "gtest_matchers_test",
+    "import_public_test", "message_copy_merge_test", "message_generics_test", "nested_types_test",
     "package_test", "proto_macro_test", "serialization_test", "simple_nested_test",
     "threading_test", "utf8_test",
 )
 LOCAL_SUITES = ("arena_recursion",)
 EXCLUDED_UPSTREAM_SUITES = (
-    "ctype_cord_test", "extensions_test", "gtest_matchers_test",
-    "no_internal_access_test", "package_disambiguation_test",
+    "extensions_test", "no_internal_access_test", "package_disambiguation_test",
 )
 EXPECTED_SUITES = UPSTREAM_SUITES + LOCAL_SUITES
 EXPECTED_PATHS = {name: f"tests/{name}.rs" for name in EXPECTED_SUITES}

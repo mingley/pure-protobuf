@@ -114,19 +114,30 @@ class SharedConsumerInventoryTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "upstream"):
                     validate_inventory(root, upstream)
 
-    def test_actual_ci_twenty_suite_log_passes_without_dropping_local_cases(self):
-        log = Path(__file__).parent / "fixtures/shared-consumer-20-suites.log"
-        crates = parse_results(log.read_text())
-        validate_results(crates)
-        self.assertEqual(len(crates), 20)
-        self.assertEqual(sum(result[1] for result in crates.values()), 248)
-        self.assertEqual(crates["arena_recursion"], ("ok", 15, 0))
-        run = subprocess.run(
-            [sys.executable, str(SCRIPT), str(log), "--require-inventory"],
-            capture_output=True, text=True, check=True,
-        )
-        self.assertIn("__CRATES_COUNT__=20", run.stdout)
-        self.assertIn("__TOTAL_PASSED__=248", run.stdout)
+    def test_old_ci_log_requires_new_consumers(self):
+        log = (Path(__file__).parent / "fixtures/shared-consumer-20-suites.log").read_text()
+        old = parse_results(log)
+        self.assertEqual(len(old), 20)
+        self.assertEqual(sum(result[1] for result in old.values()), 248)
+        self.assertEqual(old["arena_recursion"], ("ok", 15, 0))
+        with self.assertRaisesRegex(ValueError, "ctype_cord_test.*gtest_matchers_test"):
+            validate_results(old)
+
+        # Keep the historical CI log intact. Add the two new Cargo records
+        # to check that both upstream consumers are required for a pass.
+        for name, count in (("ctype_cord_test", 1), ("gtest_matchers_test", 5)):
+            log += f"Running tests/{name}.rs (target/{name})\n"
+            log += f"test result: ok. {count} passed; 0 failed\n"
+        validate_results(parse_results(log))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cargo.log"
+            path.write_text(log)
+            run = subprocess.run(
+                [sys.executable, str(SCRIPT), str(path), "--require-inventory"],
+                capture_output=True, text=True, check=True,
+            )
+        self.assertIn("__CRATES_COUNT__=22", run.stdout)
+        self.assertIn("__TOTAL_PASSED__=254", run.stdout)
 
     def test_wrong_identity_or_empty_failed_suite_never_qualifies(self):
         valid = {name: ("ok", 1, 0) for name in EXPECTED_SUITES}

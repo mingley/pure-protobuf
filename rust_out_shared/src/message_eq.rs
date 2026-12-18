@@ -146,3 +146,25 @@ fn singular_strings_and_bytes_copy_only_the_live_values() {
         assert_eq!(copy.serialize().unwrap(), encoded);
     }
 }
+
+#[test]
+fn matcher_ignores_unknowns_through_map_repeated_and_singular_children() {
+    use crate::unittest_rust_proto::test_all_types::NestedMessage;
+    use pbrs::__internal::MatcherEq;
+
+    fn example(known: u8, unknown: u8) -> TestMap {
+        let child = NestedMessage::parse(&[0x08, known, 0x50, unknown]).unwrap();
+        let mut value = TestAllTypes::new();
+        value.set_optional_nested_message(child.clone());
+        value.repeated_nested_message_mut().push(child);
+        let mut map = TestMap::new();
+        map.map_int32_all_types_mut().insert(1, value);
+        map
+    }
+
+    let left = example(7, 1);
+    let right = example(7, 2);
+    assert!(left.matches(&right));
+    assert!(!message_eq(&left, &right));
+    assert!(!left.matches(&example(8, 1)));
+}

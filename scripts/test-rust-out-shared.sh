@@ -54,15 +54,14 @@ echo "Runtime target:         pbrs v$PBRS_VERSION (remapped as protobuf) @ $REPO
 echo "Generator flags:        --rust_out with --rust_opt=experimental-codegen=enabled,kernel=upb"
 echo "------------------------------------------------------------"
 
-# Ensure upstream protobuf source is fetched if missing
-if [[ ! -d "$ROOT/third_party/protobuf/rust/test" ]]; then
-  echo "Fetching pinned upstream protobuf source..."
-  "$ROOT/scripts/fetch-protobuf.sh"
-fi
-
-# One inventory distinguishes original upstream suites from local regressions.
-# Both disk contents and executed suite identities must match it exactly.
+# Verify the checkout even when cached. The matcher and both test bodies
+# must be byte-identical to the same pinned Google sources.
+"$ROOT/scripts/fetch-protobuf.sh"
 SHARED_DIR="$ROOT/third_party/protobuf/rust/test/shared"
+cmp "$ROOT/vendor/google/rust/gtest_matchers_impl.rs" "$ROOT/third_party/protobuf/rust/gtest_matchers_impl.rs"
+cmp "$ROOT/vendor/google/rust-tests/shared/gtest_matchers_test.rs" "$SHARED_DIR/gtest_matchers_test.rs"
+cmp "$ROOT/rust_out_shared/tests/ctype_cord_test.rs" "$SHARED_DIR/ctype_cord_test.rs"
+
 python3 "$ROOT/scripts/shared_consumer_inventory.py" --root "$ROOT" --upstream "$SHARED_DIR"
 EXPECTED_COUNT="$(python3 "$ROOT/scripts/shared_consumer_inventory.py" --count)"
 
@@ -117,12 +116,6 @@ echo "============================================================"
 echo " Documented Skipped Files & Exclusions"
 echo "============================================================"
 cat << 'SKIPS'
-  - ctype_cord_test.rs:
-      Owner: Kernel. Reason: Google C++ Cord string type (ctype=CORD); internal C++ rope.
-      Task: N/A (kernel-layout exclusion, not missing application behavior; cord fields use ProtoString/ProtoBytes).
-  - gtest_matchers_test.rs:
-      Owner: Test Infra. Reason: protobuf_gtest_matchers internal C++ test framework integration.
-      Task: N/A (tests C++ matcher plumbing, not the application trait API).
   - no_internal_access_test.rs:
       Owner: Kernel. Reason: Asserts __internal == (); pbrs uses a module with SealedInternal trait.
       Task: N/A (excluded by design; sealed module pattern).
@@ -131,7 +124,7 @@ cat << 'SKIPS'
       Task: N/A (no tests present).
   - extensions_test.rs:
       Owner: Codegen. Reason: Pinned v35.1 license-only stub; typed Edition 2024 extension support is tracked separately.
-      Task: CG-13, CG-14 (pending Edition 2024 descriptor/extension support).
+      Task: N/A (no tests present).
   - edition2023 str_view cpp VIEW:
       Owner: Codegen. Reason: C++ string_view (pb.cpp.string_type=VIEW); tested as standard string.
       Task: N/A (C++-specific layout; application view API covered via as_view()/ProtoStr).
@@ -148,7 +141,7 @@ echo "============================================================"
 echo "  Crates tested: $CRATES_COUNT / $EXPECTED_COUNT"
 echo "  Total passed:  $TOTAL_PASSED"
 echo "  Total failed:  $TOTAL_FAILED"
-echo "  Exclusions documented: 7 (5 files + 2 scoped; each with owner/reason/task)"
+echo "  Exclusions documented: 5 (3 files + 2 scoped; each with owner/reason/task)"
 echo "============================================================"
 
 if [[ "$TEST_STATUS" -ne 0 || "$TOTAL_FAILED" -gt 0 ]]; then
@@ -166,5 +159,5 @@ if [[ "$CRATES_COUNT" -ne "$EXPECTED_COUNT" ]]; then
   exit 1
 fi
 
-echo "SUCCESS: All $EXPECTED_COUNT suites passed against pbrs (19 upstream + 1 local regression)."
+echo "SUCCESS: All $EXPECTED_COUNT suites passed against pbrs."
 exit 0

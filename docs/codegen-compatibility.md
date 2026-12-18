@@ -100,7 +100,7 @@ the `protobuf-tonic` codec and disabling stubs.
 | Consumers | Coverage |
 | --- | --- |
 | [Native bindings](../tests/google_shared.rs) | 38 local behavior tests via `cargo test --locked -p pbrs --test google_shared`. |
-| [Google-generated types](../rust_out_shared) | 233 tests in 19 upstream suites plus 15 local [recursion tests](../rust_out_shared/tests/arena_recursion.rs). See the [verification record](status.md#protobuf-compatibility). |
+| [Google-generated types](../rust_out_shared) | 239 tests in 21 upstream suites plus 15 local [recursion tests](../rust_out_shared/tests/arena_recursion.rs). See the [verification record](status.md#protobuf-compatibility). |
 
 The shared suites exercise proto2, proto3 and Edition 2023 accessors,
 views and mutators, `proto!`, maps, enums, repeated fields, UTF-8, wire
@@ -126,8 +126,16 @@ output under `OUT_DIR`. The test harness exposes `pbrs` as `protobuf`.
 The [runner](../scripts/test-rust-out-shared.sh) checks the [shim](../grpc_remap/protobuf-shim),
 prints the repository revision and records each integration suite.
 The [inventory](../scripts/shared_consumer_inventory.py) checks upstream
-and local suite names. The [report](../scripts/shared_consumer_report.py)
+and local suite names. The runner verifies the [Rust matcher](../vendor/google/rust/gtest_matchers_impl.rs)
+and both the Cord and matcher tests byte for byte against the pinned checkout. The [report](../scripts/shared_consumer_report.py)
 rejects missing, unexpected, duplicate, empty or failing suites.
+
+The [Cord test](../rust_out_shared/tests/ctype_cord_test.rs) checks
+presence and byte access. It uses ordinary Rust bytes. Google's
+[`proto_eq` tests](../vendor/google/rust-tests/shared/gtest_matchers_test.rs)
+exercise owned messages, mutable proxies and views. The matcher ignores
+unknown fields, including those inside child messages. `pbrs::message_eq`
+compares retained unknown fields in order.
 
 ### Automated CI workflow
 
@@ -159,13 +167,11 @@ lifetime checks.
 
 ## 5. Shared test exclusions
 
-The [inventory](../scripts/shared_consumer_inventory.py) excludes five
+The [inventory](../scripts/shared_consumer_inventory.py) excludes three
 files under Google's `rust/test/shared` at v35.1.
 
 | File | Reason |
 | --- | --- |
-| `ctype_cord_test.rs` | The kernel uses ordinary strings and bytes for C++ `CORD` fields. |
-| `gtest_matchers_test.rs` | Requires the separate `protobuf_gtest_matchers` library. |
 | `no_internal_access_test.rs` | Expects `__internal == ()`. Generated code here uses a module with sealed traits. |
 | `package_disambiguation_test.rs` | Contains no test cases. |
 | `extensions_test.rs` | Contains no test cases. [Typed extensions](guides/codegen.md#read-and-write-typed-extensions) are tested separately. |

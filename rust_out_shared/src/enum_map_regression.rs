@@ -1,4 +1,4 @@
-//! Additional pbrs regressions; the 19 original upstream test files stay intact.
+//! Additional pbrs regressions; the original upstream test files stay intact.
 
 use crate::map_unittest_rust_proto::{MapEnum, TestMap};
 use pbrs::{AsMut, AsView, IntoMut, IntoView, Parse, Serialize};

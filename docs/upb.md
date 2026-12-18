@@ -106,7 +106,7 @@ An [earlier comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f
 the unmodified test program matched Google's Rust/upb peer, including skips.
 
 For application behavior, run `bash scripts/test-rust-out-shared.sh`
-([19 upstream suites and one regression](codegen-compatibility.md)) or
+([21 upstream suites and one regression](codegen-compatibility.md)) or
 `cargo test --test google_shared` ([38 native tests](../tests/google_shared.rs)).
 
 <a id="already-matching-rust_upb"></a>
@@ -332,6 +332,6 @@ implement `prost::Message`. `compile_protos` requires protoc.
   Google-generated bindings require `std`.
 - C++ string options `STRING_PIECE`, `CORD` and `VIEW` use ordinary strings.
   See [shared suite exclusions](status.md#skipped-rusttestshared-files)
-  for gtest matchers, `__internal` and Bazel-qualified `proto!` paths.
+  for `__internal` and Bazel-qualified `proto!` paths.
 - The [recorded fuzz run](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/fuzz-2026-09-28.md) covers a finite corpus. See
   [fuzz targets](../fuzz) for further testing.

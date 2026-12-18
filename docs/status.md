@@ -53,8 +53,9 @@ through Edition 2023.
 | Native pbrs | Both passed 5,631 binary and JSON cases and 909 text cases | All 6,540 passed |
 | Google `--rust_out` | Both passed 2,834 cases and skipped 3,705 | One failure on [UTF-8 extension 133](upb.md#protobuf-conformance-by-rust-backend), also reproduced at `770d5d517` |
 
-The [shared consumer suite](../rust_out_shared) passed 248 tests across
-19 upstream suites and one local recursion suite. See exclusions below.
+The [shared consumer suite](codegen-compatibility.md#local-execution)
+covers 239 tests across 21 upstream suites and 15 local recursion tests.
+See exclusions below.
 
 ### gRPC interoperability
 
@@ -83,11 +84,9 @@ including [operations](guides/operations.md) and the
 
 ## Skipped rust/test/shared files
 
-- `ctype_cord_test.rs`
-- `gtest_matchers_test.rs`
 - `no_internal_access_test.rs` (`__internal` is a module)
 - `package_disambiguation_test.rs` (empty)
-- `extensions_test.rs` (edition 2024 proto)
+- `extensions_test.rs` (no cases at the v35.1 pin)
 - edition2023 `str_view` cpp VIEW (ordinary string)
 - `proto!` `#[cfg(bzl)]` qualified paths
 
