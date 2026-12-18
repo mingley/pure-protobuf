@@ -133,3 +133,35 @@ fn default_person_copy_allows_new_map_repeated_and_nested_entries() {
     assert_eq!(decoded.scores().get("k"), Some(4));
     assert_eq!(decoded.address().city(), "new");
 }
+
+#[test]
+fn owned_map_setter_moves_only_the_last_value_in_wire_order() {
+    use pbrs::{Map, ProtoString};
+    for size in [0, 1, 3, 15, 16, 17, 128] {
+        let mut values = Map::new();
+        for i in 0..size {
+            let key = format!("a sufficiently long key to keep its heap buffer {}", i % 19);
+            values.push_entry(ProtoString::from(key.as_str()), i);
+        }
+        values.push_entry(ProtoString::from("short"), -1);
+        values.push_entry(ProtoString::from("tail"), -2);
+        values.push_entry(ProtoString::from("short"), -3);
+        let expected: Vec<_> = values
+            .iter()
+            .map(|(key, value)| (key.clone(), *value))
+            .collect();
+        let mut person = Person::new();
+        person.set_scores(values);
+        let observed: Vec<_> = person
+            .scores()
+            .iter()
+            .map(|(k, v)| (ProtoString::from_bytes(k.as_bytes()), v))
+            .collect();
+        assert_eq!(observed, expected);
+        let parsed = Person::parse(&person.serialize().unwrap()).unwrap();
+        assert_eq!(parsed.scores().len(), expected.len());
+        for (key, value) in expected {
+            assert_eq!(parsed.scores().get(key.as_view()), Some(value));
+        }
+    }
+}

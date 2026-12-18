@@ -44,7 +44,7 @@ impl<T> Repeated<T> {
             #[cfg(pbrs_std)]
             raw: None,
             #[cfg(pbrs_std)]
-            enum_codec: None,
+            kernel_codec: None,
         }
     }
 
@@ -54,7 +54,7 @@ impl<T> Repeated<T> {
             #[cfg(pbrs_std)]
             raw: None,
             #[cfg(pbrs_std)]
-            enum_codec: None,
+            kernel_codec: None,
             #[cfg(pbrs_std)]
             arena: None,
         }
@@ -183,7 +183,7 @@ pub struct RepeatedView<'msg, T> {
     #[cfg(pbrs_std)]
     raw: Option<*const crate::runtime::RawArrayInner>,
     #[cfg(pbrs_std)]
-    enum_codec: Option<crate::runtime::KernelEnumCodec<T>>,
+    kernel_codec: Option<crate::runtime::KernelCodec<'msg, T>>,
 }
 
 impl<T> Clone for RepeatedView<'_, T> {
@@ -200,7 +200,7 @@ impl<'msg, T> RepeatedView<'msg, T> {
             #[cfg(pbrs_std)]
             raw: None,
             #[cfg(pbrs_std)]
-            enum_codec: None,
+            kernel_codec: None,
         }
     }
 
@@ -219,7 +219,7 @@ impl<'msg, T> RepeatedView<'msg, T> {
             #[cfg(pbrs_std)]
             raw: Some(raw),
             #[cfg(pbrs_std)]
-            enum_codec: <T::Tag as crate::runtime::KernelCollectionValue<T>>::enum_codec(),
+            kernel_codec: <T::Tag as crate::runtime::KernelCollectionValue<T>>::codec(),
         }
     }
 
@@ -265,7 +265,7 @@ impl<'msg, T> RepeatedView<'msg, T> {
         #[cfg(pbrs_std)]
         if let Some(raw) = self.raw {
             return unsafe {
-                crate::runtime::kernel_repeated_get::<T>(raw, index, self.enum_codec)
+                crate::runtime::kernel_repeated_get::<T>(raw, index, self.kernel_codec)
             };
         }
         self.inner.get(index).map(crate::proxied::AsView::as_view)
@@ -281,7 +281,7 @@ impl<'msg, T> RepeatedView<'msg, T> {
                 Some(run) => IterSource::Bytes { run, index: 0 },
                 None => IterSource::Slots {
                     raw,
-                    enum_codec: self.enum_codec,
+                    kernel_codec: self.kernel_codec,
                     index: 0,
                 },
             };
@@ -303,7 +303,7 @@ pub struct RepeatedMut<'msg, T> {
     #[cfg(pbrs_std)]
     raw: Option<*const crate::runtime::RawArrayInner>,
     #[cfg(pbrs_std)]
-    enum_codec: Option<crate::runtime::KernelEnumCodec<T>>,
+    kernel_codec: Option<crate::runtime::KernelCodec<'msg, T>>,
     #[cfg(pbrs_std)]
     arena: Option<&'msg crate::runtime::Arena>,
 }
@@ -315,7 +315,7 @@ impl<'msg, T> RepeatedMut<'msg, T> {
             #[cfg(pbrs_std)]
             raw: None,
             #[cfg(pbrs_std)]
-            enum_codec: None,
+            kernel_codec: None,
             #[cfg(pbrs_std)]
             arena: None,
         }
@@ -336,7 +336,7 @@ impl<'msg, T> RepeatedMut<'msg, T> {
             #[cfg(pbrs_std)]
             raw: Some(raw),
             #[cfg(pbrs_std)]
-            enum_codec: <T::Tag as crate::runtime::KernelCollectionValue<T>>::enum_codec(),
+            kernel_codec: <T::Tag as crate::runtime::KernelCollectionValue<T>>::codec(),
             #[cfg(pbrs_std)]
             arena: None,
         }
@@ -360,7 +360,7 @@ impl<'msg, T> RepeatedMut<'msg, T> {
             #[cfg(pbrs_std)]
             raw: Some(inner.raw),
             #[cfg(pbrs_std)]
-            enum_codec: <T::Tag as crate::runtime::KernelCollectionValue<T>>::enum_codec(),
+            kernel_codec: <T::Tag as crate::runtime::KernelCollectionValue<T>>::codec(),
             #[cfg(pbrs_std)]
             arena: Some(inner.arena),
         }
@@ -375,7 +375,7 @@ impl<'msg, T> RepeatedMut<'msg, T> {
         if let Some(v) = self.inner.as_mut() {
             v.push(value);
         } else if let Some(raw) = self.raw {
-            crate::runtime::kernel_array_push(raw, value, self.arena, self.enum_codec);
+            crate::runtime::kernel_array_push(raw, value, self.arena, self.kernel_codec);
         }
     }
 
@@ -426,7 +426,9 @@ impl<'msg, T> RepeatedMut<'msg, T> {
         }
         #[cfg(pbrs_std)]
         if let (Some(raw), Some(arena)) = (self.raw, self.arena) {
-            return unsafe { crate::runtime::kernel_repeated_get_mut::<T>(raw, index, arena) };
+            return unsafe {
+                crate::runtime::kernel_repeated_get_mut::<T>(raw, index, arena, self.kernel_codec)
+            };
         }
         None
     }
@@ -449,7 +451,7 @@ impl<'msg, T> RepeatedMut<'msg, T> {
         if let Some(v) = self.inner.as_mut() {
             v[index] = value;
         } else if let Some(raw) = self.raw {
-            unsafe { crate::runtime::kernel_repeated_set(raw, index, value, self.enum_codec) };
+            unsafe { crate::runtime::kernel_repeated_set(raw, index, value, self.kernel_codec) };
         }
     }
 
@@ -558,7 +560,7 @@ impl<'msg, T> RepeatedMut<'msg, T> {
             #[cfg(pbrs_std)]
             raw: self.raw,
             #[cfg(pbrs_std)]
-            enum_codec: self.enum_codec,
+            kernel_codec: self.kernel_codec,
         }
     }
 }
@@ -658,7 +660,7 @@ enum IterSource<'a, T> {
     #[cfg(pbrs_std)]
     Slots {
         raw: crate::runtime::RawRepeatedField,
-        enum_codec: Option<crate::runtime::KernelEnumCodec<T>>,
+        kernel_codec: Option<crate::runtime::KernelCodec<'a, T>>,
         index: usize,
     },
 }
@@ -679,12 +681,13 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
             #[cfg(pbrs_std)]
             IterSource::Slots {
                 raw,
-                enum_codec,
+                kernel_codec,
                 index,
             } => {
                 // SAFETY: the source view keeps the array live for 'msg.
-                let item =
-                    unsafe { crate::runtime::kernel_repeated_get::<T>(*raw, *index, *enum_codec) }?;
+                let item = unsafe {
+                    crate::runtime::kernel_repeated_get::<T>(*raw, *index, *kernel_codec)
+                }?;
                 *index += 1;
                 Some(item)
             }
@@ -731,7 +734,7 @@ impl<'a, T: crate::proxied::Proxied + 'static> IntoIterator for RepeatedMut<'a, 
             #[cfg(pbrs_std)]
             raw: self.raw,
             #[cfg(pbrs_std)]
-            enum_codec: self.enum_codec,
+            kernel_codec: self.kernel_codec,
         }
         .iter()
     }
@@ -749,7 +752,7 @@ where
             #[cfg(pbrs_std)]
             raw: self.raw,
             #[cfg(pbrs_std)]
-            enum_codec: self.enum_codec,
+            kernel_codec: self.kernel_codec,
         }
         .iter()
     }
@@ -792,7 +795,7 @@ impl<'msg, T: 'static> IntoView<'msg> for RepeatedView<'msg, T> {
             #[cfg(pbrs_std)]
             raw: self.raw,
             #[cfg(pbrs_std)]
-            enum_codec: self.enum_codec,
+            kernel_codec: self.kernel_codec,
         }
     }
 }
@@ -806,7 +809,7 @@ impl<T: 'static> AsView for RepeatedMut<'_, T> {
             #[cfg(pbrs_std)]
             raw: self.raw,
             #[cfg(pbrs_std)]
-            enum_codec: self.enum_codec,
+            kernel_codec: self.kernel_codec,
         }
     }
 }
@@ -818,7 +821,7 @@ impl<T: 'static> AsMut for RepeatedMut<'_, T> {
             #[cfg(pbrs_std)]
             raw: self.raw,
             #[cfg(pbrs_std)]
-            enum_codec: self.enum_codec,
+            kernel_codec: self.kernel_codec,
             #[cfg(pbrs_std)]
             arena: self.arena,
         }
@@ -834,7 +837,7 @@ impl<'msg, T: 'static> IntoView<'msg> for RepeatedMut<'msg, T> {
             #[cfg(pbrs_std)]
             raw: self.raw,
             #[cfg(pbrs_std)]
-            enum_codec: self.enum_codec,
+            kernel_codec: self.kernel_codec,
         }
     }
 }
@@ -848,7 +851,7 @@ impl<'msg, T: 'static> IntoMut<'msg> for RepeatedMut<'msg, T> {
             #[cfg(pbrs_std)]
             raw: self.raw,
             #[cfg(pbrs_std)]
-            enum_codec: self.enum_codec,
+            kernel_codec: self.kernel_codec,
             #[cfg(pbrs_std)]
             arena: self.arena,
         }

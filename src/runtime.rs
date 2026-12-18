@@ -4,6 +4,7 @@
 mod arena;
 mod array;
 mod byte_run;
+mod collection;
 mod compare;
 mod decode;
 mod encode;
@@ -19,6 +20,7 @@ pub use arena::Arena;
 pub use arena::ArenaInner;
 pub use array::InnerRepeatedMut;
 pub use array::empty_array;
+pub use collection::{KernelCodec, KernelCollectionValue};
 pub use extension::ExtensionRegistryPtr;
 pub use extension::MiniTableExtensionPtr;
 #[cfg(feature = "rust-out-extensions")]
@@ -39,7 +41,6 @@ pub use layout::RawRepeatedField;
 pub use layout::StringView;
 pub use map::InnerMapMut;
 pub use map::empty_map;
-pub use map::{KernelCollectionValue, KernelEnumCodec};
 pub use mini_table::__unstable;
 pub use mini_table::FieldType;
 pub use mini_table::MiniField;

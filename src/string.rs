@@ -162,6 +162,14 @@ impl ProtoString {
         }
     }
 
+    #[cfg(pbrs_std)]
+    pub(crate) fn into_vec(self) -> Vec<u8> {
+        match self.0 {
+            Repr::Inline { len, data } => data[..len as usize].to_vec(),
+            Repr::Heap(v) => v,
+        }
+    }
+
     pub fn to_str(&self) -> Result<&str, Utf8Error> {
         self.as_view().to_str()
     }

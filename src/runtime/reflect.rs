@@ -9,11 +9,10 @@ use crate::internal::{Private, SealedInternal};
 use crate::message::{Message, MessageMut, MessageView};
 use crate::proxied::IntoProxied;
 use crate::string::{ProtoBytes, ProtoStr, ProtoString};
-use std::marker::PhantomData;
 
 use super::{
     Arena, FieldKind, MessageMutInner, MessagePtr, MessageViewInner, MiniTableEnumPtr,
-    MiniTablePtr, MsgData, StringView, kernel_array_push, kernel_map_insert,
+    MiniTablePtr, StringView, kernel_key_bytes, retain_bytes,
 };
 
 /// MiniTable associated with a generated message.
@@ -159,7 +158,7 @@ impl From<&[u8]> for InnerProtoString {
 impl ProtoString {
     #[doc(hidden)]
     pub fn into_inner(self, _private: Private) -> InnerProtoString {
-        InnerProtoString(self.as_bytes().to_vec(), Arena::new())
+        InnerProtoString(self.into_vec(), Arena::new())
     }
     #[doc(hidden)]
     pub fn from_inner(_private: Private, inner: InnerProtoString) -> ProtoString {
@@ -170,22 +169,21 @@ impl ProtoString {
 impl ProtoBytes {
     #[doc(hidden)]
     pub fn into_inner(self, _private: Private) -> InnerProtoString {
-        InnerProtoString(self.as_bytes().to_vec(), Arena::new())
+        InnerProtoString(self.into_vec(), Arena::new())
     }
 }
 
 // SAFETY: callers must keep the typed collection's backing arena alive for 'msg
-// and retain its enum codec from construction. Non-enum values inherit the
+// and retain its codec from construction. Primitive values inherit the
 // storage/lifetime requirements of kernel_fieldkind_to_view.
 pub(crate) unsafe fn kernel_collection_value_to_view<'msg, T: crate::proxied::Proxied + 'static>(
     fk: FieldKind,
-    enum_codec: Option<super::KernelEnumCodec<T>>,
+    kernel_codec: Option<super::KernelCodec<'_, T>>,
 ) -> Option<crate::proxied::View<'msg, T>> {
-    if let Some(codec) = enum_codec {
-        return match fk {
-            FieldKind::I32(value) => codec.view(value),
-            _ => None,
-        };
+    if let Some(codec) = kernel_codec {
+        // SAFETY: the caller supplies a live slot of the type registered
+        // by the raw collection constructor.
+        return unsafe { codec.read(fk) };
     }
     // SAFETY: the caller keeps the collection's arena-owned storage alive for 'msg.
     unsafe { kernel_fieldkind_to_view::<'msg, T>(fk) }
@@ -258,14 +256,7 @@ pub(crate) unsafe fn kernel_fieldkind_to_view<'msg, T: crate::proxied::Proxied +
             let FieldKind::Bytes(p) = fk else { return None };
             return bytes_to_view::<T>(p.as_ref()?);
         }
-        if let FieldKind::Msg(p) = fk {
-            if p.is_null() {
-                return None;
-            }
-            return kernel_msg_ptr_to_view::<'msg, T>(p);
-        }
-        // Unknown types never gain enum conversion from their size. The raw
-        // collection constructor captures an explicit typed enum codec separately.
+        // No numeric or message representation can be inferred from size.
         let _ = fk;
         None
     }
@@ -287,49 +278,6 @@ pub(crate) fn bytes_to_view<'msg, T: crate::proxied::Proxied + 'static>(
         }
     }
     None
-}
-
-unsafe fn kernel_msg_ptr_to_view<'msg, T: crate::proxied::Proxied + 'static>(
-    p: *mut MsgData,
-) -> Option<crate::proxied::View<'msg, T>> {
-    use crate::proxied::View;
-    unsafe {
-        let inner = MessageViewInner::<'msg, ()> {
-            ptr: MessagePtr {
-                raw: p,
-                _phantom: PhantomData,
-            },
-            _phantom: PhantomData,
-        };
-        let sz = std::mem::size_of::<View<'msg, T>>();
-        if sz == std::mem::size_of::<MessageViewInner<'msg, ()>>()
-            || sz == std::mem::size_of::<*mut MsgData>()
-        {
-            return Some(std::mem::transmute_copy(&inner));
-        }
-        None
-    }
-}
-
-pub(crate) unsafe fn kernel_msg_ptr_to_mut<'msg, T: crate::proxied::MutProxied + 'static>(
-    p: *mut MsgData,
-    arena: &'msg Arena,
-) -> Option<crate::proxied::Mut<'msg, T>> {
-    use crate::proxied::Mut;
-    unsafe {
-        let sz = std::mem::size_of::<Mut<'msg, T>>();
-        let inner = MessageMutInner::<'msg, ()> {
-            ptr: MessagePtr {
-                raw: p,
-                _phantom: PhantomData,
-            },
-            arena,
-        };
-        if sz == std::mem::size_of::<MessageMutInner<'msg, ()>>() {
-            return Some(std::mem::transmute_copy(&inner));
-        }
-        None
-    }
 }
 
 pub(crate) unsafe fn kernel_bytes_to_view<'msg, K: crate::proxied::Proxied + 'static>(
@@ -423,10 +371,22 @@ pub unsafe fn message_set_repeated_field<
 {
     let child = val.into_proxied(Private);
     let arr = parent.arena.alloc_array();
-    let enum_codec = <T::Tag as super::KernelCollectionValue<T>>::enum_codec();
-    for item in child.as_slice() {
-        kernel_array_push(arr, item.clone(), Some(parent.arena), enum_codec);
-    }
+    let codec = <T::Tag as super::KernelCollectionValue<T>>::codec();
+    // SAFETY: the new array has not been published. The parent keeps its
+    // address and all adopted children alive through this initialization.
+    let array = unsafe { &*arr };
+    array
+        .items
+        .borrow_mut()
+        .extend(child.into_vec().into_iter().map(|value| {
+            super::collection::store(
+                value,
+                codec,
+                Some(parent.arena),
+                || None,
+                |bytes| FieldKind::Bytes(retain_bytes(&array.strs, bytes)),
+            )
+        }));
     unsafe {
         parent.ptr.set_array_at_index(index, arr);
     }
@@ -444,12 +404,24 @@ pub unsafe fn message_set_map_field<
 ) where
     V::Tag: super::KernelCollectionValue<V>,
 {
-    let child = val.into_proxied(Private);
+    let entries = val.into_proxied(Private).into_unique_entries();
     let m = parent.arena.alloc_map();
-    let enum_codec = <V::Tag as super::KernelCollectionValue<V>>::enum_codec();
-    for (k, v) in child.iter() {
-        kernel_map_insert(m, k.clone(), v.clone(), Some(parent.arena), enum_codec);
-    }
+    let codec = <V::Tag as super::KernelCollectionValue<V>>::codec();
+    // SAFETY: this arena owns the unpublished map. Keys are already
+    // unique, so append without scanning all prior entries per insert.
+    let map = unsafe { &*m };
+    map.entries
+        .borrow_mut()
+        .extend(entries.into_iter().map(|(key, value)| {
+            let kind = super::collection::store(
+                value,
+                codec,
+                Some(parent.arena),
+                || None,
+                |bytes| FieldKind::Bytes(retain_bytes(&map.strs, bytes)),
+            );
+            (kernel_key_bytes(key), kind)
+        }));
     unsafe {
         parent.ptr.set_map_at_index(index, m);
     }

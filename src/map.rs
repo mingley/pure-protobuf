@@ -88,6 +88,18 @@ fn hot_index<'a, K: MapKey, V>(
     Some(index?.get_or_init(|| build_index(entries)))
 }
 
+/// Compact a small map in place while preserving last-occurrence order.
+/// The caller releases any external storage associated with each old value.
+#[cfg(pbrs_std)]
+pub(crate) fn retain_last_keys<K: Eq, V>(entries: &mut Vec<(K, V)>, mut release: impl FnMut(V)) {
+    for i in (0..entries.len().saturating_sub(1)).rev() {
+        if entries[i + 1..].iter().any(|(key, _)| key == &entries[i].0) {
+            let (_, value) = entries.remove(i);
+            release(value);
+        }
+    }
+}
+
 fn scan_unique_len<K: MapKey, V>(v: &[(K, V)]) -> usize {
     let mut n = 0;
     for (i, (k, _)) in v.iter().enumerate() {
@@ -481,7 +493,7 @@ impl<K: MapKey, V: MapValue> Map<K, V> {
                 #[cfg(pbrs_std)]
                 raw: None,
                 #[cfg(pbrs_std)]
-                enum_codec: None,
+                kernel_codec: None,
             },
             None => MapView::empty(),
         }
@@ -495,7 +507,7 @@ impl<K: MapKey, V: MapValue> Map<K, V> {
             #[cfg(pbrs_std)]
             raw: None,
             #[cfg(pbrs_std)]
-            enum_codec: None,
+            kernel_codec: None,
             #[cfg(pbrs_std)]
             arena: None,
         }
@@ -612,6 +624,30 @@ impl<K: MapKey, V: MapValue> Map<K, V> {
         self.0 = None;
     }
 
+    // Bulk transfer into a fresh generated map must visit the last
+    // occurrence of each key in wire order, just like iter(). Move each
+    // child arena exactly once instead of cloning all visible messages.
+    #[cfg(pbrs_std)]
+    pub(crate) fn into_unique_entries(self) -> Vec<(K, V)> {
+        let Some(mut inner) = self.0 else {
+            return Vec::new();
+        };
+        let entries = &mut inner.entries;
+        if let Some(idx) = hot_index(entries, Some(&inner.index)) {
+            if idx.pos.len() != entries.len() {
+                let mut i = 0;
+                entries.retain(|(key, _)| {
+                    let keep = idx.get(key) == Some(i);
+                    i += 1;
+                    keep
+                });
+            }
+        } else {
+            retain_last_keys(entries, drop);
+        }
+        inner.entries
+    }
+
     pub fn iter(&self) -> MapIter<'_, K, V> {
         match self.0.as_deref() {
             Some(inner) => {
@@ -713,7 +749,7 @@ pub struct MapView<'msg, K: MapKey, V: MapValue> {
     #[cfg(pbrs_std)]
     raw: Option<crate::runtime::RawMap>,
     #[cfg(pbrs_std)]
-    enum_codec: Option<crate::runtime::KernelEnumCodec<V>>,
+    kernel_codec: Option<crate::runtime::KernelCodec<'msg, V>>,
 }
 
 impl<K: MapKey, V: MapValue> Clone for MapView<'_, K, V> {
@@ -732,7 +768,7 @@ impl<'msg, K: MapKey, V: MapValue> MapView<'msg, K, V> {
             #[cfg(pbrs_std)]
             raw: None,
             #[cfg(pbrs_std)]
-            enum_codec: None,
+            kernel_codec: None,
         }
     }
 
@@ -747,7 +783,7 @@ impl<'msg, K: MapKey, V: MapValue> MapView<'msg, K, V> {
                 #[cfg(pbrs_std)]
                 raw: None,
                 #[cfg(pbrs_std)]
-                enum_codec: None,
+                kernel_codec: None,
             }
         }
     }
@@ -769,7 +805,7 @@ impl<'msg, K: MapKey, V: MapValue> MapView<'msg, K, V> {
             #[cfg(pbrs_std)]
             raw: Some(raw),
             #[cfg(pbrs_std)]
-            enum_codec: <V::Tag as crate::runtime::KernelCollectionValue<V>>::enum_codec(),
+            kernel_codec: <V::Tag as crate::runtime::KernelCollectionValue<V>>::codec(),
         }
     }
 
@@ -795,7 +831,9 @@ impl<'msg, K: MapKey, V: MapValue> MapView<'msg, K, V> {
         #[cfg(pbrs_std)]
         if let Some(raw) = self.raw {
             let kb = key.key_bytes();
-            return unsafe { crate::runtime::kernel_map_get_bytes::<V>(raw, &kb, self.enum_codec) };
+            return unsafe {
+                crate::runtime::kernel_map_get_bytes::<V>(raw, &kb, self.kernel_codec)
+            };
         }
         let entries = self.inner?;
         if let Some(index) = hot_index(entries, self.index) {
@@ -874,7 +912,7 @@ pub struct MapMut<'msg, K: MapKey, V: MapValue> {
     #[cfg(pbrs_std)]
     raw: Option<crate::runtime::RawMap>,
     #[cfg(pbrs_std)]
-    enum_codec: Option<crate::runtime::KernelEnumCodec<V>>,
+    kernel_codec: Option<crate::runtime::KernelCodec<'msg, V>>,
     #[cfg(pbrs_std)]
     arena: Option<&'msg crate::runtime::Arena>,
 }
@@ -887,7 +925,7 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
             #[cfg(pbrs_std)]
             raw: None,
             #[cfg(pbrs_std)]
-            enum_codec: None,
+            kernel_codec: None,
             #[cfg(pbrs_std)]
             arena: None,
         }
@@ -912,7 +950,7 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
             #[cfg(pbrs_std)]
             raw: Some(inner.raw),
             #[cfg(pbrs_std)]
-            enum_codec: <V::Tag as crate::runtime::KernelCollectionValue<V>>::enum_codec(),
+            kernel_codec: <V::Tag as crate::runtime::KernelCollectionValue<V>>::codec(),
             #[cfg(pbrs_std)]
             arena: Some(inner.arena),
         }
@@ -935,7 +973,7 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
             #[cfg(pbrs_std)]
             raw: Some(raw),
             #[cfg(pbrs_std)]
-            enum_codec: <V::Tag as crate::runtime::KernelCollectionValue<V>>::enum_codec(),
+            kernel_codec: <V::Tag as crate::runtime::KernelCollectionValue<V>>::codec(),
             #[cfg(pbrs_std)]
             arena: None,
         }
@@ -987,7 +1025,7 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
             v.push((key, value));
             true
         } else if let Some(raw) = self.raw {
-            crate::runtime::kernel_map_insert(raw, key, value, self.arena, self.enum_codec)
+            crate::runtime::kernel_map_insert(raw, key, value, self.arena, self.kernel_codec)
         } else {
             false
         }
@@ -1060,7 +1098,8 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
                     .map(|(_, v)| *v);
                 drop(entries);
                 if let Some(crate::runtime::FieldKind::Msg(p)) = fk {
-                    return crate::runtime::kernel_msg_ptr_to_mut::<V>(p, arena);
+                    // SAFETY: this map is exclusively borrowed for the returned proxy.
+                    return self.kernel_codec?.edit(p, arena);
                 }
             }
         }
@@ -1088,7 +1127,7 @@ impl<'msg, K: MapKey, V: MapValue> MapMut<'msg, K, V> {
             false
         } else if let Some(raw) = self.raw {
             unsafe {
-                let kb = crate::runtime::kernel_key_bytes(key.clone());
+                let kb = crate::runtime::kernel_key_bytes(key);
                 let mut entries = (*raw).entries.borrow_mut();
                 if let Some(i) = entries.iter().rposition(|(k, _)| k == &kb) {
                     let (_, old) = entries.remove(i);
@@ -1245,7 +1284,7 @@ impl<'msg, K: MapKey, V: MapValue> IntoView<'msg> for MapView<'msg, K, V> {
             #[cfg(pbrs_std)]
             raw: self.raw,
             #[cfg(pbrs_std)]
-            enum_codec: self.enum_codec,
+            kernel_codec: self.kernel_codec,
         }
     }
 }
@@ -1260,7 +1299,7 @@ impl<K: MapKey, V: MapValue> AsView for MapMut<'_, K, V> {
             #[cfg(pbrs_std)]
             raw: self.raw,
             #[cfg(pbrs_std)]
-            enum_codec: self.enum_codec,
+            kernel_codec: self.kernel_codec,
         }
     }
 }
@@ -1273,7 +1312,7 @@ impl<K: MapKey, V: MapValue> AsMut for MapMut<'_, K, V> {
             #[cfg(pbrs_std)]
             raw: self.raw,
             #[cfg(pbrs_std)]
-            enum_codec: self.enum_codec,
+            kernel_codec: self.kernel_codec,
             #[cfg(pbrs_std)]
             arena: self.arena,
         }
@@ -1290,7 +1329,7 @@ impl<'msg, K: MapKey, V: MapValue> IntoView<'msg> for MapMut<'msg, K, V> {
             #[cfg(pbrs_std)]
             raw: self.raw,
             #[cfg(pbrs_std)]
-            enum_codec: self.enum_codec,
+            kernel_codec: self.kernel_codec,
         }
     }
 }
@@ -1305,7 +1344,7 @@ impl<'msg, K: MapKey, V: MapValue> IntoMut<'msg> for MapMut<'msg, K, V> {
             #[cfg(pbrs_std)]
             raw: self.raw,
             #[cfg(pbrs_std)]
-            enum_codec: self.enum_codec,
+            kernel_codec: self.kernel_codec,
             #[cfg(pbrs_std)]
             arena: self.arena,
         }
@@ -1400,10 +1439,9 @@ impl<
                 let Some(k) = crate::runtime::kernel_bytes_to_view::<K>(key_bytes) else {
                     continue;
                 };
-                let Some(v) = crate::runtime::kernel_collection_value_to_view::<'msg, V>(
-                    *fk,
-                    view.enum_codec,
-                ) else {
+                let Some(v) =
+                    crate::runtime::kernel_collection_value_to_view::<V>(*fk, view.kernel_codec)
+                else {
                     continue;
                 };
                 items.push(Some((k, v)));

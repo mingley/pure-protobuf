@@ -1023,41 +1023,6 @@ pub(crate) fn kernel_clone_msg(src: *mut MsgData, arena: &Arena) -> *mut MsgData
     }
 }
 
-/// rust_out owned messages are `{ inner: OwnedMessageInner<T> }` with `ptr` first.
-#[repr(C)]
-struct OwnedMsgHead {
-    raw: *mut MsgData,
-    arena: Arena,
-}
-
-pub(crate) fn adopt_owned_msg<T>(
-    value: T,
-    parent: Option<&Arena>,
-    owner: impl FnOnce() -> Option<Rc<ArenaInner>>,
-) -> FieldKind {
-    if std::mem::size_of::<T>() < std::mem::size_of::<OwnedMsgHead>() {
-        std::mem::forget(value);
-        return FieldKind::Empty;
-    }
-    let head = unsafe { std::ptr::read(&value as *const T as *const OwnedMsgHead) };
-    std::mem::forget(value);
-    if head.raw.is_null() {
-        return FieldKind::Empty;
-    }
-    let resolved;
-    let parent = match parent {
-        Some(parent) => parent,
-        None => {
-            resolved = Arena::from_owner(owner().expect("raw collection outlived its arena"));
-            &resolved
-        }
-    };
-    // SAFETY: value was consumed and the only surviving pointer is the
-    // field published into the destination collection below.
-    unsafe { parent.fuse(&head.arena) };
-    FieldKind::Msg(head.raw)
-}
-
 impl<T> Clear for T
 where
     Self: SealedInternal + UpbGetMessagePtrMut,
