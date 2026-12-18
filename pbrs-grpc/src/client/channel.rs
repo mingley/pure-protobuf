@@ -29,90 +29,20 @@ use std::time::Duration;
 use tokio::sync::Semaphore;
 use tokio::sync::watch;
 
-/// Where a [`Channel`] should dial.
+/// A direct dial target for [`Channel::connect`].
 ///
-/// Built with [`From`], so [`Channel::connect`] (and generated
-/// `FooClient::connect`) takes a `SocketAddr`, a `&str` of the form
-/// `host:port`, or a `String`.
-///
-/// Distinct from tonic's `Endpoint`, which takes an `http://` /
-/// `https://` URI and infers TLS from the scheme. This kernel does
-/// not parse that URI: TLS is [`Channel::connect_tls`] plus
-/// [`crate::ClientTls`], Unix is [`Channel::connect_unix`] (a
-/// filesystem path, not `unix://`), and `:authority` overlay is
-/// [`Channel::origin`]. A URI-shaped string is
-/// [`Code::InvalidArgument`] at connect, including
-/// [`Channel::connect_lazy`], so wait-for-ready does not retry it.
-/// Distinct from a malformed `host:port`, which is
-/// [`Code::Unavailable`]. Distinct from tonic's
-/// `Endpoint::from_static`, which is that URI constructor.
-/// Distinct from grpc-go `NewClient("dns:///host:port")`, which takes
-/// a resolver URI (`dns:///` / `passthrough:///` / `xds:///`). Those
-/// are [`Code::InvalidArgument`] at connect, not a silent resolver.
-/// [`ChannelConfig::connections`] pools to one `host:port`; it does
-/// not speak xDS.
-/// Distinct from grpc-go `unix-abstract://`, which names a Linux
-/// abstract Unix socket. That is [`Code::InvalidArgument`] at connect,
-/// not a silent `\0`-prefixed Unix dial. Distinct from tonic `unix://`
-/// (also [`Code::InvalidArgument`], a filesystem URI) and from
-/// [`Channel::connect_unix`], which takes a filesystem [`std::path::Path`].
-/// Distinct from a `grpc://` / `grpcs://` URI, which some stacks use as
-/// an h2c / TLS gRPC target. That is [`Code::InvalidArgument`] at connect,
-/// not a silent strip of the scheme and not a silent
-/// [`Channel::connect_tls`]. Distinct from tonic `https://`, which infers
-/// TLS from the scheme. Distinct from a malformed `host:port`, which is
-/// [`Code::Unavailable`].
+/// Pass a [`SocketAddr`] or a `host:port` string. URI schemes return
+/// [`Code::InvalidArgument`] even on a lazy channel. Use [`Endpoint`] for
+/// HTTP URIs, [`Channel::connect_uri`] for resolver targets, and
+/// [`Channel::connect_unix`] for a Unix socket path.
 ///
 /// ```
-/// use pbrs_grpc::Target;
+/// use pbrs_grpc::{Channel, Code, Target};
 ///
-/// let from_addr: Target = "127.0.0.1:50051".parse::<std::net::SocketAddr>()?.into();
-/// let from_name: Target = "greeter.internal:50051".into();
-/// assert_eq!(from_addr.authority(), "127.0.0.1:50051");
-/// assert_eq!(from_name.authority(), "greeter.internal:50051");
-/// # Ok::<(), std::net::AddrParseError>(())
-/// ```
-///
-/// ```
-/// use pbrs_grpc::{Channel, Code};
-///
-/// let err = Channel::connect_lazy("https://example.com:443").expect_err("uri");
-/// assert_eq!(err.code(), Code::InvalidArgument);
-/// assert!(err.message().contains("not a tonic http://"));
-/// let err = Channel::connect_lazy("http://127.0.0.1:50051").expect_err("h2c");
-/// assert_eq!(err.code(), Code::InvalidArgument);
-/// let err = Channel::connect_lazy("unix:///tmp/grpc.sock").expect_err("unix");
-/// assert_eq!(err.code(), Code::InvalidArgument);
-/// ```
-///
-/// ```
-/// use pbrs_grpc::{Channel, Code};
-///
-/// let err = Channel::connect_lazy("dns:///localhost:50051").expect_err("dns");
-/// assert_eq!(err.code(), Code::InvalidArgument);
-/// assert!(err.message().contains("not a grpc-go dns:///"));
-/// let err = Channel::connect_lazy("passthrough:///127.0.0.1:50051").expect_err("pass");
-/// assert_eq!(err.code(), Code::InvalidArgument);
-/// let err = Channel::connect_lazy("xds:///backend").expect_err("xds");
-/// assert_eq!(err.code(), Code::InvalidArgument);
-/// ```
-///
-/// ```
-/// use pbrs_grpc::{Channel, Code};
-///
-/// let err = Channel::connect_lazy("unix-abstract:///grpc.sock").expect_err("abstract");
-/// assert_eq!(err.code(), Code::InvalidArgument);
-/// assert!(err.message().contains("not a grpc-go unix-abstract://"));
-/// ```
-///
-/// ```
-/// use pbrs_grpc::{Channel, Code};
-///
-/// let err = Channel::connect_lazy("grpc://127.0.0.1:50051").expect_err("grpc");
-/// assert_eq!(err.code(), Code::InvalidArgument);
-/// assert!(err.message().contains("not a grpc://"));
-/// let err = Channel::connect_lazy("grpcs://example.com:443").expect_err("grpcs");
-/// assert_eq!(err.code(), Code::InvalidArgument);
+/// let target: Target = "greeter.internal:50051".into();
+/// assert_eq!(target.authority(), "greeter.internal:50051");
+/// let error = Channel::connect_lazy("https://example.org:443").expect_err("URI");
+/// assert_eq!(error.code(), Code::InvalidArgument);
 /// ```
 #[derive(Clone, Debug)]
 pub struct Target {
@@ -654,156 +584,41 @@ impl RequestRouting for DirectRouting<'_> {
     }
 }
 
-/// A prior-knowledge HTTP/2 connection (or small pool) to a gRPC server.
+/// A shared HTTP/2 connection or pool for gRPC calls.
 ///
-/// Cloning is cheap and shares the underlying connections, so a `Channel` is
-/// meant to be cloned into every task that needs it. A received
-/// [`Streaming`] also holds the HTTP/2 driver, so dropping the last `Channel`
-/// clone after headers still lets you read the stream to the end, including
-/// over TLS, mTLS, Unix, and [`Self::from_io`].
+/// Clone the channel for each task. Clones share connections. Configuration
+/// methods such as [`Self::timeout`] set defaults on the returned handle and
+/// its future clones. A received [`Streaming`] keeps its driver alive after
+/// the last channel handle is dropped.
 ///
-/// If a connection dies — peer `GOAWAY`, TCP reset, keepalive timeout — the
-/// next RPC on that slot dials again, including over TLS, mTLS, and Unix.
-/// [`Self::from_io`] cannot redial. Unary and server-streaming calls that
-/// observe the death after the slot still looked live (a raced `GOAWAY`)
-/// retry that redial once on the same RPC, matching gRPC transparent retry.
-/// Client-streaming and bidi retry that same redial once when HEADERS never
-/// went out. After opening, a configured method policy can also resume a
-/// [client upload](Self::client_streaming) or [bidirectional request](Self::bidi)
-/// on a retryable trailers-only error. Both can replay bounded input with
-/// the sender still open. Ordinary response headers commit the call.
-/// There is no grpc-go `WithDisableRetry` DialOption: that disables
-/// service-config retries and does not impact transparent retries.
-/// Service-config `retryPolicy`/`hedgingPolicy` attach with
-/// [`Self::service_config`]; omit the document (or the method's policy) for
-/// no policy retries, in which case application retries stay at the call
-/// site ([`Code::is_retryable`]). Transparent retry cannot be turned off.
-/// Distinct from [`Self::from_io`] (no transparent retry).
-/// There is no grpc-go `WithMaxCallAttempts`: that caps retries and hedging
-/// per call (default 5; values below 2 become 5). Here `maxAttempts` comes
-/// from the method's `retryPolicy`/`hedgingPolicy` (values above 5 count as
-/// 5); transparent retry is at most once on top and cannot be raised.
-/// Distinct from [`Code::is_retryable`] (application retries at the call
-/// site, unbounded by this kernel).
-/// A healthy connection that is only waiting for a free stream
-/// (`SETTINGS_MAX_CONCURRENT_STREAMS`) is not replaced. Redial is part of
-/// the RPC: it is cancelled if the [`Call`] is cancelled, and it fails with
-/// [`Code::DeadlineExceeded`] if the request deadline elapses while connecting.
+/// # Connection lifecycle
 ///
-/// A connection with no outstanding RPCs is closed after
-/// [`ChannelConfig::max_connection_idle`] when that is set. Keepalive PINGs
-/// do not keep it. The next RPC of every call shape redials, including over
-/// TLS, mTLS, and Unix. [`Self::from_io`] cannot redial and fails with
-/// [`Code::Unavailable`].
-/// A connection is also closed after
-/// [`ChannelConfig::max_connection_age`] when that is set, even while RPCs
-/// are in flight; in-flight RPCs get [`ChannelConfig::max_connection_age_grace`]
-/// to finish. Distinct from idle: a long-running stream is not idle, but it
-/// does not postpone age. The next RPC of every call shape redials, including over
-/// TLS, mTLS, and Unix. [`Self::from_io`] cannot redial and fails with
-/// [`Code::Unavailable`].
-/// Keepalive PINGs do not postpone age.
-/// [`Self::connected`] is whether any slot still holds that socket. Distinct
-/// from gRPC `GetState`: it does not dial, wait, or remember a failed attempt.
+/// [`Self::connect`] dials immediately. [`Self::connect_lazy`] defers the dial
+/// until the first call. Use [`Self::wait_for_ready`] to retry a handshake
+/// within the call deadline. With [`Self::from_io`], the application supplies
+/// the connection and is responsible for replacing it.
 ///
-/// [`Self::connect_lazy`] skips the initial dial so a client can exist
-/// before its server. The first RPC fails fast with [`Code::Unavailable`]
-/// unless that request set [`Request::set_wait_for_ready`] or the channel
-/// was built with [`Self::wait_for_ready`] / [`ChannelConfig::wait_for_ready`],
-/// in which case it retries until connected, cancelled, or the deadline fires.
+/// After a disconnect, the next RPC redials the affected slot. A stream in
+/// progress counts as active for [`ChannelConfig::max_connection_idle`].
+/// [`ChannelConfig::max_connection_age`] starts draining even a busy connection,
+/// allowing [`ChannelConfig::max_connection_age_grace`] for calls to finish.
+/// Keepalive pings extend neither limit.
 ///
-/// A dial is bounded by [`ChannelConfig::connect_timeout`] (default 20 s),
-/// covering TCP or Unix connect, optional TLS, and the peer's HTTP/2
-/// SETTINGS. A peer that accepts the socket and never speaks fails with
-/// [`Code::Unavailable`] instead of hanging forever. Connection refused
-/// still fails immediately.
-/// TCP sockets default to `TCP_NODELAY` (Nagle off) at connect. Configure
-/// [`ChannelConfig::tcp_nodelay`] to change that policy; Unix and
-/// [`Self::from_io`] leave supplied transport options alone.
-/// There is no grpc-go `WithNoProxy`: grpc-go honors `HTTPS_PROXY` by
-/// default; that DialOption disables it. TCP dials consult `HTTPS_PROXY`
-/// / `NO_PROXY` and tunnel through HTTP CONNECT; there is no per-channel
-/// proxy disable. There is no
-/// `WithLocalDNSResolution`: that resolves locally so the proxy CONNECT
-/// sees an IP. Distinct from [`Self::from_io`] (already-connected bytes,
-/// not a proxy bypass). Distinct from [`Self::connect_unix`] (filesystem
-/// path; this dialer is skipped). Distinct from
-/// [`ChannelConfig::local_address`] (source bind, not proxy).
-/// [`ChannelConfig::local_address`] binds the TCP source before connect
-/// (TLS and mTLS included). Unix and [`Self::from_io`] skip that bind.
-/// Distinct from [`crate::Rpc::local_addr`], which is the accepted
-/// interface after the handshake.
+/// # Retries
 ///
-/// On Unix, [`Self::connect_unix`] / [`Self::connect_unix_lazy`] speak the
-/// same protocol over a domain socket. TLS is TCP-only.
+/// An attempt can retry transparently once when the transport proves the peer
+/// did not process the request. For streaming uploads this requires failure
+/// before request headers went out. Use [`Self::service_config`] to opt into
+/// method retries or hedging, with at most five configured attempts. A retry
+/// policy can replay a bounded upload after a retryable trailers-only failure.
+/// Receiving ordinary response headers commits the call.
 ///
-/// [`Self::from_io`] speaks over an already-connected byte stream and cannot
-/// redial. Pair it with [`crate::Server::serve_connection`] for in-process
-/// tests.
+/// # Calling a service
 ///
-/// Generated `FooClient` types wrap these constructors as `FooClient::connect`,
-/// `connect_tls`, `connect_unix`, and `from_io`, so a service crate rarely
-/// constructs a `Channel` by hand. `FooClient::authority`, `FooClient::scheme`,
-/// and `FooClient::grpc_user_agent` read the same values interceptors see on
-/// [`Outgoing`](crate::Outgoing).
-///
-/// [`Self::unary`], [`Self::server_streaming`], [`Self::client_streaming`],
-/// and [`Self::bidi`] are first-class for a hand-written [`crate::Service`];
-/// generated clients call the same methods.
-///
-/// [`Self::intercept`] runs on every outbound RPC when the method is
-/// called — before the stream opens and before the [`Call`] is polled —
-/// which is how a client injects auth metadata, a default deadline, or
-/// wait-for-ready without touching each call.
-///
-/// After connect, [`Self::timeout`], [`Self::wait_for_ready`],
-/// [`Self::send_compressed`], [`Self::gzip_compression_level`],
-/// [`Self::accept_compressed`], the two message-size caps /
-/// [`Self::message_limits`], [`Self::stream_buffer`],
-/// [`Self::max_send_buffer_size`], [`Self::max_concurrent_rpcs`],
-/// [`Self::https_scheme`] (for [`Self::from_io`]), and [`Self::origin`]
-/// overlay this clone.
-/// There is no grpc-go `WithDefaultCallOptions`: that is a DialOption bag of
-/// per-call options (`WaitForReady`, `MaxCallRecvMsgSize`, compressor, …)
-/// applied as channel defaults. These methods are typed overlays on this
-/// clone, not a `CallOption` list and not a DialOption. Distinct from
-/// grpc-go `WithDefaultServiceConfig` (JSON service config, not CallOptions).
-/// Distinct from [`ChannelConfig`] (handshake `Copy` fields). Distinct from
-/// [`Self::intercept`] (per-RPC mutation after connect).
-/// Read those overlays with [`Self::rpc_timeout`], [`Self::waits_for_ready`],
-/// [`Self::compresses_outbound`], [`Self::gzip_level`], [`Self::accepts_compressed`],
-/// [`Self::concurrent_rpc_limit`], [`Self::stream_buffer_size`],
-/// [`Self::send_buffer_size`], [`Self::limits`], and
-/// [`Self::config`]. Keepalive, idle, age, TCP
-/// keepalive, local bind, connection count, HTTP/2 windows, the HPACK table, the
-/// small-DATA budget, the rapid-reset cap, the locally-reset stream memory
-/// and duration, and the protocol-error RST cap are set at handshake ([`ChannelConfig`] /
-/// [`Self::connect_with`]).
-///
-/// [`Debug`] prints the authority, pool size, and config. It does not dump
-/// live HTTP/2 state.
-///
-/// ```no_run
-/// use pbrs_grpc::{Channel, ChannelConfig};
-///
-/// # async fn run() -> Result<(), pbrs_grpc::Status> {
-/// // One connection, 4 MiB inbound cap.
-/// let channel = Channel::connect("127.0.0.1:50051").await?;
-///
-/// // Four connections, so four cores can drive HTTP/2 framing.
-/// let pooled = Channel::connect_with(
-///     "127.0.0.1:50051",
-///     ChannelConfig::new().connections(4),
-/// )
-/// .await?;
-///
-/// // No dial until the first RPC. Pair with `Channel::wait_for_ready`
-/// // or `Request::set_wait_for_ready`.
-/// let late = Channel::connect_lazy("127.0.0.1:50051")?;
-/// # let _ = (channel, pooled, late);
-/// # Ok(())
-/// # }
-/// ```
+/// Generated clients take a channel in their constructor. For a handwritten
+/// [`crate::Service`], use [`Self::unary`], [`Self::server_streaming`],
+/// [`Self::client_streaming`] or [`Self::bidi`] with the full method path.
+/// Set message and concurrency budgets before sharing the handle.
 #[derive(Clone)]
 pub struct Channel {
     pub(crate) inner: Arc<ChannelInner>,
@@ -851,41 +666,20 @@ impl fmt::Debug for Channel {
 }
 
 impl super::Channel {
-    /// Dial `target` with default configuration: one connection, 4 MiB
-    /// inbound cap. Applies to every call shape.
-    /// Distinct from tonic's `Endpoint::from_static`, which takes an
-    /// `http://` / `https://` URI: [`Target`] is `host:port` (see [`Target`]).
-    /// Distinct from grpc-go `NewClient("dns:///host:port")`: still
-    /// `host:port`, not a resolver URI (see [`Target`]).
-    /// There is no grpc-go `WithBlock` DialOption: that makes deprecated
-    /// `Dial` wait until READY. This constructor already waits for the TCP
-    /// dial and HTTP/2 preface; there is no READY state. Distinct from
-    /// [`Self::connect_lazy`] (first RPC dials). Distinct from
-    /// [`Self::wait_for_ready`] (RPC queue, not Dial). Distinct from
-    /// [`Self::connected`] (live-socket snapshot). Distinct from gRPC
-    /// `GetState` / `WaitForStateChange`. There is no
-    /// `WithReturnConnectionError`: handshake failure is the returned
-    /// [`Status`].
+    /// Open a cleartext HTTP/2 connection to `target` with default settings.
+    ///
+    /// TCP dials honor `HTTPS_PROXY` and `NO_PROXY`. Use [`Self::connect_tls`]
+    /// for TLS, [`Self::connect_lazy`] to delay dialing, or [`Self::from_io`]
+    /// to supply an established stream.
     pub async fn connect(target: impl Into<Target>) -> Result<Self, Status> {
         Self::connect_with(target, ChannelConfig::default()).await
     }
 
-    /// Dial `target` with `config`. Applies to every call shape.
+    /// Dial `target` over cleartext HTTP/2 using `config`.
     ///
-    /// Opens [`ChannelConfig::connections`] connections up front; RPCs are
-    /// spread over them round-robin. All of them must succeed. A slot that
-    /// later dies is redialed on the next RPC that lands on it. Each dial is
-    /// bounded by [`ChannelConfig::connect_timeout`].
-    /// There is no grpc-go `WithConnectParams`: that is exponential reconnect
-    /// backoff plus `MinConnectTimeout` for creating and maintaining
-    /// connections. A dead slot is redialed on the next RPC with no
-    /// channel-level reconnect backoff. There is no `WithBackoffMaxDelay` /
-    /// `WithBackoffConfig` (deprecated aliases). Distinct from
-    /// [`Self::wait_for_ready`] (handshake retries at `[20, 40, 80, 160, 320,
-    /// 640, 1000]` ms, not channel reconnect). Distinct from
-    /// [`ChannelConfig::connect_timeout`] (max dial bound, default 20 s; not
-    /// grpc-go `MinConnectTimeout`, also default 20 s). Distinct from
-    /// transparent retry (one redial of the same RPC, not connect backoff).
+    /// [`ChannelConfig::connect_timeout`] bounds the dial. A failed connection
+    /// is replaced on demand. [`Self::wait_for_ready`] can retry a handshake
+    /// while the RPC deadline permits.
     pub async fn connect_with(
         target: impl Into<Target>,
         config: ChannelConfig,
@@ -908,25 +702,11 @@ impl super::Channel {
         Self::connect_with(target, ChannelConfig::default().connections(connections)).await
     }
 
-    /// Dial `target` over TLS with default configuration.
+    /// Dial `target` and negotiate HTTP/2 using the supplied [`crate::ClientTls`].
     ///
-    /// `target` is the TCP address; [`ClientTls`] carries the name verified
-    /// against the certificate, which can be different (dial `127.0.0.1`,
-    /// verify `localhost`). Applies to every call shape.
-    /// There is no grpc-go `WithInsecure`: modern grpc-go `NewClient` requires
-    /// credentials (`insecure.NewCredentials()` or TLS). [`Self::connect`] is
-    /// h2c by default; TLS is this constructor. There is no
-    /// `WithTransportCredentials` DialOption (TLS is this constructor plus
-    /// [`crate::ClientTls`]). Distinct from a skip-verify constructor (there
-    /// is none). Distinct from [`Self::https_scheme`] (`from_io` label; it
-    /// does not handshake).
-    /// A dropped socket during the handshake is [`Code::Unavailable`].
-    /// [`std::io::ErrorKind::AddrNotAvailable`] is that same dropped-socket
-    /// set (unroutable bind), Distinct from leftover kinds which stay
-    /// [`Code::Unauthenticated`]. Certificate and protocol failures (rustls `InvalidData`) are
-    /// [`Code::Unauthenticated`]. Distinct from [`Status`]'s
-    /// `From<std::io::Error>`: that maps local I/O `InvalidData` to
-    /// [`Code::Internal`].
+    /// The TLS configuration selects the verification name. [`Self::origin`]
+    /// only changes the request authority. Use [`Self::connect_tls_with`] to
+    /// customize connection settings.
     pub async fn connect_tls(target: impl Into<Target>, tls: ClientTls) -> Result<Self, Status> {
         Self::connect_tls_with(target, ChannelConfig::default(), tls).await
     }
@@ -942,25 +722,11 @@ impl super::Channel {
         pool::connect_inner(target.into(), config, Some(tls)).await
     }
 
-    /// Build a channel that dials on the first RPC instead of now.
-    /// Applies to every call shape.
-    /// There is no grpc-go `WithContextDialer`: that is a DialOption plugging a
-    /// custom `func(context.Context, string) (net.Conn, error)` that still
-    /// dials. `WithDialer` is the deprecated context-less form. The first RPC
-    /// still dials TCP `host:port`; there is no replacement hook. Distinct from
-    /// tonic `Endpoint::connect_with_connector` (tower `Service<Uri>` that still
-    /// dials). Distinct from [`Self::from_io`] (already-connected bytes; it
-    /// does not dial). Distinct from [`Self::connect_unix`] (filesystem path,
-    /// not a custom TCP dialer). Distinct from [`ChannelConfig::local_address`]
-    /// (source bind, still this kernel's TCP dialer). Distinct from grpc-go
-    /// `WithNoProxy` (proxy bypass, not a dial function). Distinct from grpc-go
-    /// `WithBlock` (handshake wait, not a dial function).
+    /// Validate a direct target now and dial on the first RPC.
     ///
-    /// Invalid `target` still fails immediately. A closed port, a name that
-    /// does not resolve, or a TLS handshake the peer refuses surfaces on the
-    /// RPC as [`Code::Unavailable`] (including over TLS, mTLS, and Unix), or
-    /// waits until the deadline if that RPC set [`Request::set_wait_for_ready`]
-    /// or this channel used [`Self::wait_for_ready`].
+    /// The first dial can fail with [`Code::Unavailable`]. Use
+    /// [`Self::wait_for_ready`] to wait for the server or
+    /// [`Endpoint::connect_with_connector`] to supply a connector.
     pub fn connect_lazy(target: impl Into<Target>) -> Result<Self, Status> {
         Self::connect_lazy_with(target, ChannelConfig::default())
     }
@@ -1086,34 +852,12 @@ impl super::Channel {
         pool::connect_uri_inner(uri, config, Some(tls), resolver).await
     }
 
-    /// Speak gRPC over an already-connected byte stream.
+    /// Speak HTTP/2 over an established bidirectional stream.
     ///
-    /// The channel has one slot and cannot redial: if the stream dies, the
-    /// next RPC fails with [`Code::Unavailable`]. There is no TCP connect,
-    /// no TLS, and no Unix path. Pair with [`crate::Server::serve_connection`]
-    /// over `tokio::io::duplex` or `tokio::net::UnixStream::pair`.
-    ///
-    /// `authority` is the HTTP/2 `:authority` sent on every RPC.
-    /// [`ChannelConfig::connections`] is ignored (always one slot).
-    /// [`Outgoing::scheme`](crate::Outgoing::scheme) is `http`. If the byte
-    /// stream is already encrypted, call [`Self::https_scheme`].
-    /// Applies to every call shape.
-    /// There is no tonic `Endpoint::connect_with_connector`: that is a tower
-    /// `Service<Uri>` that still dials. This stream is already connected; there
-    /// is no connector and no URI. Distinct from [`Self::connect_unix`]
-    /// (filesystem path, not a connector). [`ChannelConfig::connect_timeout`]
-    /// still bounds the HTTP/2 preface. Distinct from `tower` integration,
-    /// which is protobuf-tonic keeping tonic.
-    ///
-    /// ```no_run
-    /// # async fn run(
-    /// #     io: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
-    /// # ) -> Result<(), pbrs_grpc::Status> {
-    /// let channel = pbrs_grpc::Channel::from_io(io, "localhost").await?;
-    /// # let _ = channel;
-    /// # Ok(())
-    /// # }
-    /// ```
+    /// The caller owns connection setup, including TLS and peer verification.
+    /// Use [`Self::https_scheme`] to label requests on an already secured stream.
+    /// There is no address to redial. After a disconnect, new calls fail with
+    /// [`Code::Unavailable`].
     pub async fn from_io<IO>(io: IO, authority: impl Into<Target>) -> Result<Self, Status>
     where
         IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
@@ -1141,43 +885,12 @@ impl super::Channel {
         }
     }
 
-    /// Override the HTTP/2 `:authority` this clone sends.
+    /// Set the HTTP/2 `:authority` on this handle and its future clones.
     ///
-    /// On a balanced channel, this pins every selected endpoint to the same
-    /// request authority while keeping each endpoint's logical scheme. Other
-    /// clones retain their selected endpoint's authority.
-    /// Shared health watches retain their selected transport target.
-    ///
-    /// Applies to every call shape, including over TLS, mTLS, Unix, and
-    /// [`Self::from_io`]. Dial still uses the [`Target`] passed to
-    /// [`Self::connect`] / [`Self::connect_tls`] / [`Self::connect_unix`];
-    /// this overlay does not rebind the socket. Distinct from
-    /// [`crate::ClientTls`]: that is SNI / certificate name, not this header.
-    /// [`Endpoint::origin`] takes a `Uri` and sets a logical scheme as well.
-    /// This authority-only setter preserves that logical scheme, if present;
-    /// otherwise the request scheme follows [`Self::connect_tls`] or
-    /// [`Self::https_scheme`].
-    /// There is no grpc-go `WithAuthority`: that sets `:authority` and the
-    /// TLS authentication server name. This overlay is `:authority` only.
-    /// Distinct from [`crate::ClientTls`] (SNI / certificate name). Distinct
-    /// from [`Endpoint::origin`] (URI, also `:scheme`). There is no
-    /// `CallAuthority`: interceptors cannot override `:authority` per call.
-    ///
-    /// Unix defaults to `localhost`; this overlay can replace it.
-    /// [`Self::from_io`] already takes an authority argument; this overlay
-    /// replaces that value on the clone.
-    /// Invalid HTTP `:authority` is [`Code::InvalidArgument`].
-    /// Read the result with [`Self::authority`]. Client interceptors see
-    /// the same string as [`crate::Outgoing::authority`].
-    ///
-    /// ```
-    /// # fn demo(channel: pbrs_grpc::Channel) -> Result<(), pbrs_grpc::Status> {
-    /// let channel = channel.origin("greeter.internal:50051")?;
-    /// assert_eq!(channel.authority(), "greeter.internal:50051");
-    /// # let _ = channel;
-    /// # Ok(())
-    /// # }
-    /// ```
+    /// The dial address, TLS verification name and URI scheme stay unchanged.
+    /// On a balanced channel the override applies to every selected endpoint.
+    /// Shared health watches keep their own transport target. To change both
+    /// scheme and authority for one endpoint, use [`Endpoint::origin`].
     pub fn origin(self, authority: impl Into<Target>) -> Result<Self, Status> {
         let target = authority.into();
         let authority = target.authority().parse().map_err(|e| {
@@ -1320,39 +1033,15 @@ impl super::Channel {
             .map(|state| state.config.clone())
     }
 
-    /// A snapshot of this channel's retry statistics.
-    ///
-    /// Clones share counters for unary and server-streaming calls. Native
-    /// client uploads and bidirectional calls also count when a status-based
-    /// retry policy applies.
-    /// Recording is always on and lock-free. GF-01 exports these to
-    /// OpenTelemetry.
-    /// Distinct from [`Self::service_config_doc`]: that is the policy; this
-    /// is what the policy did.
-    ///
-    /// ```
-    /// use pbrs_grpc::Channel;
-    ///
-    /// # fn demo(channel: Channel) {
-    /// let stats = channel.retry_stats();
-    /// assert_eq!(stats.committed_ok + stats.committed_err, stats.calls);
-    /// # }
-    /// ```
+    /// Snapshot retries recorded by this channel, including its clones.
     #[must_use]
     pub fn retry_stats(&self) -> RetryStats {
         self.local.retry_stats.snapshot()
     }
 
-    /// Whether any pool slot currently holds a live HTTP/2 connection.
+    /// Return whether a pool slot holds a live connection.
     ///
-    /// Distinct from gRPC `GetState` / `WaitForStateChange`: this does not
-    /// dial, wait, or remember `TRANSIENT_FAILURE`. A `true` value can still
-    /// lose the race with a peer `GOAWAY`. After
-    /// [`ChannelConfig::max_connection_idle`] or
-    /// [`ChannelConfig::max_connection_age`], this is `false` until the next
-    /// RPC redials. [`Self::from_io`] stays `false` after that close.
-    /// Applies to every call shape, including over TLS, mTLS, and Unix.
-    /// Client interceptors see the same snapshot as [`crate::Outgoing::connected`].
+    /// This snapshot performs no dial and can change before the next call.
     #[must_use]
     pub fn connected(&self) -> bool {
         if let PoolEndpoint::Resolved { picker, .. } = &self.inner.endpoint {
@@ -1390,74 +1079,40 @@ impl super::Channel {
         self.with_local(|local| local.config = config)
     }
 
-    /// Replace both message caps at once. See [`ChannelConfig::message_limits`].
-    ///
-    /// Overlay: applies to RPCs from this clone. Does not change how a dead
-    /// slot is redialed. Applies to every call shape.
-    /// Distinct from [`Self::max_encoding_message_size`] /
-    /// [`Self::max_decoding_message_size`]. Oversize is
-    /// [`Code::ResourceExhausted`], including over TLS, mTLS, Unix, and
-    /// [`Self::from_io`].
+    /// Set both message limits on this handle. Exceeding a limit returns
+    /// [`Code::ResourceExhausted`]. Use [`Self::max_encoding_message_size`] or
+    /// [`Self::max_decoding_message_size`] to change only one direction.
     #[must_use]
     pub fn message_limits(self, limits: crate::MessageLimits) -> Self {
         let config = Arc::new(self.local.config.message_limits(limits));
         self.with_local(|local| local.config = config)
     }
 
-    /// Configured message caps. See [`Self::message_limits`].
-    /// Applies to every call shape.
-    /// Distinct from [`Self::message_limits`], which sets them.
-    /// Same overlay as [`crate::Outgoing::limits`].
+    /// Current outbound and inbound message limits.
     #[must_use]
     pub fn limits(&self) -> crate::MessageLimits {
         self.local.config.limits()
     }
 
-    /// gzip every unary and server-streaming request payload, and every
-    /// [`crate::StreamSender::send`] on a client- or bidi-stream opened from
-    /// this channel. Applies to every call shape, including over TLS, mTLS,
-    /// Unix, and [`Self::from_io`].
+    /// Compress outgoing requests using the configured codec, gzip by default.
     ///
-    /// Off by default. Equivalent to [`ChannelConfig::send_compressed`].
-    /// There is no grpc-go `WithCompressor`: that is a DialOption plugging a
-    /// custom `encoding.Compressor` (deprecated; `encoding.RegisterCompressor`
-    /// is global). This overlay is gzip on or off, not a compressor plugin.
-    /// There is no `WithDecompressor` (deprecated inbound plugin). Distinct
-    /// from encodings other than gzip (`UNIMPLEMENTED`, not a plugin). Distinct
-    /// from [`Self::gzip_compression_level`] (deflate effort, not a plugin).
-    /// Distinct from grpc-go `UseCompressor` (a CallOption name, not this
-    /// overlay).
-    /// A request that already called [`crate::Request::set_compress`] is
-    /// left alone, including `set_compress(false)` to opt out. Interceptors
-    /// run before a client- or bidi-stream [`crate::StreamSender`] is
-    /// returned, so [`crate::Outgoing::set_compress`] stamps that sender too.
-    /// [`crate::Outgoing::clear_compress`] then
-    /// [`crate::Outgoing::set_compress`] from [`Self::compresses_outbound`]
-    /// reapplies this overlay.
+    /// An explicit [`crate::Request::set_compress`] choice wins, including `false`.
+    /// For client-streaming and bidirectional calls, [`crate::Outgoing::set_compress`]
+    /// also sets the default on the returned [`crate::StreamSender`].
     #[must_use]
     pub fn send_compressed(self) -> Self {
         let config = Arc::new(self.local.config.send_compressed(true));
         self.with_local(|local| local.config = config)
     }
 
-    /// Deflate effort for outbound gzip. Default 1 (`flate2` fast).
-    /// Applies to every call shape, including over TLS, mTLS, Unix, and
-    /// [`Self::from_io`]. See [`ChannelConfig::gzip_compression_level`].
-    /// Distinct from [`Self::send_compressed`], which is on or off.
-    /// 0 stores; 9 is best. Overlay: does not change how a dead slot is
-    /// redialed.
+    /// Set the compression effort for outbound gzip. The default is 1.
     #[must_use]
     pub fn gzip_compression_level(self, level: u32) -> Self {
         let config = Arc::new(self.local.config.gzip_compression_level(level));
         self.with_local(|local| local.config = config)
     }
 
-    /// Inflate inbound gzip. Default `true`. Applies to every call shape,
-    /// including over TLS, mTLS, Unix, and [`Self::from_io`].
-    /// Passing `false` omits gzip from `grpc-accept-encoding` and refuses a
-    /// `grpc-encoding: gzip` reply as [`Code::Unimplemented`]. Distinct from
-    /// [`Self::send_compressed`], which is outbound. See
-    /// [`ChannelConfig::accept_compressed`].
+    /// Allow or reject compressed responses. Enabled by default.
     #[must_use]
     pub fn accept_compressed(self, accept: bool) -> Self {
         let config = Arc::new(self.local.config.accept_compressed(accept));
@@ -1489,42 +1144,31 @@ impl super::Channel {
         self.with_local(|local| local.config = config)
     }
 
-    /// Default per-RPC deadline when the request omits one. Applies to every
-    /// call shape. Distinct from [`Self::timeout`], which sets it.
+    /// Default RPC timeout for requests without their own deadline.
     #[must_use]
     pub fn rpc_timeout(&self) -> Option<Duration> {
         self.local.config.rpc_timeout()
     }
 
-    /// Whether this clone waits for a connection instead of failing fast.
-    /// See [`Self::wait_for_ready`]. Applies to every call shape.
-    /// Distinct from [`Self::wait_for_ready`], which sets it.
+    /// Whether calls on this handle wait for the connection to become ready.
     #[must_use]
     pub fn waits_for_ready(&self) -> bool {
         self.local.config.waits_for_ready()
     }
 
-    /// Whether this clone gzips outbound payloads.
-    /// See [`Self::send_compressed`]. Applies to every call shape.
-    /// Distinct from [`Self::send_compressed`], which sets it.
+    /// Whether outbound compression is enabled by default.
     #[must_use]
     pub fn compresses_outbound(&self) -> bool {
         self.local.config.compresses_outbound()
     }
 
-    /// Configured outbound gzip deflate level. See [`Self::gzip_compression_level`].
-    /// Applies to every call shape.
-    /// Distinct from [`Self::gzip_compression_level`], which sets it.
+    /// Compression effort for outbound gzip.
     #[must_use]
     pub fn gzip_level(&self) -> u32 {
         self.local.config.gzip_level()
     }
 
-    /// Whether inbound gzip is inflated. Default `true`.
-    /// See [`Self::accept_compressed`]. Applies to every call shape.
-    /// Distinct from [`Self::accept_compressed`], which sets it.
-    /// Distinct from [`crate::Rpc::accepts_gzip`], which is the peer's
-    /// `grpc-accept-encoding`.
+    /// Whether this handle accepts compressed responses.
     #[must_use]
     pub fn accepts_compressed(&self) -> bool {
         self.local.config.accepts_compressed()
@@ -1543,22 +1187,15 @@ impl super::Channel {
         self.with_local(|local| local.config = config)
     }
 
-    /// Configured outbound streaming queue depth. See [`Self::stream_buffer`].
-    /// Applies to client-streaming and bidi request streams.
-    /// Distinct from [`Self::stream_buffer`], which sets it.
+    /// Number of messages the outbound stream queue can hold.
     #[must_use]
     pub fn stream_buffer_size(&self) -> usize {
         self.local.config.stream_buffer_size()
     }
 
-    /// Write-time HTTP/2 send buffer threshold for outbound DATA on this clone.
-    /// See [`ChannelConfig::max_send_buffer_size`].
-    /// Preserves the byte budget tracker; set its limit separately with [`Self::byte_budget`].
+    /// Set the HTTP/2 send buffer threshold in bytes for future streams.
     ///
-    /// Applies to every call shape, including over TLS, mTLS, Unix, and
-    /// [`Self::from_io`]. Overlay: does not change how a dead slot is
-    /// redialed; the handshake h2 send buffer stays the dial-time value.
-    /// Distinct from [`crate::Server::max_send_buffer_size`]: that is the server write buffer, not this client overlay.
+    /// [`Self::stream_buffer_size`] reports the separate queue capacity in messages.
     #[must_use]
     pub fn max_send_buffer_size(self, bytes: usize) -> Self {
         let config = Arc::new(self.local.config.max_send_buffer_size(bytes));
@@ -1606,31 +1243,21 @@ impl super::Channel {
         self.local.byte_budget.is_quiescent()
     }
 
-    /// Configured write-time HTTP/2 send buffer. See [`Self::max_send_buffer_size`].
-    /// Applies to every call shape.
-    /// Distinct from [`Self::max_send_buffer_size`], which sets it.
+    /// HTTP/2 send buffer threshold in bytes.
     #[must_use]
     pub fn send_buffer_size(&self) -> usize {
         self.local.config.send_buffer_size()
     }
 
-    /// Cap how many RPCs this clone's channel will run at once, across every
-    /// connection. Applies to every call shape, including over TLS, mTLS,
-    /// Unix, and [`Self::from_io`].
+    /// Limit concurrent RPCs across all connections on this handle.
     ///
-    /// Further RPCs are refused with [`Code::ResourceExhausted`] before the
-    /// stream opens. Distinct from HTTP/2 `SETTINGS_MAX_CONCURRENT_STREAMS`
-    /// (a well-behaved peer waits) and from [`crate::Server::max_concurrent_rpcs`]
-    /// (the server refuses inbound). Distinct from [`Self::wait_for_ready`],
-    /// which waits for a connection rather than refusing. Disabled by default.
-    /// Clones share the budget. Reapplying the same effective cap keeps
-    /// outstanding RPCs charged. A different cap starts a separate budget
-    /// for this handle and its future clones.
-    /// Overlay: does not change how a dead slot is redialed.
-    /// A server-streaming or bidi slot is held until the received
-    /// [`Streaming`] is dropped.
+    /// Excess calls fail with [`Code::ResourceExhausted`] before opening a stream.
+    /// Server-streaming and bidirectional calls hold a slot until the received
+    /// [`Streaming`] is dropped. The default has no cap.
     ///
-    /// Equivalent to [`ChannelConfig::max_concurrent_rpcs`].
+    /// Clones share the budget. Reapplying the same limit keeps outstanding RPCs
+    /// charged. A different limit starts a separate budget for this handle and its
+    /// future clones.
     #[must_use]
     pub fn max_concurrent_rpcs(self, n: usize) -> Self {
         let config = self.local.config.max_concurrent_rpcs(n);
@@ -1644,24 +1271,16 @@ impl super::Channel {
         })
     }
 
-    /// Configured channel-wide RPC cap, if any. See [`Self::max_concurrent_rpcs`].
-    /// Applies to every call shape. Distinct from [`Self::max_concurrent_rpcs`],
-    /// which sets it.
+    /// Maximum concurrent RPCs across this handle's connections, if set.
     #[must_use]
     pub fn concurrent_rpc_limit(&self) -> Option<usize> {
         self.local.config.concurrent_rpc_limit()
     }
 
-    /// Prefix the kernel `user-agent`, matching grpc-go `WithUserAgent`.
-    /// Applies to every call shape, including over TLS, mTLS, Unix, and
-    /// [`Self::from_io`]. Inserting `user-agent` into request metadata cannot
-    /// replace this value on those transports. Distinct from
-    /// [`crate::Outgoing::set_user_agent`], which prefixes this RPC.
-    /// [`crate::Request::set_user_agent`] is the same prefix at the call site.
+    /// Prefix the channel's `user-agent`, preserving the `pbrs-grpc/<version>` suffix.
     ///
-    /// `user_agent("my-app/1.0")` sends `my-app/1.0 pbrs-grpc/<version>`.
-    /// The kernel suffix is always present so a peer can identify the stack.
-    /// Empty or whitespace-only prefix restores the kernel identity alone.
+    /// An empty or whitespace-only prefix restores the default. Use
+    /// [`crate::Request::set_user_agent`] for one RPC.
     ///
     /// ```
     /// # fn demo(channel: pbrs_grpc::Channel) -> Result<(), pbrs_grpc::Status> {
@@ -1686,96 +1305,27 @@ impl super::Channel {
             .unwrap_or(crate::wire::DEFAULT_UA)
     }
 
-    /// Run `interceptor` on every outbound RPC before the stream opens.
-    /// Applies to every call shape.
-    /// Calling this twice stacks: the first interceptor runs first. The
-    /// interceptor sees the method path, service, method, configured channel
-    /// authority, transport/security scheme, user-agent, and message caps.
-    /// Balanced endpoint selection happens later on each attempt, so
-    /// [`crate::Outgoing::authority`] exposes the channel context rather than
-    /// the eventual endpoint. The interceptor can set metadata, a
-    /// user-agent prefix ([`crate::Outgoing::set_user_agent`]), a
-    /// timeout / deadline Instant, wait-for-ready, compression, or typed
-    /// extensions.
-    /// [`crate::Outgoing::user_agent_is_set`] is occupancy after this Channel intercept, so a later interceptor can prefix only when unset.
-    /// [`crate::Outgoing::wait_for_ready_is_set`] is occupancy after this Channel intercept, so a later interceptor can fill wait-for-ready only when unset.
-    /// [`crate::Outgoing::compress_is_set`] is occupancy after this Channel intercept, so a later interceptor can fill compress only when unset.
-    /// Channel overlays (`rpc_timeout`, `waits_for_ready`, `compresses_outbound`, `gzip_level`, `accepts_compressed`, `concurrent_rpc_limit`, `stream_buffer_size`, `send_buffer_size`, `limits`) are visible even after `clear_*` opts out of
-    /// the already-applied default.
-    /// [`crate::Outgoing::gzip_level`] is deflate effort.
-    /// Distinct from [`crate::Outgoing::compresses_outbound`] (on or off).
-    /// An interceptor cannot change it.
-    /// [`crate::Outgoing::accepts_compressed`] is the inbound gzip overlay
-    /// (default on).
-    /// [`crate::Outgoing::limits`] is the channel message-cap overlay.
-    /// Same overlay as [`crate::Channel::limits`].
-    /// [`crate::Outgoing::concurrent_rpc_limit`] is the channel RPC cap overlay.
-    /// [`crate::Outgoing::stream_buffer_size`] is the outbound streaming queue overlay.
-    /// Distinct from [`crate::Outgoing::limits`]: that is message size, not queue depth.
-    /// [`crate::Outgoing::send_buffer_size`] is the outbound HTTP/2 send buffer overlay.
-    /// Distinct from [`crate::Outgoing::stream_buffer_size`]: that is queue depth, not this send buffer.
-    /// [`crate::Outgoing::connected`] is the live-socket snapshot
-    /// ([`crate::Channel::connected`]), taken when this interceptor runs.
-    /// Distinct from wait-for-ready: a lazy first RPC sees `false` even when
-    /// that overlay is on.
-    /// Values the caller put on [`crate::Request::extensions_mut`] are
-    /// visible; stacked interceptors share that map.
+    /// Run a [`ClientInterceptor`] before each outbound call.
     ///
-    /// Interceptors run when [`Self::unary`] / [`Self::server_streaming`] /
-    /// [`Self::client_streaming`] / [`Self::bidi`] (and generated methods)
-    /// return, not when the [`crate::Call`] is first polled. `Err` fails that
-    /// Call on poll, including [`crate::Status::with_error_details`]; nothing
-    /// is sent. A local [`crate::Status::with_error_details`] is
-    /// [`crate::Status::rpc`] / [`crate::Status::error_details`] on that Call
-    /// for every call shape. [`crate::Outgoing::set_timeout`] is that Call's deadline on
-    /// every call shape. [`crate::Outgoing::clear_timeout`] opts out of the
-    /// channel timeout on every call shape. [`crate::Outgoing::clear_compress`] then
-    /// [`crate::Outgoing::set_compress`] from [`Self::compresses_outbound`]
-    /// reapplies channel gzip on every call shape. [`crate::Outgoing::set_compress`]
-    /// stamps [`crate::StreamSender::compress`] on client-streaming and bidi
-    /// request streams. Outgoing getters apply to
-    /// every call shape. [`crate::Request::set_user_agent`] is the same prefix
-    /// at the call site; an interceptor [`crate::Outgoing::set_user_agent`]
-    /// that runs after wins.
-    /// [`crate::Outgoing::clear_user_agent`] restores the channel user-agent after this Channel intercept prefix.
-    /// [`crate::Outgoing::clear_wait_for_ready`] restores the channel wait-for-ready overlay after this Channel intercept choice.
-    /// [`crate::Outgoing::clear_timeout`] opts out of the channel timeout after this Channel intercept choice.
-    /// [`crate::Outgoing::clear_compress`] then [`crate::Outgoing::set_compress`] from [`Self::compresses_outbound`] reapplies channel gzip after this Channel intercept choice.
-    /// [`crate::Status::from_error_details`] is the typed bag after this Channel intercept Err; a local reject never opens a stream.
+    /// Interceptors run in registration order when the call is constructed, before
+    /// its first poll. They share request extensions and see the defaults already
+    /// applied to [`crate::Outgoing`]. An error fails the call without opening a
+    /// stream. Local status details remain available to the caller.
+    ///
+    /// The last explicit setting wins. Clearing the timeout removes the channel
+    /// deadline. Clearing the user agent or wait-for-ready setting restores the
+    /// channel default. For streaming uploads, the final compression choice also
+    /// applies to the request sender.
     ///
     /// ```
-    /// # fn demo(channel: pbrs_grpc::Channel) -> pbrs_grpc::Channel {
-    /// channel.intercept(|call: &mut pbrs_grpc::Outgoing<'_>| {
-    ///     let _ = (
-    ///         call.path(),
-    ///         call.service(),
-    ///         call.method(),
-    ///         call.authority(),
-    ///         call.scheme(),
-    ///         call.user_agent(),
-    ///         call.user_agent_is_set(),
-    ///         call.metadata(),
-    ///         call.timeout(),
-    ///         call.deadline(),
-    ///         call.rpc_timeout(),
-    ///         call.wait_for_ready(),
-    ///         call.wait_for_ready_is_set(),
-    ///         call.waits_for_ready(),
-    ///         call.compress(),
-    ///         call.compress_is_set(),
-    ///         call.compresses_outbound(),
-    ///         call.accepts_compressed(),
-    ///         call.gzip_level(),
-    ///         call.concurrent_rpc_limit(),
-    ///         call.stream_buffer_size(),
-    ///         call.send_buffer_size(),
-    ///         call.limits(),
-    ///         call.connected(),
-    ///         call.extensions(),
-    ///     );
-    ///     Ok(())
-    /// })
-    /// # }
+    /// use pbrs_grpc::{Channel, Outgoing};
+    ///
+    /// fn identify(channel: Channel) -> Channel {
+    ///     channel.intercept(|call: &mut Outgoing<'_>| {
+    ///         call.set_user_agent("inventory/2.1")?;
+    ///         Ok(())
+    ///     })
+    /// }
     /// ```
     #[must_use]
     pub fn intercept(self, interceptor: impl ClientInterceptor) -> Self {
@@ -1785,68 +1335,15 @@ impl super::Channel {
         self.with_local(|local| local.interceptors = interceptors)
     }
 
-    /// Run `interceptor` after a successful receive, before the [`Call`] is
-    /// Ready.
+    /// Inspect a successful response before the call returns it.
     ///
-    /// Closures implement [`crate::ResponseInterceptor`]. The hook sees
-    /// [`crate::ResponseParts`]: headers, unary/client-streaming trailers,
-    /// compress, and local [`crate::Response::extensions`]. A received reply
-    /// starts empty; this is how a client inserts typed context after the
-    /// peer cannot. Distinct from [`Self::intercept`], which runs before the
-    /// stream opens. Calling this twice stacks: the first interceptor runs
-    /// first. Applies to every call shape, including over TLS, mTLS, Unix,
-    /// and [`Self::from_io`].
-    /// `Err` fails that Call (the peer already sent OK), including
-    /// [`crate::Status::with_error_details`]. A non-OK peer status skips
-    /// this hook. On server-streaming and bidi, trailers on this envelope
-    /// do not replace [`crate::Streaming::trailers`]. Generated clients
-    /// expose the same method: `GreeterClient::new(ch).on_response(stamp)`.
-    /// [`crate::ResponseParts::path`] is kernel-stamped.
-    /// Distinct from [`crate::Outgoing::path`]: that is a client interceptor before send.
-    /// [`crate::Response::gzip_level`] on a received reply is not the peer's deflate effort.
-    /// Distinct from [`crate::Response::encoding`]: that is the received `grpc-encoding` token.
-    /// [`crate::Response::compresses_outbound`] on a received reply is `false` (the overlay is not on the wire).
-    /// [`crate::Response::accepts_gzip`] on a received reply is `false` (the advertisement is not on the reply wire).
-    /// Distinct from [`crate::Response::encoding`]: that is received `grpc-encoding`, not `grpc-accept-encoding`.
-    /// [`crate::Response::deadline`] on a received reply is `None` (the peer deadline is not on the wire).
-    /// [`crate::Response::timeout`] on a received reply is `None` (the peer timeout is not on the reply wire).
-    /// [`crate::Response::limits`] on a received reply is `None` (the peer encode cap is not on the wire).
-    /// [`crate::Response::peer_timeout`] on a received reply is `None` (the client's `grpc-timeout` is not on the reply wire).
-    /// [`crate::Response::rpc_timeout`] on a received reply is `None` (the server overlay is not on the reply wire).
-    /// [`crate::Response::accepts_compressed`] on a received reply is `false` (this overlay is not a received-reply field).
-    /// [`crate::Response::send_buffer_size`] on a received reply is `None` (the peer send buffer is not on the reply wire).
-    /// [`crate::ResponseParts::compress_is_set`] is occupancy after this Channel on_response, so a later interceptor can fill compress only when unset.
-    /// [`crate::ResponseParts::clear_compress`] drops a compress choice after this Channel on_response; a received reply has no server gzip overlay to restore.
-    /// [`crate::Status::from_error_details`] is the typed bag after this Channel on_response Err; a local reject fails the Call after a successful receive.
+    /// Hooks run in registration order and may edit [`crate::ResponseParts`],
+    /// including local extensions. An error from a hook fails the call.
+    /// An initial error from the peer skips these hooks.
     ///
-    /// ```
-    /// # fn demo(channel: pbrs_grpc::Channel) -> pbrs_grpc::Channel {
-    /// channel.on_response(|parts: &mut pbrs_grpc::ResponseParts| {
-    ///     let _ = (
-    ///         parts.path(),
-    ///         parts.service(),
-    ///         parts.method(),
-    ///         parts.metadata(),
-    ///         parts.trailers(),
-    ///         parts.compress(),
-    ///         parts.compress_is_set(),
-    ///         parts.encoding(),
-    ///         parts.gzip_level(),
-    ///         parts.compresses_outbound(),
-    ///         parts.accepts_gzip(),
-    ///         parts.deadline(),
-    ///         parts.timeout(),
-    ///         parts.limits(),
-    ///         parts.peer_timeout(),
-    ///         parts.rpc_timeout(),
-    ///         parts.accepts_compressed(),
-    ///         parts.send_buffer_size(),
-    ///         parts.extensions(),
-    ///     );
-    ///     Ok(())
-    /// })
-    /// # }
-    /// ```
+    /// For streaming responses this runs when headers arrive. Read final trailers
+    /// from [`crate::Streaming::trailers`]. For the outbound request, use
+    /// [`Self::intercept`].
     #[must_use]
     pub fn on_response(self, interceptor: impl crate::ResponseInterceptor) -> Self {
         let mut hooks: Vec<ResponseHook> =
@@ -1875,14 +1372,8 @@ impl super::Channel {
         self.with_local(|local| local.observer = observer)
     }
 
-    /// Record RPCs as `grpc.binarylog.v1` entries via `logger`.
-    ///
-    /// Applies to every call shape. Methods excluded by the filter emit no
-    /// records. Credential headers are omitted and
-    /// sensitive metadata values masked; see
-    /// [`BinaryLogger`](crate::binlog::BinaryLogger).
-    /// Distinct from [`Self::observer`]: that reports lifecycle events to
-    /// telemetry; this records wire-faithful RPC logs to a sink.
+    /// Record calls using the gRPC binary log format. Treat captured metadata
+    /// and message contents as sensitive.
     #[must_use]
     pub fn binary_logger(self, logger: crate::binlog::BinaryLogger) -> Self {
         self.with_local(|local| local.binlog = Some(Arc::new(logger)))
@@ -1898,7 +1389,6 @@ impl super::Channel {
     /// before endpoint selection; requests use the selected endpoint's authority
     /// unless this clone has an explicit [`Self::origin`] override. Interceptor
     /// and call-start labels retain this preselection channel context.
-    /// Distinct from [`Self::origin`], which sets it.
     #[must_use]
     pub fn authority(&self) -> &str {
         self.local.authority.as_str()

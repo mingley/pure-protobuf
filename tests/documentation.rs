@@ -2495,3 +2495,46 @@ fn main() {
 "#,
     );
 }
+
+/// Keep the porting guide searchable without coupling tests to Rustdoc wording.
+#[test]
+fn grpc_settings_have_one_native_migration_entry() {
+    let guide = read_workspace_file("docs/guides/comparison.md");
+    for (setting, api) in [
+        ("WithAuthority", "Channel::origin"),
+        ("WithConnectParams", "ChannelConfig::connect_timeout"),
+        ("WithContextDialer", "Endpoint::connect_with_connector"),
+        ("WithNoProxy", "Channel::connect"),
+        ("WithInsecure", "Channel::connect"),
+        ("WithIdleTimeout", "ChannelConfig::max_connection_idle"),
+        ("WithDefaultServiceConfig", "Channel::service_config"),
+        ("WithDisableHealthCheck", "ChannelConfig::health_checking"),
+        ("WithMaxCallAttempts", "ServiceConfig"),
+        ("WithDefaultCallOptions", "Channel::timeout"),
+        ("WithCompressor", "ChannelConfig::compression_codec"),
+        ("WithUnaryInterceptor", "Channel::intercept"),
+        ("WithPerRPCCredentials", "Channel::intercept"),
+        ("tls_config_with_verifier", "ClientTls::from_rustls"),
+        ("assume_http2", "ClientTls::ca"),
+        ("client_auth_optional", "ServerTls::optional_mtls"),
+        (
+            "ServerTlsConfig::timeout",
+            "ServerConfig::handshake_timeout",
+        ),
+        ("use_key_log", "ServerTls::key_log_file"),
+        ("trace_fn", "Server::observer"),
+    ] {
+        let key = format!("| `{setting}` |");
+        let entries: Vec<_> = guide
+            .lines()
+            .filter(|line| line.starts_with(&key))
+            .collect();
+        assert_eq!(entries.len(), 1, "migration entry for {setting}");
+        assert!(
+            entries
+                .iter()
+                .all(|line| line.contains(&format!("`{api}`"))),
+            "{setting} must link to {api}"
+        );
+    }
+}

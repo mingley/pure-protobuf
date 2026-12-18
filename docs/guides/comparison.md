@@ -36,6 +36,33 @@ profile.
 
 ---
 
+## Porting connection and call settings
+
+The first column uses gRPC-Go option names and Tonic builder methods.
+Each row gives the closest native API and the behavior to check during migration.
+
+| Peer setting | Native API | Behavior |
+|---|---|---|
+| `WithAuthority` | `Channel::origin` | Overrides HTTP/2 `:authority`. Configure the TLS verification name separately with `ClientTls`. |
+| `WithConnectParams` | `ChannelConfig::connect_timeout` | Bound each dial. A failed static connection redials on demand. `Channel::wait_for_ready` can retry the handshake within the RPC deadline. |
+| `WithContextDialer` | `Endpoint::connect_with_connector` | Supply a connector for one endpoint, or pass an established stream to `Channel::from_io`. |
+| `WithNoProxy` | `Channel::connect` | TCP dials consult `HTTPS_PROXY` and `NO_PROXY`. Use an explicit connector when the application owns proxy selection. |
+| `WithInsecure` | `Channel::connect` | The direct TCP constructor uses cleartext HTTP/2. Use `Channel::connect_tls` for authenticated TLS. |
+| `WithIdleTimeout` | `ChannelConfig::max_connection_idle` | Idle time starts after the last outstanding RPC. Long-lived streams count as active. |
+| `WithDefaultServiceConfig` | `Channel::service_config` | Attach a parsed service configuration. [Method selection and precedence](../service-config.md) also cover resolver updates. |
+| `WithDisableHealthCheck` | `ChannelConfig::health_checking` | Pass `false` to disable client health gating. With the default setting, `healthCheckConfig` on a resolver-managed channel enables the watch. `HealthReporter` publishes server status. |
+| `WithMaxCallAttempts` | `ServiceConfig` | Retry and hedging policies cap `maxAttempts` at five, including the first attempt. A proven unprocessed request can also qualify for one transparent retry. |
+| `WithDefaultCallOptions` | `Channel::timeout` | Choose typed defaults on a channel clone. `Request` and `Outgoing` can override them for one call. |
+| `WithCompressor` | `ChannelConfig::compression_codec` | Choose the codec, then enable outbound compression with `send_compressed`. The default is identity. |
+| `WithUnaryInterceptor` | `Channel::intercept` | Client interceptors run before opening the stream and apply to all four call shapes. |
+| `WithPerRPCCredentials` | `Channel::intercept` | Set call metadata on `Outgoing`. Use a verified TLS channel for credentials. |
+| `tls_config_with_verifier` | `ClientTls::from_rustls` | The caller owns the verification policy. `ClientTls::webpki` uses Mozilla roots. |
+| `assume_http2` | `ClientTls::ca` | The peer must negotiate HTTP/2 with ALPN, including with a private CA. |
+| `client_auth_optional` | `ServerTls::optional_mtls` | Verify a certificate when present. `ServerTls::mtls` requires one. |
+| `ServerTlsConfig::timeout` | `ServerConfig::handshake_timeout` | TLS accept and the HTTP/2 preface each get their own budget. The default is 20 seconds per stage. |
+| `use_key_log` | `ServerTls::key_log_file` | Key logging is off by default. Enable it only for controlled debugging. Protect `SSLKEYLOGFILE` as secret material. |
+| `trace_fn` | `Server::observer` | Receive call lifecycle events. Install tracing spans in application middleware. |
+
 ## 1. Architecture, Runtime & Concurrency Model
 
 `pbrs-grpc` can limit handler concurrency across connections. Tonic's server

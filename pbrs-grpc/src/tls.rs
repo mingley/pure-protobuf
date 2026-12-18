@@ -137,17 +137,8 @@ fn require_h2_advertisement(protocols: &[Vec<u8>]) -> Result<(), Status> {
     }
 }
 
-/// Map a rustls handshake I/O error onto a gRPC code.
-///
-/// A reset or abort while the peer is dropping the socket (accept-loop cap,
-/// mute close) is [`crate::Code::Unavailable`], matching an h2c preface
-/// close. [`std::io::ErrorKind::AddrNotAvailable`] is that same dropped-socket
-/// set (unroutable bind), Distinct from leftover kinds which stay
-/// [`crate::Code::Unauthenticated`]. Certificate and protocol failures stay
-/// [`crate::Code::Unauthenticated`]. Distinct from [`crate::Status`]'s
-/// `From<std::io::Error>`: that maps local I/O `InvalidData` to
-/// [`crate::Code::Internal`]; this handshake maps `InvalidData` to
-/// Unauthenticated.
+/// Map disconnects and unavailable bind addresses to [`crate::Code::Unavailable`].
+/// Certificate and TLS protocol errors are [`crate::Code::Unauthenticated`].
 fn tls_handshake_status(err: std::io::Error) -> Status {
     let status = match err.kind() {
         std::io::ErrorKind::ConnectionRefused
@@ -682,14 +673,9 @@ impl fmt::Debug for Identity {
 /// verifier checks do not run. Use [`Self::from_rustls`] with a trusted
 /// application-owned config instead.
 ///
-/// There is no tonic `ServerTlsConfig::timeout`: that is a TLS-handshake-only
-/// timeout on the tonic acceptor. This type has no timeout setter; the bound is
-/// [`crate::ServerConfig::handshake_timeout`] (20 s TLS accept and 20 s HTTP/2
-/// preface, separately). Distinct from grpc-go `ConnectionTimeout` (one 120 s
-/// deadline covering both). Distinct from [`crate::ChannelConfig::connect_timeout`]
-/// (client whole dial). Distinct from tonic `ClientTlsConfig::timeout` (client
-/// TLS handshake). Distinct from [`crate::ServerConfig::timeout`] (RPC deadline
-/// overlay).
+/// [`crate::ServerConfig::handshake_timeout`] applies separately to TLS
+/// accept and the HTTP/2 preface. Each stage defaults to 20 seconds.
+///
 ///
 /// ```no_run
 /// # use pbrs_grpc::{Identity, Rpc, Server, ServerTls, Service};
@@ -751,26 +737,16 @@ impl ServerTls {
         })
     }
 
-    /// Serve with `identity`. Clients are not asked for a certificate.
+    /// Serve with `identity` without requesting a client certificate.
     ///
-    /// This constructor does not enable rustls key logging; call
-    /// [`Self::key_log_file`] to opt into `SSLKEYLOGFILE` for local debugging.
-    /// Distinct from tonic `ClientTlsConfig::use_key_log` (client handshake).
-    /// Distinct from [`Self::mtls`] (client cert require) and
-    /// [`Self::optional_mtls`] (client cert requested but optional). Distinct
-    /// from a skip-verify constructor (there is none).
+    /// Use [`Self::mtls`] to require client authentication or [`Self::optional_mtls`]
+    /// to accept both authenticated and anonymous clients. Key logging is disabled
+    /// unless [`Self::key_log_file`] is enabled.
     pub fn new(identity: Identity) -> Result<Self, Status> {
         build_server(identity, ClientAuth::None, Vec::new(), None)
     }
 
-    /// Serve with `identity` and require a client certificate issued by `client_ca_pem`.
-    ///
-    /// Use [`Self::optional_mtls`] for tonic-style optional client auth. This
-    /// constructor always requires a client certificate issued by that CA.
-    /// Distinct from [`Self::new`] (clients are not asked). Distinct from a
-    /// skip-verify constructor (there is none). Distinct from
-    /// [`ClientTls::ca_mtls`] / [`ClientTls::webpki_mtls`] (client presents;
-    /// this is the server require).
+    /// Require a client certificate issued by a CA in `client_ca_pem`.
     pub fn mtls(identity: Identity, client_ca_pem: impl AsRef<[u8]>) -> Result<Self, Status> {
         let cas = roots_from_certs(certs_from_pem(client_ca_pem.as_ref())?)?;
         build_server(identity, ClientAuth::Required(cas), Vec::new(), None)
@@ -784,8 +760,7 @@ impl ServerTls {
     /// have a determinable, non-revoked status in the CRLs. Unknown status
     /// (no covering CRL) and expired CRLs fail the handshake: revocation
     /// checking fails closed. CRL freshness is the operator's job; reload by
-    /// rebuilding this value. Distinct from [`Self::mtls`] (no revocation
-    /// check). Distinct from a skip-verify constructor (there is none).
+    /// rebuilding this value.
     pub fn mtls_with_crl(
         identity: Identity,
         client_ca_pem: impl AsRef<[u8]>,
@@ -804,9 +779,7 @@ impl ServerTls {
     /// carry exactly `spiffe_id` (e.g. `spiffe://example.org/client`) in a
     /// URI subject alternative name. There is no wildcard or
     /// trust-domain-only match. A malformed expected ID is
-    /// [`crate::Code::InvalidArgument`]. Distinct from [`Self::mtls`] (no
-    /// SPIFFE constraint). Distinct from a skip-verify constructor (there is
-    /// none).
+    /// [`crate::Code::InvalidArgument`].
     pub fn mtls_spiffe(
         identity: Identity,
         client_ca_pem: impl AsRef<[u8]>,
@@ -828,9 +801,7 @@ impl ServerTls {
     /// chain is available from [`crate::Rpc::peer_identity`]. If the peer sends
     /// no certificate, the handshake still succeeds and `peer_identity` is
     /// `None`. Verification is still mandatory for any certificate the client
-    /// does send; unknown CAs fail the handshake. Distinct from [`Self::mtls`]
-    /// (client certificate required) and [`Self::new`] (client certificate not
-    /// requested).
+    /// does send; unknown CAs fail the handshake.
     pub fn optional_mtls(
         identity: Identity,
         client_ca_pem: impl AsRef<[u8]>,
@@ -1051,15 +1022,10 @@ impl ClientTls {
         })
     }
 
-    /// Trust Mozilla's CA set ([`webpki_roots`]) and verify `server_name`.
+    /// Verify `server_name` against Mozilla's roots ([`webpki_roots`]).
     ///
-    /// tonic `Endpoint::tls_config_with_verifier` replaces WebPKI with a custom
-    /// rustls `ServerCertVerifier`. This constructor always verifies against
-    /// Mozilla's CA set. [`Self::from_rustls`] retains a trusted application's
-    /// configuration and verification policy; it cannot certify a custom
-    /// verifier's security. `ClientTls::native_roots` uses operating-system
-    /// roots with the `native-roots` feature, and [`Self::ca`] pins a CA.
-    /// Disabling verification is unsupported.
+    /// Use [`Self::ca`] for a private CA bundle, or [`Self::from_rustls`] if your
+    /// application manages verification policy. Disabling verification is unsupported.
     pub fn webpki(server_name: impl Into<String>) -> Result<Self, Status> {
         build_client(server_name.into(), webpki_roots(), None, Vec::new(), None)
     }
@@ -1075,10 +1041,7 @@ impl ClientTls {
         )
     }
 
-    /// Trust the operating system's native root store and verify `server_name`.
-    ///
-    /// Requires the `native-roots` feature. This is equivalent to tonic's
-    /// native-root mode where safe, but still has no skip-verify constructor.
+    /// Verify `server_name` against the operating system's native roots.
     #[cfg(feature = "native-roots")]
     pub fn native_roots(server_name: impl Into<String>) -> Result<Self, Status> {
         build_client(server_name.into(), native_roots()?, None, Vec::new(), None)
@@ -1101,15 +1064,9 @@ impl ClientTls {
         )
     }
 
-    /// Trust this CA bundle (PEM) and verify `server_name`. For private PKI
-    /// and tests; WebPKI roots are not consulted.
-    /// There is no tonic `ClientTlsConfig::assume_http2`: that skips ALPN and
-    /// still treats the socket as HTTP/2. This constructor always requires ALPN
-    /// `h2` after handshake. Distinct from [`crate::Channel::connect`] (h2c, no
-    /// TLS). Distinct from grpc-web / HTTP/1.1 (not prior-knowledge HTTP/2 on
-    /// TLS). Distinct from [`crate::ServerTls`] (server ALPN require; this is
-    /// the client require). Distinct from a skip-verify constructor (there is
-    /// none).
+    /// Verify `server_name` using only the supplied PEM CA bundle.
+    ///
+    /// The peer must negotiate `h2` with ALPN. For Mozilla's roots use [`Self::webpki`].
     pub fn ca(server_name: impl Into<String>, ca_pem: impl AsRef<[u8]>) -> Result<Self, Status> {
         let roots = roots_from_certs(certs_from_pem(ca_pem.as_ref())?)?;
         build_client(server_name.into(), roots, None, Vec::new(), None)
@@ -1132,8 +1089,7 @@ impl ClientTls {
     /// have a determinable, non-revoked status in the CRLs. Unknown status
     /// (no covering CRL) and expired CRLs fail the handshake: revocation
     /// checking fails closed. CRL freshness is the operator's job; reload by
-    /// rebuilding this value. Distinct from [`Self::ca`] (no revocation
-    /// check). Distinct from a skip-verify constructor (there is none).
+    /// rebuilding this value.
     pub fn ca_with_crl(
         server_name: impl Into<String>,
         ca_pem: impl AsRef<[u8]>,
@@ -1170,9 +1126,7 @@ impl ClientTls {
     /// then carry exactly `spiffe_id` (e.g.
     /// `spiffe://example.org/server`) in a URI subject alternative name.
     /// There is no wildcard or trust-domain-only match. A malformed
-    /// expected ID is [`crate::Code::InvalidArgument`]. Distinct from
-    /// [`Self::ca`] (no SPIFFE constraint). Distinct from a skip-verify
-    /// constructor (there is none).
+    /// expected ID is [`crate::Code::InvalidArgument`].
     pub fn ca_spiffe(
         server_name: impl Into<String>,
         ca_pem: impl AsRef<[u8]>,
