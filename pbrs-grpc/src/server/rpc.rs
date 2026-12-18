@@ -1287,7 +1287,9 @@ impl InboundRpc {
             return Err(Status::deadline_exceeded());
         }
         let tap = self.binlog.as_ref();
-        let result = run_handler(&mut self.respond, on_reset, handler, tap).await;
+        // Pin in the reader so the reset race borrows the handler instead of
+        // storing a second handler-sized slot in its suspended future.
+        let result = run_handler(&mut self.respond, on_reset, std::pin::pin!(handler), tap).await;
         if self.cancel_tx.flag().deadline.expired() {
             Err(Status::deadline_exceeded())
         } else {
@@ -1357,7 +1359,9 @@ impl InboundRpc {
             return Err(Status::deadline_exceeded());
         }
         let tap = self.binlog.as_ref();
-        let result = run_handler(&mut self.respond, on_reset, handler, tap).await;
+        // Pin in the reader so the reset race borrows the handler instead of
+        // storing a second handler-sized slot in its suspended future.
+        let result = run_handler(&mut self.respond, on_reset, std::pin::pin!(handler), tap).await;
         if self.cancel_tx.flag().deadline.expired() {
             Err(Status::deadline_exceeded())
         } else {
@@ -1541,6 +1545,36 @@ mod layout_tests {
             bytes < rpc / 2,
             "the already heap-owned request record must not be copied into the read future"
         );
+    }
+
+    #[test]
+    fn suspended_readers_store_the_handler_once() {
+        fn sizes<const N: usize>() -> [usize; 2] {
+            fn handler<T, const N: usize>(
+                _: Request<T>,
+            ) -> impl Future<Output = Result<(), Status>> {
+                let data = [0u8; N];
+                async move {
+                    std::future::pending::<()>().await;
+                    std::hint::black_box(data);
+                    Ok(())
+                }
+            }
+            [
+                future_size(|rpc: &'static mut InboundRpc| {
+                    rpc.read_unary(handler::<crate::HelloRequest, N>, false)
+                }),
+                future_size(|rpc: &'static mut InboundRpc| {
+                    rpc.read_streaming(handler::<Streaming<crate::HelloRequest>, N>, false)
+                }),
+            ]
+        }
+        for (small, large) in sizes::<4096>().into_iter().zip(sizes::<8192>()) {
+            assert!(
+                large <= small + 4096,
+                "handler grew by 4096 but reader grew from {small} to {large}"
+            );
+        }
     }
 
     #[test]
