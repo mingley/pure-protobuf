@@ -12,6 +12,7 @@ use std::marker::PhantomPinned;
 use std::pin::Pin;
 use std::ptr::{NonNull, addr_of_mut};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use super::{FieldKind, MiniTablePtr, MsgData, RawArrayInner, RawMapInner};
 
@@ -134,7 +135,84 @@ impl<T> Drop for StableList<T> {
 pub(super) const BYTE_BLOCK: usize = 8;
 // Number of independent headers inspected for reuse in a long run.
 pub(super) const BYTE_SAMPLE: u8 = 64;
+// A run of this size amortizes a shared owner or a contiguous copy.
+pub(super) const MIN_BYTE_RUN: usize = 32 * BYTE_BLOCK;
 pub(super) static EMPTY_BYTES: Vec<u8> = Vec::new();
+
+#[inline]
+fn copy_block(values: [&[u8]; BYTE_BLOCK]) -> [Vec<u8>; BYTE_BLOCK] {
+    // Building the fixed block directly avoids an extra temporary and
+    // out-of-line array mapping in optimized builds.
+    [
+        values[0].to_vec(),
+        values[1].to_vec(),
+        values[2].to_vec(),
+        values[3].to_vec(),
+        values[4].to_vec(),
+        values[5].to_vec(),
+        values[6].to_vec(),
+        values[7].to_vec(),
+    ]
+}
+
+// A decoded array shares only its immutable headers across copies. The
+// linked blocks grow without moving pointers already published to slots.
+#[derive(Default)]
+pub(super) struct ByteRun(Option<Pin<Box<ByteBlock>>>);
+
+struct ByteBlock {
+    headers: [Vec<u8>; BYTE_BLOCK],
+    previous: Option<Pin<Box<ByteBlock>>>,
+    _pin: PhantomPinned,
+}
+
+impl ByteRun {
+    pub(super) fn push(&mut self, values: [&[u8]; BYTE_BLOCK], items: &mut Vec<FieldKind>) {
+        let block = Box::pin(ByteBlock {
+            headers: copy_block(values),
+            previous: self.0.take(),
+            _pin: PhantomPinned,
+        });
+        let block = self.0.insert(block);
+        items.extend(block.headers.iter().map(|v| FieldKind::Bytes(v)));
+    }
+
+    pub(super) fn into_owner(self) -> Option<Arc<Self>> {
+        self.0.is_some().then(|| Arc::new(self))
+    }
+
+    pub(super) fn matches(&self, items: &[FieldKind]) -> bool {
+        // Blocks are newest first. Empty values use a static header and
+        // need no owner. All other slots must match in order and in full.
+        let mut items = items
+            .iter()
+            .rev()
+            .filter(|slot| !matches!(slot, FieldKind::Bytes(p) if std::ptr::eq(*p, &EMPTY_BYTES)));
+        let mut block = self.0.as_deref();
+        while let Some(current) = block {
+            for header in current.headers.iter().rev() {
+                if !matches!(items.next(), Some(FieldKind::Bytes(p)) if std::ptr::eq(*p, header)) {
+                    return false;
+                }
+            }
+            block = current.previous.as_deref();
+        }
+        items.next().is_none()
+    }
+}
+
+impl Drop for ByteRun {
+    fn drop(&mut self) {
+        while let Some(mut block) = self.0.take() {
+            // SAFETY: this uniquely owned list is being destroyed. Move
+            // only the owning pin to the previous node, never any pinned
+            // allocation or header. Detaching keeps drop stack use constant.
+            self.0 = unsafe { block.as_mut().get_unchecked_mut() }
+                .previous
+                .take();
+        }
+    }
+}
 
 #[derive(Debug)]
 enum ByteHeaders {
@@ -229,9 +307,18 @@ impl Arena {
 
     #[inline]
     pub(super) fn alloc_array_with_items(&self, items: Vec<FieldKind>) -> *const RawArrayInner {
+        self.alloc_array_storage(items, None)
+    }
+
+    pub(super) fn alloc_array_storage(
+        &self,
+        items: Vec<FieldKind>,
+        parsed_bytes: Option<Arc<ByteRun>>,
+    ) -> *const RawArrayInner {
         self.inner.borrow_mut().arrays.insert(RawArrayInner {
             items: RefCell::new(items),
             strs: RefCell::new(Vec::new()),
+            parsed_bytes,
             owner: Rc::downgrade(&self.inner).into(),
         })
     }
@@ -242,18 +329,9 @@ impl Arena {
         items: &mut Vec<FieldKind>,
     ) {
         let mut owner = self.inner.borrow_mut();
-        // Building the fixed block directly avoids an extra temporary and
-        // out-of-line array mapping in optimized builds.
-        let block = owner.byte_blocks.insert(ByteHeaders::Block([
-            values[0].to_vec(),
-            values[1].to_vec(),
-            values[2].to_vec(),
-            values[3].to_vec(),
-            values[4].to_vec(),
-            values[5].to_vec(),
-            values[6].to_vec(),
-            values[7].to_vec(),
-        ]));
+        let block = owner
+            .byte_blocks
+            .insert(ByteHeaders::Block(copy_block(values)));
         items.extend(block.as_slice().iter().map(|bytes| FieldKind::Bytes(bytes)));
     }
 

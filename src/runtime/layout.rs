@@ -16,9 +16,9 @@ use std::marker::PhantomData;
 use std::ptr::NonNull;
 use std::rc::{Rc, Weak};
 use std::slice;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
-use super::arena::{BYTE_BLOCK, BYTE_SAMPLE, EMPTY_BYTES};
+use super::arena::{BYTE_BLOCK, BYTE_SAMPLE, ByteRun, EMPTY_BYTES, MIN_BYTE_RUN};
 use super::{
     Arena, ArenaInner, AssociatedMiniTable, MiniField, MiniTablePtr, UpbGetArena, UpbGetMessagePtr,
     UpbGetMessagePtrMut,
@@ -112,6 +112,9 @@ impl FieldKind {
 pub struct RawArrayInner {
     pub items: RefCell<Vec<FieldKind>>,
     pub strs: RefCell<Vec<Box<Vec<u8>>>>,
+    // Parsed headers stay immutable. Edits replace slots with entries in
+    // strs, leaving every other copy and its backing allocation intact.
+    pub(super) parsed_bytes: Option<Arc<ByteRun>>,
     pub(crate) owner: Cell<Weak<RefCell<ArenaInner>>>,
 }
 
@@ -480,8 +483,17 @@ impl<T> MessagePtr<T> {
 }
 
 fn clone_array(src: &RawArrayInner, arena: &Arena) -> FieldKind {
-    let items = clone_array_items(&src.items.borrow(), arena);
-    FieldKind::Repeated(arena.alloc_array_with_items(items))
+    let items = src.items.borrow();
+    if let Some(bytes) = &src.parsed_bytes {
+        // Merges, replacements and raw edits can all change the slots.
+        // Share only if the owner still accounts for every pointer.
+        if bytes.matches(&items) {
+            return FieldKind::Repeated(
+                arena.alloc_array_storage(items.clone(), Some(bytes.clone())),
+            );
+        }
+    }
+    FieldKind::Repeated(arena.alloc_array_with_items(clone_array_items(&items, arena)))
 }
 
 fn clone_array_items(source: &[FieldKind], arena: &Arena) -> Vec<FieldKind> {
@@ -655,10 +667,6 @@ fn reuse_cloned_bytes(source: &[FieldKind], items: &mut Vec<FieldKind>, arena: &
         items.extend_from_slice(&block);
     }
 }
-
-// One link per eight headers normally costs one extra word. Coalesce when
-// the links saved outweigh the node holding the entire boxed slice.
-const MIN_BYTE_RUN: usize = 32 * BYTE_BLOCK;
 
 // Use the final slot vector for temporary group boundaries. Each group
 // starts with one fresh payload and can span any number of blocks.

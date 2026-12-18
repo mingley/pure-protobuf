@@ -909,6 +909,7 @@ mod length_tests {
                 let array = crate::runtime::RawArrayInner {
                     items: vec![value; n].into(),
                     strs: Default::default(),
+                    parsed_bytes: None,
                     owner: Default::default(),
                 };
                 let slot = FieldKind::Repeated(&array);

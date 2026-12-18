@@ -17,7 +17,7 @@ use crate::wire::{
 use std::collections::HashSet;
 use std::marker::PhantomData;
 
-use super::arena::{BYTE_SAMPLE, EMPTY_BYTES};
+use super::arena::{BYTE_SAMPLE, ByteRun, EMPTY_BYTES, MIN_BYTE_RUN};
 use super::{
     Arena, AssociatedMiniTable, FieldKind, FieldType, MessagePtr, MiniField, MiniTablePtr, MsgData,
     RawMap, UpbGetArena, UpbGetMessagePtr, UpbGetMessagePtrMut,
@@ -365,7 +365,36 @@ fn decode_field(
     if f.repeated && !f.is_map {
         // The decoder already resolved the field's presence rules. Reuse
         // them when installing the first array, as for decoded scalars.
-        let arr = unsafe { ptr.get_array_at_index(idx as u32) }.unwrap_or_else(|| {
+        let existing = unsafe { ptr.get_array_at_index(idx as u32) };
+        if matches!(f.ty, FieldType::String | FieldType::Bytes) {
+            // New slots stay private until their owner is installed, including
+            // the successfully parsed prefix of a failed merge.
+            let mut pending = Vec::new();
+            // SAFETY: this nonrecursive decoder has exclusive access to a
+            // live array for the duration of the call.
+            let mut previous = existing.map(|arr| unsafe { (*arr).items.borrow_mut() });
+            let mut storage = StringStorage {
+                arena: context.arena,
+                run: (existing.is_none() && buf.len() - *pos >= 2 * MIN_BYTE_RUN - 1)
+                    .then(ByteRun::default),
+            };
+            let result = append_strings(
+                previous.as_deref_mut().unwrap_or(&mut pending),
+                &mut storage,
+                f.number,
+                buf,
+                pos,
+                verify_string(),
+            );
+            let arr = existing.unwrap_or_else(|| {
+                context
+                    .arena
+                    .alloc_array_storage(pending, storage.run.and_then(ByteRun::into_owner))
+            });
+            ptr.set_decoded_slot(idx, f, FieldKind::Repeated(arr));
+            return result;
+        }
+        let arr = existing.unwrap_or_else(|| {
             let arr = context.arena.alloc_array();
             ptr.set_decoded_slot(idx, f, FieldKind::Repeated(arr));
             arr
@@ -416,21 +445,6 @@ fn decode_field(
                 ty => return append_packed_varints(ty, &mut items, payload),
             }
         }
-        // SAFETY: the arena keeps this array live throughout parsing. Only
-        // borrow across consecutive values for nonrecursive leaf fields.
-        let items = || unsafe { (*arr).items.borrow_mut() };
-        if matches!(f.ty, FieldType::String | FieldType::Bytes) {
-            append_strings(
-                &mut items(),
-                context.arena,
-                f.number,
-                buf,
-                pos,
-                verify_string(),
-            )?;
-            ptr.set_decoded_slot(idx, f, FieldKind::Repeated(arr));
-            return Ok(());
-        }
         let v = if f.ty == FieldType::Enum {
             if wire != WIRE_VARINT {
                 skip_field_with_number_and_depth(buf, pos, f.number, wire, depth)?;
@@ -443,7 +457,9 @@ fn decode_field(
         } else {
             decode_one(f, buf, pos, wire, context, depth, false)?
         };
-        items().push(v);
+        // SAFETY: the arena owns this array through the parse. Any
+        // recursive work is complete before borrowing its slots.
+        unsafe { (*arr).items.borrow_mut().push(v) };
         ptr.set_decoded_slot(idx, f, FieldKind::Repeated(arr));
         return Ok(());
     }
@@ -769,6 +785,11 @@ fn append_varints(
     Ok(())
 }
 
+struct StringStorage<'a> {
+    arena: &'a Arena,
+    run: Option<ByteRun>,
+}
+
 // Commit only complete values. Stop before the next tag on malformed
 // input so the normal path reports the error after retaining the prefix.
 #[inline(never)]
@@ -779,7 +800,7 @@ fn append_nonempty<'a>(
     pos: &mut usize,
     verify: bool,
     items: &mut Vec<FieldKind>,
-    arena: &Arena,
+    storage: &mut StringStorage<'_>,
 ) {
     const N: usize = super::arena::BYTE_BLOCK;
     let mut values = [first; N];
@@ -799,10 +820,12 @@ fn append_nonempty<'a>(
             break;
         };
         if payload.is_empty() {
-            // Preserve the initial allocation pattern. Once the vector
-            // holds a block, each insertion can at most double capacity.
-            // Leave consecutive empty values to the existing run reader.
-            if items.capacity() < N || (empty > 0 && gaps[empty - 1] == count) {
+            // A new long run can include a gap in its first block. Avoid a
+            // second allocation for short runs. Leave consecutive empty
+            // values to the existing run reader.
+            if (storage.run.is_none() && items.capacity() < N)
+                || (empty > 0 && gaps[empty - 1] == count)
+            {
                 break;
             }
             if empty == 0 {
@@ -818,7 +841,11 @@ fn append_nonempty<'a>(
     }
     let start = items.len();
     if count == N {
-        arena.append_byte_block(values, items);
+        if let Some(run) = &mut storage.run {
+            run.push(values, items);
+        } else {
+            storage.arena.append_byte_block(values, items);
+        }
     } else {
         if empty != 0 {
             *pos = first_gap;
@@ -826,7 +853,9 @@ fn append_nonempty<'a>(
             empty = 0;
         }
         for payload in values.into_iter().take(count) {
-            items.push(FieldKind::Bytes(arena.alloc_bytes(payload.to_vec())));
+            items.push(FieldKind::Bytes(
+                storage.arena.alloc_bytes(payload.to_vec()),
+            ));
         }
     }
     // Positions count the preceding nonempty values. Restoring them
@@ -980,7 +1009,7 @@ fn empty_run(buf: &[u8], tag: u8) -> usize {
 #[inline(never)]
 fn append_strings(
     items: &mut Vec<FieldKind>,
-    arena: &Arena,
+    storage: &mut StringStorage<'_>,
     number: u32,
     buf: &[u8],
     pos: &mut usize,
@@ -1009,12 +1038,22 @@ fn append_strings(
         {
             // Use the first length plus a tag and length byte as an estimate.
             // The block reader still checks every tag, length and payload.
-            append_nonempty(payload, tag as u8, buf, pos, verify_utf8, items, arena);
+            append_nonempty(payload, tag as u8, buf, pos, verify_utf8, items, storage);
             if items.len() == sample_end {
-                reuse_byte_slots(items, tag as u8, buf, start, pos, verify_utf8, arena);
+                reuse_byte_slots(
+                    items,
+                    tag as u8,
+                    buf,
+                    start,
+                    pos,
+                    verify_utf8,
+                    storage.arena,
+                );
             }
         } else {
-            items.push(FieldKind::Bytes(arena.alloc_bytes(payload.to_vec())));
+            items.push(FieldKind::Bytes(
+                storage.arena.alloc_bytes(payload.to_vec()),
+            ));
         }
         // Only consume an exact one-byte tag. Longer encodings and other
         // fields go through the ordinary tag decoder.
@@ -1301,6 +1340,102 @@ mod tests {
             parent.fields[0].is_map = true;
             assert_eq!(accepts(&parent, &[0x0a, 3, 0x0a, 1, 0xff]), !key_strict);
             assert_eq!(accepts(&parent, &[0x0a, 3, 0x12, 1, 0xff]), key_strict);
+        }
+    }
+
+    #[test]
+    fn byte_runs_share_only_immutable_headers_across_edits_and_fusion() {
+        use crate::runtime::{MiniTable, kernel_clone_msg, kernel_repeated_set};
+        use crate::string::ProtoBytes;
+
+        let mut field = string_field(true);
+        field.ty = FieldType::Bytes;
+        let table = MiniTable {
+            fields: vec![field],
+            is_map: false,
+            enforce_utf8: true,
+        };
+        let original = Arena::new();
+        let raw = original.alloc_msg(MiniTablePtr(&table));
+        let mut wire = Vec::new();
+        for i in 0..MIN_BYTE_RUN {
+            let len = i % 17 + 1;
+            wire.extend([10, len as u8]);
+            wire.extend(std::iter::repeat_n(0xff - i as u8, len));
+            if i % 7 == 6 {
+                wire.extend([10, 0]);
+            }
+        }
+        parse_into(raw, &wire, &original, true, 0).unwrap();
+        let first = Arena::new();
+        let second = Arena::new();
+        let a = kernel_clone_msg(raw, &first);
+        let b = kernel_clone_msg(a, &second);
+        // SAFETY: each pointer comes from a live arena containing a repeated
+        // bytes field. No views span replacement or dropping that arena.
+        let array = |message: *mut MsgData| {
+            let FieldKind::Repeated(array) = (unsafe { &*message }).slots[0] else {
+                panic!("expected a repeated field")
+            };
+            array
+        };
+        let encode = |message| {
+            let mut out = Vec::new();
+            encode_slot(&field, FieldKind::Repeated(array(message)), &mut out);
+            out
+        };
+        let parent = Arena::new();
+        parent.fuse(&first);
+        drop(first);
+        let edited = Arena::new();
+        let mut expected = wire.clone();
+        expected[2] = 42;
+        // SAFETY: each live array has its own slots and edit storage.
+        unsafe {
+            let bytes = (*array(raw)).parsed_bytes.as_ref().unwrap();
+            assert_eq!(std::sync::Arc::strong_count(bytes), 3);
+            let mut original = crate::RepeatedMut::<ProtoBytes>::from_raw_inner(array(raw));
+            original.set(0, ProtoBytes::from(b"x"));
+            original.clear();
+            original.push(ProtoBytes::from(b"y"));
+            kernel_repeated_set(array(a), 0, ProtoBytes::from(&[42]), None);
+        }
+        assert_eq!(encode(raw), [10, 1, b'y']);
+        drop(original);
+        let c = kernel_clone_msg(a, &edited);
+        drop(parent);
+        assert_eq!(encode(c), expected);
+        assert_eq!(encode(b), wire);
+        parse_into(b, &[10, 1, 7], &second, true, 0).unwrap();
+        wire.extend([10, 1, 7]);
+        let last = Arena::new();
+        let d = kernel_clone_msg(b, &last);
+        drop(second);
+        assert_eq!(encode(d), wire);
+    }
+
+    #[test]
+    fn byte_runs_preserve_valid_prefixes_and_verify_string_tails() {
+        use crate::runtime::MiniTable;
+        let field = string_field(true);
+        let table = MiniTable {
+            fields: vec![field],
+            is_map: false,
+            enforce_utf8: true,
+        };
+        let mut valid = Vec::new();
+        for i in 0..MIN_BYTE_RUN {
+            valid.extend([10, 2, (i / 128) as u8, (i % 128) as u8]);
+        }
+        for tail in [&[10, 1, 255][..], &[10, 2, 3], &[10], &[10, 128]] {
+            let arena = Arena::new();
+            let raw = arena.alloc_msg(MiniTablePtr(&table));
+            let input = [valid.as_slice(), tail].concat();
+            assert!(parse_into(raw, &input, &arena, true, 0).is_err());
+            let mut out = Vec::new();
+            // SAFETY: the arena owns this message and every retained slot.
+            encode_slot(&field, (unsafe { &*raw }).slots[0], &mut out);
+            assert_eq!(out, valid);
         }
     }
 
