@@ -19,6 +19,7 @@ use std::slice;
 use std::sync::{Arc, OnceLock};
 
 use super::arena::{BYTE_BLOCK, BYTE_SAMPLE, ByteRun, EMPTY_BYTES, MIN_BYTE_RUN};
+use super::slots::SharedSlots;
 use super::{
     Arena, ArenaInner, AssociatedMiniTable, MiniField, MiniTablePtr, UpbGetArena, UpbGetMessagePtr,
     UpbGetMessagePtrMut,
@@ -110,7 +111,7 @@ impl FieldKind {
 }
 
 pub struct RawArrayInner {
-    pub items: RefCell<Vec<FieldKind>>,
+    pub items: SharedSlots<FieldKind>,
     pub strs: RefCell<Vec<Box<Vec<u8>>>>,
     // Parsed headers stay immutable. Edits replace slots with entries in
     // strs, leaving every other copy and its backing allocation intact.
@@ -140,7 +141,7 @@ impl Debug for RawArrayInner {
 
 #[derive(Debug)]
 pub struct RawMapInner {
-    pub entries: RefCell<Vec<(Vec<u8>, FieldKind)>>,
+    pub entries: SharedSlots<(Vec<u8>, FieldKind)>,
     pub strs: RefCell<Vec<Box<Vec<u8>>>>,
     pub(crate) owner: Weak<RefCell<ArenaInner>>,
 }

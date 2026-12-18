@@ -316,7 +316,7 @@ impl Arena {
         parsed_bytes: Option<Arc<ByteRun>>,
     ) -> *const RawArrayInner {
         self.inner.borrow_mut().arrays.insert(RawArrayInner {
-            items: RefCell::new(items),
+            items: items.into(),
             strs: RefCell::new(Vec::new()),
             parsed_bytes,
             owner: Rc::downgrade(&self.inner).into(),
@@ -349,7 +349,7 @@ impl Arena {
 
     pub(crate) fn alloc_map(&self) -> *const RawMapInner {
         let b = Box::new(RawMapInner {
-            entries: RefCell::new(Vec::new()),
+            entries: Vec::new().into(),
             strs: RefCell::new(Vec::new()),
             owner: Rc::downgrade(&self.inner),
         });

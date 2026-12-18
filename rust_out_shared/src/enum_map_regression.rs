@@ -489,3 +489,31 @@ fn check_cloned_buffers(paired: bool) {
     }
     assert_eq!(copy.serialize().unwrap(), expected.serialize().unwrap());
 }
+
+// Generated messages and views implement Sync. Under Miri, even two reads
+// catch a data race if the kernel uses RefCell for a collection's slots.
+#[test]
+fn scoped_collection_readers() {
+    use crate::unittest_rust_proto::TestAllTypes;
+
+    let mut values = TestAllTypes::new();
+    values.repeated_int32_mut().push(7);
+    values.repeated_bytes_mut().push(b"hello".as_slice());
+    let wire = values.serialize().unwrap();
+    let values = TestAllTypes::parse(&wire).unwrap();
+    let mut map = TestMap::new();
+    map.map_int32_int32_mut().insert(3, 5);
+    let view = values.as_view();
+    let entries = map.as_view();
+    std::thread::scope(|scope| {
+        for _ in 0..2 {
+            scope.spawn(|| {
+                assert_eq!(view.repeated_int32().get(0), Some(7));
+                assert_eq!(view.repeated_bytes().get(0), Some(b"hello".as_slice()));
+                assert_eq!(entries.map_int32_int32().get(3), Some(5));
+                assert_eq!(values.clone().serialize().unwrap(), wire);
+                assert_eq!(map.clone().map_int32_int32().len(), 1);
+            });
+        }
+    });
+}

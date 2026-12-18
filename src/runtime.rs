@@ -10,6 +10,7 @@ mod layout;
 mod map;
 mod mini_table;
 mod reflect;
+mod slots;
 
 pub use arena::Arena;
 pub use arena::ArenaInner;
