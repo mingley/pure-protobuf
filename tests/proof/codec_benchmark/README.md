@@ -43,11 +43,17 @@ The driver saves the randomized plan before running five paired processes
 per case and operation. Each process records three samples. Both backends
 must pass semantic round trips and the same byte-exhaustive checksum. A
 fixed map-entry wire order gives every process the same input fingerprint.
-These checks cover the eight fixtures; they are not a compatibility proof.
+The default run covers eight fixtures.
+
+Pass `--packed` to `measure.py` to compare 256 values of each of `int64`,
+`uint64`, `sint32` and `sint64`. This also measures `round_trip`, which
+parses and writes a fresh output vector without reading the fields first.
+Both generated codecs must reproduce the fixture bytes before timing starts.
+Use `read_all` to include decoding every element.
 
 To exercise a short string in a generated RPC message, run
 `"$codec_run/shipping" rpc_sparse_path pbrs parse_owned 250000 3`.
-The [short-string comparison](../../../docs/evidence/inline-string-cpu-20261207/README.md)
+The [short-string comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/inline-string-cpu-20261207/README.md)
 includes the 3-, 9-, 23- and 24-byte controls and the paired baseline runner.
 
 CPU time uses Linux `CLOCK_PROCESS_CPUTIME_ID`; the driver pins all probes to

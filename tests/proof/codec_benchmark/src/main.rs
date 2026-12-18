@@ -6,10 +6,16 @@ use std::hint::black_box;
 #[allow(dead_code, unused, nonstandard_style, clippy::all)]
 mod p {
     include!(concat!(env!("OUT_DIR"), "/pbrs/codec_cases.rs"));
+    pub mod packed {
+        include!(concat!(env!("OUT_DIR"), "/pbrs/packed.rs"));
+    }
 }
 #[allow(dead_code, clippy::all)]
 mod r {
     include!(concat!(env!("OUT_DIR"), "/prost/cases.rs"));
+    pub mod packed {
+        include!(concat!(env!("OUT_DIR"), "/prost/packed.rs"));
+    }
 }
 
 #[cfg(feature = "allocations")]
@@ -199,7 +205,10 @@ fn main() {
     let samples: usize = args[5].parse().unwrap();
     assert!(iters > 0 && samples > 0);
     assert!(backend == "pbrs" || backend == "prost");
-    assert!(op == "parse_owned" || op == "read_all");
+    assert!(matches!(
+        op.as_str(),
+        "parse_owned" | "read_all" | "round_trip"
+    ));
     macro_rules! measure {
         ($p:ty, $r:ty, $fixture:expr, $tp:expr, $tr:expr) => {
             run::<$p, $r, _, _>(case, backend, op, iters, samples, $fixture, $tp, $tr)
@@ -248,6 +257,33 @@ fn main() {
             },
             |m: &p::Ids| m.ids().iter().map(|v| v as u64).sum(),
             |m: &r::Ids| m.ids.iter().map(|&v| v as u64).sum()
+        ),
+        "packed_uint64_256" => measure!(
+            p::packed::Counters,
+            r::packed::Counters,
+            r::packed::Counters {
+                values: (0..256).collect()
+            },
+            |m: &p::packed::Counters| m.values().iter().sum(),
+            |m: &r::packed::Counters| m.values.iter().sum()
+        ),
+        "packed_sint32_256" => measure!(
+            p::packed::Deltas32,
+            r::packed::Deltas32,
+            r::packed::Deltas32 {
+                values: (-128..128).collect()
+            },
+            |m: &p::packed::Deltas32| m.values().iter().sum::<i32>() as u64,
+            |m: &r::packed::Deltas32| m.values.iter().sum::<i32>() as u64
+        ),
+        "packed_sint64_256" => measure!(
+            p::packed::Deltas64,
+            r::packed::Deltas64,
+            r::packed::Deltas64 {
+                values: (-128..128).collect()
+            },
+            |m: &p::packed::Deltas64| m.values().iter().sum::<i64>() as u64,
+            |m: &r::packed::Deltas64| m.values.iter().sum::<i64>() as u64
         ),
         "nested_8" => measure!(p::Node, r::Node, node(8), touch_p_node, touch_r_node),
         "nested_64" => measure!(p::Node, r::Node, node(64), touch_p_node, touch_r_node),
@@ -331,6 +367,10 @@ fn run<P, R, TP, TR>(
     let p = P::parse(&wire).unwrap();
     let r = R::decode(wire.as_slice()).unwrap();
     assert_eq!(&r, &reference, "reference parse");
+    if case.starts_with("packed_") {
+        assert_eq!(p.serialize().unwrap(), wire);
+        assert_eq!(r.encode_to_vec(), wire);
+    }
     assert_eq!(
         R::decode(p.serialize().unwrap().as_slice()).unwrap(),
         reference,
@@ -343,12 +383,16 @@ fn run<P, R, TP, TR>(
             let m = P::parse(black_box(&wire)).unwrap();
             if op == "read_all" {
                 black_box(tp(&m));
+            } else if op == "round_trip" {
+                black_box(m.serialize().unwrap());
             }
             black_box(m);
         } else {
             let m = R::decode(black_box(wire.as_slice())).unwrap();
             if op == "read_all" {
                 black_box(tr(&m));
+            } else if op == "round_trip" {
+                black_box(m.encode_to_vec());
             }
             black_box(m);
         }

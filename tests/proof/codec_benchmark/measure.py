@@ -20,6 +20,12 @@ CASES = {
     "rpc_sparse": 200_000,
     "rpc_mixed": 30_000,
 }
+PACKED_CASES = {
+    "packed_256": CASES["packed_256"],
+    "packed_uint64_256": 50_000,
+    "packed_sint32_256": 50_000,
+    "packed_sint64_256": 50_000,
+}
 OPS = ("parse_owned", "read_all")
 
 
@@ -36,6 +42,10 @@ def read_optional(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--packed", action="store_true",
+        help="compare four packed integer types and include parse plus re-encode",
+    )
     parser.add_argument("--shipping", required=True, type=Path)
     parser.add_argument("--allocations", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
@@ -43,6 +53,8 @@ def main():
     parser.add_argument("--samples", type=int, default=3)
     parser.add_argument("--seed", type=int, default=271027)
     args = parser.parse_args()
+    cases = PACKED_CASES if args.packed else CASES
+    ops = (*OPS, "round_trip") if args.packed else OPS
     if args.pairs < 5 or args.samples < 1:
         parser.error("at least five pairs and one sample are required")
     args.output.mkdir(parents=True, exist_ok=False)
@@ -57,8 +69,8 @@ def main():
         "seed": args.seed,
         "pairs": args.pairs,
         "samples_per_process": args.samples,
-        "cases": CASES,
-        "operations": list(OPS),
+        "cases": cases,
+        "operations": list(ops),
         "cpu": core,
         "allowed_cpus_before_pin": allowed,
         "uname": platform.uname()._asdict(),
@@ -69,15 +81,15 @@ def main():
         "allocation_sha256": digest(allocations),
         "shipping_binary": str(shipping),
         "allocation_binary": str(allocations),
-        "allocation_scope": "Rust alloc/alloc_zeroed/realloc requests during parse+drop; requested bytes, not RSS or retained memory",
-        "cpu_scope": "CLOCK_PROCESS_CPUTIME_ID around parse+drop; allocation counters absent from shipping binary",
-        "fixture_scope": "owned results from same borrowed input; parse_owned may defer nested materialization; read_all visits every populated field and every string/bytes payload byte",
+        "allocation_scope": "Rust allocation and reallocation requests and requested bytes through drop. RSS and retained bytes are unmeasured.",
+        "cpu_scope": "CLOCK_PROCESS_CPUTIME_ID through drop. Timing runs with allocation counters disabled.",
+        "fixture_scope": "Both peers parse the same borrowed bytes. parse_owned may defer field decoding. read_all visits every populated field and payload byte. round_trip writes fresh owned bytes after parsing.",
         "dedicated_host": False,
     }
     rng = random.Random(args.seed)
     plan = []
     for pair in range(args.pairs):
-        cells = [(case, op) for case in CASES for op in OPS]
+        cells = [(case, op) for case in cases for op in ops]
         rng.shuffle(cells)
         for case, op in cells:
             order = ["pbrs", "prost"]
@@ -90,7 +102,7 @@ def main():
     records = []
     with (args.output / "raw.jsonl").open("w") as raw:
         for index, entry in enumerate(plan):
-            command = [str(shipping), entry["case"], entry["backend"], entry["operation"], str(CASES[entry["case"]]), str(args.samples)]
+            command = [str(shipping), entry["case"], entry["backend"], entry["operation"], str(cases[entry["case"]]), str(args.samples)]
             proc = subprocess.run(command, text=True, capture_output=True)
             (args.output / f"{index:03d}.stderr").write_text(proc.stderr)
             record = {**entry, "command": command, "returncode": proc.returncode}
@@ -109,8 +121,8 @@ def main():
             raw.flush()
             print(f"{index+1}/{len(plan)} {entry}", flush=True)
     allocation_records = []
-    for case in CASES:
-        for op in OPS:
+    for case in cases:
+        for op in ops:
             for backend in ("pbrs", "prost"):
                 command = [str(allocations), case, backend, op, "1000", "1"]
                 proc = subprocess.run(command, text=True, capture_output=True)
@@ -121,8 +133,8 @@ def main():
                 allocation_records.append({"case": case, "operation": op, "backend": backend, "command": command, "returncode": proc.returncode, "result": result})
     (args.output / "allocations.json").write_text(json.dumps(allocation_records, indent=2) + "\n")
     summary = []
-    for case in CASES:
-        for op in OPS:
+    for case in cases:
+        for op in ops:
             measurements = {}
             cpu = {backend: [] for backend in ("pbrs", "prost")}
             for record in records:

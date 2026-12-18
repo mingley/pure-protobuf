@@ -33,8 +33,8 @@ pub trait PackedCodec: Sized {
     /// and sign extension. Other codecs may normalize the same bytes differently.
     #[doc(hidden)]
     const REUSE_CANONICAL_INT32: bool = false;
-    /// Validated uint32 runs can be reused only when the encodings are
-    /// minimal and no value needs narrowing to 32 bits.
+    /// For uint32 and ZigZag32, a decode followed by an encode preserves
+    /// the low 32 bits. Reuse minimal varints when no narrowing is needed.
     #[doc(hidden)]
     const REUSE_CANONICAL_UINT32: bool = false;
     fn validate(buf: &[u8]) -> Result<(), ParseError>;
@@ -258,17 +258,15 @@ fn reserve_packed_u32(elems: &[u32], out: &mut Vec<u8>) {
 }
 
 macro_rules! varint_codec {
-    ($name:ident, $elem:ty, $from:expr_2021, $to:expr_2021, $reuse:literal
+    ($name:ident, $elem:ty, $from:expr_2021, $to:expr_2021, $reuse:ident
         $(, reserve = $reserve:ident)? $(, prefix = $prefix:ident)? $(, short = $short:ident)?
-        $(, reserve_short = $reserve_short:ident)? $(, int32 = $int32:literal)? $(, uint32 = $uint32:literal)?
+        $(, reserve_short = $reserve_short:ident)?
     ) => {
         #[derive(Clone, Copy, Debug)]
         pub enum $name {}
         impl PackedCodec for $name {
             type Elem = $elem;
-            const REUSE_CANONICAL_VARINTS: bool = $reuse;
-            $(const REUSE_CANONICAL_INT32: bool = $int32;)?
-            $(const REUSE_CANONICAL_UINT32: bool = $uint32;)?
+            const $reuse: bool = true;
             fn validate(buf: &[u8]) -> Result<(), ParseError> {
                 crate::wire::validate_varints(buf)
             }
@@ -306,32 +304,43 @@ varint_codec!(
     i32,
     |v| v as i32,
     |e: i32| e as u64,
-    false,
+    REUSE_CANONICAL_INT32,
     prefix = encode_i32_prefix,
-    short = decode_short_i32,
-    int32 = true
+    short = decode_short_i32
 );
 varint_codec!(
     VarintU32,
     u32,
     |v| v as u32,
     |e: u32| e as u64,
-    false,
+    REUSE_CANONICAL_UINT32,
     reserve = reserve_packed_u32,
-    reserve_short = reserve_short_u32,
-    uint32 = true
+    reserve_short = reserve_short_u32
 );
 varint_codec!(
     VarintI64,
     i64,
     |v| v as i64,
     |e: i64| e as u64,
-    true,
+    REUSE_CANONICAL_VARINTS,
     reserve = reserve_packed_i64
 );
-varint_codec!(VarintU64, u64, |v| v, |e: u64| e, false);
-varint_codec!(ZigZag32, i32, decode_zigzag32, encode_zigzag32, false);
-varint_codec!(ZigZag64, i64, decode_zigzag64, encode_zigzag64, false);
+varint_codec!(VarintU64, u64, |v| v, |e: u64| e, REUSE_CANONICAL_VARINTS);
+// ZigZag is reversible over the full width of its unsigned wire value.
+varint_codec!(
+    ZigZag32,
+    i32,
+    decode_zigzag32,
+    encode_zigzag32,
+    REUSE_CANONICAL_UINT32
+);
+varint_codec!(
+    ZigZag64,
+    i64,
+    decode_zigzag64,
+    encode_zigzag64,
+    REUSE_CANONICAL_VARINTS
+);
 
 /// Check a validated run before forwarding it. Even a minimal unsigned
 /// varint may need sign extension or truncation when read as an int32.

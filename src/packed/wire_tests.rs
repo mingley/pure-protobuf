@@ -165,7 +165,7 @@ fn uint32_forwarding_preserves_canonical_windows_and_invalidates_on_merge() {
 }
 
 #[test]
-fn uint32_forwarding_normalizes_the_whole_suffix_after_the_first_mismatch() {
+fn unsigned_and_zigzag32_normalize_the_suffix_after_the_first_mismatch() {
     for prefix in [0, 1, 2, 7, 8, 15, 16, 31, 32, 256] {
         for value in [
             0,
@@ -182,6 +182,7 @@ fn uint32_forwarding_normalizes_the_whole_suffix_after_the_first_mismatch() {
             run.extend_from_slice(&[0, 0x81, 0, 7]);
             encode_varint(&mut run, (1 << 32) + 1);
             check_wire::<VarintU32>(&run);
+            check_wire::<ZigZag32>(&run);
         }
     }
 }

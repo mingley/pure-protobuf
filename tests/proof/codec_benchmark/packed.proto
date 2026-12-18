@@ -1,0 +1,14 @@
+syntax = "proto3";
+package packed;
+
+message Counters {
+  repeated uint64 values = 1;
+}
+
+message Deltas32 {
+  repeated sint32 values = 1;
+}
+
+message Deltas64 {
+  repeated sint64 values = 1;
+}

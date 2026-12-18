@@ -711,6 +711,34 @@ fn packed_uint32_forwarding_keeps_canonical_bytes_until_an_edit() {
 
 #[cfg(all(feature = "conformance", pbrs_std))]
 #[test]
+fn packed_uint64_and_zigzag_forward_without_scratch_allocations() {
+    use pbrs::gencode::TestAllTypesProto3 as Message;
+    use pbrs::{Parse, Serialize};
+
+    let counters = [0, 127, 128, u64::MAX];
+    let deltas32 = [i32::MIN, -1, 0, 1, i32::MAX];
+    let deltas64 = [i64::MIN, -1, 0, 1, i64::MAX];
+    let mut source = Message::new();
+    source.set_packed_uint64(counters);
+    source.set_packed_sint32(deltas32);
+    source.set_packed_sint64(deltas64);
+    let wire = source.serialize().unwrap();
+    for msg in [
+        Message::parse(&wire).unwrap(),
+        Message::parse_bytes(wire.clone().into()).unwrap(),
+    ] {
+        let mut out = Vec::with_capacity(wire.len());
+        let ((), calls) = measure(|| black_box(&msg).encode(&mut out).unwrap());
+        assert_eq!(out, wire);
+        assert_eq!(calls, 0);
+        assert!(msg.packed_uint64().iter().eq(counters));
+        assert!(msg.packed_sint32().iter().eq(deltas32));
+        assert!(msg.packed_sint64().iter().eq(deltas64));
+    }
+}
+
+#[cfg(all(feature = "conformance", pbrs_std))]
+#[test]
 fn packed_uint32_normalizes_before_forwarding_split_and_wide_values() {
     use pbrs::gencode::TestAllTypesProto3 as Message;
     use pbrs::rt::Bytes;
