@@ -210,32 +210,30 @@ impl<T> StreamSender<T> {
     }
 
     /// Queue one prost message.
-    pub async fn send(&self, message: T) -> Result<(), Status>
+    pub fn send(&self, message: T) -> impl Future<Output = Result<(), Status>>
     where
         Message<T>: CodecMessage,
     {
-        self.inner.send(Message(message)).await
+        self.inner.send(Message(message))
     }
 
     /// Queue one compressed prost message.
-    pub async fn send_compressed(&self, message: T) -> Result<(), Status>
+    pub fn send_compressed(&self, message: T) -> impl Future<Output = Result<(), Status>>
     where
         Message<T>: CodecMessage,
     {
-        self.inner.send_compressed(Message(message)).await
+        self.inner.send_compressed(Message(message))
     }
 
     /// Queue one framed prost message.
-    pub async fn send_framed(&self, item: Framed<T>) -> Result<(), Status>
+    pub fn send_framed(&self, item: Framed<T>) -> impl Future<Output = Result<(), Status>>
     where
         Message<T>: CodecMessage,
     {
-        self.inner
-            .send_framed(Framed {
-                message: Message(item.message),
-                compressed: item.compressed,
-            })
-            .await
+        self.inner.send_framed(Framed {
+            message: Message(item.message),
+            compressed: item.compressed,
+        })
     }
 
     /// End the stream with an error.

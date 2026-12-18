@@ -904,24 +904,23 @@ impl<T> StreamSender<T> {
     ///
     /// Exceeding the outbound cap returns [`crate::Code::ResourceExhausted`]
     /// and also ends a server response stream with that status.
-    pub async fn send(&self, message: T) -> Result<(), Status>
+    pub fn send(&self, message: T) -> impl Future<Output = Result<(), Status>>
     where
         T: CodecMessage,
     {
-        if self.compress {
-            self.send_framed(Framed::compressed(message)).await
-        } else {
-            self.send_framed(Framed::new(message)).await
-        }
+        self.send_framed(Framed {
+            message,
+            compressed: self.compress,
+        })
     }
 
     /// Queue one gzip-compressed message (Compressed-Flag 1).
     ///
-    pub async fn send_compressed(&self, message: T) -> Result<(), Status>
+    pub fn send_compressed(&self, message: T) -> impl Future<Output = Result<(), Status>>
     where
         T: CodecMessage,
     {
-        self.send_framed(Framed::compressed(message)).await
+        self.send_framed(Framed::compressed(message))
     }
 
     /// Queue a message with an explicit Compressed-Flag.
@@ -935,19 +934,22 @@ impl<T> StreamSender<T> {
     {
         // Skip the length walk when no cap is set: `check_encode` is a
         // no-op then, and the drain measures again for the frame anyway.
-        if self.limits.max_encoding().is_some() {
-            if let Err(status) = self.limits.check_encode(item.message.encoded_len()) {
-                self.tx
-                    .send(Err(Box::new(ItemError::Other(status.clone()))))
-                    .await
-                    .ok();
-                return Err(status);
+        let error = if self.limits.max_encoding().is_some() {
+            self.limits.check_encode(item.message.encoded_len()).err()
+        } else {
+            None
+        };
+        // Wait for space with a small future. Keep the message here until
+        // it can move into the queue, including on the error path.
+        let permit = self.tx.reserve().await;
+        if let Some(status) = error {
+            if let Ok(permit) = permit {
+                permit.send(Err(Box::new(ItemError::Other(status.clone()))));
             }
+            return Err(status);
         }
-        self.tx
-            .send(Ok(item))
-            .await
-            .map_err(|_| Status::cancelled())
+        permit.map_err(|_| Status::cancelled())?.send(Ok(item));
+        Ok(())
     }
 
     /// End the stream with an error status instead of a clean half-close.
@@ -1286,6 +1288,47 @@ mod tests {
         tx.closed().await;
         assert!(tx.send(reply("late")).await.is_err());
         assert!(tx.is_closed());
+    }
+
+    #[tokio::test]
+    async fn waiting_writes_observe_reader_close_and_preserve_size_errors() {
+        use std::task::{Context, Waker};
+
+        let (tx, stream) = Streaming::<HelloReply>::channel(1);
+        tx.send(reply("full")).await.expect("first slot");
+        let limited = tx
+            .clone()
+            .with_limits(crate::MessageLimits::new().with_max_encoding(0));
+        let mut valid = std::pin::pin!(tx.send(reply("queued")));
+        let mut oversized = std::pin::pin!(limited.send(reply("oversized")));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(valid.as_mut().poll(&mut cx).is_pending());
+        assert!(oversized.as_mut().poll(&mut cx).is_pending());
+        drop(stream);
+        assert_eq!(valid.await.expect_err("closed").code(), Code::Cancelled);
+        assert_eq!(
+            oversized.await.expect_err("size").code(),
+            Code::ResourceExhausted
+        );
+    }
+
+    #[tokio::test]
+    async fn dropping_a_waiting_write_releases_its_place_in_the_queue() {
+        let (tx, mut stream) = Streaming::<HelloReply>::channel(1);
+        tx.send(reply("first")).await.expect("first slot");
+        {
+            let mut cancelled = std::pin::pin!(tx.send_compressed(reply("cancelled")));
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            assert!(cancelled.as_mut().poll(&mut cx).is_pending());
+        }
+        assert_eq!(
+            text(&stream.message().await.expect("read").expect("first")),
+            "first"
+        );
+        tx.send(reply("last")).await.expect("freed slot");
+        let last = stream.next_framed().await.expect("read").expect("last");
+        assert_eq!(text(&last.message), "last");
+        assert!(!last.compressed);
     }
 
     #[tokio::test]
