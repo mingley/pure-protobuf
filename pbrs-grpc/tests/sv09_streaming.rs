@@ -148,6 +148,72 @@ async fn live_producers_keep_refilling_small_bounded_channels() {
 )]
 type CancellationSender = std::sync::Mutex<Option<oneshot::Sender<()>>>;
 
+struct TinyReplies {
+    sent: Arc<Notify>,
+    resume: Arc<Notify>,
+}
+
+impl Service for TinyReplies {
+    const NAME: &'static str = "sv09.TinyReplies";
+
+    async fn call(&self, rpc: Rpc) {
+        let sent = self.sent.clone();
+        let resume = self.resume.clone();
+        rpc.server_streaming(move |_: Request<HelloRequest>| async move {
+            let (tx, stream) = Streaming::channel(1);
+            drop(tokio::spawn(async move {
+                for index in 0..128 {
+                    tx.send(reply(index)).await.unwrap();
+                }
+                sent.notify_one();
+                for index in 128..132 {
+                    resume.notified().await;
+                    tx.send(reply(index)).await.unwrap();
+                }
+            }));
+            Ok::<_, Status>(Response::new(stream))
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn tiny_replies_fit_the_framing_budget_and_flush_when_the_producer_stops() {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let sent = Arc::new(Notify::new());
+        let resume = Arc::new(Notify::new());
+        let (channel, _server) = connect(TinyReplies {
+            sent: sent.clone(),
+            resume: resume.clone(),
+        })
+        .await;
+        let mut stream = channel
+            .server_streaming::<HelloRequest, HelloReply>(
+                "/sv09.TinyReplies/Read",
+                Request::new(req("")),
+            )
+            .await
+            .unwrap()
+            .into_inner();
+
+        // Release no inbound DATA credit during the burst. With one small
+        // DATA frame per reply, this can exhaust the default framing budget.
+        sent.notified().await;
+        for index in 0..132 {
+            if index >= 128 {
+                // The next input depends on the previous reply being visible.
+                resume.notify_one();
+            }
+            let value = stream.message().await.unwrap().expect("ordered reply");
+            assert_eq!(value.message().to_str().unwrap(), index.to_string());
+        }
+        assert!(stream.message().await.unwrap().is_none());
+        stream.trailers().await.unwrap();
+    })
+    .await
+    .expect("a waiting producer must not stall the reader");
+}
+
 struct Waiting {
     sent: Arc<Notify>,
     cancelled: CancellationSender,
