@@ -190,7 +190,7 @@ fn kernel_value_kind<V: 'static>(
             };
             FieldKind::Bytes(retain_bytes(&(*raw).strs, s))
         } else {
-            adopt_owned_msg(value, arena, || (*raw).owner.upgrade())
+            adopt_owned_msg(value, arena, || (*raw).owner())
         }
     }
 }

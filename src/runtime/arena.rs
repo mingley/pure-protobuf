@@ -73,7 +73,7 @@ impl Drop for MessageList {
     }
 }
 
-// One allocation per array. Generated getters
+// One allocation per array or map. Generated getters
 // can keep raw pointers into the payload across list growth and fusion.
 // Pinning the private node leaves the public payload types unchanged.
 struct StableNode<T> {
@@ -141,11 +141,7 @@ pub(super) static EMPTY_BYTES: Vec<u8> = Vec::new();
 pub struct ArenaInner {
     msgs: MessageList,
     arrays: StableList<RawArrayInner>,
-    #[expect(
-        clippy::vec_box,
-        reason = "upb-shaped repeated message slots are Box<Msg>"
-    )]
-    maps: Vec<Box<RawMapInner>>,
+    maps: StableList<RawMapInner>,
     #[allow(
         clippy::vec_box,
         reason = "FieldKind::Bytes points to stable Vec headers owned across arena fusion"
@@ -172,7 +168,7 @@ impl Arena {
             inner: Rc::new(RefCell::new(ArenaInner {
                 msgs: MessageList::default(),
                 arrays: StableList::new(),
-                maps: Vec::new(),
+                maps: StableList::new(),
                 bytes: Vec::new(),
             })),
         }
@@ -199,17 +195,15 @@ impl Arena {
         }
         let mut o = other.inner.borrow_mut();
         let mut s = self.inner.borrow_mut();
-        let map_start = s.maps.len();
         s.msgs.append(&mut o.msgs);
-        s.maps.append(&mut o.maps);
         s.bytes.append(&mut o.bytes);
         // Raw mutators must resolve the owner after a collection changes arenas.
         s.arrays.transfer(&mut o.arrays, |array| {
             array.owner.set(Rc::downgrade(&self.inner));
         });
-        for map in &mut s.maps[map_start..] {
-            map.owner = Rc::downgrade(&self.inner);
-        }
+        s.maps.transfer(&mut o.maps, |map| {
+            map.owner.set(Rc::downgrade(&self.inner));
+        });
     }
 
     pub(crate) fn alloc_msg(&self, mt: MiniTablePtr) -> *mut MsgData {
@@ -240,14 +234,11 @@ impl Arena {
     }
 
     pub(crate) fn alloc_map(&self) -> *const RawMapInner {
-        let b = Box::new(RawMapInner {
+        self.inner.borrow_mut().maps.insert(RawMapInner {
             entries: Vec::new().into(),
             strs: RefCell::new(Vec::new()),
-            owner: Rc::downgrade(&self.inner),
-        });
-        let mut owner = self.inner.borrow_mut();
-        owner.maps.push(b);
-        owner.maps.last().expect("map was just inserted").as_ref() as *const RawMapInner
+            owner: Rc::downgrade(&self.inner).into(),
+        })
     }
 
     pub(crate) fn alloc_bytes(&self, bytes: Vec<u8>) -> *const Vec<u8> {
@@ -266,6 +257,30 @@ impl Arena {
 mod tests {
     use super::*;
     use crate::runtime::kernel_array_push;
+
+    #[test]
+    fn map_addresses_and_owners_survive_growth_and_fusion() {
+        let parent = Arena::new();
+        let source = Arena::new();
+        let map = source.alloc_map();
+        for _ in 0..8 {
+            source.alloc_map();
+            parent.alloc_map();
+        }
+        // SAFETY: both arenas are exclusively controlled here. After fusion
+        // the original map handle is bound to the live parent.
+        unsafe {
+            parent.fuse(&source);
+            drop(source);
+            let map = &*map;
+            assert!(Rc::ptr_eq(&map.owner().unwrap(), &parent.inner));
+            map.entries.borrow_mut().push((vec![1], FieldKind::U32(2)));
+            assert!(matches!(
+                map.entries.borrow().as_slice(),
+                [(_, FieldKind::U32(2))]
+            ));
+        }
+    }
 
     #[test]
     fn array_addresses_and_owners_survive_growth_and_fusion() {

@@ -139,14 +139,18 @@ pub struct RawArrayInner {
     pub(crate) owner: Cell<Weak<RefCell<ArenaInner>>>,
 }
 
+// Fusion updates only the weak link on a pinned collection. Restore it
+// before calling any child adoption or fusion code.
+fn resolve_owner<T>(link: &Cell<Weak<T>>) -> Option<Rc<T>> {
+    let owner = link.take();
+    let inner = owner.upgrade();
+    link.set(owner);
+    inner
+}
+
 impl RawArrayInner {
-    // Fusion updates only the weak owner, never an entire pinned array.
-    // Restore it before calling any child adoption or fusion code.
     pub(super) fn owner(&self) -> Option<Rc<RefCell<ArenaInner>>> {
-        let owner = self.owner.take();
-        let inner = owner.upgrade();
-        self.owner.set(owner);
-        inner
+        resolve_owner(&self.owner)
     }
 }
 
@@ -159,11 +163,25 @@ impl Debug for RawArrayInner {
     }
 }
 
-#[derive(Debug)]
 pub struct RawMapInner {
     pub entries: SharedSlots<(Vec<u8>, FieldKind)>,
     pub strs: RefCell<Vec<Box<Vec<u8>>>>,
-    pub(crate) owner: Weak<RefCell<ArenaInner>>,
+    pub(crate) owner: Cell<Weak<RefCell<ArenaInner>>>,
+}
+
+impl RawMapInner {
+    pub(super) fn owner(&self) -> Option<Rc<RefCell<ArenaInner>>> {
+        resolve_owner(&self.owner)
+    }
+}
+
+impl Debug for RawMapInner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RawMapInner")
+            .field("entries", &self.entries)
+            .field("strs", &self.strs)
+            .finish_non_exhaustive()
+    }
 }
 
 // Presence lives in the slot. Keep short tables in the message node
