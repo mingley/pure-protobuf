@@ -40,6 +40,9 @@ protobuf = { package = "google-protobuf", version = "=0.36.2-release" }
 protobuf-macros = "=0.36.2-release"
 TOML
 echo 'protobuf = { package = "pbrs", path = "../pbrs" }' >> "$probe/native/Cargo.toml"
-for runtime in google native; do
-    cargo test --manifest-path "$probe/$runtime/Cargo.toml" --test roundtrip
-done
+cargo test --manifest-path "$probe/google/Cargo.toml" --test roundtrip
+
+# Google consumes pristine output. Prepare the temporary copy only for pbrs.
+rustc --edition=2021 "$repo/scripts/prepare-rust-out.rs" -o "$probe/prepare"
+"$probe/prepare" "$probe/src"
+cargo test --manifest-path "$probe/native/Cargo.toml" --test roundtrip
