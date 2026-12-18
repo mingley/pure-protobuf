@@ -1413,7 +1413,8 @@ fn raw_message_ptr_survives_arena_growth_and_fusion() {
     }
 
     let destination = pbrs::runtime::Arena::new();
-    destination.fuse(&source);
+    // SAFETY: destination owns the transferred pointers for all subsequent uses.
+    unsafe { destination.fuse(&source) };
     drop(source);
     for _ in 0..128 {
         assert!(pbrs::runtime::MessagePtr::<Example>::new(&destination).is_some());
@@ -1449,7 +1450,8 @@ fn populated_arena_fusions_keep_message_pointers_and_allow_donor_reuse() {
     let destination_first = allocate(&destination, 33);
     let final_first = allocate(&final_owner, 44);
 
-    destination.fuse(&source);
+    // SAFETY: destination owns the transferred pointers for all subsequent uses.
+    unsafe { destination.fuse(&source) };
     let reused = allocate(&source, 55);
     // SAFETY: source owns the new message and destination owns its predecessors.
     unsafe {
@@ -1457,7 +1459,8 @@ fn populated_arena_fusions_keep_message_pointers_and_allow_donor_reuse() {
         source_first.set_base_field_i32_at_index(0, 12);
     }
     drop(source);
-    final_owner.fuse(&destination);
+    // SAFETY: final_owner owns the transferred pointers for all subsequent uses.
+    unsafe { final_owner.fuse(&destination) };
     drop(destination);
     // SAFETY: all four messages are owned by final_owner until it drops.
     unsafe {
@@ -1487,7 +1490,8 @@ fn fused_arena_drops_many_messages_on_a_small_stack() {
                     assert!(MessagePtr::<ArenaTestMessage>::new(arena).is_some());
                 }
             }
-            destination.fuse(&donor);
+            // SAFETY: destination owns the transferred pointers for all subsequent uses.
+            unsafe { destination.fuse(&donor) };
             drop(donor);
             drop(destination);
         })
@@ -1578,7 +1582,8 @@ fn map_and_repeated_message_arena_adoption_fusion() {
     }
 
     // Fuse child arena into parent arena.
-    parent_arena.fuse(&child_arena);
+    // SAFETY: parent_arena owns the transferred pointers for all subsequent uses.
+    unsafe { parent_arena.fuse(&child_arena) };
 
     // Drop child_arena; parent_arena now holds ownership of child_ptr's allocation.
     drop(child_arena);

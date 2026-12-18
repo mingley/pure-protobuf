@@ -1385,7 +1385,8 @@ mod tests {
             out
         };
         let parent = Arena::new();
-        parent.fuse(&first);
+        // SAFETY: parent owns the transferred pointers for all subsequent uses.
+        unsafe { parent.fuse(&first) };
         drop(first);
         let edited = Arena::new();
         let mut expected = wire.clone();

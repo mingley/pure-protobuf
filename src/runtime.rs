@@ -18,6 +18,7 @@ pub use array::InnerRepeatedMut;
 pub use array::empty_array;
 pub use extension::ExtensionRegistryPtr;
 pub use extension::MiniTableExtensionPtr;
+pub use layout::ChildMutPtr;
 pub use layout::FieldKind;
 pub use layout::MessageMutInner;
 pub use layout::MessagePtr;

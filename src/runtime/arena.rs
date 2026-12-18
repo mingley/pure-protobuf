@@ -246,7 +246,9 @@ pub struct ArenaInner {
     bytes: Vec<Box<Vec<u8>>>,
 }
 
-#[derive(Clone, Debug)]
+// Generated messages can move between threads because each owns its arena.
+// Do not expose an Rc clone that could stay on the sending thread.
+#[derive(Debug)]
 pub struct Arena {
     pub(crate) inner: Rc<RefCell<ArenaInner>>,
 }
@@ -270,7 +272,22 @@ impl Arena {
         }
     }
 
-    pub fn fuse(&self, other: &Arena) {
+    /// Transfer all current allocations from `other` into this arena.
+    /// References into the transferred storage now depend on `self` alone.
+    /// Future allocations in `other` remain independent.
+    ///
+    /// # Safety
+    /// The caller must control both arenas and all handles to the donor's
+    /// allocations. Stop using the donor message after transfer. Any remaining
+    /// pointers must be bound to the destination's lifetime and exclusive
+    /// mutation rules. The arenas must not be accessed concurrently.
+    ///
+    /// ```compile_fail
+    /// use pbrs::runtime::Arena;
+    /// let source = Arena::new();
+    /// Arena::new().fuse(&source);
+    /// ```
+    pub unsafe fn fuse(&self, other: &Arena) {
         if Rc::ptr_eq(&self.inner, &other.inner) {
             return;
         }
@@ -389,9 +406,12 @@ mod tests {
                         raw.push(array);
                     }
                 }
-                parent.fuse(&source);
-                parent.fuse(&parent);
-                parent.fuse(&source);
+                // SAFETY: all array handles stay with parent until its drop.
+                unsafe {
+                    parent.fuse(&source);
+                    parent.fuse(&parent);
+                    parent.fuse(&source);
+                }
                 drop(source);
                 let last = parent.alloc_array();
                 raw.push(last);
@@ -434,7 +454,8 @@ mod tests {
         for _ in 0..count {
             let _ = source.alloc_array();
         }
-        parent.fuse(&source);
+        // SAFETY: parent outlives every transferred pointer below.
+        unsafe { parent.fuse(&source) };
         assert!(source.inner.borrow().arrays.head.is_none());
         assert_eq!(donor.weak_count(), 1);
         drop(source);

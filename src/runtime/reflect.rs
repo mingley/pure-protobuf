@@ -394,8 +394,10 @@ pub unsafe fn message_set_sub_message<
     val: impl IntoProxied<T>,
 ) {
     let mut child = val.into_proxied(Private);
-    parent.arena.fuse(child.get_arena(Private));
     let child_ptr = child.get_ptr_mut(Private);
+    // SAFETY: the owned child is consumed here. Its only surviving pointer
+    // is transferred to the parent before the empty donor drops.
+    unsafe { parent.arena.fuse(child.get_arena(Private)) };
     unsafe {
         parent.ptr.set_base_field_message_at_index(index, child_ptr);
     }

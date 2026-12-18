@@ -12,7 +12,10 @@ fn new_and_default_allocate() {
 fn fuse_is_idempotent_and_self_safe() {
     let a = Arena::new();
     let b = Arena::new();
-    a.fuse(&a);
-    a.fuse(&b);
-    b.fuse(&a);
+    // SAFETY: both arenas are empty.
+    unsafe {
+        a.fuse(&a);
+        a.fuse(&b);
+        b.fuse(&a);
+    }
 }

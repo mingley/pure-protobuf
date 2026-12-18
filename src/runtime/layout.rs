@@ -363,20 +363,24 @@ impl<T> MessagePtr<T> {
         self.set_slot(index, FieldKind::Msg(value.raw), true);
     }
 
+    /// # Safety
+    /// The message must be exclusively borrowed, owned by `arena`, and have
+    /// a child of this type at `index`. Pass the result directly to
+    /// [`MessageMutInner::from_parent`] with that same parent.
     pub unsafe fn get_or_create_mutable_message_at_index<ChildT>(
         self,
         index: u32,
         arena: &Arena,
-    ) -> Option<MessagePtr<ChildT>>
+    ) -> Option<ChildMutPtr<ChildT>>
     where
         ChildT: AssociatedMiniTable,
     {
         if let Some(p) = unsafe { self.get_message_at_index::<ChildT>(index) } {
-            return Some(p);
+            return Some(ChildMutPtr(p));
         }
         let child = MessagePtr::<ChildT>::new(arena)?;
         unsafe { self.set_base_field_message_at_index(index, child) };
-        Some(child)
+        Some(ChildMutPtr(child))
     }
 
     pub unsafe fn get_array_at_index(self, index: u32) -> Option<RawRepeatedField> {
@@ -930,11 +934,16 @@ impl<T: AssociatedMiniTable> OwnedMessageInner<T> {
     }
 }
 
+/// A child prepared by the generated mutable accessor. A general
+/// [`MessagePtr`] may be shared or no longer live.
+#[repr(transparent)]
+pub struct ChildMutPtr<T>(MessagePtr<T>);
+
 #[repr(C)]
 #[derive(Debug)]
 pub struct MessageMutInner<'msg, T> {
-    pub ptr: MessagePtr<T>,
-    pub arena: &'msg Arena,
+    pub(super) ptr: MessagePtr<T>,
+    pub(super) arena: &'msg Arena,
 }
 
 impl<'msg, T> MessageMutInner<'msg, T> {
@@ -946,12 +955,20 @@ impl<'msg, T> MessageMutInner<'msg, T> {
     }
     pub fn from_parent<ParentT>(
         parent_msg: MessageMutInner<'msg, ParentT>,
-        ptr: MessagePtr<T>,
+        child: ChildMutPtr<T>,
     ) -> Self {
         Self {
-            ptr,
+            ptr: child.0,
             arena: parent_msg.arena,
         }
+    }
+
+    /// # Safety
+    /// `ptr` must point to a live message of type `T` in `arena`. The caller
+    /// must have exclusive access to the message for all of `'msg` and must
+    /// prevent concurrent mutation of the arena.
+    pub unsafe fn wrap(ptr: MessagePtr<T>, arena: &'msg Arena) -> Self {
+        Self { ptr, arena }
     }
     pub fn ptr_mut(&mut self) -> MessagePtr<T> {
         self.ptr
@@ -1101,14 +1118,19 @@ pub(crate) fn adopt_owned_msg<T>(
     if head.raw.is_null() {
         return FieldKind::Empty;
     }
-    if let Some(parent) = parent {
-        parent.fuse(&head.arena);
-    } else {
-        let parent = Arena {
-            inner: owner().expect("raw collection outlived its arena"),
-        };
-        parent.fuse(&head.arena);
-    }
+    let resolved;
+    let parent = match parent {
+        Some(parent) => parent,
+        None => {
+            resolved = Arena {
+                inner: owner().expect("raw collection outlived its arena"),
+            };
+            &resolved
+        }
+    };
+    // SAFETY: value was consumed and the only surviving pointer is the
+    // field published into the destination collection below.
+    unsafe { parent.fuse(&head.arena) };
     FieldKind::Msg(head.raw)
 }
 
@@ -1509,7 +1531,8 @@ mod tests {
         drop(src);
 
         let parent = Arena::new();
-        parent.fuse(&dst);
+        // SAFETY: parent owns the transferred pointers for all subsequent uses.
+        unsafe { parent.fuse(&dst) };
         drop(dst);
         assert!(Rc::ptr_eq(&array.owner().unwrap(), &parent.inner));
         // SAFETY: parent owns the array. No view spans either write.
@@ -1586,7 +1609,8 @@ mod tests {
             drop(first);
             let raw = second.alloc_array_with_items(b);
             let owner = Arena::new();
-            owner.fuse(&second);
+            // SAFETY: owner owns the transferred pointers for all subsequent uses.
+            unsafe { owner.fuse(&second) };
             drop(second);
             let mut encoded = Vec::new();
             encode_slot(&string_field(true), Repeated(raw), &mut encoded);

@@ -380,9 +380,12 @@ fn empty_slots_in_long_runs_survive_fusion_and_edits() {
             // The fixture has no generated parent. Transfer its arena and
             // bind the only remaining mutator to the owner of the pointer.
             let ptr = donor.get_ptr_mut(Private);
-            owner.fuse(donor.get_arena(Private));
-            drop(donor);
-            let mut fused = TestRepeatedStringMut::from(MessageMutInner { ptr, arena: &owner });
+            // SAFETY: the donor is consumed and owner outlives the exclusive mutator.
+            let mut fused = unsafe {
+                owner.fuse(donor.get_arena(Private));
+                drop(donor);
+                TestRepeatedStringMut::from(MessageMutInner::wrap(ptr, &owner))
+            };
             let label = fused.repeated_string1().get(split).unwrap();
             assert_eq!(label.as_bytes(), b"");
             assert!(fused.repeated_bytes11().get(split).unwrap().is_empty());
@@ -473,16 +476,16 @@ fn check_cloned_buffers(paired: bool) {
     // Transfer ownership before mutating independently copied headers.
     let parent = Arena::new();
     let ptr = copy.get_ptr_mut(Private);
-    parent.fuse(copy.get_arena(Private));
+    // SAFETY: each donor is dropped immediately, leaving parent as sole owner.
+    unsafe { parent.fuse(copy.get_arena(Private)) };
     drop(copy);
     for _ in 0..5 {
         let mut sibling = TestRepeatedString::parse(b"\x5a\x01z").unwrap();
-        parent.fuse(sibling.get_arena(Private));
+        // SAFETY: this sibling has no other handles and drops here.
+        unsafe { parent.fuse(sibling.get_arena(Private)) };
     }
-    let mut copy = TestRepeatedStringMut::from(MessageMutInner {
-        ptr,
-        arena: &parent,
-    });
+    // SAFETY: ptr is exclusively borrowed from parent after the transfer.
+    let mut copy = TestRepeatedStringMut::from(unsafe { MessageMutInner::wrap(ptr, &parent) });
     for i in [0, 7, 8, 63, 79, 80, 255, 256, 336] {
         copy.repeated_bytes11_mut().set(i, b"edited".as_slice());
         expected.repeated_bytes11_mut().set(i, b"edited".as_slice());
