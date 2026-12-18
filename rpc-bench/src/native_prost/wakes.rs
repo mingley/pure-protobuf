@@ -130,7 +130,7 @@ async fn drive(
         io.set_nodelay(true).unwrap();
         let inner = Interop {
             reply_gap: Duration::from_millis(gap_ms),
-            response_channel_depth: depth,
+            response_channel_depth: Some(depth),
         };
         pbrs_grpc::Server::new(WatchedServer {
             service: native_prost_gen::TestServiceServer::new(inner),

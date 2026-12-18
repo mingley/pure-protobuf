@@ -15,6 +15,7 @@ allocation-counts = []
 copy-counts = ["pbrs-grpc/copy-counts"]
 
 [dependencies]
+futures-util = { version = "0.3", default-features = false }
 http = "1"
 pbrs = { path = ".." }
 pbrs-grpc = { path = "../pbrs-grpc", features = ["prost"] }

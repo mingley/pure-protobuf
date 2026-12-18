@@ -1,92 +1,145 @@
 #!/usr/bin/env python3
-"""Compare native gRPC and Tonic over loopback with Prost on both endpoints."""
+"""Swap one endpoint at a time in a fixed-count gRPC loopback comparison."""
 import argparse
 import csv
+import itertools
 from pathlib import Path
 import runpy
 from statistics import median
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
-SHAPES = [("unary", 1), *(("server_stream", n) for n in (2, 4, 8, 128))]
+SHAPES = {
+    "unary": (1,),
+    "server_stream": (2, 4, 8, 128),
+    "client_stream": (8, 128),
+    "bidi": (8,),
+    "bidi_pipelined": (128,),
+}
 
 
-def measure(run, options, directory, client, server, binary, shape, messages, block):
-    cell = dict(pair=(client, "prost", server, "prost"), shape=shape, stream_messages=messages,
-                payload_bytes=1024, connections=1, in_flight=8, compression="identity",
-                tls=False, repeat=block)
-    n = 256 if messages == 128 else 1024
-    counts = [n, 2 * n] if options.allocation_counts else [options.calls or 16 * n]
+def volume(cell):
+    # Limit the longest exchanges and CPU-heavy gzip cases.
+    messages = cell["stream_messages"]
+    budget = 24 if cell["compression"] == "gzip" else 96 if cell["tls"] else 384
+    by_size = budget * 1024**2 // max(1, cell["payload_bytes"] * messages)
+    by_count = (16_384 if cell["shape"] == "bidi" else 262_144) // messages
+    return max(6 * cell["in_flight"], min(16_384, by_size, by_count))
+
+
+def measure(run, args, directory, client, server, cell):
+    n = args.calls or volume(cell)
+    if args.allocations:
+        n = min(n, 256 if cell["stream_messages"] == 128 else 1024)
+    counts = [n, 2 * n] if args.allocations else [n]
     totals = {}
-    for count in reversed(counts) if block % 2 else counts:
-        options.rpc_count = count
+    for count in reversed(counts) if cell["repeat"] % 2 else counts:
+        options = SimpleNamespace(binary=client, rpc_count=count, duration=60,
+                                  allocation_counts=args.allocations)
         path = directory / str(count)
-        report = run(options, cell, path, server_binary=binary)
+        report = run(options, cell, path, server_binary=server)
         if not report["passed"]:
             raise RuntimeError(f"{path}: {report.get('error')}")
-        if options.allocation_counts:
-            totals[count] = report["allocation_totals"]["server"]
-        else:
-            metrics = report["metrics"]
-            latency = metrics["e2e_latency_nanos"]
-            return dict(calls=metrics["successful_rpcs"], rpc_s=metrics["throughput_qps"],
-                        p50_ns=latency["p50_nanos"], p99_ns=latency["p99_nanos"],
-                        server_cpu_s=report["server_cpu_during_client_seconds"],
-                        client_cpu_s=report["client_lifetime_cpu_seconds"])
-    # Subtraction removes fixed process and connection setup costs.
-    return {k: (totals[2 * n][k] - totals[n][k]) / n for k in ("allocations", "requested_bytes")}
+        if args.allocations:
+            totals[count] = report["allocation_totals"]
+            continue
+        metrics = report["metrics"]
+        latency = metrics["e2e_latency_nanos"]
+        result = dict(rpc_s=metrics["throughput_qps"], p50_ns=latency["p50_nanos"],
+                      p99_ns=latency["p99_nanos"],
+                      server_cpu_s=report["server_cpu_during_client_seconds"],
+                      client_cpu_s=report["client_lifetime_cpu_seconds"])
+        if cell["first_response"]:
+            if metrics["first_response_samples"] != count:
+                raise ValueError(f"{path}: incomplete first response sample")
+            result["first_p50_ns"] = metrics["first_response_latency_nanos"]["p50_nanos"]
+            result["first_p99_ns"] = metrics["first_response_latency_nanos"]["p99_nanos"]
+        return dict(calls=count, **result)
+    # Subtract startup and connection setup separately for each endpoint.
+    return dict(calls=n, **{
+        f"{side}_{key}": (totals[2 * n][side][key] - totals[n][side][key]) / n
+        for side in ("client", "server") for key in ("allocations", "requested_bytes")
+    })
+
+
+def workloads(args):
+    if args.replies is not None:
+        return [("unary" if args.replies == 1 else "server_stream", args.replies)]
+    shapes = [args.shape] if args.shape else SHAPES
+    if args.direct_replies or args.first_response:
+        shapes = ["server_stream"]
+    return [(shape, n) for shape in shapes for n in SHAPES[shape]]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, help="rpc-bench release binary")
     parser.add_argument("output", type=Path, help="new directory for endpoint logs and samples.csv")
-    parser.add_argument("--before", type=Path, help="also measure a previous native server")
-    parser.add_argument("--allocations", action="store_true", help="use separate allocation-counts builds")
-    parser.add_argument("--replies", type=int, choices=[n for _, n in SHAPES],
-                        help="limit the run to one response count (1 selects unary)")
+    parser.add_argument("--before", type=Path, help="add a previous native build as client and server")
+    parser.add_argument("--allocations", action="store_true", help="use allocation-counts builds")
+    parser.add_argument("--native-codec", default="prost", choices=["prost", "pbrs"])
     parser.add_argument("--calls", type=int, help="calls per timing block")
+    parser.add_argument("--blocks", type=int)
+    parser.add_argument("--workers", type=int, default=2, help="Tokio threads per endpoint")
+    parser.add_argument("--bytes", type=int, default=1024, help="requested payload size")
+    parser.add_argument("--in-flight", type=int, default=8)
+    parser.add_argument("--connections", type=int, default=1)
+    parser.add_argument("--tls", action="store_true")
+    parser.add_argument("--gzip", action="store_true")
+    selector = parser.add_mutually_exclusive_group()
+    selector.add_argument("--shape", choices=SHAPES)
+    selector.add_argument("--replies", type=int, choices=(1, *SHAPES["server_stream"]),
+                          help="server reply count (1 selects unary)")
+    parser.add_argument("--direct-replies", action="store_true", help="pull server replies without a queue")
+    parser.add_argument("--first-response", action="store_true", help="time the first decoded server reply")
     args = parser.parse_args()
     if args.calls is not None and (args.allocations or not 1 <= args.calls <= 1_000_000):
         parser.error("--calls requires a timing run and 1 to 1,000,000 calls")
+    if args.blocks is None:
+        args.blocks = 2 if args.allocations else 6
+    if min(args.workers, args.blocks, args.in_flight, args.connections) < 1 or args.bytes < 0:
+        parser.error("counts must be positive and --bytes must be nonnegative")
+    if args.first_response or args.direct_replies:
+        if args.native_codec != "prost" or args.shape not in (None, "server_stream") or args.replies == 1:
+            parser.error("direct and first-response runs require server streaming with Prost")
+        if args.allocations and args.first_response:
+            parser.error("use a timing run for --first-response")
+
     current = args.binary.resolve(strict=True)
-    baseline = args.before.resolve(strict=True) if args.before else None
+    peers = {"native": ("native", args.native_codec, current), "tonic": ("tonic", "prost", current)}
+    if args.before:
+        peers["before"] = ("native", args.native_codec, args.before.resolve(strict=True))
+    pairs = list(itertools.product(peers, repeat=2))
     run = runpy.run_path(str(ROOT / "scripts/grpc-load-smoke.py"))["run_cell"]
-    # Use one fixed client binary across server swaps, even across revisions.
-    client_binary = baseline if args.allocations and baseline else current
-    options = SimpleNamespace(duration=30, allocation_counts=args.allocations,
-                              calls=args.calls, binary=client_binary)
-    # The allocation comparison also keeps the Tonic server at the baseline.
-    arms = [("native", "native", current), ("native", "tonic", client_binary)]
-    if baseline:
-        arms.insert(0, ("native", "before", baseline))
-    if not args.allocations:
-        arms.append(("tonic", "tonic", current))
     args.output.mkdir(parents=True, exist_ok=False)
     groups = {}
     with (args.output / "samples.csv").open("w", newline="") as out:
         writer = None
-        for block in range(2 if args.allocations else 6):
-            # Balance first/last position. Rotate the order between pairs of blocks.
-            start = (block // 2) % len(arms)
-            order = arms[start:] + arms[:start]
+        for block in range(args.blocks):
+            # Reverse every other block and rotate the next pair of blocks.
+            start = (block // 2) % len(pairs)
+            order = pairs[start:] + pairs[:start]
             if block % 2:
                 order.reverse()
-            for shape, messages in SHAPES:
-                if args.replies is not None and messages != args.replies:
-                    continue
-                for client, server, binary in order:
-                    directory = args.output / f"{block}-{messages}-{client}-{server}"
+            for shape, n in workloads(args):
+                for client, server in order:
+                    ct, cc, cb = peers[client]
+                    st, sc, sb = peers[server]
+                    directory = args.output / f"{block}-{shape}-{n}-{client}-{server}"
                     directory.mkdir()
-                    transport = "native" if server == "before" else server
-                    result = measure(run, options, directory, client, transport, binary, shape, messages, block)
-                    row = dict(block=block, replies=messages, client=client, server=server, **result)
+                    cell = dict(shape=shape, stream_messages=n, payload_bytes=args.bytes,
+                                in_flight=args.in_flight, connections=args.connections,
+                                compression="gzip" if args.gzip else "identity", tls=args.tls,
+                                workers=args.workers, direct_replies=args.direct_replies,
+                                first_response=args.first_response, repeat=block)
+                    result = measure(run, args, directory, cb, sb, dict(cell, pair=(ct, cc, st, sc)))
+                    row = dict(client=client, client_codec=cc, server=server, server_codec=sc, **cell, **result)
                     if writer is None:
                         writer = csv.DictWriter(out, fieldnames=row, lineterminator="\n")
                         writer.writeheader()
                     writer.writerow(row)
                     out.flush()
-                    groups.setdefault((messages, client, server), []).append(result)
+                    groups.setdefault((shape, n, client, server), []).append(result)
     for key, samples in groups.items():
         print(*key, *(f"{k}={median(s[k] for s in samples):.2f}" for k in samples[0]))
 

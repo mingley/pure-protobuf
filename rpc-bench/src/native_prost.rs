@@ -19,7 +19,10 @@ use pbrs_grpc::{Channel, Request, Response, Status};
 #[cfg(all(test, feature = "copy-counts"))]
 mod wakes;
 
-pub fn router(reply_gap: std::time::Duration, response_channel_depth: usize) -> pbrs_grpc::Router {
+pub fn router(
+    reply_gap: std::time::Duration,
+    response_channel_depth: Option<usize>,
+) -> pbrs_grpc::Router {
     pbrs_grpc::Server::new(native_prost_gen::TestServiceServer::new(Interop {
         reply_gap,
         response_channel_depth,
@@ -270,7 +273,7 @@ pub async fn run(
 
 pub struct Interop {
     reply_gap: std::time::Duration,
-    response_channel_depth: usize,
+    response_channel_depth: Option<usize>,
 }
 
 impl native_prost_gen::TestService for Interop {
@@ -308,8 +311,13 @@ impl native_prost_gen::TestService for Interop {
             .map_err(Status::invalid_argument)?;
         let sizes: Vec<i32> = request.response_parameters.iter().map(|p| p.size).collect();
         drop(request);
-        let (tx, stream) = Streaming::channel(self.response_channel_depth);
         let gap = self.reply_gap;
+        let Some(depth) = self.response_channel_depth else {
+            use futures_util::TryStreamExt;
+            let replies = crate::direct_replies(sizes, gap).map_err(Status::invalid_argument);
+            return Ok(Response::new(Streaming::from_stream(replies)));
+        };
+        let (tx, stream) = Streaming::channel(depth);
         tokio::spawn(async move {
             for (index, size) in sizes.into_iter().enumerate() {
                 let response = match crate::prost_stream_reply(size, index, gap).await {

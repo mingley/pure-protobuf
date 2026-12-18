@@ -242,6 +242,10 @@ def run_cell(args, cell, directory, *, server_binary=None):
                   f"--max-in-flight={cell.get('in_flight', 1)}",
                   f"--duration-secs={args.duration}", f"--compression={cell['compression']}",
                   f"--output={directory / 'metrics.json'}"]
+    if cell.get("direct_replies"):
+        server_cmd.append("--direct-replies")
+    if cell.get("first_response"):
+        client_cmd.append("--first-response-latency")
     if cell["tls"]:
         data = (getattr(args, "source_checkout", None) or ROOT) / "pbrs-grpc/tests/tls_data"
         server_cmd += [f"--tls-cert={data / 'server.crt'}", f"--tls-key={data / 'server.key'}"]
@@ -258,10 +262,11 @@ def run_cell(args, cell, directory, *, server_binary=None):
         prefix = [str(args.strace), "-D", "-f", "-c", "-o"]
         server_cmd = [*prefix, str(directory / "server.strace"), *server_cmd]
         client_cmd = [*prefix, str(directory / "client.strace"), *client_cmd]
-    env = {**os.environ, "TOKIO_WORKER_THREADS": "2"}
+    workers = str(cell.get("workers", 2))
+    env = {**os.environ, "TOKIO_WORKER_THREADS": workers}
     server = client = None
     report = {"cell": cell, "commands": {"server": server_cmd, "client": client_cmd},
-              "environment": {"TOKIO_WORKER_THREADS": "2"}, "passed": False}
+              "environment": {"TOKIO_WORKER_THREADS": workers}, "passed": False}
     try:
         with (directory / "server.stdout").open("w") as server_out, \
                 (directory / "server.stderr").open("w") as server_err, \

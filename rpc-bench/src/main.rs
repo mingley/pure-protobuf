@@ -269,7 +269,7 @@ pub struct LoadCliArgs {
     pub stream_msgs: Option<u32>,
     pub first_response_latency: bool,
     pub reply_gap: Duration,
-    pub response_channel_depth: usize,
+    pub response_channel_depth: Option<usize>,
     pub transport: Option<LoadTransport>,
     pub codec: Option<LoadCodec>,
     pub gzip: bool,
@@ -625,15 +625,26 @@ pub fn parse_load_cli_args(args: &[String]) -> Result<LoadCliArgs, String> {
         Duration::ZERO
     };
 
-    let response_channel_depth = if has_flag(args, "--response-channel-depth") {
+    let response_channel_depth = if has_flag(args, "--direct-replies") {
+        if args.get(1).map(String::as_str) != Some("load-server") || codec != Some(LoadCodec::Prost)
+        {
+            return Err("--direct-replies requires load-server --codec=prost".into());
+        }
+        if has_flag(args, "--response-channel-depth") {
+            return Err("--direct-replies cannot set --response-channel-depth".into());
+        }
+        None
+    } else if has_flag(args, "--response-channel-depth") {
         if args.get(1).map(String::as_str) != Some("load-server") || codec != Some(LoadCodec::Prost)
         {
             return Err("--response-channel-depth requires load-server --codec=prost".into());
         }
-        get_arg_val(args, "--response-channel-depth")
-            .and_then(|v| v.parse::<usize>().ok())
-            .filter(|n| (1..=64).contains(n))
-            .ok_or("--response-channel-depth requires an integer in 1..=64")?
+        Some(
+            get_arg_val(args, "--response-channel-depth")
+                .and_then(|v| v.parse::<usize>().ok())
+                .filter(|n| (1..=64).contains(n))
+                .ok_or("--response-channel-depth requires an integer in 1..=64")?,
+        )
     } else {
         DEFAULT_RESPONSE_CHANNEL_DEPTH
     };
@@ -1313,17 +1324,28 @@ async fn run_load_native(
     }
 }
 
-const DEFAULT_RESPONSE_CHANNEL_DEPTH: usize = 8;
+const DEFAULT_RESPONSE_CHANNEL_DEPTH: Option<usize> = Some(8);
 
 /// TC-24: prost-codec tonic TestService, mirroring `process::TonicInterop`
 /// (pbrs codec) method for method so the only delta under test is the codec.
 pub struct ProstInterop {
     reply_gap: Duration,
-    response_channel_depth: usize,
+    response_channel_depth: Option<usize>,
 }
 
-/// Both benchmark servers wait after enqueueing the previous reply. A zero
-/// gap keeps the burst producer off the timer path.
+/// Both transports use the same producer for the channel-free comparison.
+fn direct_replies(
+    sizes: Vec<i32>,
+    gap: Duration,
+) -> impl tokio_stream::Stream<Item = Result<prost_gen::StreamingOutputCallResponse, String>>
++ Send
++ 'static {
+    use futures_util::StreamExt;
+    futures_util::stream::iter(sizes.into_iter().enumerate())
+        .then(move |(index, size)| prost_stream_reply(size, index, gap))
+}
+
+/// A zero gap keeps the burst producer off the timer path.
 async fn prost_stream_reply(
     size: i32,
     index: usize,
@@ -1377,8 +1399,11 @@ impl prost_gen::test_service_server::TestService for ProstInterop {
         self.unary_call(req).await
     }
 
-    type StreamingOutputCallStream = tokio_stream::wrappers::ReceiverStream<
-        Result<prost_gen::StreamingOutputCallResponse, tonic::Status>,
+    type StreamingOutputCallStream = futures_util::future::Either<
+        tokio_stream::wrappers::ReceiverStream<
+            Result<prost_gen::StreamingOutputCallResponse, tonic::Status>,
+        >,
+        tonic::codegen::BoxStream<prost_gen::StreamingOutputCallResponse>,
     >;
 
     async fn streaming_output_call(
@@ -1390,8 +1415,15 @@ impl prost_gen::test_service_server::TestService for ProstInterop {
             .map_err(tonic::Status::invalid_argument)?;
         let sizes: Vec<i32> = request.response_parameters.iter().map(|p| p.size).collect();
         drop(request);
-        let (tx, rx) = tokio::sync::mpsc::channel(self.response_channel_depth);
         let gap = self.reply_gap;
+        let Some(depth) = self.response_channel_depth else {
+            use futures_util::TryStreamExt;
+            let replies = direct_replies(sizes, gap).map_err(tonic::Status::invalid_argument);
+            return Ok(tonic::Response::new(futures_util::future::Either::Right(
+                Box::pin(replies),
+            )));
+        };
+        let (tx, rx) = tokio::sync::mpsc::channel(depth);
         tokio::spawn(async move {
             for (index, size) in sizes.into_iter().enumerate() {
                 let msg = match prost_stream_reply(size, index, gap).await {
@@ -1406,9 +1438,9 @@ impl prost_gen::test_service_server::TestService for ProstInterop {
                 }
             }
         });
-        Ok(tonic::Response::new(
+        Ok(tonic::Response::new(futures_util::future::Either::Left(
             tokio_stream::wrappers::ReceiverStream::new(rx),
-        ))
+        )))
     }
 
     async fn streaming_input_call(
@@ -1529,7 +1561,7 @@ async fn serve_load_tonic(
     gzip: bool,
     tls: Option<tonic::transport::ServerTlsConfig>,
     reply_gap: Duration,
-    response_channel_depth: usize,
+    response_channel_depth: Option<usize>,
 ) -> Result<(), String> {
     let incoming = process::NodelayIncoming::new(listener).0;
     let mut builder = process::fair_tonic_server();
@@ -1758,7 +1790,10 @@ async fn run_load_server(args: &[String], opts: LoadCliArgs) -> Result<(), Strin
         .map_err(|e| e.to_string())?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
     let depth = if opts.codec == Some(LoadCodec::Prost) {
-        format!(" response_channel_depth={}", opts.response_channel_depth)
+        match opts.response_channel_depth {
+            Some(n) => format!(" response_channel_depth={n}"),
+            None => " direct_replies=true".to_owned(),
+        }
     } else {
         String::new()
     };
@@ -3515,15 +3550,31 @@ mod tests {
         };
         assert_eq!(
             server(&["--codec=prost"]).unwrap().response_channel_depth,
-            8
+            Some(8)
         );
+        assert_eq!(
+            server(&["--codec=prost", "--direct-replies"])
+                .unwrap()
+                .response_channel_depth,
+            None
+        );
+        assert!(server(&["--codec=pbrs", "--direct-replies"]).is_err());
+        assert!(
+            server(&[
+                "--codec=prost",
+                "--direct-replies",
+                "--response-channel-depth=8"
+            ])
+            .is_err()
+        );
+        assert!(parse_load_cli_args(&load_args(&["--codec=prost", "--direct-replies"])).is_err());
         for depth in [1, 16, 64] {
             let flag = format!("--response-channel-depth={depth}");
             assert_eq!(
                 server(&["--codec=prost", &flag])
                     .unwrap()
                     .response_channel_depth,
-                depth
+                Some(depth)
             );
         }
         for val in ["0", "65", "-1", "invalid"] {

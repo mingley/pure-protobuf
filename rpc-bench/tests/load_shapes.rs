@@ -553,7 +553,12 @@ fn bounded_offer_trace_excludes_warmup_and_preserves_rejected_calls() {
     reason = "synchronous CLI test reads its saved report outside an async runtime"
 )]
 fn reply_gap_delivers_the_first_reply_before_completion_on_both_transports() {
-    for peer in ["native", "tonic"] {
+    for (peer, direct) in [
+        ("native", false),
+        ("tonic", false),
+        ("native", true),
+        ("tonic", true),
+    ] {
         let mut server = StopServer(
             Command::new(env!("CARGO_BIN_EXE_rpc-bench"))
                 .args([
@@ -562,6 +567,7 @@ fn reply_gap_delivers_the_first_reply_before_completion_on_both_transports() {
                     "--reply-gap-ms=200",
                     "--timeout-secs=30",
                 ])
+                .args(direct.then_some("--direct-replies"))
                 .arg(format!("--transport={peer}"))
                 .stdout(Stdio::piped())
                 .spawn()
