@@ -272,6 +272,26 @@ class ReleaseWorkflowWiringTest(unittest.TestCase):
                     change(path)
                     self.assertFalse(docs_only())
 
+    def test_semver_baselines_match_published_archives(self):
+        record = (ROOT / "docs/release-readiness.md").read_text()
+        versions = re.findall(
+            r"^\| \[([\w-]+) ([\w.-]+)\]\(https://crates\.io/crates/\1/\2\)",
+            record, re.MULTILINE,
+        )
+        self.assertCountEqual(
+            [name for name, _ in versions], ["pbrs", "pbrs-grpc", "protobuf-tonic"]
+        )
+        step = workflow_step("Compare public APIs with the published releases", "ci.yml")
+        commands = [line.strip() for line in step.splitlines()]
+        self.assertCountEqual(
+            [line for line in commands if line.startswith("cargo semver-checks ")],
+            [
+                f"cargo semver-checks check-release --release-type minor "
+                f"--package {name} --baseline-version {version}"
+                for name, version in versions
+            ],
+        )
+
     def test_upstream_ci_policy_has_no_conditional_or_tolerated_required_jobs(self):
         path = ROOT / ".github/workflows/ci.yml"
         source = path.read_text() if path.exists() else subprocess.check_output(["git", "show", "HEAD:.github/workflows/ci.yml"], cwd=ROOT, text=True)

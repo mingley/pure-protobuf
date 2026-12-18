@@ -9,14 +9,14 @@ promised.
 
 ## Supported versions and MSRV
 
-| Crate | Published version | MSRV | MSRV CI job |
-|---|---|---|---|
-| `pbrs` | `0.2.2` | 1.85 (`rust-version`) | `msrv-core` |
-| `pbrs-grpc` | `0.1.1` | 1.85 (`rust-version`) | `msrv-core`, `grpc-i686` |
-| `protobuf-tonic` | `0.1.1` | 1.88 (`rust-version`) | `msrv-tonic` |
+The proposed policy covers the
+[latest published version of each crate](release-readiness.md#published-versions).
 
-The table lists the versions published from `v0.2.2`. The proposed policy
-covers the latest published version of each crate. [Release record](release-readiness.md)
+| Crate | MSRV | MSRV CI job |
+|---|---|---|
+| `pbrs` | 1.85 | `msrv-core` |
+| `pbrs-grpc` | 1.85 | `msrv-core`, `grpc-i686` |
+| `protobuf-tonic` | 1.88 | `msrv-tonic` |
 
 Pre-release versions are supported only as the newest alpha of that
 crate. MSRV floors are enforced by the CI jobs above; raising a floor
@@ -45,9 +45,8 @@ inferred from crate versions or Rust editions.
 
 ## Stable integration surface
 
-The following adopter-facing contracts are covered by the deprecation rule
-above and by the `Public API semver` CI job. Paths include their documented
-constructors, builder methods, trait methods, and public associated types:
+The deprecation rule covers these paths, their documented constructors,
+builder methods, trait methods and public associated types.
 
 - **TLS injection:** `pbrs_grpc::{Identity, ServerTls, ClientTls,
   TlsHandshakeInfo, PeerIdentity}`, the `serve_tls*` entry points on `Server`,
@@ -78,12 +77,16 @@ constructors, builder methods, trait methods, and public associated types:
   same supported release line are a compatibility pair; generated source may
   use only public paths in this contract.
 
-The CI comparison covers all public APIs of `pbrs`, `pbrs-grpc`, and
-`protobuf-tonic`, which is deliberately stricter than the named minimum. It
-compares against the published releases (`0.2.1` and `0.1.0`), so deleting
-or incompatibly changing any listed API fails before merge. CI explicitly selects the tool's `minor`
-release policy: additive APIs are allowed, and an unchanged pre-release or `0.x` version
-cannot infer a major release that skips all compatibility checks.
+The [full CI matrix](../.github/workflows/ci.yml) compares the public APIs
+of all three crates with their published versions. The explicit
+`--release-type minor` permits additions and prevents an unchanged version
+from skipping compatibility checks. Quick checks verify the baseline pins.
+Run [full CI](RELEASE.md#required-ci) for the actual API comparison.
+
+Review generated source separately. The `runtime` module is hidden from
+rustdoc, and the experimental Google bindings now need a
+[preparation step](upb.md#prepare-google-generated-bindings).
+
 The maintainer approved installing pinned
 `cargo-semver-checks` 0.50.0 for this purpose on 2026-09-30; changing that pin
 requires renewed review.

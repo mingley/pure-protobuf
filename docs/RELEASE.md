@@ -36,8 +36,9 @@ response targets live in [the security policy](../SECURITY.md).
 
 ## Crates
 
-Versions are read from each crate's `Cargo.toml` at the release SHA. They are
-not lockstep and must not be hardcoded as `pbrs/0.1.0`.
+Read each version from its `Cargo.toml` at the release SHA.
+[Documentation checks](../tests/documentation.rs) require the adapters to
+share a version and a published baseline. The core version is independent.
 
 | Crate | Role |
 |---|---|
@@ -78,15 +79,11 @@ required CI. Rehearse all three packages with the existing dry-run publisher.
 Do not trigger the publisher until each crate's applicable qualification and
 promotion evidence has been reviewed.
 
-Keep that release **small and cohesive**, not a catch-up bundle of unfinished
-roadmap features. Choose modest, compatible version increments independently
-per crate, describe only the qualified profile and changes it actually ships,
-and keep unsupported or unqualified extensions out of the release claims.
-The next coordinated release still requires three **new** versions; later
-follow-up releases can be smaller and per-crate through the same workflow,
-subject to the adapter dependency preflight.
-Neither a green historical benchmark nor a bundled feature count overrides
-the applicable safety, interoperability, package-consumer and operator gates.
+Keep that release **small and cohesive**. Choose compatible version increments
+for the core and the adapter pair. Limit release claims to qualified profiles.
+Review safety, interoperability, package consumers and operator requirements
+for the selected source. Later releases can update just the core or the
+adapter pair, subject to the adapter dependency preflight.
 
 The [adapter naming decision](decisions/better-tonic.md) keeps `pbrs`,
 `pbrs-grpc` and `protobuf-tonic`. New adoption paths use optional features in
@@ -167,7 +164,7 @@ tag or an explicit rehearsal. All required jobs must pass.
 
 | Job | What it runs |
 |---|---|
-| `semver` | Pinned `cargo-semver-checks` compares all public APIs in `pbrs`, `pbrs-grpc`, and `protobuf-tonic` against their last published releases; a breaking change blocks publication. |
+| `semver` | Pinned `cargo-semver-checks` compares each crate with its [latest published archive](release-readiness.md#published-versions) under `--release-type minor`. A failed check blocks publication. |
 | `test` | fmt, strict Clippy for core and gRPC/tonic/example targets, fail-closed Python interop/benchmark/publisher and checked Edition 2024/v4 benchmark binding integrity contracts, `cargo test --workspace`, serial standalone rpc-bench/tonic-bench correctness tests (not performance gates), docs `-D warnings` |
 | `grpc-web` | Native gRPC-Web protocol integration tests with the `grpc-web` feature enabled. |
 | `grpc-interop` | pinned grpc-go and Go toolchain (version from `go.mod`), native directions, eight HTTP/2 negative-case adapters, and server framing/TLS probes; required matrix rows must pass |
@@ -315,7 +312,9 @@ The maintainer's signed Git tag selects the qualified source for publication.
 After publication, verify each registry archive against the tagged GitHub
 Release asset and the tagged publisher's build provenance. Update the
 [published versions](release-readiness.md#published-versions) with the verified
-archive digests.
+archive digests and update the [CI comparison baselines](../.github/workflows/ci.yml)
+in the same commit. Run `python3 -B -m unittest tests.test_release_context` to
+check the version pins against the release record.
 
 ## Recovery
 
