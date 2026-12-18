@@ -1,8 +1,9 @@
 # Run the benchmarks
 
 Use Linux, Rust 1.100, Python 3, GCC and `protoc` 35.1. Run from the
-repository root on an idle machine. The commands below share one shell.
-Set `core` to a CPU you can use. Leave RPCs free to use multiple cores.
+repository root on an idle machine. Use the same Bash session throughout.
+Use a clean checkout of [`c69e70887`](https://github.com/mingley/pure-protobuf/commit/c69e7088776fea73af1dbc3b97a31aeaf91b31ac) to repeat the published comparisons.
+Set `core` to an available CPU. Leave RPCs free to use multiple cores.
 
 ```sh
 run=$(mktemp -d)
@@ -68,28 +69,44 @@ peak requested bytes. The clone meter excludes the live source.
 
 ## gRPC
 
-The [loopback driver](../../bench/rpc.py) runs one server and one client
-in separate processes. It stops on an error or an incomplete run. Use the
-release build for timing, then rebuild with counters for allocations.
+The [loopback driver](../../bench/rpc.py) runs a separate server and client.
+It stops on an error or an incomplete run. Each run saves endpoint logs
+beside `samples.csv`. For throughput, use release builds with counters off.
 
 ```sh
-manifest=rpc-bench/Cargo.toml
-cargo build --release --locked --manifest-path "$manifest" --target-dir "$run/rpc"
-python3 bench/rpc.py "$run/rpc/release/rpc-bench" "$run/timing"
-CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
-  cargo build --release --locked --manifest-path "$manifest" \
-  --target-dir "$run/rpc" --features allocation-counts
-python3 bench/rpc.py "$run/rpc/release/rpc-bench" "$run/counts" --allocations
+mkdir "$run/rpc-base"
+git archive "$base" Cargo.toml Cargo.lock README.md build.rs rustfmt.toml src proto vendor \
+  pbrs-grpc protobuf-tonic examples rpc-bench bench/devloop/compression/src/allocator.rs |
+  tar -x -C "$run/rpc-base"
+
+build_rpc() {
+  cargo build --release --locked --manifest-path "$1/rpc-bench/Cargo.toml" \
+    --target-dir "$run/rpc" "${@:3}" &&
+    cp "$run/rpc/release/rpc-bench" "$run/$2"
+}
+build_rpc "$run/rpc-base" before-rpc
+build_rpc "$PWD" current-rpc
+python3 bench/rpc.py "$run/current-rpc" "$run/timing" --before "$run/before-rpc"
 ```
 
-To include the previous server, build the same profile at `$base` in a
-second directory. Pass its executable as `--before /path/to/rpc-bench`.
-Keep the instrumented and timing binaries separate. Both drivers retain
-endpoint logs beside `samples.csv`.
+For allocation counts, replace only `pbrs-grpc` in a copy of the baseline.
+The client and Tonic server both run the instrumented baseline binary.
 
-To reproduce the CPU placement check, save the two timing executables as
-`$run/before-rpc` and `$run/current-rpc` before building with counters.
-Select two permitted CPUs per endpoint.
+```sh
+cp -R "$run/rpc-base" "$run/rpc-counts"
+git archive HEAD pbrs-grpc | tar -x -C "$run/rpc-counts"
+(
+  export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+  build_rpc "$run/rpc-base" before-counts-rpc --features allocation-counts
+  build_rpc "$run/rpc-counts" current-counts-rpc --features allocation-counts
+)
+python3 bench/rpc.py "$run/current-counts-rpc" "$run/counts" \
+  --before "$run/before-counts-rpc" --allocations
+```
+
+To compare just the current server with Tonic, omit `--before` and its
+argument. For the CPU placement check, use the two timing executables
+saved above and select two permitted CPUs per endpoint.
 
 ```sh
 for binary in "$run/before-rpc" "$run/current-rpc"; do

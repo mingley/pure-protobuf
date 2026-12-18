@@ -4,7 +4,7 @@
 
 The [benchmark tables](benchmarks/README.md) include before and after results,
 cross-implementation comparisons, raw data and [replay commands](benchmarks/running.md).
-Run the scripts from [`8067f36a6`](https://github.com/mingley/pure-protobuf/commit/8067f36a69ddea9bea7777248f72b3d6190ba044) or a later checkout.
+Run the scripts from [`c69e70887`](https://github.com/mingley/pure-protobuf/commit/c69e7088776fea73af1dbc3b97a31aeaf91b31ac) or a later checkout.
 
 | Change | Finding | Remaining work |
 | --- | --- | --- |
