@@ -104,6 +104,12 @@ pub struct BlobCase {
     pub prost_wire: Vec<u8>,
 }
 
+// Both codecs take ownership of eight buffers. Borrowing each temporary
+// here would measure an additional 32 KiB copy in the fixture itself.
+fn mixed_parts() -> impl Iterator<Item = pbrs::rt::LazyBytes> {
+    (0..8).map(|value| pbrs::rt::LazyBytes::from(vec![value; 4096]))
+}
+
 impl BlobCase {
     pub fn prepare(size: BlobSize) -> Self {
         if size == BlobSize::Mixed {
@@ -144,10 +150,7 @@ impl BlobCase {
     fn prepare_mixed() -> Self {
         let mut msg = BlobMixed::new();
         msg.set_id(0xB10B);
-        let parts: Vec<pbrs::rt::LazyBytes> = (0..8)
-            .map(|i| pbrs::rt::LazyBytes::from_bytes(&vec![i as u8; 4096]))
-            .collect();
-        msg.set_parts(parts);
+        msg.set_parts(mixed_parts());
         let wire = msg.serialize().expect("pbrs mixed serialize");
 
         let prost = ProstBlobMixed {
@@ -237,7 +240,7 @@ pub fn blob_work(cell: &str, case: &BlobCase, i: usize) -> u64 {
     let mixed = case.size == BlobSize::Mixed;
     match (codec, op, mixed) {
         ("pbrs", "parse", false) => {
-            let m = BlobChunk::parse(black_box(&case.wire)).expect("parse");
+            let m = BlobChunk::parse(black_box(case.wire.as_slice())).expect("parse");
             m.id().wrapping_add(m.checksum())
         }
         ("pbrs", "parse_shared", false) => {
@@ -245,7 +248,7 @@ pub fn blob_work(cell: &str, case: &BlobCase, i: usize) -> u64 {
             m.id().wrapping_add(m.checksum())
         }
         ("pbrs", "touch", false) => {
-            let m = BlobChunk::parse(black_box(&case.wire)).expect("parse");
+            let m = BlobChunk::parse(black_box(case.wire.as_slice())).expect("parse");
             sum_bytes(m.data())
         }
         ("pbrs", "encode", false) => {
@@ -280,7 +283,7 @@ pub fn blob_work(cell: &str, case: &BlobCase, i: usize) -> u64 {
             m.encode_to_vec().len() as u64
         }
         ("pbrs", "parse", true) => {
-            let m = BlobMixed::parse(black_box(&case.wire)).expect("parse");
+            let m = BlobMixed::parse(black_box(case.wire.as_slice())).expect("parse");
             m.id().wrapping_add(m.parts().len() as u64)
         }
         ("pbrs", "parse_shared", true) => {
@@ -288,7 +291,7 @@ pub fn blob_work(cell: &str, case: &BlobCase, i: usize) -> u64 {
             m.id().wrapping_add(m.parts().len() as u64)
         }
         ("pbrs", "touch", true) => {
-            let m = BlobMixed::parse(black_box(&case.wire)).expect("parse");
+            let m = BlobMixed::parse(black_box(case.wire.as_slice())).expect("parse");
             let mut acc = 0u64;
             for part in m.parts() {
                 acc = acc.wrapping_add(sum_bytes(part.as_bytes()));
@@ -298,10 +301,7 @@ pub fn blob_work(cell: &str, case: &BlobCase, i: usize) -> u64 {
         ("pbrs", "encode", true) => {
             let mut m = BlobMixed::new();
             m.set_id(i as u64);
-            let parts: Vec<pbrs::rt::LazyBytes> = (0..8)
-                .map(|k| pbrs::rt::LazyBytes::from_bytes(&vec![k as u8; 4096]))
-                .collect();
-            m.set_parts(parts);
+            m.set_parts(mixed_parts());
             m.serialize().expect("encode").len() as u64
         }
         ("pbrs", "encode_shared", true) => case.shared_mixed[i % case.shared_mixed.len()]

@@ -1137,6 +1137,7 @@ fn rpc_cells() -> Vec<(&'static str, &'static str)> {
         ("rpc.prost.server_stream", "pbrs-grpc-prost"),
         ("rpc.tonic_prost.unary", "tonic-prost"),
         ("rpc.tonic_prost.server_stream", "tonic-prost"),
+        // Legacy names for the same Tonic + Prost workload.
         ("rpc.tonic.unary", "tonic"),
         ("rpc.tonic.server_stream", "tonic"),
     ]
@@ -1670,6 +1671,12 @@ async fn rpc_prost_server_stream(iters: u64, payload: &[u8]) -> u64 {
     black_box(sink)
 }
 
+fn tonic_incoming(listener: tokio::net::TcpListener) -> tonic::transport::server::TcpIncoming {
+    // serve_with_incoming ignores Server::tcp_nodelay. Reproduce tonic's
+    // built-in listener default for our pre-bound ephemeral listener.
+    tonic::transport::server::TcpIncoming::from(listener).with_nodelay(Some(true))
+}
+
 async fn rpc_tonic_unary(iters: u64, payload: &[u8]) -> u64 {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -1678,7 +1685,7 @@ async fn rpc_tonic_unary(iters: u64, payload: &[u8]) -> u64 {
     drop(tokio::spawn(async move {
         tonic::transport::Server::builder()
             .add_service(EchoServer::new(TonicEchod))
-            .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener))
+            .serve_with_incoming(tonic_incoming(listener))
             .await
             .ok();
     }));
@@ -1723,7 +1730,7 @@ async fn rpc_tonic_server_stream(iters: u64, payload: &[u8]) -> u64 {
     drop(tokio::spawn(async move {
         tonic::transport::Server::builder()
             .add_service(EchoServer::new(TonicEchod))
-            .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener))
+            .serve_with_incoming(tonic_incoming(listener))
             .await
             .ok();
     }));
@@ -2416,10 +2423,7 @@ fn compare_reports(baseline: &Report, current: &Report, rpc: bool) -> bool {
                     .as_deref()
                     .is_some_and(|value| value.trim().is_empty())
             {
-                println!(
-                    "{}: INCOMPARABLE blank {side} input fingerprint",
-                    cell.id
-                );
+                println!("{}: INCOMPARABLE blank {side} input fingerprint", cell.id);
                 valid = false;
             }
             if cell.iters == 0 || cell.repeats == 0 {
@@ -2452,7 +2456,11 @@ fn compare_reports(baseline: &Report, current: &Report, rpc: bool) -> bool {
     if !valid {
         return false;
     }
-    if !current.cells.iter().any(|cell| base.contains_key(cell.id.as_str())) {
+    if !current
+        .cells
+        .iter()
+        .any(|cell| base.contains_key(cell.id.as_str()))
+    {
         println!("INCOMPARABLE: no shared cells");
         return false;
     }
@@ -2530,7 +2538,8 @@ fn compare_reports(baseline: &Report, current: &Report, rpc: bool) -> bool {
                     value: n,
                     unit: new_unit,
                 },
-            ) = (before, after) else {
+            ) = (before, after)
+            else {
                 // An unavailable metric remains skipped, rather than a pass.
                 continue;
             };

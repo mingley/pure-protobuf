@@ -1,7 +1,7 @@
 //! SB-26d: identical whole-message work on four codec/transport profiles.
 //! These are typed tonic/native calls, not the TC-29/30 transport adapters.
 
-use crate::{AllocGuard, black_box, child_json_with_input_bytes};
+use crate::{AllocGuard, black_box, child_json_with_input_bytes, tonic_incoming};
 use pbrs_adoption_corpus::{
     native, prost_types,
     rpc::{Inputs, Pair, STREAM_REPLIES},
@@ -22,12 +22,6 @@ use tonic::{
 
 const UNARY: &str = "/adoption.Echo/Unary";
 const STREAM: &str = "/adoption.Echo/ServerStream";
-
-fn tonic_incoming(listener: tokio::net::TcpListener) -> tonic::transport::server::TcpIncoming {
-    // serve_with_incoming ignores Server::tcp_nodelay. Reproduce tonic's
-    // built-in listener default for our pre-bound ephemeral listener.
-    tonic::transport::server::TcpIncoming::from(listener).with_nodelay(Some(true))
-}
 
 trait BenchMessage: CodecMessage + Clone + Send + Sync + 'static {
     fn read_all(&self) -> u64;

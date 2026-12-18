@@ -6,7 +6,16 @@ procedure call (RPC) shapes; the usual command is
 `scripts/devloop.sh --out /tmp/now.json`. Read the JSON by cell: measured
 metrics compare against thresholds, while `not_run` metrics are skipped.
 
-Metrics:
+All loopback servers use TCP_NODELAY. The original `rpc.tonic.*` and
+`rpc.tonic_prost.*` cells are aliases. Older captures of these cells used
+a raw listener that allowed Nagle delays. Rerun both sides before comparing
+them. The adoption and transport matrices already enabled TCP_NODELAY.
+
+The mixed blob encode cells hand eight owned 4 KiB buffers to each codec.
+Older pbrs captures copied the buffers in the fixture. Keep the driver
+revision fixed when comparing runtime changes.
+
+## Metrics
 
 | Metric | Source | Role |
 |---|---|---|
