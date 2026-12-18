@@ -1142,10 +1142,7 @@ mod tests {
     fn singular_owners_follow_clear_replacement_and_oneof_switches() {
         let mut left = string_field(false);
         left.oneof_group = 1;
-        let right = MiniField {
-            number: 2,
-            ..left.clone()
-        };
+        let right = MiniField { number: 2, ..left };
         let other = MiniField {
             number: 3,
             ..string_field(false)
