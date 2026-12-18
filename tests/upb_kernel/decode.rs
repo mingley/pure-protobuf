@@ -1487,3 +1487,178 @@ fn raw_slots_clear_implicit_defaults_and_retain_explicit_zeros() {
     }
     assert!(message.serialize().unwrap().is_empty());
 }
+
+fn interleaved_strings() -> Fixture {
+    let mut message = Fixture::default();
+    let fields = [(1, FieldType::String), (33, FieldType::Bytes)].map(|(number, ty)| MiniField {
+        repeated: true,
+        ..field(number, ty)
+    });
+    let schema = Rc::new(table(Vec::from(fields), false));
+    message.root.mt = MiniTablePtr(Rc::as_ptr(&schema));
+    message._tables.push(schema);
+    message
+}
+
+#[test]
+fn interleaved_strings_keep_the_valid_prefix_and_merge_into_existing_arrays() {
+    let mut message = interleaved_strings();
+    let binary = len_field(33, b"\xff");
+    let lambda = len_field(1, "λ".as_bytes());
+    let long = len_field(33, &[0x55; 129]);
+    for bad in [
+        vec![10, 1, 0xff],
+        vec![10, 2, 1],
+        vec![10, 0x80],
+        vec![0x8a],
+    ] {
+        let wire = [
+            len_field(1, b"a"),
+            binary.clone(),
+            lambda.clone(),
+            len_field(1, b""),
+            len_field(33, b""),
+            vec![0x8a, 0, 0x81, 0, b'b'],
+            long.clone(),
+            bad,
+        ]
+        .concat();
+        assert!(message.clear_and_parse(&wire).is_err());
+        drop(wire);
+        let labels = [
+            len_field(1, b"a"),
+            lambda.clone(),
+            len_field(1, b""),
+            len_field(1, b"b"),
+        ]
+        .concat();
+        let bytes = [binary.clone(), len_field(33, b""), long.clone()].concat();
+        let expected = [labels.as_slice(), bytes.as_slice()].concat();
+        assert_eq!(message.serialize().unwrap(), expected);
+        assert_eq!(message.serialized_len(), expected.len());
+        let [FieldKind::Repeated(left), FieldKind::Repeated(right)] = message.root.slots[..2]
+        else {
+            panic!("expected two arrays")
+        };
+        // SAFETY: root retains both arrays with no outstanding mutable borrow.
+        unsafe {
+            for array in [left, right] {
+                assert!(
+                    (*array)
+                        .items
+                        .borrow()
+                        .iter()
+                        .all(|slot| matches!(slot, FieldKind::ByteIndex { .. }))
+                );
+            }
+        }
+        message
+            .merge_from_bytes(&[binary.clone(), lambda.clone(), binary.clone()].concat())
+            .unwrap();
+        let [FieldKind::Repeated(a), FieldKind::Repeated(b)] = message.root.slots[..2] else {
+            panic!("expected two arrays")
+        };
+        assert_eq!((left, right), (a, b));
+        assert_eq!(
+            message.serialize().unwrap(),
+            [
+                labels,
+                lambda.clone(),
+                bytes,
+                binary.clone(),
+                binary.clone()
+            ]
+            .concat()
+        );
+    }
+}
+
+#[test]
+fn interleaved_strings_are_local_to_nested_messages_and_groups() {
+    let mut message = interleaved_strings();
+    let sub = message.root.mt;
+    let outer = Rc::new(table(
+        vec![
+            MiniField {
+                sub,
+                ..field(1, FieldType::Message)
+            },
+            MiniField {
+                sub,
+                ..field(2, FieldType::Group)
+            },
+        ],
+        false,
+    ));
+    message.root.mt = MiniTablePtr(Rc::as_ptr(&outer));
+    message._tables.push(outer);
+    let nested = |v: u8| [len_field(1, &[v]), len_field(33, &[v]), len_field(1, b"")].concat();
+    let canonical = |v: u8| [len_field(1, &[v]), len_field(1, b""), len_field(33, &[v])].concat();
+    let wire = [len_field(1, &nested(b'm')), group_field(2, &nested(b'g'))].concat();
+    message.clear_and_parse(&wire).unwrap();
+    let expected = [
+        len_field(1, &canonical(b'm')),
+        group_field(2, &canonical(b'g')),
+    ]
+    .concat();
+    assert_eq!(message.serialize().unwrap(), expected);
+    assert_eq!(message.serialized_len(), expected.len());
+}
+
+#[test]
+fn repeated_utf8_validation_respects_each_length_boundary() {
+    let mut message = interleaved_strings();
+    for len in [127, 128, 192, 256, 16383, 16384] {
+        let valid = len_field(1, &vec![b'a'; len]);
+        message.clear_and_parse(&valid.repeat(3)).unwrap();
+        assert_eq!(message.serialize().unwrap(), valid.repeat(3));
+
+        // Adjacent invalid values must not complete one another. A high-bit
+        // length byte cannot participate in either string's validation.
+        let mut left = vec![b'a'; len];
+        left[len - 1] = 0xc2;
+        let mut right = vec![b'a'; len];
+        right[0] = 0x80;
+        let bad = [valid.clone(), len_field(1, &left), len_field(1, &right)].concat();
+        assert!(message.clear_and_parse(&bad).is_err());
+        assert_eq!(message.serialize().unwrap(), valid);
+
+        let mixed = [
+            valid.clone(),
+            len_field(33, b"x"),
+            valid.clone(),
+            len_field(1, &right),
+        ]
+        .concat();
+        assert!(message.clear_and_parse(&mixed).is_err());
+        assert_eq!(
+            message.serialize().unwrap(),
+            [valid.repeat(2), len_field(33, b"x")].concat()
+        );
+    }
+    // Nonminimal two-byte lengths are accepted, but their payloads must
+    // still be checked individually.
+    assert!(
+        message
+            .clear_and_parse(&[10, 0x81, 0, b'a', 10, 0x81, 0, 0xc2])
+            .is_err()
+    );
+    assert_eq!(message.serialize().unwrap(), len_field(1, b"a"));
+}
+
+#[test]
+fn interleaved_empty_fields_keep_separate_byte_owners() {
+    let mut message = interleaved_strings();
+    let pair = [len_field(1, b""), len_field(33, b"")].concat();
+    message.clear_and_parse(&pair.repeat(3)).unwrap();
+    let [FieldKind::Repeated(left), FieldKind::Repeated(right)] = message.root.slots[..2] else {
+        panic!("expected two arrays")
+    };
+    // SAFETY: both compact arrays remain owned by the message. No read
+    // overlaps the slot replacement.
+    unsafe {
+        let token = (*left).items.borrow()[0];
+        (*right).items.borrow_mut()[0] = token;
+    }
+    assert!(message.serialize().is_err());
+}

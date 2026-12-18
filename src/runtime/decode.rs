@@ -14,8 +14,9 @@ use crate::wire::{
     capture_unknown_with_depth, decode_tag, decode_varint, decode_zigzag32, decode_zigzag64,
     read_fixed32, read_fixed64, read_len_bytes, skip_field_with_number_and_depth,
 };
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::marker::PhantomData;
+use std::ops::Range;
 
 use super::arena::EMPTY_BYTES;
 #[cfg(test)]
@@ -50,6 +51,14 @@ fn parse_into(
     enforce_required: bool,
     depth: u32,
 ) -> Result<(), ParseError> {
+    if buf.is_empty() && depth == 0 {
+        // SAFETY: the caller owns the retained message and its linked tables.
+        return if enforce_required {
+            check_initialized(unsafe { &*data }, depth)
+        } else {
+            Ok(())
+        };
+    }
     let mut context = DecodeContext {
         enforce_required,
         arena,
@@ -79,6 +88,58 @@ struct DecodeContext<'a> {
     arena: &'a Arena,
     maps: Vec<RawMap>,
     missing_map_required: bool,
+}
+
+// A later tag can resume a repeated field. Keep the compact first run
+// unchanged until then. Later spans refer only to this frame, which was
+// checked to fit u32 before recording any offsets.
+struct PendingBytes {
+    index: usize,
+    verify: bool,
+    first: ByteRun,
+    later: Vec<Range<u32>>,
+}
+
+impl PendingBytes {
+    #[inline]
+    fn append(&mut self, number: u32, buf: &[u8], pos: &mut usize) -> Result<(), ParseError> {
+        loop {
+            let value = read_string_bytes(buf, pos, self.verify)?;
+            self.later.push((*pos - value.len()) as u32..*pos as u32);
+            if !consume_same_tag(number, buf, pos) {
+                return Ok(());
+            }
+        }
+    }
+
+    fn finish(self, buf: &[u8]) -> ByteRun {
+        if self.later.is_empty() {
+            return self.first;
+        }
+        let first = (0..self.first.len()).map(|i| self.first.get(i).expect("validated bytes"));
+        let later = self
+            .later
+            .iter()
+            .map(|span| &buf[span.start as usize..span.end as usize]);
+        ByteRun::gathered(first.chain(later))
+    }
+}
+
+type PendingRuns = BTreeMap<u32, PendingBytes>;
+
+#[inline(never)]
+fn finish_bytes(
+    ptr: MessagePtr<()>,
+    table: &super::MiniTable,
+    arena: &Arena,
+    pending: PendingRuns,
+    buf: &[u8],
+) {
+    for values in pending.into_values() {
+        let index = values.index;
+        let raw = arena.alloc_array_storage(ArrayItems::parsed(values.finish(buf)));
+        ptr.set_decoded_slot(index, &table.fields[index], FieldKind::Repeated(raw));
+    }
 }
 
 impl DecodeContext<'_> {
@@ -135,60 +196,86 @@ fn decode_into(
     context: &mut DecodeContext<'_>,
     depth: u32,
 ) -> Result<(), ParseError> {
-    let mt = unsafe { (*data).mt };
-    if mt.0.is_null() {
+    decode_frame(data, buf, &mut 0, None, context, depth)
+}
+
+fn decode_frame(
+    data: *mut MsgData,
+    buf: &[u8],
+    pos: &mut usize,
+    end_group: Option<u32>,
+    context: &mut DecodeContext<'_>,
+    depth: u32,
+) -> Result<(), ParseError> {
+    // SAFETY: the decoder owns this arena-backed message and its linked table
+    // throughout decoding. A null table still requires valid group framing.
+    let table = unsafe { (*data).mt.0.as_ref() };
+    if table.is_none() && end_group.is_none() {
         return Ok(());
     }
     if depth > crate::RECURSION_LIMIT {
         return Err(ParseError::new("recursion limit exceeded"));
     }
-    let table = unsafe { &*mt.0 };
     let mut dense_prefix = 0;
-    let mut pos = 0usize;
-    while pos < buf.len() {
-        let (num, wire) = decode_tag(buf, &mut pos)?;
-        let Some((idx, f)) = table.field_for_decode(num, &mut dense_prefix) else {
-            capture_unknown_into(data, Some(table), buf, &mut pos, num, wire, depth)?;
-            continue;
-        };
-        decode_field(data, idx, f, buf, &mut pos, wire, context, depth)?;
-    }
-    Ok(())
-}
-
-fn decode_group_into(
-    data: *mut MsgData,
-    buf: &[u8],
-    pos: &mut usize,
-    number: u32,
-    context: &mut DecodeContext<'_>,
-    depth: u32,
-) -> Result<(), ParseError> {
-    if depth > crate::RECURSION_LIMIT {
-        return Err(ParseError::new("recursion limit exceeded"));
-    }
-    // SAFETY: the caller owns this arena-backed child and its linked table
-    // throughout decoding. A null table still requires valid group framing.
-    let table = unsafe { (*data).mt.0.as_ref() };
-    loop {
-        let (num, wire) = decode_tag(buf, pos)?;
-        if wire == WIRE_EGROUP {
-            return if num == number {
-                Ok(())
-            } else {
-                Err(ParseError::new("mismatched end-group"))
+    let ptr = MessagePtr {
+        raw: data,
+        _phantom: PhantomData,
+    };
+    let mut pending = PendingRuns::new();
+    let result = (|| {
+        while *pos < buf.len() || end_group.is_some() {
+            let (num, wire) = decode_tag(buf, pos)?;
+            if wire == WIRE_EGROUP && end_group.is_some() {
+                return if Some(num) == end_group {
+                    Ok(())
+                } else {
+                    Err(ParseError::new("mismatched end-group"))
+                };
+            }
+            if wire == WIRE_LEN && !pending.is_empty() {
+                if let Some(values) = pending.get_mut(&num) {
+                    values.append(num, buf, pos)?;
+                    continue;
+                }
+            }
+            let Some(table) = table else {
+                skip_field_with_number_and_depth(buf, pos, num, wire, depth)?;
+                continue;
             };
+            let resolved = if end_group.is_some() {
+                table.field_by_number(num)
+            } else {
+                table.field_for_decode(num, &mut dense_prefix)
+            };
+            let Some((idx, f)) = resolved else {
+                capture_unknown_into(data, Some(table), buf, pos, num, wire, depth)?;
+                continue;
+            };
+            if wire == WIRE_LEN
+                && f.repeated
+                && !f.is_map
+                && matches!(f.ty, FieldType::Bytes | FieldType::String)
+            {
+                decode_strings(
+                    ptr,
+                    (idx, f),
+                    table.verifies_utf8(f),
+                    buf,
+                    pos,
+                    context.arena,
+                    &mut pending,
+                )?;
+            } else {
+                decode_field(data, idx, f, buf, pos, wire, context, depth)?;
+            }
         }
-        if let Some((index, field)) = table.and_then(|table| table.field_by_number(num)) {
-            decode_field(data, index, field, buf, pos, wire, context, depth)?;
-        } else if table.is_some() {
-            capture_unknown_into(data, table, buf, pos, num, wire, depth)?;
-        } else {
-            // A null MiniTable is an inert child, as for LEN messages. Discard
-            // its payload while still validating the group's wire framing.
-            skip_field_with_number_and_depth(buf, pos, num, wire, depth)?;
-        }
+        Ok(())
+    })();
+    // Commit valid prefixes, including from a partially successful merge.
+    if let Some(table) = table.filter(|_| !pending.is_empty()) {
+        finish_bytes(ptr, table, context.arena, pending, buf);
     }
+    result
 }
 
 // Only an absent field can be an extension. Pass None for an incompatible
@@ -322,6 +409,7 @@ fn check_map_child(
     clippy::too_many_arguments,
     reason = "private MiniTable field decoder carries its wire frame, arena and enclosing recursion depth"
 )]
+#[inline(never)]
 fn decode_field(
     data: *mut MsgData,
     idx: usize,
@@ -384,32 +472,6 @@ fn decode_field(
         // The decoder already resolved the field's presence rules. Reuse
         // them when installing the first array, as for decoded scalars.
         let existing = unsafe { ptr.get_array_at_index(idx as u32) };
-        if matches!(f.ty, FieldType::String | FieldType::Bytes) {
-            // New slots stay private until their owner is installed, including
-            // the successfully parsed prefix of a failed merge.
-            let mut pending = Vec::new();
-            // SAFETY: this nonrecursive decoder has exclusive access to a
-            // live array for the duration of the call.
-            let mut previous = existing.map(|arr| unsafe { (*arr).items.borrow_mut() });
-            let (result, bytes) = append_strings(
-                previous.as_deref_mut().unwrap_or(&mut pending),
-                context.arena,
-                f.number,
-                buf,
-                pos,
-                verify_string(),
-                existing.is_none(),
-            );
-            let arr = existing.unwrap_or_else(|| {
-                let items = match bytes {
-                    Some(run) => ArrayItems::parsed(run),
-                    None => pending.into(),
-                };
-                context.arena.alloc_array_storage(items)
-            });
-            ptr.set_decoded_slot(idx, f, FieldKind::Repeated(arr));
-            return result;
-        }
         let arr = existing.unwrap_or_else(|| {
             let arr = context.arena.alloc_array();
             ptr.set_decoded_slot(idx, f, FieldKind::Repeated(arr));
@@ -496,7 +558,7 @@ fn decode_field(
             FieldKind::Msg(child) if !child.is_null() => child,
             _ => context.arena.alloc_msg(f.sub),
         };
-        decode_group_into(child, buf, pos, f.number, context, child_depth)?;
+        decode_frame(child, buf, pos, Some(f.number), context, child_depth)?;
         ptr.set_decoded_slot(idx, f, FieldKind::Msg(child));
         return Ok(());
     }
@@ -820,7 +882,8 @@ fn empty_run(buf: &[u8], tag: u8) -> usize {
 
 // The LEN prefix must match literally. An ASCII tag and one-byte
 // length are UTF-8 boundaries, so adjacent payloads cannot complete an
-// invalid string. Fall back to the scalar reader on any error.
+// invalid string. Multi-byte lengths need individual validation because
+// their high-bit bytes are not UTF-8 boundaries. Fall back on any error.
 #[inline]
 fn uniform_bytes(tag: u8, wire: &[u8], verify: bool) -> Option<(usize, ByteRun)> {
     let header = match wire {
@@ -835,8 +898,17 @@ fn uniform_bytes(tag: u8, wire: &[u8], verify: bool) -> Option<(usize, ByteRun)>
     let n = if len == 0 {
         empty_run(wire, tag)
     } else if prefix == 2 {
-        wire.chunks_exact(width)
-            .take_while(|chunk| chunk[..2] == wire[..2])
+        // Check four complete headers at a time. On the first short
+        // or mixed block, resume one value at a time.
+        let header = [tag, len as u8];
+        let full = wire
+            .chunks_exact(4 * width)
+            .take_while(|block| (0..4).all(|i| block[i * width..][..2] == header))
+            .count()
+            * 4;
+        full + wire[full * width..]
+            .chunks_exact(width)
+            .take_while(|chunk| chunk[..2] == header)
             .count()
     } else {
         wire.chunks_exact(width)
@@ -854,37 +926,118 @@ fn uniform_bytes(tag: u8, wire: &[u8], verify: bool) -> Option<(usize, ByteRun)>
     Some((end, ByteRun::fixed(&wire[..end], prefix, width, n)))
 }
 
-// Decode one consecutive string run. Publish exactly the successfully
-// validated prefix on a malformed merge, even when the cursor advanced.
-#[inline(never)]
-fn append_strings(
-    items: &mut Vec<FieldKind>,
+#[inline]
+fn consume_same_tag(number: u32, buf: &[u8], pos: &mut usize) -> bool {
+    let tag = (number << 3) | WIRE_LEN;
+    if tag < 128 {
+        if buf.get(*pos) != Some(&(tag as u8)) {
+            return false;
+        }
+        *pos += 1;
+    } else {
+        let mut next = *pos;
+        if !matches!(decode_tag(buf, &mut next), Ok((n, WIRE_LEN)) if number == n) {
+            return false;
+        }
+        *pos = next;
+    }
+    true
+}
+
+fn decode_strings(
+    ptr: MessagePtr<()>,
+    field: (usize, &MiniField),
+    verify: bool,
+    buf: &[u8],
+    pos: &mut usize,
     arena: &Arena,
+    pending: &mut PendingRuns,
+) -> Result<(), ParseError> {
+    let (idx, field) = field;
+    // SAFETY: the decoder owns the message and every live array during parsing.
+    let existing = unsafe { ptr.get_array_at_index(idx as u32) };
+    if existing.is_some() || buf.len() > u32::MAX as usize {
+        let arr = existing.unwrap_or_else(|| arena.alloc_array());
+        ptr.set_decoded_slot(idx, field, FieldKind::Repeated(arr));
+        // SAFETY: string payloads do not recurse into the borrowed array.
+        let mut items = unsafe { (*arr).items.borrow_mut() };
+        return append_owned_strings(&mut items, arena, field.number, buf, pos, verify);
+    }
+    let (result, run) = parse_byte_run(field.number, buf, pos, verify);
+    let items = match run {
+        Some(first) if result.is_ok() && *pos < buf.len() && field.oneof_group == 0 => {
+            pending.insert(
+                field.number,
+                PendingBytes {
+                    index: idx,
+                    first,
+                    verify,
+                    later: Vec::new(),
+                },
+            );
+            return Ok(());
+        }
+        Some(run) => ArrayItems::parsed(run),
+        None => Vec::new().into(),
+    };
+    ptr.set_decoded_slot(
+        idx,
+        field,
+        FieldKind::Repeated(arena.alloc_array_storage(items)),
+    );
+    result
+}
+
+// Decode one consecutive run. Publish only the successfully validated
+// prefix on a malformed merge, even when the cursor advanced.
+#[inline(never)]
+fn parse_byte_run(
     number: u32,
     buf: &[u8],
     pos: &mut usize,
     verify_utf8: bool,
-    fresh: bool,
 ) -> (Result<(), ParseError>, Option<ByteRun>) {
     let tag = (number << 3) | WIRE_LEN;
-    let compact = fresh && buf.len() <= u32::MAX as usize;
-    if compact && tag < 128 {
+    if tag < 128 {
         if let Some((used, bytes)) = uniform_bytes(tag as u8, &buf[*pos - 1..], verify_utf8) {
             *pos += used - 1;
             return (Ok(()), Some(bytes));
         }
     }
     let start = *pos;
+    let mut cursor = start;
     let mut ranges = Vec::new();
     let result = loop {
-        let payload = match read_string_bytes(buf, pos, verify_utf8) {
+        let payload = match read_string_bytes(buf, &mut cursor, verify_utf8) {
             Ok(value) => value,
             Err(error) => break Err(error),
         };
-        if compact {
-            let end = (*pos - start) as u32;
-            ranges.push(end - payload.len() as u32..end);
-        } else if payload.is_empty() {
+        let end = (cursor - start) as u32;
+        ranges.push(end - payload.len() as u32..end);
+        if !consume_same_tag(number, buf, &mut cursor) {
+            break Ok(());
+        }
+    };
+    *pos = cursor;
+    let bytes = ByteRun::variable(&buf[start..], ranges);
+    (result, bytes)
+}
+
+// Merging into an existing array must keep its raw handle stable. These
+// mutable slots own independent headers instead of offsets into this frame.
+#[inline(never)]
+fn append_owned_strings(
+    items: &mut Vec<FieldKind>,
+    arena: &Arena,
+    number: u32,
+    buf: &[u8],
+    pos: &mut usize,
+    verify_utf8: bool,
+) -> Result<(), ParseError> {
+    let tag = (number << 3) | WIRE_LEN;
+    loop {
+        let payload = read_string_bytes(buf, pos, verify_utf8)?;
+        if payload.is_empty() {
             let more = if tag < 128 {
                 empty_run(&buf[*pos..], tag as u8)
             } else {
@@ -895,21 +1048,10 @@ fn append_strings(
         } else {
             items.push(FieldKind::Bytes(arena.alloc_bytes(payload.to_vec())));
         }
-        if tag < 128 {
-            if buf.get(*pos) != Some(&(tag as u8)) {
-                break Ok(());
-            }
-            *pos += 1;
-        } else {
-            let mut next = *pos;
-            if !matches!(decode_tag(buf, &mut next), Ok((n, WIRE_LEN)) if number == n) {
-                break Ok(());
-            }
-            *pos = next;
+        if !consume_same_tag(number, buf, pos) {
+            return Ok(());
         }
-    };
-    let bytes = ByteRun::variable(&buf[start..], ranges);
-    (result, bytes)
+    }
 }
 
 #[inline(never)]
@@ -995,7 +1137,7 @@ fn decode_one(
             }
             let child_depth = descend(depth)?;
             let child = context.arena.alloc_msg(f.sub);
-            decode_group_into(child, buf, pos, f.number, context, child_depth)?;
+            decode_frame(child, buf, pos, Some(f.number), context, child_depth)?;
             Ok(FieldKind::Msg(child))
         }
     }

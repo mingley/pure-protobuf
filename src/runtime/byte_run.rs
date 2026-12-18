@@ -39,6 +39,23 @@ impl ByteRun {
         })
     }
 
+    // Only validated spans from one u32-sized frame reach this constructor.
+    // Pack exactly their payloads, without retaining intervening wire fields.
+    pub(super) fn gathered<'a>(values: impl Iterator<Item = &'a [u8]> + Clone) -> Self {
+        let len = values.clone().map(<[u8]>::len).sum::<usize>();
+        debug_assert!(len <= u32::MAX as usize);
+        // A non-zero capacity keeps owner() distinct even for empty payloads.
+        let mut wire = Vec::with_capacity(len.max(1));
+        let ranges = values
+            .map(|value| {
+                let start = wire.len() as u32;
+                wire.extend_from_slice(value);
+                start..wire.len() as u32
+            })
+            .collect();
+        Self(Run::Variable(Arc::new(Variable { wire, ranges })))
+    }
+
     pub(super) fn variable(wire: &[u8], ranges: Vec<Range<u32>>) -> Option<Self> {
         let end = ranges.last()?.end as usize;
         let wire = wire[..end].to_vec();
