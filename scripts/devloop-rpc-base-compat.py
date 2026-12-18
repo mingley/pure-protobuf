@@ -55,7 +55,8 @@ KNOWN_INPUT_BASES = {
     "4a3e2d9f82edb8f0a94ae0f9f6a9bc500537607d": CURRENT_INPUT_SOURCES,
     "a35701582fb9e6964c855386b0d9c991c50345ba": CURRENT_INPUT_SOURCES,
 }
-HEAD_RUNTIME_PREFIXES = {'bench/devloop/adoption/src/rpc.rs': '51908d997a073906a530b9f22ba1fe3efbd3c4c87fd0472aebc543d980c5f67a',
+# Reviewed d514ac68e. The new map-default diagnostic is outside the timed loop.
+HEAD_RUNTIME_PREFIXES = {'bench/devloop/adoption/src/rpc.rs': '725de40d6875fcf4bc1529a5f0e22704300bdc33523d2b1add721ad1e6c55216',
  'bench/devloop/adoption/src/workloads.rs': 'ef8ca0fbbaec80044cf96ea4ca8a9285cf781cf3413702f70099d84b4fc53730',
  'bench/devloop/src/adoption_rpc.rs': 'b7e085e8b86ba56cb6e189412149ff2ec07ac438d04be493ee9ed295825e0ad6',
  'bench/devloop/src/main.rs': '8f5eae429a1430b5b5e3e0cedd8e7e9ec26b610b108855a16945a51992827ae2',
