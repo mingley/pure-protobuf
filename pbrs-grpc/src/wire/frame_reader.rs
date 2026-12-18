@@ -738,15 +738,8 @@ pub(crate) async fn read_trailers(
     recv.trailers().await.map_err(h2_error)
 }
 
-type DecodeFrame<T> = fn(
-    Frame,
-    MessageLimits,
-    bool,
-    Option<CompressionAlgorithm>,
-    &mut Option<Box<DecodedWorkspace>>,
-) -> Result<Framed<T>, Status>;
-
-type TryDecodeSlice<T> = fn(&mut FrameReader) -> Option<Result<Framed<T>, Status>>;
+type PollFrame<T> =
+    fn(&mut WireStream<T>, &mut Context<'_>) -> Poll<Result<Option<Framed<T>>, Status>>;
 
 /// Whether a stream must obtain status from trailers or already has an OK
 /// status in the initial response headers.
@@ -771,11 +764,9 @@ pub(crate) struct WireStream<T> {
     recv: backend::RecvStream,
     reader: FrameReader,
     ready_chunks: VecDeque<Bytes>,
-    limits: MessageLimits,
-    /// Bound at construction, where `T: CodecMessage` is known, so the public
-    /// [`Streaming`] type needs no `Parse` bound of its own.
-    decode: DecodeFrame<T>,
-    try_decode_slice: TryDecodeSlice<T>,
+    /// Bind the whole read loop where `T: CodecMessage` is known. This keeps
+    /// [`Streaming`] unconstrained and lets each codec inline its slice policy.
+    poll_frame: PollFrame<T>,
     /// Allocated only after a codec actually relinquishes a reusable buffer.
     workspace: Option<Box<DecodedWorkspace>>,
     accept_gzip: bool,
@@ -830,9 +821,7 @@ impl<T: CodecMessage> WireStream<T> {
             recv,
             reader: FrameReader::new(limits),
             ready_chunks: VecDeque::new(),
-            limits,
-            decode: decode_stream_frame::<T>,
-            try_decode_slice: FrameReader::try_decode_uncompressed_slice::<T>,
+            poll_frame: Self::poll_next_inner,
             workspace: None,
             accept_gzip,
             codec,
@@ -946,7 +935,7 @@ impl<T> WireStream<T> {
                 }
             }
         }
-        let result = self.poll_next_inner(cx);
+        let result = (self.poll_frame)(self, cx);
         if matches!(result, Poll::Ready(Err(_)) | Poll::Ready(Ok(None))) {
             self.release_terminal();
         }
@@ -967,10 +956,13 @@ impl<T> WireStream<T> {
         }
     }
 
-    fn poll_next_inner(&mut self, cx: &mut Context<'_>) -> Poll<Result<Option<Framed<T>>, Status>> {
+    fn poll_next_inner(&mut self, cx: &mut Context<'_>) -> Poll<Result<Option<Framed<T>>, Status>>
+    where
+        T: CodecMessage,
+    {
         loop {
             if self.tap.is_none() {
-                if let Some(res) = (self.try_decode_slice)(&mut self.reader) {
+                if let Some(res) = self.reader.try_decode_uncompressed_slice::<T>() {
                     return Poll::Ready(res.map(Some));
                 }
             }
@@ -981,9 +973,9 @@ impl<T> WireStream<T> {
                         tap.log_read(&frame.payload);
                     }
                     return Poll::Ready(
-                        (self.decode)(
+                        decode_stream_frame::<T>(
                             frame,
-                            self.limits,
+                            self.reader.limits,
                             self.accept_gzip,
                             self.codec,
                             &mut self.workspace,
