@@ -432,6 +432,10 @@ impl<T> Streaming<T> {
         })))
     }
 
+    pub(crate) fn ended_in_headers(&self) -> bool {
+        matches!(&self.source, Source::Wire(wire) if wire.reader.ended_in_headers())
+    }
+
     pub(crate) fn bind_retry_throttle(
         &mut self,
         throttle: crate::service_config::CallRetryThrottle,
@@ -468,14 +472,10 @@ impl<T> Streaming<T> {
         lease: Option<crate::keepalive::Lease>,
         driver: Option<watch::Sender<bool>>,
         reset: Option<crate::rpc_cancel::RpcCancel>,
-        mut load: crate::client::pool::StreamLoad,
+        load: crate::client::pool::StreamLoad,
     ) -> Self {
         if let Source::Wire(wire) = &mut self.source {
-            if wire.reader.ended_in_headers() {
-                load.finish(None);
-            } else {
-                wire.load = load;
-            }
+            wire.load = load;
         }
         self.lease = lease;
         self.driver = driver;
@@ -626,7 +626,8 @@ impl<T> Streaming<T> {
                 };
                 if let Poll::Ready(result @ (Ok(None) | Err(_))) = &poll {
                     wire.reader.account_terminal(result);
-                    wire.load.finish(result.as_ref().err());
+                    wire.load
+                        .finish(result.as_ref().map(|_| wire.reader.trailers()));
                 }
                 poll
             }

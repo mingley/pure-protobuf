@@ -174,7 +174,7 @@ pub(crate) enum StreamLoad {
     LeastRequest {
         _guard: crate::lb::LrTrack,
     },
-    // Only composed policies may need the picker again at completion.
+    // Keep the original picker for terminal outlier and ORCA reports.
     Reporting(Box<(ResolvedAddress, Arc<ResolverPicker>, crate::lb::LrTrack)>),
 }
 
@@ -190,7 +190,8 @@ impl StreamLoad {
             LbPolicy::LeastRequest(policy) => Self::LeastRequest {
                 _guard: policy.track_start(addr).await,
             },
-            LbPolicy::OutlierDetection(_)
+            LbPolicy::WeightedRoundRobin(_)
+            | LbPolicy::OutlierDetection(_)
             | LbPolicy::Priority(_)
             | LbPolicy::RandomSubsetting(_) => {
                 let guard = picker.policy.track_start(addr).await;
@@ -200,24 +201,47 @@ impl StreamLoad {
         }
     }
 
+    /// Observe terminal headers before response interceptors edit metadata.
+    /// A response with a body transfers the guard to its wire reader.
+    pub(crate) fn observe_headers<T>(
+        &mut self,
+        result: &Result<crate::Response<Streaming<T>>, Status>,
+    ) {
+        match result {
+            Ok(response) if response.get_ref().ended_in_headers() => {
+                self.finish(Ok(response.metadata()));
+            }
+            Err(status) => self.finish(Err(status)),
+            Ok(_) => {}
+        }
+    }
+
     /// The first terminal read wins, including when trailers() follows an
     /// error. Local timeouts, codecs, forwarded input errors and dropped
     /// calls provide no evidence about the selected backend.
-    pub(crate) fn finish(&mut self, error: Option<&Status>) {
+    pub(crate) fn finish(&mut self, result: Result<&Metadata, &Status>) {
         let Self::Reporting(target) = std::mem::take(self) else {
             return;
         };
         let (address, picker, _guard) = *target;
         let resolved = Some((&address, picker.as_ref()));
-        match error {
-            None => ingest_call_status(resolved, &Status::ok()),
-            Some(status)
+        let trailers = match result {
+            Ok(trailers) => {
+                ingest_call_status(resolved, &Status::ok());
+                trailers
+            }
+            Err(status)
                 if status.is_peer_or_transport_error() && !status.is_transparent_retryable() =>
             {
                 ingest_call_status(resolved, status);
+                status.metadata()
             }
-            _ => {}
-        }
+            Err(_) => return,
+        };
+        // ORCA is advisory. A synchronous stream poll must never wait
+        // for the picker or spawn a task to queue stale observations.
+        let report = ingest_orca_report(resolved, trailers);
+        let _sample = super::call::poll_now(std::pin::pin!(report));
     }
 }
 
@@ -2788,6 +2812,8 @@ mod cl08_future_sizes;
 
 #[cfg(test)]
 mod tests {
+    mod orca;
+
     use super::{Channel, ConnSlot, RrTable, reconcile_rr};
     use crate::resolver::ResolvedAddress;
     use crate::status::Code;

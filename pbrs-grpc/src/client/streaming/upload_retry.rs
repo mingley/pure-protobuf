@@ -430,7 +430,9 @@ impl ResponseMode for Unary {
         let (response, eligible) = attempt
             .run(opened.send, opened.resp_fut, input, replay)
             .await;
-        opened.load.finish(response.as_ref().err());
+        opened
+            .load
+            .finish(response.as_ref().map(Response::trailers));
         (response, eligible)
     }
 
@@ -553,6 +555,7 @@ impl ResponseMode for Bidi {
             attempt.socket,
         )
         .await;
+        opened.load.observe_headers(&result);
         // Release saved bytes even when a successful response is returned
         // while the original producer remains open.
         let retained = recording.buffer.lock().await.take();
@@ -560,19 +563,17 @@ impl ResponseMode for Bidi {
         if eligible {
             *replay.get_mut() = retained;
         }
-        let response = result
-            .inspect_err(|status| opened.load.finish(Some(status)))
-            .map(|response| {
-                super::pool::attach_conn(
-                    response,
-                    opened.lease,
-                    opened.driver,
-                    Some(attempt.cancel.clone()),
-                    self.permit.take(),
-                    attempt.socket,
-                    opened.load,
-                )
-            });
+        let response = result.map(|response| {
+            super::pool::attach_conn(
+                response,
+                opened.lease,
+                opened.driver,
+                Some(attempt.cancel.clone()),
+                self.permit.take(),
+                attempt.socket,
+                opened.load,
+            )
+        });
         (response, eligible)
     }
 

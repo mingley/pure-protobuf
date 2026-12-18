@@ -1907,7 +1907,7 @@ impl super::Channel {
                         .or(deadline);
                     let routing = channel.local.for_attempt(route.balanced());
                     let mut response_committed = false;
-                    match run_server_stream_frame(
+                    let result = run_server_stream_frame(
                         live.send,
                         &routing,
                         path,
@@ -1926,8 +1926,9 @@ impl super::Channel {
                         policy_dispatch.as_mut(),
                         &mut response_committed,
                     )
-                    .await
-                    {
+                    .await;
+                    load.observe_headers(&result);
+                    match result {
                         Ok(response) => {
                             let hooked = channel.apply_response_hooks(path, response);
                             match hooked {
@@ -1981,7 +1982,6 @@ impl super::Channel {
                                 && status.is_transparent_retryable()
                                 && channel.inner.endpoint.can_redial() =>
                         {
-                            drop(load);
                             drop(lease);
                             drop(driver);
                             finish_attempt(&mut attempt_guard, &status);
@@ -1998,7 +1998,6 @@ impl super::Channel {
                             // Failed attempts own no live response stream.
                             // Release connection occupancy before any retry
                             // decision or sleep; success transfers its lease.
-                            load.finish(Some(&status));
                             drop(lease);
                             drop(driver);
                             let window = RetryWindow::current(&cancel_rx, deadline);
@@ -2484,7 +2483,7 @@ impl super::Channel {
                         ))
                         .await
                     };
-                load.finish(response.as_ref().err());
+                load.finish(response.as_ref().map(Response::trailers));
                 let response: Response<Resp> = match response {
                     Ok(r) => r,
                     Err(status) => {
@@ -2885,10 +2884,10 @@ impl super::Channel {
                     ))
                     .await
                 };
+                load.observe_headers(&bidi_result);
                 let response = match bidi_result {
                     Ok(resp) => resp,
                     Err(status) => {
-                        load.finish(Some(&status));
                         charge_upload_failure(throttle.as_ref(), &status, &cancel_rx, deadline);
                         finish_upload_error(
                             &status,

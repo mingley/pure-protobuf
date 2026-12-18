@@ -395,7 +395,7 @@ See the [interceptors and context guide](guides/interceptors.md).
   I/O leaves the peer address empty. [Capture examples and Java interop](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-a16-header-budget-20261207/README.md) ·
   [Retry, hedging and other A16 coverage](grfc.md)
 - **OpenTelemetry**: optional `otel` Cargo feature. Install `otel::Metrics` and tracing observers explicitly; without the feature the module compiles out.
-- **ORCA**: backends can publish per-call or out-of-band load reports, and `weighted_round_robin` consumes them when selected.
+- **ORCA** lets backends publish load reports with `OrcaResponseHook`. On resolver channels, `weighted_round_robin` uses per-call reports for all four native RPC shapes, including a peer's error trailers. Streaming reports are advisory. They can be skipped if the picker is busy or the caller cancels or drops the stream before reading its status. Enabling out-of-band reporting replaces per-call updates.
 - **Keepalive and sockets**: HTTP/2 PINGs and TCP `SO_KEEPALIVE` with `TCP_NODELAY`.
 - **Rich errors**: standard `Code` variants and packed `google.rpc.Status` with `ErrorDetails` on `grpc-status-details-bin`.
 - **Authorization**: enforce gRFC A43 JSON policies with `Server::authorization_policy` or `Router::authorization_policy`; audit logging hooks are available through `authz`.
