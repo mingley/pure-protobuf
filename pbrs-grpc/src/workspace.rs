@@ -25,6 +25,10 @@ pub(crate) struct RetainedEncodeLease {
 }
 
 impl RetainedEncodeLease {
+    pub(crate) fn capacity(&self) -> usize {
+        self.capacity.get()
+    }
+
     pub(crate) fn try_acquire(capacity: usize) -> Option<Self> {
         let capacity = NonZeroUsize::new(capacity)?;
         RETAINED_ENCODE_BUDGET

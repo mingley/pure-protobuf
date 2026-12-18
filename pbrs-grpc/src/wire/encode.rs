@@ -17,16 +17,10 @@ use std::io::{self, Write};
 pub(crate) struct SegSink {
     head: BytesMut,
     // head drops before the charge for its complete original backing.
-    retained_head: Option<Box<RetainedHead>>,
+    head_lease: Option<RetainedEncodeLease>,
     segs: Vec<Bytes>,
     total_len: usize,
     shared_len: usize,
-}
-
-// An empty tail still owns the whole allocation, not just its spare suffix.
-struct RetainedHead {
-    capacity: usize,
-    _lease: Option<RetainedEncodeLease>,
 }
 
 /// Rollback point for a failed message encode inside a batch.
@@ -41,24 +35,25 @@ impl SegSink {
     pub(crate) fn new() -> Self {
         Self {
             head: BytesMut::new(),
-            retained_head: None,
+            head_lease: None,
             segs: Vec::new(),
             total_len: 0,
             shared_len: 0,
         }
     }
 
-    // Idle output becomes active before the next encode. Keep the shared
-    // spare tail even if HTTP/2 still owns the previous immutable frame:
-    // a later BytesMut reservation can reclaim after that frame is consumed.
-    pub(crate) fn prepare_encode(&mut self) {
-        if let Some(retained) = self.retained_head.as_mut() {
-            if retained._lease.take().is_some() {
-                debug_assert!(self.head.is_empty());
-                let reclaimed = self.head.try_reclaim(retained.capacity);
-                crate::workspace::note_output_reclaim(reclaimed);
-            }
-        }
+    /// Activate idle output. A shared suffix remains usable for this encode,
+    /// but a late release and growth can preserve a hidden prefix. Only a
+    /// fully reclaimed backing can be charged by its visible capacity again.
+    #[must_use]
+    pub(crate) fn prepare_encode(&mut self) -> bool {
+        let Some(lease) = self.head_lease.take() else {
+            return true;
+        };
+        debug_assert!(self.head.is_empty());
+        let reclaimed = self.head.try_reclaim(lease.capacity());
+        crate::workspace::note_output_reclaim(reclaimed);
+        reclaimed
     }
 
     /// Whether this empty sink holds an idle retained buffer that is still
@@ -68,50 +63,25 @@ impl SegSink {
     /// succeeds immediately in place; otherwise the lease stays intact while
     /// the caller waits for `poll_send_drained`.
     pub(crate) fn needs_reclaim_flush(&mut self) -> bool {
-        if !self.head.is_empty() || !self.segs.is_empty() {
-            return false;
-        }
-        let Some(retained) = self.retained_head.as_ref() else {
+        let Some(lease) = self.head_lease.as_ref() else {
             return false;
         };
-        if retained._lease.is_none() {
-            return false;
-        }
-        !self.head.try_reclaim(retained.capacity)
+        debug_assert!(self.head.is_empty() && self.segs.is_empty());
+        !self.head.try_reclaim(lease.capacity())
     }
 
-    // A split tail may expose less capacity than its complete backing.
-    // Keep the preceding full-capacity bound until another contiguous output
-    // is taken. If a new allocation replaces it, max(old full bound, current
-    // capacity) can overcharge, but never hides an allocation behind tail size.
-    pub(crate) fn take_reusing(&mut self, compressed_only: bool) -> SegFrame {
-        let capacity = self
-            .retained_head
-            .as_ref()
-            .map_or(0, |retained| retained.capacity)
-            .max(self.head.capacity());
-        if compressed_only
+    pub(crate) fn take_reusing(&mut self, can_retain: bool) -> SegFrame {
+        let capacity = self.head.capacity();
+        if can_retain
             && self.segs.is_empty()
             && !self.head.is_empty()
             && capacity > MAX_RETAINED_SCRATCH_BYTES
         {
-            debug_assert!(
-                self.retained_head
-                    .as_ref()
-                    .is_none_or(|retained| retained._lease.is_none())
-            );
+            debug_assert!(self.head_lease.is_none());
             if let Some(lease) = RetainedEncodeLease::try_acquire(capacity) {
                 let length = self.head.len();
                 let first = self.head.split_to(length).freeze();
-                if let Some(retained) = self.retained_head.as_mut() {
-                    retained.capacity = capacity;
-                    retained._lease = Some(lease);
-                } else {
-                    self.retained_head = Some(Box::new(RetainedHead {
-                        capacity,
-                        _lease: Some(lease),
-                    }));
-                }
+                self.head_lease = Some(lease);
                 self.total_len = 0;
                 self.shared_len = 0;
                 return SegFrame {
@@ -127,13 +97,10 @@ impl SegSink {
     }
 
     #[cfg(test)]
-    pub(crate) fn output_cache_state(&self) -> (usize, Option<usize>, bool) {
+    pub(crate) fn output_cache_state(&self) -> (usize, Option<usize>) {
         (
             self.head.capacity(),
-            self.retained_head
-                .as_ref()
-                .and_then(|retained| retained._lease.as_ref().map(|_| retained.capacity)),
-            self.retained_head.is_some(),
+            self.head_lease.as_ref().map(RetainedEncodeLease::capacity),
         )
     }
 
@@ -233,7 +200,7 @@ impl SegSink {
             let total_len = first.len();
             // `Vec::new` and `BytesMut::new` own no heap. Dropping them is a
             // kind check and a capacity check on every frame.
-            if self.segs.capacity() == 0 && self.retained_head.is_none() {
+            if self.segs.capacity() == 0 && self.head_lease.is_none() {
                 let _empty = std::mem::ManuallyDrop::new(self);
             }
             return SegFrame {
@@ -1548,22 +1515,10 @@ mod tests {
         assert_eq!(frame.first.as_ref(), payload);
         assert!(sink.head.is_empty());
         assert!(sink.head.capacity() < capacity);
-        assert_eq!(
-            sink.retained_head
-                .as_ref()
-                .expect("bounded output lease")
-                .capacity,
-            capacity
-        );
+        assert_eq!(sink.output_cache_state().1, Some(capacity));
         drop(frame);
-        sink.prepare_encode();
-        assert!(
-            sink.retained_head
-                .as_ref()
-                .expect("active metadata")
-                ._lease
-                .is_none()
-        );
+        assert!(sink.prepare_encode());
+        assert!(sink.head_lease.is_none());
         assert_eq!(sink.head.as_ptr(), pointer);
         assert_eq!(sink.head.capacity(), capacity);
         sink.put_slice(&payload);
@@ -1580,14 +1535,9 @@ mod tests {
         sink.put_slice(&payload);
         let first = sink.take_reusing(true);
         let pointer = first.first.as_ptr();
-        sink.prepare_encode();
-        assert!(
-            sink.retained_head
-                .as_ref()
-                .expect("active metadata")
-                ._lease
-                .is_none()
-        );
+        let can_retain = sink.prepare_encode();
+        assert!(!can_retain);
+        assert!(sink.head_lease.is_none());
         assert!(
             sink.head.capacity() > 0,
             "shared spare tail remains available"
@@ -1595,10 +1545,37 @@ mod tests {
         let next = vec![0xCD; payload.len()];
         sink.reserve_new(next.len());
         sink.put_slice(&next);
-        let second = sink.take_reusing(true);
+        let second = sink.take_reusing(can_retain);
+        assert_eq!(sink.output_cache_state(), (0, None));
         assert_eq!(second.first.as_ref(), next);
         assert_eq!(first.first.as_ptr(), pointer);
         assert_eq!(first.first.as_ref(), payload);
+    }
+
+    #[test]
+    fn late_reclaim_can_hide_a_large_prefix_from_the_capacity_limit() {
+        const MIB: usize = 1024 * 1024;
+        let mut sink = SegSink::new();
+        sink.reserve_new(3 * MIB);
+        sink.put_slice(&vec![0xAB; 5 * MIB / 2]);
+        let first = sink.take_reusing(true);
+        assert_eq!(sink.output_cache_state().1, Some(3 * MIB));
+        let can_retain = sink.prepare_encode();
+        assert!(!can_retain);
+        drop(first);
+
+        // Growing the newly unique suffix can double the backing without
+        // rebasing it. The suffix still appears to fit the 4 MiB limit.
+        sink.reserve(3 * MIB + 1);
+        sink.put_slice(b"x");
+        let visible = sink.head.capacity();
+        assert!(visible < 4 * MIB);
+        let frame = sink.take_reusing(can_retain);
+        assert_eq!(sink.output_cache_state(), (0, None));
+        let mut backing = frame.first.try_into_mut().expect("frame owns the backing");
+        assert!(backing.try_reclaim(4 * MIB));
+        assert!(backing.capacity() > 4 * MIB);
+        assert_eq!(backing.as_ref(), b"x");
     }
 
     #[test]
@@ -1608,7 +1585,7 @@ mod tests {
         sink.put_slice(b"x");
         let frame = sink.take_reusing(true);
         assert_eq!(frame.first.as_ref(), b"x");
-        assert!(sink.retained_head.is_none());
+        assert!(sink.head_lease.is_none());
         assert_eq!(sink.head.capacity(), 0);
     }
 }

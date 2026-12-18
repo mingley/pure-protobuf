@@ -19,7 +19,7 @@ pub(crate) struct OutBatch {
     wire: Wire,
     tap: Option<CallLogger>,
     batch_target: usize,
-    compressed_only: bool,
+    can_retain: bool,
     closed_upload: bool,
 }
 
@@ -37,7 +37,7 @@ impl OutBatch {
             wire,
             tap: None,
             batch_target: STREAM_BATCH_BYTES,
-            compressed_only: true,
+            can_retain: true,
             closed_upload: false,
         }
     }
@@ -49,7 +49,7 @@ impl OutBatch {
             wire,
             tap: None,
             batch_target: CLOSED_UPLOAD_SLAB_BYTES,
-            compressed_only: true,
+            can_retain: true,
             closed_upload: true,
         }
     }
@@ -110,14 +110,11 @@ impl OutBatch {
         encoded_len: Option<usize>,
         ready_messages: usize,
     ) -> Result<(), Status> {
-        // A failed identity encoder can replace the backing while preserving
-        // checkpoint bytes. Invalidation therefore precedes all user code and
-        // deliberately survives rollback.
-        if !item.compressed {
-            self.compressed_only = false;
-        }
         let guard = SinkEncodeGuard::new(&mut self.sink, &mut self.scratch);
-        guard.sink.prepare_encode();
+        // An identity encoder can replace the backing, even on failure.
+        // Invalidate retention before user code and keep it off on rollback.
+        let reclaimed = guard.sink.prepare_encode();
+        self.can_retain &= reclaimed && item.compressed;
         let codec = item.compressed.then_some(self.wire.send_codec);
         let hint = FrameBatchHint {
             encoded_len,
@@ -169,12 +166,12 @@ impl OutBatch {
             return None;
         }
         if self.closed_upload {
-            self.compressed_only = true;
+            self.can_retain = true;
             return Some(std::mem::replace(&mut self.sink, SegSink::new()).finish());
         }
         Some(
             self.sink
-                .take_reusing(std::mem::replace(&mut self.compressed_only, true)),
+                .take_reusing(std::mem::replace(&mut self.can_retain, true)),
         )
     }
 
@@ -185,7 +182,7 @@ impl OutBatch {
         }
         let frame = self
             .sink
-            .take_reusing(std::mem::replace(&mut self.compressed_only, true));
+            .take_reusing(std::mem::replace(&mut self.can_retain, true));
         match send_frame_if_ready(send, frame, false, self.wire.send_buffer) {
             ImmediateSend::Done(result) => result,
             ImmediateSend::Blocked(frame) => {
@@ -601,7 +598,7 @@ mod tests {
                 assert!(result.expect("error rather than panic").is_err());
             }
             assert!(batch.sink.is_empty());
-            assert_eq!(batch.sink.output_cache_state(), (0, None, false));
+            assert_eq!(batch.sink.output_cache_state(), (0, None));
             assert_eq!(first.clone().concat(), saved);
             batch
                 .encode_ready(Framed::compressed(PartialEncode(false)), 1)
@@ -740,11 +737,11 @@ mod tests {
         let result = batch.encode_ready(Framed::new(IdentitySuffix::<APPEND> { fail }), 1);
         assert_eq!(result.is_err(), fail);
         assert!(
-            !batch.compressed_only,
+            !batch.can_retain,
             "identity attempts permanently invalidate this batch"
         );
         let mut bytes = Bytes::from(batch.take_frame().expect("complete output").concat());
-        assert_eq!(batch.sink.output_cache_state(), (0, None, false));
+        assert_eq!(batch.sink.output_cache_state(), (0, None));
         let prefix = crate::codec::pop_from_chunk(&mut bytes, batch.wire.limits)
             .expect("prefix")
             .expect("one");
@@ -774,6 +771,18 @@ mod tests {
             suffix_control::<false>(fail);
             suffix_control::<true>(fail);
         }
+    }
+
+    #[test]
+    fn late_frame_release_cannot_retain_a_partially_reclaimed_buffer() {
+        let (mut batch, first, saved) = warmed_output();
+        batch
+            .encode_ready(Framed::compressed(PartialEncode(false)), 1)
+            .expect("encode into the shared tail");
+        assert_eq!(first.concat(), saved);
+        let next = batch.take_frame().expect("second output");
+        assert!(!next.concat().is_empty());
+        assert_eq!(batch.sink.output_cache_state(), (0, None));
     }
 
     #[test]
@@ -863,7 +872,7 @@ mod tests {
             if let Some(frame) = batch.take_frame() {
                 segments.extend(frame.into_segments());
             }
-            assert_eq!(batch.sink.output_cache_state(), (0, None, false));
+            assert_eq!(batch.sink.output_cache_state(), (0, None));
             assert!(
                 segments.len() <= 4,
                 "32 x 16 KiB messages should coalesce into bounded slabs, got {} segments",
