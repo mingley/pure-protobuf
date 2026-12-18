@@ -64,7 +64,7 @@
 
 use crate::metadata::Metadata;
 use crate::server::drain::{CancelOnDrop, hold_cancel, run_handler};
-use crate::transport::{FlowControl, RecvStream, SendResponse, SendStream, h2 as backend};
+use crate::transport::{RecvStream, SendResponse, SendStream, h2 as backend};
 use crate::{Code, Rpc, ServerConfig, Status};
 use bytes::Bytes;
 use http_body::{Body, Frame};
@@ -666,13 +666,9 @@ impl Body for IncomingBody {
             let Some(recv) = self.recv.as_mut() else {
                 return Poll::Ready(None);
             };
-            match recv.poll_data(cx) {
+            match recv.poll_data_released(cx) {
                 Poll::Pending => return Poll::Pending,
                 Poll::Ready(Some(Ok(data))) => {
-                    if let Err(error) = recv.flow_control().release_capacity(data.len()) {
-                        self.recv.take();
-                        return Poll::Ready(Some(Err(tonic::Status::from_error(Box::new(error)))));
-                    }
                     return Poll::Ready(Some(Ok(Frame::data(data))));
                 }
                 Poll::Ready(Some(Err(error))) => {

@@ -477,7 +477,7 @@ impl super::SendStream for SendStream {
 }
 
 // ---------------------------------------------------------------------------
-// RecvStream + FlowControl
+// RecvStream
 // ---------------------------------------------------------------------------
 
 /// Inbound half of one stream.
@@ -524,22 +524,6 @@ impl RecvStream {
             })
             .map_err(Error)
     }
-
-    /// Release receive window without cloning the stream ref.
-    ///
-    /// `flow_control` clones that ref so the handle can outlive the stream
-    /// borrow. The steady read path releases and drops the handle immediately,
-    /// so it uses the borrowed window instead.
-    #[allow(
-        dead_code,
-        reason = "delayed-release callers; the steady path releases in the same lock"
-    )]
-    pub(crate) fn release_capacity(&mut self, sz: usize) -> Result<(), Error> {
-        self.inner
-            .flow_control()
-            .release_capacity(sz)
-            .map_err(Error)
-    }
 }
 
 impl fmt::Debug for RecvStream {
@@ -549,16 +533,6 @@ impl fmt::Debug for RecvStream {
 }
 
 impl super::RecvStream for RecvStream {
-    fn poll_data(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<Bytes, Error>>> {
-        self.inner
-            .poll_data(cx)
-            .map_ok(|bytes| {
-                self.recorder.record_data(bytes.len());
-                bytes
-            })
-            .map_err(Error)
-    }
-
     fn poll_trailers(&mut self, cx: &mut Context<'_>) -> Poll<Result<Option<HeaderMap>, Error>> {
         self.inner.poll_trailers(cx).map_err(Error)
     }
@@ -570,33 +544,6 @@ impl super::RecvStream for RecvStream {
 
     fn is_end_stream(&self) -> bool {
         self.inner.is_end_stream()
-    }
-
-    /// Owned window handle. h2's handle is a shared refcounted reference to
-    /// the stream's window, so cloning it here releases capacity against the
-    /// same window as the borrowed `h2::RecvStream::flow_control`.
-    #[cfg(feature = "tonic")]
-    fn flow_control(&mut self) -> FlowControl {
-        FlowControl(self.inner.flow_control().clone())
-    }
-}
-
-/// Receive-window handle for one stream.
-#[derive(Clone)]
-#[cfg(feature = "tonic")]
-pub(crate) struct FlowControl(crate::h2_backend::FlowControl);
-
-#[cfg(feature = "tonic")]
-impl fmt::Debug for FlowControl {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&self.0, f)
-    }
-}
-
-#[cfg(feature = "tonic")]
-impl super::FlowControl for FlowControl {
-    fn release_capacity(&mut self, sz: usize) -> Result<(), Error> {
-        self.0.release_capacity(sz).map_err(Error)
     }
 }
 

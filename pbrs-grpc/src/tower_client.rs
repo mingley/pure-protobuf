@@ -289,7 +289,7 @@ mod tonic_transport {
     use super::Channel;
     use crate::client::channel::RequestRouting;
     use crate::client::pool::{LiveConn, ingest_call_status, track_least_request};
-    use crate::transport::{FlowControl, Reason, RecvStream, SendRequest, SendStream, h2};
+    use crate::transport::{Reason, RecvStream, SendRequest, SendStream, h2};
     use bytes::Bytes;
     use http::{Request, Response, Uri};
     use http_body::{Body, Frame};
@@ -957,15 +957,9 @@ mod tonic_transport {
                 }
             }
             if !self.data_done {
-                match self.recv.poll_data(cx) {
+                match self.recv.poll_data_released(cx) {
                     Poll::Pending => return self.upload_failure(),
                     Poll::Ready(Some(Ok(bytes))) => {
-                        if let Err(error) = self.recv.flow_control().release_capacity(bytes.len()) {
-                            let error = crate::Status::from_h2(error);
-                            self.report(&error);
-                            self.finish();
-                            return Poll::Ready(Some(Err(status(error))));
-                        }
                         return Poll::Ready(Some(Ok(Frame::data(bytes))));
                     }
                     Poll::Ready(Some(Err(error))) => {

@@ -106,29 +106,7 @@ fn has_error_status(headers: &HeaderMap) -> bool {
         .is_some_and(|code| code != 0)
 }
 
-/// Next HTTP/2 DATA chunk. Flow-control capacity is *not* released; the caller
-/// releases it once the chunk has been handed on, which is what turns a slow
-/// reader into peer backpressure.
-#[allow(
-    dead_code,
-    reason = "delayed-release callers; the steady path uses poll_data_released"
-)]
-pub(crate) fn poll_data(
-    recv: &mut backend::RecvStream,
-    cx: &mut Context<'_>,
-) -> Poll<Result<Option<Bytes>, Status>> {
-    match recv.poll_data(cx) {
-        Poll::Pending => Poll::Pending,
-        Poll::Ready(None) => Poll::Ready(Ok(None)),
-        Poll::Ready(Some(Ok(bytes))) => Poll::Ready(Ok(Some(bytes))),
-        Poll::Ready(Some(Err(e))) => Poll::Ready(Err(h2_error(e))),
-    }
-}
-
-/// [`poll_data`] plus the immediate window release, under one stream lock.
-///
-/// The caller matches this chunk immediately. Out of line, the bytes
-/// landed in this return slot and were copied out again.
+/// Take one DATA chunk and return its receive credit under the same lock.
 #[inline(always)]
 pub(crate) fn poll_data_released(
     recv: &mut backend::RecvStream,
@@ -156,30 +134,10 @@ pub(crate) fn poll_data_batch_released(
     }
 }
 
-#[allow(
-    dead_code,
-    reason = "delayed-release callers; the steady path uses next_data_released"
-)]
-pub(crate) async fn next_data(recv: &mut backend::RecvStream) -> Result<Option<Bytes>, Status> {
-    poll_fn(|cx| poll_data(recv, cx)).await
-}
-
 pub(crate) async fn next_data_released(
     recv: &mut backend::RecvStream,
 ) -> Result<Option<Bytes>, Status> {
     poll_fn(|cx| poll_data_released(recv, cx)).await
-}
-
-#[allow(
-    dead_code,
-    reason = "delayed-release callers; the steady path releases inside poll_data_released"
-)]
-pub(crate) fn release(recv: &mut backend::RecvStream, n: usize) -> Result<(), Status> {
-    if n == 0 {
-        return Ok(());
-    }
-    recv.release_capacity(n)
-        .map_err(|e| Status::internal(e.to_string()))
 }
 
 pub(crate) fn h2_error(e: TransportError) -> Status {
