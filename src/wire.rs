@@ -320,18 +320,28 @@ const VARINT_PAIRS_MASK16: u16 = 0x5555;
 
 /// Packed-varint well-formedness without materializing values.
 ///
-/// Buffers of 16+ bytes run the outlined SIMD classifier (PK-04) first;
-/// short buffers and chunk tails use the scalar loop. The shell stays
-/// small so callers inline it exactly as before the SIMD work.
+/// An overflow needs ten bytes. Check full windows first, then
+/// shorten the tail at known value boundaries.
 #[inline]
 pub fn validate_varints(buf: &[u8]) -> Result<(), ParseError> {
-    let mut i = 0;
-    let n = buf.len();
-    if n >= 16 {
-        i = validate_bulk_16(buf)?;
+    let mut tail = if buf.len() >= 16 {
+        &buf[validate_bulk_16(buf)?..]
+    } else {
+        buf
+    };
+    while let Some((ten, rest)) = tail.split_first_chunk::<10>() {
+        if ten[9] <= 1 {
+            // Whether this is one value or several, all ten bytes fit.
+            tail = rest;
+        } else if let Some(end) = ten[..9].iter().rposition(|&byte| byte < 0x80) {
+            tail = &tail[end + 1..];
+        } else {
+            return Err(ParseError::new("varint overflow"));
+        }
     }
-    while i < n {
-        i = validate_one_varint(buf, i, n)?;
+    // No remaining value can overflow. The last one must terminate.
+    if tail.last().is_some_and(|&byte| byte >= 0x80) {
+        return Err(ParseError::new("truncated varint"));
     }
     Ok(())
 }
@@ -581,35 +591,6 @@ where
         out.push(conv(value));
     }
     Ok(i)
-}
-
-/// Validate the single varint starting at `i` (`i < n`), returning the
-/// offset past it. Used for short inputs and the scalar tail.
-#[inline(always)]
-fn validate_one_varint(buf: &[u8], mut i: usize, n: usize) -> Result<usize, ParseError> {
-    let b = buf[i];
-    i += 1;
-    if b < 0x80 {
-        return Ok(i);
-    }
-    let mut cnt = 1u32;
-    loop {
-        if i >= n {
-            return Err(ParseError::new("truncated varint"));
-        }
-        let c = buf[i];
-        i += 1;
-        cnt += 1;
-        if c < 0x80 {
-            if cnt == 10 && c > 1 {
-                return Err(ParseError::new("varint overflow"));
-            }
-            return Ok(i);
-        }
-        if cnt >= 10 {
-            return Err(ParseError::new("varint overflow"));
-        }
-    }
 }
 
 // Generated messages often live in another crate, so expose only the small
