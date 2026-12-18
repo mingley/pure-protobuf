@@ -144,6 +144,13 @@ fn node(depth: i32) -> r::Node {
         child: (depth > 1).then(|| Box::new(node(depth - 1))),
     }
 }
+fn meta() -> r::Meta {
+    r::Meta {
+        id: 77,
+        ts: 123456789,
+        trace: "trace-1234567890".into(),
+    }
+}
 fn touch_p_node(m: &p::Node) -> u64 {
     let mut cur = m;
     let mut v = cur.n() as u64;
@@ -240,15 +247,31 @@ fn main() {
                 + m.ts as u64
                 + m.lat.to_bits()
         ),
-        "blob_4kib" => measure!(
-            p::Blob,
-            r::Blob,
-            r::Blob {
-                payload: (0..4096).map(|i| (i % 251) as u8).collect()
-            },
-            |m: &p::Blob| sum(m.payload()),
-            |m: &r::Blob| sum(&m.payload)
-        ),
+        "name_3" | "name_23" | "name_24" | "name_26" | "name_27" | "name_80" => {
+            let name = "n".repeat(case[5..].parse().unwrap());
+            measure!(
+                p::Name,
+                r::Name,
+                r::Name { name },
+                |m: &p::Name| sum(m.name().as_bytes()),
+                |m: &r::Name| sum(m.name.as_bytes())
+            );
+        }
+        "blob_8" | "blob_32" | "blob_33" | "blob_4kib" => {
+            let len = if case == "blob_4kib" {
+                4096
+            } else {
+                case[5..].parse().unwrap()
+            };
+            let payload = (0..len).map(|i| (i % 251) as u8).collect();
+            measure!(
+                p::Blob,
+                r::Blob,
+                r::Blob { payload },
+                |m: &p::Blob| sum(m.payload()),
+                |m: &r::Blob| sum(&m.payload)
+            );
+        }
         "packed_256" => measure!(
             p::Ids,
             r::Ids,
@@ -285,6 +308,30 @@ fn main() {
             |m: &p::packed::Deltas64| m.values().iter().sum::<i64>() as u64,
             |m: &r::packed::Deltas64| m.values.iter().sum::<i64>() as u64
         ),
+        "envelope" => measure!(
+            p::Envelope,
+            r::Envelope,
+            r::Envelope {
+                meta: Some(meta()),
+                body: "hello".into()
+            },
+            |m: &p::Envelope| {
+                let child = m.meta();
+                sum(m.body().as_bytes())
+                    + child.id() as u64
+                    + child.ts() as u64
+                    + sum(child.trace().as_bytes())
+            },
+            |m: &r::Envelope| {
+                let child = m.meta.as_ref().unwrap();
+                sum(m.body.as_bytes())
+                    + child.id as u64
+                    + child.ts as u64
+                    + sum(child.trace.as_bytes())
+            }
+        ),
+        "nested_2" => measure!(p::Node, r::Node, node(2), touch_p_node, touch_r_node),
+        "nested_4" => measure!(p::Node, r::Node, node(4), touch_p_node, touch_r_node),
         "nested_8" => measure!(p::Node, r::Node, node(8), touch_p_node, touch_r_node),
         "nested_64" => measure!(p::Node, r::Node, node(64), touch_p_node, touch_r_node),
         "rpc_sparse_path" | "rpc_path_ascii3" | "rpc_path_ascii23" | "rpc_path_unicode9"
@@ -318,11 +365,7 @@ fn main() {
                     method: "Get".into(),
                     path: "/v1/items".into(),
                     user: "ada".into(),
-                    meta: Some(r::Meta {
-                        id: 77,
-                        ts: 123456789,
-                        trace: "trace-1234567890".into(),
-                    }),
+                    meta: Some(meta()),
                     ids: (0..8).collect(),
                     tags: ["alpha", "beta", "gamma", "delta"]
                         .map(String::from)
@@ -367,7 +410,7 @@ fn run<P, R, TP, TR>(
     let p = P::parse(&wire).unwrap();
     let r = R::decode(wire.as_slice()).unwrap();
     assert_eq!(&r, &reference, "reference parse");
-    if case.starts_with("packed_") {
+    if case != "rpc_mixed" {
         assert_eq!(p.serialize().unwrap(), wire);
         assert_eq!(r.encode_to_vec(), wire);
     }
@@ -380,7 +423,7 @@ fn run<P, R, TP, TR>(
     assert_eq!(checksum, tr(&r), "byte-exhaustive populated-field checksum");
     let execute = || {
         if backend == "pbrs" {
-            let m = P::parse(black_box(&wire)).unwrap();
+            let m = P::parse(black_box(wire.as_slice())).unwrap();
             if op == "read_all" {
                 black_box(tp(&m));
             } else if op == "round_trip" {

@@ -27,6 +27,16 @@ PACKED_CASES = {
     "packed_sint32_256": 50_000,
     "packed_sint64_256": 50_000,
 }
+SHORT_CASES = {
+    **CASES,
+    **{f"name_{n}": 100_000 for n in (3, 23, 24, 26, 27, 80)},
+    **{f"blob_{n}": 100_000 for n in (8, 32, 33)},
+    "envelope": 50_000,
+    "nested_2": 50_000,
+    "nested_4": 50_000,
+    "rpc_path_unicode9": 50_000,
+    "rpc_sparse_path": 50_000,
+}
 OPS = ("parse_owned", "read_all")
 
 
@@ -59,9 +69,14 @@ def write_samples(path, records, summary):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--packed", action="store_true",
+    suite = parser.add_mutually_exclusive_group()
+    suite.add_argument(
+        "--packed", action="store_const", dest="cases", const=PACKED_CASES,
         help="compare four packed integer types and include parse plus re-encode",
+    )
+    suite.add_argument(
+        "--short", action="store_const", dest="cases", const=SHORT_CASES,
+        help="compare small strings, bytes and nested messages alongside the larger controls",
     )
     parser.add_argument("--shipping", required=True, type=Path)
     parser.add_argument("--allocations", required=True, type=Path)
@@ -72,8 +87,8 @@ def main():
     parser.add_argument("--samples", type=int, default=3)
     parser.add_argument("--seed", type=int, default=271027)
     args = parser.parse_args()
-    cases = PACKED_CASES if args.packed else CASES
-    ops = (*OPS, "round_trip") if args.packed else OPS
+    cases = args.cases or CASES
+    ops = (*OPS, "round_trip") if args.cases else OPS
     if args.pairs < 5 or args.samples < 1:
         parser.error("at least five pairs and one sample are required")
     args.output.mkdir(parents=True, exist_ok=False)
