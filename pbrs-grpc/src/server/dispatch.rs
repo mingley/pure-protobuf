@@ -51,20 +51,10 @@ pub trait Service: Send + Sync + 'static {
     /// `/<service>/<method>` request path.
     const NAME: &'static str;
 
-    /// Extra `/<service>/` prefixes [`Router`] also mounts this service at.
-    ///
-    /// Default is empty. Generated `grpc.reflection.v1.ServerReflection`
-    /// aliases `grpc.reflection.v1alpha.ServerReflection` so older grpcurl
-    /// that falls back to v1alpha hits the same handler. That is a path
-    /// alias, not a second proto and not a second `ServerReflectionServer`.
-    /// An interceptor on the v1alpha path sees
-    /// [`Rpc::service`] `grpc.reflection.v1alpha.ServerReflection` — Distinct
-    /// from the v1 name, which is the path the peer sent.
-    /// [`Server`] does not look up [`Self::NAME`] or these aliases: a lone
-    /// reflection server already answers a v1alpha path. Distinct from
-    /// mounting the same handler twice. Distinct from grpc-web, which is a
-    /// second protocol, not a path alias.
-    /// A wrapping [`Service`] should forward these like [`Self::NAME`].
+    /// Additional service names accepted by [`Router`]. The original path
+    /// remains visible to the handler and interceptors. For example, the
+    /// reflection service accepts both its v1 and v1alpha names. Wrappers
+    /// should forward this list together with [`Self::NAME`].
     const ALIASES: &'static [&'static str] = &[];
 
     /// Dispatch one RPC.
@@ -137,47 +127,20 @@ fn start_service_call<'a, S: Service>(
     }
 }
 
-/// Newtype so the monomorphic path gets its own [`Dispatch`] impl.
-pub(crate) struct Single<S> {
-    pub(crate) service: Arc<S>,
-    pub(crate) executor: crate::executor::TaskExecutor,
-    pub(crate) interceptor: Option<Arc<dyn crate::Interceptor>>,
-    pub(crate) response_interceptor: Option<crate::interceptor::ResponseHook>,
-    pub(crate) observer: Option<Arc<dyn LifecycleObserver>>,
-    pub(crate) byte_budget: ByteBudgetTracker,
-    pub(crate) binlog: Option<Arc<crate::binlog::BinaryLogger>>,
-    /// Channelz server registration, held for the whole serve so the
-    /// server (and its sockets) stays listed while serving.
-    pub(crate) channelz: Option<crate::channelz::ServerHandle>,
+/// State shared by all calls on a service or router. Cloning and mounting
+/// preserve the executor, hooks and budget as a unit.
+#[derive(Clone, Default)]
+pub(super) struct Hooks {
+    pub(super) executor: crate::executor::TaskExecutor,
+    pub(super) interceptor: Option<Arc<dyn crate::Interceptor>>,
+    pub(super) response_interceptor: Option<crate::interceptor::ResponseHook>,
+    pub(super) observer: Option<Arc<dyn LifecycleObserver>>,
+    pub(super) byte_budget: ByteBudgetTracker,
+    pub(super) binlog: Option<Arc<crate::binlog::BinaryLogger>>,
 }
 
-/// Handler future for one [`Single`] dispatch.
-///
-/// [`Rpc`] is consumed before this exists, so the accepted-call state
-/// machine does not reserve space for the call record. The handler itself
-/// stays in the box from [`start_service_call`].
-enum SingleDispatch<'a> {
-    Done,
-    Call(Pin<Box<dyn Future<Output = ()> + Send + 'a>>),
-}
-
-impl Future for SingleDispatch<'_> {
-    type Output = ();
-
-    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-        match self.get_mut() {
-            SingleDispatch::Done => Poll::Ready(()),
-            SingleDispatch::Call(fut) => Pin::new(fut).poll(cx),
-        }
-    }
-}
-
-impl<S: Service> Dispatch for Single<S> {
-    fn executor(&self) -> &crate::executor::TaskExecutor {
-        &self.executor
-    }
-
-    fn dispatch(&self, mut rpc: Rpc) -> impl Future<Output = ()> + Send {
+impl Hooks {
+    pub(super) fn prepare(&self, rpc: &mut Rpc) -> Result<(), crate::Status> {
         rpc.response_interceptor = self.response_interceptor.clone();
         rpc.observer = self.observer.clone();
         if let Some(tap) = self
@@ -194,43 +157,71 @@ impl<S: Service> Dispatch for Single<S> {
                 rpc.authority().unwrap_or(""),
                 rpc.effective_timeout(),
             );
+            rpc.call_cancel.deadline.set_binlog(&tap);
             rpc.binlog = Some(tap);
-            if let Some(logger) = &rpc.binlog {
-                rpc.call_cancel.deadline.set_binlog(logger);
-            }
-            // A synchronous log sink can spend the remaining budget before
-            // the interceptor runs. The check below covers calls without an interceptor.
-            if self.interceptor.is_some() && rpc.call_cancel.deadline.expired() {
-                rpc.reject(crate::Status::deadline_exceeded());
-                return SingleDispatch::Done;
+        }
+        // A synchronous log sink may have used the remaining budget.
+        if rpc.call_cancel.deadline.expired() {
+            return Err(crate::Status::deadline_exceeded());
+        }
+        if let Some(interceptor) = &self.interceptor {
+            interceptor.intercept(rpc)?;
+            // Interceptors may shorten the deadline through the metadata.
+            if rpc
+                .deadline()
+                .is_some_and(|at| tokio::time::Instant::now() >= at)
+            {
+                return Err(crate::Status::deadline_exceeded());
             }
         }
-        // Admission captured the cap. Only an interceptor can have edited the RPC.
-        let deadline = if let Some(interceptor) = &self.interceptor {
-            if let Err(status) = interceptor.intercept(&mut rpc) {
-                rpc.reject(status);
-                return SingleDispatch::Done;
-            }
-            rpc.deadline()
-        } else {
-            rpc.call_cancel.deadline.at()
-        };
-        if deadline.is_some_and(|at| tokio::time::Instant::now() >= at) {
-            rpc.reject(crate::Status::deadline_exceeded());
-            return SingleDispatch::Done;
+        Ok(())
+    }
+}
+
+/// Dispatch a single service statically, skipping route lookup.
+pub(crate) struct Single<S> {
+    pub(super) service: Arc<S>,
+    pub(super) hooks: Hooks,
+    pub(super) channelz: Option<crate::channelz::ServerHandle>,
+}
+
+/// Admission consumes the RPC before this future is built. Only the chosen
+/// handler occupies space in the connection task.
+pub(super) enum Handler<'a> {
+    Done,
+    Call(Pin<Box<dyn Future<Output = ()> + Send + 'a>>),
+}
+
+impl Future for Handler<'_> {
+    type Output = ();
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        match self.get_mut() {
+            Self::Done => Poll::Ready(()),
+            Self::Call(call) => call.as_mut().poll(cx),
         }
-        // Box one method future. Awaiting `Service::call` here would embed
-        // every method's state in this connection-task future and copy it
-        // onto the heap on each RPC.
-        SingleDispatch::Call(start_service_call(self.service.as_ref(), rpc))
+    }
+}
+
+impl<S: Service> Dispatch for Single<S> {
+    fn executor(&self) -> &crate::executor::TaskExecutor {
+        &self.hooks.executor
+    }
+
+    fn dispatch(&self, mut rpc: Rpc) -> impl Future<Output = ()> + Send {
+        if let Err(status) = self.hooks.prepare(&mut rpc) {
+            rpc.reject(status);
+            return Handler::Done;
+        }
+        Handler::Call(start_service_call(self.service.as_ref(), rpc))
     }
 
     fn observer(&self) -> Option<&Arc<dyn LifecycleObserver>> {
-        self.observer.as_ref()
+        self.hooks.observer.as_ref()
     }
 
     fn byte_budget(&self) -> ByteBudgetTracker {
-        self.byte_budget.clone()
+        self.hooks.byte_budget.clone()
     }
 
     fn channelz_server(&self) -> Option<crate::channelz::ServerId> {

@@ -1,11 +1,8 @@
-//! Serving: the [`Service`] trait, per-RPC dispatch through [`Rpc`], and the
-//! [`Server`] / [`Router`] accept loops.
-//!
-//! Generated code implements [`Service`]; you implement the generated service
-//! trait. Writing either by hand is supported and documented, because a
-//! kernel you cannot drive by hand is a kernel you cannot debug.
+//! [`Server`] serves a single [`Service`]. [`Router`] adds service-name
+//! lookup for multiple services. Both dispatch one [`Rpc`] per call.
 
 pub(crate) mod accept;
+mod builder;
 mod coalesced;
 pub(crate) mod connection;
 pub(crate) mod deadline;

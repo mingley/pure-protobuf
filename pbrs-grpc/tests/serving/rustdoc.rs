@@ -114,6 +114,7 @@ fn server_links_to_drain_and_flow_control() {
         concat!(
             include_str!("../../src/server.rs"),
             include_str!("../../src/server/accept.rs"),
+            include_str!("../../src/server/builder.rs"),
             include_str!("../../src/server/connection.rs"),
             include_str!("../../src/server/dispatch.rs"),
             include_str!("../../src/server/drain.rs"),

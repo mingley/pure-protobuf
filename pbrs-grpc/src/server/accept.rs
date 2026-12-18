@@ -1,23 +1,15 @@
-//! Accept loops: [`Incoming`], [`Server`], bind and accept helpers.
+//! Service ownership, listener setup and accept loops.
 
-use super::connection::{ConnectionInfo, serve_io, serve_one, wait_for_drain};
-use super::dispatch::{Dispatch, Service, Single};
+use super::connection::{ConnectionInfo, serve_io, wait_for_drain};
+use super::dispatch::{Dispatch, Hooks, Service, Single};
 use super::router::Router;
-#[allow(unused_imports, reason = "intra-doc links resolve against these names")]
-use super::rpc::Rpc;
 use crate::config::ServerConfig;
-use crate::limits::{ByteBudgetTracker, MessageLimits};
-#[allow(unused_imports, reason = "intra-doc links resolve against these names")]
-use crate::request::Request;
-#[allow(unused_imports, reason = "intra-doc links resolve against these names")]
-use crate::status::{Code, Status};
-use crate::telemetry::{LifecycleObserver, ObserverChain};
+use crate::status::Status;
 use crate::tls::ServerTls;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::task::Poll;
-use std::time::Duration;
 use tokio::net::TcpListener;
 #[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
@@ -80,11 +72,11 @@ pub trait Incoming: Send {
 
     /// Next connection, or `None` when the source is exhausted.
     ///
-    /// `SocketAddr` is what [`Rpc::remote_addr`] reports unless
+    /// `SocketAddr` is what [`crate::Rpc::remote_addr`] reports unless
     /// [`Self::peer`] replaces it; use `None` when the transport has no TCP
     /// peer (Unix, in-process). Override [`Self::peer`] to fill
-    /// [`Rpc::local_addr`], [`Rpc::peer_identity`], [`Rpc::peer_cred`], or a
-    /// transport [`Rpc::scheme`]. The default leaves those unset: only the
+    /// [`crate::Rpc::local_addr`], [`crate::Rpc::peer_identity`], [`crate::Rpc::peer_cred`], or a
+    /// transport [`crate::Rpc::scheme`]. The default leaves those unset: only the
     /// TCP accept loop fills the local address, only an mTLS handshake fills
     /// the client certificate, and only the Unix accept loop fills
     /// credentials.
@@ -107,7 +99,7 @@ pub trait Incoming: Send {
 /// Unix-domain peer credentials from `SO_PEERCRED` (Linux) or
 /// `LOCAL_PEERCRED` (macOS / *BSD).
 ///
-/// Present on [`Rpc::peer_cred`] / [`Request::peer_cred`] after
+/// Present on [`crate::Rpc::peer_cred`] / [`crate::Request::peer_cred`] after
 /// [`Server::serve_unix`] / [`Server::serve_unix_until_shutdown`] (and the
 /// `*_unlink` / `serve_unix_listener` forms), or when [`Incoming::peer`]
 /// supplies them. TCP, TLS, and [`Server::serve_connection`] yield `None`
@@ -164,19 +156,11 @@ pub(crate) fn peer_cred_of(io: &UnixStream) -> Option<PeerCred> {
     })
 }
 
-/// Serves one [`Service`] without a router lookup.
+/// Serve a single [`Service`] without a routing table.
 ///
-/// Each call uses [`Service::call_boxed`] to select its method future.
-///
-/// A hand-written [`Service`] is first-class. Unknown methods are
-/// [`crate::Code::Unimplemented`] on every call shape, including over TLS,
-/// mTLS, Unix, and [`Server::serve_connection`].
-/// There is no tonic `Server::trace_fn`: that intercepts inbound headers and
-/// installs a `tracing::Span` on each response future. This type has no span
-/// installer. Distinct from [`crate::Interceptor`] (envelope mutation, not a
-/// span). Distinct from grpc.stats `Handler` (Begin/End/payload). Distinct from
-/// binary logging (`grpc.binarylog.v1`). Distinct from OpenTelemetry. Distinct
-/// from tonic `Server::layer` (tower).
+/// The service selects a method with [`Service::call_boxed`]. To route by
+/// service name, mount a second service with [`Self::add_service`] or use
+/// [`Self::into_router`]. Both preserve the server configuration and hooks.
 ///
 /// ```no_run
 /// use pbrs_grpc::Server;
@@ -195,13 +179,8 @@ pub(crate) fn peer_cred_of(io: &UnixStream) -> Option<PeerCred> {
 /// ```
 pub struct Server<S> {
     service: Arc<S>,
-    config: ServerConfig,
-    executor: crate::executor::TaskExecutor,
-    interceptor: Option<Arc<dyn crate::Interceptor>>,
-    response_interceptor: Option<crate::interceptor::ResponseHook>,
-    observer: Option<Arc<dyn LifecycleObserver>>,
-    byte_budget: ByteBudgetTracker,
-    binlog: Option<Arc<crate::binlog::BinaryLogger>>,
+    pub(super) config: ServerConfig,
+    pub(super) hooks: Hooks,
 }
 
 impl<S> Clone for Server<S> {
@@ -209,12 +188,7 @@ impl<S> Clone for Server<S> {
         Self {
             service: Arc::clone(&self.service),
             config: self.config,
-            executor: self.executor.clone(),
-            interceptor: self.interceptor.clone(),
-            response_interceptor: self.response_interceptor.clone(),
-            observer: self.observer.clone(),
-            byte_budget: self.byte_budget.clone(),
-            binlog: self.binlog.clone(),
+            hooks: self.hooks.clone(),
         }
     }
 }
@@ -224,1089 +198,68 @@ impl<S: Service> std::fmt::Debug for Server<S> {
         f.debug_struct("Server")
             .field("service", &S::NAME)
             .field("config", &self.config)
-            .field("interceptors", &self.interceptor.is_some())
+            .field("interceptors", &self.hooks.interceptor.is_some())
             .field(
                 "response_interceptors",
-                &self.response_interceptor.is_some(),
+                &self.hooks.response_interceptor.is_some(),
             )
-            .field("observer", &self.observer.is_some())
-            .field("binary_logger", &self.binlog.is_some())
+            .field("observer", &self.hooks.observer.is_some())
+            .field("binary_logger", &self.hooks.binlog.is_some())
             .finish()
     }
 }
 
 impl<S: Service> Server<S> {
-    /// Wrap an existing `Arc` without adding another layer.
+    /// Serve `service` with the default configuration.
+    #[must_use]
+    pub fn new(service: S) -> Self {
+        Self::from_arc(Arc::new(service))
+    }
+
+    /// Wrap an existing shared service.
     #[must_use]
     pub fn from_arc(service: Arc<S>) -> Self {
         Self {
             service,
             config: ServerConfig::default(),
-            executor: crate::executor::TaskExecutor::default(),
-            interceptor: None,
-            response_interceptor: None,
-            observer: None,
-            byte_budget: ByteBudgetTracker::default(),
-            binlog: None,
+            hooks: Hooks::default(),
         }
     }
 
-    /// Take the inner `Arc` back.
+    /// Take the inner service back.
     #[must_use]
     pub fn into_inner(self) -> Arc<S> {
         self.service
     }
 
-    /// Serve `service` with default configuration.
-    #[must_use]
-    pub fn new(service: S) -> Self {
-        Self {
-            service: Arc::new(service),
-            config: ServerConfig::default(),
-            executor: crate::executor::TaskExecutor::default(),
-            interceptor: None,
-            response_interceptor: None,
-            observer: None,
-            byte_budget: ByteBudgetTracker::default(),
-            binlog: None,
-        }
+    pub(super) fn into_dispatch(self) -> (Single<S>, ServerConfig) {
+        let channelz = crate::channelz::Registry::global_shared().register_server(S::NAME);
+        let dispatch = Single {
+            service: self.service,
+            hooks: self.hooks,
+            channelz: Some(channelz),
+        };
+        (dispatch, self.config)
     }
 
-    /// Schedule accepted HTTP/2 connection drivers on `executor`.
-    ///
-    /// Handler futures are polled by their connection driver. Applies to TCP,
-    /// TLS, Unix and custom incoming accept loops, and is retained by clones
-    /// and conversion to a router. [`Self::serve_connection`] is explicitly
-    /// caller-driven and does not spawn a connection task.
-    /// A custom executor also overrides per-core connection placement; the
-    /// accept loops themselves stay on their configured shards.
-    /// See [`crate::Executor`] for Tokio IO, timer and helper-task scope.
-    #[must_use]
-    pub fn executor(mut self, executor: impl crate::Executor) -> Self {
-        self.executor = crate::executor::TaskExecutor::new(executor);
-        self
-    }
-
-    /// Byte budget tracker in effect.
-    #[must_use]
-    pub fn byte_budget_tracker(&self) -> &ByteBudgetTracker {
-        &self.byte_budget
-    }
-
-    /// Replace this server's tracker with one capped at `limit` charged bytes.
-    ///
-    /// This does not bound all transport memory. See [`crate::ByteBudgetTracker`]
-    /// for the accounting scope.
-    #[must_use]
-    pub fn byte_budget(mut self, limit: usize) -> Self {
-        self.byte_budget = ByteBudgetTracker::with_limit(limit);
-        self
-    }
-
-    /// Attach an existing [`crate::ByteBudgetTracker`] to this server.
-    #[must_use]
-    pub fn with_byte_budget_tracker(mut self, tracker: ByteBudgetTracker) -> Self {
-        self.byte_budget = tracker;
-        self
-    }
-
-    /// Bytes currently charged to this server's byte budget tracker.
-    #[must_use]
-    pub fn byte_budget_allocated(&self) -> usize {
-        self.byte_budget.allocated()
-    }
-
-    /// The configured byte budget limit, if any.
-    #[must_use]
-    pub fn byte_budget_limit(&self) -> Option<usize> {
-        self.byte_budget.limit()
-    }
-
-    /// Whether this server's tracker currently has zero charged bytes.
-    ///
-    /// HTTP/2 and application buffers can still be live.
-    #[must_use]
-    pub fn is_byte_budget_quiescent(&self) -> bool {
-        self.byte_budget.is_quiescent()
-    }
-
-    /// Replace the transport and limit configuration. Applies to every call
-    /// shape.
-    #[must_use]
-    pub fn config(mut self, config: ServerConfig) -> Self {
-        self.config = config;
-        self
-    }
-
-    /// The configuration in effect. Applies to every call shape.
-    ///
-    /// Distinct from [`Self::config`], which replaces it. Same snapshot a
-    /// [`crate::Channel::config`] getter returns on the client.
-    #[must_use]
-    pub fn server_config(&self) -> ServerConfig {
-        self.config
-    }
-
-    /// Cap inbound messages at `limit` bytes. Default 4 MiB.
-    /// Applies to every call shape.
-    #[must_use]
-    pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
-        self.config = self.config.max_decoding_message_size(limit);
-        self
-    }
-
-    /// Cap outbound messages at `limit` bytes. Default unlimited.
-    /// Applies to every call shape.
-    #[must_use]
-    pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
-        self.config = self.config.max_encoding_message_size(limit);
-        self
-    }
-
-    /// Replace both message caps at once. Applies to every call shape.
-    /// See [`ServerConfig::message_limits`].
-    /// Distinct from [`Self::max_decoding_message_size`] /
-    /// [`Self::max_encoding_message_size`]. Oversize inbound or outbound
-    /// is [`Code::ResourceExhausted`], including over TLS, mTLS, Unix, and
-    /// [`Self::serve_connection`].
-    #[must_use]
-    pub fn message_limits(mut self, limits: MessageLimits) -> Self {
-        self.config = self.config.message_limits(limits);
-        self
-    }
-
-    /// Configured message caps. See [`Self::message_limits`].
-    /// Applies to every call shape.
-    /// Distinct from [`Self::message_limits`], which sets them.
-    /// Same overlay as [`crate::Rpc::limits`].
-    #[must_use]
-    pub fn limits(&self) -> MessageLimits {
-        self.config.limits()
-    }
-
-    /// Cap concurrent RPCs across all connections in one serving invocation.
-    /// Per-core listeners share the cap. Each [`Self::serve_connection`] call
-    /// has its own limit. See [`ServerConfig::max_concurrent_rpcs`].
-    #[must_use]
-    pub fn max_concurrent_rpcs(mut self, n: usize) -> Self {
-        self.config = self.config.max_concurrent_rpcs(n);
-        self
-    }
-
-    /// Configured server RPC cap, if any. See [`Self::max_concurrent_rpcs`].
-    /// Applies to every call shape.
-    /// Distinct from [`Self::max_concurrent_rpcs`], which sets it.
-    #[must_use]
-    pub fn concurrent_rpc_limit(&self) -> Option<usize> {
-        self.config.concurrent_rpc_limit()
-    }
-
-    /// Cap how many TCP/Unix connections the accept loop will serve at once,
-    /// including TLS and mTLS listeners. Applies to every call shape. See
-    /// [`ServerConfig::max_concurrent_connections`].
-    #[must_use]
-    pub fn max_concurrent_connections(mut self, n: usize) -> Self {
-        self.config = self.config.max_concurrent_connections(n);
-        self
-    }
-
-    /// Concurrent RPCs allowed per HTTP/2 connection. Applies to every call
-    /// shape. See [`ServerConfig::max_concurrent_streams`].
-    /// HTTP/2 `SETTINGS_MAX_CONCURRENT_STREAMS`. Distinct from
-    /// [`Self::max_concurrent_rpcs`], which refuses extras as
-    /// [`Code::ResourceExhausted`]. A well-behaved client waits; both RPCs
-    /// still complete, including over TLS, mTLS, Unix, and
-    /// [`Self::serve_connection`].
-    #[must_use]
-    pub fn max_concurrent_streams(mut self, streams: u32) -> Self {
-        self.config = self.config.max_concurrent_streams(streams);
-        self
-    }
-
-    /// HTTP/2 per-stream receive window. Applies to every call shape.
-    /// See [`ServerConfig::initial_stream_window_size`].
-    /// A well-behaved client still completes every call shape, including over
-    /// TLS, mTLS, Unix, and [`Self::serve_connection`]. Distinct from
-    /// [`Self::max_frame_size`], which still serves at the 16 KiB SETTINGS
-    /// minimum, and from [`Self::max_concurrent_streams`], which serializes
-    /// extra RPCs.
-    #[must_use]
-    pub fn initial_stream_window_size(mut self, bytes: u32) -> Self {
-        self.config = self.config.initial_stream_window_size(bytes);
-        self
-    }
-
-    /// HTTP/2 per-connection receive window. Applies to every call shape.
-    /// See [`ServerConfig::initial_connection_window_size`].
-    /// A well-behaved client still completes every call shape, including over
-    /// TLS, mTLS, Unix, and [`Self::serve_connection`]. Distinct from
-    /// [`Self::max_frame_size`], which still serves at the 16 KiB SETTINGS
-    /// minimum, and from [`Self::max_concurrent_streams`], which serializes
-    /// extra RPCs.
-    #[must_use]
-    pub fn initial_connection_window_size(mut self, bytes: u32) -> Self {
-        self.config = self.config.initial_connection_window_size(bytes);
-        self
-    }
-
-    /// HTTP/2 `SETTINGS_MAX_FRAME_SIZE`. Applies to every call shape.
-    /// See [`ServerConfig::max_frame_size`].
-    /// A well-behaved client splits DATA; every call shape still completes,
-    /// including over TLS, mTLS, Unix, and [`Self::serve_connection`]. Distinct
-    /// from [`Self::max_header_list_size`], which refuses oversize metadata,
-    /// and from [`Self::max_concurrent_streams`], which serializes extra RPCs.
-    #[must_use]
-    pub fn max_frame_size(mut self, bytes: u32) -> Self {
-        self.config = self.config.max_frame_size(bytes);
-        self
-    }
-
-    /// HTTP/2 `SETTINGS_MAX_HEADER_LIST_SIZE`. Applies to every call shape.
-    /// See [`ServerConfig::max_header_list_size`].
-    /// Oversize metadata is refused, including over TLS, mTLS, Unix, and
-    /// [`Self::serve_connection`]. Distinct from a raw HTTP/2 peer.
-    #[must_use]
-    pub fn max_header_list_size(mut self, bytes: u32) -> Self {
-        self.config = self.config.max_header_list_size(bytes);
-        self
-    }
-
-    /// HTTP/2 `SETTINGS_HEADER_TABLE_SIZE` (HPACK dynamic table). Default 4096.
-    /// Applies to every call shape. See [`ServerConfig::header_table_size`].
-    /// A well-behaved client still completes every call shape at this table
-    /// size, including over TLS, mTLS, Unix, and [`Self::serve_connection`].
-    /// Distinct from
-    /// [`Self::max_header_list_size`], which caps uncompressed header-block
-    /// bytes (`SETTINGS_MAX_HEADER_LIST_SIZE`).
-    #[must_use]
-    pub fn header_table_size(mut self, bytes: u32) -> Self {
-        self.config = self.config.header_table_size(bytes);
-        self
-    }
-
-    /// HTTP/2 small-DATA framing budget. Default 25600.
-    /// Applies to every call shape. See [`ServerConfig::data_frame_budget`].
-    /// Caps extra memory from tiny DATA frames. Exceeding this is
-    /// `ENHANCE_YOUR_CALM` (`too_many_data_frames`). Distinct from
-    /// [`Self::initial_connection_window_size`], which is flow-control bytes,
-    /// and from [`Self::max_frame_size`], which caps one DATA payload.
-    /// h2 Auto (half the connection window) is not exposed.
-    /// A well-behaved client still completes every call shape at this framing
-    /// budget, including over TLS, mTLS, Unix, and [`Self::serve_connection`].
-    #[must_use]
-    pub fn data_frame_budget(mut self, bytes: usize) -> Self {
-        self.config = self.config.data_frame_budget(bytes);
-        self
-    }
-
-    /// Per-stream HTTP/2 send buffer threshold. Applies to every call shape.
-    /// See [`ServerConfig::max_send_buffer_size`].
-    /// Preserves the byte budget tracker; set its limit separately with [`Self::byte_budget`].
-    /// Write backpressure still completes every call shape, including over
-    /// TLS, mTLS, Unix, and [`Self::serve_connection`]. Distinct from
-    /// [`Self::max_frame_size`], which still serves at the 16 KiB SETTINGS
-    /// minimum, and from [`Self::initial_stream_window_size`], which still
-    /// serves at a small receive window.
-    #[must_use]
-    pub fn max_send_buffer_size(mut self, bytes: usize) -> Self {
-        self.config = self.config.max_send_buffer_size(bytes);
-        self
-    }
-
-    /// Configured write-time HTTP/2 send buffer. See [`Self::max_send_buffer_size`].
-    /// Applies to every call shape.
-    /// Distinct from [`Self::max_send_buffer_size`], which sets it.
-    #[must_use]
-    pub fn send_buffer_size(&self) -> usize {
-        self.config.send_buffer_size()
-    }
-
-    /// Cap remotely-reset HTTP/2 streams waiting in the accept queue.
-    /// Applies to every call shape. See
-    /// [`ServerConfig::max_pending_accept_reset_streams`].
-    /// A well-behaved client never fills that queue; every call shape still
-    /// completes, including over TLS, mTLS, Unix, and [`Self::serve_connection`].
-    /// Distinct from a raw HTTP/2 peer.
-    #[must_use]
-    pub fn max_pending_accept_reset_streams(mut self, n: usize) -> Self {
-        self.config = self.config.max_pending_accept_reset_streams(n);
-        self
-    }
-
-    /// Cap locally-reset HTTP/2 streams caused by a peer protocol error.
-    /// Applies to every call shape. See
-    /// [`ServerConfig::max_local_error_reset_streams`].
-    /// Exceeding this is `ENHANCE_YOUR_CALM`. Distinct from
-    /// [`Self::max_pending_accept_reset_streams`]: that caps remotely-reset
-    /// streams (rapid reset). This caps RSTs we send after an invalid frame.
-    /// A well-behaved client never triggers one; every call shape still
-    /// completes, including over TLS, mTLS, Unix, and [`Self::serve_connection`].
-    #[must_use]
-    pub fn max_local_error_reset_streams(mut self, n: usize) -> Self {
-        self.config = self.config.max_local_error_reset_streams(n);
-        self
-    }
-
-    /// Cap remembered locally-reset HTTP/2 stream IDs.
-    /// Default 50. Applies to every call shape. See
-    /// [`ServerConfig::max_concurrent_reset_streams`].
-    /// When the cap is reached, the oldest ID is purged from memory, not
-    /// `ENHANCE_YOUR_CALM`. Frames on a purged ID are a connection
-    /// `PROTOCOL_ERROR`. Distinct from
-    /// [`Self::max_pending_accept_reset_streams`] (rapid-reset GOAWAY) and
-    /// [`Self::max_local_error_reset_streams`] (protocol-error RST GOAWAY).
-    /// A well-behaved client still completes every call shape at this memory cap,
-    /// including over TLS, mTLS, Unix, and [`Self::serve_connection`].
-    #[must_use]
-    pub fn max_concurrent_reset_streams(mut self, n: usize) -> Self {
-        self.config = self.config.max_concurrent_reset_streams(n);
-        self
-    }
-
-    /// How long locally-reset HTTP/2 stream IDs are remembered.
-    /// Default 1 s. Applies to every call shape. See
-    /// [`ServerConfig::reset_stream_duration`].
-    /// After this duration the ID is forgotten, not `ENHANCE_YOUR_CALM`.
-    /// Frames on a forgotten ID are a connection `PROTOCOL_ERROR`.
-    /// Distinct from [`Self::max_concurrent_reset_streams`], which is how many
-    /// IDs are remembered (count). This is how long (time).
-    /// A well-behaved client still completes every call shape at this reset duration,
-    /// including over TLS, mTLS, Unix, and [`Self::serve_connection`].
-    #[must_use]
-    pub fn reset_stream_duration(mut self, dur: Duration) -> Self {
-        self.config = self.config.reset_stream_duration(dur);
-        self
-    }
-
-    /// Cap every RPC even when the client omits `grpc-timeout`. Applies to
-    /// every call shape, including over TLS, mTLS, Unix, and
-    /// [`Self::serve_connection`]. See [`ServerConfig::timeout`].
-    #[must_use]
-    pub fn timeout(mut self, timeout: Duration) -> Self {
-        self.config = self.config.timeout(timeout);
-        self
-    }
-
-    /// gzip responses when the client advertises gzip. Applies to every call
-    /// shape, including over TLS, mTLS, Unix, and [`Self::serve_connection`].
-    /// See [`ServerConfig::send_compressed`].
-    #[must_use]
-    pub fn send_compressed(mut self) -> Self {
-        self.config = self.config.send_compressed(true);
-        self
-    }
-
-    /// Deflate effort for outbound gzip. Default 1 (`flate2` fast).
-    /// Applies to every call shape. See
-    /// [`ServerConfig::gzip_compression_level`].
-    /// Distinct from [`Self::send_compressed`], which is on or off.
-    /// 0 stores; 9 is best. A well-behaved client still completes every
-    /// call shape, including over TLS, mTLS, Unix, and [`Self::serve_connection`].
-    #[must_use]
-    pub fn gzip_compression_level(mut self, level: u32) -> Self {
-        self.config = self.config.gzip_compression_level(level);
-        self
-    }
-
-    /// Inflate inbound gzip. Default `true`. Applies to every call shape,
-    /// including over TLS, mTLS, Unix, and [`Self::serve_connection`].
-    /// Passing `false` refuses `grpc-encoding: gzip` as
-    /// [`Code::Unimplemented`] before the handler runs. Distinct from
-    /// [`Self::send_compressed`], which is outbound. See
-    /// [`ServerConfig::accept_compressed`].
-    #[must_use]
-    pub fn accept_compressed(mut self, accept: bool) -> Self {
-        self.config = self.config.accept_compressed(accept);
-        self
-    }
-
-    /// Cap every RPC even when the client omits `grpc-timeout`.
-    /// Applies to every call shape.
-    /// Distinct from [`Self::timeout`], which sets it.
-    /// Interceptors and handlers read the same overlay on [`Rpc::rpc_timeout`]
-    /// / [`Request::rpc_timeout`].
-    #[must_use]
-    pub fn rpc_timeout(&self) -> Option<Duration> {
-        self.config.rpc_timeout()
-    }
-
-    /// Whether responses are gzipped when the client accepts gzip.
-    /// Applies to every call shape.
-    /// Distinct from [`Self::send_compressed`], which enables it.
-    #[must_use]
-    pub fn compresses_outbound(&self) -> bool {
-        self.config.compresses_outbound()
-    }
-
-    /// Configured outbound gzip deflate level. See [`Self::gzip_compression_level`].
-    /// Applies to every call shape.
-    /// Distinct from [`Self::gzip_compression_level`], which sets it.
-    #[must_use]
-    pub fn gzip_level(&self) -> u32 {
-        self.config.gzip_level()
-    }
-
-    /// Whether inbound gzip is inflated. Default `true`.
-    /// Applies to every call shape.
-    /// Distinct from [`Self::accept_compressed`], which sets it.
-    /// Distinct from [`Rpc::accepts_gzip`], which is the peer's
-    /// `grpc-accept-encoding`.
-    #[must_use]
-    pub fn accepts_compressed(&self) -> bool {
-        self.config.accepts_compressed()
-    }
-
-    /// HTTP/2 PING keepalive. Applies to every call shape.
-    /// See [`ServerConfig::keep_alive_interval`].
-    #[must_use]
-    pub fn keep_alive_interval(mut self, interval: Duration) -> Self {
-        self.config = self.config.keep_alive_interval(interval);
-        self
-    }
-
-    /// How long to wait for a PING acknowledgement. Applies to every call
-    /// shape. See [`ServerConfig::keep_alive_timeout`].
-    #[must_use]
-    pub fn keep_alive_timeout(mut self, timeout: Duration) -> Self {
-        self.config = self.config.keep_alive_timeout(timeout);
-        self
-    }
-
-    /// Set TCP_NODELAY on accepted TCP sockets, including TLS.
-    /// Defaults to `true`. See [`ServerConfig::tcp_nodelay`].
-    #[must_use]
-    pub fn tcp_nodelay(mut self, enabled: bool) -> Self {
-        self.config = self.config.tcp_nodelay(enabled);
-        self
-    }
-
-    /// TCP `SO_KEEPALIVE`. Applies to every call shape.
-    /// See [`ServerConfig::tcp_keepalive`].
-    #[must_use]
-    pub fn tcp_keepalive(mut self, time: Duration) -> Self {
-        self.config = self.config.tcp_keepalive(time);
-        self
-    }
-
-    /// TCP `TCP_KEEPINTVL` probe interval. Applies to every call shape.
-    /// Only applied when [`Self::tcp_keepalive`] is also set; this does not
-    /// turn `SO_KEEPALIVE` on by itself. Distinct from
-    /// [`Self::keep_alive_interval`], which sends HTTP/2 PINGs. See
-    /// [`ServerConfig::tcp_keepalive_interval`].
-    #[must_use]
-    pub fn tcp_keepalive_interval(mut self, interval: Duration) -> Self {
-        self.config = self.config.tcp_keepalive_interval(interval);
-        self
-    }
-
-    /// TCP `TCP_KEEPCNT` probe count. Applies to every call shape.
-    /// Only applied when [`Self::tcp_keepalive`] is also set; this does not
-    /// turn `SO_KEEPALIVE` on by itself. Distinct from
-    /// [`Self::tcp_keepalive_interval`], which is probe spacing. See
-    /// [`ServerConfig::tcp_keepalive_retries`].
-    #[must_use]
-    pub fn tcp_keepalive_retries(mut self, retries: u32) -> Self {
-        self.config = self.config.tcp_keepalive_retries(retries);
-        self
-    }
-
-    /// Send GOAWAY this long after accept. The next RPC of every call shape
-    /// redials, including over TLS, mTLS, and Unix; transparent retry of the
-    /// same in-flight RPC is unary and server-streaming after request bytes,
-    /// client-streaming and bidi before HEADERS. See
-    /// [`ServerConfig::max_connection_age`].
-    #[must_use]
-    pub fn max_connection_age(mut self, age: Duration) -> Self {
-        self.config = self.config.max_connection_age(age);
-        self
-    }
-
-    /// Send GOAWAY after this long with no outstanding RPCs. The next RPC of
-    /// every call shape redials, including over TLS, mTLS, and Unix. See
-    /// [`ServerConfig::max_connection_idle`].
-    #[must_use]
-    pub fn max_connection_idle(mut self, idle: Duration) -> Self {
-        self.config = self.config.max_connection_idle(idle);
-        self
-    }
-
-    /// Limit how long in-flight RPCs can drain after shutdown, maximum
-    /// connection age or idle timeout. See [`ServerConfig::max_connection_age_grace`].
-    #[must_use]
-    pub fn max_connection_age_grace(mut self, grace: Duration) -> Self {
-        self.config = self.config.max_connection_age_grace(grace);
-        self
-    }
-
-    /// Drop a client that never finishes TLS or the HTTP/2 preface.
-    /// Applies to every call shape, including over TLS, mTLS, and Unix. See
-    /// [`ServerConfig::handshake_timeout`].
-    #[must_use]
-    pub fn handshake_timeout(mut self, timeout: Duration) -> Self {
-        self.config = self.config.handshake_timeout(timeout);
-        self
-    }
-
-    /// Run `interceptor` before this service sees any RPC.
-    ///
-    /// Closures implement [`crate::Interceptor`], so
-    /// `server.intercept(|rpc| { ... })` is the usual form. The interceptor
-    /// can mutate [`Rpc::metadata_mut`], cap the deadline with
-    /// [`Rpc::set_timeout`], inspect [`Rpc::path`] / [`Rpc::service`] /
-    /// [`Rpc::method`] / [`Rpc::peer_timeout`] / [`Rpc::rpc_timeout`] /
-    /// [`Rpc::effective_timeout`] / [`Rpc::authority`] / [`Rpc::scheme`] /
-    /// [`Rpc::remote_addr`] / [`Rpc::local_addr`] / [`Rpc::peer_identity`] /
-    /// [`Rpc::peer_cred`] / [`Rpc::limits`] / [`Rpc::accepts_gzip`] /
-    /// [`Rpc::encoding`] / [`Rpc::compresses_outbound`] / [`Rpc::gzip_level`] /
-    /// [`Rpc::accepts_compressed`] / [`Rpc::concurrent_rpc_limit`] /
-    /// [`Rpc::send_buffer_size`],
-    /// attach typed state on [`Rpc::extensions_mut`], or return `Err`
-    /// (including [`Status::with_error_details`]) to reject before the body
-    /// is read. Generated handlers see the same path, peer, caps, client
-    /// timeout, server timeout overlay, gzip facts, response-gzip overlay,
-    /// deflate effort, inbound-gzip overlay, process RPC cap, and write-time send buffer on [`Request`].
-    /// Generated servers expose the same method:
-    /// `GreeterServer::new(svc).intercept(auth).serve(addr)`.
-    /// Calling this twice stacks: the first interceptor runs first, matching
-    /// [`Router::intercept`] and [`crate::Channel::intercept`]. A single
-    /// interceptor still rejects before the handler on every call shape,
-    /// including over TLS, mTLS, Unix, and [`Self::serve_connection`].
-    /// On a [`Router`], call [`Router::intercept`] to cover every mounted
-    /// service, or wrap one service with [`crate::Intercepted`].
-    /// [`Status::from_error_details`] is the typed bag after this Server intercept Err; those trailers reach the client without reading the body.
-    ///
-    /// ```
-    /// # fn demo<S: pbrs_grpc::Service>(server: pbrs_grpc::Server<S>) -> pbrs_grpc::Server<S> {
-    /// server.intercept(|rpc: &mut pbrs_grpc::Rpc| {
-    ///     let _ = (
-    ///         rpc.path(),
-    ///         rpc.service(),
-    ///         rpc.method(),
-    ///         rpc.metadata(),
-    ///         rpc.timeout(),
-    ///         rpc.peer_timeout(),
-    ///         rpc.rpc_timeout(),
-    ///         rpc.effective_timeout(),
-    ///         rpc.deadline(),
-    ///         rpc.accepts_gzip(),
-    ///         rpc.encoding(),
-    ///         rpc.compresses_outbound(),
-    ///         rpc.gzip_level(),
-    ///         rpc.accepts_compressed(),
-    ///         rpc.concurrent_rpc_limit(),
-    ///         rpc.send_buffer_size(),
-    ///         rpc.limits(),
-    ///         rpc.local_addr(),
-    ///         rpc.remote_addr(),
-    ///         rpc.peer_identity(),
-    ///         rpc.peer_cred(),
-    ///         rpc.authority(),
-    ///         rpc.scheme(),
-    ///         rpc.extensions(),
-    ///     );
-    ///     Ok(())
-    /// })
-    /// # }
-    /// ```
-    #[must_use]
-    pub fn intercept<I: crate::Interceptor>(mut self, interceptor: I) -> Self {
-        self.interceptor = Some(match self.interceptor {
-            None => Arc::new(interceptor),
-            Some(prev) => Arc::new(crate::interceptor::Then::new(prev, interceptor)),
-        });
-        self
-    }
-
-    /// Enforce a gRFC A43 authorization policy on every call.
-    ///
-    /// Denied calls fail with [`Code::PermissionDenied`] before the
-    /// handler runs, on every call shape, including over TLS, mTLS, Unix,
-    /// and [`Self::serve_connection`]. Stacks with [`Self::intercept`]:
-    /// earlier interceptors run first.
-    #[must_use]
-    pub fn authorization_policy(self, provider: impl Into<crate::authz::Provider>) -> Self {
-        self.intercept(crate::authz::AuthzInterceptor::new(provider))
-    }
-
-    /// Run `interceptor` after the handler returns `Ok`.
-    ///
-    /// Closures implement [`crate::ResponseInterceptor`], so
-    /// `server.on_response(|parts| { ... })` is the usual form. The hook
-    /// sees [`crate::ResponseParts`]: headers, trailers, compress, and local
-    /// [`crate::Response::extensions`]. Those extensions are not on the
-    /// wire; stamp [`crate::ResponseParts::metadata_mut`] to send a header.
-    /// Calling this twice stacks: the first interceptor runs first, matching
-    /// [`Self::intercept`]. Applies to every call shape, including over TLS,
-    /// mTLS, Unix, and [`Self::serve_connection`].
-    /// `Err` after the handler already ran; that status is sent trailers-only
-    /// instead of the response, including [`Status::with_error_details`].
-    /// A handler `Err` skips this hook.
-    /// [`crate::ResponseParts::path`] is kernel-stamped.
-    /// Distinct from [`crate::Request::path`]: that is the inbound request.
-    /// [`crate::ResponseParts::gzip_level`] is the server encode overlay.
-    /// Distinct from [`crate::ResponseParts::compress`]: that is on or off.
-    /// [`crate::ResponseParts::compresses_outbound`] is the server encode overlay.
-    /// Distinct from [`crate::ResponseParts::compress`]: that is the per-RPC Compressed-Flag.
-    /// [`crate::ResponseParts::accepts_gzip`] is the peer `grpc-accept-encoding` advertisement.
-    /// Distinct from [`crate::ResponseParts::encoding`]: that is received `grpc-encoding`.
-    /// [`crate::ResponseParts::deadline`] is kernel-stamped when writing.
-    /// Distinct from [`crate::Request::deadline`]: that is the inbound request.
-    /// [`crate::Rpc::deadline`] reports this same fixed deadline before shape selection.
-    /// [`crate::ResponseParts::timeout`] is the duration stamped at dispatch.
-    /// Distinct from [`crate::ResponseParts::deadline`]: that is the Instant.
-    /// [`crate::ResponseParts::limits`] is the encode cap when writing.
-    /// Distinct from [`crate::Request::limits`]: that is the inbound request.
-    /// Distinct from [`crate::Rpc::limits`]: that is a server interceptor before the handler.
-    /// [`crate::ResponseParts::peer_timeout`] is the client's `grpc-timeout`.
-    /// Distinct from [`crate::ResponseParts::timeout`]: that is the effective cap.
-    /// [`crate::ResponseParts::rpc_timeout`] is the server overlay.
-    /// Distinct from [`crate::ResponseParts::timeout`]: that is soonest-of-three, not the overlay.
-    /// Distinct from [`crate::ResponseParts::peer_timeout`]: that is the client's `grpc-timeout`.
-    /// [`crate::ResponseParts::accepts_compressed`] is the inbound gzip overlay.
-    /// Distinct from [`crate::ResponseParts::accepts_gzip`]: that is the peer advertisement.
-    /// [`crate::ResponseParts::send_buffer_size`] is the write-time HTTP/2 send buffer overlay.
-    /// Distinct from [`crate::ResponseParts::limits`]: that is the encode cap, not this send buffer.
-    /// [`crate::ResponseParts::compress_is_set`] is occupancy after this Server on_response, so a later interceptor can fill compress only when unset.
-    /// [`crate::ResponseParts::clear_compress`] restores the server gzip overlay after this Server on_response.
-    /// [`Status::from_error_details`] is the typed bag after this Server on_response Err; a local reject is trailers-only after handler Ok.
-    /// Generated servers expose the same method:
-    /// `GreeterServer::new(svc).on_response(stamp).serve(addr)`.
-    /// On a [`Router`], call [`Router::on_response`] to cover every mounted
-    /// service.
-    ///
-    /// ```
-    /// # fn demo<S: pbrs_grpc::Service>(server: pbrs_grpc::Server<S>) -> pbrs_grpc::Server<S> {
-    /// server.on_response(|parts: &mut pbrs_grpc::ResponseParts| {
-    ///     let _ = (
-    ///         parts.path(),
-    ///         parts.service(),
-    ///         parts.method(),
-    ///         parts.metadata(),
-    ///         parts.trailers(),
-    ///         parts.compress(),
-    ///         parts.compress_is_set(),
-    ///         parts.encoding(),
-    ///         parts.gzip_level(),
-    ///         parts.compresses_outbound(),
-    ///         parts.accepts_gzip(),
-    ///         parts.deadline(),
-    ///         parts.timeout(),
-    ///         parts.limits(),
-    ///         parts.peer_timeout(),
-    ///         parts.rpc_timeout(),
-    ///         parts.accepts_compressed(),
-    ///         parts.send_buffer_size(),
-    ///         parts.extensions(),
-    ///     );
-    ///     Ok(())
-    /// })
-    /// # }
-    /// ```
-    #[must_use]
-    pub fn on_response<I: crate::ResponseInterceptor>(mut self, interceptor: I) -> Self {
-        self.response_interceptor = Some(match self.response_interceptor {
-            None => Arc::new(interceptor),
-            Some(prev) => Arc::new(crate::interceptor::ResponseThen::new(prev, interceptor)),
-        });
-        self
-    }
-
-    /// Register a lifecycle telemetry observer.
-    ///
-    /// The observer receives lifecycle events for incoming RPCs:
-    /// server call start/end, server queue wait, payload bytes, rejections, and cancellations.
-    /// Peer-supplied paths and authorities are raw identity. For metrics,
-    /// register a [`crate::telemetry::BoundedMetricObserver`] with a reviewed
-    /// [`crate::telemetry::MetricLabelPolicy`].
-    ///
-    /// Calling this twice stacks observers: the first registered observer runs first.
-    #[must_use]
-    pub fn observer<O: LifecycleObserver>(mut self, observer: O) -> Self {
-        self.observer = Some(match self.observer {
-            None => Arc::new(observer),
-            Some(prev) => Arc::new(ObserverChain::new(prev, Arc::new(observer))),
-        });
-        self
-    }
-
-    /// Record RPCs as `grpc.binarylog.v1` entries via `logger`.
-    ///
-    /// Applies to every call shape. Methods the logger's filter excludes
-    /// cost one branch and log nothing. Credential headers are omitted and
-    /// sensitive metadata values masked; see
-    /// [`BinaryLogger`](crate::binlog::BinaryLogger).
-    /// Distinct from [`Self::observer`]: that reports lifecycle events to
-    /// telemetry; this records wire-faithful RPC logs to a sink.
-    #[must_use]
-    pub fn binary_logger(mut self, logger: crate::binlog::BinaryLogger) -> Self {
-        self.binlog = Some(Arc::new(logger));
-        self
-    }
-
-    fn into_single(self) -> (Single<S>, ServerConfig) {
-        // Channelz: one server entity per serve, named for the service.
-        let channelz = Some(crate::channelz::Registry::global_shared().register_server(S::NAME));
-        (
-            Single {
-                service: self.service,
-                executor: self.executor,
-                interceptor: self.interceptor,
-                response_interceptor: self.response_interceptor,
-                observer: self.observer,
-                byte_budget: self.byte_budget,
-                binlog: self.binlog,
-                channelz,
-            },
-            self.config,
-        )
-    }
-
-    /// Add a second service, switching to path-based routing.
-    ///
-    /// [`Self::max_decoding_message_size`] and
-    /// [`Self::max_encoding_message_size`] stay in effect on every mounted
-    /// service, on every call shape of those mounts, including over TLS, mTLS,
-    /// Unix, and [`Self::serve_connection`].
+    /// Mount a second service and route by service name.
     #[must_use]
     pub fn add_service<T: Service>(self, service: T) -> Router {
         self.into_router().add_service(service)
     }
 
-    /// Mount `service` when `Some`. `None` is a no-op.
-    /// Applies to every call shape.
-    ///
-    /// Distinct from [`Self::add_service`], which always mounts.
-    /// `None` does not replace a service already there.
-    /// Services that stay mounted still complete every call shape, including
-    /// over TLS, mTLS, Unix, and [`Self::serve_connection`].
+    /// Convert to a router, mounting a second service when present.
     #[must_use]
     pub fn add_optional_service<T: Service>(self, service: Option<T>) -> Router {
-        match service {
-            Some(service) => self.add_service(service),
-            None => self.into_router(),
-        }
+        self.into_router().add_optional_service(service)
     }
 
-    /// Move this service into a [`Router`], keeping the configuration and any
-    /// interceptors.
+    /// Mount this service in a [`Router`] with the same configuration and hooks.
     #[must_use]
     pub fn into_router(self) -> Router {
         let mut router = Router::new().config(self.config).add_arc(self.service);
-        router.interceptor = self.interceptor;
-        router.response_interceptor = self.response_interceptor;
-        router.observer = self.observer;
-        router.byte_budget = self.byte_budget;
-        router.binlog = self.binlog;
-        router.executor = self.executor;
+        router.hooks = self.hooks;
         router
-    }
-
-    /// Bind `addr` and serve until the listener fails.
-    /// Applies to every call shape.
-    pub async fn serve(self, addr: SocketAddr) -> Result<(), Status> {
-        self.serve_listener(bind(addr).await?).await
-    }
-
-    /// Serve on an existing listener until it fails.
-    /// Applies to every call shape.
-    pub async fn serve_listener(self, listener: TcpListener) -> Result<(), Status> {
-        self.serve_with_shutdown(listener, std::future::pending())
-            .await
-    }
-
-    /// Serve on a bound listener until `shutdown` resolves. Stop accepting
-    /// connections, interrupt pending handshakes and send HTTP/2 GOAWAY on
-    /// each established connection. TLS and Unix listeners drain the same way.
-    ///
-    /// In-flight RPCs have [`ServerConfig::max_connection_age_grace`] to
-    /// finish (10 s by default). When grace expires the server closes the
-    /// connection and cancels unfinished calls. A connection already draining
-    /// keeps its original deadline. Allow additional time for scheduling and
-    /// application cleanup before terminating the process.
-    ///
-    /// Use [`Self::serve_until_shutdown`] to bind an address before serving.
-    /// [`crate::health::HealthReporter::shutdown`] changes readiness only.
-    pub async fn serve_with_shutdown(
-        self,
-        listener: TcpListener,
-        shutdown: impl Future<Output = ()> + Send,
-    ) -> Result<(), Status> {
-        let (dispatch, config) = self.into_single();
-        accept_loop(Arc::new(dispatch), listener, config, shutdown, None).await
-    }
-
-    /// Bind `addr` and serve until `shutdown` resolves, then drain.
-    /// Applies to every call shape.
-    ///
-    /// This is the address form of [`Self::serve_with_shutdown`].
-    pub async fn serve_until_shutdown(
-        self,
-        addr: SocketAddr,
-        shutdown: impl Future<Output = ()> + Send,
-    ) -> Result<(), Status> {
-        self.serve_with_shutdown(bind(addr).await?, shutdown).await
-    }
-
-    /// Bind `path` and serve h2c over a Unix domain socket until the listener
-    /// fails. Applies to every call shape.
-    ///
-    /// `path` must not already be bound. This does not unlink a leftover
-    /// socket file; use [`Self::serve_unix_unlink`] after a crash. TLS over a
-    /// Unix socket is not supported; use [`Self::serve_tls`] on TCP.
-    /// Each RPC carries [`Rpc::peer_cred`] from `SO_PEERCRED` / `LOCAL_PEERCRED`.
-    /// To bind and then drain on a signal, use [`Self::serve_unix_until_shutdown`].
-    #[cfg(unix)]
-    pub async fn serve_unix(self, path: impl AsRef<std::path::Path>) -> Result<(), Status> {
-        self.serve_unix_listener(bind_unix(path)?).await
-    }
-
-    /// [`Self::serve_unix`], after unlinking a crash leftover.
-    /// Applies to every call shape.
-    ///
-    /// A crash leaves a socket inode that is not accepting. This unlinks that
-    /// leftover and binds. If another process is actually listening on `path`,
-    /// the file is left alone and this returns [`Code::Unavailable`].
-    /// To unlink, bind, and then drain on a signal, use
-    /// [`Self::serve_unix_unlink_until_shutdown`].
-    #[cfg(unix)]
-    pub async fn serve_unix_unlink(self, path: impl AsRef<std::path::Path>) -> Result<(), Status> {
-        self.serve_unix_listener(bind_unix_unlink(path).await?)
-            .await
-    }
-
-    /// Serve h2c on an existing Unix listener until it fails.
-    /// Applies to every call shape.
-    #[cfg(unix)]
-    pub async fn serve_unix_listener(self, listener: UnixListener) -> Result<(), Status> {
-        self.serve_unix_with_shutdown(listener, std::future::pending())
-            .await
-    }
-
-    /// Drain the Unix listener on shutdown. See [`Self::serve_with_shutdown`].
-    #[cfg(unix)]
-    pub async fn serve_unix_with_shutdown(
-        self,
-        listener: UnixListener,
-        shutdown: impl Future<Output = ()> + Send,
-    ) -> Result<(), Status> {
-        let (dispatch, config) = self.into_single();
-        accept_unix_loop(Arc::new(dispatch), listener, config, shutdown).await
-    }
-
-    /// Bind `path` and serve h2c until `shutdown` resolves, then drain.
-    /// Applies to every call shape.
-    ///
-    /// This is the path form of [`Self::serve_unix_with_shutdown`].
-    #[cfg(unix)]
-    pub async fn serve_unix_until_shutdown(
-        self,
-        path: impl AsRef<std::path::Path>,
-        shutdown: impl Future<Output = ()> + Send,
-    ) -> Result<(), Status> {
-        self.serve_unix_with_shutdown(bind_unix(path)?, shutdown)
-            .await
-    }
-
-    /// [`Self::serve_unix_until_shutdown`], after unlinking a crash leftover.
-    /// Applies to every call shape. A live listener is left alone. See
-    /// [`Self::serve_unix_unlink`].
-    #[cfg(unix)]
-    pub async fn serve_unix_unlink_until_shutdown(
-        self,
-        path: impl AsRef<std::path::Path>,
-        shutdown: impl Future<Output = ()> + Send,
-    ) -> Result<(), Status> {
-        self.serve_unix_with_shutdown(bind_unix_unlink(path).await?, shutdown)
-            .await
-    }
-
-    /// Bind `addr` and serve over TLS until the listener fails.
-    ///
-    /// To bind and then drain on a signal, use [`Self::serve_tls_until_shutdown`].
-    /// `:scheme` is `https` on every call shape. mTLS fills
-    /// [`Rpc::peer_identity`] on every call shape.
-    pub async fn serve_tls(self, addr: SocketAddr, tls: ServerTls) -> Result<(), Status> {
-        self.serve_tls_with_shutdown(bind(addr).await?, std::future::pending(), tls)
-            .await
-    }
-
-    /// Drain the TLS or mTLS listener on shutdown. See [`Self::serve_with_shutdown`].
-    pub async fn serve_tls_with_shutdown(
-        self,
-        listener: TcpListener,
-        shutdown: impl Future<Output = ()> + Send,
-        tls: ServerTls,
-    ) -> Result<(), Status> {
-        let (dispatch, config) = self.into_single();
-        accept_loop(Arc::new(dispatch), listener, config, shutdown, Some(tls)).await
-    }
-
-    /// Bind `addr` and serve over TLS until `shutdown` resolves, then drain.
-    /// Applies to every call shape.
-    ///
-    /// This is the address form of [`Self::serve_tls_with_shutdown`].
-    pub async fn serve_tls_until_shutdown(
-        self,
-        addr: SocketAddr,
-        shutdown: impl Future<Output = ()> + Send,
-        tls: ServerTls,
-    ) -> Result<(), Status> {
-        self.serve_tls_with_shutdown(bind(addr).await?, shutdown, tls)
-            .await
-    }
-
-    /// Serve `cores` shards of this service on `addr` until `shutdown`
-    /// resolves, then drain. Applies to every call shape.
-    ///
-    /// Each shard is its own OS thread running its own current-thread
-    /// runtime, pinned to its core on Linux, accepting on its own
-    /// `SO_REUSEPORT` listener. A connection is accepted, served, and
-    /// drained on one thread without task migration or work stealing.
-    /// RPC admission only takes a shared permit when a cap is configured.
-    ///
-    /// Each shard follows [`Self::serve_with_shutdown`]. This waits for
-    /// every shard to drain. If an accept loop fails, it stops the others.
-    /// All shards share the configured connection and RPC limits. A busy
-    /// shard can use all available permits even when the cap is smaller
-    /// than the number of shards.
-    ///
-    /// Returns `invalid_argument` when `cores` is zero. Pass a shard count
-    /// near the machine's CPU count; oversubscribing only adds threads.
-    /// Unix sockets have no `SO_REUSEPORT` equivalent; this mode is TCP
-    /// only. Pair [`Self::bind_per_core`] with [`Self::serve_per_core_on`]
-    /// when the bound address is needed up front (port `0`).
-    pub async fn serve_per_core(
-        self,
-        addr: SocketAddr,
-        cores: usize,
-        shutdown: impl Future<Output = ()> + Send,
-    ) -> Result<(), Status> {
-        let (_, listeners) = self.bind_per_core(addr, cores)?;
-        self.serve_per_core_on(listeners, shutdown).await
-    }
-
-    /// [`Self::serve_per_core`] over TLS. Applies to every call shape,
-    /// including mTLS.
-    pub async fn serve_tls_per_core(
-        self,
-        addr: SocketAddr,
-        cores: usize,
-        shutdown: impl Future<Output = ()> + Send,
-        tls: ServerTls,
-    ) -> Result<(), Status> {
-        let (_, listeners) = self.bind_per_core(addr, cores)?;
-        self.serve_tls_per_core_on(listeners, shutdown, tls).await
-    }
-
-    /// Bind `cores` `SO_REUSEPORT` shards on `addr`, resolving port `0` to
-    /// the address the kernel chose. Serve them with
-    /// [`Self::serve_per_core_on`].
-    ///
-    /// The shards are std listeners on purpose: each shard converts its
-    /// own to Tokio on its own thread, so readiness never depends on the
-    /// reactor that called this. Returns `invalid_argument` when `cores`
-    /// is zero. A bad address fails here, before any thread starts.
-    pub fn bind_per_core(
-        &self,
-        addr: SocketAddr,
-        cores: usize,
-    ) -> Result<(SocketAddr, Vec<std::net::TcpListener>), Status> {
-        bind_reuseport_shards(addr, cores)
-    }
-
-    /// [`Self::serve_per_core`] on pre-bound shards from
-    /// [`Self::bind_per_core`]. The shard count is the listener count.
-    /// Applies to every call shape.
-    pub async fn serve_per_core_on(
-        self,
-        listeners: Vec<std::net::TcpListener>,
-        shutdown: impl Future<Output = ()> + Send,
-    ) -> Result<(), Status> {
-        self.serve_per_core_inner(listeners, shutdown, None).await
-    }
-
-    /// [`Self::serve_per_core_on`] over TLS. Applies to every call shape,
-    /// including mTLS.
-    pub async fn serve_tls_per_core_on(
-        self,
-        listeners: Vec<std::net::TcpListener>,
-        shutdown: impl Future<Output = ()> + Send,
-        tls: ServerTls,
-    ) -> Result<(), Status> {
-        self.serve_per_core_inner(listeners, shutdown, Some(tls))
-            .await
-    }
-
-    async fn serve_per_core_inner(
-        self,
-        listeners: Vec<std::net::TcpListener>,
-        shutdown: impl Future<Output = ()> + Send,
-        tls: Option<ServerTls>,
-    ) -> Result<(), Status> {
-        let config = self.server_config();
-        let mut dispatches = Vec::with_capacity(listeners.len());
-        for _ in 0..listeners.len() {
-            let (dispatch, _) = self.clone().into_single();
-            dispatches.push(Arc::new(dispatch));
-        }
-        serve_per_core_shards(dispatches, config, listeners, shutdown, tls).await
-    }
-
-    /// Serve a single already-accepted byte stream until it closes.
-    /// Applies to every call shape.
-    ///
-    /// No accept loop, no TLS, no TCP options. Pair with [`crate::Channel::from_io`].
-    /// Each call gets a separate RPC budget. Use [`Self::serve_with_incoming`]
-    /// to share a cap across several already-accepted connections.
-    /// [`Rpc::remote_addr`], [`Rpc::local_addr`], [`Rpc::peer_identity`],
-    /// and [`Rpc::peer_cred`] are `None`. Generated handlers see the same
-    /// empty facts on [`Request`] and [`crate::Parts`]. [`Rpc::scheme`] is the peer's
-    /// `:scheme`. Use [`Self::serve_with_incoming`] and [`Incoming::peer`]
-    /// when a custom acceptor already knows those facts.
-    ///
-    /// ```no_run
-    /// # async fn run(
-    /// #     io: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
-    /// # ) -> Result<(), pbrs_grpc::Status> {
-    /// # use pbrs_grpc::{Rpc, Server, Service};
-    /// # struct Echo;
-    /// # impl Service for Echo {
-    /// #     const NAME: &'static str = "demo.Echo";
-    /// #     async fn call(&self, rpc: Rpc) { rpc.unimplemented() }
-    /// # }
-    /// Server::new(Echo).serve_connection(io).await?;
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn serve_connection<IO>(self, io: IO) -> Result<(), Status>
-    where
-        IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
-    {
-        let (dispatch, config) = self.into_single();
-        serve_one(Arc::new(dispatch), io, None, config, rpc_slots(config)).await
-    }
-
-    /// Serve connections from `incoming` until it is exhausted or the
-    /// listener-side work fails.
-    /// Applies to every call shape. See [`Incoming`].
-    ///
-    /// Override [`Incoming::peer`] to fill [`Rpc::local_addr`],
-    /// [`Rpc::peer_identity`], [`Rpc::peer_cred`], or a transport
-    /// [`Rpc::scheme`] without changing [`IncomingAccept`].
-    pub async fn serve_with_incoming<I: Incoming>(self, incoming: I) -> Result<(), Status> {
-        self.serve_with_incoming_shutdown(incoming, std::future::pending())
-            .await
-    }
-
-    /// Accept until `shutdown` resolves or `incoming` ends, then drain
-    /// existing connections as in [`Self::serve_with_shutdown`].
-    pub async fn serve_with_incoming_shutdown<I: Incoming>(
-        self,
-        incoming: I,
-        shutdown: impl Future<Output = ()> + Send,
-    ) -> Result<(), Status> {
-        let (dispatch, config) = self.into_single();
-        accept_incoming(Arc::new(dispatch), incoming, config, shutdown).await
     }
 }
 
@@ -1383,7 +336,7 @@ pub(crate) fn connection_slots(config: ServerConfig) -> Option<Arc<Semaphore>> {
 /// Bind `cores` `SO_REUSEPORT` shards on `addr`, resolving port `0` to the
 /// address the kernel chose. Shared by [`Server::bind_per_core`] and
 /// [`Router::bind_per_core`].
-fn bind_reuseport_shards(
+pub(super) fn bind_reuseport_shards(
     addr: SocketAddr,
     cores: usize,
 ) -> Result<(SocketAddr, Vec<std::net::TcpListener>), Status> {
@@ -1412,7 +365,7 @@ fn bind_reuseport_shards(
 /// [`Server`] and [`Router`] per-core serve; the only difference is how
 /// each builds its per-shard dispatch. `dispatches` must pair one to one
 /// with `listeners`.
-async fn serve_per_core_shards<D: Dispatch>(
+pub(super) async fn serve_per_core_shards<D: Dispatch>(
     dispatches: Vec<Arc<D>>,
     config: ServerConfig,
     listeners: Vec<std::net::TcpListener>,
@@ -1533,106 +486,6 @@ async fn serve_per_core_shards<D: Dispatch>(
         }
     }
     result
-}
-
-impl Router {
-    /// Opt-in thread-per-core serve: `cores` pinned current-thread
-    /// shards on `SO_REUSEPORT` listeners, each owning its connections.
-    /// Same contract as [`Server::serve_per_core`], for multi-service
-    /// routers. All shards share the configured connection and RPC limits.
-    /// Applies to every call shape.
-    ///
-    /// Returns `invalid_argument` when `cores` is zero. TCP only.
-    /// Pair [`Self::bind_per_core`] with [`Self::serve_per_core_on`]
-    /// when the bound address is needed up front (port `0`).
-    pub async fn serve_per_core(
-        self,
-        addr: SocketAddr,
-        cores: usize,
-        shutdown: impl Future<Output = ()> + Send,
-    ) -> Result<(), Status> {
-        let (_, listeners) = self.bind_per_core(addr, cores)?;
-        self.serve_per_core_on(listeners, shutdown).await
-    }
-
-    /// [`Self::serve_per_core`] over TLS. Applies to every call shape,
-    /// including mTLS.
-    pub async fn serve_tls_per_core(
-        self,
-        addr: SocketAddr,
-        cores: usize,
-        shutdown: impl Future<Output = ()> + Send,
-        tls: ServerTls,
-    ) -> Result<(), Status> {
-        let (_, listeners) = self.bind_per_core(addr, cores)?;
-        self.serve_tls_per_core_on(listeners, shutdown, tls).await
-    }
-
-    /// Bind `cores` `SO_REUSEPORT` shards on `addr`, resolving port `0` to
-    /// the address the kernel chose. Serve them with
-    /// [`Self::serve_per_core_on`].
-    ///
-    /// The shards are std listeners on purpose: each shard converts its
-    /// own to Tokio on its own thread, so readiness never depends on the
-    /// reactor that called this. Returns `invalid_argument` when `cores`
-    /// is zero. A bad address fails here, before any thread starts.
-    pub fn bind_per_core(
-        &self,
-        addr: SocketAddr,
-        cores: usize,
-    ) -> Result<(SocketAddr, Vec<std::net::TcpListener>), Status> {
-        bind_reuseport_shards(addr, cores)
-    }
-
-    /// [`Self::serve_per_core`] on pre-bound shards from
-    /// [`Self::bind_per_core`]. The shard count is the listener count.
-    /// Applies to every call shape.
-    pub async fn serve_per_core_on(
-        self,
-        listeners: Vec<std::net::TcpListener>,
-        shutdown: impl Future<Output = ()> + Send,
-    ) -> Result<(), Status> {
-        self.serve_per_core_inner(listeners, shutdown, None).await
-    }
-
-    /// [`Self::serve_per_core_on`] over TLS. Applies to every call shape,
-    /// including mTLS.
-    pub async fn serve_tls_per_core_on(
-        self,
-        listeners: Vec<std::net::TcpListener>,
-        shutdown: impl Future<Output = ()> + Send,
-        tls: ServerTls,
-    ) -> Result<(), Status> {
-        self.serve_per_core_inner(listeners, shutdown, Some(tls))
-            .await
-    }
-
-    async fn serve_per_core_inner(
-        self,
-        listeners: Vec<std::net::TcpListener>,
-        shutdown: impl Future<Output = ()> + Send,
-        tls: Option<ServerTls>,
-    ) -> Result<(), Status> {
-        // Channelz: one server entity per shard, named like
-        // `with_channelz` (one entity per serve there). Each shard owns
-        // its dispatch, so each registers its own.
-        let mut services: Vec<&str> = self.service_names().collect();
-        services.sort_unstable();
-        let name = if services.is_empty() {
-            "router".to_owned()
-        } else {
-            services.join(",")
-        };
-        let config = self.server_config();
-        let mut dispatches = Vec::with_capacity(listeners.len());
-        for _ in 0..listeners.len() {
-            let mut shard = self.clone();
-            shard.channelz =
-                Some(crate::channelz::Registry::global_shared().register_server(name.clone()));
-            dispatches.push(Arc::new(shard));
-        }
-        serve_per_core_shards(dispatches, config, listeners, shutdown, tls).await
-    }
 }
 
 /// Create the optional RPC budget once per serving invocation.
