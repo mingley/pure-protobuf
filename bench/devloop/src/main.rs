@@ -476,7 +476,8 @@ fn usage() -> String {
      \x20 devloop run [--cells a,b] [--iters N] [--repeats N] [--out FILE]\n\
      \x20 devloop compare --baseline FILE [--current FILE] [--rpc] [--budget FILE]\n\
      \x20 devloop sizes\n\
-     \x20 devloop scheduler-check\n"
+     \x20 devloop scheduler-check\n\
+     \x20 devloop map-transports [--iters N]\n"
         .to_owned()
 }
 
@@ -2871,6 +2872,18 @@ fn main() {
         "compare" => cmd_compare(&args[2..]),
         "sizes" => blob::print_sizes(),
         "scheduler-check" => scheduler_rpc::run(),
+        "map-transports" => {
+            let iters = match &args[2..] {
+                [] => Some(0),
+                [flag, n] if flag == "--iters" => n.parse::<u64>().ok(),
+                _ => None,
+            };
+            let Some(iters) = iters else {
+                eprint!("{}", usage());
+                std::process::exit(2);
+            };
+            println!("{}", adoption_rpc::map_transports::compare(iters));
+        }
         _ => {
             eprint!("{}", usage());
             std::process::exit(2);

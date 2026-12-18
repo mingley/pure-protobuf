@@ -30,12 +30,18 @@ fn entry(value: MapHeavy) -> Value {
     json!({"prost": hex(&prost), "pbrs": hex(&native)})
 }
 
+/// The original, default-valued fixture for diagnostics at a fixed codec.
+/// The four-profile RPC comparison uses [`Inputs::prepare`] instead.
+pub fn original_map_pair(entries: usize) -> Pair<native::MapHeavy, MapHeavy> {
+    prepare(maps(entries))
+}
+
 /// Compare both fixture families and show isolated wire examples. No timing.
 pub fn map_default_report() -> Value {
     let fixtures = [8, 64, 512].map(|n| {
         json!({
             "specimen": format!("maps.n{n}"),
-            "original": prepare(maps(n)).report(),
+            "original": original_map_pair(n).report(),
             "current": Inputs::prepare(Specimen::Maps(n)).report(),
         })
     });

@@ -20,6 +20,8 @@ use tonic::{
     codegen::{BoxFuture, http},
 };
 
+pub(crate) mod map_transports;
+
 const UNARY: &str = "/adoption.Echo/Unary";
 const STREAM: &str = "/adoption.Echo/ServerStream";
 
@@ -261,22 +263,26 @@ fn specimen(id: &str) -> Specimen {
         .specimen
 }
 
-struct Iterations {
+struct Run {
+    tonic: bool,
+    streaming: bool,
     warmup: u64,
     measured: u64,
 }
 
-async fn run_typed<M: BenchMessage>(
-    id: &str,
+async fn run_typed<M: BenchMessage, R>(
+    run: Run,
     message: M,
     checksum: u64,
-    input_wire_fingerprint: String,
-    input_wire_bytes: usize,
     validate: impl Fn(&M),
-    iterations: Iterations,
-) {
-    let tonic = id.starts_with("rpc.adoption.tonic_");
-    let streaming = id.ends_with(".server_stream");
+    report: impl FnOnce(u64, u64, std::time::Duration) -> R,
+) -> R {
+    let Run {
+        tonic,
+        streaming,
+        warmup,
+        measured,
+    } = run;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let (native, tonic_client, server) = if tonic {
@@ -389,7 +395,7 @@ async fn run_typed<M: BenchMessage>(
         Some(&validate),
     )
     .await;
-    for _ in 0..iterations.warmup {
+    for _ in 0..warmup {
         black_box(
             call(
                 &native,
@@ -405,7 +411,7 @@ async fn run_typed<M: BenchMessage>(
     let guard = AllocGuard::arm();
     let start = Instant::now();
     let mut sink = 0u64;
-    for _ in 0..iterations.measured {
+    for _ in 0..measured {
         sink = sink.wrapping_add(
             call(
                 &native,
@@ -421,23 +427,12 @@ async fn run_typed<M: BenchMessage>(
     let wall = start.elapsed();
     let (allocs, bytes) = guard.totals();
     drop(guard);
-    eprintln!(
-        "__CHILD__ {}",
-        child_json_with_input_bytes(
-            id,
-            iterations.measured,
-            allocs,
-            bytes,
-            wall,
-            Some(input_wire_fingerprint),
-            Some(input_wire_bytes as u64),
-        )
-    );
+    let result = report(allocs, bytes, wall);
     black_box(sink);
-    // Processes are not retained after a cell; server shutdown is outside
-    // the measured window and awaits termination of our accept task.
+    // Stop the accept task outside the measured window.
     server.abort();
     let _ = server.await;
+    result
 }
 
 async fn run_pair<N, P>(id: &str, pair: Pair<N, P>, iters: u64, warmup: u64)
@@ -448,36 +443,47 @@ where
 {
     pair.assert_equal_wire_work();
     eprintln!("__QUALIFICATION__ {}", pair_report(&pair));
+    let run = Run {
+        tonic: id.starts_with("rpc.adoption.tonic_"),
+        streaming: id.ends_with(".server_stream"),
+        warmup,
+        measured: iters,
+    };
+    let report = |allocs, bytes, wall| {
+        eprintln!(
+            "__CHILD__ {}",
+            child_json_with_input_bytes(
+                id,
+                iters,
+                allocs,
+                bytes,
+                wall,
+                Some(pair.input_wire_fingerprint.clone()),
+                Some(pair.bytes as u64),
+            )
+        );
+    };
     if id.starts_with("rpc.adoption.native_pbrs.") || id.starts_with("rpc.adoption.tonic_pbrs.") {
         run_typed(
-            id,
+            run,
             pair.native.clone(),
             pair.checksum,
-            pair.input_wire_fingerprint.clone(),
-            pair.bytes,
             |response| pair.validate_native(response),
-            Iterations {
-                warmup,
-                measured: iters,
-            },
+            report,
         )
         .await;
     } else {
         run_typed(
-            id,
+            run,
             pbrs_grpc::codec::prost::Message(pair.prost.clone()),
             pair.checksum,
-            pair.input_wire_fingerprint.clone(),
-            pair.bytes,
             |response| pair.validate_prost(&response.0),
-            Iterations {
-                warmup,
-                measured: iters,
-            },
+            report,
         )
         .await;
     }
 }
+
 fn pair_report<N, P>(pair: &Pair<N, P>) -> serde_json::Value {
     serde_json::json!({
         "request_bytes": pair.bytes, "response_bytes": pair.bytes,

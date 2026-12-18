@@ -223,6 +223,36 @@ pbrs encoding. This check leaves both workload inventories unchanged.
   The [annotated examples](../../../docs/decisions/map-entry-wire-parity.md#which-bytes-differ)
   also cover empty messages and a oneof explicitly set to `false`.
 
+### Compare transports on the original maps
+
+Use `map-transports` to hold the codec fixed while switching both loopback
+endpoints between native gRPC and Tonic. The original zero key and zero
+value stay in the request. Each of the 12 rows pairs two transports with
+one codec, one map size and one response shape (unary or four replies).
+
+```sh
+cargo test --locked --manifest-path bench/devloop/Cargo.toml \
+  --bin devloop adoption_rpc::map_transports
+cargo build --locked --release --manifest-path bench/devloop/Cargo.toml \
+  --bin devloop --target-dir target/devloop
+target/devloop/release/devloop map-transports
+target/devloop/release/devloop map-transports --iters 100 > map-transports.json
+```
+
+Without `--iters` the command checks real replies and returns `samples: null`.
+With a positive count, each sample gets a fresh two-worker runtime, a
+full-value preflight, 100 warmup calls and the requested number of measured
+calls. The handler and caller read every message and verify its checksum.
+The samples run native, Tonic, Tonic, native. Each reports total elapsed
+nanoseconds, allocations and allocated bytes over the measured calls.
+
+Compare only the transports **within a row**. `input_wire_bytes` and
+`input_wire_fingerprint` identify the common Prost input. `request_bytes`
+and `response_bytes_per_message` give the selected codec's protobuf lengths.
+Map order can vary. The extra four pbrs bytes still exclude these original
+fixtures from the cross-codec comparison below. This diagnostic leaves both
+inventories and all registered cells unchanged.
+
 ### Qualify and measure the RPC matrix
 
 The parent now registers 512 `rpc.adoption` cells. Build its existing release

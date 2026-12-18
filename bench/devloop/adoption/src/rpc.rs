@@ -7,15 +7,15 @@ use serde_json::{Value, json};
 use std::fmt::Debug;
 
 mod defaults;
-pub use defaults::map_default_report;
+pub use defaults::{map_default_report, original_map_pair};
 
 /// Unary returns one complete message; streaming returns four complete messages.
 pub const STREAM_REPLIES: usize = 4;
 
 /// Fully read messages of the same public schema. Encoded lengths can differ.
 ///
-/// Call [`Pair::assert_equal_wire_work`] before timing. Diagnostics keep
-/// both lengths even when a specimen cannot enter a measurement window.
+/// Call [`Pair::assert_equal_wire_work`] before cross-codec timing. Diagnostics
+/// retain both lengths even when a specimen cannot enter the matrix.
 pub struct Pair<N, P> {
     pub native: N,
     pub prost: P,
@@ -84,7 +84,7 @@ where
         assert_eq!(response.encoded_len(), self.bytes);
     }
 
-    /// Unequal byte counts must block timing, even when decoded values agree.
+    /// Unequal byte counts must block cross-codec timing, even for equal values.
     pub fn assert_equal_wire_work(&self) {
         assert_eq!(
             self.native_bytes, self.bytes,
