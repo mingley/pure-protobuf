@@ -862,6 +862,65 @@ fn multiple_retirement_batches_preserve_one_encoded_write_and_flush() {
 }
 
 #[test]
+fn paused_stream_does_not_strand_released_connection_credit() {
+    let (mut streams, mut first, _, mut codec, output) = setup(65_535);
+    let (mut paused, _) = streams
+        .send_request(
+            Request::builder()
+                .uri("http://localhost/paused")
+                .body(())
+                .unwrap(),
+            false,
+            None,
+        )
+        .unwrap();
+    complete(&mut streams, &mut codec).unwrap();
+    output.bytes.lock().unwrap().clear();
+    let mut cx = Context::from_waker(Waker::noop());
+    for (id, response) in [(1, &mut first.opaque), (3, &mut paused.opaque)] {
+        streams
+            .recv_headers(Box::new(frame::Headers::new(
+                StreamId::from(id),
+                frame::Pseudo::response(http::StatusCode::OK),
+                HeaderMap::new(),
+            )))
+            .unwrap();
+        assert!(matches!(response.poll_response(&cx), Poll::Ready(Ok(_))));
+    }
+
+    // Too little credit to advertise until another stream fills the window.
+    streams
+        .recv_data(frame::Data::new(1.into(), Bytes::from_static(b"first")))
+        .unwrap();
+    assert!(matches!(
+        first.opaque.poll_data_released(&cx),
+        Poll::Ready(Some(Ok(_)))
+    ));
+    assert!(matches!(
+        streams.poll_complete(&mut cx, &mut codec, true),
+        Poll::Ready(Ok(()))
+    ));
+    assert!(output.bytes.lock().unwrap().is_empty());
+
+    for len in [16_384, 16_384, 16_384, 16_378] {
+        streams
+            .recv_data(frame::Data::new(3.into(), Bytes::from(vec![0; len])))
+            .unwrap();
+    }
+    assert!(matches!(
+        streams.poll_complete(&mut cx, &mut codec, true),
+        Poll::Ready(Ok(()))
+    ));
+    assert_eq!(paused.opaque.used_recv_capacity(), 65_530);
+    // Exactly one connection WINDOW_UPDATE for the five consumed bytes.
+    assert_eq!(
+        output.bytes.lock().unwrap().as_slice(),
+        &[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 5]
+    );
+    streams.recv_eof(true).unwrap();
+}
+
+#[test]
 fn partial_credit_keeps_owner_and_restores_end_stream_only_on_tail() {
     let (mut streams, mut send, probe, mut codec, output) = setup(16);
     send.send_data(Body::tracked(40, &probe), true).unwrap();

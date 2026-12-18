@@ -1084,6 +1084,13 @@ impl Recv {
         // Update connection level flow control
         self.flow.send_data(sz).map_err(Error::library_go_away)?;
 
+        // Consuming the connection window lowers its update threshold. Credit
+        // released earlier by another stream may now be due, even when this
+        // stream's reader is paused. The driver is already polling this frame.
+        if self.flow.unclaimed_capacity().is_some() {
+            super::clear_buffer_idle(&self.buffer_idle);
+        }
+
         // Track the data as in-flight
         self.in_flight_data += sz;
         Ok(())
