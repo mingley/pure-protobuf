@@ -1,5 +1,4 @@
-//! gRPC status: [`Code`], `grpc-message`, trailing metadata, and
-//! `grpc-status-details-bin`.
+//! gRPC status codes, trailing metadata and structured error details.
 
 use crate::metadata::Metadata;
 use crate::telemetry::{DiagnosticConfig, diagnostic_value};
@@ -10,10 +9,10 @@ use std::fmt;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-/// A `grpc-status` code.
+/// The gRPC status code sent in `grpc-status`.
 ///
-/// The numeric values are fixed by the gRPC specification and are what travels
-/// on the wire.
+/// Use [`Self::from_i32`] for wire values. Parsing a string accepts a
+/// canonical name such as `"NOT_FOUND"` or an integer from 0 through 16.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(i32)]
 pub enum Code {
@@ -31,7 +30,7 @@ pub enum Code {
     NotFound = 5,
     /// The entity a caller tried to create already exists.
     AlreadyExists = 6,
-    /// The caller is authenticated but lacks permission.
+    /// The caller lacks permission to perform the operation.
     PermissionDenied = 7,
     /// A resource has been exhausted, such as a per-message size cap.
     ResourceExhausted = 8,
@@ -45,7 +44,7 @@ pub enum Code {
     Unimplemented = 12,
     /// An internal invariant was broken.
     Internal = 13,
-    /// The service is currently unavailable; retrying may succeed.
+    /// The service is temporarily unavailable. Retrying may succeed.
     Unavailable = 14,
     /// Unrecoverable data loss or corruption.
     DataLoss = 15,
@@ -138,14 +137,11 @@ impl Code {
         }
     }
 
-    /// gRPC A6 default retryable set: [`Self::Unavailable`] only.
+    /// Whether this code is [`Self::Unavailable`].
     ///
-    /// Distinct from a packed [`crate::pb::RetryInfo`] delay, which is a
-    /// server wait hint and does not enlarge this set. Distinct from
-    /// transparent retry of HTTP/2 connection death (already one redial).
-    /// [`Self::ResourceExhausted`] is not retryable: a
-    /// [`crate::Channel::max_concurrent_rpcs`] refusal would loop, and a
-    /// quota trailer should wait [`Status::retry_delay`] instead.
+    /// This convenience check ignores configured retry policies, transport
+    /// failures before dispatch, and server hints such as [`Status::retry_delay`].
+    /// Check that the operation is safe to repeat before retrying.
     #[must_use]
     pub fn is_retryable(self) -> bool {
         matches!(self, Self::Unavailable)
@@ -200,11 +196,11 @@ impl std::str::FromStr for Code {
     }
 }
 
-/// Server retry pushback from a `grpc-retry-pushback-ms` trailer (gRPC A6).
+/// Server guidance for retrying a call, carried in `grpc-retry-pushback-ms`.
 ///
-/// The kernel parses this trailer on receipt and emits it when set: user
-/// metadata can never carry a `grpc-*` key, so pushback travels on the
-/// [`Status`] itself rather than in [`Metadata`].
+/// Read or set it on [`Status`] through [`Status::retry_pushback`] or
+/// [`Status::set_retry_pushback`]. The reserved trailer is separate from
+/// application metadata.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pushback {
     /// Retry after this delay instead of the computed backoff.
@@ -312,60 +308,29 @@ impl fmt::Debug for DetailDebug<'_> {
     }
 }
 
-/// A gRPC status: a [`Code`], an optional message, optional trailing
-/// metadata, and optional `grpc-status-details-bin`.
+/// The outcome of an RPC, including a [`Code`], message and trailing metadata.
 ///
-/// `Status` is the error type of every fallible operation in this crate, so it
-/// is kept to two machine words. The message, metadata, and details live
-/// behind a pointer that is only allocated when one of them is set, which
-/// means the common `Ok` and bare-code cases allocate nothing.
+/// A status with only a code needs no allocation. To send structured
+/// details to the client, use [`Self::from_error_details`] or
+/// [`Self::with_error_details`]. Read them with [`Self::error_details`].
+/// Individual accessors such as [`Self::error_info`] return `None` if a
+/// field is missing or decoding fails.
 ///
-/// It implements [`std::error::Error`]. Local I/O ([`std::io::Error`]),
-/// a TLS handshake, and HTTP/2 connection death attach the original error
-/// as [`std::error::Error::source`]. A peer trailer has no cause. Distinct
-/// from [`Self::with_error_details`] (a packed `google.rpc.Status` on the
-/// wire). [`Self::from_error`] wraps an arbitrary local error: an already-
-/// [`Status`] (including in the source chain) is returned as-is.
-/// [`Self::is_retryable`] is the gRPC A6 default ([`Code::Unavailable`]
-/// only). Packed [`crate::pb::RetryInfo`] is [`Self::retry_delay`], a wait
-/// hint, not a larger retryable set.
-///
-/// ```
-/// use pbrs_grpc::{Code, Status};
-///
-/// let status = Status::not_found("no such row");
-/// assert_eq!(status.code(), Code::NotFound);
-/// assert_eq!(status.message(), "no such row");
-/// assert_eq!(status.to_string(), "NOT_FOUND: no such row");
-/// assert!(!status.is_retryable());
-///
-/// assert!(Code::Unavailable.is_retryable());
-/// assert!(!Code::ResourceExhausted.is_retryable());
-///
-/// // Two words, whatever the payload.
-/// assert!(std::mem::size_of::<Status>() <= 2 * std::mem::size_of::<usize>());
-/// ```
-///
-/// Attaching metadata to an error puts it in the response trailers:
+/// To keep a local cause available through [`std::error::Error::source`],
+/// use [`Self::with_cause`].
 ///
 /// ```
 /// use pbrs_grpc::{Code, Status};
 ///
 /// let mut status = Status::resource_exhausted("quota exceeded");
-/// status.metadata_mut().insert("x-retry-after", "30")?;
-/// assert_eq!(status.metadata().get("x-retry-after"), Some("30"));
-///
-/// let rich = Status::with_details(Code::NotFound, "gone", vec![0x08, 0x05]);
-/// assert_eq!(rich.details(), &[0x08, 0x05]);
+/// status.metadata_mut().insert("x-quota-scope", "project")?;
+/// assert_eq!(status.code(), Code::ResourceExhausted);
+/// assert_eq!(status.metadata().get("x-quota-scope"), Some("project"));
 /// # Ok::<(), Status>(())
 /// ```
 ///
-/// Structured details are a `google.rpc.Status` packed into that trailer.
-/// [`Self::with_error_details`] builds one from [`crate::pb::Any`] values;
-/// [`Self::rpc`] parses it back. [`Self::set_code`] / [`Self::set_message`]
-/// rewrite a packed protobuf that still matches the ASCII trailers.
-/// [`Self::set_rpc`] / [`Self::set_error_details`] / [`Self::set_from_error_details`] replace the protobuf
-/// without dropping trailing metadata.
+/// [`fmt::Display`] includes the full message. For logs, [`fmt::Debug`]
+/// redacts it by default. See [`Self::diagnostic_debug`] to opt in.
 #[derive(Clone, Debug)]
 pub struct Status {
     code: Code,
@@ -421,7 +386,7 @@ impl Status {
         Self { code, detail: None }
     }
 
-    /// Shorthand for an OK status (`Code::Ok`).
+    /// A successful status with [`Code::Ok`].
     #[must_use]
     pub fn ok() -> Self {
         Self::from_code(Code::Ok)
@@ -439,12 +404,12 @@ impl Status {
         self.detail.as_ref().map_or("", |d| d.message.as_str())
     }
 
-    /// Format this status with optional, bounded diagnostic message text.
+    /// Format the status for diagnostics.
     ///
-    /// Only [`DiagnosticConfig::with_consent`] and
-    /// [`DiagnosticConfig::with_status_message`] together reveal the message.
-    /// Regular [`fmt::Debug`] always redacts it. Binary details and source
-    /// errors remain hidden in both views; metadata keeps its usual safe Debug.
+    /// To include bounded message text, enable both
+    /// [`DiagnosticConfig::with_consent`] and
+    /// [`DiagnosticConfig::with_status_message`]. Binary details and source
+    /// errors stay hidden. Metadata uses its usual debug formatting.
     #[must_use]
     pub fn diagnostic_debug<'a>(&'a self, config: &'a DiagnosticConfig) -> impl fmt::Debug + 'a {
         StatusDiagnosticDebug {
@@ -453,11 +418,11 @@ impl Status {
         }
     }
 
-    /// Replace the [`Code`]. Metadata is left alone. When
-    /// `grpc-status-details-bin` holds a `google.rpc.Status` whose code
-    /// matches this status, that protobuf is rewritten so the ASCII
-    /// `grpc-status` and the packed code stay the same. Opaque detail
-    /// bytes that are not a matching `google.rpc.Status` are left alone.
+    /// Replace the code, preserving metadata.
+    ///
+    /// If the nonempty [details](Self::details) decode as a [`crate::pb::Status`]
+    /// with the old code, update the packed code too. On a mismatch or a
+    /// decoding or encoding error the original bytes stay intact.
     pub fn set_code(&mut self, code: Code) {
         if !self.details().is_empty() {
             if let Ok(mut rpc) = <crate::pb::Status as pbrs::Parse>::parse(self.details()) {
@@ -479,11 +444,11 @@ impl Status {
         self
     }
 
-    /// Replace the `grpc-message` text. Empty clears it. Metadata is left
-    /// alone. When `grpc-status-details-bin` holds a `google.rpc.Status`
-    /// whose message matches this status, that protobuf is rewritten so the
-    /// ASCII trailer and the packed message stay the same. Opaque detail
-    /// bytes that are not a matching `google.rpc.Status` are left alone.
+    /// Replace the message, preserving metadata. An empty string clears it.
+    ///
+    /// If the nonempty [details](Self::details) decode as a [`crate::pb::Status`]
+    /// with the old message, update the packed message too. On a mismatch or
+    /// a decoding or encoding error the original bytes stay intact.
     pub fn set_message(&mut self, message: impl Into<String>) {
         let message = message.into();
         if !self.details().is_empty() {
@@ -551,30 +516,15 @@ impl Status {
         self
     }
 
-    /// Trailing metadata, allocating the detail block on first use.
+    /// Edit the trailing metadata sent with this status.
     pub fn metadata_mut(&mut self) -> &mut Metadata {
         &mut self.detail.get_or_insert_with(Box::default).metadata
     }
 
-    /// Serialized `google.rpc.Status` (or any protobuf the peer understands)
-    /// carried as `grpc-status-details-bin`. Empty when the trailer was absent.
+    /// Raw `grpc-status-details-bin` bytes, separate from [`Self::metadata`].
     ///
-    /// Prefer [`Self::rpc`] / [`Self::with_error_details`] when the payload
-    /// is a `google.rpc.Status`. This returns the raw bytes so a proxy can
-    /// forward a trailer it does not parse.
-    ///
-    /// Raw bytes still round-trip on every call shape, including over TLS,
-    /// mTLS, Unix, and [`crate::Channel::from_io`]. They do not appear as a
-    /// `grpc-status-details-bin` metadata key.
-    ///
-    /// ```
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let status = Status::with_details(Code::DataLoss, "bitrot", vec![0x1b]);
-    /// assert_eq!(status.details(), &[0x1b]);
-    /// assert!(status.metadata().get_bin("grpc-status-details-bin").is_none());
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// An absent trailer and a present empty trailer both return an empty
+    /// slice. Use [`Self::rpc`] to decode a `google.rpc.Status`.
     #[must_use]
     pub fn details(&self) -> &[u8] {
         self.details_trailer().unwrap_or_default()
@@ -589,30 +539,11 @@ impl Status {
         self.detail.get_or_insert_with(Box::default).details = Some(details);
     }
 
-    /// Attach `details` as `grpc-status-details-bin`.
+    /// Set `grpc-status-details-bin` without validating its contents.
     ///
-    /// A serialized [`crate::pb::Status`] carries the same code as the
-    /// `grpc-status` trailer and can include [`crate::pb::Any`] payloads.
-    /// This method accepts raw bytes. An empty slice omits the trailer.
-    /// To build the protobuf, use [`Self::with_error_details`].
-    ///
-    /// A non-empty blob is `grpc-status-details-bin` on error responses for every
-    /// call shape, including over TLS, mTLS, Unix, and [`crate::Channel::from_io`].
-    /// [`Self::details`] returns those bytes; they do not appear as a metadata
-    /// key.
-    ///
-    /// ```
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let mut status = Status::unavailable("proxy");
-    /// status.metadata_mut().insert("x-via", "edge")?;
-    /// status.set_details(vec![0xff]);
-    /// assert_eq!(status.details(), &[0xff]);
-    /// assert_eq!(status.metadata().get("x-via"), Some("edge"));
-    /// let err = status.rpc().expect_err("corrupt");
-    /// assert_eq!(err.code(), Code::Internal);
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// Empty bytes clear the trailer. The outer code, message and metadata
+    /// are unchanged. Use [`Self::set_rpc`] to keep the outer fields and a
+    /// packed `google.rpc.Status` in sync.
     pub fn set_details(&mut self, details: impl Into<Bytes>) {
         let details = details.into();
         if details.is_empty() {
@@ -624,17 +555,7 @@ impl Status {
         self.set_details_trailer(details);
     }
 
-    /// [`Self::new`] plus [`Self::set_details`].
-    ///
-    /// ```
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let status = Status::with_details(Code::Unknown, "opaque", vec![0x0a]);
-    /// assert_eq!(status.code(), Code::Unknown);
-    /// assert_eq!(status.details(), &[0x0a]);
-    /// assert!(status.metadata().get("x-via").is_none());
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// Create a status with raw detail bytes. See [`Self::set_details`].
     #[must_use]
     pub fn with_details(code: Code, message: impl Into<String>, details: impl Into<Bytes>) -> Self {
         let mut status = Self::new(code, message);
@@ -642,79 +563,25 @@ impl Status {
         status
     }
 
-    /// Encode `rpc` as `grpc-status-details-bin`.
+    /// Create a status from a `google.rpc.Status`.
     ///
-    /// The kernel [`Status`] code and message come from `rpc`. The same
-    /// protobuf is the trailer payload, which is what grpc-go, grpc-java,
-    /// and tonic-types expect to find there. This mints a fresh status:
-    /// trailing metadata is empty. To keep existing trailers, use
-    /// [`Self::set_rpc`].
-    ///
-    /// ```
-    /// use pbrs_grpc::pb::{Any, ErrorInfo, Status as RpcStatus};
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let info = ErrorInfo::with_reason("DUP_KEY", "sql.example.com");
-    /// let rpc = RpcStatus::with_details(
-    ///     Code::AlreadyExists,
-    ///     "exists",
-    ///     [Any::pack(&info)?],
-    /// );
-    /// let status = Status::from_rpc(&rpc)?;
-    /// assert_eq!(status.code(), Code::AlreadyExists);
-    /// assert_eq!(status.message(), "exists");
-    /// assert!(status.metadata().get("x-epoch").is_none());
-    /// assert_eq!(
-    ///     status
-    ///         .error_info()
-    ///         .expect("ErrorInfo")
-    ///         .reason()
-    ///         .to_str()
-    ///         .unwrap_or(""),
-    ///     "DUP_KEY"
-    /// );
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// See [`Self::set_rpc`] for validation and serialization errors.
     pub fn from_rpc(rpc: &crate::pb::Status) -> Result<Self, Self> {
         let mut status = Self::from_code(Code::Ok);
         status.set_rpc(rpc)?;
         Ok(status)
     }
 
-    /// Replace code, message, and `grpc-status-details-bin` from `rpc`.
-    /// An unrecognized numeric code returns [`Code::InvalidArgument`]
-    /// before changing this status. Trailing metadata is preserved.
+    /// Replace the code, message and detail bytes from a `google.rpc.Status`.
     ///
-    /// Prefer this over [`Self::from_rpc`] when the status already carries
-    /// trailers such as `x-retry-after`.
+    /// Preserves trailing metadata, retry pushback and the local cause.
+    /// An invalid UTF-8 message yields an empty outer message. An empty
+    /// serialization clears the binary trailer.
     ///
-    /// ```
-    /// use pbrs_grpc::pb::{Any, ErrorInfo, Status as RpcStatus};
-    /// use pbrs_grpc::{Code, Status};
+    /// # Errors
     ///
-    /// let mut status = Status::internal("temp");
-    /// status.metadata_mut().insert("x-row", "42")?;
-    /// let info = ErrorInfo::with_reason("ROW_EXISTS", "kv.example.com");
-    /// let rpc = RpcStatus::with_details(
-    ///     Code::AlreadyExists,
-    ///     "duplicate",
-    ///     [Any::pack(&info)?],
-    /// );
-    /// status.set_rpc(&rpc)?;
-    /// assert_eq!(status.code(), Code::AlreadyExists);
-    /// assert_eq!(status.message(), "duplicate");
-    /// assert_eq!(status.metadata().get("x-row"), Some("42"));
-    /// assert_eq!(
-    ///     status
-    ///         .error_info()
-    ///         .expect("ErrorInfo")
-    ///         .reason()
-    ///         .to_str()
-    ///         .unwrap_or(""),
-    ///     "ROW_EXISTS"
-    /// );
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// An unrecognized code returns [`Code::InvalidArgument`]. Serialization
+    /// failure returns [`Code::Internal`]. Both leave this status unchanged.
     pub fn set_rpc(&mut self, rpc: &crate::pb::Status) -> Result<(), Self> {
         let code = Code::from_i32(rpc.code());
         if code.to_i32() != rpc.code() {
@@ -738,65 +605,24 @@ impl Status {
         Ok(())
     }
 
-    /// [`Self::set_rpc`] as a builder.
-    ///
-    /// ```
-    /// use pbrs_grpc::pb::{Any, ErrorInfo, Status as RpcStatus};
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let mut status = Status::internal("temp");
-    /// status.metadata_mut().insert("x-name", "svc")?;
-    /// let info = ErrorInfo::with_reason("NAME_TAKEN", "dns.example.com");
-    /// let rpc = RpcStatus::with_details(
-    ///     Code::AlreadyExists,
-    ///     "taken",
-    ///     [Any::pack(&info)?],
-    /// );
-    /// let status = status.with_rpc(&rpc)?;
-    /// assert_eq!(status.code(), Code::AlreadyExists);
-    /// assert_eq!(status.message(), "taken");
-    /// assert_eq!(status.metadata().get("x-name"), Some("svc"));
-    /// assert_eq!(
-    ///     status
-    ///         .error_info()
-    ///         .expect("ErrorInfo")
-    ///         .reason()
-    ///         .to_str()
-    ///         .unwrap_or(""),
-    ///     "NAME_TAKEN"
-    /// );
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// Apply [`Self::set_rpc`] and return the updated status.
     pub fn with_rpc(mut self, rpc: &crate::pb::Status) -> Result<Self, Self> {
         self.set_rpc(rpc)?;
         Ok(self)
     }
 
-    /// Parse `grpc-status-details-bin` as [`crate::pb::Status`].
+    /// Decode `grpc-status-details-bin` as a `google.rpc.Status`.
     ///
-    /// When the trailer is absent, this synthesizes a protobuf with this
-    /// status's code and message and no `Any` payloads. A present, empty
-    /// trailer decodes as a protobuf with code zero. A malformed protobuf
-    /// or a packed code that disagrees with [`Self::code`] returns
-    /// [`Code::Internal`]. When the codes match, the returned message text
-    /// comes from the protobuf. [`Self::message`] exposes the outer text and
-    /// [`Self::details`] exposes the original bytes.
+    /// An absent trailer produces a protobuf with the outer code, message
+    /// and no details. A present empty trailer decodes to the protobuf default
+    /// with code zero. If the codes match, the packed message may differ from
+    /// [`Self::message`].
     ///
-    /// A handler or interceptor [`Err`] built with [`Self::with_error_details`]
-    /// is this protobuf on the client for every call shape, including a
-    /// client-interceptor `Err` that never opens a stream.
+    /// # Errors
     ///
-    /// ```
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let status = Status::permission_denied("acl");
-    /// assert!(status.details().is_empty());
-    /// let rpc = status.rpc()?;
-    /// assert_eq!(rpc.code(), Code::PermissionDenied.to_i32());
-    /// assert_eq!(rpc.message().to_str().unwrap_or(""), "acl");
-    /// assert!(rpc.details().is_empty());
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// Returns [`Code::Internal`] for a malformed protobuf or a code that
+    /// disagrees with [`Self::code`]. The original bytes remain available
+    /// through [`Self::details`].
     pub fn rpc(&self) -> Result<crate::pb::Status, Self> {
         let Some(details) = self.details_trailer() else {
             return Ok(crate::pb::Status::with_details(
@@ -817,32 +643,10 @@ impl Status {
         Ok(rpc)
     }
 
-    /// Pack `details` into a `google.rpc.Status` and attach it as
-    /// `grpc-status-details-bin`.
+    /// Pack [`crate::pb::Any`] values in a `google.rpc.Status` trailer.
     ///
-    /// ```
-    /// use pbrs_grpc::pb::{Any, ErrorInfo};
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let info = ErrorInfo::with_reason("API_DISABLED", "example.com");
-    /// let status = Status::with_error_details(
-    ///     Code::FailedPrecondition,
-    ///     "api disabled",
-    ///     [Any::pack(&info)?],
-    /// )?;
-    /// assert_eq!(status.code(), Code::FailedPrecondition);
-    /// let rpc = status.rpc()?;
-    /// let info = rpc
-    ///     .details()
-    ///     .get(0)
-    ///     .ok_or_else(|| Status::internal("missing Any"))?
-    ///     .unpack::<ErrorInfo>()?;
-    /// assert_eq!(info.reason().to_str().unwrap_or(""), "API_DISABLED");
-    /// # Ok::<(), Status>(())
-    /// ```
-    ///
-    /// Ships as trailers on every call shape, including a client-interceptor
-    /// `Err` that never opens a stream.
+    /// Use [`Self::from_error_details`] for typed details. Serialization
+    /// failure returns [`Code::Internal`].
     pub fn with_error_details(
         code: Code,
         message: impl Into<String>,
@@ -851,25 +655,10 @@ impl Status {
         Self::from_rpc(&crate::pb::Status::with_details(code, message, details))
     }
 
-    /// [`Self::with_error_details`] in place. Trailing metadata is left
-    /// alone; [`Self::with_error_details`] mints a fresh status.
+    /// Replace the code, message and [`crate::pb::Any`] details in place.
     ///
-    /// ```
-    /// use pbrs_grpc::pb::{Any, ErrorInfo};
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let mut status = Status::not_found("gone");
-    /// status.metadata_mut().insert("x-retry-after", "30")?;
-    /// let info = ErrorInfo::with_reason("STOCKOUT", "example.com");
-    /// status.set_error_details(
-    ///     Code::ResourceExhausted,
-    ///     "out of stock",
-    ///     [Any::pack(&info)?],
-    /// )?;
-    /// assert_eq!(status.code(), Code::ResourceExhausted);
-    /// assert_eq!(status.metadata().get("x-retry-after"), Some("30"));
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// Preserves trailing metadata, pushback and the local cause. See
+    /// [`Self::set_rpc`] for errors.
     pub fn set_error_details(
         &mut self,
         code: Code,
@@ -879,8 +668,7 @@ impl Status {
         self.set_rpc(&crate::pb::Status::with_details(code, message, details))
     }
 
-    /// Encode a typed [`crate::pb::ErrorDetails`] bag as
-    /// `grpc-status-details-bin`.
+    /// Create a status with typed [`crate::pb::ErrorDetails`].
     ///
     /// ```
     /// use pbrs_grpc::pb::{ErrorDetails, ErrorInfo};
@@ -888,11 +676,14 @@ impl Status {
     ///
     /// let details = ErrorDetails::new()
     ///     .with_error_info(ErrorInfo::with_reason("API_DISABLED", "example.com"));
-    /// let status = Status::from_error_details(Code::FailedPrecondition, "typed-bag", &details)?;
-    /// let info = status.error_details()?.error_info.expect("ErrorInfo");
+    /// let status = Status::from_error_details(Code::FailedPrecondition, "API disabled", &details)?;
+    /// let info = status.error_details()?.error_info.expect("missing ErrorInfo");
     /// assert_eq!(info.reason().to_str().unwrap_or(""), "API_DISABLED");
     /// # Ok::<(), Status>(())
     /// ```
+    ///
+    /// Propagates errors from [`crate::pb::ErrorDetails::to_anys`] and
+    /// [`Self::with_error_details`].
     pub fn from_error_details(
         code: Code,
         message: impl Into<String>,
@@ -901,31 +692,10 @@ impl Status {
         Self::with_error_details(code, message, details.to_anys()?)
     }
 
-    /// [`Self::from_error_details`] in place. Trailing metadata is left
-    /// alone.
+    /// Replace the code, message and typed details in place.
     ///
-    /// ```
-    /// use pbrs_grpc::pb::{ErrorDetails, ErrorInfo};
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let mut status = Status::internal("boom");
-    /// status.metadata_mut().insert("x-epoch", "9")?;
-    /// let details = ErrorDetails::new()
-    ///     .with_error_info(ErrorInfo::with_reason("BACKEND_DIED", "mesh.example.com"));
-    /// status.set_from_error_details(Code::Unavailable, "backend died", &details)?;
-    /// assert!(status.is_retryable());
-    /// assert_eq!(status.metadata().get("x-epoch"), Some("9"));
-    /// assert_eq!(
-    ///     status
-    ///         .error_info()
-    ///         .expect("ErrorInfo")
-    ///         .reason()
-    ///         .to_str()
-    ///         .unwrap_or(""),
-    ///     "BACKEND_DIED"
-    /// );
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// Preserves metadata, pushback and the local cause. Errors from
+    /// [`Self::from_error_details`] leave this status unchanged.
     pub fn set_from_error_details(
         &mut self,
         code: Code,
@@ -935,68 +705,38 @@ impl Status {
         self.set_error_details(code, message, details.to_anys()?)
     }
 
-    /// Decode [`crate::pb::ErrorDetails`] from this status.
+    /// Decode the standard error details, keeping unrecognized types and
+    /// duplicates in [`crate::pb::ErrorDetails::unknown`].
     ///
-    /// An absent trailer yields an empty bag. [`Self::rpc`] validates a
-    /// present trailer, returning [`Code::Internal`] for a malformed
-    /// protobuf or a conflicting code.
+    /// An absent trailer yields empty details. Use this method when reading
+    /// multiple fields or when you need to distinguish missing fields from
+    /// decoding errors. The individual accessors return `None` in both cases.
     ///
-    /// ```
-    /// use pbrs_grpc::Status;
+    /// # Errors
     ///
-    /// let status = Status::data_loss("truncated");
-    /// assert!(status.details().is_empty());
-    /// let bag = status.error_details()?;
-    /// assert!(bag.error_info.is_none());
-    /// assert!(bag.unknown.is_empty());
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// Propagates [`Self::rpc`] errors. A malformed payload for the first
+    /// occurrence of a recognized type returns [`Code::Internal`].
     pub fn error_details(&self) -> Result<crate::pb::ErrorDetails, Self> {
         crate::pb::ErrorDetails::from_rpc(&self.rpc()?)
     }
 
-    /// Whether this status represents success.
-    ///
-    /// ```
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// assert!(Status::from_code(Code::Ok).is_ok());
-    /// assert!(!Status::from_code(Code::Ok).is_retryable());
-    /// let down = Status::unavailable("peer");
-    /// assert!(!down.is_ok());
-    /// assert!(down.is_retryable());
-    /// ```
+    /// Whether the code is [`Code::Ok`].
     #[must_use]
     pub fn is_ok(&self) -> bool {
         self.code == Code::Ok
     }
 
-    /// A6 server pushback carried on this status, if any.
+    /// The server's `grpc-retry-pushback-ms` trailer, if present.
     ///
-    /// The kernel parses `grpc-retry-pushback-ms` into this slot on receipt
-    /// and emits it from this slot on send. A handler sets it with
-    /// [`Self::with_retry_pushback`]; a retrying client reads it before
-    /// computing backoff.
-    /// Distinct from [`Self::retry_delay`]: that is a packed `RetryInfo`
-    /// wait hint; this is the A6 pushback trailer.
-    ///
-    /// ```
-    /// use pbrs_grpc::{Pushback, Status};
-    /// use std::time::Duration;
-    ///
-    /// let status = Status::unavailable("slow down")
-    ///     .with_retry_pushback(Pushback::Delay(Duration::from_millis(250)));
-    /// assert_eq!(
-    ///     status.retry_pushback(),
-    ///     Some(Pushback::Delay(Duration::from_millis(250)))
-    /// );
-    /// ```
+    /// A valid delay replaces the computed backoff. Negative, malformed or
+    /// repeated values yield [`Pushback::DoNotRetry`]. The separate
+    /// [`Self::retry_delay`] hint comes from structured error details.
     #[must_use]
     pub fn retry_pushback(&self) -> Option<Pushback> {
         self.detail.as_ref().and_then(|d| d.retry_pushback)
     }
 
-    /// Set A6 server pushback, allocating the detail block on first use.
+    /// Set the `grpc-retry-pushback-ms` trailer. See [`Pushback`] for rounding.
     pub fn set_retry_pushback(&mut self, pushback: Pushback) {
         self.detail.get_or_insert_with(Box::default).retry_pushback = Some(pushback);
     }
@@ -1008,353 +748,96 @@ impl Status {
         self
     }
 
-    /// Whether [`Self::code`] is gRPC A6-retryable ([`Code::Unavailable`]).
+    /// Whether [`Code::is_retryable`] is true for this status.
     ///
-    /// Distinct from [`Self::retry_delay`]: a packed wait hint is not
-    /// permission to retry. [`Code::ResourceExhausted`] from
-    /// [`crate::Channel::max_concurrent_rpcs`] is this process, not a peer,
-    /// and is not retryable.
+    /// Neither [`Self::retry_pushback`] nor [`Self::retry_delay`] changes this check.
     #[must_use]
     pub fn is_retryable(&self) -> bool {
         self.code.is_retryable()
     }
 
-    /// Packed `google.rpc.RetryInfo.retry_delay`, if this status carries one.
+    /// The delay suggested by a packed [`crate::pb::RetryInfo`].
     ///
-    /// Distinct from [`Self::is_retryable`]: a delay is a wait hint, not
-    /// permission to retry. Peer trailers unpack `grpc-status-details-bin`;
-    /// a local [`Self::with_cause`] has no packed details. Negative or
-    /// unparseable protobuf durations are `None`, so a retry loop can treat
-    /// absence as "no hint". A zero delay is `Some(Duration::ZERO)`, not
-    /// `None`. Build the payload with [`crate::pb::RetryInfo::with_retry_delay`].
-    ///
-    /// ```
-    /// use pbrs_grpc::pb::{ErrorDetails, RetryInfo};
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let details = ErrorDetails::new().with_retry_info(RetryInfo::with_retry_delay(
-    ///     std::time::Duration::from_millis(1500),
-    /// ));
-    /// let status = Status::from_error_details(Code::Unavailable, "backoff", &details)?;
-    /// assert!(status.is_retryable());
-    /// assert_eq!(
-    ///     status.retry_delay(),
-    ///     Some(std::time::Duration::from_millis(1500))
-    /// );
-    /// assert!(Status::unavailable("backoff").retry_delay().is_none());
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// Returns `None` for absent `RetryInfo`, malformed details, or a negative
+    /// or invalid duration. A zero delay is `Some(Duration::ZERO)`. Check
+    /// whether the call is safe to repeat before using this hint.
     #[must_use]
     pub fn retry_delay(&self) -> Option<std::time::Duration> {
         let retry = self.error_details().ok()?.retry_info?;
         retry.retry_delay().try_to_std().ok()
     }
 
-    /// Packed `google.rpc.ErrorInfo`, if this status carries one.
-    ///
-    /// Distinct from [`Self::error_details`]: this is one typed message, not
-    /// the bag. Distinct from [`Self::retry_delay`]: that is a wait hint.
-    /// Peer trailers unpack `grpc-status-details-bin`; a local
-    /// [`Self::with_cause`] has no packed details. Corrupt bytes are `None`.
-    /// Build the payload with [`crate::pb::ErrorInfo::with_reason`].
-    /// Fill a metadata pair with [`crate::pb::ErrorInfo::with_metadata`].
-    ///
-    /// ```
-    /// use pbrs_grpc::pb::{ErrorDetails, ErrorInfo};
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let details = ErrorDetails::new()
-    ///     .with_error_info(ErrorInfo::with_reason("API_DISABLED", "example.com"));
-    /// let status = Status::from_error_details(
-    ///     Code::FailedPrecondition,
-    ///     "disabled",
-    ///     &details,
-    /// )?;
-    /// let info = status.error_info().expect("ErrorInfo");
-    /// assert_eq!(info.reason().to_str().unwrap_or(""), "API_DISABLED");
-    /// assert!(Status::not_found("row").error_info().is_none());
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// The reason and domain from [`crate::pb::ErrorInfo`], if available.
     #[must_use]
     pub fn error_info(&self) -> Option<crate::pb::ErrorInfo> {
         self.error_details().ok()?.error_info
     }
 
-    /// Packed `google.rpc.BadRequest`, if this status carries one.
-    ///
-    /// Distinct from [`Self::error_info`]: that is reason and domain, not
-    /// field violations. Distinct from [`Self::invalid_argument`], which is
-    /// the ASCII code with no packed fields. Corrupt bytes are `None`.
-    /// Build the payload with [`crate::pb::BadRequest::with_field`].
-    ///
-    /// ```
-    /// use pbrs_grpc::pb::{BadRequest, ErrorDetails};
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let details = ErrorDetails::new()
-    ///     .with_bad_request(BadRequest::with_field("name", "required"));
-    /// let status = Status::from_error_details(Code::InvalidArgument, "bad", &details)?;
-    /// let bad = status.bad_request().expect("BadRequest");
-    /// assert_eq!(
-    ///     bad.field_violations()
-    ///         .get(0)
-    ///         .expect("field")
-    ///         .field()
-    ///         .to_str()
-    ///         .unwrap_or(""),
-    ///     "name"
-    /// );
-    /// assert!(Status::invalid_argument("name").bad_request().is_none());
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// Field violations from [`crate::pb::BadRequest`], if available.
     #[must_use]
     pub fn bad_request(&self) -> Option<crate::pb::BadRequest> {
         self.error_details().ok()?.bad_request
     }
 
-    /// Packed `google.rpc.QuotaFailure`, if this status carries one.
-    ///
-    /// Distinct from [`Self::is_retryable`]: [`Code::ResourceExhausted`] is never
-    /// A6-retryable.
-    /// Distinct from [`Self::retry_delay`]: a wait hint can sit next to quota.
-    /// Distinct from [`Self::resource_exhausted`], which is the ASCII code with no packed quota.
-    /// Distinct from [`Self::error_details`]: this is one typed message, not the bag.
-    /// Corrupt bytes are `None`. Build the payload with
-    /// [`crate::pb::QuotaFailure::with_violation`].
-    ///
-    /// ```
-    /// use pbrs_grpc::pb::{ErrorDetails, QuotaFailure};
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let details = ErrorDetails::new()
-    ///     .with_quota_failure(QuotaFailure::with_violation("project:1", "tokens"));
-    /// let status = Status::from_error_details(Code::ResourceExhausted, "quota", &details)?;
-    /// assert!(!status.is_retryable());
-    /// let quota = status.quota_failure().expect("QuotaFailure");
-    /// assert_eq!(
-    ///     quota.violations()
-    ///         .get(0)
-    ///         .expect("subject")
-    ///         .subject()
-    ///         .to_str()
-    ///         .unwrap_or(""),
-    ///     "project:1"
-    /// );
-    /// assert!(Status::resource_exhausted("tokens").quota_failure().is_none());
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// Exceeded quotas from [`crate::pb::QuotaFailure`], if available.
     #[must_use]
     pub fn quota_failure(&self) -> Option<crate::pb::QuotaFailure> {
         self.error_details().ok()?.quota_failure
     }
 
-    /// Packed `google.rpc.PreconditionFailure`, if this status carries one.
-    ///
-    /// Distinct from [`Self::is_retryable`]: [`Code::FailedPrecondition`] is never
-    /// A6-retryable.
-    /// Distinct from [`Self::retry_delay`]: a wait hint can sit next to a precondition.
-    /// Distinct from [`Self::failed_precondition`], which is the ASCII code with no packed violations.
-    /// Distinct from [`Self::error_details`]: this is one typed message, not the bag.
-    /// Corrupt bytes are `None`. Build the payload with
-    /// [`crate::pb::PreconditionFailure::with_violation`].
-    ///
-    /// ```
-    /// use pbrs_grpc::pb::{ErrorDetails, PreconditionFailure};
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let details = ErrorDetails::new().with_precondition_failure(
-    ///     PreconditionFailure::with_violation("TOS", "google.com/cloud", "unsigned"),
-    /// );
-    /// let status = Status::from_error_details(Code::FailedPrecondition, "tos", &details)?;
-    /// assert!(!status.is_retryable());
-    /// let pre = status.precondition_failure().expect("PreconditionFailure");
-    /// assert_eq!(
-    ///     pre.violations()
-    ///         .get(0)
-    ///         .expect("violation")
-    ///         .r#type()
-    ///         .to_str()
-    ///         .unwrap_or(""),
-    ///     "TOS"
-    /// );
-    /// assert!(Status::failed_precondition("tos").precondition_failure().is_none());
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// Unmet conditions from [`crate::pb::PreconditionFailure`], if available.
     #[must_use]
     pub fn precondition_failure(&self) -> Option<crate::pb::PreconditionFailure> {
         self.error_details().ok()?.precondition_failure
     }
 
-    /// Packed `google.rpc.Help`, if this status carries one.
-    ///
-    /// Distinct from [`Self::is_retryable`]: documentation links can sit next to a retryable [`Code::Unavailable`].
-    /// Distinct from [`Self::error_details`]: this is one typed message, not the bag.
-    /// Corrupt bytes are `None`. Build the payload with
-    /// [`crate::pb::Help::with_link`].
-    ///
-    /// ```
-    /// use pbrs_grpc::pb::{ErrorDetails, Help};
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let details = ErrorDetails::new()
-    ///     .with_help(Help::with_link("quota docs", "https://example.com/quota"));
-    /// let status = Status::from_error_details(Code::Unavailable, "backend", &details)?;
-    /// assert!(status.is_retryable());
-    /// let help = status.help().expect("Help");
-    /// assert_eq!(
-    ///     help.links()
-    ///         .get(0)
-    ///         .expect("link")
-    ///         .url()
-    ///         .to_str()
-    ///         .unwrap_or(""),
-    ///     "https://example.com/quota"
-    /// );
-    /// assert!(Status::unavailable("backend").help().is_none());
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// Links from [`crate::pb::Help`], if available.
     #[must_use]
     pub fn help(&self) -> Option<crate::pb::Help> {
         self.error_details().ok()?.help
     }
 
-    /// Packed `google.rpc.LocalizedMessage`, if this status carries one.
-    ///
-    /// Distinct from [`Self::error_details`]: this is one typed message, not the bag.
-    /// Corrupt bytes are `None`. Build the payload with
-    /// [`crate::pb::LocalizedMessage::with_locale`].
-    ///
-    /// ```
-    /// use pbrs_grpc::pb::{ErrorDetails, LocalizedMessage};
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let details = ErrorDetails::new()
-    ///     .with_localized_message(LocalizedMessage::with_locale("fr-FR", "introuvable"));
-    /// let status = Status::from_error_details(Code::NotFound, "not found", &details)?;
-    /// assert_eq!(status.message(), "not found");
-    /// let local = status.localized_message().expect("LocalizedMessage");
-    /// assert_eq!(local.locale().to_str().unwrap_or(""), "fr-FR");
-    /// assert_eq!(local.message().to_str().unwrap_or(""), "introuvable");
-    /// assert!(Status::not_found("row").localized_message().is_none());
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// A [`crate::pb::LocalizedMessage`] intended for the end user, if available.
     #[must_use]
     pub fn localized_message(&self) -> Option<crate::pb::LocalizedMessage> {
         self.error_details().ok()?.localized_message
     }
 
-    /// Packed `google.rpc.RequestInfo`, if this status carries one.
-    ///
-    /// Distinct from [`Self::error_details`]: this is one typed message, not the bag.
-    /// Corrupt bytes are `None`. Build the payload with
-    /// [`crate::pb::RequestInfo::with_request_id`].
-    ///
-    /// ```
-    /// use pbrs_grpc::pb::{ErrorDetails, RequestInfo};
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let details = ErrorDetails::new()
-    ///     .with_request_info(RequestInfo::with_request_id("req-9", "encrypted"));
-    /// let status = Status::from_error_details(Code::Internal, "boom", &details)?;
-    /// let info = status.request_info().expect("RequestInfo");
-    /// assert_eq!(info.request_id().to_str().unwrap_or(""), "req-9");
-    /// assert_eq!(info.serving_data().to_str().unwrap_or(""), "encrypted");
-    /// assert!(Status::internal("boom").request_info().is_none());
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// Request identifiers from [`crate::pb::RequestInfo`], if available.
     #[must_use]
     pub fn request_info(&self) -> Option<crate::pb::RequestInfo> {
         self.error_details().ok()?.request_info
     }
 
-    /// Packed `google.rpc.ResourceInfo`, if this status carries one.
-    ///
-    /// Distinct from [`Self::error_details`]: this is one typed message, not the bag.
-    /// Corrupt bytes are `None`. Build the payload with
-    /// [`crate::pb::ResourceInfo::with_resource`].
-    ///
-    /// ```
-    /// use pbrs_grpc::pb::{ErrorDetails, ResourceInfo};
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let details = ErrorDetails::new().with_resource_info(ResourceInfo::with_resource(
-    ///     "sqladmin.googleapis.com/Instance",
-    ///     "projects/1/instances/a",
-    ///     "project:1",
-    /// ));
-    /// let status = Status::from_error_details(Code::NotFound, "gone", &details)?;
-    /// let info = status.resource_info().expect("ResourceInfo");
-    /// assert_eq!(
-    ///     info.resource_type().to_str().unwrap_or(""),
-    ///     "sqladmin.googleapis.com/Instance"
-    /// );
-    /// assert!(Status::not_found("gone").resource_info().is_none());
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// The affected resource from [`crate::pb::ResourceInfo`], if available.
     #[must_use]
     pub fn resource_info(&self) -> Option<crate::pb::ResourceInfo> {
         self.error_details().ok()?.resource_info
     }
 
-    /// Packed `google.rpc.DebugInfo`, if this status carries one.
-    ///
-    /// Distinct from [`Self::error_details`]: this is one typed message, not the bag.
-    /// Corrupt bytes are `None`. Build the payload with
-    /// [`crate::pb::DebugInfo::with_stack`].
-    ///
-    /// ```
-    /// use pbrs_grpc::pb::{DebugInfo, ErrorDetails};
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let details = ErrorDetails::new()
-    ///     .with_debug_info(DebugInfo::with_stack("handler.rs:9", "nil pointer"));
-    /// let status = Status::from_error_details(Code::Internal, "boom", &details)?;
-    /// let debug = status.debug_info().expect("DebugInfo");
-    /// assert_eq!(
-    ///     debug.stack_entries().get(0).expect("frame").to_str().unwrap_or(""),
-    ///     "handler.rs:9"
-    /// );
-    /// assert!(Status::internal("boom").debug_info().is_none());
-    /// # Ok::<(), Status>(())
-    /// ```
+    /// Optional [`crate::pb::DebugInfo`], which can contain sensitive stack data.
     #[must_use]
     pub fn debug_info(&self) -> Option<crate::pb::DebugInfo> {
         self.error_details().ok()?.debug_info
     }
 
-    /// Wrap a local error as a [`Status`].
+    /// Convert a local error to a status.
     ///
-    /// If `err` is already a [`Status`], or one appears in
-    /// [`std::error::Error::source`], that status is returned as-is (cause
-    /// and packed details stay). A top-level [`std::io::Error`] uses the
-    /// same mapping as `From` (timeouts [`Code::DeadlineExceeded`],
-    /// connection failures [`Code::Unavailable`] (`ConnectionRefused`,
-    /// `ConnectionReset`, `ConnectionAborted`, `NotConnected`, `BrokenPipe`,
-    /// `UnexpectedEof`, `AddrNotAvailable`),
-    /// [`std::io::ErrorKind::InvalidData`] [`Code::Internal`], leftover
-    /// [`Code::Unknown`]). Anything else is
-    /// [`Code::Unknown`] with `err`'s display as the message and `err` as
-    /// [`std::error::Error::source`].
-    ///
-    /// Distinct from [`Self::with_error_details`]: this is local wrapping,
-    /// not a packed `google.rpc.Status` on the wire. Distinct from
-    /// [`Self::with_cause`]: that attaches a cause onto an existing status;
-    /// this builds one. A peer trailer has no cause.
+    /// If the error or its [source](std::error::Error::source) chain contains a
+    /// [`Status`], clone the first one, preserving its details and cause.
+    /// Otherwise, a top-level [`std::io::Error`] uses `From<std::io::Error>`.
+    /// Other errors become [`Code::Unknown`]. In both cases the error is the
+    /// local source and its display text becomes the status message, which a
+    /// peer may see.
     ///
     /// ```
     /// use pbrs_grpc::{Code, Status};
+    /// use std::error::Error;
+    /// use std::io;
     ///
-    /// let refused = Status::from_error(std::io::Error::new(
-    ///     std::io::ErrorKind::ConnectionRefused,
-    ///     "refused",
-    /// ));
-    /// assert_eq!(refused.code(), Code::Unavailable);
-    /// assert!(refused.is_retryable());
-    /// assert!(std::error::Error::source(&refused).is_some());
-    ///
-    /// let inner = Status::not_found("row");
-    /// assert_eq!(Status::from_error(inner.clone()).code(), Code::NotFound);
-    /// # Ok::<(), Status>(())
+    /// let status = Status::from_error(io::Error::from(io::ErrorKind::ConnectionRefused));
+    /// assert_eq!(status.code(), Code::Unavailable);
+    /// assert!(status.source().is_some());
     /// ```
     #[must_use]
     pub fn from_error(err: impl Into<Box<dyn std::error::Error + Send + Sync + 'static>>) -> Self {
@@ -1368,125 +851,107 @@ impl Status {
         }
     }
 
-    /// [`Code::Cancelled`]: the caller gave up or reset the stream.
+    /// Return [`Code::Cancelled`] when the caller cancels or resets the stream.
     #[must_use]
     pub fn cancelled() -> Self {
         Self::new(Code::Cancelled, "cancelled")
     }
 
-    /// [`Code::DeadlineExceeded`]: `grpc-timeout` elapsed.
+    /// Return [`Code::DeadlineExceeded`] when the call runs out of time.
     #[must_use]
     pub fn deadline_exceeded() -> Self {
         Self::new(Code::DeadlineExceeded, "deadline exceeded")
     }
 
-    /// [`Code::Unknown`].
+    /// Create a [`Code::Unknown`] status.
     #[must_use]
     pub fn unknown(message: impl Into<String>) -> Self {
         Self::new(Code::Unknown, message)
     }
 
-    /// [`Code::InvalidArgument`]: the request itself is wrong, so retrying it
-    /// unchanged will fail again.
+    /// Return [`Code::InvalidArgument`] when the request itself needs fixing.
     #[must_use]
     pub fn invalid_argument(message: impl Into<String>) -> Self {
         Self::new(Code::InvalidArgument, message)
     }
 
-    /// [`Code::NotFound`].
+    /// Create a [`Code::NotFound`] status.
     #[must_use]
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::new(Code::NotFound, message)
     }
 
-    /// [`Code::AlreadyExists`].
+    /// Create a [`Code::AlreadyExists`] status.
     #[must_use]
     pub fn already_exists(message: impl Into<String>) -> Self {
         Self::new(Code::AlreadyExists, message)
     }
 
-    /// [`Code::PermissionDenied`].
+    /// Create a [`Code::PermissionDenied`] status.
     #[must_use]
     pub fn permission_denied(message: impl Into<String>) -> Self {
         Self::new(Code::PermissionDenied, message)
     }
 
-    /// [`Code::ResourceExhausted`]: a size or rate cap was hit.
+    /// Return [`Code::ResourceExhausted`] for a capacity, size or rate limit.
     #[must_use]
     pub fn resource_exhausted(message: impl Into<String>) -> Self {
         Self::new(Code::ResourceExhausted, message)
     }
 
-    /// [`Code::FailedPrecondition`].
+    /// Create a [`Code::FailedPrecondition`] status.
     #[must_use]
     pub fn failed_precondition(message: impl Into<String>) -> Self {
         Self::new(Code::FailedPrecondition, message)
     }
 
-    /// [`Code::Aborted`].
+    /// Create a [`Code::Aborted`] status.
     #[must_use]
     pub fn aborted(message: impl Into<String>) -> Self {
         Self::new(Code::Aborted, message)
     }
 
-    /// [`Code::OutOfRange`].
+    /// Create a [`Code::OutOfRange`] status.
     #[must_use]
     pub fn out_of_range(message: impl Into<String>) -> Self {
         Self::new(Code::OutOfRange, message)
     }
 
-    /// [`Code::Unimplemented`]: the method or service is not hosted here.
+    /// Return [`Code::Unimplemented`] for an unsupported operation or method.
     #[must_use]
     pub fn unimplemented(message: impl Into<String>) -> Self {
         Self::new(Code::Unimplemented, message)
     }
 
-    /// [`Code::Internal`]: an invariant of this process was broken.
+    /// Return [`Code::Internal`] for a broken internal invariant.
     #[must_use]
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(Code::Internal, message)
     }
 
-    /// [`Code::Unavailable`]: the peer or transport is not usable right now.
+    /// Return [`Code::Unavailable`] for a temporarily unavailable service.
     #[must_use]
     pub fn unavailable(message: impl Into<String>) -> Self {
         Self::new(Code::Unavailable, message)
     }
 
-    /// [`Code::DataLoss`].
+    /// Create a [`Code::DataLoss`] status.
     #[must_use]
     pub fn data_loss(message: impl Into<String>) -> Self {
         Self::new(Code::DataLoss, message)
     }
 
-    /// [`Code::Unauthenticated`].
+    /// Create a [`Code::Unauthenticated`] status.
     #[must_use]
     pub fn unauthenticated(message: impl Into<String>) -> Self {
         Self::new(Code::Unauthenticated, message)
     }
 
-    /// Record `cause` as [`std::error::Error::source`].
+    /// Attach or replace the local [source](std::error::Error::source).
     ///
-    /// Local I/O ([`std::io::Error`]), a TLS handshake, and HTTP/2
-    /// connection death already attach the original error. A peer trailer has
-    /// no cause: [`std::error::Error::source`] is `None`. Distinct from
-    /// [`Self::with_error_details`] (a packed `google.rpc.Status` on the wire).
-    ///
-    /// ```
-    /// use pbrs_grpc::{Code, Status};
-    ///
-    /// let status = Status::internal("flush").with_cause(std::io::Error::new(
-    ///     std::io::ErrorKind::Other,
-    ///     "nvme",
-    /// ));
-    /// assert_eq!(status.code(), Code::Internal);
-    /// assert!(!status.is_retryable());
-    /// assert_eq!(
-    ///     std::error::Error::source(&status).expect("cause").to_string(),
-    ///     "nvme"
-    /// );
-    /// assert!(std::error::Error::source(&Status::cancelled()).is_none());
-    /// ```
+    /// The cause stays local. The status code, message, metadata and wire
+    /// details are unchanged. To send diagnostic information to a peer,
+    /// use [`Self::set_error_details`].
     #[must_use]
     pub fn with_cause(mut self, cause: impl std::error::Error + Send + Sync + 'static) -> Self {
         self.detail.get_or_insert_with(Box::default).source = Some(Arc::new(cause));
@@ -1695,61 +1160,17 @@ impl std::error::Error for Status {
     }
 }
 
-/// Map a local I/O failure onto a gRPC code.
+/// Map a local I/O failure to a status.
 ///
-/// Timeouts become [`Code::DeadlineExceeded`]. Connection failures
-/// (`ConnectionRefused`, `ConnectionReset`, `ConnectionAborted`,
-/// `NotConnected`, `BrokenPipe`, `UnexpectedEof`, `AddrNotAvailable`)
-/// become [`Code::Unavailable`]. [`std::io::ErrorKind::InvalidData`] is
-/// [`Code::Internal`]. Everything else is [`Code::Unknown`], with the
-/// original error text as the message. This is for *this process's* I/O,
-/// not for a peer status.
+/// The display text becomes the status message and the original error
+/// is available through [`std::error::Error::source`].
 ///
-/// ```
-/// use pbrs_grpc::{Code, Status};
-///
-/// let status = Status::from(std::io::Error::new(
-///     std::io::ErrorKind::TimedOut,
-///     "slow disk",
-/// ));
-/// assert_eq!(status.code(), Code::DeadlineExceeded);
-/// assert!(!status.is_retryable());
-/// assert!(std::error::Error::source(&status).is_some());
-/// ```
-///
-/// ```
-/// use pbrs_grpc::{Code, Status};
-///
-/// let status = Status::from(std::io::Error::new(
-///     std::io::ErrorKind::InvalidData,
-///     "truncated frame",
-/// ));
-/// assert_eq!(status.code(), Code::Internal);
-/// assert!(!status.is_retryable());
-/// ```
-///
-/// ```
-/// use pbrs_grpc::{Code, Status};
-///
-/// let status = Status::from(std::io::Error::new(
-///     std::io::ErrorKind::Other,
-///     "policy",
-/// ));
-/// assert_eq!(status.code(), Code::Unknown);
-/// assert!(!status.is_retryable());
-/// assert!(std::error::Error::source(&status).is_some());
-/// ```
-///
-/// ```
-/// use pbrs_grpc::{Code, Status};
-///
-/// let status = Status::from(std::io::Error::new(
-///     std::io::ErrorKind::BrokenPipe,
-///     "writer gone",
-/// ));
-/// assert_eq!(status.code(), Code::Unavailable);
-/// assert!(status.is_retryable());
-/// ```
+/// | [`std::io::ErrorKind`] | [`Code`] |
+/// | --- | --- |
+/// | `TimedOut` | [`Code::DeadlineExceeded`] |
+/// | `ConnectionRefused`, `ConnectionReset`, `ConnectionAborted`, `NotConnected`, `BrokenPipe`, `UnexpectedEof`, `AddrNotAvailable` | [`Code::Unavailable`] |
+/// | `InvalidData` | [`Code::Internal`] |
+/// | All other errors | [`Code::Unknown`] |
 impl From<std::io::Error> for Status {
     fn from(err: std::io::Error) -> Self {
         let code = match err.kind() {

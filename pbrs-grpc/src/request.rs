@@ -1,4 +1,4 @@
-//! RPC envelopes: [`Request`], [`Response`], and the cancellable [`Call`].
+//! RPC messages, call settings and cancellable [`Call`] futures.
 
 use crate::limits::MessageLimits;
 use crate::metadata::Metadata;
@@ -17,13 +17,11 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-/// Connection info for standard TCP server transports.
+/// Socket addresses for a TCP connection.
 ///
-/// The server inserts this into [`Request::extensions`] for cleartext TCP
-/// RPCs, matching tonic's typed connect-info pattern. TLS RPCs use
-/// [`TlsConnectInfo<TcpConnectInfo>`] instead. Existing address getters
-/// ([`Request::local_addr`] / [`Request::remote_addr`]) continue to expose the
-/// same values directly.
+/// Servers expose these in [request extensions](Request::extensions) as
+/// `TcpConnectInfo` for cleartext and `TlsConnectInfo<TcpConnectInfo>` for TLS.
+/// You can also use [`Request::local_addr`] and [`Request::remote_addr`] directly.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TcpConnectInfo {
     /// Local address of this accepted connection.
@@ -46,12 +44,10 @@ impl TcpConnectInfo {
     }
 }
 
-/// Connection info for Unix-domain server transports.
+/// Unix socket information in [request extensions](Request::extensions).
 ///
-/// The server inserts this into [`Request::extensions`] for Unix-domain
-/// sockets. The peer address follows Tokio's Unix socket representation and
-/// may be unnamed; peer credentials use this crate's portable [`PeerCred`]
-/// wrapper, the same value exposed by [`Request::peer_cred`].
+/// The peer address can be unnamed. [`Request::peer_cred`] exposes the same
+/// process credentials when the platform provides them.
 #[cfg(unix)]
 #[derive(Clone, Debug)]
 pub struct UdsConnectInfo {
@@ -76,11 +72,10 @@ impl UdsConnectInfo {
     }
 }
 
-/// Connection info for TLS server transports.
+/// Connection information for TLS over a transport such as [`TcpConnectInfo`].
 ///
-/// The inner value is the transport connect info below TLS, usually
-/// [`TcpConnectInfo`]. The peer identity contains the verified client
-/// certificate chain for mTLS and is `None` for anonymous TLS.
+/// On the built-in TLS transport, the peer identity contains the verified
+/// client certificate chain for mutual TLS. It is absent for anonymous clients.
 #[derive(Clone, Debug)]
 pub struct TlsConnectInfo<T = TcpConnectInfo> {
     inner: T,
@@ -88,7 +83,7 @@ pub struct TlsConnectInfo<T = TcpConnectInfo> {
 }
 
 impl<T> TlsConnectInfo<T> {
-    /// Construct TLS connect info from the inner transport and peer identity.
+    /// Wrap transport information with a caller-supplied peer identity.
     #[must_use]
     pub fn new(inner: T, peer_identity: Option<PeerIdentity>) -> Self {
         Self {
@@ -108,16 +103,13 @@ impl<T> TlsConnectInfo<T> {
         &mut self.inner
     }
 
-    /// Verified peer certificate chain for mTLS, leaf first.
+    /// The peer certificate chain, leaf first, if supplied.
     #[must_use]
     pub fn peer_identity(&self) -> Option<&PeerIdentity> {
         self.peer_identity.as_ref()
     }
 
-    /// Verified peer certificate chain for mTLS, leaf first.
-    ///
-    /// This tonic-shaped alias returns the same value as
-    /// [`Self::peer_identity`].
+    /// Alias for [`Self::peer_identity`].
     #[must_use]
     pub fn peer_certs(&self) -> Option<&PeerIdentity> {
         self.peer_identity()
@@ -159,32 +151,25 @@ pub(crate) fn insert_connect_info(
     }
 }
 
-/// A message plus the metadata, deadline, and compression choice around it.
+/// An RPC message with metadata and call settings.
 ///
-/// The same type is used to build an outbound request and to read an inbound
-/// one, so a proxy can forward what it received — including the method path
-/// ([`Self::path`] / [`Self::service`] / [`Self::method`]). Server interceptors
-/// mutate inbound metadata through [`crate::Rpc::metadata_mut`] and attach typed
-/// values through [`crate::Rpc::extensions_mut`]; the handler reads both
-/// from this type. A request you build to send has no path: the channel
-/// stamps it from the generated method.
+/// On the client, use the setters to override defaults for a single call.
+/// The generated method supplies the path.
 ///
 /// ```
 /// use pbrs_grpc::Request;
 /// use std::time::Duration;
 ///
-/// let mut req = Request::new("payload");
-/// req.set_timeout(Duration::from_secs(5));
-/// req.metadata_mut().insert("x-tenant", "acme")?;
-/// assert_eq!(req.timeout(), Some(Duration::from_secs(5)));
+/// let mut request = Request::new("payload");
+/// request.set_timeout(Duration::from_secs(5));
+/// request.metadata_mut().insert("x-tenant", "acme")?;
+/// assert_eq!(request.timeout(), Some(Duration::from_secs(5)));
 /// # Ok::<(), pbrs_grpc::Status>(())
 /// ```
 ///
-/// Per-request setters override channel defaults. The `*_is_set` methods
-/// tell interceptors whether an override is present. [`Self::clear_timeout`]
-/// disables the channel timeout for this request. [`Self::clear_wait_for_ready`],
-/// [`Self::clear_compress`], and [`Self::clear_user_agent`] restore their channel
-/// defaults.
+/// On the server, a handler sees the incoming [path](Self::path), the
+/// enforced [deadline](Self::deadline) and any metadata or typed
+/// [extensions](Self::extensions) added by interceptors.
 #[derive(Clone)]
 pub struct Request<T> {
     pub(crate) message: T,
@@ -221,7 +206,7 @@ pub struct Request<T> {
 }
 
 impl<T> Request<T> {
-    /// Wrap a message with no metadata and no deadline.
+    /// Wrap a message with empty metadata and no per-call overrides.
     #[must_use]
     pub fn new(message: T) -> Self {
         Self {
@@ -257,11 +242,7 @@ impl<T> Request<T> {
         }
     }
 
-    /// Take the message, discarding the envelope.
-    ///
-    /// Metadata, the deadline, [`Self::cancelled`], peer facts, and extensions
-    /// go with it. Use [`Self::into_message_and_parts`] when spawned work
-    /// still needs [`Parts::cancelled`].
+    /// Take the message, discarding the rest of the request.
     #[must_use]
     pub fn into_inner(self) -> T {
         self.message
@@ -273,13 +254,15 @@ impl<T> Request<T> {
         &self.message
     }
 
-    /// Borrow the message mutably.
+    /// Mutably borrow the message.
     pub fn get_mut(&mut self) -> &mut T {
         &mut self.message
     }
 
-    /// Split into message and envelope, keeping metadata, deadline, cancel,
-    /// compression choice, method path, and a [`Self::set_user_agent`] override.
+    /// Split the message from its [`Parts`].
+    ///
+    /// The parts retain the diagnostic configuration. The local
+    /// [`Self::allow_diagnostic_payload`] flag resets on reassembly.
     #[must_use]
     pub fn into_message_and_parts(self) -> (T, Parts) {
         self.publish_connect_info();
@@ -322,11 +305,7 @@ impl<T> Request<T> {
         )
     }
 
-    /// Rebuild a request around a different message, keeping the envelope.
-    ///
-    /// This is how a proxy or interceptor rewrites a payload without losing
-    /// the caller's metadata, deadline, gzip choice, method path, or
-    /// [`Self::set_user_agent`] override.
+    /// Wrap a message in previously saved [`Parts`].
     #[must_use]
     pub fn from_message_and_parts<U>(message: U, parts: Parts) -> Request<U> {
         let mut request = Request {
@@ -364,8 +343,10 @@ impl<T> Request<T> {
         request
     }
 
-    /// Replace the message, keeping metadata, deadline, compression,
-    /// extensions, and a [`Self::set_user_agent`] override.
+    /// Transform the message, preserving its [`Parts`].
+    ///
+    /// As with [`Self::into_message_and_parts`], the local diagnostic payload
+    /// flag resets to its default.
     #[must_use]
     pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Request<U> {
         // Both envelopes retain the addresses needed for lazy connect info.
@@ -373,22 +354,21 @@ impl<T> Request<T> {
         Request::<U>::from_message_and_parts(f(message), parts)
     }
 
-    /// Request headers, as gRPC metadata.
-    ///
+    /// Initial request metadata.
     #[must_use]
     pub fn metadata(&self) -> &Metadata {
         &self.metadata
     }
 
-    /// Mutable request headers.
-    ///
+    /// Edit the initial request metadata.
     pub fn metadata_mut(&mut self) -> &mut Metadata {
         &mut self.metadata
     }
 
-    /// Configure whether payload detail is displayed in [`fmt::Debug`].
+    /// Allow [`fmt::Debug`] to show the payload. It is redacted by default.
     ///
-    /// Requires explicit consent to display payloads. Defaults to `false` (redacted with `[REDACTED]`).
+    /// An explicit [diagnostic configuration](Self::set_diagnostic_config)
+    /// takes precedence over this flag.
     pub fn allow_diagnostic_payload(&mut self, allow: bool) -> &mut Self {
         self.diagnostic_payload = allow;
         self
@@ -401,7 +381,7 @@ impl<T> Request<T> {
         self
     }
 
-    /// Attach diagnostic configuration for safe diagnostics and telemetry.
+    /// Set the diagnostic policy for this request and its telemetry context.
     pub fn set_diagnostic_config(
         &mut self,
         config: crate::telemetry::DiagnosticConfig,
@@ -417,7 +397,7 @@ impl<T> Request<T> {
         self
     }
 
-    /// Check if diagnostic payload display is permitted.
+    /// Whether [`fmt::Debug`] may display the payload.
     #[must_use]
     pub fn is_diagnostic_payload_allowed(&self) -> bool {
         if let Some(config) = &self.diagnostic_config {
@@ -427,10 +407,8 @@ impl<T> Request<T> {
         }
     }
 
-    /// Create a safe telemetry diagnostic context for this request.
-    ///
-    /// The returned context redacts sensitive headers and payloads by default,
-    /// preserving call labels, status, and safe metadata.
+    /// Build a server telemetry context from the request metadata and
+    /// labels. Sensitive headers and payloads are redacted by default.
     #[must_use]
     pub fn telemetry_context(&self) -> crate::telemetry::TelemetryContext<'_> {
         let path = self.path().unwrap_or("");
@@ -444,143 +422,108 @@ impl<T> Request<T> {
         ctx
     }
 
-    /// Set the relative timeout. Outbound this becomes `grpc-timeout`.
+    /// Set the client's relative timeout for this call (`grpc-timeout`).
     ///
-    /// Inbound, the kernel stamps the accepted effective duration
-    /// (client, server cap, interceptor). That inspection value does not
-    /// shrink as the handler runs; see [`Self::deadline`] for the absolute
-    /// Instant a downstream RPC should inherit.
+    /// In a server handler, changing this field leaves the enforced
+    /// [deadline](Self::deadline) in place.
     pub fn set_timeout(&mut self, timeout: Duration) {
         self.timeout = Some(timeout);
     }
 
-    /// Clear a timeout previously set on this request.
-    ///
+    /// Remove the relative timeout. A channel or service default can still
+    /// supply one when the client dispatches this request.
     pub fn clear_timeout(&mut self) {
         self.timeout = None;
     }
 
-    /// Relative timeout stamped at dispatch, if any. See [`Self::set_timeout`].
+    /// The relative timeout, if set.
+    ///
+    /// On the server this starts at the effective duration chosen at dispatch
+    /// from the client, server and interceptor limits. It does not count down.
     #[must_use]
     pub fn timeout(&self) -> Option<Duration> {
         self.timeout
     }
 
-    /// Absolute deadline the server is enforcing, if any.
+    /// The absolute deadline enforced by the server, if any.
     ///
-    /// Present only on inbound RPCs that have a timeout. Unlike
-    /// [`Self::timeout`], this Instant does not depend on how long the
-    /// handler has already run, so forwarding
-    /// `deadline.saturating_duration_since(tokio::time::Instant::now())`
-    /// onto a downstream call preserves the remaining budget. Stamped on
-    /// every call shape, including over TLS, mTLS, Unix, and
-    /// [`crate::Channel::from_io`]. The Instant elapses while the handler
-    /// runs; [`Self::timeout`] stays the duration stamped at dispatch.
+    /// To forward the remaining budget, set the downstream timeout to
+    /// `deadline.saturating_duration_since(tokio::time::Instant::now())`.
     #[must_use]
     pub fn deadline(&self) -> Option<tokio::time::Instant> {
         self.deadline
     }
 
-    /// Queue this RPC until the channel is connected instead of failing
-    /// immediately with [`crate::Code::Unavailable`].
+    /// Choose whether to wait for the channel to connect.
     ///
-    /// Pair this with a deadline. Without one, a lazy channel whose
-    /// peer never comes up waits until cancellation. The usual source
-    /// of a not-yet-connected channel is [`crate::Channel::connect_lazy`].
-    /// [`crate::Channel::wait_for_ready`] fills this in when the request
-    /// omits it; passing `false` here opts out of that default. Applies to
-    /// every call shape.
+    /// `false` overrides [`crate::Channel::wait_for_ready`] and lets the call
+    /// fail with [`crate::Code::Unavailable`]. When enabling this on a lazy
+    /// channel, set a [timeout](Self::set_timeout) so an unreachable peer
+    /// cannot leave the call waiting indefinitely.
     pub fn set_wait_for_ready(&mut self, wait: bool) {
         self.wait_for_ready = Some(wait);
     }
 
-    /// Drop a wait-for-ready choice so a later [`crate::Channel::wait_for_ready`]
-    /// or interceptor can fill it in. See [`Self::clear_timeout`].
-    ///
+    /// Remove the wait-for-ready override so channel defaults can apply.
     pub fn clear_wait_for_ready(&mut self) {
         self.wait_for_ready = None;
     }
 
-    /// Whether this RPC waits for a connection instead of failing fast.
-    ///
-    /// `false` when unset; the channel default is applied in
-    /// [`crate::Channel`] before interceptors run.
+    /// The wait-for-ready setting, or `false` when unset.
     #[must_use]
     pub fn wait_for_ready(&self) -> bool {
         self.wait_for_ready.unwrap_or(false)
     }
 
-    /// Whether [`Self::set_wait_for_ready`] has been called.
-    ///
-    /// Distinct from [`Self::wait_for_ready`], which is `false` when unset.
-    /// [`crate::Channel::wait_for_ready`] fills only when this is `false`.
+    /// Whether wait-for-ready was set, including an explicit `false`.
     #[must_use]
     pub fn wait_for_ready_is_set(&self) -> bool {
         self.wait_for_ready.is_some()
     }
 
-    /// Typed values an interceptor attached to this RPC.
+    /// Local typed values shared with interceptors.
     ///
-    /// Empty on a request you built yourself until something inserts into
-    /// [`Self::extensions_mut`]. On the server, this is the map an
-    /// [`crate::Interceptor`] filled on the [`crate::Rpc`] before the
-    /// handler ran. Same map on [`Parts::extensions`] after
-    /// [`Self::into_message_and_parts`].
+    /// On the server these include connection information for supported
+    /// transports. Extensions do not travel over the wire.
     #[must_use]
     pub fn extensions(&self) -> &http::Extensions {
         self.publish_connect_info();
         self.extensions.get()
     }
 
-    /// Insert typed values for later handlers or interceptors.
-    ///
+    /// Edit the local values returned by [`Self::extensions`].
     pub fn extensions_mut(&mut self) -> &mut http::Extensions {
         self.publish_connect_info();
         self.extensions.get_mut()
     }
 
-    /// gzip this request's payload and set the Compressed-Flag.
-    ///
-    /// Passing `false` opts out of a later [`crate::Channel::send_compressed`]
-    /// overlay on every call shape, including over TLS, mTLS, Unix, and
-    /// [`crate::Channel::from_io`]. [`Self::clear_compress`] drops the choice so that overlay
-    /// can fill it in. Applies to every call shape.
+    /// Enable or disable compression of outgoing request messages for this
+    /// call. An explicit `false` overrides [`crate::Channel::send_compressed`].
     pub fn set_compress(&mut self, compress: bool) {
         self.compress = Some(compress);
     }
 
-    /// Drop a compression choice so a later [`crate::Channel::send_compressed`]
-    /// or interceptor can fill it in. See [`Self::clear_wait_for_ready`].
-    ///
+    /// Remove the compression override so channel defaults can apply.
     pub fn clear_compress(&mut self) {
         self.compress = None;
     }
 
-    /// Whether this request's payload will be gzipped. Outbound only.
-    ///
-    /// `false` when unset; the channel default is applied in
-    /// [`crate::Channel`] before interceptors run.
+    /// The outbound compression setting, or `false` when unset.
     #[must_use]
     pub fn compress(&self) -> bool {
         self.compress.unwrap_or(false)
     }
 
-    /// Whether [`Self::set_compress`] has been called.
-    ///
-    /// Distinct from [`Self::compress`], which is `false` when unset.
-    /// [`crate::Channel::send_compressed`] fills only when this is `false`.
+    /// Whether compression was set, including an explicit `false`.
     #[must_use]
     pub fn compress_is_set(&self) -> bool {
         self.compress.is_some()
     }
 
-    /// The `user-agent` prefix override on this request, if any.
+    /// The full per-call `user-agent` override, if set and visible as text.
     ///
-    /// `None` uses the channel [`crate::Channel::grpc_user_agent`]. Distinct
-    /// from [`crate::Outgoing::user_agent`], which is the effective header
-    /// this RPC will send (channel or override). The override only, like [`Self::timeout`].
-    /// Bind it before [`Self::metadata_mut`]:
-    /// `let ua = request.user_agent();`.
+    /// To inspect the effective value in a client interceptor, use
+    /// [`Outgoing::user_agent`].
     #[must_use]
     pub fn user_agent(&self) -> Option<&str> {
         self.user_agent
@@ -588,255 +531,156 @@ impl<T> Request<T> {
             .and_then(|value| value.to_str().ok())
     }
 
-    /// Prefix the kernel `user-agent` on this RPC.
+    /// Prefix `pbrs-grpc/<version>` in the outgoing `user-agent` header.
     ///
-    /// Same construction as [`crate::Channel::user_agent`] /
-    /// [`crate::Outgoing::set_user_agent`]: `prefix pbrs-grpc/<version>`.
-    /// Empty prefix is the kernel identity alone. Invalid HTTP is
-    /// [`crate::Code::InvalidArgument`]. Distinct from inserting `user-agent`
-    /// into metadata, which the kernel overwrites.
-    /// An interceptor [`crate::Outgoing::set_user_agent`] that runs after the call site wins.
-    /// [`Self::clear_user_agent`] restores the channel value. Applies to
-    /// every call shape.
+    /// Whitespace is trimmed. A blank prefix selects the built-in value
+    /// alone. Invalid HTTP header values return [`crate::Code::InvalidArgument`]
+    /// and leave the override unchanged. Client interceptors can replace it.
+    /// The transport overwrites any `user-agent` supplied in metadata.
     pub fn set_user_agent(&mut self, prefix: impl AsRef<str>) -> Result<(), Status> {
         self.user_agent = Some(crate::wire::user_agent_value(prefix.as_ref())?);
         Ok(())
     }
 
-    /// Whether [`Self::set_user_agent`] has already overridden the channel
-    /// value. Distinct from [`crate::Outgoing::user_agent_is_set`], which is
-    /// the same flag after interceptors run. Applies to every call shape.
+    /// Whether the request overrides the channel's `user-agent`.
     #[must_use]
     pub fn user_agent_is_set(&self) -> bool {
         self.user_agent.is_some()
     }
 
-    /// Drop a [`Self::set_user_agent`] override so this RPC uses the channel
-    /// [`crate::Channel::grpc_user_agent`] again. Applies to every call shape.
-    ///
+    /// Restore the channel's `user-agent`.
     pub fn clear_user_agent(&mut self) {
         self.user_agent = None;
     }
 
-    /// Whether the received unary first frame had the Compressed-Flag set.
+    /// Whether the received request message was compressed.
     ///
-    /// True after inbound unary dispatch when that frame was gzipped. Always
-    /// `false` on a client-/bidi-streaming request: each message's flag is
-    /// on [`crate::Framed`]. Whether the call itself used gzip is
-    /// [`Self::encoding`]. A request you built to send stays `false`.
+    /// Returns `false` for locally built requests and for streaming inputs.
+    /// For client or bidirectional streams, inspect each [`crate::Framed`] item.
     #[must_use]
     pub fn compressed(&self) -> bool {
         self.compressed
     }
 
-    /// Peer address, when the transport exposed one. Server side only.
-    /// Applies to every call shape.
+    /// The remote socket address, if available on the server.
     #[must_use]
     pub fn remote_addr(&self) -> Option<SocketAddr> {
         self.remote_addr
     }
 
-    /// Local address of this connection, when the transport exposed one.
+    /// The server's local socket address, if supplied by the transport.
     ///
-    /// TCP fills this from the accepted socket. Unix, in-process, and the
-    /// default [`crate::Incoming`] yield `None`. [`crate::Incoming::peer`]
-    /// can fill it. See [`crate::Rpc::local_addr`]. Applies to every call
-    /// shape.
+    /// TCP reports the accepted socket's address. Custom transports can
+    /// provide one through [`crate::Incoming::peer`].
     #[must_use]
     pub fn local_addr(&self) -> Option<SocketAddr> {
         self.local_addr
     }
 
-    /// Client certificate chain from mTLS, when the peer presented one.
+    /// The client certificate chain on a mutual TLS connection.
     ///
-    /// Same value as [`crate::Rpc::peer_identity`]. TLS without a client
-    /// certificate, h2c, Unix, in-process connections, and the default
-    /// [`crate::Incoming`] yield `None`. [`crate::Incoming::peer`] can supply
-    /// a chain via [`crate::PeerIdentity::from_der_certs`]. Applies to every
-    /// call shape.
+    /// Anonymous TLS and cleartext connections have no chain. A custom
+    /// transport can supply an identity through [`crate::Incoming::peer`].
     #[must_use]
     pub fn peer_identity(&self) -> Option<&PeerIdentity> {
         self.peer_identity.as_ref()
     }
 
-    /// Unix-socket peer credentials (`SO_PEERCRED`), when the accept loop
-    /// filled them.
-    ///
-    /// Same value as [`crate::Rpc::peer_cred`]. Same-process tests see this
-    /// process's uid/gid/`pid`. TCP, TLS, the default [`crate::Incoming`],
-    /// and [`crate::Server::serve_connection`] yield `None`.
-    /// [`crate::Incoming::peer`] can supply credentials the acceptor already
-    /// probed. Applies to every call shape.
+    /// Unix peer credentials, if the server obtained them from the socket
+    /// or from [`crate::Incoming::peer`].
     #[must_use]
     pub fn peer_cred(&self) -> Option<PeerCred> {
         self.peer_cred
     }
 
-    /// The client's own `grpc-timeout`, when the kernel dispatched this call.
-    ///
-    /// Distinct from [`timeout`](Self::timeout). After interceptors run, that
-    /// method is the *effective* cap — the soonest of the client's header, the
-    /// server overlay, and any interceptor cap. This method is the client's
-    /// original duration so a handler or proxy can log "the client asked 30s,
-    /// we run under 5s" or forward the original header. The server overlay is
-    /// [`rpc_timeout`](Self::rpc_timeout). `None` on a request you built to
-    /// send, and `None` when the client omitted `grpc-timeout`.
+    /// The client's original `grpc-timeout` before server and interceptor
+    /// limits, if supplied.
     #[must_use]
     pub fn peer_timeout(&self) -> Option<Duration> {
         self.peer_timeout
     }
 
-    /// Server [`crate::Server::timeout`] overlay, when the kernel dispatched
-    /// this call.
+    /// The server's [configured timeout](crate::Server::timeout), if any.
     ///
-    /// Distinct from [`timeout`](Self::timeout) (the effective cap at
-    /// dispatch) and [`peer_timeout`](Self::peer_timeout) (the client's
-    /// `grpc-timeout`). This is the server policy even after an interceptor
-    /// tightened [`crate::Rpc::set_timeout`]. Same value as
-    /// [`crate::Rpc::rpc_timeout`] / [`crate::Server::rpc_timeout`]. `None`
-    /// on a request you built to send, and `None` when the server omitted a
-    /// cap.
+    /// See [`Self::timeout`] for the duration after client and interceptor
+    /// limits apply.
     #[must_use]
     pub fn rpc_timeout(&self) -> Option<Duration> {
         self.rpc_timeout
     }
 
-    /// Whether the peer advertised gzip in `grpc-accept-encoding`.
+    /// Whether the client advertised gzip in `grpc-accept-encoding`.
     ///
-    /// `true` after inbound dispatch when the client listed gzip. Kernel
-    /// clients always advertise gzip, so a handler talking to
-    /// [`crate::Channel`] sees `true` even when the request body itself is
-    /// uncompressed. `false` on a request you built to send.
-    ///
-    /// [`crate::Response::set_compress`] is honoured only when this is
-    /// `true`; the kernel silently drops the flag otherwise. Read this
-    /// before setting the flag if a handler wants to know whether gzip will
-    /// actually go on the wire.
+    /// This governs support for gzip responses even when the request itself
+    /// was uncompressed. Locally built requests return `false`.
     #[must_use]
     pub fn accepts_gzip(&self) -> bool {
         self.accepts_gzip
     }
 
-    /// Whether this server gzips responses when the peer advertised gzip.
+    /// Whether the server enables response compression by default.
     ///
-    /// Same overlay as [`crate::Rpc::compresses_outbound`] /
-    /// [`crate::Server::compresses_outbound`]. `true` after inbound dispatch
-    /// when the server called [`crate::Server::send_compressed`]. `false` on
-    /// a request you built to send. [`crate::Response::set_compress`]`(false)`
-    /// opts out; unset follows this default. Distinct from [`Self::compress`],
-    /// which is the outbound request-payload flag.
+    /// The selected encoding still needs peer support.
     #[must_use]
     pub fn compresses_outbound(&self) -> bool {
         self.compresses_outbound
     }
 
-    /// Server [`crate::Server::gzip_compression_level`] overlay, when the kernel dispatched this call.
-    ///
-    /// Same overlay as [`crate::Rpc::gzip_level`] / [`crate::Server::gzip_level`].
-    /// Distinct from [`crate::Outgoing::gzip_level`]: that is a client interceptor overlay.
-    /// [`crate::DEFAULT_GZIP_COMPRESSION_LEVEL`] on a request you built to send.
-    /// An interceptor cannot change this; the kernel applies it when encoding.
-    ///
-    /// ```
-    /// let req = pbrs_grpc::Request::new(());
-    /// assert_eq!(req.gzip_level(), pbrs_grpc::DEFAULT_GZIP_COMPRESSION_LEVEL);
-    /// ```
+    /// The server's gzip compression level. New requests use
+    /// [`crate::DEFAULT_GZIP_COMPRESSION_LEVEL`].
     #[must_use]
     pub fn gzip_level(&self) -> u32 {
         self.gzip_level
     }
 
-    /// Server [`crate::Server::accept_compressed`] overlay, when the kernel dispatched this call.
-    ///
-    /// Same overlay as [`crate::Rpc::accepts_compressed`] / [`crate::Server::accepts_compressed`].
-    /// Distinct from [`crate::Outgoing::accepts_compressed`]: that is a client interceptor overlay.
-    /// Default `true` on a request you built to send.
-    /// An interceptor cannot change this; the kernel applies it when decoding.
-    ///
-    /// ```
-    /// let req = pbrs_grpc::Request::new(());
-    /// assert!(req.accepts_compressed());
-    /// assert!(!req.accepts_gzip());
-    /// ```
+    /// Whether the server accepts compressed requests. Defaults to `true`.
     #[must_use]
     pub fn accepts_compressed(&self) -> bool {
         self.accepts_compressed
     }
 
-    /// Server [`crate::Server::max_concurrent_rpcs`] overlay, when the kernel dispatched this call.
-    ///
-    /// Same overlay as [`crate::Rpc::concurrent_rpc_limit`] / [`crate::Server::concurrent_rpc_limit`].
-    /// Distinct from [`crate::Outgoing::concurrent_rpc_limit`]: that is a client interceptor overlay.
-    /// `None` on a request you built to send, and `None` when the server omitted a cap.
-    /// An interceptor cannot change this; extras are [`crate::Code::ResourceExhausted`] before the handler runs.
-    ///
-    /// ```
-    /// let req = pbrs_grpc::Request::new(());
-    /// assert_eq!(req.concurrent_rpc_limit(), None);
-    /// ```
+    /// The server's [concurrent RPC limit](crate::Server::max_concurrent_rpcs),
+    /// if configured. Excess calls fail with [`crate::Code::ResourceExhausted`]
+    /// before reaching the handler.
     #[must_use]
     pub fn concurrent_rpc_limit(&self) -> Option<usize> {
         self.concurrent_rpc_limit
     }
 
-    /// Server [`crate::Server::max_send_buffer_size`] overlay, when the kernel dispatched this call.
+    /// The server's HTTP/2 send buffer threshold in bytes.
     ///
-    /// Same overlay as [`crate::Rpc::send_buffer_size`] / [`crate::Server::send_buffer_size`].
-    /// Distinct from [`crate::Outgoing::send_buffer_size`]: that is a client interceptor overlay.
-    /// Distinct from HTTP/2 `SETTINGS_MAX_FRAME_SIZE` and stream/connection windows: those are handshake SETTINGS, not this write-time threshold.
-    /// Default [`crate::DEFAULT_MAX_SEND_BUFFER_SIZE`] on a request you built to send.
-    /// An interceptor cannot change this; the kernel still applies this buffer when writing DATA.
-    ///
-    /// ```
-    /// let req = pbrs_grpc::Request::new(());
-    /// assert_eq!(req.send_buffer_size(), pbrs_grpc::DEFAULT_MAX_SEND_BUFFER_SIZE);
-    /// ```
+    /// This threshold is independent of frame sizes and flow-control windows.
+    /// New requests use [`crate::DEFAULT_MAX_SEND_BUFFER_SIZE`].
     #[must_use]
     pub fn send_buffer_size(&self) -> usize {
         self.send_buffer_size
     }
 
-    /// The `grpc-encoding` token the peer used on this call, if any.
-    ///
-    /// `Some("gzip")` when the request body (unary) or stream (client/bidi)
-    /// is gzip-compressed. `None` means identity — header absent, empty, or
-    /// an explicit `identity` token — or a request you built to send. Distinct
-    /// from [`compressed`](Self::compressed): that is the per-message
-    /// Compressed-Flag on a unary first frame; this is the HTTP header that
-    /// applies to the whole call. Bind it before [`Self::metadata_mut`]:
-    /// `let enc = request.encoding();`.
+    /// The incoming `grpc-encoding` for the call, or `None` for identity
+    /// or a locally built request. See [`Self::compressed`] for the flag on
+    /// the individual message.
     #[must_use]
     pub fn encoding(&self) -> Option<&str> {
         self.encoding.as_deref()
     }
 
-    /// Whether this inbound RPC has been cancelled.
+    /// Whether this server RPC was cancelled or finished.
     ///
-    /// True after the client resets the stream, the deadline fires, or the
-    /// response has been written (the stream drained, for streaming RPCs).
-    /// Always `false` on a request you built to send.
-    /// Spawned work should await [`Self::cancelled`] rather than polling this.
+    /// Locally built requests return `false`. Use [`Self::cancelled`] to wait.
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
         self.cancel.as_ref().is_some_and(|flag| flag.is_cancelled())
     }
 
-    /// Resolves when this inbound RPC is cancelled.
+    /// Wait for the server RPC to end.
     ///
-    /// On client RST and on deadline the kernel signals this, then drops a
-    /// handler that is still `Pending`. A handler awaiting this can finish
-    /// that await and return. A server timeout fires this when the deadline
-    /// wins, not after trailers are written. Work the handler `tokio::spawn`ed
-    /// keeps running unless it awaits this.
+    /// This resolves on a client reset, deadline expiry, or completion of the
+    /// response write. A streaming response stays live after the handler
+    /// returns until its stream drains or the call is cancelled.
     ///
-    /// Resolves when the RPC ends: after the response is written (unary) or
-    /// the stream drains (streaming), not when the handler function returns.
-    /// A server-streaming producer spawned before `Ok(Response::new(stream))`
-    /// stays live until that drain, including over TLS, mTLS, Unix, and
-    /// [`crate::Server::serve_connection`]. A client RST while drain is waiting for
-    /// the next message aborts the drain, so this (and
-    /// [`crate::StreamSender::closed`]) resolve without another send. On a
-    /// request you built to send this never resolves.
+    /// The server can drop a pending handler on cancellation. Give spawned
+    /// work this owned future so it can stop independently. On a locally
+    /// built request the future never resolves.
     #[must_use = "cancelled does nothing unless awaited"]
     pub fn cancelled(&self) -> impl Future<Output = ()> + Send + 'static + use<T> {
         crate::server::drain::wait_cancel(self.cancel.clone())
@@ -846,68 +690,51 @@ impl<T> Request<T> {
         self.cancel = Some(flag);
     }
 
-    /// HTTP/2 `:authority` the peer sent, e.g. `127.0.0.1:50051`.
+    /// The incoming HTTP/2 `:authority`, such as `example.org:443`.
     ///
-    /// Same value as [`crate::Rpc::authority`]. TLS uses the client's
-    /// [`crate::Target`], not SNI, unless [`crate::Channel::origin`] overrode
-    /// `:authority` on that clone. Outbound requests you build
-    /// yourself have `None` until the channel stamps its authority on the
-    /// wire; this is a server-side field. Applies to every call shape.
+    /// This is a client-supplied routing value and can differ from TLS SNI.
     #[must_use]
     pub fn authority(&self) -> Option<&str> {
         self.authority.as_deref()
     }
 
-    /// HTTP/2 `:scheme` for this RPC (`http` on h2c, `https` on TLS).
+    /// The incoming scheme, usually `http` or `https`.
     ///
-    /// On TCP and Unix the kernel reports the transport, so a peer cannot
-    /// claim `https` on cleartext. The default [`crate::Incoming`] and
-    /// [`crate::Server::serve_connection`] keep whatever the peer sent.
-    /// [`crate::Incoming::peer`] can set a transport scheme. Same value as
-    /// [`crate::Rpc::scheme`]. Applies to every call shape.
+    /// Built-in TCP and Unix transports report the transport scheme.
+    /// [`crate::Server::serve_connection`] and custom connections without a
+    /// scheme from [`crate::Incoming::peer`] can expose a peer-supplied value.
+    /// Do not use it as proof of TLS.
     #[must_use]
     pub fn scheme(&self) -> Option<&str> {
         self.scheme.as_deref()
     }
 
-    /// Full gRPC path, e.g. `/helloworld.Greeter/SayHello`.
+    /// The incoming gRPC path, such as `/helloworld.Greeter/SayHello`.
     ///
-    /// Same value as [`crate::Rpc::path`] on an inbound server request.
-    /// `None` on a request you built to send: the channel stamps the path
-    /// on the wire from the generated method, not from this envelope. Bind it
-    /// before [`Self::metadata_mut`]: `let path = request.path();`. Stamped on
-    /// every call shape.
+    /// New requests have no path. The generated client supplies it at dispatch.
     #[must_use]
     pub fn path(&self) -> Option<&str> {
         self.path.as_deref()
     }
 
-    /// Service half of the path, e.g. `helloworld.Greeter`.
+    /// The service in [`Self::path`], such as `helloworld.Greeter`.
     ///
-    /// Same split as [`crate::Rpc::service`]. Unparseable paths yield
-    /// `Some("")`. `None` when [`Self::path`] is `None`. Stamped on every
-    /// call shape.
+    /// Returns `None` for an absent path and `Some("")` if it cannot be split.
     #[must_use]
     pub fn service(&self) -> Option<&str> {
         self.path.as_deref().map(|p| split_path(p).0)
     }
 
-    /// Method half of the path, e.g. `SayHello`.
+    /// The method in [`Self::path`], such as `SayHello`.
     ///
-    /// Same split as [`crate::Rpc::method`]. Unparseable paths yield
-    /// `Some("")`. `None` when [`Self::path`] is `None`. Stamped on every
-    /// call shape.
+    /// Returns `None` for an absent path and `Some("")` if it cannot be split.
     #[must_use]
     pub fn method(&self) -> Option<&str> {
         self.path.as_deref().map(|p| split_path(p).1)
     }
 
-    /// Message caps the kernel is enforcing on this RPC.
-    ///
-    /// Same value as [`crate::Rpc::limits`] on an inbound server request.
-    /// `None` on a request you built to send: the channel's
-    /// [`crate::Channel::message_limits`] applies at send time and is not
-    /// stored here. Stamped on every call shape.
+    /// The server's message limits for this call. Locally built requests
+    /// return `None` even when the channel has limits.
     #[must_use]
     pub fn limits(&self) -> Option<MessageLimits> {
         self.limits
@@ -1106,90 +933,29 @@ impl<T> Request<T> {
     }
 }
 
-/// The outbound half of an RPC, as a [`crate::ClientInterceptor`] sees it.
+/// A client interceptor's view of an outgoing call.
 ///
-/// The request message is not here: interceptors run after the caller has
-/// already built it, and object-safe interceptors cannot be generic over it.
-/// Everything else an interceptor typically stamps — metadata, deadline,
-/// wait-for-ready, compression, typed extensions — is. So is the channel's
-/// `:authority`, `:scheme`, `user-agent`, message caps, timeout / wait-for-ready
-/// / gzip overlays ([`Self::rpc_timeout`] / [`Self::waits_for_ready`] /
-/// [`Self::compresses_outbound`] / [`Self::accepts_compressed`] / [`Self::gzip_level`] / [`Self::concurrent_rpc_limit`] / [`Self::stream_buffer_size`] / [`Self::send_buffer_size`] / [`Self::limits`]), and the service/method halves of the path,
-/// which the interceptor cannot otherwise see. Those overlays fill in before
-/// interceptors run; [`Self::clear_timeout`] / [`Self::clear_wait_for_ready`] /
-/// [`Self::clear_compress`] / [`Self::clear_user_agent`] opt out of an already-applied default.
-/// [`Self::set_user_agent`] prefixes this RPC's `user-agent` (kernel suffix
-/// stays). Distinct from inserting `user-agent` into metadata, which the
-/// kernel overwrites. [`crate::Request::set_user_agent`] is the same prefix
-/// at the call site; this method wins if an interceptor runs after.
-/// [`Self::user_agent_is_set`] is occupancy on this outbound envelope, so a later interceptor can prefix only when unset.
-/// [`Self::wait_for_ready_is_set`] is occupancy on this outbound envelope, so a later interceptor can fill wait-for-ready only when unset.
-/// [`Self::compress_is_set`] is occupancy on this outbound envelope, so a later interceptor can fill compress only when unset.
-/// [`Self::clear_timeout`] opts out of the channel timeout on this outbound envelope.
-/// [`Self::clear_wait_for_ready`] restores the channel wait-for-ready overlay on this outbound envelope.
-/// [`Self::clear_compress`] then [`Self::set_compress`] from [`Self::compresses_outbound`] reapplies channel gzip on this outbound envelope.
-/// [`Self::clear_user_agent`] restores the channel user-agent on this outbound envelope.
-/// Typed values the caller inserted on [`crate::Request::extensions_mut`] are on this map.
-/// [`Self::connected`] is whether a pool slot holds a live socket (same
-/// snapshot as [`crate::Channel::connected`]), taken when this interceptor
-/// runs. Applies to every call shape.
+/// Interceptors can edit call settings, metadata and extensions without
+/// access to the message. Service and channel defaults apply before the
+/// first interceptor. Later interceptors see any changes, including
+/// settings cleared by earlier interceptors.
+///
+/// Use [`Self::timeout`] for the current call and [`Self::rpc_timeout`] for
+/// the channel default. The `*_is_set` methods detect explicit values,
+/// including `false` and values supplied by defaults.
 ///
 /// ```
 /// use pbrs_grpc::{Outgoing, Status};
 /// use std::time::Duration;
 ///
 /// fn stamp(call: &mut Outgoing<'_>) -> Result<(), Status> {
-///     let path = call.path();
-///     call.metadata_mut().insert("x-path", path)?;
 ///     let service = call.service();
-///     call.metadata_mut().set("x-service", service)?;
-///     let method = call.method();
-///     call.metadata_mut().set("x-method", method)?;
-///     let authority = call.authority();
-///     call.metadata_mut().insert("x-authority", authority)?;
-///     let scheme = call.scheme();
-///     call.metadata_mut().set("x-scheme", scheme)?;
-///     let user_agent = call.user_agent();
-///     call.metadata_mut().set("x-ua", user_agent)?;
+///     call.metadata_mut().insert("x-service", service)?;
 ///     if call.timeout().is_none() {
 ///         call.set_timeout(Duration::from_secs(5));
 ///     }
-///     if !call.wait_for_ready_is_set() {
-///         call.set_wait_for_ready(true);
-///     }
-///     if !call.compress_is_set() {
-///         call.set_compress(true);
-///     }
-///     let _ = (
-///         call.path(),
-///         call.service(),
-///         call.method(),
-///         call.authority(),
-///         call.scheme(),
-///         call.user_agent(),
-///         call.user_agent_is_set(),
-///         call.metadata(),
-///         call.timeout(),
-///         call.deadline(),
-///         call.rpc_timeout(),
-///         call.wait_for_ready(),
-///         call.wait_for_ready_is_set(),
-///         call.waits_for_ready(),
-///         call.compress(),
-///         call.compress_is_set(),
-///         call.compresses_outbound(),
-///         call.accepts_compressed(),
-///         call.gzip_level(),
-///         call.concurrent_rpc_limit(),
-///         call.stream_buffer_size(),
-///         call.send_buffer_size(),
-///         call.limits(),
-///         call.connected(),
-///         call.extensions(),
-///     );
 ///     Ok(())
 /// }
-/// # let _ = stamp;
 /// ```
 pub struct Outgoing<'a> {
     path: &'static str,
@@ -1220,46 +986,29 @@ impl<'a> Outgoing<'a> {
         self
     }
 
-    /// The configured channel authority, e.g. `127.0.0.1:50051`
-    /// or `localhost` on a Unix socket.
+    /// The configured channel authority, such as `example.org:443`.
     ///
-    /// Interceptors run before balanced endpoint selection. On such channels
-    /// this is the diagnostic channel target, unless this clone has an explicit
-    /// [`crate::Channel::origin`] override; the wire and binary-log header use
-    /// the endpoint actually selected for each attempt.
-    ///
-    /// TLS uses the channel [`crate::Target`], not SNI, unless
-    /// [`crate::Endpoint::origin`] or [`crate::Channel::origin`] overrode it
-    /// on this clone. Applies to every call shape.
+    /// Interceptors run before load balancing selects an endpoint. Unless
+    /// [`crate::Channel::origin`] sets a logical authority, the channel target
+    /// shown here can differ from the authority sent on a given attempt.
+    /// TLS SNI is configured separately.
     #[must_use]
     pub fn authority(&self) -> &'a str {
         self.authority
     }
 
-    /// Transport/security scheme for this channel.
+    /// The channel's transport scheme (`http` or `https`).
     ///
-    /// Same string as [`crate::Channel::scheme`]: `https` when the channel was
-    /// built with [`crate::ClientTls`], or when a [`crate::Channel::from_io`]
-    /// clone called [`crate::Channel::https_scheme`]. Otherwise `http`
-    /// (cleartext TCP, Unix, and `from_io` without that overlay). A logical
-    /// [`crate::Endpoint::origin`] does not change this security context;
-    /// [`crate::Channel::request_scheme`] reports its wire scheme. Applies to
-    /// every call shape.
+    /// TLS and [`crate::Channel::https_scheme`] select `https`. A logical
+    /// origin can change [`crate::Channel::request_scheme`] on the wire
+    /// without changing this value.
     #[must_use]
     pub fn scheme(&self) -> &'static str {
         self.scheme
     }
 
-    /// The `user-agent` this RPC will send, including the kernel suffix.
-    ///
-    /// Same value as [`crate::Channel::grpc_user_agent`] until
-    /// [`Self::set_user_agent`]. A prefix set with [`crate::Channel::user_agent`]
-    /// is visible here. Inserting `user-agent` into metadata succeeds — that
-    /// name is not reserved — but the kernel overwrites it after user
-    /// metadata, so a smuggled value cannot win. [`Self::set_user_agent`]
-    /// prefixes this RPC. The channel value is borrowed; an override is
-    /// owned so an interceptor can stamp it into metadata without holding
-    /// `&self` across [`Self::metadata_mut`]. Applies to every call shape.
+    /// The full per-call `user-agent`, falling back to the channel value
+    /// when the override is absent or cannot be represented as visible text.
     #[must_use]
     pub fn user_agent(&self) -> Cow<'a, str> {
         match self
@@ -1272,322 +1021,202 @@ impl<'a> Outgoing<'a> {
         }
     }
 
-    /// Prefix the kernel `user-agent` on this RPC.
-    ///
-    /// Same construction as [`crate::Channel::user_agent`]:
-    /// `prefix pbrs-grpc/<version>`. Empty prefix is the kernel identity
-    /// alone. Invalid HTTP is [`crate::Code::InvalidArgument`]. Distinct from
-    /// inserting `user-agent` into metadata, which the kernel overwrites.
-    /// [`crate::Request::set_user_agent`] is the same prefix at the call site;
-    /// this method wins if an interceptor runs after. [`Self::clear_user_agent`]
-    /// restores the channel value. Applies to
-    /// every call shape.
+    /// Set the `user-agent` prefix for this call, replacing any earlier
+    /// override. See [`Request::set_user_agent`] for formatting and errors.
     pub fn set_user_agent(&mut self, prefix: impl AsRef<str>) -> Result<(), Status> {
         *self.user_agent = Some(crate::wire::user_agent_value(prefix.as_ref())?);
         Ok(())
     }
 
-    /// Whether [`Self::set_user_agent`] has already overridden the channel
-    /// value. Applies to every call shape.
-    ///
+    /// Whether a caller or interceptor supplied a `user-agent` override.
     #[must_use]
     pub fn user_agent_is_set(&self) -> bool {
         self.user_agent.is_some()
     }
 
-    /// Drop a [`Self::set_user_agent`] override so this RPC uses the channel
-    /// [`crate::Channel::grpc_user_agent`] again. Applies to every call shape.
-    ///
+    /// Restore the channel's `user-agent`.
     pub fn clear_user_agent(&mut self) {
         *self.user_agent = None;
     }
 
-    /// Message caps this channel will enforce on this RPC.
-    ///
-    /// Same value as [`crate::ChannelConfig::limits`] after overlays
-    /// ([`crate::Channel::message_limits`],
-    /// [`crate::Channel::max_decoding_message_size`],
-    /// [`crate::Channel::max_encoding_message_size`]). Same overlay as [`crate::Channel::limits`].
-    /// An interceptor cannot
-    /// raise them; the kernel applies them when encoding and decoding.
-    /// Distinct from [`crate::Request::limits`], which is `None` on a request
-    /// you built to send. Applies to every call shape.
+    /// The channel's send and receive message limits.
     #[must_use]
     pub fn limits(&self) -> MessageLimits {
         self.limits
     }
 
-    /// Channel [`crate::Channel::timeout`] overlay.
-    ///
-    /// Distinct from [`Self::timeout`]: that is the per-RPC `grpc-timeout`
-    /// after the overlay and any interceptor mutation. This is the channel
-    /// default even after [`Self::clear_timeout`]. Same value as
-    /// [`crate::Channel::rpc_timeout`]. Applies to every call shape.
+    /// The channel's [default timeout](crate::Channel::timeout), even when
+    /// the call's [timeout](Self::timeout) has been changed or cleared.
     #[must_use]
     pub fn rpc_timeout(&self) -> Option<Duration> {
         self.rpc_timeout
     }
 
-    /// Channel [`crate::Channel::wait_for_ready`] overlay.
-    ///
-    /// Distinct from [`Self::wait_for_ready`]: that is the per-RPC choice
-    /// after the overlay and any interceptor mutation. This is the channel
-    /// policy even after [`Self::clear_wait_for_ready`]. Same value as
-    /// [`crate::Channel::waits_for_ready`]. Applies to every call shape.
+    /// The channel's default for [`Self::wait_for_ready`].
     #[must_use]
     pub fn waits_for_ready(&self) -> bool {
         self.waits_for_ready
     }
 
-    /// Channel [`crate::Channel::send_compressed`] overlay.
-    ///
-    /// Distinct from [`Self::compress`]: that is the per-RPC choice after
-    /// the overlay and any interceptor mutation. This is the channel policy
-    /// even after [`Self::clear_compress`]. Same value as
-    /// [`crate::Channel::compresses_outbound`] / [`crate::Rpc::compresses_outbound`].
-    /// Applies to every call shape.
+    /// The channel's default for compressing outgoing requests.
     #[must_use]
     pub fn compresses_outbound(&self) -> bool {
         self.compresses_outbound
     }
 
-    /// Channel [`crate::Channel::accept_compressed`] overlay.
-    ///
-    /// Default `true`. Distinct from [`crate::Rpc::accepts_gzip`], which is
-    /// the peer's `grpc-accept-encoding`. Same value as
-    /// [`crate::Channel::accepts_compressed`]. An interceptor cannot change
-    /// it; the kernel already stamped `grpc-accept-encoding` from this.
-    /// Applies to every call shape.
+    /// Whether the channel accepts compressed responses.
     #[must_use]
     pub fn accepts_compressed(&self) -> bool {
         self.accepts_compressed
     }
 
-    /// Channel [`crate::Channel::gzip_compression_level`] overlay.
-    ///
-    /// An interceptor cannot change this; the kernel applies it when encoding.
-    /// Same value as [`crate::Channel::gzip_level`]. Applies to every call shape.
+    /// The channel's gzip compression level.
     #[must_use]
     pub fn gzip_level(&self) -> u32 {
         self.gzip_level
     }
 
-    /// Channel [`crate::Channel::max_concurrent_rpcs`] overlay.
+    /// The channel's optional limit on concurrent RPCs.
     ///
-    /// Distinct from HTTP/2 `SETTINGS_MAX_CONCURRENT_STREAMS`, which waits.
-    /// `None` when unset. An interceptor cannot change this; the kernel refuses extras with [`crate::Code::ResourceExhausted`] before the stream opens.
-    /// Same value as [`crate::Channel::concurrent_rpc_limit`]. Applies to every call shape.
+    /// Excess calls fail with [`crate::Code::ResourceExhausted`]. The HTTP/2
+    /// stream limit can separately make a call wait for a free stream.
     #[must_use]
     pub fn concurrent_rpc_limit(&self) -> Option<usize> {
         self.concurrent_rpc_limit
     }
 
-    /// Channel [`crate::Channel::stream_buffer`] overlay.
-    ///
-    /// Distinct from received streams: those are decoded inline and have no queue.
-    /// Applies to client-streaming and bidi request streams. Unary and server-streaming have no request stream to queue.
-    /// An interceptor cannot change this; the kernel applies it when opening the request stream.
-    /// Same value as [`crate::Channel::stream_buffer_size`]. Default [`crate::DEFAULT_STREAM_BUFFER`].
+    /// The channel's queue capacity in messages for client and bidirectional
+    /// request streams. Received messages are decoded inline.
     #[must_use]
     pub fn stream_buffer_size(&self) -> usize {
         self.stream_buffer_size
     }
 
-    /// Channel [`crate::Channel::max_send_buffer_size`] overlay.
-    ///
-    /// Distinct from HTTP/2 `SETTINGS_MAX_FRAME_SIZE` and stream/connection windows: those are handshake flow control.
-    /// An interceptor cannot change this; the kernel applies it when sending DATA.
-    /// Same value as [`crate::Channel::send_buffer_size`]. Default [`crate::DEFAULT_MAX_SEND_BUFFER_SIZE`].
-    /// Applies to every call shape.
+    /// The channel's HTTP/2 send buffer threshold in bytes, independent of
+    /// frame sizes and flow-control windows.
     #[must_use]
     pub fn send_buffer_size(&self) -> usize {
         self.send_buffer_size
     }
 
-    /// The full gRPC path, `/<package>.<Service>/<Method>`. Visible on every
-    /// call shape.
-    ///
+    /// The gRPC method path, such as `/helloworld.Greeter/SayHello`.
     #[must_use]
     pub fn path(&self) -> &'static str {
         self.path
     }
 
-    /// Service half of the path, e.g. `helloworld.Greeter`.
-    ///
-    /// Same split as [`crate::Rpc::service`]. Unparseable paths yield `""`.
-    /// Bind it before [`Self::metadata_mut`]: `let svc = call.service();`.
-    /// Applies to every call shape.
+    /// The service name in [`Self::path`], or `""` if it cannot be split.
     #[must_use]
     pub fn service(&self) -> &'static str {
         split_path(self.path).0
     }
 
-    /// Method half of the path, e.g. `SayHello`.
-    ///
-    /// Same split as [`crate::Rpc::method`]. Unparseable paths yield `""`.
-    /// Bind it before [`Self::metadata_mut`]: `let method = call.method();`.
-    /// Applies to every call shape.
+    /// The method name in [`Self::path`], or `""` if it cannot be split.
     #[must_use]
     pub fn method(&self) -> &'static str {
         split_path(self.path).1
     }
 
-    /// Request headers, as gRPC metadata. Applies to every call shape.
+    /// Outgoing request metadata.
     #[must_use]
     pub fn metadata(&self) -> &Metadata {
         self.metadata
     }
 
-    /// Mutable request headers. Applies to every call shape.
-    ///
+    /// Edit the metadata before the request is sent.
     pub fn metadata_mut(&mut self) -> &mut Metadata {
         self.metadata
     }
 
-    /// Relative timeout that becomes `grpc-timeout` on the wire.
-    ///
-    /// `None` when neither the request nor a channel overlay set one. Fill
-    /// that case with [`Self::set_timeout`]. The matching Instant is
-    /// [`Self::deadline`]. Applies to every call shape.
+    /// The current call timeout, including any defaults and earlier edits.
     #[must_use]
     pub fn timeout(&self) -> Option<Duration> {
         *self.timeout
     }
 
-    /// Absolute Instant matching [`Self::timeout`].
+    /// Compute the deadline from now and the current [`Self::timeout`].
     ///
-    /// Computed when you call this, so an interceptor that just set
-    /// [`Self::set_timeout`] sees the new Instant before the outgoing call starts.
-    /// Inbound [`crate::Rpc::deadline`] instead stays fixed from header acceptance.
-    /// Returns `None` if the relative timeout exceeds the platform clock range;
-    /// [`Self::timeout`] retains the original duration for the outgoing header.
-    /// Visible on every call shape.
+    /// Returns `None` if the timeout is unset or exceeds the clock's range.
+    /// The relative timeout is preserved in either case.
     #[must_use]
     pub fn deadline(&self) -> Option<tokio::time::Instant> {
         crate::timeout::deadline_from(*self.timeout)
     }
 
-    /// Set the relative timeout. Becomes `grpc-timeout` on the wire.
-    ///
-    /// This is the [`crate::Call`]'s deadline on every call shape.
+    /// Set the relative timeout for this call.
     pub fn set_timeout(&mut self, timeout: Duration) {
         *self.timeout = Some(timeout);
     }
 
-    /// Clear a timeout previously set on the request, by the channel overlay,
-    /// or by an earlier interceptor.
-    ///
-    /// The channel overlay has already run; clearing here opts out of that
-    /// default too. [`Self::rpc_timeout`] still reports the channel policy so
-    /// a later interceptor can re-apply it. Applies to every call shape.
+    /// Clear the timeout, including any default already applied. A later
+    /// interceptor can set a new one.
     pub fn clear_timeout(&mut self) {
         *self.timeout = None;
     }
 
-    /// Whether this RPC waits for a connection instead of failing fast.
-    ///
-    /// `false` when unset. Use [`Self::wait_for_ready_is_set`] to tell
-    /// `None` from an explicit `false`. Applies to every call shape.
+    /// Whether this call waits for a connection. Defaults to `false`.
     #[must_use]
     pub fn wait_for_ready(&self) -> bool {
         self.wait_for_ready.unwrap_or(false)
     }
 
-    /// Whether [`Self::set_wait_for_ready`] has been called, including a
-    /// channel overlay.
-    ///
-    /// Distinct from [`Self::wait_for_ready`], which is `false` when unset.
-    /// Fill a default only when this is `false`, the same pattern as
-    /// [`Self::timeout`] being `None`. Applies to every call shape.
+    /// Whether wait-for-ready is set, including an explicit `false`.
     #[must_use]
     pub fn wait_for_ready_is_set(&self) -> bool {
         self.wait_for_ready.is_some()
     }
 
-    /// Queue this RPC until the channel is connected. Applies to every call
-    /// shape.
+    /// Choose whether to wait for a connection. Pair `true` with a
+    /// [timeout](Self::set_timeout) to bound the wait.
     pub fn set_wait_for_ready(&mut self, wait: bool) {
         *self.wait_for_ready = Some(wait);
     }
 
-    /// Drop a wait-for-ready choice so a later interceptor can fill it in.
-    ///
-    /// The channel overlay has already run; clearing here opts out of that
-    /// default too, the same as [`Self::clear_timeout`]. [`Self::waits_for_ready`]
-    /// still reports the channel policy so a later interceptor can re-apply it.
-    /// Applies to every call shape.
+    /// Clear wait-for-ready, including any default already applied. A later
+    /// interceptor can set it again.
     pub fn clear_wait_for_ready(&mut self) {
         *self.wait_for_ready = None;
     }
 
-    /// Whether any pool slot currently holds a live HTTP/2 connection.
+    /// Whether the channel had a live connection when this interceptor ran.
     ///
-    /// Same snapshot as [`crate::Channel::connected`], taken when this
-    /// interceptor runs. Distinct from [`Self::wait_for_ready`]: that queues
-    /// until a dial; this is whether a socket is already live. A lazy first
-    /// RPC sees `false` even when wait-for-ready is on — interceptors run
-    /// before the stream opens. An eager [`crate::Channel::connect`] or a
-    /// live [`crate::Channel::from_io`] duplex sees `true`. After
-    /// [`crate::ChannelConfig::max_connection_idle`] or
-    /// [`crate::ChannelConfig::max_connection_age`] this is `false` until
-    /// the next RPC redials. Applies to every call shape.
+    /// This snapshot can change before the call starts. On a pool, any
+    /// connected slot counts.
     #[must_use]
     pub fn connected(&self) -> bool {
         self.connected
     }
 
-    /// Whether the request payload will be gzipped.
-    ///
-    /// `false` when unset. Use [`Self::compress_is_set`] to tell `None`
-    /// from an explicit `false`. Applies to every call shape.
+    /// Whether to compress outgoing messages. Defaults to `false`.
     #[must_use]
     pub fn compress(&self) -> bool {
         self.compress.unwrap_or(false)
     }
 
-    /// Whether [`Self::set_compress`] has been called, including a
-    /// channel overlay.
-    ///
-    /// Distinct from [`Self::compress`], which is `false` when unset.
-    /// Fill a default only when this is `false`, the same pattern as
-    /// [`Self::timeout`] being `None`. Applies to every call shape.
+    /// Whether compression is set, including an explicit `false`.
     #[must_use]
     pub fn compress_is_set(&self) -> bool {
         self.compress.is_some()
     }
 
-    /// gzip this request's payload and set the Compressed-Flag.
-    ///
-    /// Passing `false` opts out of a channel [`crate::Channel::send_compressed`]
-    /// overlay. Applies to every call shape.
+    /// Enable or disable compression for this call's request messages.
     pub fn set_compress(&mut self, compress: bool) {
         *self.compress = Some(compress);
     }
 
-    /// Drop a compression choice so a later interceptor can fill it in.
-    ///
-    /// The channel overlay has already run; clearing here opts out of that
-    /// default too, the same as [`Self::clear_timeout`].
-    /// [`Self::compresses_outbound`] still reports the channel policy so a
-    /// later interceptor can re-apply it. Applies to every call shape.
+    /// Clear the compression setting, including any default already applied.
+    /// A later interceptor can set it again.
     pub fn clear_compress(&mut self) {
         *self.compress = None;
     }
 
-    /// Typed values earlier interceptors or the caller attached to this RPC.
-    ///
-    /// The caller inserts on [`crate::Request::extensions_mut`] before the
-    /// call; stacked interceptors share the same map. These values are not
-    /// sent on the wire. Visible on every call shape.
+    /// Local typed values supplied by the caller and earlier interceptors.
     #[must_use]
     pub fn extensions(&self) -> &http::Extensions {
         self.extensions
     }
 
-    /// Insert typed values for later interceptors.
-    ///
-    /// Use this to pass a parsed identity or span into the next interceptor
-    /// without a metadata round-trip. Applies to every call shape.
+    /// Edit the local extensions shared with later interceptors.
     pub fn extensions_mut(&mut self) -> &mut http::Extensions {
         self.extensions
     }
@@ -1710,51 +1339,23 @@ impl<T: fmt::Debug> fmt::Debug for Request<T> {
     }
 }
 
-/// A [`Request`] envelope without its message, including [`Self::cancelled`].
-/// See [`Request::into_message_and_parts`].
+/// Everything in a [`Request`] except the message and its local diagnostic
+/// payload flag.
+///
+/// [`Request::into_message_and_parts`] preserves the RPC's deadline,
+/// cancellation signal, metadata, extensions and call settings. Reuse
+/// them with [`Request::from_message_and_parts`] or use [`Request::map`]
+/// when only the message changes.
 ///
 /// ```
-/// fn dump_parts(parts: &pbrs_grpc::Parts) {
-///     let _ = (
-///         parts.path(),
-///         parts.service(),
-///         parts.method(),
-///         parts.metadata(),
-///         parts.timeout(),
-///         parts.rpc_timeout(),
-///         parts.peer_timeout(),
-///         parts.deadline(),
-///         parts.compress(),
-///         parts.compressed(),
-///         parts.encoding(),
-///         parts.accepts_gzip(),
-///         parts.compresses_outbound(),
-///         parts.gzip_level(),
-///         parts.accepts_compressed(),
-///         parts.concurrent_rpc_limit(),
-///         parts.send_buffer_size(),
-///         parts.remote_addr(),
-///         parts.local_addr(),
-///         parts.peer_identity(),
-///         parts.peer_cred(),
-///         parts.authority(),
-///         parts.scheme(),
-///         parts.wait_for_ready(),
-///         parts.limits(),
-///         parts.extensions(),
-///         parts.user_agent(),
-///     );
-///     let _ = parts.cancelled();
-/// }
-/// # let _ = dump_parts;
+/// use pbrs_grpc::Request;
+///
+/// let request = Request::new("items");
+/// let (name, mut parts) = request.into_message_and_parts();
+/// parts.set_wait_for_ready(true);
+/// let request = Request::<String>::from_message_and_parts(name.to_owned(), parts);
+/// assert!(request.wait_for_ready());
 /// ```
-/// [`Self::user_agent_is_set`] is occupancy on this split envelope, so a later interceptor can prefix only when unset.
-/// [`Self::wait_for_ready_is_set`] is occupancy on this split envelope, so a later interceptor can fill wait-for-ready only when unset.
-/// [`Self::compress_is_set`] is occupancy on this split envelope, so a later interceptor can fill compress only when unset.
-/// [`Self::clear_timeout`] opts out of the channel timeout on this split envelope.
-/// [`Self::clear_wait_for_ready`] restores the channel wait-for-ready overlay on this split envelope.
-/// [`Self::clear_compress`] restores the channel gzip overlay on this split envelope.
-/// [`Self::clear_user_agent`] restores the channel user-agent on this split envelope.
 #[derive(Clone)]
 pub struct Parts {
     metadata: Metadata,
@@ -1787,20 +1388,18 @@ pub struct Parts {
 }
 
 impl Parts {
-    /// Request headers.
-    ///
+    /// Initial request metadata.
     #[must_use]
     pub fn metadata(&self) -> &Metadata {
         &self.metadata
     }
 
-    /// Mutable request headers.
-    ///
+    /// Edit the initial request metadata.
     pub fn metadata_mut(&mut self) -> &mut Metadata {
         &mut self.metadata
     }
 
-    /// Attach diagnostic configuration.
+    /// Set the diagnostic policy for these parts and any rebuilt request.
     pub fn set_diagnostic_config(
         &mut self,
         config: crate::telemetry::DiagnosticConfig,
@@ -1816,13 +1415,13 @@ impl Parts {
         self
     }
 
-    /// Borrow diagnostic configuration if set.
+    /// The diagnostic configuration, if set.
     #[must_use]
     pub fn diagnostic_config(&self) -> Option<&crate::telemetry::DiagnosticConfig> {
         self.diagnostic_config.as_ref()
     }
 
-    /// Create a safe telemetry diagnostic context for these split parts.
+    /// Build a server telemetry context from the request metadata and labels.
     #[must_use]
     pub fn telemetry_context(&self) -> crate::telemetry::TelemetryContext<'_> {
         let path = self.path().unwrap_or("");
@@ -1836,106 +1435,80 @@ impl Parts {
         ctx
     }
 
-    /// Relative timeout stamped at dispatch, if any. See [`Request::timeout`].
+    /// The relative timeout. See [`Request::timeout`].
     #[must_use]
     pub fn timeout(&self) -> Option<Duration> {
         self.timeout
     }
 
-    /// Set the relative timeout. Outbound this becomes `grpc-timeout`.
-    ///
-    /// Same as [`Request::set_timeout`]. A proxy that split the envelope
-    /// with [`Request::into_message_and_parts`] can tighten the deadline
-    /// here without rebuilding a [`Request`] first.
+    /// Set a relative timeout without changing the server's deadline.
     pub fn set_timeout(&mut self, timeout: Duration) {
         self.timeout = Some(timeout);
     }
 
-    /// Clear a timeout previously set on this envelope.
-    /// See [`Request::clear_timeout`].
-    ///
+    /// Clear the relative timeout. Client defaults can still apply.
     pub fn clear_timeout(&mut self) {
         self.timeout = None;
     }
 
-    /// Absolute deadline the server is enforcing, if any. See [`Request::deadline`].
-    ///
+    /// The absolute deadline enforced by the server, if any.
     #[must_use]
     pub fn deadline(&self) -> Option<tokio::time::Instant> {
         self.deadline
     }
 
-    /// Whether the payload will be gzipped. Outbound only.
-    /// See [`Request::compress`].
-    ///
+    /// The outbound compression setting, or `false` when unset.
     #[must_use]
     pub fn compress(&self) -> bool {
         self.compress.unwrap_or(false)
     }
 
-    /// Whether [`Self::set_compress`] has been called.
-    /// See [`Request::compress_is_set`].
-    ///
-    /// Distinct from [`Self::compress`], which is `false` when unset on this split envelope.
+    /// Whether the request includes a compression setting.
     #[must_use]
     pub fn compress_is_set(&self) -> bool {
         self.compress.is_some()
     }
 
-    /// gzip this request's payload and set the Compressed-Flag.
-    /// See [`Request::set_compress`].
-    ///
+    /// Enable or disable compression of outgoing request messages.
     pub fn set_compress(&mut self, compress: bool) {
         self.compress = Some(compress);
     }
 
-    /// Drop a compression choice so a later channel default can fill it in.
-    /// See [`Request::clear_compress`].
-    ///
+    /// Remove the request's compression override.
     pub fn clear_compress(&mut self) {
         self.compress = None;
     }
 
-    /// Whether the received unary first frame had the Compressed-Flag set.
-    /// See [`Request::compressed`].
+    /// Whether the received request message was compressed.
+    /// See [`Request::compressed`] for streaming inputs.
     #[must_use]
     pub fn compressed(&self) -> bool {
         self.compressed
     }
 
-    /// Whether this RPC waits for a connection instead of failing fast.
-    /// See [`Request::wait_for_ready`].
+    /// The wait-for-ready setting, or `false` when unset.
     #[must_use]
     pub fn wait_for_ready(&self) -> bool {
         self.wait_for_ready.unwrap_or(false)
     }
 
-    /// Whether [`Self::set_wait_for_ready`] has been called.
-    /// See [`Request::wait_for_ready_is_set`].
-    ///
-    /// Distinct from [`Self::wait_for_ready`], which is `false` when unset on this split envelope.
+    /// Whether the request includes a wait-for-ready setting.
     #[must_use]
     pub fn wait_for_ready_is_set(&self) -> bool {
         self.wait_for_ready.is_some()
     }
 
-    /// Queue this RPC until the channel is connected.
-    /// See [`Request::set_wait_for_ready`].
-    ///
+    /// Choose whether to wait for a connection. See [`Request::set_wait_for_ready`].
     pub fn set_wait_for_ready(&mut self, wait: bool) {
         self.wait_for_ready = Some(wait);
     }
 
-    /// Drop a wait-for-ready choice so a later channel default can fill it in.
-    /// See [`Request::clear_wait_for_ready`].
-    ///
+    /// Remove the wait-for-ready override.
     pub fn clear_wait_for_ready(&mut self) {
         self.wait_for_ready = None;
     }
 
-    /// The `user-agent` prefix override on this envelope, if any.
-    /// See [`Request::user_agent`]. The override only, like [`Self::timeout`].
-    ///
+    /// The full per-call `user-agent` override, if set and visible as text.
     #[must_use]
     pub fn user_agent(&self) -> Option<&str> {
         self.user_agent
@@ -1943,188 +1516,155 @@ impl Parts {
             .and_then(|value| value.to_str().ok())
     }
 
-    /// Prefix the kernel `user-agent` on this envelope.
-    /// See [`Request::set_user_agent`].
-    ///
+    /// Set a `user-agent` prefix. See [`Request::set_user_agent`] for validation.
     pub fn set_user_agent(&mut self, prefix: impl AsRef<str>) -> Result<(), Status> {
         self.user_agent = Some(crate::wire::user_agent_value(prefix.as_ref())?);
         Ok(())
     }
 
-    /// Whether [`Self::set_user_agent`] has already overridden the channel
-    /// value. See [`Request::user_agent_is_set`].
-    ///
-    /// Distinct from [`crate::Outgoing::user_agent_is_set`]: that is the same flag after interceptors run, not this split envelope.
+    /// Whether the request overrides the channel's `user-agent`.
     #[must_use]
     pub fn user_agent_is_set(&self) -> bool {
         self.user_agent.is_some()
     }
 
-    /// Drop a [`Self::set_user_agent`] override so this RPC uses the channel
-    /// value again. See [`Request::clear_user_agent`].
-    ///
+    /// Restore the channel's `user-agent`.
     pub fn clear_user_agent(&mut self) {
         self.user_agent = None;
     }
 
-    /// Typed values an interceptor attached to this RPC. See [`Request::extensions`].
-    ///
+    /// Local typed values from [`Request::extensions`].
     #[must_use]
     pub fn extensions(&self) -> &http::Extensions {
         &self.extensions
     }
 
-    /// Insert typed values for later handlers or interceptors.
-    ///
+    /// Edit the request's local extensions.
     pub fn extensions_mut(&mut self) -> &mut http::Extensions {
         &mut self.extensions
     }
 
-    /// Peer address, when the transport exposed one.
+    /// The remote socket address, if available.
     #[must_use]
     pub fn remote_addr(&self) -> Option<SocketAddr> {
         self.remote_addr
     }
 
-    /// Local address of this connection, when the transport exposed one.
-    /// See [`Request::local_addr`].
+    /// The server's local socket address, if available.
     #[must_use]
     pub fn local_addr(&self) -> Option<SocketAddr> {
         self.local_addr
     }
 
-    /// Client certificate chain from mTLS, when the peer presented one.
-    /// See [`Request::peer_identity`].
+    /// The client certificate chain, if supplied by the transport.
     #[must_use]
     pub fn peer_identity(&self) -> Option<&PeerIdentity> {
         self.peer_identity.as_ref()
     }
 
-    /// Unix-socket peer credentials, when the accept loop filled them.
-    /// See [`Request::peer_cred`].
+    /// Unix peer credentials, if available.
     #[must_use]
     pub fn peer_cred(&self) -> Option<PeerCred> {
         self.peer_cred
     }
 
-    /// The client's own `grpc-timeout`, when the kernel dispatched this call.
-    /// See [`Request::peer_timeout`].
-    ///
+    /// The client's original `grpc-timeout`, if supplied.
     #[must_use]
     pub fn peer_timeout(&self) -> Option<Duration> {
         self.peer_timeout
     }
 
-    /// Server [`crate::Server::timeout`] overlay, when the kernel dispatched
-    /// this call. See [`Request::rpc_timeout`].
-    ///
+    /// The configured server timeout, if any.
     #[must_use]
     pub fn rpc_timeout(&self) -> Option<Duration> {
         self.rpc_timeout
     }
 
-    /// Whether the peer advertised gzip in `grpc-accept-encoding`.
-    /// See [`Request::accepts_gzip`].
-    ///
+    /// Whether the client advertised support for gzip responses.
     #[must_use]
     pub fn accepts_gzip(&self) -> bool {
         self.accepts_gzip
     }
 
-    /// Whether this server gzips responses when the peer advertised gzip.
-    /// See [`Request::compresses_outbound`].
-    ///
+    /// Whether the server enables response compression by default.
     #[must_use]
     pub fn compresses_outbound(&self) -> bool {
         self.compresses_outbound
     }
 
-    /// Server gzip deflate overlay. See [`Request::gzip_level`].
-    ///
-    /// Distinct from [`crate::Outgoing::gzip_level`]: that is a client interceptor overlay, not this split envelope's server overlay.
+    /// The server's gzip compression level.
     #[must_use]
     pub fn gzip_level(&self) -> u32 {
         self.gzip_level
     }
 
-    /// Server inbound gzip overlay. See [`Request::accepts_compressed`].
-    ///
-    /// Distinct from [`crate::Outgoing::accepts_compressed`]: that is a client interceptor overlay, not this split envelope's server overlay.
+    /// Whether the server accepts compressed requests.
     #[must_use]
     pub fn accepts_compressed(&self) -> bool {
         self.accepts_compressed
     }
 
-    /// Server RPC cap overlay. See [`Request::concurrent_rpc_limit`].
-    ///
-    /// Distinct from [`crate::Outgoing::concurrent_rpc_limit`]: that is a client interceptor overlay, not this split envelope's server overlay.
+    /// The server's concurrent RPC limit, if configured.
     #[must_use]
     pub fn concurrent_rpc_limit(&self) -> Option<usize> {
         self.concurrent_rpc_limit
     }
 
-    /// Server write-time send buffer overlay. See [`Request::send_buffer_size`].
-    ///
-    /// Distinct from [`crate::Outgoing::send_buffer_size`]: that is a client interceptor overlay, not this split envelope's server overlay.
-    /// Distinct from HTTP/2 `SETTINGS_MAX_FRAME_SIZE` and stream/connection windows: those are handshake SETTINGS, not this split envelope's write-time threshold.
+    /// The server's HTTP/2 send buffer threshold in bytes.
     #[must_use]
     pub fn send_buffer_size(&self) -> usize {
         self.send_buffer_size
     }
 
-    /// The `grpc-encoding` token the peer used on this call, if any.
-    /// See [`Request::encoding`].
-    ///
+    /// The incoming `grpc-encoding`, or `None` for identity or a local request.
     #[must_use]
     pub fn encoding(&self) -> Option<&str> {
         self.encoding.as_deref()
     }
 
-    /// Whether this inbound RPC has been cancelled.
-    /// See [`Request::is_cancelled`].
+    /// Whether the server RPC was cancelled or finished.
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
         self.cancel.as_ref().is_some_and(|flag| flag.is_cancelled())
     }
 
-    /// Resolves when this inbound RPC is cancelled.
-    /// See [`Request::cancelled`].
+    /// Wait for the RPC to end. See [`Request::cancelled`] for timing.
     #[must_use = "cancelled does nothing unless awaited"]
     pub fn cancelled(&self) -> impl Future<Output = ()> + Send + 'static + use<> {
         crate::server::drain::wait_cancel(self.cancel.clone())
     }
 
-    /// HTTP/2 `:authority` the peer sent. See [`Request::authority`].
+    /// The incoming HTTP/2 `:authority`, if supplied.
     #[must_use]
     pub fn authority(&self) -> Option<&str> {
         self.authority.as_deref()
     }
 
-    /// HTTP/2 `:scheme` for this RPC. See [`Request::scheme`].
+    /// The incoming scheme. See [`Request::scheme`] before trusting this value.
     #[must_use]
     pub fn scheme(&self) -> Option<&str> {
         self.scheme.as_deref()
     }
 
-    /// Full gRPC path. See [`Request::path`].
+    /// The incoming gRPC method path, if present.
     #[must_use]
     pub fn path(&self) -> Option<&str> {
         self.path.as_deref()
     }
 
-    /// Service half of the path. See [`Request::service`].
+    /// The service name from [`Request::service`].
     #[must_use]
     pub fn service(&self) -> Option<&str> {
         self.path.as_deref().map(|p| split_path(p).0)
     }
 
-    /// Method half of the path. See [`Request::method`].
+    /// The method name from [`Request::method`].
     #[must_use]
     pub fn method(&self) -> Option<&str> {
         self.path.as_deref().map(|p| split_path(p).1)
     }
 
-    /// Message caps the kernel is enforcing. See [`Request::limits`].
+    /// The server's message limits for the call, if available.
     #[must_use]
     pub fn limits(&self) -> Option<MessageLimits> {
         self.limits
@@ -2210,38 +1750,26 @@ impl fmt::Debug for Parts {
     }
 }
 
-/// A reply: message, initial headers, and trailing metadata.
+/// A successful RPC reply with initial metadata and trailers.
 ///
-/// The kernel stamps [`Self::path`] after a handler `Ok` and after a successful receive.
-/// Distinct from [`crate::Request::path`]: that is the inbound request.
-/// Distinct from [`crate::Outgoing::path`]: that is a client interceptor before send.
-///
-/// Trailing metadata set here survives on the OK path; to attach metadata to
-/// an error, put it on the [`Status`] instead.
-///
-/// [`Self::extensions`] is local typed context. It is not on the wire.
-/// Distinct from [`Self::metadata`]. A received reply starts empty.
+/// Use [`Self::metadata`] for headers sent before the message and
+/// [`Self::trailers`] for metadata sent on success. Attach error metadata
+/// to the [`Status`] instead.
 ///
 /// ```
 /// use pbrs_grpc::Response;
 ///
-/// let mut resp = Response::new(42);
-/// resp.metadata_mut().insert("x-cache", "miss")?;
-/// resp.trailers_mut().insert("x-rows-scanned", "17")?;
-/// resp.set_compress(true);
-/// resp.extensions_mut().insert(7u8);
-/// let (n, mut parts) = resp.into_message_and_parts();
-/// assert_eq!(parts.metadata().get("x-cache"), Some("miss"));
-/// assert_eq!(parts.extensions().get::<u8>().copied(), Some(7));
-/// assert!(parts.compressed());
-/// parts.set_compress(false);
-/// let resp = Response::from_message_and_parts(n, parts);
-/// assert!(!resp.compressed());
-/// assert_eq!(resp.extensions().get::<u8>().copied(), Some(7));
+/// let mut response = Response::new(42);
+/// response.metadata_mut().insert("x-cache", "miss")?;
+/// response.trailers_mut().insert("x-rows-scanned", "17")?;
+/// assert_eq!(response.trailers().get("x-rows-scanned"), Some("17"));
 /// # Ok::<(), pbrs_grpc::Status>(())
 /// ```
-/// [`Self::compress_is_set`] is occupancy on this reply envelope, so a later interceptor can fill compress only when unset.
-/// [`Self::clear_compress`] restores the server gzip overlay on this reply envelope.
+///
+/// [`Self::extensions`] holds local typed values. On the server, a
+/// [`crate::ResponseInterceptor`] also sees the call's deadline, limits
+/// and compression policy. On new and received replies these server settings are absent,
+/// with compression flags set to `false` and the gzip level at its default.
 #[derive(Clone)]
 pub struct Response<T> {
     message: T,
@@ -2266,7 +1794,7 @@ pub struct Response<T> {
 }
 
 impl<T> Response<T> {
-    /// Wrap a message with no headers and no trailers.
+    /// Wrap a message with empty metadata and trailers.
     #[must_use]
     pub fn new(message: T) -> Self {
         Self {
@@ -2292,20 +1820,16 @@ impl<T> Response<T> {
         }
     }
 
-    /// Take the message, discarding the envelope.
-    ///
-    /// Headers, trailers, compress intent, received [`Self::encoding`], and
-    /// extensions go with it. Use [`Self::into_message_and_parts`] to keep them.
+    /// Take the message, discarding headers, trailers and local state.
     #[must_use]
     pub fn into_inner(self) -> T {
         self.message
     }
 
-    /// Split into message and envelope, keeping headers, trailers, compression,
-    /// received [`Self::encoding`], and extensions.
+    /// Split the message from its [`ResponseParts`].
     ///
-    /// Same idea as [`Request::into_message_and_parts`]. Rebuild with
-    /// [`Self::from_message_and_parts`].
+    /// The parts retain the diagnostic configuration. The local
+    /// [`Self::allow_diagnostic_payload`] flag resets on reassembly.
     #[must_use]
     pub fn into_message_and_parts(self) -> (T, ResponseParts) {
         (
@@ -2332,7 +1856,7 @@ impl<T> Response<T> {
         )
     }
 
-    /// Rebuild a [`Response`] from [`Self::into_message_and_parts`].
+    /// Wrap a message in previously saved [`ResponseParts`].
     #[must_use]
     pub fn from_message_and_parts(message: T, parts: ResponseParts) -> Self {
         Self {
@@ -2364,54 +1888,51 @@ impl<T> Response<T> {
         &self.message
     }
 
-    /// Borrow the message mutably.
+    /// Mutably borrow the message.
     pub fn get_mut(&mut self) -> &mut T {
         &mut self.message
     }
 
-    /// Replace the message, keeping headers, trailers, and extensions.
+    /// Transform the message, preserving its [`ResponseParts`].
+    ///
+    /// As with [`Self::into_message_and_parts`], the local diagnostic payload
+    /// flag resets to its default.
     #[must_use]
     pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Response<U> {
         let (message, parts) = self.into_message_and_parts();
         Response::from_message_and_parts(f(message), parts)
     }
 
-    /// Initial headers, sent before the first message. Applies to every call
-    /// shape: a streaming [`crate::Call`] exposes these on the [`Response`]
-    /// before [`crate::Streaming`] messages.
-    ///
+    /// Initial response metadata, sent before the message.
     #[must_use]
     pub fn metadata(&self) -> &Metadata {
         &self.metadata
     }
 
-    /// Mutable initial headers.
-    ///
+    /// Edit the initial response metadata.
     pub fn metadata_mut(&mut self) -> &mut Metadata {
         &mut self.metadata
     }
 
-    /// Trailing metadata, sent alongside `grpc-status`.
+    /// Custom trailers sent with the final successful status.
     ///
-    /// On unary and client-streaming [`crate::Call`] results this is the
-    /// OK-path custom trailer map. Server-streaming and bidi clients read
-    /// the same map with [`crate::Streaming::trailers`] after end-of-stream.
-    /// A `-bin` trailer must not appear as a header, including over TLS,
-    /// mTLS, Unix, and [`crate::Channel::from_io`].
+    /// Unary and client-streaming calls return them here. On a response
+    /// stream, read [`crate::Streaming::trailers`] after the last message.
+    /// Binary trailers stay separate from the initial headers.
     #[must_use]
     pub fn trailers(&self) -> &Metadata {
         &self.trailers
     }
 
-    /// Mutable trailing metadata.
-    ///
+    /// Edit the trailers sent on success. For errors use [`Status::metadata_mut`].
     pub fn trailers_mut(&mut self) -> &mut Metadata {
         &mut self.trailers
     }
 
-    /// Configure whether payload detail is displayed in [`fmt::Debug`].
+    /// Allow [`fmt::Debug`] to show the payload. It is redacted by default.
     ///
-    /// Requires explicit consent to display payloads. Defaults to `false` (redacted with `[REDACTED]`).
+    /// An explicit [diagnostic configuration](Self::set_diagnostic_config)
+    /// takes precedence over this flag.
     pub fn allow_diagnostic_payload(&mut self, allow: bool) -> &mut Self {
         self.diagnostic_payload = allow;
         self
@@ -2424,7 +1945,7 @@ impl<T> Response<T> {
         self
     }
 
-    /// Attach diagnostic configuration.
+    /// Set the diagnostic policy for this response.
     pub fn set_diagnostic_config(
         &mut self,
         config: crate::telemetry::DiagnosticConfig,
@@ -2440,7 +1961,7 @@ impl<T> Response<T> {
         self
     }
 
-    /// Check if diagnostic payload display is permitted.
+    /// Whether [`fmt::Debug`] may display the payload.
     #[must_use]
     pub fn is_diagnostic_payload_allowed(&self) -> bool {
         if let Some(config) = &self.diagnostic_config {
@@ -2450,122 +1971,88 @@ impl<T> Response<T> {
         }
     }
 
-    /// Typed values on this envelope. They are not headers and they are not
-    /// on the wire. Distinct from [`Self::metadata`].
+    /// Typed values local to this side of the RPC.
     ///
-    /// Empty on a reply you built until something inserts into
-    /// [`Self::extensions_mut`]. A received reply starts empty: the peer
-    /// cannot insert here. Same map on [`ResponseParts::extensions`] after
-    /// [`Self::into_message_and_parts`]. A [`crate::ResponseInterceptor`]
-    /// can read this map and stamp [`Self::metadata`] that does go on the
-    /// wire. A [`crate::Channel::on_response`] hook can insert after a
-    /// successful receive; the peer still cannot.
+    /// A server [`crate::ResponseInterceptor`] can read extensions and set
+    /// [`Self::metadata`] for the client. A received response starts with
+    /// empty extensions until a local hook such as [`crate::Channel::on_response`]
+    /// adds them.
     #[must_use]
     pub fn extensions(&self) -> &http::Extensions {
         &self.extensions
     }
 
-    /// Insert typed values that stay on this envelope and on
-    /// [`ResponseParts`] after a message swap. Not sent to the peer.
-    ///
+    /// Edit the response's local extensions.
     pub fn extensions_mut(&mut self) -> &mut http::Extensions {
         &mut self.extensions
     }
 
-    /// gzip this payload and set the Compressed-Flag.
+    /// Choose whether to compress the reply. An explicit `false` overrides
+    /// [`crate::Server::send_compressed`]. The server negotiates an encoding
+    /// the client accepts and advertises it in `grpc-encoding`.
     ///
-    /// Passing `false` opts out of a later [`crate::Server::send_compressed`]
-    /// overlay on every call shape, including over TLS, mTLS, Unix, and
-    /// [`crate::Channel::from_io`]. [`Self::clear_compress`] drops the choice so that overlay
-    /// can fill it in. On a stream, `true` advertises `grpc-encoding: gzip`
-    /// so mixed per-message flags are legal; identity [`crate::StreamSender::send`]
-    /// frames stay identity. Choose gzip per message with
-    /// [`crate::StreamSender::send_compressed`].
+    /// To mix compressed and plain messages, leave server-wide compression
+    /// off and set this to `true` on the stream. Use
+    /// [`crate::StreamSender::send_compressed`] for selected messages.
+    /// Ordinary [`crate::StreamSender::send`] follows the server default.
     pub fn set_compress(&mut self, compress: bool) {
         self.compress = Some(compress);
     }
 
-    /// Drop a compression choice so a later server overlay can fill it in.
-    ///
+    /// Remove the compression override so the server default can apply.
     pub fn clear_compress(&mut self) {
         self.compress = None;
     }
 
-    /// Whether this payload will be gzipped. Outbound intent.
+    /// The requested compression setting, or `false` when unset.
     ///
-    /// `false` when unset; [`crate::Server::send_compressed`] fills that in
-    /// when the peer advertised gzip. Same effective bit as
-    /// [`Self::compressed`] after that overlay.
+    /// On received replies this returns [`Self::compressed`].
     #[must_use]
     pub fn compress(&self) -> bool {
         self.compress.unwrap_or(false)
     }
 
-    /// Whether [`Self::set_compress`] has been called.
-    ///
-    /// Distinct from [`Self::compress`], which is `false` when unset.
-    /// [`crate::Server::send_compressed`] fills only when this is `false`.
+    /// Whether a compression setting or received flag is present, including
+    /// an explicit `false`.
     #[must_use]
     pub fn compress_is_set(&self) -> bool {
         self.compress.is_some()
     }
 
-    /// Whether this payload is gzipped.
+    /// Whether the received response message was compressed.
     ///
-    /// On a response you build, this is [`Self::compress`]. On a received
-    /// unary response, it is the Compressed-Flag from the wire. Streaming
-    /// payloads report the flag on each [`crate::Framed`] instead.
+    /// For streams, inspect each [`crate::Framed`] item. On a response being
+    /// built, this reports the [requested setting](Self::compress).
     #[must_use]
     pub fn compressed(&self) -> bool {
         self.compress.unwrap_or(false)
     }
 
-    /// The `grpc-encoding` token on a received reply, if any.
+    /// The `grpc-encoding` advertised on a received reply.
     ///
-    /// `Some("gzip")` when the peer advertised gzip on this response.
-    /// `None` means identity — header absent, empty, or an explicit
-    /// `identity` token — or a response you built to send. Outbound intent
-    /// is [`Self::set_compress`], not this header. Distinct from
-    /// [`Self::compressed`]: that is the unary Compressed-Flag (and
-    /// outbound intent); this is the HTTP header that applies to the whole
-    /// call. Streaming payloads still report the per-message flag on
-    /// [`crate::Framed`]. A default server (no [`crate::Server::send_compressed`])
-    /// leaves this `None` on every call shape, including over TLS, mTLS, Unix,
-    /// and [`crate::Channel::from_io`]. Bind it before [`Self::metadata_mut`]:
-    /// `let enc = response.encoding();`.
+    /// Returns `None` for identity or a locally built reply. Individual
+    /// messages can still be uncompressed when an encoding is present.
     #[must_use]
     pub fn encoding(&self) -> Option<&str> {
         self.encoding.as_deref()
     }
 
-    /// Full gRPC path, e.g. `/helloworld.Greeter/SayHello`.
+    /// The gRPC method path, such as `/helloworld.Greeter/SayHello`.
     ///
-    /// Kernel-stamped after a handler `Ok` and after a successful receive.
-    /// `None` on a response you built: the kernel stamps this, not this envelope.
-    /// Distinct from [`crate::Request::path`]: that is the inbound request.
-    /// Distinct from [`crate::Outgoing::path`]: that is a client interceptor before send.
-    /// Bind it before [`Self::metadata_mut`]: `let path = response.path();`. Stamped on every call shape.
-    /// An interceptor cannot change this.
+    /// Server response interceptors and successful client calls see the
+    /// path. A newly built response has none.
     #[must_use]
     pub fn path(&self) -> Option<&str> {
         self.path.as_deref()
     }
 
-    /// Service half of the path, e.g. `helloworld.Greeter`.
-    ///
-    /// Same split as [`crate::Rpc::service`]. Unparseable paths yield
-    /// `Some("")`. `None` when [`Self::path`] is `None`. Stamped on every
-    /// call shape.
+    /// The service name in [`Self::path`]. See [`Request::service`].
     #[must_use]
     pub fn service(&self) -> Option<&str> {
         self.path.as_deref().map(|p| split_path(p).0)
     }
 
-    /// Method half of the path, e.g. `SayHello`.
-    ///
-    /// Same split as [`crate::Rpc::method`]. Unparseable paths yield
-    /// `Some("")`. `None` when [`Self::path`] is `None`. Stamped on every
-    /// call shape.
+    /// The method name in [`Self::path`]. See [`Request::method`].
     #[must_use]
     pub fn method(&self) -> Option<&str> {
         self.path.as_deref().map(|p| split_path(p).1)
@@ -2594,18 +2081,8 @@ impl<T> Response<T> {
         self
     }
 
-    /// Server [`crate::Server::gzip_compression_level`] overlay, when the kernel is encoding this reply.
-    ///
-    /// Same overlay as [`crate::Rpc::gzip_level`] / [`crate::Request::gzip_level`].
-    /// Distinct from [`crate::Outgoing::gzip_level`]: that is a client interceptor overlay.
-    /// Distinct from [`crate::Rpc::gzip_level`]: that is a server interceptor before the handler.
-    /// [`crate::DEFAULT_GZIP_COMPRESSION_LEVEL`] on a response you built or a received reply (deflate effort is not on the wire).
-    /// An interceptor cannot change this; the kernel applies it when encoding.
-    ///
-    /// ```
-    /// let resp = pbrs_grpc::Response::new(());
-    /// assert_eq!(resp.gzip_level(), pbrs_grpc::DEFAULT_GZIP_COMPRESSION_LEVEL);
-    /// ```
+    /// The server's gzip level during response interception. New and
+    /// received responses use [`crate::DEFAULT_GZIP_COMPRESSION_LEVEL`].
     #[must_use]
     pub fn gzip_level(&self) -> u32 {
         self.gzip_level
@@ -2620,18 +2097,7 @@ impl<T> Response<T> {
         self
     }
 
-    /// Server [`crate::Server::send_compressed`] overlay, when the kernel is encoding this reply.
-    ///
-    /// Same overlay as [`crate::Rpc::compresses_outbound`] / [`crate::Request::compresses_outbound`].
-    /// Distinct from [`crate::Outgoing::compresses_outbound`]: that is a client interceptor overlay.
-    /// Distinct from [`crate::Rpc::compresses_outbound`]: that is a server interceptor before the handler.
-    /// `false` on a response you built or a received reply (the overlay is not on the wire).
-    /// An interceptor cannot change this; unset [`Self::compress`] follows this default when the peer advertised gzip.
-    ///
-    /// ```
-    /// let resp = pbrs_grpc::Response::new(());
-    /// assert!(!resp.compresses_outbound());
-    /// ```
+    /// Whether the server enables compression by default.
     #[must_use]
     pub fn compresses_outbound(&self) -> bool {
         self.compresses_outbound
@@ -2646,19 +2112,7 @@ impl<T> Response<T> {
         self
     }
 
-    /// Peer `grpc-accept-encoding` gzip advertisement, when the kernel is encoding this reply.
-    ///
-    /// Same value as [`crate::Rpc::accepts_gzip`] / [`crate::Request::accepts_gzip`].
-    /// Distinct from [`crate::Rpc::accepts_gzip`]: that is a server interceptor before the handler.
-    /// Distinct from [`crate::Request::accepts_gzip`]: that is the inbound request.
-    /// Distinct from [`crate::Outgoing::accepts_compressed`]: that is a client interceptor overlay.
-    /// `false` on a response you built or a received reply (the advertisement is not on the reply wire).
-    /// An interceptor cannot change this; gzip only goes out when this is true.
-    ///
-    /// ```
-    /// let resp = pbrs_grpc::Response::new(());
-    /// assert!(!resp.accepts_gzip());
-    /// ```
+    /// Whether the client advertised support for gzip responses.
     #[must_use]
     pub fn accepts_gzip(&self) -> bool {
         self.accepts_gzip
@@ -2673,18 +2127,7 @@ impl<T> Response<T> {
         self
     }
 
-    /// Server [`crate::Server::accept_compressed`] overlay, when the kernel is writing this reply.
-    ///
-    /// Same overlay as [`crate::Rpc::accepts_compressed`] / [`crate::Request::accepts_compressed`].
-    /// Distinct from [`crate::Rpc::accepts_compressed`]: that is a server interceptor before the handler.
-    /// Distinct from [`crate::Outgoing::accepts_compressed`]: that is a client interceptor overlay, not this server stamp.
-    /// `false` on a response you built or a received reply (this overlay is not a received-reply field).
-    /// An interceptor cannot change this; the kernel still advertises `grpc-accept-encoding` from this.
-    ///
-    /// ```
-    /// let resp = pbrs_grpc::Response::new(());
-    /// assert!(!resp.accepts_compressed());
-    /// ```
+    /// Whether the server accepts compressed requests.
     #[must_use]
     pub fn accepts_compressed(&self) -> bool {
         self.accepts_compressed
@@ -2699,20 +2142,10 @@ impl<T> Response<T> {
         self
     }
 
-    /// Kernel-stamped remaining Instant after a handler `Ok`, when the kernel is writing this reply.
+    /// The server's absolute deadline, if any, while intercepting the reply.
     ///
-    /// Same Instant as [`crate::Request::deadline`] after dispatch.
-    /// Distinct from [`crate::Request::deadline`]: that is the inbound request.
-    /// [`crate::Rpc::deadline`] reports this same fixed deadline before shape selection.
-    /// Distinct from [`crate::Request::timeout`]: that is the duration stamped at dispatch.
-    /// Distinct from [`crate::Outgoing::deadline`]: that is a client interceptor Instant.
-    /// `None` on a response you built or a received reply (the peer deadline is not on the wire).
-    /// An interceptor cannot change this; the kernel still enforces it when writing.
-    ///
-    /// ```
-    /// let resp = pbrs_grpc::Response::new(());
-    /// assert!(resp.deadline().is_none());
-    /// ```
+    /// It remains in force during the write. New and received responses
+    /// have no server deadline.
     #[must_use]
     pub fn deadline(&self) -> Option<tokio::time::Instant> {
         self.deadline
@@ -2727,22 +2160,8 @@ impl<T> Response<T> {
         self
     }
 
-    /// Effective timeout duration stamped at dispatch, when the kernel is writing this reply.
-    ///
-    /// Same duration as [`crate::Request::timeout`] after dispatch. This duration does not shrink.
-    /// Distinct from [`crate::Request::timeout`]: that is the inbound request.
-    /// Distinct from [`crate::Rpc::timeout`]: that is the interceptor cap, not the effective duration.
-    /// Distinct from [`crate::Rpc::effective_timeout`]: that is computed when that getter runs.
-    /// Distinct from [`crate::Rpc::rpc_timeout`]: that is the server overlay, not the effective cap.
-    /// Distinct from [`crate::Request::peer_timeout`]: that is the client's `grpc-timeout`.
-    /// Distinct from [`crate::Outgoing::timeout`]: that is a client interceptor duration.
-    /// `None` on a response you built or a received reply (the peer timeout is not on the reply wire).
-    /// An interceptor cannot change this; the kernel still enforces [`Self::deadline`] when writing.
-    ///
-    /// ```
-    /// let resp = pbrs_grpc::Response::new(());
-    /// assert!(resp.timeout().is_none());
-    /// ```
+    /// The server's effective timeout at dispatch, if any. Use
+    /// [`Self::deadline`] to compute the time remaining during a write.
     #[must_use]
     pub fn timeout(&self) -> Option<Duration> {
         self.timeout
@@ -2757,21 +2176,7 @@ impl<T> Response<T> {
         self
     }
 
-    /// The client's original `grpc-timeout`, when the kernel is writing this reply.
-    ///
-    /// Same duration as [`crate::Request::peer_timeout`] after dispatch.
-    /// Distinct from [`crate::Request::peer_timeout`]: that is the inbound request.
-    /// Distinct from [`crate::Rpc::timeout`]: that is the interceptor cap, not the client header.
-    /// Distinct from [`crate::Rpc::rpc_timeout`]: that is the server overlay, not the client header.
-    /// Distinct from [`crate::Rpc::peer_timeout`]: that is a server interceptor before the handler.
-    /// Distinct from [`crate::Rpc::effective_timeout`]: that is the soonest of the three caps.
-    /// `None` on a response you built or a received reply (the client's `grpc-timeout` is not on the reply wire).
-    /// An interceptor cannot change this; the kernel already combined it into [`Self::timeout`].
-    ///
-    /// ```
-    /// let resp = pbrs_grpc::Response::new(());
-    /// assert!(resp.peer_timeout().is_none());
-    /// ```
+    /// The client's original `grpc-timeout`, if supplied.
     #[must_use]
     pub fn peer_timeout(&self) -> Option<Duration> {
         self.peer_timeout
@@ -2786,20 +2191,7 @@ impl<T> Response<T> {
         self
     }
 
-    /// Server [`crate::Server::timeout`] overlay, when the kernel is writing this reply.
-    ///
-    /// Same duration as [`crate::Request::rpc_timeout`] after dispatch.
-    /// Distinct from [`crate::Request::rpc_timeout`]: that is the inbound request.
-    /// Distinct from [`crate::Rpc::rpc_timeout`]: that is a server interceptor before the handler.
-    /// Distinct from [`crate::Rpc::timeout`]: that is the interceptor cap, not the server overlay.
-    /// Distinct from [`crate::Outgoing::rpc_timeout`]: that is a client interceptor overlay.
-    /// `None` on a response you built or a received reply (the server overlay is not on the reply wire).
-    /// An interceptor cannot change this; an interceptor cap only tightens [`Self::timeout`].
-    ///
-    /// ```
-    /// let resp = pbrs_grpc::Response::new(());
-    /// assert!(resp.rpc_timeout().is_none());
-    /// ```
+    /// The configured server timeout, before any client or interceptor limits.
     #[must_use]
     pub fn rpc_timeout(&self) -> Option<Duration> {
         self.rpc_timeout
@@ -2814,20 +2206,7 @@ impl<T> Response<T> {
         self
     }
 
-    /// Message caps the kernel is enforcing when encoding this reply.
-    ///
-    /// Same caps as [`crate::Rpc::limits`] / [`crate::Request::limits`] after dispatch.
-    /// Distinct from [`crate::Request::limits`]: that is the inbound request.
-    /// Distinct from [`crate::Rpc::limits`]: that is a server interceptor before the handler.
-    /// Distinct from [`crate::Outgoing::limits`]: that is a client interceptor overlay.
-    /// Distinct from [`crate::Outgoing::stream_buffer_size`]: that is queue depth, not message size.
-    /// `None` on a response you built or a received reply (the peer encode cap is not on the wire).
-    /// An interceptor cannot raise them; the kernel still checks these caps when encoding.
-    ///
-    /// ```
-    /// let resp = pbrs_grpc::Response::new(());
-    /// assert!(resp.limits().is_none());
-    /// ```
+    /// Server message limits during response interception, otherwise `None`.
     #[must_use]
     pub fn limits(&self) -> Option<MessageLimits> {
         self.limits
@@ -2842,10 +2221,7 @@ impl<T> Response<T> {
         self
     }
 
-    /// Stamp the kernel overlays in place.
-    ///
-    /// The chained `with_*` helpers each take `self` by value. On a reply
-    /// that already owns maps, that is a full move per field.
+    /// Attach the server's call settings before invoking the response interceptor.
     #[inline]
     #[allow(
         clippy::too_many_arguments,
@@ -2878,20 +2254,8 @@ impl<T> Response<T> {
         self.send_buffer_size = send_buffer_size;
     }
 
-    /// Server [`crate::Server::max_send_buffer_size`] overlay, when the kernel is writing this reply.
-    ///
-    /// Same overlay as [`crate::Rpc::send_buffer_size`] / [`crate::Request::send_buffer_size`].
-    /// Distinct from [`crate::Request::send_buffer_size`]: that is the inbound request.
-    /// Distinct from [`crate::Rpc::send_buffer_size`]: that is a server interceptor before the handler.
-    /// Distinct from [`crate::Outgoing::send_buffer_size`]: that is a client interceptor overlay, not this server stamp.
-    /// Distinct from [`crate::Outgoing::stream_buffer_size`]: that is decoded-message queue depth, not this send buffer.
-    /// `None` on a response you built or a received reply (the peer send buffer is not on the reply wire).
-    /// An interceptor cannot change this; the kernel still applies this buffer when writing DATA.
-    ///
-    /// ```
-    /// let resp = pbrs_grpc::Response::new(());
-    /// assert!(resp.send_buffer_size().is_none());
-    /// ```
+    /// The server's HTTP/2 send buffer threshold in bytes during response
+    /// interception, otherwise `None`.
     #[must_use]
     pub fn send_buffer_size(&self) -> Option<usize> {
         self.send_buffer_size
@@ -2961,11 +2325,11 @@ impl<T> Response<T> {
     }
 }
 
-/// A [`Response`] envelope without its message, including received
-/// [`Response::encoding`] and local [`Response::extensions`].
-/// See [`Response::into_message_and_parts`].
-/// [`Self::compress_is_set`] is occupancy on this split reply envelope, so a later interceptor can fill compress only when unset.
-/// [`Self::clear_compress`] restores the server gzip overlay on this split reply envelope.
+/// Metadata and call settings from [`Response::into_message_and_parts`].
+///
+/// Use [`Response::from_message_and_parts`] to attach a new body. Server
+/// response interceptors see the same deadline, timeout and compression
+/// policy here as on [`Response`]. Received replies carry no server policy.
 #[derive(Clone)]
 pub struct ResponseParts {
     metadata: Metadata,
@@ -3020,33 +2384,29 @@ impl fmt::Debug for ResponseParts {
 }
 
 impl ResponseParts {
-    /// Initial headers, sent before the first message.
-    ///
+    /// Initial response metadata.
     #[must_use]
     pub fn metadata(&self) -> &Metadata {
         &self.metadata
     }
 
-    /// Mutable initial headers.
-    ///
+    /// Edit the initial response metadata.
     pub fn metadata_mut(&mut self) -> &mut Metadata {
         &mut self.metadata
     }
 
-    /// Trailing metadata, sent alongside `grpc-status`.
-    ///
+    /// Trailers for a successful response. See [`Response::trailers`].
     #[must_use]
     pub fn trailers(&self) -> &Metadata {
         &self.trailers
     }
 
-    /// Mutable trailing metadata.
-    ///
+    /// Edit the trailers sent on success.
     pub fn trailers_mut(&mut self) -> &mut Metadata {
         &mut self.trailers
     }
 
-    /// Attach diagnostic configuration.
+    /// Set the diagnostic policy for these parts and any rebuilt response.
     pub fn set_diagnostic_config(
         &mut self,
         config: crate::telemetry::DiagnosticConfig,
@@ -3062,191 +2422,132 @@ impl ResponseParts {
         self
     }
 
-    /// Borrow diagnostic configuration if set.
+    /// The diagnostic configuration, if set.
     #[must_use]
     pub fn diagnostic_config(&self) -> Option<&crate::telemetry::DiagnosticConfig> {
         self.diagnostic_config.as_ref()
     }
 
-    /// gzip this payload and set the Compressed-Flag.
-    /// See [`Response::set_compress`].
-    ///
+    /// Set the response compression preference. See [`Response::set_compress`]
+    /// for streaming behavior.
     pub fn set_compress(&mut self, compress: bool) {
         self.compress = Some(compress);
     }
 
-    /// Drop a compression choice so a later server overlay can fill it in.
-    /// See [`Response::clear_compress`].
-    ///
+    /// Remove the compression override so the server default can apply.
     pub fn clear_compress(&mut self) {
         self.compress = None;
     }
 
-    /// Outbound gzip intent. See [`Response::compress`].
+    /// The compression setting or received flag, or `false` when unset.
     #[must_use]
     pub fn compress(&self) -> bool {
         self.compress.unwrap_or(false)
     }
 
-    /// Whether [`Self::set_compress`] has been called.
-    /// See [`Response::compress_is_set`].
-    ///
-    /// Distinct from [`Self::compress`], which is `false` when unset on this split reply envelope.
+    /// Whether a compression setting or received flag is present.
     #[must_use]
     pub fn compress_is_set(&self) -> bool {
         self.compress.is_some()
     }
 
-    /// Whether this payload is gzipped. See [`Response::compressed`].
+    /// The message's compression flag. See [`Response::compressed`].
     #[must_use]
     pub fn compressed(&self) -> bool {
         self.compress.unwrap_or(false)
     }
 
-    /// The `grpc-encoding` token on a received reply, if any.
-    /// See [`Response::encoding`].
-    ///
+    /// The received `grpc-encoding`, or `None` for identity or a local reply.
     #[must_use]
     pub fn encoding(&self) -> Option<&str> {
         self.encoding.as_deref()
     }
 
-    /// Full gRPC path. See [`Response::path`].
-    ///
-    /// Distinct from [`crate::Request::path`]: that is the inbound request, not this split reply envelope.
-    /// Distinct from [`crate::Outgoing::path`]: that is a client interceptor before send, not this split reply envelope.
+    /// The gRPC path from [`Response::path`], if available.
     #[must_use]
     pub fn path(&self) -> Option<&str> {
         self.path.as_deref()
     }
 
-    /// Service half of the path. See [`Response::service`].
+    /// The service name in [`Self::path`], if present.
     #[must_use]
     pub fn service(&self) -> Option<&str> {
         self.path.as_deref().map(|p| split_path(p).0)
     }
 
-    /// Method half of the path. See [`Response::method`].
+    /// The method name in [`Self::path`], if present.
     #[must_use]
     pub fn method(&self) -> Option<&str> {
         self.path.as_deref().map(|p| split_path(p).1)
     }
 
-    /// Server encode overlay. See [`Response::gzip_level`].
-    ///
-    /// Distinct from [`crate::Outgoing::gzip_level`]: that is a client interceptor overlay, not this split reply envelope's server overlay.
-    /// Distinct from [`crate::Rpc::gzip_level`]: that is a server interceptor before the handler, not this split reply envelope.
+    /// The server's gzip level or [`crate::DEFAULT_GZIP_COMPRESSION_LEVEL`].
     #[must_use]
     pub fn gzip_level(&self) -> u32 {
         self.gzip_level
     }
 
-    /// Server encode overlay. See [`Response::compresses_outbound`].
-    ///
-    /// Distinct from [`crate::Outgoing::compresses_outbound`]: that is a client interceptor overlay, not this split reply envelope's server overlay.
-    /// Distinct from [`crate::Rpc::compresses_outbound`]: that is a server interceptor before the handler, not this split reply envelope.
+    /// Whether the server enables compression by default.
     #[must_use]
     pub fn compresses_outbound(&self) -> bool {
         self.compresses_outbound
     }
 
-    /// Peer gzip advertisement. See [`Response::accepts_gzip`].
-    ///
-    /// Distinct from [`crate::Rpc::accepts_gzip`]: that is a server interceptor before the handler, not this split reply envelope.
-    /// Distinct from [`crate::Request::accepts_gzip`]: that is the inbound request, not this split reply envelope.
-    /// Distinct from [`crate::Outgoing::accepts_compressed`]: that is a client interceptor overlay, not this split reply envelope's server overlay.
+    /// Whether the client advertised gzip support.
     #[must_use]
     pub fn accepts_gzip(&self) -> bool {
         self.accepts_gzip
     }
 
-    /// Inbound gzip overlay. See [`Response::accepts_compressed`].
-    ///
-    /// Distinct from [`crate::Rpc::accepts_compressed`]: that is a server interceptor before the handler, not this split reply envelope.
-    /// Distinct from [`crate::Outgoing::accepts_compressed`]: that is a client interceptor overlay, not this split reply envelope's inbound overlay.
+    /// Whether the server accepts compressed requests.
     #[must_use]
     pub fn accepts_compressed(&self) -> bool {
         self.accepts_compressed
     }
 
-    /// Remaining Instant when writing. See [`Response::deadline`].
-    ///
-    /// Distinct from [`crate::Request::deadline`]: that is the inbound request, not this split reply envelope.
-    /// Distinct from [`crate::Rpc::deadline`]: that is the same fixed admission-origin Instant before shape selection.
-    /// Distinct from [`crate::Request::timeout`]: that is the duration stamped at dispatch, not this split reply envelope.
-    /// Distinct from [`crate::Outgoing::deadline`]: that is a client interceptor Instant, not this split reply envelope.
+    /// The absolute deadline enforced while the server writes the reply.
     #[must_use]
     pub fn deadline(&self) -> Option<tokio::time::Instant> {
         self.deadline
     }
 
-    /// Duration stamped at dispatch. See [`Response::timeout`].
-    ///
-    /// Distinct from [`crate::Request::timeout`]: that is the inbound request, not this split reply envelope.
-    /// Distinct from [`crate::Rpc::timeout`]: that is the interceptor cap, not the effective duration on this split reply envelope.
-    /// Distinct from [`crate::Rpc::effective_timeout`]: that is the same fixed admission-origin Instant before shape selection.
-    /// Distinct from [`crate::Rpc::rpc_timeout`]: that is the server overlay, not the effective cap on this split reply envelope.
-    /// Distinct from [`crate::Request::peer_timeout`]: that is the client's `grpc-timeout`, not this split reply envelope.
-    /// Distinct from [`crate::Outgoing::timeout`]: that is a client interceptor duration, not this split reply envelope.
+    /// The server's effective timeout at dispatch, if any.
     #[must_use]
     pub fn timeout(&self) -> Option<Duration> {
         self.timeout
     }
 
-    /// Client `grpc-timeout`. See [`Response::peer_timeout`].
-    ///
-    /// Distinct from [`crate::Request::peer_timeout`]: that is the inbound request, not this split reply envelope.
-    /// Distinct from [`crate::Rpc::timeout`]: that is the interceptor cap, not the client header on this split reply envelope.
-    /// Distinct from [`crate::Rpc::rpc_timeout`]: that is the server overlay, not the client header on this split reply envelope.
-    /// Distinct from [`crate::Rpc::peer_timeout`]: that is a server interceptor before the handler, not this split reply envelope.
-    /// Distinct from [`crate::Rpc::effective_timeout`]: that is the soonest of the three caps on this split reply envelope.
+    /// The client's original `grpc-timeout`, if supplied.
     #[must_use]
     pub fn peer_timeout(&self) -> Option<Duration> {
         self.peer_timeout
     }
 
-    /// Server timeout overlay. See [`Response::rpc_timeout`].
-    ///
-    /// Distinct from [`crate::Request::rpc_timeout`]: that is the inbound request, not this split reply envelope.
-    /// Distinct from [`crate::Rpc::rpc_timeout`]: that is a server interceptor before the handler, not this split reply envelope.
-    /// Distinct from [`crate::Rpc::timeout`]: that is the interceptor cap, not the server overlay on this split reply envelope.
-    /// Distinct from [`crate::Outgoing::rpc_timeout`]: that is a client interceptor overlay, not this split reply envelope.
+    /// The server's configured timeout, if any.
     #[must_use]
     pub fn rpc_timeout(&self) -> Option<Duration> {
         self.rpc_timeout
     }
 
-    /// Encode caps when writing. See [`Response::limits`].
-    ///
-    /// Distinct from [`crate::Request::limits`]: that is the inbound request, not this split reply envelope.
-    /// Distinct from [`crate::Rpc::limits`]: that is a server interceptor before the handler, not this split reply envelope.
-    /// Distinct from [`crate::Outgoing::limits`]: that is a client interceptor overlay, not this split reply envelope.
-    /// Distinct from [`crate::Outgoing::stream_buffer_size`]: that is queue depth, not message size on this split reply envelope.
+    /// Server message limits, if available.
     #[must_use]
     pub fn limits(&self) -> Option<MessageLimits> {
         self.limits
     }
 
-    /// Write-time send buffer when writing. See [`Response::send_buffer_size`].
-    ///
-    /// Distinct from [`crate::Request::send_buffer_size`]: that is the inbound request, not this split reply envelope.
-    /// Distinct from [`crate::Rpc::send_buffer_size`]: that is a server interceptor before the handler, not this split reply envelope.
-    /// Distinct from [`crate::Outgoing::send_buffer_size`]: that is a client interceptor overlay, not this split reply envelope's server overlay.
-    /// Distinct from [`crate::Outgoing::stream_buffer_size`]: that is decoded-message queue depth, not this send buffer on this split reply envelope.
+    /// The server's HTTP/2 send buffer threshold in bytes, if available.
     #[must_use]
     pub fn send_buffer_size(&self) -> Option<usize> {
         self.send_buffer_size
     }
 
-    /// Typed values on this envelope. See [`Response::extensions`].
-    ///
+    /// Local typed values from [`Response::extensions`].
     #[must_use]
     pub fn extensions(&self) -> &http::Extensions {
         &self.extensions
     }
 
-    /// Insert typed values that stay on this envelope. See [`Response::extensions_mut`].
-    ///
+    /// Edit the response's local extensions.
     pub fn extensions_mut(&mut self) -> &mut http::Extensions {
         &mut self.extensions
     }
@@ -3294,22 +2595,19 @@ impl<T: fmt::Debug> fmt::Debug for Response<T> {
     }
 }
 
-/// An RPC in flight.
+/// A future for an RPC result.
 ///
-/// Await it for the result. Dropping it without awaiting resets the HTTP/2
-/// stream so the server drops the handler, the same as [`Self::cancel`].
-/// Cancel while you still hold the future if you need the await to resolve
-/// with [`Code::Cancelled`](crate::Code::Cancelled) rather than being dropped.
-/// After a server-streaming or bidi call is Ready, a [`CallHandle`] taken
-/// beforehand still resets the live stream; dropping the received
-/// [`crate::Streaming`] before the end does the same. After a client-streaming
-/// sender is closed, that handle still resets while the unary response is
-/// pending.
+/// Await the call to receive a result or a [`Status`]. Dropping a pending
+/// call cancels it and resets any open HTTP/2 stream. To observe the
+/// cancellation result, call [`Self::cancel`] and keep awaiting.
 ///
-/// After this future yields `Ready`, it is terminated
-/// (`futures_core::future::FusedFuture`): combinators that skip terminated
-/// futures will not poll it again. [`Self::is_cancelled`] is a separate
-/// signal — a finished call is terminated even if it was never cancelled.
+/// A server-streaming or bidirectional call can finish while its response
+/// stream is still live. Drop the [`crate::Streaming`] before the end or
+/// use a [`CallHandle`] to cancel the remaining work. The call deadline
+/// still applies while waiting for headers and reading the stream.
+///
+/// [`FusedFuture::is_terminated`] becomes true when the future returns
+/// `Ready`, regardless of [`Self::is_cancelled`].
 #[must_use = "an RPC does nothing until awaited"]
 pub struct Call<T> {
     fut: Pin<Box<dyn Future<Output = Result<T, Status>> + Send>>,
@@ -3331,36 +2629,31 @@ impl<T> Call<T> {
         }
     }
 
-    /// Reset the stream and resolve with [`Code::Cancelled`](crate::Code::Cancelled).
+    /// Cancel the RPC. A pending call can then return [`crate::Code::Cancelled`].
     pub fn cancel(&self) {
         self.cancel.signal();
     }
 
-    /// Whether [`Self::cancel`] has already fired.
+    /// Whether cancellation has been signalled.
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
         self.cancel.is_cancelled()
     }
 
-    /// A cancel handle that can be moved to another task.
+    /// Get a handle for cancelling this RPC from another task.
     ///
-    /// Take it before awaiting. After this [`Call`] is Ready, the handle still
-    /// cancels a live server-streaming or bidi response. It also cancels a
-    /// server-streaming or bidi call that is still waiting for headers. After a
-    /// client-streaming sender is closed, it still cancels while the unary
-    /// response is pending. Dropping the [`Call`] or letting its deadline fire
-    /// after that half-close resets the same way. A server-streaming or bidi
-    /// deadline RSTs the send half whether or not headers have arrived. After
-    /// those headers, that deadline still RSTs the parked send half.
+    /// Take it before awaiting the call so you can cancel a live response
+    /// stream after the call returns.
     ///
     /// ```no_run
-    /// # async fn demo(call: pbrs_grpc::Call<u32>) {
+    /// # async fn run(call: pbrs_grpc::Call<u32>) {
     /// let handle = call.handle();
     /// tokio::spawn(async move {
     ///     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     ///     handle.cancel();
     /// });
-    /// let _ = call.await;
+    /// let result = call.await;
+    /// # let _ = result;
     /// # }
     /// ```
     #[must_use]
@@ -3408,22 +2701,15 @@ impl<T> fmt::Debug for Call<T> {
     }
 }
 
-/// A cancel signal for an in-flight [`Call`], detached from the call itself.
+/// A cloneable cancellation signal from [`Call::handle`].
 ///
-/// Take it before awaiting. After a server-streaming or bidi [`Call`] has
-/// resolved, [`Self::cancel`] still resets the live response stream — the
-/// same as dropping the received [`crate::Streaming`] before the end. It
-/// also cancels a server-streaming or bidi call that is still waiting for
-/// headers. After a client-streaming sender is closed, it still resets
-/// while the unary response is pending. Cancelling before any request
-/// message (`cancel_after_begin`) is [`crate::Code::Cancelled`], not OK
-/// from a half-close: hold the [`crate::StreamSender`] until the [`Call`]
-/// settles, including over TLS, mTLS, Unix, and [`crate::Channel::from_io`].
-/// Dropping that [`Call`] or letting
-/// its deadline fire after the half-close resets the same way. A
-/// server-streaming or bidi deadline RSTs the send half whether or not
-/// headers have arrived. After those headers, that deadline still RSTs the
-/// parked send half.
+/// A handle can cancel the RPC before headers arrive, while waiting for
+/// a reply after the request stream closes, or while a response stream
+/// is still live. Dropping the handle leaves the call running.
+///
+/// To cancel before sending a first message, keep the [`crate::StreamSender`]
+/// alive until the call settles. Closing the sender signals a normal end
+/// of input and can race with cancellation.
 pub struct CallHandle {
     // Only the public signal/query handle crosses an unwind boundary, not
     // waiter registration. Cancellation sets its atomic flag before waking,
@@ -3451,12 +2737,12 @@ impl fmt::Debug for CallHandle {
 }
 
 impl CallHandle {
-    /// Same as [`Call::cancel`].
+    /// Cancel the RPC, as with [`Call::cancel`].
     pub fn cancel(&self) {
         self.cancel.signal();
     }
 
-    /// Whether [`Self::cancel`] has already fired. See [`Call::is_cancelled`].
+    /// Whether cancellation has been signalled.
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
         self.cancel.is_cancelled()
