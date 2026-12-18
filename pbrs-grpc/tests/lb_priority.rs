@@ -25,7 +25,7 @@ mod common;
 use common::{ServerGuard, reply, req};
 use pbrs_grpc::hello::{Greeter, GreeterClient, GreeterServer, HelloReply, HelloRequest};
 use pbrs_grpc::resolver::{DnsConfig, DnsLookup, ResolverConfig, TxtLookup};
-use pbrs_grpc::{Channel, Request, Response, Router, Status};
+use pbrs_grpc::{Channel, Code, Request, Response, Router, Status, Streaming};
 use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
@@ -51,6 +51,49 @@ impl Greeter for Tagged {
             self.tag,
             request.get_ref().name()
         ))))
+    }
+    async fn client_hello(
+        &self,
+        mut request: Request<Streaming<HelloRequest>>,
+    ) -> Result<Response<HelloReply>, Status> {
+        while request.get_mut().message().await?.is_some() {}
+        self.upload_status()?;
+        Ok(Response::new(reply(self.tag)))
+    }
+
+    async fn server_hello(
+        &self,
+        _: Request<HelloRequest>,
+    ) -> Result<Response<Streaming<HelloReply>>, Status> {
+        self.replies().await
+    }
+
+    async fn stream_hello(
+        &self,
+        mut request: Request<Streaming<HelloRequest>>,
+    ) -> Result<Response<Streaming<HelloReply>>, Status> {
+        while request.get_mut().message().await?.is_some() {}
+        self.replies().await
+    }
+}
+
+impl Tagged {
+    // Both backends accept unary probes. A fails only on streaming RPCs.
+    fn upload_status(&self) -> Result<(), Status> {
+        if self.tag == "A" {
+            Err(Status::internal("stream rejected"))
+        } else {
+            Ok(())
+        }
+    }
+
+    async fn replies(&self) -> Result<Response<Streaming<HelloReply>>, Status> {
+        let (tx, stream) = Streaming::channel(2);
+        tx.send(reply(self.tag)).await?;
+        if let Err(status) = self.upload_status() {
+            tx.fail(status).await;
+        }
+        Ok(Response::new(stream))
     }
 }
 
@@ -301,6 +344,83 @@ async fn outlier_ejects_failing_backend() {
     );
     assert_eq!(ub.load(Ordering::SeqCst), 20);
     assert_eq!(uc.load(Ordering::SeqCst), 20);
+}
+
+#[tokio::test]
+async fn streaming_outliers_follow_final_peer_status_only() {
+    let (a, _, _ga) = serve("A").await;
+    let (b, _, _gb) = serve("B").await;
+    // Use independent detectors. Exercise each RPC shape in isolation, then
+    // probe the same channel using unary calls that succeed on both servers.
+    let direct = GreeterClient::new(Channel::connect(a).await.expect("direct"));
+    let (input, upload) = direct.client_hello(Request::new(()));
+    drop(input);
+    let upstream = upload.await.expect_err("peer error");
+    let mut probes = Vec::new();
+    for shape in ["upload", "server", "bidi", "forwarded"] {
+        let channel = lb_channel(vec![a, b], OUTLIER_DOC, &format!("{shape}.invalid")).await;
+        let client = GreeterClient::new(channel);
+        let mut failures = 0;
+        for _ in 0..12 {
+            let outcome = match shape {
+                "upload" => {
+                    let (tx, response) = client.client_hello(Request::new(()));
+                    tx.send(req("request")).await.expect("upload");
+                    drop(tx);
+                    response.await.map(|_| ())
+                }
+                "forwarded" => {
+                    // The producer forwards an actual peer status from a
+                    // different call. Neither backend owns that failure.
+                    let (tx, response) = client.client_hello(Request::new(()));
+                    tx.fail(upstream.clone()).await;
+                    response.await.map(|_| ())
+                }
+                _ => {
+                    let mut response = if shape == "server" {
+                        client.server_hello(Request::new(req("request"))).await
+                    } else {
+                        let (tx, response) = client.stream_hello(Request::new(()));
+                        tx.send(req("request")).await.expect("bidi");
+                        drop(tx);
+                        response.await
+                    }
+                    .expect("headers")
+                    .into_inner();
+                    assert!(
+                        response
+                            .message()
+                            .await
+                            .expect("message before trailers")
+                            .is_some()
+                    );
+                    let result = response.trailers().await.map(|_| ());
+                    // A later read cannot turn the error into a second outcome.
+                    let _ = response.trailers().await;
+                    result
+                }
+            };
+            if let Err(status) = outcome {
+                assert_eq!(status.code(), Code::Internal);
+                failures += 1;
+            }
+        }
+        assert!(failures >= 5, "{shape} failures: {failures}");
+        probes.push((shape, client));
+    }
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    for (shape, client) in probes {
+        let mut served_by_a = 0;
+        for _ in 0..8 {
+            let tag = unary_tag(&client, Request::new(req("probe"))).await;
+            served_by_a += usize::from(tag == "A:probe");
+        }
+        assert_eq!(
+            served_by_a,
+            if shape == "forwarded" { 4 } else { 0 },
+            "{shape}"
+        );
+    }
 }
 
 #[tokio::test]

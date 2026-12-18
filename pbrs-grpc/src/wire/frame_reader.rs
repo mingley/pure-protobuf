@@ -801,11 +801,15 @@ impl<T: CodecMessage> WireStream<T> {
 }
 
 impl<T> WireStream<T> {
+    pub(crate) fn ended_in_headers(&self) -> bool {
+        self.status_requirement == StatusRequirement::TrailersOnlyOk
+    }
+
     pub(crate) fn bind_retry_throttle(
         &mut self,
         throttle: crate::service_config::CallRetryThrottle,
     ) {
-        if self.status_requirement == StatusRequirement::TrailersOnlyOk {
+        if self.ended_in_headers() {
             // The successful END_STREAM headers already carry final status.
             throttle.success();
         } else {
@@ -875,7 +879,7 @@ impl<T> WireStream<T> {
         &mut self,
         cx: &mut Context<'_>,
     ) -> Poll<Result<Option<Framed<T>>, Status>> {
-        if self.status_requirement == StatusRequirement::TrailersOnlyOk {
+        if self.ended_in_headers() {
             // The upload timer can reset the send half before this first read.
             // Neither that reset nor elapsed time can change the accepted OK.
             self.trailers_done = true;

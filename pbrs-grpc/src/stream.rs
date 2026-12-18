@@ -84,9 +84,16 @@ enum Source<T> {
     /// Written by application code through a [`StreamSender`].
     Channel(mpsc::Receiver<Item<T>>),
     /// Decoded straight off an HTTP/2 stream, with no pump task in between.
-    Wire(Box<crate::wire::WireStream<T>>),
+    Wire(Box<WireInput<T>>),
     /// A stream polled in place. Keep its state out of the channel and wire variants.
     External(Box<External<T>>),
+}
+
+// Keep client accounting with the boxed reader, out of application
+// queues and the HTTP/2 framing layer.
+struct WireInput<T> {
+    reader: crate::wire::WireStream<T>,
+    load: crate::client::pool::StreamLoad,
 }
 
 struct External<T> {
@@ -419,7 +426,10 @@ impl<T> Streaming<T> {
     }
 
     pub(crate) fn from_wire(inner: crate::wire::WireStream<T>) -> Self {
-        Self::new(Source::Wire(Box::new(inner)))
+        Self::new(Source::Wire(Box::new(WireInput {
+            reader: inner,
+            load: Default::default(),
+        })))
     }
 
     pub(crate) fn bind_retry_throttle(
@@ -427,7 +437,7 @@ impl<T> Streaming<T> {
         throttle: crate::service_config::CallRetryThrottle,
     ) {
         if let Source::Wire(wire) = &mut self.source {
-            wire.bind_retry_throttle(throttle);
+            wire.reader.bind_retry_throttle(throttle);
         }
     }
 
@@ -458,7 +468,15 @@ impl<T> Streaming<T> {
         lease: Option<crate::keepalive::Lease>,
         driver: Option<watch::Sender<bool>>,
         reset: Option<crate::rpc_cancel::RpcCancel>,
+        mut load: crate::client::pool::StreamLoad,
     ) -> Self {
+        if let Source::Wire(wire) = &mut self.source {
+            if wire.reader.ended_in_headers() {
+                load.finish(None);
+            } else {
+                wire.load = load;
+            }
+        }
         self.lease = lease;
         self.driver = driver;
         self.reset = reset;
@@ -528,7 +546,7 @@ impl<T> Streaming<T> {
     fn finished(&self) -> bool {
         match &self.source {
             Source::Channel(_) | Source::External(_) => true,
-            Source::Wire(wire) => wire.finished(),
+            Source::Wire(wire) => wire.reader.finished(),
         }
     }
 
@@ -596,18 +614,21 @@ impl<T> Streaming<T> {
                         .as_ref()
                         .is_some_and(crate::rpc_cancel::RpcCancel::is_cancelled)
                 };
-                if cancelled() {
-                    return Poll::Ready(Err(wire.cancel_read()));
-                }
-                let poll = wire.poll_next(cx);
-                if cancelled() {
-                    Poll::Ready(Err(wire.cancel_read()))
+                let poll = if cancelled() {
+                    Poll::Ready(Err(wire.reader.cancel_read()))
                 } else {
-                    if let Poll::Ready(result) = &poll {
-                        wire.account_terminal(result);
+                    let poll = wire.reader.poll_next(cx);
+                    if cancelled() {
+                        Poll::Ready(Err(wire.reader.cancel_read()))
+                    } else {
+                        poll
                     }
-                    poll
+                };
+                if let Poll::Ready(result @ (Ok(None) | Err(_))) = &poll {
+                    wire.reader.account_terminal(result);
+                    wire.load.finish(result.as_ref().err());
                 }
+                poll
             }
         }
     }
@@ -655,7 +676,7 @@ impl<T> Streaming<T> {
                 Ok(Some(_)) => {}
                 Ok(None) => {
                     break Ok(match &self.source {
-                        Source::Wire(wire) => wire.trailers().clone(),
+                        Source::Wire(wire) => wire.reader.trailers().clone(),
                         Source::Channel(_) | Source::External(_) => Metadata::new(),
                     });
                 }

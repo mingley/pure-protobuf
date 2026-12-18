@@ -331,9 +331,21 @@ See the [production service configuration guide](guides/production-service.md).
 - **Graceful shutdown**: drain active connections with `Server::serve_with_shutdown` and HTTP/2 `GOAWAY`.
 - **Connection age and idle**: recycle connections with `max_connection_age` (plus or minus 10% jitter) and `max_connection_idle`.
 - **Name resolution**: `Channel::connect` dials one direct authority (`host:port`). `Channel::connect_uri` opts into resolver targets: `dns:`, `passthrough:`, `ipv4:`, `ipv6:`, `unix:`, and `unix-abstract:`. DNS refresh requires explicit `DnsConfig` bounds. See [how to keep a channel alive through an invalid first DNS config](resolver-contract.md#recovering-from-an-invalid-first-dns-config) on main.
-- **Load balancing** defaults to `pick_first` on resolver-managed channels. Use `loadBalancingConfig` to select `round_robin`, `weighted_round_robin`, `ring_hash`, `least_request`, `random_subsetting_experimental`, `priority`, or `outlier_detection`. The native client counts unary attempts, including hedges, for least-request load and outlier detection. Streaming calls do not contribute to either measurement.
+- **Load balancing** defaults to `pick_first` on resolver-managed channels. Use `loadBalancingConfig` to select `round_robin`, `weighted_round_robin`, `ring_hash`, `least_request`, `random_subsetting_experimental`, `priority`, or `outlier_detection`. Least-request and outlier detection cover all four native RPC shapes.
 - **Multi-service routing**: serve multiple services on one TCP/TLS listener with `Router`.
 - **Compression**: negotiate gzip or deflate; optional `zstd` support requires Rust 1.87.
+
+To steer new requests away from busy backends, supply
+`{"loadBalancingConfig":[{"least_request":{"choiceCount":2}}]}` in the
+resolver's service config. Each retry counts only while it runs. Direct
+connection pools and least-request pickers keep counting an open response
+stream until you read its final status or drop it. Call `stream.trailers().await`
+to discard unread messages and check the final status.
+
+Outlier detection observes streaming successes and peer or transport errors
+once per attempt. Dropping a stream, cancelling locally or failing to produce
+input does not count against the backend. The [two-server example](../pbrs-grpc/tests/lb_priority.rs)
+uses a resolver and generated clients to test both ejection and local errors.
 
 See the [production service configuration guide](guides/production-service.md).
 

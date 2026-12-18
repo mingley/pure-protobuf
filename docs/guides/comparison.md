@@ -79,7 +79,7 @@ are opt-in with `Channel::connect_uri`; xDS remains unsupported.
 | **Authority Override** | `Endpoint::origin` (scheme and authority); `Channel::origin` / `FooClient::origin` (authority) | `Endpoint::origin` (also sets scheme) | `WithAuthority` DialOption |
 | **Connection Pooling** | `ChannelConfig::connections`; resolver-managed LB subchannels when opted in | Single channel or tower pool | SubConn pool with resolver |
 | **Name Resolvers (DNS / xDS)** | DNS/static resolver registry; no xDS | Tower resolver / basic DNS | Pluggable resolver registry (DNS, xDS) |
-| **Load Balancing** | `pick_first` by default. [Resolver policies](../grpc.md#2-lifecycle-deadlines-and-routing) include round robin, WRR, ring hash, least request, subsetting, priority and outlier detection. Native least-request and outlier tracking cover unary attempts only. | Tower/service-specific policy | Resolver/LB policy stack |
+| **Load Balancing** | `pick_first` by default. [Resolver policies](../grpc.md#2-lifecycle-deadlines-and-routing) include round robin, WRR, ring hash, least request, subsetting, priority and outlier detection. Native least-request and outlier tracking cover all four RPC shapes. | Tower/service-specific policy | Resolver/LB policy stack |
 | **Wait-For-Ready** | `Request::set_wait_for_ready` or a `Channel::wait_for_ready` default | No per-RPC setting. `Endpoint::connect_lazy` defers dialing until first use. | `grpc.WaitForReady` call option |
 | **Max Connection Age** | `ServerConfig::max_connection_age` (±10% jitter) | `Server::max_connection_age` and `max_connection_age_grace` | `KeepaliveParams.MaxConnectionAge` |
 | **Keepalive PINGs** | `keep_alive_interval` / `keep_alive_timeout` | `http2_keep_alive_interval` | `KeepaliveParams.Time` / `Timeout` |

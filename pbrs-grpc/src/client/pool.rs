@@ -162,6 +162,65 @@ impl ConnectionRoute {
     }
 }
 
+/// Occupancy for one physical attempt. The response reader owns it after
+/// headers. Early drops release the counter without fabricating an outcome.
+#[derive(Default)]
+pub(crate) enum StreamLoad {
+    #[default]
+    None,
+    Direct {
+        _guard: SlotLoadGuard,
+    },
+    LeastRequest {
+        _guard: crate::lb::LrTrack,
+    },
+    // Only composed policies may need the picker again at completion.
+    Reporting(Box<(ResolvedAddress, Arc<ResolverPicker>, crate::lb::LrTrack)>),
+}
+
+impl StreamLoad {
+    pub(crate) async fn start(route: &ConnectionRoute, slot: Option<SlotLoadGuard>) -> Self {
+        if let Some(guard) = slot {
+            return Self::Direct { _guard: guard };
+        }
+        let ConnectionRoute::Resolved(addr, picker) = route else {
+            return Self::None;
+        };
+        match &picker.policy {
+            LbPolicy::LeastRequest(policy) => Self::LeastRequest {
+                _guard: policy.track_start(addr).await,
+            },
+            LbPolicy::OutlierDetection(_)
+            | LbPolicy::Priority(_)
+            | LbPolicy::RandomSubsetting(_) => {
+                let guard = picker.policy.track_start(addr).await;
+                Self::Reporting(Box::new((addr.clone(), Arc::clone(picker), guard)))
+            }
+            _ => Self::None,
+        }
+    }
+
+    /// The first terminal read wins, including when trailers() follows an
+    /// error. Local timeouts, codecs, forwarded input errors and dropped
+    /// calls provide no evidence about the selected backend.
+    pub(crate) fn finish(&mut self, error: Option<&Status>) {
+        let Self::Reporting(target) = std::mem::take(self) else {
+            return;
+        };
+        let (address, picker, _guard) = *target;
+        let resolved = Some((&address, picker.as_ref()));
+        match error {
+            None => ingest_call_status(resolved, &Status::ok()),
+            Some(status)
+                if status.is_peer_or_transport_error() && !status.is_transparent_retryable() =>
+            {
+                ingest_call_status(resolved, status);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// A sender taken from a pool slot, plus the generation so a raced `GOAWAY`
 /// can discard this slot instead of writing into a reconnect that already
 /// landed.
@@ -2567,9 +2626,8 @@ pub(crate) async fn ingest_orca_report(
 /// Record one attempt's outcome for outlier detection (A50).
 /// No-ops without a per-address attempt or without a resolver LB
 /// policy. Sync and non-blocking; only outlier (sub)policies
-/// consume the outcome. Unary and hedged attempts report;
-/// streaming reports once streaming gains per-call hooks (the same
-/// coverage as per-call ORCA today).
+/// consume the outcome. Response streams report at their terminal
+/// status, including successful trailers-only headers.
 pub(crate) fn ingest_call_status(
     resolved: Option<(&ResolvedAddress, &ResolverPicker)>,
     status: &Status,
@@ -2580,7 +2638,7 @@ pub(crate) fn ingest_call_status(
     picker.policy.note_call_status(addr, status);
 }
 
-/// Start least-request tracking for one unary attempt (A48): an
+/// Start least-request tracking for one attempt (A48): an
 /// RAII guard that releases the address's in-flight count on drop,
 /// so every completion path — including hedged-task aborts —
 /// balances. Empty (counting nothing) without a per-address
@@ -2714,10 +2772,11 @@ pub(crate) fn attach_conn<T>(
     reset: Option<crate::rpc_cancel::RpcCancel>,
     rpc_slot: Option<OwnedSemaphorePermit>,
     channelz_socket: Option<crate::channelz::SocketId>,
+    load: StreamLoad,
 ) -> crate::request::Response<Streaming<T>> {
     response.map(|stream| {
         stream
-            .bind_conn(lease, driver, reset)
+            .bind_conn(lease, driver, reset, load)
             .bind_rpc_slot(rpc_slot)
             .bind_channelz_socket(channelz_socket)
     })
@@ -2880,6 +2939,150 @@ mod tests {
         (pool, busy, least_request)
     }
 
+    async fn test_channel(
+        addr: std::net::SocketAddr,
+        config: crate::ChannelConfig,
+        policy: &'static str,
+        resolved: bool,
+        scheme: &str,
+    ) -> Channel {
+        if resolved {
+            let bounds = crate::resolver::DnsConfig::new(
+                Duration::from_millis(50),
+                Duration::from_secs(1),
+                Duration::from_millis(100),
+                Duration::from_millis(50),
+                Duration::from_millis(200),
+                Duration::from_secs(1),
+            )
+            .expect("DNS bounds");
+            let resolver = crate::resolver::ResolverConfig::with_dns_provider(
+                bounds,
+                Arc::new(BackoffDns(addr)),
+            )
+            .with_txt_provider(Arc::new(BackoffTxt(policy)));
+            Channel::connect_uri_with(&format!("dns:///{scheme}.invalid:443"), config, resolver)
+                .await
+                .unwrap_or_else(|status| panic!("resolved channel: {status}"))
+        } else {
+            Channel::connect_with(addr, config)
+                .await
+                .expect("channel")
+                .service_config(policy)
+                .expect("policy")
+        }
+    }
+
+    #[derive(Default, Clone)]
+    struct StreamPeer(Arc<tokio::sync::Notify>);
+
+    impl crate::Greeter for StreamPeer {
+        async fn client_hello(
+            &self,
+            request: crate::Request<crate::Streaming<crate::HelloRequest>>,
+        ) -> Result<crate::Response<crate::HelloReply>, crate::Status> {
+            let mut input = request.into_inner();
+            self.0.notify_one();
+            while input.message().await?.is_some() {}
+            Ok(crate::Response::new(crate::HelloReply::new()))
+        }
+
+        async fn stream_hello(
+            &self,
+            request: crate::Request<crate::Streaming<crate::HelloRequest>>,
+        ) -> Result<crate::Response<crate::Streaming<crate::HelloReply>>, crate::Status> {
+            let mut input = request.into_inner();
+            let (tx, stream) = crate::Streaming::channel(1);
+            drop(tokio::spawn(async move {
+                while let Ok(Some(_)) = input.message().await {
+                    if tx.send(crate::HelloReply::new()).await.is_err() {
+                        break;
+                    }
+                }
+            }));
+            Ok(crate::Response::new(stream))
+        }
+    }
+
+    #[tokio::test]
+    async fn streaming_load_follows_the_attempt_through_terminal_status_and_drop() {
+        use crate::{ChannelConfig, HelloReply, HelloRequest, Request};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("address");
+        let peer = StreamPeer::default();
+        let entered = peer.0.clone();
+        let _server = AbortBackoffPeer(tokio::spawn(async move {
+            crate::GreeterServer::new(peer)
+                .serve_listener(listener)
+                .await
+                .expect("serve");
+        }));
+        let least = r#"{"loadBalancingConfig":[{"least_request":{"choiceCount":2}}]}"#;
+        let retry = r#"{"loadBalancingConfig":[{"least_request":{"choiceCount":2}}],
+            "methodConfig":[{"name":[{}],"retryPolicy":{"maxAttempts":2,
+            "initialBackoff":"1s","maxBackoff":"1s","backoffMultiplier":1,
+            "retryableStatusCodes":["UNAVAILABLE"]}}]}"#;
+        tokio::time::timeout(Duration::from_secs(10), async {
+            for (resolved, policy) in [(false, least), (true, least), (true, retry)] {
+                let config = ChannelConfig::new()
+                    .connections(if resolved { 1 } else { 2 })
+                    .max_connection_idle(Duration::from_secs(30));
+                let channel = test_channel(addr, config, policy, resolved, "streams").await;
+                let active = if resolved { (0, 1, 1) } else { (1, 1, 0) };
+                let (tx, call) = channel.client_streaming::<HelloRequest, HelloReply>(
+                    "/helloworld.Greeter/ClientHello",
+                    Request::new(()),
+                );
+                let task = tokio::spawn(call);
+                tx.send(HelloRequest::new()).await.expect("client input");
+                entered.notified().await;
+                assert_eq!(attempt_loads(&channel).await, active);
+                drop(tx);
+                let _reply = task.await.expect("call").expect("server reply");
+                assert_eq!(attempt_loads(&channel).await, (0, 0, 0));
+
+                for end in ["trailers", "cancel", "drop"] {
+                    let (tx, call) = channel.bidi::<HelloRequest, HelloReply>(
+                        "/helloworld.Greeter/StreamHello",
+                        Request::new(()),
+                    );
+                    let handle = call.handle();
+                    tx.send(HelloRequest::new()).await.expect("bidi input");
+                    let mut stream = call.await.expect("headers").into_inner();
+                    assert!(stream.message().await.expect("reply").is_some());
+                    assert_eq!(attempt_loads(&channel).await, active);
+                    if !resolved {
+                        let pick = || channel.inner.pick().expect("pool slot");
+                        assert_eq!(pick(), pick(), "new calls prefer the idle connection");
+                    }
+                    match end {
+                        "trailers" => {
+                            drop(tx);
+                            stream.trailers().await.expect("trailers");
+                            assert!(stream.message().await.expect("EOF").is_none());
+                        }
+                        "cancel" => {
+                            handle.cancel();
+                            assert_eq!(
+                                stream.message().await.expect_err("cancel").code(),
+                                Code::Cancelled
+                            );
+                        }
+                        _ => drop(stream),
+                    }
+                    // Terminal status releases routing load immediately. The
+                    // idle-close lease still belongs to the response object.
+                    let lease = usize::from(end != "drop");
+                    assert_eq!(attempt_loads(&channel).await, (0, lease, 0), "{end}");
+                }
+            }
+        })
+        .await
+        .expect("all streaming calls finish");
+    }
+
     async fn qualify_backoff_load(server_stream: bool, resolved: bool, scheme: &'static str) {
         use std::sync::atomic::Ordering;
         for exit in ["cancel", "deadline", "retry"] {
@@ -2907,31 +3110,7 @@ mod tests {
                 "methodConfig":[{"name":[{}],"retryPolicy":{"maxAttempts":3,
                 "initialBackoff":"1s","maxBackoff":"1s","backoffMultiplier":1,
                 "retryableStatusCodes":["UNAVAILABLE"]}}]}"#;
-            let channel = if resolved {
-                let bounds = crate::resolver::DnsConfig::new(
-                    Duration::from_millis(50),
-                    Duration::from_secs(1),
-                    Duration::from_millis(100),
-                    Duration::from_millis(50),
-                    Duration::from_millis(200),
-                    Duration::from_secs(1),
-                )
-                .expect("DNS bounds");
-                let resolver = crate::resolver::ResolverConfig::with_dns_provider(
-                    bounds,
-                    Arc::new(BackoffDns(addr)),
-                )
-                .with_txt_provider(Arc::new(BackoffTxt(policy)));
-                Channel::connect_uri_with(&format!("dns:///{scheme}.invalid:443"), config, resolver)
-                    .await
-                    .unwrap_or_else(|status| panic!("resolved channel: {status}"))
-            } else {
-                Channel::connect_with(addr, config)
-                    .await
-                    .expect("channel")
-                    .service_config(policy)
-                    .expect("policy")
-            };
+            let channel = test_channel(addr, config, policy, resolved, scheme).await;
             let ended = Arc::new(tokio::sync::Notify::new());
             let channel = channel
                 .byte_budget(1024)
@@ -2990,11 +3169,7 @@ mod tests {
                     .expect("retry entered handler");
                 assert_eq!(
                     attempt_loads(&channel).await,
-                    if resolved {
-                        (0, 1, u64::from(!server_stream))
-                    } else {
-                        (1, 1, 0)
-                    },
+                    if resolved { (0, 1, 1) } else { (1, 1, 0) },
                     "next attempt reacquires load"
                 );
                 peer.release_retry.notify_one();

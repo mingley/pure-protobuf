@@ -727,7 +727,7 @@ pub(crate) fn reset_send_on_cancel<T>(
 
 /// HEADERS sent; request DATA has not started. Transparent retry stops here.
 pub(crate) struct Opened {
-    pub(crate) load: Option<super::pool::SlotLoadGuard>,
+    pub(crate) load: super::pool::StreamLoad,
     pub(crate) lease: Option<crate::keepalive::Lease>,
     pub(crate) driver: Option<watch::Sender<bool>>,
     pub(crate) resp_fut: backend::ResponseFuture,
@@ -986,7 +986,7 @@ impl super::Channel {
                 live.route,
                 live.channelz_socket,
             );
-            let load = live.load;
+            let load = super::pool::StreamLoad::start(&route, live.load).await;
             let routing = self.local.for_attempt(route.balanced());
             match open_in::<R>(
                 live.send,
@@ -1028,6 +1028,7 @@ impl super::Channel {
                         && status.is_transparent_retryable()
                         && self.inner.endpoint.can_redial() =>
                 {
+                    drop(load);
                     retried = true;
                     self.inner.discard_conn(slot, r#gen, route.resolved()).await;
                 }

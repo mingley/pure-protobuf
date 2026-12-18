@@ -1882,7 +1882,7 @@ impl super::Channel {
                         live.route,
                         live.channelz_socket,
                     );
-                    let _load = live.load;
+                    let mut load = pool::StreamLoad::start(&route, live.load).await;
                     let byte_permit = match channel.local.byte_budget.acquire(replay.total_len()) {
                         Ok(p) => p,
                         Err(status) => {
@@ -1950,6 +1950,7 @@ impl super::Channel {
                                         Some(reset),
                                         permit,
                                         live_socket,
+                                        load,
                                     ));
                                 }
                                 Err(status) => {
@@ -1980,7 +1981,7 @@ impl super::Channel {
                                 && status.is_transparent_retryable()
                                 && channel.inner.endpoint.can_redial() =>
                         {
-                            drop(_load);
+                            drop(load);
                             drop(lease);
                             drop(driver);
                             finish_attempt(&mut attempt_guard, &status);
@@ -1997,7 +1998,7 @@ impl super::Channel {
                             // Failed attempts own no live response stream.
                             // Release connection occupancy before any retry
                             // decision or sleep; success transfers its lease.
-                            drop(_load);
+                            load.finish(Some(&status));
                             drop(lease);
                             drop(driver);
                             let window = RetryWindow::current(&cancel_rx, deadline);
@@ -2394,7 +2395,7 @@ impl super::Channel {
                     }
                 };
                 let crate::client::call::Opened {
-                    load: _load,
+                    mut load,
                     lease: _lease,
                     driver: _driver,
                     resp_fut,
@@ -2483,6 +2484,7 @@ impl super::Channel {
                         ))
                         .await
                     };
+                load.finish(response.as_ref().err());
                 let response: Response<Resp> = match response {
                     Ok(r) => r,
                     Err(status) => {
@@ -2793,7 +2795,7 @@ impl super::Channel {
                     }
                 };
                 let crate::client::call::Opened {
-                    load: _load,
+                    mut load,
                     lease,
                     driver,
                     resp_fut,
@@ -2886,6 +2888,7 @@ impl super::Channel {
                 let response = match bidi_result {
                     Ok(resp) => resp,
                     Err(status) => {
+                        load.finish(Some(&status));
                         charge_upload_failure(throttle.as_ref(), &status, &cancel_rx, deadline);
                         finish_upload_error(
                             &status,
@@ -2915,6 +2918,7 @@ impl super::Channel {
                     Some(reset),
                     permit,
                     channelz_socket,
+                    load,
                 ))
             }),
         );

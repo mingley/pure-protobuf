@@ -2,13 +2,10 @@
 //!
 //! Each pick samples `choice_count` ready addresses uniformly (with
 //! replacement, like grpc-go) and returns the one with the fewest
-//! in-flight RPCs; ties keep the first sampled. In-flight counts
-//! cover unary attempts via [`LrTrack`] guards: the pool starts one
-//! per attempt after grab and drops it when the attempt ends (RAII,
-//! so hedged-task aborts still decrement). Server-streaming and
-//! bidi RPCs do not move counts — they need stream-completion
-//! plumbing owned by a later card — so least-request weighs unary
-//! load. Failed dials back off per address like `round_robin`, and
+//! in-flight RPCs. Ties keep the first sampled address. An [`LrTrack`]
+//! guard counts each attempt. Response streams keep it until terminal
+//! status or drop, and aborted hedges release theirs on cancellation.
+//! Failed dials back off per address like `round_robin`, and
 //! health gating matches `round_robin` (A17).
 
 use super::{HealthSignal, LbPolicyFactory, Pick, Readiness, register_lb_policy_factory};
@@ -37,7 +34,7 @@ pub struct LeastRequest {
 struct State {
     /// Resolver order; sampled uniformly per pick.
     addresses: Vec<ResolvedAddress>,
-    /// In-flight unary attempts per address. Entries are shared
+    /// In-flight attempts per address. Entries are shared
     /// atomics so [`LrTrack`] guards decrement without locking.
     in_flight: HashMap<ResolvedAddress, Arc<AtomicU64>>,
     /// Per-address failure state; absent means ready.
@@ -56,7 +53,7 @@ struct Down {
     rounds: u32,
 }
 
-/// One in-flight unary attempt: decrements its address on drop, so
+/// One in-flight attempt. Dropping it decrements its address so
 /// every completion path — including hedged-task aborts — releases
 /// the count. Created by [`LeastRequest::track_start`].
 #[derive(Debug)]
@@ -220,8 +217,8 @@ impl LeastRequest {
         }
     }
 
-    /// Start tracking one unary attempt on `addr`: increments the
-    /// count and returns a guard that decrements on drop. Unknown
+    /// Increment the count for one attempt on `addr` and return
+    /// a guard that decrements it on drop. Unknown
     /// addresses yield an empty guard (no counting).
     pub async fn track_start(&self, addr: &ResolvedAddress) -> LrTrack {
         let mut state = self.state.lock().await;

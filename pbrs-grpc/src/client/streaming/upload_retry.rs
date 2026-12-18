@@ -423,13 +423,15 @@ impl ResponseMode for Unary {
     async fn exchange<Req: CodecMessage + Send + 'static, Resp: CodecMessage + Send + 'static>(
         &mut self,
         attempt: &Attempt<'_>,
-        opened: Opened,
+        mut opened: Opened,
         input: Input<Req>,
         replay: &mut Buffer,
     ) -> (Result<Response<Resp>, Status>, bool) {
-        attempt
+        let (response, eligible) = attempt
             .run(opened.send, opened.resp_fut, input, replay)
-            .await
+            .await;
+        opened.load.finish(response.as_ref().err());
+        (response, eligible)
     }
 
     fn commit<Resp>(
@@ -517,7 +519,7 @@ impl ResponseMode for Bidi {
     async fn exchange<Req: CodecMessage + Send + 'static, Resp: CodecMessage + Send + 'static>(
         &mut self,
         attempt: &Attempt<'_>,
-        opened: Opened,
+        mut opened: Opened,
         input: Input<Req>,
         replay: &mut Buffer,
     ) -> (Result<Response<Streaming<Resp>>, Status>, bool) {
@@ -558,16 +560,19 @@ impl ResponseMode for Bidi {
         if eligible {
             *replay.get_mut() = retained;
         }
-        let response = result.map(|response| {
-            super::pool::attach_conn(
-                response,
-                opened.lease,
-                opened.driver,
-                Some(attempt.cancel.clone()),
-                self.permit.take(),
-                attempt.socket,
-            )
-        });
+        let response = result
+            .inspect_err(|status| opened.load.finish(Some(status)))
+            .map(|response| {
+                super::pool::attach_conn(
+                    response,
+                    opened.lease,
+                    opened.driver,
+                    Some(attempt.cancel.clone()),
+                    self.permit.take(),
+                    attempt.socket,
+                    opened.load,
+                )
+            });
         (response, eligible)
     }
 

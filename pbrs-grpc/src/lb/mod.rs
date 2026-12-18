@@ -431,7 +431,7 @@ impl LbPolicy {
         }
     }
 
-    /// Start tracking one unary attempt for least-request counts
+    /// Start tracking one attempt for least-request counts
     /// (through subset, priority, and outlier children). Other
     /// policies yield an empty guard that counts nothing.
     pub async fn track_start(&self, addr: &crate::resolver::ResolvedAddress) -> LrTrack {
