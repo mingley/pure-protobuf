@@ -402,7 +402,7 @@ where
                 send.stream_mut(),
                 rx,
                 None,
-                cancel_rx.clone(),
+                &cancel_rx,
                 wire,
                 &budget,
                 tap,
@@ -554,7 +554,7 @@ async fn pump_outbound_budget<T: CodecMessage>(
     send: &mut backend::SendStream,
     mut source: impl std::borrow::BorrowMut<Streaming<T>>,
     mut pending: Option<&mut Vec<crate::stream::Item<T>>>,
-    cancel_rx: crate::rpc_cancel::RpcCancel,
+    cancel_rx: &crate::rpc_cancel::RpcCancel,
     wire: Wire,
     budget: &ByteBudgetTracker,
     tap: Option<&CallLogger>,
@@ -571,57 +571,40 @@ async fn pump_outbound_budget<T: CodecMessage>(
     let channelz_entry = channelz_socket.and_then(crate::channelz::socket_entry);
     let rx = source.borrow_mut();
     let mut items = upload_batch(rx, pending.as_deref_mut());
-    let mut batch_permit = crate::limits::BytePermit::empty();
-    let mut watch_cancel = true;
     let mut interactive = false;
+    // A channel may refill during encoding and an application stream can
+    // stay ready indefinitely. Bound total work across refills and flushes.
+    let mut remaining = OutBatch::BURST;
     loop {
-        if watch_cancel && cancel_rx.is_cancelled() {
+        if remaining == 0 {
+            tokio::task::yield_now().await;
+            remaining = OutBatch::BURST;
+        }
+        if cancel_rx.is_cancelled() {
             send.send_reset(Reason::CANCEL);
             return PumpEnd::Reset;
         }
-        let initial_taken = if items.is_empty() {
-            rx.try_recv_many(&mut items, OutBatch::BURST)
-        } else {
-            // A previous attempt left part of a burst in the handoff.
-            items.len()
-        };
-        let initial_taken = if initial_taken > 0 {
-            initial_taken
-        } else {
-            let taken = tokio::select! {
-                cancelled = async {
-                    cancel_rx.wait().await;
-                    cancel_rx.is_cancelled()
-                }, if watch_cancel => {
-                    if cancelled {
-                        send.send_reset(Reason::CANCEL);
-                        return PumpEnd::Reset;
-                    }
-                    watch_cancel = false;
-                    continue;
-                }
-                taken = rx.recv_many(&mut items, OutBatch::BURST) => taken,
-            };
+        // A retry can leave a partial burst in the handoff. Finish it first.
+        if items.is_empty() && rx.try_recv_many(&mut items, remaining) == 0 {
+            // Each caller watches cancellation around the entire upload,
+            // including sends blocked on HTTP/2 flow control.
+            let taken = rx.recv_many(&mut items, remaining).await;
             if taken == 0 {
-                if batch.flush(send).await.is_err() {
-                    send.send_reset(Reason::INTERNAL_ERROR);
-                    return PumpEnd::Reset;
-                }
-                batch_permit = crate::limits::BytePermit::empty();
-                drop(batch_permit);
                 return match half_close_upload(send, tap, closing) {
                     Ok(()) => PumpEnd::HalfClosed,
                     Err(_) => PumpEnd::Reset,
                 };
             }
-            taken
-        };
+        }
+        let mut batch_permit = crate::limits::BytePermit::empty();
+        let initial_taken = items.len();
         if initial_taken > 1 {
             interactive = false;
         }
         let mut seen_in_batch = initial_taken;
         let mut yielded = false;
         loop {
+            remaining = remaining.saturating_sub(items.len());
             let mut ready = ReadyBatch {
                 items: items.drain(..),
                 pending: pending.as_deref_mut(),
@@ -629,37 +612,26 @@ async fn pump_outbound_budget<T: CodecMessage>(
             // Validate before waiting on the last compressed frame. A sender
             // failure must not wait for the peer to grant more credit.
             while let Some(Ok(item)) = ready.items.as_slice().first() {
+                // Encoding runs application code and can itself cancel the call.
+                if cancel_rx.is_cancelled() {
+                    send.send_reset(Reason::CANCEL);
+                    return PumpEnd::Reset;
+                }
                 let encoded_len = item.message.encoded_len();
                 let frame_len = match checked_budget_frame_len(encoded_len, wire.limits) {
                     Ok(len) => len,
                     Err(status) => return PumpEnd::Failed(status),
                 };
                 if batch.needs_reclaim_flush() {
-                    loop {
-                        tokio::select! {
-                            biased;
-                            cancelled = async {
-                                cancel_rx.wait().await;
-                                cancel_rx.is_cancelled()
-                            }, if watch_cancel => {
-                                if cancelled {
-                                    send.send_reset(Reason::CANCEL);
-                                    return PumpEnd::Reset;
-                                }
-                                watch_cancel = false;
-                            }
-                            drained = std::future::poll_fn(|cx| {
-                                if send.poll_reset(cx).is_ready() {
-                                    return std::task::Poll::Ready(false);
-                                }
-                                send.poll_send_drained(cx).map(|()| true)
-                            }) => {
-                                if !drained {
-                                    return PumpEnd::Reset;
-                                }
-                                break;
-                            }
+                    let drained = std::future::poll_fn(|cx| {
+                        if send.poll_reset(cx).is_ready() {
+                            return std::task::Poll::Ready(false);
                         }
+                        send.poll_send_drained(cx).map(|()| true)
+                    })
+                    .await;
+                    if !drained {
+                        return PumpEnd::Reset;
                     }
                 }
                 // The front stays in the drain while waiting. From next()
@@ -691,10 +663,14 @@ async fn pump_outbound_budget<T: CodecMessage>(
                 return PumpEnd::Failed(upload_failure_status(*error, tap, true));
             }
             drop(ready);
-            if batch.is_full() || rx.producer_finished() {
+            if cancel_rx.is_cancelled() {
+                send.send_reset(Reason::CANCEL);
+                return PumpEnd::Reset;
+            }
+            if remaining == 0 || rx.producer_finished() {
                 break;
             }
-            let newly_drained = rx.try_recv_many(&mut items, OutBatch::BURST);
+            let newly_drained = rx.try_recv_many(&mut items, remaining);
             if newly_drained > 0 {
                 seen_in_batch += newly_drained;
                 interactive = false;
@@ -703,7 +679,7 @@ async fn pump_outbound_budget<T: CodecMessage>(
             if !yielded && (seen_in_batch > 1 || !interactive) {
                 yielded = true;
                 crate::wire::let_producer_catch_up().await;
-                let caught_up = rx.try_recv_many(&mut items, OutBatch::BURST);
+                let caught_up = rx.try_recv_many(&mut items, remaining);
                 if caught_up > 0 {
                     seen_in_batch += caught_up;
                     interactive = false;
@@ -715,12 +691,11 @@ async fn pump_outbound_budget<T: CodecMessage>(
             }
             break;
         }
-        if !batch.is_full() {
-            if batch.flush(send).await.is_err() {
-                send.send_reset(Reason::INTERNAL_ERROR);
-                return PumpEnd::Reset;
-            }
-            batch_permit = crate::limits::BytePermit::empty();
+        // Full frames were flushed during encoding. Flush the remainder
+        // before releasing this burst's byte permit and awaiting more input.
+        if batch.flush(send).await.is_err() {
+            send.send_reset(Reason::INTERNAL_ERROR);
+            return PumpEnd::Reset;
         }
     }
 }
@@ -1012,7 +987,7 @@ async fn send_client_rest<Resp: CodecMessage>(
     let mut send_done = false;
     let mut send_failed = false;
     let result = {
-        let send_fut = pump_encoded_rest(send.stream_mut(), rest, &cancel_rx, wire, tap.as_ref());
+        let send_fut = pump_encoded_rest(send.stream_mut(), rest, wire, tap.as_ref());
         tokio::pin!(send_fut);
         let response_fut = async {
             let response = resp_fut.await.map_err(Status::from_h2_post_dispatch)?;
@@ -1414,37 +1389,28 @@ enum BidiUpload<Req> {
 async fn pump_encoded_rest(
     send: &mut backend::SendStream,
     rest: EncodedUpload,
-    cancel_rx: &crate::rpc_cancel::RpcCancel,
     wire: Wire,
     tap: Option<&CallLogger>,
 ) -> PumpEnd {
     let EncodedUpload { segments, permit } = rest;
-    let sending = async {
+    let result = async {
         for segment in segments {
             crate::wire::send::send_bytes(send, segment, false, wire.send_buffer).await?;
         }
         send.send_data(Bytes::new(), true)
             .map_err(Status::from_h2_send)
-    };
-    let result = tokio::select! {
-        biased;
-        _ = cancel_rx.wait() => None,
-        result = sending => Some(result),
-    };
+    }
+    .await;
     drop(permit);
     match result {
-        Some(Ok(())) => {
+        Ok(()) => {
             if let Some(tap) = tap {
                 tap.log_half_close();
             }
             PumpEnd::HalfClosed
         }
-        Some(Err(_)) => {
+        Err(_) => {
             send.send_reset(Reason::INTERNAL_ERROR);
-            PumpEnd::Reset
-        }
-        None => {
-            send.send_reset(Reason::CANCEL);
             PumpEnd::Reset
         }
     }
@@ -1504,7 +1470,7 @@ where
                                 send.stream_mut(),
                                 rx,
                                 None,
-                                cancel_rx.clone(),
+                                &cancel_rx,
                                 wire,
                                 &budget,
                                 tap.as_ref(),
@@ -1528,14 +1494,7 @@ where
                             .await
                         }
                         BidiUpload::Encoded(rest) => {
-                            pump_encoded_rest(
-                                send.stream_mut(),
-                                rest,
-                                &cancel_rx,
-                                wire,
-                                tap.as_ref(),
-                            )
-                            .await
+                            pump_encoded_rest(send.stream_mut(), rest, wire, tap.as_ref()).await
                         }
                     }
                 };

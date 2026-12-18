@@ -169,7 +169,7 @@ impl Attempt<'_> {
             send,
             rx,
             Some(pending),
-            self.cancel.clone(),
+            self.cancel,
             self.wire,
             self.send_budget,
             self.tap,
@@ -486,17 +486,7 @@ impl<Req: CodecMessage + Send> BidiInput<Req> {
             closing: Some(&self.recording.closing),
             socket,
         };
-        // After headers the call future no longer polls cancellation. A
-        // send blocked on HTTP/2 flow control must still free its permits.
-        let outcome = tokio::select! {
-            biased;
-            _ = cancel.wait() => {
-                send.send_reset(crate::transport::Reason::CANCEL);
-                return super::PumpEnd::Reset;
-            }
-            end = attempt.send(send, self.input, &self.recording.buffer) => end,
-        };
-        match outcome {
+        match attempt.send(send, self.input, &self.recording.buffer).await {
             Ok(UploadEnd::Sent) => {
                 self.recording.sent.store(true, Ordering::Release);
                 super::PumpEnd::HalfClosed
