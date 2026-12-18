@@ -67,6 +67,13 @@ The [Tonic 0.14.6 matrix](../scripts/grpc-interop-tonic.sh) passed 54 cases
 over plaintext using both Prost and pbrs messages. It excludes per-message
 compression checks and midstream cancellation initiated by a Tonic client.
 
+### Slow readers
+
+The [300 ms deadline test](resource-budgets.md#http2-resource-checks)
+timed out on both the previous and updated servers. The mixed TLS and
+gzip test passed nine cycles with a 3 s deadline. Sustained resource
+qualification is still open.
+
 ### Public guide recipes (QG-07)
 
 [Onboarding tests](../tests/onboarding.rs) compile consumer examples,

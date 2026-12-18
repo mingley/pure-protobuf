@@ -306,32 +306,39 @@ explicitly. For example, use `.max_send_buffer_size(4096).byte_budget(131072)`
 to allow whole messages larger than the per-stream send buffer while limiting
 charged bytes. Neither setting is a process-memory limit.
 
-[`current-h2-soak.py`](../scripts/current-h2-soak.py) freezes a clean commit,
-finite Linux process limits and a bounded workload before executing its test
-binary. It records RSS and process high-water separately from exact accounted
-transport bytes, byte-permit tokens and observed streaming-call counts. The diagnostic
-also samples OS threads, file descriptors and Tokio alive tasks through warmup,
-slow readers, overload, cancellation, deadline recovery and drain. See the
-[commands, recovery tolerances and limitations](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/current-h2-soak.md).
-Its result always remains `qualified: false`; QG-06's complete 24-hour campaign
-is a separate acceptance requirement.
+### HTTP/2 resource checks
 
-Current runtime `9d6fb9c4` passes 731 leak-detecting sanitizer tests with one
-existing ignore. The clean `deb0d1d6` all-feature workspace passes 3,755 tests,
-zero failures and nine existing ignores; only its serving fixture differs from
-the runtime. Original failed runs remain recorded in the
-[execution follow-up](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-architecture-20261022/README.md).
-Twenty-four supervisor offline controls pass. The actual `9d6fb9c4` preview passes
-**30.54 seconds and nine drains**, all with client/server byte charges, tokens and
-active calls at zero. Each drain records seven file descriptors and one shared
-task. Sampled RSS peaks at **18.47 MiB**; the separately observed process memory
-high-water mark is **20.05 MiB**. Sampled file descriptors peak at nine.
-The preview retains the original limits: 1 GiB address space, 128 descriptors,
-4,096 same-UID processes and 60 CPU seconds. The actual 24-hour run started at
-02:52 UTC on 2026-10-23; its result is pending. It uses the same memory, descriptor
-and process limits, with an 86,430-second CPU allowance. Neither offline
-controls nor a short preview proves a full day, total RSS bounds or fairness
-under all loads.
+On December 18, 2026, we ran both Linux diagnostics on a shared x86-64
+host with debug builds. Each used a 1 GiB address-space limit, 128 file
+descriptors and two Tokio workers. The two tests have different deadlines.
+
+| Test | Source | Result |
+| --- | --- | --- |
+| Paused reader, 300 ms deadline | [Previous](https://github.com/mingley/pure-protobuf/commit/770d5d517f6d66dfc16f949641f1fa327c694e0a) | Timed out in cycle 6 |
+| Paused reader, 300 ms deadline | [Updated](https://github.com/mingley/pure-protobuf/commit/93b65c91e1cdaa70f9037ac0077dce6e6000c426) | Three runs timed out in cycles 12, 6 and 36. With CPUs 3 and 4 pinned, cycle 11 timed out. |
+| Mixed payloads, TLS, gzip and faults, 3 s deadline | Updated | Passed nine cycles. Both endpoints released all tracked bytes and permits at every drain. |
+
+The [paused-reader test](../scripts/current-h2-soak.py) holds the reader
+for 60 ms and then expects 128 replies of 2 KiB each through a 1 KiB
+stream window. Each failed attempt stopped with `DeadlineExceeded`. A separate
+process waking every 5 ms to sample scheduling delays coincided with one
+passing run of 67 cycles. The same binary then failed without that sampler.
+The cause remains open. [Run data and binary hashes](benchmarks/resource-checks.csv)
+
+Run from either clean revision with Rust 1.100 and the default seed
+`20261002`. Use a fresh output directory for each attempt. The [mixed
+workload](resource-campaign.md) also checks recovery after resets and GOAWAY.
+Both commands request 30 seconds. The full-day run remains open.
+
+```sh
+rev=$(git rev-parse HEAD)
+run=$(mktemp -d)
+python3 scripts/current-h2-soak.py --source "$rev" --duration 30 --output "$run/reader"
+python3 scripts/grpc-resource-campaign.py --source "$rev" --build-profile debug \
+  --duration 30 --output "$run/mixed"
+```
+
+[Earlier diagnostic and accounting details](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/current-h2-soak.md) · [October resource and sanitizer results](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/grpc-architecture-20261022/README.md)
 
 ### Message and queue accounting
 
