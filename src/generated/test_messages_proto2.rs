@@ -7812,7 +7812,6 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         repeated_float: ::pbrs::Repeated<f32>,
         repeated_double: ::pbrs::Repeated<f64>,
         repeated_bool: ::pbrs::Repeated<bool>,
-        repeated_foreign_message: ::pbrs::Repeated<ForeignMessageProto2>,
         repeated_nested_enum: ::pbrs::Repeated<i32>,
         repeated_foreign_enum: ::pbrs::Repeated<i32>,
         packed_int32: ::pbrs::rt::PackedI32,
@@ -7821,9 +7820,6 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         packed_uint64: ::pbrs::rt::PackedU64,
         packed_sint32: ::pbrs::rt::PackedS32,
         packed_sint64: ::pbrs::rt::PackedS64,
-        packed_sfixed32: ::pbrs::rt::PackedSfx32,
-        packed_sfixed64: ::pbrs::rt::PackedSfx64,
-        packed_double: ::pbrs::rt::PackedF64,
         packed_bool: ::pbrs::rt::PackedBool,
         packed_nested_enum: ::pbrs::rt::PackedI32,
         unpacked_int32: ::pbrs::Repeated<i32>,
@@ -7884,6 +7880,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         repeated_string: ::pbrs::Repeated<::pbrs::rt::LazyStr>,
         repeated_bytes: ::pbrs::Repeated<::pbrs::rt::LazyBytes>,
         repeated_nested_message: ::pbrs::Repeated<TestAllTypesProto2NestedMessage>,
+        repeated_foreign_message: ::pbrs::Repeated<ForeignMessageProto2>,
         repeated_string_piece: ::pbrs::Repeated<::pbrs::rt::LazyStr>,
         repeated_cord: ::pbrs::Repeated<::pbrs::rt::LazyStr>,
         /// Map
@@ -7909,7 +7906,10 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         map_string_foreign_enum: ::pbrs::Map<::pbrs::rt::LazyStr, i32>,
         packed_fixed32: ::pbrs::rt::PackedFx32,
         packed_fixed64: ::pbrs::rt::PackedFx64,
+        packed_sfixed32: ::pbrs::rt::PackedSfx32,
+        packed_sfixed64: ::pbrs::rt::PackedSfx64,
         packed_float: ::pbrs::rt::PackedF32,
+        packed_double: ::pbrs::rt::PackedF64,
         map_int32_nested_message: ::pbrs::Map<i32, TestAllTypesProto2NestedMessage>,
         map_int32_bool: ::pbrs::Map<i32, bool>,
         oneof_uint32: ::core::option::Option<u32>,
@@ -8045,6 +8045,9 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             if self.repeated_nested_message != other.repeated_nested_message {
                 return false;
             }
+            if self.repeated_foreign_message != other.repeated_foreign_message {
+                return false;
+            }
             if self.repeated_string_piece != other.repeated_string_piece {
                 return false;
             }
@@ -8114,7 +8117,16 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             if self.packed_fixed64 != other.packed_fixed64 {
                 return false;
             }
+            if self.packed_sfixed32 != other.packed_sfixed32 {
+                return false;
+            }
+            if self.packed_sfixed64 != other.packed_sfixed64 {
+                return false;
+            }
             if self.packed_float != other.packed_float {
+                return false;
+            }
+            if self.packed_double != other.packed_double {
                 return false;
             }
             if self.map_int32_nested_message != other.map_int32_nested_message {
@@ -9225,17 +9237,14 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         ///
         /// Repeated field of `ForeignMessageProto2`. Empty by default.
         pub fn repeated_foreign_message(&self) -> ::pbrs::RepeatedView<'_, ForeignMessageProto2> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_foreign_message.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_foreign_message.as_view()
         }
         /// Returns a mutable view of field `repeated_foreign_message`.
         pub fn repeated_foreign_message_mut(
             &mut self,
         ) -> ::pbrs::RepeatedMut<'_, ForeignMessageProto2> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_foreign_message.as_mut()
+            self.repeated_foreign_message.as_mut()
         }
         /// Sets the value of `repeated_foreign_message`.
         pub fn set_repeated_foreign_message(
@@ -9243,7 +9252,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             v: impl ::core::iter::IntoIterator<Item = ForeignMessageProto2>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_foreign_message = v.into_iter().collect();
+            self.repeated_foreign_message = v.into_iter().collect();
         }
         /// Field `repeated_nested_enum` (number 51).
         ///
@@ -9840,47 +9849,33 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         ///
         /// Repeated field of `i32` (wire format: packed). Empty by default.
         pub fn packed_sfixed32(&self) -> ::pbrs::RepeatedView<'_, i32> {
-            self.cold
-                .as_ref()
-                .map(|c| c.packed_sfixed32.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.packed_sfixed32.as_view()
         }
         /// Returns a mutable view of field `packed_sfixed32`.
         pub fn packed_sfixed32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
-            self.cold_mut().packed_sfixed32.as_mut()
+            self.packed_sfixed32.as_mut()
         }
         /// Sets the value of `packed_sfixed32`.
         pub fn set_packed_sfixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().packed_sfixed32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.packed_sfixed32 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `packed_sfixed64` (number 84).
         ///
         /// Repeated field of `i64` (wire format: packed). Empty by default.
         pub fn packed_sfixed64(&self) -> ::pbrs::RepeatedView<'_, i64> {
-            self.cold
-                .as_ref()
-                .map(|c| c.packed_sfixed64.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.packed_sfixed64.as_view()
         }
         /// Returns a mutable view of field `packed_sfixed64`.
         pub fn packed_sfixed64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
-            self.cold_mut().packed_sfixed64.as_mut()
+            self.packed_sfixed64.as_mut()
         }
         /// Sets the value of `packed_sfixed64`.
         pub fn set_packed_sfixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().packed_sfixed64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.packed_sfixed64 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `packed_float` (number 85).
         ///
@@ -9902,24 +9897,17 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
         ///
         /// Repeated field of `f64` (wire format: packed). Empty by default.
         pub fn packed_double(&self) -> ::pbrs::RepeatedView<'_, f64> {
-            self.cold
-                .as_ref()
-                .map(|c| c.packed_double.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.packed_double.as_view()
         }
         /// Returns a mutable view of field `packed_double`.
         pub fn packed_double_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f64> {
             self.cached_size.dirty();
-            self.cold_mut().packed_double.as_mut()
+            self.packed_double.as_mut()
         }
         /// Sets the value of `packed_double`.
         pub fn set_packed_double(&mut self, v: impl ::core::iter::IntoIterator<Item = f64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().packed_double = ::pbrs::rt::Packed::from_repeated(values);
+            self.packed_double = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `packed_bool` (number 87).
         ///
@@ -12939,7 +12927,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                                 && !look[end..].starts_with(&[138, 3])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_foreign_message.reserve(capacity);
+                                        self.repeated_foreign_message.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -12971,7 +12959,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_foreign_message.push(inner);
+                            self.repeated_foreign_message.push(inner);
                             while let [138, 3, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -12992,7 +12980,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_foreign_message.push(inner);
+                                self.repeated_foreign_message.push(inner);
                             }
                         }
                         _ => self
@@ -14020,22 +14008,15 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                     83 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().packed_sfixed32.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.packed_sfixed32
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
-                            self.cold_mut()
-                                .packed_sfixed32
+                            self.packed_sfixed32
                                 .push(::pbrs::rt::read_fixed32(data, pos)? as i32);
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().packed_sfixed32.reserve(rest / 3);
+                                self.packed_sfixed32.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -14043,8 +14024,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 83 && w2 == ::pbrs::rt::WIRE_I32 =>
                                     {
-                                        self.cold_mut()
-                                            .packed_sfixed32
+                                        self.packed_sfixed32
                                             .push(::pbrs::rt::read_fixed32(data, pos)? as i32);
                                     }
                                     ::core::result::Result::Ok(_) => {
@@ -14067,22 +14047,15 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                     84 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().packed_sfixed64.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.packed_sfixed64
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
-                            self.cold_mut()
-                                .packed_sfixed64
+                            self.packed_sfixed64
                                 .push(::pbrs::rt::read_fixed64(data, pos)? as i64);
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().packed_sfixed64.reserve(rest / 3);
+                                self.packed_sfixed64.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -14090,8 +14063,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 84 && w2 == ::pbrs::rt::WIRE_I64 =>
                                     {
-                                        self.cold_mut()
-                                            .packed_sfixed64
+                                        self.packed_sfixed64
                                             .push(::pbrs::rt::read_fixed64(data, pos)? as i64);
                                     }
                                     ::core::result::Result::Ok(_) => {
@@ -14154,22 +14126,15 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                     86 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().packed_double.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.packed_double
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
-                            self.cold_mut()
-                                .packed_double
+                            self.packed_double
                                 .push(f64::from_bits(::pbrs::rt::read_fixed64(data, pos)?));
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().packed_double.reserve(rest / 3);
+                                self.packed_double.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -14177,7 +14142,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 86 && w2 == ::pbrs::rt::WIRE_I64 =>
                                     {
-                                        self.cold_mut().packed_double.push(f64::from_bits(
+                                        self.packed_double.push(f64::from_bits(
                                             ::pbrs::rt::read_fixed64(data, pos)?,
                                         ));
                                     }
@@ -17450,6 +17415,9 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             for t in self.repeated_nested_message.iter() {
                 n += ::pbrs::rt::key_len_value_len(48, t.compute_size());
             }
+            for t in self.repeated_foreign_message.iter() {
+                n += ::pbrs::rt::key_len_value_len(49, t.compute_size());
+            }
             for t in self.repeated_string_piece.iter() {
                 n += ::pbrs::rt::key_len_value_len(54, t.as_bytes().len() as u64);
             }
@@ -17623,8 +17591,17 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             if let ::core::option::Option::Some(p) = self.packed_fixed64.fixed_run_bytes() {
                 n += ::pbrs::rt::key_len_value_len(82, p.len() as u64);
             }
+            if let ::core::option::Option::Some(p) = self.packed_sfixed32.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(83, p.len() as u64);
+            }
+            if let ::core::option::Option::Some(p) = self.packed_sfixed64.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(84, p.len() as u64);
+            }
             if let ::core::option::Option::Some(p) = self.packed_float.fixed_run_bytes() {
                 n += ::pbrs::rt::key_len_value_len(85, p.len() as u64);
+            }
+            if let ::core::option::Option::Some(p) = self.packed_double.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(86, p.len() as u64);
             }
             if !self.map_int32_nested_message.is_empty() {
                 for (k, v) in self.map_int32_nested_message.pairs() {
@@ -17877,9 +17854,6 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                     n += ::pbrs::rt::tag_len(43, ::pbrs::rt::WIRE_VARINT)
                         + ::pbrs::rt::varint_len(u64::from(*t));
                 }
-                for t in c.repeated_foreign_message.iter() {
-                    n += ::pbrs::rt::key_len_value_len(49, t.compute_size());
-                }
                 for t in c.repeated_nested_enum.iter() {
                     n += ::pbrs::rt::tag_len(51, ::pbrs::rt::WIRE_VARINT)
                         + ::pbrs::rt::varint_len((*t) as u64);
@@ -17905,15 +17879,6 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                 }
                 if let ::core::option::Option::Some(p) = c.packed_sint64.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(80, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.packed_sfixed32.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(83, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.packed_sfixed64.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(84, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.packed_double.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(86, p.len() as u64);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_bool.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(87, p.len() as u64);
@@ -18005,6 +17970,9 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
             for t in self.repeated_nested_message.iter() {
                 n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
             }
+            for t in self.repeated_foreign_message.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
             if !self.map_string_nested_message.is_empty() {
                 for (_, v) in self.map_string_nested_message.pairs() {
                     n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(v));
@@ -18047,11 +18015,6 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                 n = n.saturating_add(::pbrs::rt::shared_len_wire(w));
             } else if let ::core::option::Option::Some(m) = self.message_set_correct.as_deref() {
                 n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(m));
-            }
-            if let ::core::option::Option::Some(c) = self.cold.as_deref() {
-                for t in c.repeated_foreign_message.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
-                }
             }
             n
         }
@@ -18232,7 +18195,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                     ::pbrs::rt::encode_len_header(out, 48, t.compute_size());
                     t.write_to(out);
                 }
-                for t in c.repeated_foreign_message.iter() {
+                for t in self.repeated_foreign_message.iter() {
                     ::pbrs::rt::encode_len_header(out, 49, t.compute_size());
                     t.write_to(out);
                 }
@@ -18522,16 +18485,16 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                 if let ::core::option::Option::Some(p) = self.packed_fixed64.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 82, p);
                 }
-                if let ::core::option::Option::Some(p) = c.packed_sfixed32.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.packed_sfixed32.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 83, p);
                 }
-                if let ::core::option::Option::Some(p) = c.packed_sfixed64.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.packed_sfixed64.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 84, p);
                 }
                 if let ::core::option::Option::Some(p) = self.packed_float.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 85, p);
                 }
-                if let ::core::option::Option::Some(p) = c.packed_double.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.packed_double.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 86, p);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_bool.packed_bytes() {
@@ -18958,6 +18921,10 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                     ::pbrs::rt::encode_len_header(out, 48, t.compute_size());
                     t.write_to(out);
                 }
+                for t in self.repeated_foreign_message.iter() {
+                    ::pbrs::rt::encode_len_header(out, 49, t.compute_size());
+                    t.write_to(out);
+                }
                 for t in self.repeated_string_piece.iter() {
                     ::pbrs::rt::encode_len_field(out, 54, t.as_bytes());
                 }
@@ -19218,8 +19185,17 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
                 if let ::core::option::Option::Some(p) = self.packed_fixed64.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 82, p);
                 }
+                if let ::core::option::Option::Some(p) = self.packed_sfixed32.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 83, p);
+                }
+                if let ::core::option::Option::Some(p) = self.packed_sfixed64.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 84, p);
+                }
                 if let ::core::option::Option::Some(p) = self.packed_float.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 85, p);
+                }
+                if let ::core::option::Option::Some(p) = self.packed_double.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 86, p);
                 }
                 if !self.map_int32_nested_message.is_empty() {
                     for (k, v) in self.map_int32_nested_message.pairs() {

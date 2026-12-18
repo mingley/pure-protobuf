@@ -10,10 +10,10 @@ use alloc::{boxed::Box, vec::Vec};
 use core::fmt;
 use core::ops::{Deref, DerefMut};
 
-/// Empty is an 8-byte null. `Box<Vec<_>>` so unused TAT collections stay off the struct.
+/// A repeated field occupies one pointer until its first insertion.
 #[expect(
     clippy::box_collection,
-    reason = "Option<Box<Vec<T>>> is the 8-byte empty TAT layout"
+    reason = "keep an empty repeated field the size of one pointer"
 )]
 #[derive(Clone)]
 pub struct Repeated<T>(Option<Box<Vec<T>>>);

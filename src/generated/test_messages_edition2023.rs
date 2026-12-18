@@ -1389,14 +1389,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         repeated_uint64: ::pbrs::rt::PackedU64,
         repeated_sint32: ::pbrs::rt::PackedS32,
         repeated_sint64: ::pbrs::rt::PackedS64,
-        repeated_fixed32: ::pbrs::rt::PackedFx32,
-        repeated_fixed64: ::pbrs::rt::PackedFx64,
-        repeated_sfixed32: ::pbrs::rt::PackedSfx32,
-        repeated_sfixed64: ::pbrs::rt::PackedSfx64,
-        repeated_float: ::pbrs::rt::PackedF32,
-        repeated_double: ::pbrs::rt::PackedF64,
         repeated_bool: ::pbrs::rt::PackedBool,
-        repeated_foreign_message: ::pbrs::Repeated<ForeignMessageEdition2023>,
         repeated_nested_enum: ::pbrs::rt::PackedI32,
         repeated_foreign_enum: ::pbrs::rt::PackedI32,
         packed_int32: ::pbrs::rt::PackedI32,
@@ -1405,9 +1398,6 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         packed_uint64: ::pbrs::rt::PackedU64,
         packed_sint32: ::pbrs::rt::PackedS32,
         packed_sint64: ::pbrs::rt::PackedS64,
-        packed_sfixed32: ::pbrs::rt::PackedSfx32,
-        packed_sfixed64: ::pbrs::rt::PackedSfx64,
-        packed_double: ::pbrs::rt::PackedF64,
         packed_bool: ::pbrs::rt::PackedBool,
         packed_nested_enum: ::pbrs::rt::PackedI32,
         unpacked_int32: ::pbrs::Repeated<i32>,
@@ -1457,9 +1447,16 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         optional_string_piece: ::core::option::Option<::std::boxed::Box<::pbrs::rt::LazyStr>>,
         optional_cord: ::core::option::Option<::std::boxed::Box<::pbrs::rt::LazyStr>>,
         recursive_message: ::pbrs::rt::LazyMsg<TestAllTypesEdition2023>,
+        repeated_fixed32: ::pbrs::rt::PackedFx32,
+        repeated_fixed64: ::pbrs::rt::PackedFx64,
+        repeated_sfixed32: ::pbrs::rt::PackedSfx32,
+        repeated_sfixed64: ::pbrs::rt::PackedSfx64,
+        repeated_float: ::pbrs::rt::PackedF32,
+        repeated_double: ::pbrs::rt::PackedF64,
         repeated_string: ::pbrs::Repeated<::pbrs::rt::LazyStr>,
         repeated_bytes: ::pbrs::Repeated<::pbrs::rt::LazyBytes>,
         repeated_nested_message: ::pbrs::Repeated<NestedMessage>,
+        repeated_foreign_message: ::pbrs::Repeated<ForeignMessageEdition2023>,
         repeated_string_piece: ::pbrs::Repeated<::pbrs::rt::LazyStr>,
         repeated_cord: ::pbrs::Repeated<::pbrs::rt::LazyStr>,
         /// Map
@@ -1484,7 +1481,10 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         map_string_foreign_enum: ::pbrs::Map<::pbrs::rt::LazyStr, i32>,
         packed_fixed32: ::pbrs::rt::PackedFx32,
         packed_fixed64: ::pbrs::rt::PackedFx64,
+        packed_sfixed32: ::pbrs::rt::PackedSfx32,
+        packed_sfixed64: ::pbrs::rt::PackedSfx64,
         packed_float: ::pbrs::rt::PackedF32,
+        packed_double: ::pbrs::rt::PackedF64,
         oneof_uint32: ::core::option::Option<u32>,
         oneof_nested_message: ::pbrs::rt::LazyMsg<NestedMessage>,
         oneof_string: ::core::option::Option<::std::boxed::Box<::pbrs::rt::LazyStr>>,
@@ -1577,6 +1577,24 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             if self.recursive_message != other.recursive_message {
                 return false;
             }
+            if self.repeated_fixed32 != other.repeated_fixed32 {
+                return false;
+            }
+            if self.repeated_fixed64 != other.repeated_fixed64 {
+                return false;
+            }
+            if self.repeated_sfixed32 != other.repeated_sfixed32 {
+                return false;
+            }
+            if self.repeated_sfixed64 != other.repeated_sfixed64 {
+                return false;
+            }
+            if self.repeated_float != other.repeated_float {
+                return false;
+            }
+            if self.repeated_double != other.repeated_double {
+                return false;
+            }
             if self.repeated_string != other.repeated_string {
                 return false;
             }
@@ -1584,6 +1602,9 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                 return false;
             }
             if self.repeated_nested_message != other.repeated_nested_message {
+                return false;
+            }
+            if self.repeated_foreign_message != other.repeated_foreign_message {
                 return false;
             }
             if self.repeated_string_piece != other.repeated_string_piece {
@@ -1655,7 +1676,16 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             if self.packed_fixed64 != other.packed_fixed64 {
                 return false;
             }
+            if self.packed_sfixed32 != other.packed_sfixed32 {
+                return false;
+            }
+            if self.packed_sfixed64 != other.packed_sfixed64 {
+                return false;
+            }
             if self.packed_float != other.packed_float {
+                return false;
+            }
+            if self.packed_double != other.packed_double {
                 return false;
             }
             if self.oneof_uint32 != other.oneof_uint32 {
@@ -2491,139 +2521,97 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         ///
         /// Repeated field of `u32` (wire format: packed). Empty by default.
         pub fn repeated_fixed32(&self) -> ::pbrs::RepeatedView<'_, u32> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_fixed32.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_fixed32.as_view()
         }
         /// Returns a mutable view of field `repeated_fixed32`.
         pub fn repeated_fixed32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_fixed32.as_mut()
+            self.repeated_fixed32.as_mut()
         }
         /// Sets the value of `repeated_fixed32`.
         pub fn set_repeated_fixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_fixed32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.repeated_fixed32 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `repeated_fixed64` (number 38).
         ///
         /// Repeated field of `u64` (wire format: packed). Empty by default.
         pub fn repeated_fixed64(&self) -> ::pbrs::RepeatedView<'_, u64> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_fixed64.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_fixed64.as_view()
         }
         /// Returns a mutable view of field `repeated_fixed64`.
         pub fn repeated_fixed64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_fixed64.as_mut()
+            self.repeated_fixed64.as_mut()
         }
         /// Sets the value of `repeated_fixed64`.
         pub fn set_repeated_fixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_fixed64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.repeated_fixed64 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `repeated_sfixed32` (number 39).
         ///
         /// Repeated field of `i32` (wire format: packed). Empty by default.
         pub fn repeated_sfixed32(&self) -> ::pbrs::RepeatedView<'_, i32> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_sfixed32.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_sfixed32.as_view()
         }
         /// Returns a mutable view of field `repeated_sfixed32`.
         pub fn repeated_sfixed32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_sfixed32.as_mut()
+            self.repeated_sfixed32.as_mut()
         }
         /// Sets the value of `repeated_sfixed32`.
         pub fn set_repeated_sfixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_sfixed32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.repeated_sfixed32 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `repeated_sfixed64` (number 40).
         ///
         /// Repeated field of `i64` (wire format: packed). Empty by default.
         pub fn repeated_sfixed64(&self) -> ::pbrs::RepeatedView<'_, i64> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_sfixed64.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_sfixed64.as_view()
         }
         /// Returns a mutable view of field `repeated_sfixed64`.
         pub fn repeated_sfixed64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_sfixed64.as_mut()
+            self.repeated_sfixed64.as_mut()
         }
         /// Sets the value of `repeated_sfixed64`.
         pub fn set_repeated_sfixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_sfixed64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.repeated_sfixed64 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `repeated_float` (number 41).
         ///
         /// Repeated field of `f32` (wire format: packed). Empty by default.
         pub fn repeated_float(&self) -> ::pbrs::RepeatedView<'_, f32> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_float.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_float.as_view()
         }
         /// Returns a mutable view of field `repeated_float`.
         pub fn repeated_float_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f32> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_float.as_mut()
+            self.repeated_float.as_mut()
         }
         /// Sets the value of `repeated_float`.
         pub fn set_repeated_float(&mut self, v: impl ::core::iter::IntoIterator<Item = f32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_float = ::pbrs::rt::Packed::from_repeated(values);
+            self.repeated_float = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `repeated_double` (number 42).
         ///
         /// Repeated field of `f64` (wire format: packed). Empty by default.
         pub fn repeated_double(&self) -> ::pbrs::RepeatedView<'_, f64> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_double.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_double.as_view()
         }
         /// Returns a mutable view of field `repeated_double`.
         pub fn repeated_double_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f64> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_double.as_mut()
+            self.repeated_double.as_mut()
         }
         /// Sets the value of `repeated_double`.
         pub fn set_repeated_double(&mut self, v: impl ::core::iter::IntoIterator<Item = f64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_double = ::pbrs::rt::Packed::from_repeated(values);
+            self.repeated_double = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `repeated_bool` (number 43).
         ///
@@ -2711,17 +2699,14 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         pub fn repeated_foreign_message(
             &self,
         ) -> ::pbrs::RepeatedView<'_, ForeignMessageEdition2023> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_foreign_message.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_foreign_message.as_view()
         }
         /// Returns a mutable view of field `repeated_foreign_message`.
         pub fn repeated_foreign_message_mut(
             &mut self,
         ) -> ::pbrs::RepeatedMut<'_, ForeignMessageEdition2023> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_foreign_message.as_mut()
+            self.repeated_foreign_message.as_mut()
         }
         /// Sets the value of `repeated_foreign_message`.
         pub fn set_repeated_foreign_message(
@@ -2729,7 +2714,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             v: impl ::core::iter::IntoIterator<Item = ForeignMessageEdition2023>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_foreign_message = v.into_iter().collect();
+            self.repeated_foreign_message = v.into_iter().collect();
         }
         /// Field `repeated_nested_enum` (number 51).
         ///
@@ -3334,47 +3319,33 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         ///
         /// Repeated field of `i32` (wire format: packed). Empty by default.
         pub fn packed_sfixed32(&self) -> ::pbrs::RepeatedView<'_, i32> {
-            self.cold
-                .as_ref()
-                .map(|c| c.packed_sfixed32.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.packed_sfixed32.as_view()
         }
         /// Returns a mutable view of field `packed_sfixed32`.
         pub fn packed_sfixed32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
-            self.cold_mut().packed_sfixed32.as_mut()
+            self.packed_sfixed32.as_mut()
         }
         /// Sets the value of `packed_sfixed32`.
         pub fn set_packed_sfixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().packed_sfixed32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.packed_sfixed32 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `packed_sfixed64` (number 84).
         ///
         /// Repeated field of `i64` (wire format: packed). Empty by default.
         pub fn packed_sfixed64(&self) -> ::pbrs::RepeatedView<'_, i64> {
-            self.cold
-                .as_ref()
-                .map(|c| c.packed_sfixed64.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.packed_sfixed64.as_view()
         }
         /// Returns a mutable view of field `packed_sfixed64`.
         pub fn packed_sfixed64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
-            self.cold_mut().packed_sfixed64.as_mut()
+            self.packed_sfixed64.as_mut()
         }
         /// Sets the value of `packed_sfixed64`.
         pub fn set_packed_sfixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().packed_sfixed64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.packed_sfixed64 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `packed_float` (number 85).
         ///
@@ -3396,24 +3367,17 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
         ///
         /// Repeated field of `f64` (wire format: packed). Empty by default.
         pub fn packed_double(&self) -> ::pbrs::RepeatedView<'_, f64> {
-            self.cold
-                .as_ref()
-                .map(|c| c.packed_double.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.packed_double.as_view()
         }
         /// Returns a mutable view of field `packed_double`.
         pub fn packed_double_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f64> {
             self.cached_size.dirty();
-            self.cold_mut().packed_double.as_mut()
+            self.packed_double.as_mut()
         }
         /// Sets the value of `packed_double`.
         pub fn set_packed_double(&mut self, v: impl ::core::iter::IntoIterator<Item = f64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().packed_double = ::pbrs::rt::Packed::from_repeated(values);
+            self.packed_double = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `packed_bool` (number 87).
         ///
@@ -5063,22 +5027,15 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     37 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().repeated_fixed32.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.repeated_fixed32
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
-                            self.cold_mut()
-                                .repeated_fixed32
+                            self.repeated_fixed32
                                 .push(::pbrs::rt::read_fixed32(data, pos)?);
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().repeated_fixed32.reserve(rest / 3);
+                                self.repeated_fixed32.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -5086,8 +5043,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 37 && w2 == ::pbrs::rt::WIRE_I32 =>
                                     {
-                                        self.cold_mut()
-                                            .repeated_fixed32
+                                        self.repeated_fixed32
                                             .push(::pbrs::rt::read_fixed32(data, pos)?);
                                     }
                                     ::core::result::Result::Ok(_) => {
@@ -5110,22 +5066,15 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     38 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().repeated_fixed64.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.repeated_fixed64
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
-                            self.cold_mut()
-                                .repeated_fixed64
+                            self.repeated_fixed64
                                 .push(::pbrs::rt::read_fixed64(data, pos)?);
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().repeated_fixed64.reserve(rest / 3);
+                                self.repeated_fixed64.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -5133,8 +5082,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 38 && w2 == ::pbrs::rt::WIRE_I64 =>
                                     {
-                                        self.cold_mut()
-                                            .repeated_fixed64
+                                        self.repeated_fixed64
                                             .push(::pbrs::rt::read_fixed64(data, pos)?);
                                     }
                                     ::core::result::Result::Ok(_) => {
@@ -5157,22 +5105,15 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     39 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().repeated_sfixed32.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.repeated_sfixed32
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
-                            self.cold_mut()
-                                .repeated_sfixed32
+                            self.repeated_sfixed32
                                 .push(::pbrs::rt::read_fixed32(data, pos)? as i32);
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().repeated_sfixed32.reserve(rest / 3);
+                                self.repeated_sfixed32.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -5180,8 +5121,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 39 && w2 == ::pbrs::rt::WIRE_I32 =>
                                     {
-                                        self.cold_mut()
-                                            .repeated_sfixed32
+                                        self.repeated_sfixed32
                                             .push(::pbrs::rt::read_fixed32(data, pos)? as i32);
                                     }
                                     ::core::result::Result::Ok(_) => {
@@ -5204,22 +5144,15 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     40 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().repeated_sfixed64.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.repeated_sfixed64
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
-                            self.cold_mut()
-                                .repeated_sfixed64
+                            self.repeated_sfixed64
                                 .push(::pbrs::rt::read_fixed64(data, pos)? as i64);
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().repeated_sfixed64.reserve(rest / 3);
+                                self.repeated_sfixed64.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -5227,8 +5160,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 40 && w2 == ::pbrs::rt::WIRE_I64 =>
                                     {
-                                        self.cold_mut()
-                                            .repeated_sfixed64
+                                        self.repeated_sfixed64
                                             .push(::pbrs::rt::read_fixed64(data, pos)? as i64);
                                     }
                                     ::core::result::Result::Ok(_) => {
@@ -5251,22 +5183,15 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     41 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().repeated_float.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.repeated_float
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
-                            self.cold_mut()
-                                .repeated_float
+                            self.repeated_float
                                 .push(f32::from_bits(::pbrs::rt::read_fixed32(data, pos)?));
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().repeated_float.reserve(rest / 3);
+                                self.repeated_float.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -5274,7 +5199,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 41 && w2 == ::pbrs::rt::WIRE_I32 =>
                                     {
-                                        self.cold_mut().repeated_float.push(f32::from_bits(
+                                        self.repeated_float.push(f32::from_bits(
                                             ::pbrs::rt::read_fixed32(data, pos)?,
                                         ));
                                     }
@@ -5298,22 +5223,15 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     42 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().repeated_double.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.repeated_double
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
-                            self.cold_mut()
-                                .repeated_double
+                            self.repeated_double
                                 .push(f64::from_bits(::pbrs::rt::read_fixed64(data, pos)?));
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().repeated_double.reserve(rest / 3);
+                                self.repeated_double.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -5321,7 +5239,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 42 && w2 == ::pbrs::rt::WIRE_I64 =>
                                     {
-                                        self.cold_mut().repeated_double.push(f64::from_bits(
+                                        self.repeated_double.push(f64::from_bits(
                                             ::pbrs::rt::read_fixed64(data, pos)?,
                                         ));
                                     }
@@ -5597,7 +5515,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                                                 && !look[end..].starts_with(&[138, 3])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_foreign_message.reserve(capacity);
+                                        self.repeated_foreign_message.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -5629,7 +5547,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_foreign_message.push(inner);
+                            self.repeated_foreign_message.push(inner);
                             while let [138, 3, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -5650,7 +5568,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_foreign_message.push(inner);
+                                self.repeated_foreign_message.push(inner);
                             }
                         }
                         _ => self
@@ -6640,22 +6558,15 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     83 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().packed_sfixed32.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.packed_sfixed32
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
-                            self.cold_mut()
-                                .packed_sfixed32
+                            self.packed_sfixed32
                                 .push(::pbrs::rt::read_fixed32(data, pos)? as i32);
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().packed_sfixed32.reserve(rest / 3);
+                                self.packed_sfixed32.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -6663,8 +6574,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 83 && w2 == ::pbrs::rt::WIRE_I32 =>
                                     {
-                                        self.cold_mut()
-                                            .packed_sfixed32
+                                        self.packed_sfixed32
                                             .push(::pbrs::rt::read_fixed32(data, pos)? as i32);
                                     }
                                     ::core::result::Result::Ok(_) => {
@@ -6687,22 +6597,15 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     84 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().packed_sfixed64.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.packed_sfixed64
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
-                            self.cold_mut()
-                                .packed_sfixed64
+                            self.packed_sfixed64
                                 .push(::pbrs::rt::read_fixed64(data, pos)? as i64);
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().packed_sfixed64.reserve(rest / 3);
+                                self.packed_sfixed64.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -6710,8 +6613,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 84 && w2 == ::pbrs::rt::WIRE_I64 =>
                                     {
-                                        self.cold_mut()
-                                            .packed_sfixed64
+                                        self.packed_sfixed64
                                             .push(::pbrs::rt::read_fixed64(data, pos)? as i64);
                                     }
                                     ::core::result::Result::Ok(_) => {
@@ -6774,22 +6676,15 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     86 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().packed_double.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.packed_double
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
-                            self.cold_mut()
-                                .packed_double
+                            self.packed_double
                                 .push(f64::from_bits(::pbrs::rt::read_fixed64(data, pos)?));
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().packed_double.reserve(rest / 3);
+                                self.packed_double.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -6797,7 +6692,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 86 && w2 == ::pbrs::rt::WIRE_I64 =>
                                     {
-                                        self.cold_mut().packed_double.push(f64::from_bits(
+                                        self.packed_double.push(f64::from_bits(
                                             ::pbrs::rt::read_fixed64(data, pos)?,
                                         ));
                                     }
@@ -9352,6 +9247,24 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             } else if let ::core::option::Option::Some(m) = self.recursive_message.as_deref() {
                 n += ::pbrs::rt::key_len_value_len(27, m.compute_size());
             }
+            if let ::core::option::Option::Some(p) = self.repeated_fixed32.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(37, p.len() as u64);
+            }
+            if let ::core::option::Option::Some(p) = self.repeated_fixed64.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(38, p.len() as u64);
+            }
+            if let ::core::option::Option::Some(p) = self.repeated_sfixed32.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(39, p.len() as u64);
+            }
+            if let ::core::option::Option::Some(p) = self.repeated_sfixed64.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(40, p.len() as u64);
+            }
+            if let ::core::option::Option::Some(p) = self.repeated_float.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(41, p.len() as u64);
+            }
+            if let ::core::option::Option::Some(p) = self.repeated_double.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(42, p.len() as u64);
+            }
             for t in self.repeated_string.iter() {
                 n += ::pbrs::rt::key_len_value_len(44, t.as_bytes().len() as u64);
             }
@@ -9360,6 +9273,9 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             }
             for t in self.repeated_nested_message.iter() {
                 n += ::pbrs::rt::key_len_value_len(48, t.compute_size());
+            }
+            for t in self.repeated_foreign_message.iter() {
+                n += ::pbrs::rt::key_len_value_len(49, t.compute_size());
             }
             for t in self.repeated_string_piece.iter() {
                 n += ::pbrs::rt::key_len_value_len(54, t.as_bytes().len() as u64);
@@ -9534,8 +9450,17 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             if let ::core::option::Option::Some(p) = self.packed_fixed64.fixed_run_bytes() {
                 n += ::pbrs::rt::key_len_value_len(82, p.len() as u64);
             }
+            if let ::core::option::Option::Some(p) = self.packed_sfixed32.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(83, p.len() as u64);
+            }
+            if let ::core::option::Option::Some(p) = self.packed_sfixed64.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(84, p.len() as u64);
+            }
             if let ::core::option::Option::Some(p) = self.packed_float.fixed_run_bytes() {
                 n += ::pbrs::rt::key_len_value_len(85, p.len() as u64);
+            }
+            if let ::core::option::Option::Some(p) = self.packed_double.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(86, p.len() as u64);
             }
             if let ::core::option::Option::Some(v) = self.oneof_uint32 {
                 n += ::pbrs::rt::tag_len(111, ::pbrs::rt::WIRE_VARINT)
@@ -9627,29 +9552,8 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                 if let ::core::option::Option::Some(p) = c.repeated_sint64.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(36, p.len() as u64);
                 }
-                if let ::core::option::Option::Some(p) = c.repeated_fixed32.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(37, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.repeated_fixed64.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(38, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.repeated_sfixed32.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(39, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.repeated_sfixed64.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(40, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.repeated_float.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(41, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.repeated_double.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(42, p.len() as u64);
-                }
                 if let ::core::option::Option::Some(p) = c.repeated_bool.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(43, p.len() as u64);
-                }
-                for t in c.repeated_foreign_message.iter() {
-                    n += ::pbrs::rt::key_len_value_len(49, t.compute_size());
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_nested_enum.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(51, p.len() as u64);
@@ -9674,15 +9578,6 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                 }
                 if let ::core::option::Option::Some(p) = c.packed_sint64.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(80, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.packed_sfixed32.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(83, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.packed_sfixed64.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(84, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.packed_double.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(86, p.len() as u64);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_bool.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(87, p.len() as u64);
@@ -9774,6 +9669,9 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             for t in self.repeated_nested_message.iter() {
                 n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
             }
+            for t in self.repeated_foreign_message.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
             if !self.map_string_nested_message.is_empty() {
                 for (_, v) in self.map_string_nested_message.pairs() {
                     n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(v));
@@ -9810,11 +9708,6 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
             if !self.map_recursive.is_empty() {
                 for (_, v) in self.map_recursive.pairs() {
                     n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(v));
-                }
-            }
-            if let ::core::option::Option::Some(c) = self.cold.as_deref() {
-                for t in c.repeated_foreign_message.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
                 }
             }
             n
@@ -9952,22 +9845,22 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                 if let ::core::option::Option::Some(p) = c.repeated_sint64.packed_bytes() {
                     ::pbrs::rt::encode_len_field(out, 36, p);
                 }
-                if let ::core::option::Option::Some(p) = c.repeated_fixed32.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.repeated_fixed32.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 37, p);
                 }
-                if let ::core::option::Option::Some(p) = c.repeated_fixed64.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.repeated_fixed64.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 38, p);
                 }
-                if let ::core::option::Option::Some(p) = c.repeated_sfixed32.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.repeated_sfixed32.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 39, p);
                 }
-                if let ::core::option::Option::Some(p) = c.repeated_sfixed64.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.repeated_sfixed64.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 40, p);
                 }
-                if let ::core::option::Option::Some(p) = c.repeated_float.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.repeated_float.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 41, p);
                 }
-                if let ::core::option::Option::Some(p) = c.repeated_double.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.repeated_double.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 42, p);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_bool.packed_bytes() {
@@ -9983,7 +9876,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     ::pbrs::rt::encode_len_header(out, 48, t.compute_size());
                     t.write_to(out);
                 }
-                for t in c.repeated_foreign_message.iter() {
+                for t in self.repeated_foreign_message.iter() {
                     ::pbrs::rt::encode_len_header(out, 49, t.compute_size());
                     t.write_to(out);
                 }
@@ -10271,16 +10164,16 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                 if let ::core::option::Option::Some(p) = self.packed_fixed64.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 82, p);
                 }
-                if let ::core::option::Option::Some(p) = c.packed_sfixed32.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.packed_sfixed32.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 83, p);
                 }
-                if let ::core::option::Option::Some(p) = c.packed_sfixed64.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.packed_sfixed64.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 84, p);
                 }
                 if let ::core::option::Option::Some(p) = self.packed_float.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 85, p);
                 }
-                if let ::core::option::Option::Some(p) = c.packed_double.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.packed_double.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 86, p);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_bool.packed_bytes() {
@@ -10545,6 +10438,24 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                     ::pbrs::rt::encode_len_header(out, 27, m.compute_size());
                     m.write_to(out);
                 }
+                if let ::core::option::Option::Some(p) = self.repeated_fixed32.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 37, p);
+                }
+                if let ::core::option::Option::Some(p) = self.repeated_fixed64.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 38, p);
+                }
+                if let ::core::option::Option::Some(p) = self.repeated_sfixed32.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 39, p);
+                }
+                if let ::core::option::Option::Some(p) = self.repeated_sfixed64.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 40, p);
+                }
+                if let ::core::option::Option::Some(p) = self.repeated_float.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 41, p);
+                }
+                if let ::core::option::Option::Some(p) = self.repeated_double.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 42, p);
+                }
                 for t in self.repeated_string.iter() {
                     ::pbrs::rt::encode_len_field(out, 44, t.as_bytes());
                 }
@@ -10553,6 +10464,10 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                 }
                 for t in self.repeated_nested_message.iter() {
                     ::pbrs::rt::encode_len_header(out, 48, t.compute_size());
+                    t.write_to(out);
+                }
+                for t in self.repeated_foreign_message.iter() {
+                    ::pbrs::rt::encode_len_header(out, 49, t.compute_size());
                     t.write_to(out);
                 }
                 for t in self.repeated_string_piece.iter() {
@@ -10815,8 +10730,17 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
                 if let ::core::option::Option::Some(p) = self.packed_fixed64.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 82, p);
                 }
+                if let ::core::option::Option::Some(p) = self.packed_sfixed32.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 83, p);
+                }
+                if let ::core::option::Option::Some(p) = self.packed_sfixed64.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 84, p);
+                }
                 if let ::core::option::Option::Some(p) = self.packed_float.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 85, p);
+                }
+                if let ::core::option::Option::Some(p) = self.packed_double.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 86, p);
                 }
                 if let ::core::option::Option::Some(v) = self.oneof_uint32 {
                     ::pbrs::rt::encode_tag(out, 111, ::pbrs::rt::WIRE_VARINT);

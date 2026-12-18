@@ -8472,14 +8472,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         repeated_uint64: ::pbrs::rt::PackedU64,
         repeated_sint32: ::pbrs::rt::PackedS32,
         repeated_sint64: ::pbrs::rt::PackedS64,
-        repeated_fixed32: ::pbrs::rt::PackedFx32,
-        repeated_fixed64: ::pbrs::rt::PackedFx64,
-        repeated_sfixed32: ::pbrs::rt::PackedSfx32,
-        repeated_sfixed64: ::pbrs::rt::PackedSfx64,
-        repeated_float: ::pbrs::rt::PackedF32,
-        repeated_double: ::pbrs::rt::PackedF64,
         repeated_bool: ::pbrs::rt::PackedBool,
-        repeated_foreign_message: ::pbrs::Repeated<ForeignMessage>,
         repeated_nested_enum: ::pbrs::rt::PackedI32,
         repeated_foreign_enum: ::pbrs::rt::PackedI32,
         packed_int32: ::pbrs::rt::PackedI32,
@@ -8488,9 +8481,6 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         packed_uint64: ::pbrs::rt::PackedU64,
         packed_sint32: ::pbrs::rt::PackedS32,
         packed_sint64: ::pbrs::rt::PackedS64,
-        packed_sfixed32: ::pbrs::rt::PackedSfx32,
-        packed_sfixed64: ::pbrs::rt::PackedSfx64,
-        packed_double: ::pbrs::rt::PackedF64,
         packed_bool: ::pbrs::rt::PackedBool,
         packed_nested_enum: ::pbrs::rt::PackedI32,
         unpacked_int32: ::pbrs::Repeated<i32>,
@@ -8516,15 +8506,6 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         optional_double_wrapper: ::pbrs::rt::LazyMsg<DoubleValue>,
         optional_string_wrapper: ::pbrs::rt::LazyMsg<StringValue>,
         optional_bytes_wrapper: ::pbrs::rt::LazyMsg<BytesValue>,
-        repeated_bool_wrapper: ::pbrs::Repeated<BoolValue>,
-        repeated_int32_wrapper: ::pbrs::Repeated<Int32Value>,
-        repeated_int64_wrapper: ::pbrs::Repeated<Int64Value>,
-        repeated_uint32_wrapper: ::pbrs::Repeated<UInt32Value>,
-        repeated_uint64_wrapper: ::pbrs::Repeated<UInt64Value>,
-        repeated_float_wrapper: ::pbrs::Repeated<FloatValue>,
-        repeated_double_wrapper: ::pbrs::Repeated<DoubleValue>,
-        repeated_string_wrapper: ::pbrs::Repeated<StringValue>,
-        repeated_bytes_wrapper: ::pbrs::Repeated<BytesValue>,
         optional_duration: ::pbrs::rt::LazyMsg<Duration>,
         optional_timestamp: ::pbrs::rt::LazyMsg<Timestamp>,
         optional_field_mask: ::pbrs::rt::LazyMsg<FieldMask>,
@@ -8532,14 +8513,6 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         optional_any: ::pbrs::rt::LazyMsg<Any>,
         optional_value: ::pbrs::rt::LazyMsg<PbValue>,
         optional_empty: ::pbrs::rt::LazyMsg<Empty>,
-        repeated_duration: ::pbrs::Repeated<Duration>,
-        repeated_timestamp: ::pbrs::Repeated<Timestamp>,
-        repeated_fieldmask: ::pbrs::Repeated<FieldMask>,
-        repeated_any: ::pbrs::Repeated<Any>,
-        repeated_value: ::pbrs::Repeated<PbValue>,
-        repeated_list_value: ::pbrs::Repeated<ListValue>,
-        repeated_empty: ::pbrs::Repeated<Empty>,
-        repeated_struct: ::pbrs::Repeated<Struct>,
     }
     impl ::core::default::Default for TestAllTypesProto3Cold {
         #[inline(always)]
@@ -8583,9 +8556,16 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         optional_string_piece: ::pbrs::rt::LazyStr,
         optional_cord: ::pbrs::rt::LazyStr,
         recursive_message: ::pbrs::rt::LazyMsg<TestAllTypesProto3>,
+        repeated_fixed32: ::pbrs::rt::PackedFx32,
+        repeated_fixed64: ::pbrs::rt::PackedFx64,
+        repeated_sfixed32: ::pbrs::rt::PackedSfx32,
+        repeated_sfixed64: ::pbrs::rt::PackedSfx64,
+        repeated_float: ::pbrs::rt::PackedF32,
+        repeated_double: ::pbrs::rt::PackedF64,
         repeated_string: ::pbrs::Repeated<::pbrs::rt::LazyStr>,
         repeated_bytes: ::pbrs::Repeated<::pbrs::rt::LazyBytes>,
         repeated_nested_message: ::pbrs::Repeated<NestedMessage>,
+        repeated_foreign_message: ::pbrs::Repeated<ForeignMessage>,
         repeated_string_piece: ::pbrs::Repeated<::pbrs::rt::LazyStr>,
         repeated_cord: ::pbrs::Repeated<::pbrs::rt::LazyStr>,
         /// Map
@@ -8610,7 +8590,10 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         map_string_foreign_enum: ::pbrs::Map<::pbrs::rt::LazyStr, i32>,
         packed_fixed32: ::pbrs::rt::PackedFx32,
         packed_fixed64: ::pbrs::rt::PackedFx64,
+        packed_sfixed32: ::pbrs::rt::PackedSfx32,
+        packed_sfixed64: ::pbrs::rt::PackedSfx64,
         packed_float: ::pbrs::rt::PackedF32,
+        packed_double: ::pbrs::rt::PackedF64,
         oneof_uint32: ::core::option::Option<u32>,
         oneof_nested_message: ::pbrs::rt::LazyMsg<NestedMessage>,
         oneof_string: ::core::option::Option<::std::boxed::Box<::pbrs::rt::LazyStr>>,
@@ -8621,7 +8604,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         oneof_double: ::core::option::Option<f64>,
         oneof_enum: ::core::option::Option<i32>,
         oneof_null_value: ::core::option::Option<i32>,
+        repeated_bool_wrapper: ::pbrs::Repeated<BoolValue>,
+        repeated_int32_wrapper: ::pbrs::Repeated<Int32Value>,
+        repeated_int64_wrapper: ::pbrs::Repeated<Int64Value>,
+        repeated_uint32_wrapper: ::pbrs::Repeated<UInt32Value>,
+        repeated_uint64_wrapper: ::pbrs::Repeated<UInt64Value>,
+        repeated_float_wrapper: ::pbrs::Repeated<FloatValue>,
+        repeated_double_wrapper: ::pbrs::Repeated<DoubleValue>,
+        repeated_string_wrapper: ::pbrs::Repeated<StringValue>,
+        repeated_bytes_wrapper: ::pbrs::Repeated<BytesValue>,
         optional_null_value: i32,
+        repeated_duration: ::pbrs::Repeated<Duration>,
+        repeated_timestamp: ::pbrs::Repeated<Timestamp>,
+        repeated_fieldmask: ::pbrs::Repeated<FieldMask>,
+        repeated_any: ::pbrs::Repeated<Any>,
+        repeated_value: ::pbrs::Repeated<PbValue>,
+        repeated_list_value: ::pbrs::Repeated<ListValue>,
+        repeated_empty: ::pbrs::Repeated<Empty>,
+        repeated_struct: ::pbrs::Repeated<Struct>,
         /// Test field-name-to-JSON-name convention.
         /// (protobuf says names can be any valid C/C++ identifier.)
         fieldname1: i32,
@@ -8717,6 +8717,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             if self.recursive_message != other.recursive_message {
                 return false;
             }
+            if self.repeated_fixed32 != other.repeated_fixed32 {
+                return false;
+            }
+            if self.repeated_fixed64 != other.repeated_fixed64 {
+                return false;
+            }
+            if self.repeated_sfixed32 != other.repeated_sfixed32 {
+                return false;
+            }
+            if self.repeated_sfixed64 != other.repeated_sfixed64 {
+                return false;
+            }
+            if self.repeated_float != other.repeated_float {
+                return false;
+            }
+            if self.repeated_double != other.repeated_double {
+                return false;
+            }
             if self.repeated_string != other.repeated_string {
                 return false;
             }
@@ -8724,6 +8742,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                 return false;
             }
             if self.repeated_nested_message != other.repeated_nested_message {
+                return false;
+            }
+            if self.repeated_foreign_message != other.repeated_foreign_message {
                 return false;
             }
             if self.repeated_string_piece != other.repeated_string_piece {
@@ -8795,7 +8816,16 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             if self.packed_fixed64 != other.packed_fixed64 {
                 return false;
             }
+            if self.packed_sfixed32 != other.packed_sfixed32 {
+                return false;
+            }
+            if self.packed_sfixed64 != other.packed_sfixed64 {
+                return false;
+            }
             if self.packed_float != other.packed_float {
+                return false;
+            }
+            if self.packed_double != other.packed_double {
                 return false;
             }
             if self.oneof_uint32 != other.oneof_uint32 {
@@ -8828,7 +8858,58 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             if self.oneof_null_value != other.oneof_null_value {
                 return false;
             }
+            if self.repeated_bool_wrapper != other.repeated_bool_wrapper {
+                return false;
+            }
+            if self.repeated_int32_wrapper != other.repeated_int32_wrapper {
+                return false;
+            }
+            if self.repeated_int64_wrapper != other.repeated_int64_wrapper {
+                return false;
+            }
+            if self.repeated_uint32_wrapper != other.repeated_uint32_wrapper {
+                return false;
+            }
+            if self.repeated_uint64_wrapper != other.repeated_uint64_wrapper {
+                return false;
+            }
+            if self.repeated_float_wrapper != other.repeated_float_wrapper {
+                return false;
+            }
+            if self.repeated_double_wrapper != other.repeated_double_wrapper {
+                return false;
+            }
+            if self.repeated_string_wrapper != other.repeated_string_wrapper {
+                return false;
+            }
+            if self.repeated_bytes_wrapper != other.repeated_bytes_wrapper {
+                return false;
+            }
             if self.optional_null_value != other.optional_null_value {
+                return false;
+            }
+            if self.repeated_duration != other.repeated_duration {
+                return false;
+            }
+            if self.repeated_timestamp != other.repeated_timestamp {
+                return false;
+            }
+            if self.repeated_fieldmask != other.repeated_fieldmask {
+                return false;
+            }
+            if self.repeated_any != other.repeated_any {
+                return false;
+            }
+            if self.repeated_value != other.repeated_value {
+                return false;
+            }
+            if self.repeated_list_value != other.repeated_list_value {
+                return false;
+            }
+            if self.repeated_empty != other.repeated_empty {
+                return false;
+            }
+            if self.repeated_struct != other.repeated_struct {
                 return false;
             }
             if self.fieldname1 != other.fieldname1 {
@@ -9414,139 +9495,97 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         ///
         /// Repeated field of `u32` (wire format: packed). Empty by default.
         pub fn repeated_fixed32(&self) -> ::pbrs::RepeatedView<'_, u32> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_fixed32.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_fixed32.as_view()
         }
         /// Returns a mutable view of field `repeated_fixed32`.
         pub fn repeated_fixed32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u32> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_fixed32.as_mut()
+            self.repeated_fixed32.as_mut()
         }
         /// Sets the value of `repeated_fixed32`.
         pub fn set_repeated_fixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = u32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_fixed32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.repeated_fixed32 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `repeated_fixed64` (number 38).
         ///
         /// Repeated field of `u64` (wire format: packed). Empty by default.
         pub fn repeated_fixed64(&self) -> ::pbrs::RepeatedView<'_, u64> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_fixed64.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_fixed64.as_view()
         }
         /// Returns a mutable view of field `repeated_fixed64`.
         pub fn repeated_fixed64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, u64> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_fixed64.as_mut()
+            self.repeated_fixed64.as_mut()
         }
         /// Sets the value of `repeated_fixed64`.
         pub fn set_repeated_fixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = u64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_fixed64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.repeated_fixed64 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `repeated_sfixed32` (number 39).
         ///
         /// Repeated field of `i32` (wire format: packed). Empty by default.
         pub fn repeated_sfixed32(&self) -> ::pbrs::RepeatedView<'_, i32> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_sfixed32.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_sfixed32.as_view()
         }
         /// Returns a mutable view of field `repeated_sfixed32`.
         pub fn repeated_sfixed32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_sfixed32.as_mut()
+            self.repeated_sfixed32.as_mut()
         }
         /// Sets the value of `repeated_sfixed32`.
         pub fn set_repeated_sfixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_sfixed32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.repeated_sfixed32 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `repeated_sfixed64` (number 40).
         ///
         /// Repeated field of `i64` (wire format: packed). Empty by default.
         pub fn repeated_sfixed64(&self) -> ::pbrs::RepeatedView<'_, i64> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_sfixed64.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_sfixed64.as_view()
         }
         /// Returns a mutable view of field `repeated_sfixed64`.
         pub fn repeated_sfixed64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_sfixed64.as_mut()
+            self.repeated_sfixed64.as_mut()
         }
         /// Sets the value of `repeated_sfixed64`.
         pub fn set_repeated_sfixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_sfixed64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.repeated_sfixed64 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `repeated_float` (number 41).
         ///
         /// Repeated field of `f32` (wire format: packed). Empty by default.
         pub fn repeated_float(&self) -> ::pbrs::RepeatedView<'_, f32> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_float.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_float.as_view()
         }
         /// Returns a mutable view of field `repeated_float`.
         pub fn repeated_float_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f32> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_float.as_mut()
+            self.repeated_float.as_mut()
         }
         /// Sets the value of `repeated_float`.
         pub fn set_repeated_float(&mut self, v: impl ::core::iter::IntoIterator<Item = f32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_float = ::pbrs::rt::Packed::from_repeated(values);
+            self.repeated_float = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `repeated_double` (number 42).
         ///
         /// Repeated field of `f64` (wire format: packed). Empty by default.
         pub fn repeated_double(&self) -> ::pbrs::RepeatedView<'_, f64> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_double.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_double.as_view()
         }
         /// Returns a mutable view of field `repeated_double`.
         pub fn repeated_double_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f64> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_double.as_mut()
+            self.repeated_double.as_mut()
         }
         /// Sets the value of `repeated_double`.
         pub fn set_repeated_double(&mut self, v: impl ::core::iter::IntoIterator<Item = f64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().repeated_double = ::pbrs::rt::Packed::from_repeated(values);
+            self.repeated_double = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `repeated_bool` (number 43).
         ///
@@ -9632,15 +9671,12 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         ///
         /// Repeated field of `ForeignMessage`. Empty by default.
         pub fn repeated_foreign_message(&self) -> ::pbrs::RepeatedView<'_, ForeignMessage> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_foreign_message.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_foreign_message.as_view()
         }
         /// Returns a mutable view of field `repeated_foreign_message`.
         pub fn repeated_foreign_message_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ForeignMessage> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_foreign_message.as_mut()
+            self.repeated_foreign_message.as_mut()
         }
         /// Sets the value of `repeated_foreign_message`.
         pub fn set_repeated_foreign_message(
@@ -9648,7 +9684,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             v: impl ::core::iter::IntoIterator<Item = ForeignMessage>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_foreign_message = v.into_iter().collect();
+            self.repeated_foreign_message = v.into_iter().collect();
         }
         /// Field `repeated_nested_enum` (number 51).
         ///
@@ -10253,47 +10289,33 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         ///
         /// Repeated field of `i32` (wire format: packed). Empty by default.
         pub fn packed_sfixed32(&self) -> ::pbrs::RepeatedView<'_, i32> {
-            self.cold
-                .as_ref()
-                .map(|c| c.packed_sfixed32.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.packed_sfixed32.as_view()
         }
         /// Returns a mutable view of field `packed_sfixed32`.
         pub fn packed_sfixed32_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i32> {
             self.cached_size.dirty();
-            self.cold_mut().packed_sfixed32.as_mut()
+            self.packed_sfixed32.as_mut()
         }
         /// Sets the value of `packed_sfixed32`.
         pub fn set_packed_sfixed32(&mut self, v: impl ::core::iter::IntoIterator<Item = i32>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().packed_sfixed32 = ::pbrs::rt::Packed::from_repeated(values);
+            self.packed_sfixed32 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `packed_sfixed64` (number 84).
         ///
         /// Repeated field of `i64` (wire format: packed). Empty by default.
         pub fn packed_sfixed64(&self) -> ::pbrs::RepeatedView<'_, i64> {
-            self.cold
-                .as_ref()
-                .map(|c| c.packed_sfixed64.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.packed_sfixed64.as_view()
         }
         /// Returns a mutable view of field `packed_sfixed64`.
         pub fn packed_sfixed64_mut(&mut self) -> ::pbrs::RepeatedMut<'_, i64> {
             self.cached_size.dirty();
-            self.cold_mut().packed_sfixed64.as_mut()
+            self.packed_sfixed64.as_mut()
         }
         /// Sets the value of `packed_sfixed64`.
         pub fn set_packed_sfixed64(&mut self, v: impl ::core::iter::IntoIterator<Item = i64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().packed_sfixed64 = ::pbrs::rt::Packed::from_repeated(values);
+            self.packed_sfixed64 = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `packed_float` (number 85).
         ///
@@ -10315,24 +10337,17 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         ///
         /// Repeated field of `f64` (wire format: packed). Empty by default.
         pub fn packed_double(&self) -> ::pbrs::RepeatedView<'_, f64> {
-            self.cold
-                .as_ref()
-                .map(|c| c.packed_double.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.packed_double.as_view()
         }
         /// Returns a mutable view of field `packed_double`.
         pub fn packed_double_mut(&mut self) -> ::pbrs::RepeatedMut<'_, f64> {
             self.cached_size.dirty();
-            self.cold_mut().packed_double.as_mut()
+            self.packed_double.as_mut()
         }
         /// Sets the value of `packed_double`.
         pub fn set_packed_double(&mut self, v: impl ::core::iter::IntoIterator<Item = f64>) {
-            let values: ::pbrs::Repeated<_> = v.into_iter().collect();
-            if values.is_empty() && self.cold.is_none() {
-                return;
-            }
             self.cached_size.dirty();
-            self.cold_mut().packed_double = ::pbrs::rt::Packed::from_repeated(values);
+            self.packed_double = ::pbrs::rt::Packed::from_repeated(v.into_iter().collect());
         }
         /// Field `packed_bool` (number 87).
         ///
@@ -11386,15 +11401,12 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         ///
         /// Repeated field of `BoolValue`. Empty by default.
         pub fn repeated_bool_wrapper(&self) -> ::pbrs::RepeatedView<'_, BoolValue> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_bool_wrapper.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_bool_wrapper.as_view()
         }
         /// Returns a mutable view of field `repeated_bool_wrapper`.
         pub fn repeated_bool_wrapper_mut(&mut self) -> ::pbrs::RepeatedMut<'_, BoolValue> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_bool_wrapper.as_mut()
+            self.repeated_bool_wrapper.as_mut()
         }
         /// Sets the value of `repeated_bool_wrapper`.
         pub fn set_repeated_bool_wrapper(
@@ -11402,21 +11414,18 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             v: impl ::core::iter::IntoIterator<Item = BoolValue>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_bool_wrapper = v.into_iter().collect();
+            self.repeated_bool_wrapper = v.into_iter().collect();
         }
         /// Field `repeated_int32_wrapper` (number 212).
         ///
         /// Repeated field of `Int32Value`. Empty by default.
         pub fn repeated_int32_wrapper(&self) -> ::pbrs::RepeatedView<'_, Int32Value> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_int32_wrapper.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_int32_wrapper.as_view()
         }
         /// Returns a mutable view of field `repeated_int32_wrapper`.
         pub fn repeated_int32_wrapper_mut(&mut self) -> ::pbrs::RepeatedMut<'_, Int32Value> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_int32_wrapper.as_mut()
+            self.repeated_int32_wrapper.as_mut()
         }
         /// Sets the value of `repeated_int32_wrapper`.
         pub fn set_repeated_int32_wrapper(
@@ -11424,21 +11433,18 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             v: impl ::core::iter::IntoIterator<Item = Int32Value>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_int32_wrapper = v.into_iter().collect();
+            self.repeated_int32_wrapper = v.into_iter().collect();
         }
         /// Field `repeated_int64_wrapper` (number 213).
         ///
         /// Repeated field of `Int64Value`. Empty by default.
         pub fn repeated_int64_wrapper(&self) -> ::pbrs::RepeatedView<'_, Int64Value> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_int64_wrapper.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_int64_wrapper.as_view()
         }
         /// Returns a mutable view of field `repeated_int64_wrapper`.
         pub fn repeated_int64_wrapper_mut(&mut self) -> ::pbrs::RepeatedMut<'_, Int64Value> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_int64_wrapper.as_mut()
+            self.repeated_int64_wrapper.as_mut()
         }
         /// Sets the value of `repeated_int64_wrapper`.
         pub fn set_repeated_int64_wrapper(
@@ -11446,21 +11452,18 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             v: impl ::core::iter::IntoIterator<Item = Int64Value>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_int64_wrapper = v.into_iter().collect();
+            self.repeated_int64_wrapper = v.into_iter().collect();
         }
         /// Field `repeated_uint32_wrapper` (number 214).
         ///
         /// Repeated field of `UInt32Value`. Empty by default.
         pub fn repeated_uint32_wrapper(&self) -> ::pbrs::RepeatedView<'_, UInt32Value> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_uint32_wrapper.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_uint32_wrapper.as_view()
         }
         /// Returns a mutable view of field `repeated_uint32_wrapper`.
         pub fn repeated_uint32_wrapper_mut(&mut self) -> ::pbrs::RepeatedMut<'_, UInt32Value> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_uint32_wrapper.as_mut()
+            self.repeated_uint32_wrapper.as_mut()
         }
         /// Sets the value of `repeated_uint32_wrapper`.
         pub fn set_repeated_uint32_wrapper(
@@ -11468,21 +11471,18 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             v: impl ::core::iter::IntoIterator<Item = UInt32Value>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_uint32_wrapper = v.into_iter().collect();
+            self.repeated_uint32_wrapper = v.into_iter().collect();
         }
         /// Field `repeated_uint64_wrapper` (number 215).
         ///
         /// Repeated field of `UInt64Value`. Empty by default.
         pub fn repeated_uint64_wrapper(&self) -> ::pbrs::RepeatedView<'_, UInt64Value> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_uint64_wrapper.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_uint64_wrapper.as_view()
         }
         /// Returns a mutable view of field `repeated_uint64_wrapper`.
         pub fn repeated_uint64_wrapper_mut(&mut self) -> ::pbrs::RepeatedMut<'_, UInt64Value> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_uint64_wrapper.as_mut()
+            self.repeated_uint64_wrapper.as_mut()
         }
         /// Sets the value of `repeated_uint64_wrapper`.
         pub fn set_repeated_uint64_wrapper(
@@ -11490,21 +11490,18 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             v: impl ::core::iter::IntoIterator<Item = UInt64Value>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_uint64_wrapper = v.into_iter().collect();
+            self.repeated_uint64_wrapper = v.into_iter().collect();
         }
         /// Field `repeated_float_wrapper` (number 216).
         ///
         /// Repeated field of `FloatValue`. Empty by default.
         pub fn repeated_float_wrapper(&self) -> ::pbrs::RepeatedView<'_, FloatValue> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_float_wrapper.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_float_wrapper.as_view()
         }
         /// Returns a mutable view of field `repeated_float_wrapper`.
         pub fn repeated_float_wrapper_mut(&mut self) -> ::pbrs::RepeatedMut<'_, FloatValue> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_float_wrapper.as_mut()
+            self.repeated_float_wrapper.as_mut()
         }
         /// Sets the value of `repeated_float_wrapper`.
         pub fn set_repeated_float_wrapper(
@@ -11512,21 +11509,18 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             v: impl ::core::iter::IntoIterator<Item = FloatValue>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_float_wrapper = v.into_iter().collect();
+            self.repeated_float_wrapper = v.into_iter().collect();
         }
         /// Field `repeated_double_wrapper` (number 217).
         ///
         /// Repeated field of `DoubleValue`. Empty by default.
         pub fn repeated_double_wrapper(&self) -> ::pbrs::RepeatedView<'_, DoubleValue> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_double_wrapper.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_double_wrapper.as_view()
         }
         /// Returns a mutable view of field `repeated_double_wrapper`.
         pub fn repeated_double_wrapper_mut(&mut self) -> ::pbrs::RepeatedMut<'_, DoubleValue> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_double_wrapper.as_mut()
+            self.repeated_double_wrapper.as_mut()
         }
         /// Sets the value of `repeated_double_wrapper`.
         pub fn set_repeated_double_wrapper(
@@ -11534,21 +11528,18 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             v: impl ::core::iter::IntoIterator<Item = DoubleValue>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_double_wrapper = v.into_iter().collect();
+            self.repeated_double_wrapper = v.into_iter().collect();
         }
         /// Field `repeated_string_wrapper` (number 218).
         ///
         /// Repeated field of `StringValue`. Empty by default.
         pub fn repeated_string_wrapper(&self) -> ::pbrs::RepeatedView<'_, StringValue> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_string_wrapper.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_string_wrapper.as_view()
         }
         /// Returns a mutable view of field `repeated_string_wrapper`.
         pub fn repeated_string_wrapper_mut(&mut self) -> ::pbrs::RepeatedMut<'_, StringValue> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_string_wrapper.as_mut()
+            self.repeated_string_wrapper.as_mut()
         }
         /// Sets the value of `repeated_string_wrapper`.
         pub fn set_repeated_string_wrapper(
@@ -11556,21 +11547,18 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             v: impl ::core::iter::IntoIterator<Item = StringValue>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_string_wrapper = v.into_iter().collect();
+            self.repeated_string_wrapper = v.into_iter().collect();
         }
         /// Field `repeated_bytes_wrapper` (number 219).
         ///
         /// Repeated field of `BytesValue`. Empty by default.
         pub fn repeated_bytes_wrapper(&self) -> ::pbrs::RepeatedView<'_, BytesValue> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_bytes_wrapper.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_bytes_wrapper.as_view()
         }
         /// Returns a mutable view of field `repeated_bytes_wrapper`.
         pub fn repeated_bytes_wrapper_mut(&mut self) -> ::pbrs::RepeatedMut<'_, BytesValue> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_bytes_wrapper.as_mut()
+            self.repeated_bytes_wrapper.as_mut()
         }
         /// Sets the value of `repeated_bytes_wrapper`.
         pub fn set_repeated_bytes_wrapper(
@@ -11578,7 +11566,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             v: impl ::core::iter::IntoIterator<Item = BytesValue>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_bytes_wrapper = v.into_iter().collect();
+            self.repeated_bytes_wrapper = v.into_iter().collect();
         }
         /// Returns `true` if field `optional_duration` is set.
         pub fn has_optional_duration(&self) -> bool {
@@ -11874,15 +11862,12 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
         ///
         /// Repeated field of `Duration`. Empty by default.
         pub fn repeated_duration(&self) -> ::pbrs::RepeatedView<'_, Duration> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_duration.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_duration.as_view()
         }
         /// Returns a mutable view of field `repeated_duration`.
         pub fn repeated_duration_mut(&mut self) -> ::pbrs::RepeatedMut<'_, Duration> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_duration.as_mut()
+            self.repeated_duration.as_mut()
         }
         /// Sets the value of `repeated_duration`.
         pub fn set_repeated_duration(
@@ -11890,21 +11875,18 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             v: impl ::core::iter::IntoIterator<Item = Duration>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_duration = v.into_iter().collect();
+            self.repeated_duration = v.into_iter().collect();
         }
         /// Field `repeated_timestamp` (number 312).
         ///
         /// Repeated field of `Timestamp`. Empty by default.
         pub fn repeated_timestamp(&self) -> ::pbrs::RepeatedView<'_, Timestamp> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_timestamp.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_timestamp.as_view()
         }
         /// Returns a mutable view of field `repeated_timestamp`.
         pub fn repeated_timestamp_mut(&mut self) -> ::pbrs::RepeatedMut<'_, Timestamp> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_timestamp.as_mut()
+            self.repeated_timestamp.as_mut()
         }
         /// Sets the value of `repeated_timestamp`.
         pub fn set_repeated_timestamp(
@@ -11912,21 +11894,18 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             v: impl ::core::iter::IntoIterator<Item = Timestamp>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_timestamp = v.into_iter().collect();
+            self.repeated_timestamp = v.into_iter().collect();
         }
         /// Field `repeated_fieldmask` (number 313).
         ///
         /// Repeated field of `FieldMask`. Empty by default.
         pub fn repeated_fieldmask(&self) -> ::pbrs::RepeatedView<'_, FieldMask> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_fieldmask.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_fieldmask.as_view()
         }
         /// Returns a mutable view of field `repeated_fieldmask`.
         pub fn repeated_fieldmask_mut(&mut self) -> ::pbrs::RepeatedMut<'_, FieldMask> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_fieldmask.as_mut()
+            self.repeated_fieldmask.as_mut()
         }
         /// Sets the value of `repeated_fieldmask`.
         pub fn set_repeated_fieldmask(
@@ -11934,59 +11913,50 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             v: impl ::core::iter::IntoIterator<Item = FieldMask>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_fieldmask = v.into_iter().collect();
+            self.repeated_fieldmask = v.into_iter().collect();
         }
         /// Field `repeated_any` (number 315).
         ///
         /// Repeated field of `Any`. Empty by default.
         pub fn repeated_any(&self) -> ::pbrs::RepeatedView<'_, Any> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_any.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_any.as_view()
         }
         /// Returns a mutable view of field `repeated_any`.
         pub fn repeated_any_mut(&mut self) -> ::pbrs::RepeatedMut<'_, Any> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_any.as_mut()
+            self.repeated_any.as_mut()
         }
         /// Sets the value of `repeated_any`.
         pub fn set_repeated_any(&mut self, v: impl ::core::iter::IntoIterator<Item = Any>) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_any = v.into_iter().collect();
+            self.repeated_any = v.into_iter().collect();
         }
         /// Field `repeated_value` (number 316).
         ///
         /// Repeated field of `PbValue`. Empty by default.
         pub fn repeated_value(&self) -> ::pbrs::RepeatedView<'_, PbValue> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_value.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_value.as_view()
         }
         /// Returns a mutable view of field `repeated_value`.
         pub fn repeated_value_mut(&mut self) -> ::pbrs::RepeatedMut<'_, PbValue> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_value.as_mut()
+            self.repeated_value.as_mut()
         }
         /// Sets the value of `repeated_value`.
         pub fn set_repeated_value(&mut self, v: impl ::core::iter::IntoIterator<Item = PbValue>) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_value = v.into_iter().collect();
+            self.repeated_value = v.into_iter().collect();
         }
         /// Field `repeated_list_value` (number 317).
         ///
         /// Repeated field of `ListValue`. Empty by default.
         pub fn repeated_list_value(&self) -> ::pbrs::RepeatedView<'_, ListValue> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_list_value.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_list_value.as_view()
         }
         /// Returns a mutable view of field `repeated_list_value`.
         pub fn repeated_list_value_mut(&mut self) -> ::pbrs::RepeatedMut<'_, ListValue> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_list_value.as_mut()
+            self.repeated_list_value.as_mut()
         }
         /// Sets the value of `repeated_list_value`.
         pub fn set_repeated_list_value(
@@ -11994,45 +11964,39 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             v: impl ::core::iter::IntoIterator<Item = ListValue>,
         ) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_list_value = v.into_iter().collect();
+            self.repeated_list_value = v.into_iter().collect();
         }
         /// Field `repeated_empty` (number 318).
         ///
         /// Repeated field of `Empty`. Empty by default.
         pub fn repeated_empty(&self) -> ::pbrs::RepeatedView<'_, Empty> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_empty.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_empty.as_view()
         }
         /// Returns a mutable view of field `repeated_empty`.
         pub fn repeated_empty_mut(&mut self) -> ::pbrs::RepeatedMut<'_, Empty> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_empty.as_mut()
+            self.repeated_empty.as_mut()
         }
         /// Sets the value of `repeated_empty`.
         pub fn set_repeated_empty(&mut self, v: impl ::core::iter::IntoIterator<Item = Empty>) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_empty = v.into_iter().collect();
+            self.repeated_empty = v.into_iter().collect();
         }
         /// Field `repeated_struct` (number 324).
         ///
         /// Repeated field of `Struct`. Empty by default.
         pub fn repeated_struct(&self) -> ::pbrs::RepeatedView<'_, Struct> {
-            self.cold
-                .as_ref()
-                .map(|c| c.repeated_struct.as_view())
-                .unwrap_or_else(|| ::pbrs::RepeatedView::from_slice(&[]))
+            self.repeated_struct.as_view()
         }
         /// Returns a mutable view of field `repeated_struct`.
         pub fn repeated_struct_mut(&mut self) -> ::pbrs::RepeatedMut<'_, Struct> {
             self.cached_size.dirty();
-            self.cold_mut().repeated_struct.as_mut()
+            self.repeated_struct.as_mut()
         }
         /// Sets the value of `repeated_struct`.
         pub fn set_repeated_struct(&mut self, v: impl ::core::iter::IntoIterator<Item = Struct>) {
             self.cached_size.dirty();
-            self.cold_mut().repeated_struct = v.into_iter().collect();
+            self.repeated_struct = v.into_iter().collect();
         }
         /// Test field-name-to-JSON-name convention.
         /// (protobuf says names can be any valid C/C++ identifier.)
@@ -12966,22 +12930,15 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                     37 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().repeated_fixed32.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.repeated_fixed32
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
-                            self.cold_mut()
-                                .repeated_fixed32
+                            self.repeated_fixed32
                                 .push(::pbrs::rt::read_fixed32(data, pos)?);
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().repeated_fixed32.reserve(rest / 3);
+                                self.repeated_fixed32.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -12989,8 +12946,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 37 && w2 == ::pbrs::rt::WIRE_I32 =>
                                     {
-                                        self.cold_mut()
-                                            .repeated_fixed32
+                                        self.repeated_fixed32
                                             .push(::pbrs::rt::read_fixed32(data, pos)?);
                                     }
                                     ::core::result::Result::Ok(_) => {
@@ -13013,22 +12969,15 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                     38 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().repeated_fixed64.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.repeated_fixed64
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
-                            self.cold_mut()
-                                .repeated_fixed64
+                            self.repeated_fixed64
                                 .push(::pbrs::rt::read_fixed64(data, pos)?);
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().repeated_fixed64.reserve(rest / 3);
+                                self.repeated_fixed64.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -13036,8 +12985,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 38 && w2 == ::pbrs::rt::WIRE_I64 =>
                                     {
-                                        self.cold_mut()
-                                            .repeated_fixed64
+                                        self.repeated_fixed64
                                             .push(::pbrs::rt::read_fixed64(data, pos)?);
                                     }
                                     ::core::result::Result::Ok(_) => {
@@ -13060,22 +13008,15 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                     39 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().repeated_sfixed32.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.repeated_sfixed32
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
-                            self.cold_mut()
-                                .repeated_sfixed32
+                            self.repeated_sfixed32
                                 .push(::pbrs::rt::read_fixed32(data, pos)? as i32);
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().repeated_sfixed32.reserve(rest / 3);
+                                self.repeated_sfixed32.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -13083,8 +13024,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 39 && w2 == ::pbrs::rt::WIRE_I32 =>
                                     {
-                                        self.cold_mut()
-                                            .repeated_sfixed32
+                                        self.repeated_sfixed32
                                             .push(::pbrs::rt::read_fixed32(data, pos)? as i32);
                                     }
                                     ::core::result::Result::Ok(_) => {
@@ -13107,22 +13047,15 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                     40 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().repeated_sfixed64.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.repeated_sfixed64
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
-                            self.cold_mut()
-                                .repeated_sfixed64
+                            self.repeated_sfixed64
                                 .push(::pbrs::rt::read_fixed64(data, pos)? as i64);
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().repeated_sfixed64.reserve(rest / 3);
+                                self.repeated_sfixed64.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -13130,8 +13063,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 40 && w2 == ::pbrs::rt::WIRE_I64 =>
                                     {
-                                        self.cold_mut()
-                                            .repeated_sfixed64
+                                        self.repeated_sfixed64
                                             .push(::pbrs::rt::read_fixed64(data, pos)? as i64);
                                     }
                                     ::core::result::Result::Ok(_) => {
@@ -13154,22 +13086,15 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                     41 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().repeated_float.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.repeated_float
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
-                            self.cold_mut()
-                                .repeated_float
+                            self.repeated_float
                                 .push(f32::from_bits(::pbrs::rt::read_fixed32(data, pos)?));
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().repeated_float.reserve(rest / 3);
+                                self.repeated_float.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -13177,7 +13102,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 41 && w2 == ::pbrs::rt::WIRE_I32 =>
                                     {
-                                        self.cold_mut().repeated_float.push(f32::from_bits(
+                                        self.repeated_float.push(f32::from_bits(
                                             ::pbrs::rt::read_fixed32(data, pos)?,
                                         ));
                                     }
@@ -13201,22 +13126,15 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                     42 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().repeated_double.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.repeated_double
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
-                            self.cold_mut()
-                                .repeated_double
+                            self.repeated_double
                                 .push(f64::from_bits(::pbrs::rt::read_fixed64(data, pos)?));
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().repeated_double.reserve(rest / 3);
+                                self.repeated_double.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -13224,7 +13142,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 42 && w2 == ::pbrs::rt::WIRE_I64 =>
                                     {
-                                        self.cold_mut().repeated_double.push(f64::from_bits(
+                                        self.repeated_double.push(f64::from_bits(
                                             ::pbrs::rt::read_fixed64(data, pos)?,
                                         ));
                                     }
@@ -13500,7 +13418,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                                 && !look[end..].starts_with(&[138, 3])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_foreign_message.reserve(capacity);
+                                        self.repeated_foreign_message.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -13532,7 +13450,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_foreign_message.push(inner);
+                            self.repeated_foreign_message.push(inner);
                             while let [138, 3, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -13553,7 +13471,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_foreign_message.push(inner);
+                                self.repeated_foreign_message.push(inner);
                             }
                         }
                         _ => self
@@ -14573,22 +14491,15 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                     83 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().packed_sfixed32.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.packed_sfixed32
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I32 => {
-                            self.cold_mut()
-                                .packed_sfixed32
+                            self.packed_sfixed32
                                 .push(::pbrs::rt::read_fixed32(data, pos)? as i32);
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().packed_sfixed32.reserve(rest / 3);
+                                self.packed_sfixed32.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -14596,8 +14507,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 83 && w2 == ::pbrs::rt::WIRE_I32 =>
                                     {
-                                        self.cold_mut()
-                                            .packed_sfixed32
+                                        self.packed_sfixed32
                                             .push(::pbrs::rt::read_fixed32(data, pos)? as i32);
                                     }
                                     ::core::result::Result::Ok(_) => {
@@ -14620,22 +14530,15 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                     84 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().packed_sfixed64.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.packed_sfixed64
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
-                            self.cold_mut()
-                                .packed_sfixed64
+                            self.packed_sfixed64
                                 .push(::pbrs::rt::read_fixed64(data, pos)? as i64);
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().packed_sfixed64.reserve(rest / 3);
+                                self.packed_sfixed64.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -14643,8 +14546,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 84 && w2 == ::pbrs::rt::WIRE_I64 =>
                                     {
-                                        self.cold_mut()
-                                            .packed_sfixed64
+                                        self.packed_sfixed64
                                             .push(::pbrs::rt::read_fixed64(data, pos)? as i64);
                                     }
                                     ::core::result::Result::Ok(_) => {
@@ -14707,22 +14609,15 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                     86 => match w {
                         ::pbrs::rt::WIRE_LEN => {
                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
-                            if s != e {
-                                self.cold_mut().packed_double.append_fixed_span(
-                                    wire.as_ref(),
-                                    data,
-                                    s,
-                                    e,
-                                )?;
-                            }
+                            self.packed_double
+                                .append_fixed_span(wire.as_ref(), data, s, e)?;
                         }
                         ::pbrs::rt::WIRE_I64 => {
-                            self.cold_mut()
-                                .packed_double
+                            self.packed_double
                                 .push(f64::from_bits(::pbrs::rt::read_fixed64(data, pos)?));
                             let rest = data.len().saturating_sub(*pos);
                             if rest > 2 {
-                                self.cold_mut().packed_double.reserve(rest / 3);
+                                self.packed_double.reserve(rest / 3);
                             }
                             while *pos < data.len() {
                                 let save = *pos;
@@ -14730,7 +14625,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     ::core::result::Result::Ok((n2, w2))
                                         if n2 == 86 && w2 == ::pbrs::rt::WIRE_I64 =>
                                     {
-                                        self.cold_mut().packed_double.push(f64::from_bits(
+                                        self.packed_double.push(f64::from_bits(
                                             ::pbrs::rt::read_fixed64(data, pos)?,
                                         ));
                                     }
@@ -16087,7 +15982,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                                 && !look[end..].starts_with(&[154, 13])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_bool_wrapper.reserve(capacity);
+                                        self.repeated_bool_wrapper.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -16119,7 +16014,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_bool_wrapper.push(inner);
+                            self.repeated_bool_wrapper.push(inner);
                             while let [154, 13, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -16140,7 +16035,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_bool_wrapper.push(inner);
+                                self.repeated_bool_wrapper.push(inner);
                             }
                         }
                         _ => self
@@ -16169,7 +16064,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                                 && !look[end..].starts_with(&[162, 13])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_int32_wrapper.reserve(capacity);
+                                        self.repeated_int32_wrapper.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -16201,7 +16096,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_int32_wrapper.push(inner);
+                            self.repeated_int32_wrapper.push(inner);
                             while let [162, 13, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -16222,7 +16117,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_int32_wrapper.push(inner);
+                                self.repeated_int32_wrapper.push(inner);
                             }
                         }
                         _ => self
@@ -16251,7 +16146,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                                 && !look[end..].starts_with(&[170, 13])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_int64_wrapper.reserve(capacity);
+                                        self.repeated_int64_wrapper.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -16283,7 +16178,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_int64_wrapper.push(inner);
+                            self.repeated_int64_wrapper.push(inner);
                             while let [170, 13, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -16304,7 +16199,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_int64_wrapper.push(inner);
+                                self.repeated_int64_wrapper.push(inner);
                             }
                         }
                         _ => self
@@ -16333,7 +16228,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                                 && !look[end..].starts_with(&[178, 13])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_uint32_wrapper.reserve(capacity);
+                                        self.repeated_uint32_wrapper.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -16365,7 +16260,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_uint32_wrapper.push(inner);
+                            self.repeated_uint32_wrapper.push(inner);
                             while let [178, 13, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -16386,7 +16281,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_uint32_wrapper.push(inner);
+                                self.repeated_uint32_wrapper.push(inner);
                             }
                         }
                         _ => self
@@ -16415,7 +16310,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                                 && !look[end..].starts_with(&[186, 13])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_uint64_wrapper.reserve(capacity);
+                                        self.repeated_uint64_wrapper.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -16447,7 +16342,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_uint64_wrapper.push(inner);
+                            self.repeated_uint64_wrapper.push(inner);
                             while let [186, 13, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -16468,7 +16363,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_uint64_wrapper.push(inner);
+                                self.repeated_uint64_wrapper.push(inner);
                             }
                         }
                         _ => self
@@ -16497,7 +16392,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                                 && !look[end..].starts_with(&[194, 13])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_float_wrapper.reserve(capacity);
+                                        self.repeated_float_wrapper.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -16529,7 +16424,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_float_wrapper.push(inner);
+                            self.repeated_float_wrapper.push(inner);
                             while let [194, 13, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -16550,7 +16445,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_float_wrapper.push(inner);
+                                self.repeated_float_wrapper.push(inner);
                             }
                         }
                         _ => self
@@ -16579,7 +16474,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                                 && !look[end..].starts_with(&[202, 13])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_double_wrapper.reserve(capacity);
+                                        self.repeated_double_wrapper.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -16611,7 +16506,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_double_wrapper.push(inner);
+                            self.repeated_double_wrapper.push(inner);
                             while let [202, 13, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -16632,7 +16527,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_double_wrapper.push(inner);
+                                self.repeated_double_wrapper.push(inner);
                             }
                         }
                         _ => self
@@ -16661,7 +16556,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                                 && !look[end..].starts_with(&[210, 13])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_string_wrapper.reserve(capacity);
+                                        self.repeated_string_wrapper.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -16693,7 +16588,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_string_wrapper.push(inner);
+                            self.repeated_string_wrapper.push(inner);
                             while let [210, 13, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -16714,7 +16609,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_string_wrapper.push(inner);
+                                self.repeated_string_wrapper.push(inner);
                             }
                         }
                         _ => self
@@ -16743,7 +16638,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                                 && !look[end..].starts_with(&[218, 13])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_bytes_wrapper.reserve(capacity);
+                                        self.repeated_bytes_wrapper.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -16775,7 +16670,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_bytes_wrapper.push(inner);
+                            self.repeated_bytes_wrapper.push(inner);
                             while let [218, 13, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -16796,7 +16691,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_bytes_wrapper.push(inner);
+                                self.repeated_bytes_wrapper.push(inner);
                             }
                         }
                         _ => self
@@ -17093,7 +16988,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                                 && !look[end..].starts_with(&[186, 19])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_duration.reserve(capacity);
+                                        self.repeated_duration.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -17125,7 +17020,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_duration.push(inner);
+                            self.repeated_duration.push(inner);
                             while let [186, 19, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -17146,7 +17041,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_duration.push(inner);
+                                self.repeated_duration.push(inner);
                             }
                         }
                         _ => self
@@ -17175,7 +17070,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                                 && !look[end..].starts_with(&[194, 19])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_timestamp.reserve(capacity);
+                                        self.repeated_timestamp.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -17207,7 +17102,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_timestamp.push(inner);
+                            self.repeated_timestamp.push(inner);
                             while let [194, 19, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -17228,7 +17123,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_timestamp.push(inner);
+                                self.repeated_timestamp.push(inner);
                             }
                         }
                         _ => self
@@ -17257,7 +17152,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                                 && !look[end..].starts_with(&[202, 19])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_fieldmask.reserve(capacity);
+                                        self.repeated_fieldmask.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -17289,7 +17184,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_fieldmask.push(inner);
+                            self.repeated_fieldmask.push(inner);
                             while let [202, 19, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -17310,7 +17205,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_fieldmask.push(inner);
+                                self.repeated_fieldmask.push(inner);
                             }
                         }
                         _ => self
@@ -17339,7 +17234,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                                 && !look[end..].starts_with(&[218, 19])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_any.reserve(capacity);
+                                        self.repeated_any.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -17371,7 +17266,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_any.push(inner);
+                            self.repeated_any.push(inner);
                             while let [218, 19, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -17392,7 +17287,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_any.push(inner);
+                                self.repeated_any.push(inner);
                             }
                         }
                         _ => self
@@ -17421,7 +17316,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                                 && !look[end..].starts_with(&[226, 19])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_value.reserve(capacity);
+                                        self.repeated_value.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -17453,7 +17348,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_value.push(inner);
+                            self.repeated_value.push(inner);
                             while let [226, 19, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -17474,7 +17369,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_value.push(inner);
+                                self.repeated_value.push(inner);
                             }
                         }
                         _ => self
@@ -17503,7 +17398,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                                 && !look[end..].starts_with(&[234, 19])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_list_value.reserve(capacity);
+                                        self.repeated_list_value.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -17535,7 +17430,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_list_value.push(inner);
+                            self.repeated_list_value.push(inner);
                             while let [234, 19, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -17556,7 +17451,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_list_value.push(inner);
+                                self.repeated_list_value.push(inner);
                             }
                         }
                         _ => self
@@ -17585,7 +17480,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                                 && !look[end..].starts_with(&[242, 19])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_empty.reserve(capacity);
+                                        self.repeated_empty.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -17617,7 +17512,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_empty.push(inner);
+                            self.repeated_empty.push(inner);
                             while let [242, 19, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -17638,7 +17533,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_empty.push(inner);
+                                self.repeated_empty.push(inner);
                             }
                         }
                         _ => self
@@ -17667,7 +17562,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                                 && !look[end..].starts_with(&[162, 20])
                                         };
                                         let capacity = if ends_here { hint.min(14) } else { hint };
-                                        self.cold_mut().repeated_struct.reserve(capacity);
+                                        self.repeated_struct.reserve(capacity);
                                         break;
                                     }
                                     if *first >= 128 {
@@ -17699,7 +17594,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                 true,
                                 ::core::option::Option::None,
                             )?;
-                            self.cold_mut().repeated_struct.push(inner);
+                            self.repeated_struct.push(inner);
                             while let [162, 20, first, tail @ ..] = &data[*pos..] {
                                 *pos += 2;
                                 let (s, e) = if *first < 128 && (*first as usize) <= tail.len() {
@@ -17720,7 +17615,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                                     true,
                                     ::core::option::Option::None,
                                 )?;
-                                self.cold_mut().repeated_struct.push(inner);
+                                self.repeated_struct.push(inner);
                             }
                         }
                         _ => self
@@ -19668,6 +19563,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             } else if let ::core::option::Option::Some(m) = self.recursive_message.as_deref() {
                 n += ::pbrs::rt::key_len_value_len(27, m.compute_size());
             }
+            if let ::core::option::Option::Some(p) = self.repeated_fixed32.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(37, p.len() as u64);
+            }
+            if let ::core::option::Option::Some(p) = self.repeated_fixed64.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(38, p.len() as u64);
+            }
+            if let ::core::option::Option::Some(p) = self.repeated_sfixed32.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(39, p.len() as u64);
+            }
+            if let ::core::option::Option::Some(p) = self.repeated_sfixed64.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(40, p.len() as u64);
+            }
+            if let ::core::option::Option::Some(p) = self.repeated_float.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(41, p.len() as u64);
+            }
+            if let ::core::option::Option::Some(p) = self.repeated_double.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(42, p.len() as u64);
+            }
             for t in self.repeated_string.iter() {
                 n += ::pbrs::rt::key_len_value_len(44, t.as_bytes().len() as u64);
             }
@@ -19676,6 +19589,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             }
             for t in self.repeated_nested_message.iter() {
                 n += ::pbrs::rt::key_len_value_len(48, t.compute_size());
+            }
+            for t in self.repeated_foreign_message.iter() {
+                n += ::pbrs::rt::key_len_value_len(49, t.compute_size());
             }
             for t in self.repeated_string_piece.iter() {
                 n += ::pbrs::rt::key_len_value_len(54, t.as_bytes().len() as u64);
@@ -19850,8 +19766,17 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             if let ::core::option::Option::Some(p) = self.packed_fixed64.fixed_run_bytes() {
                 n += ::pbrs::rt::key_len_value_len(82, p.len() as u64);
             }
+            if let ::core::option::Option::Some(p) = self.packed_sfixed32.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(83, p.len() as u64);
+            }
+            if let ::core::option::Option::Some(p) = self.packed_sfixed64.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(84, p.len() as u64);
+            }
             if let ::core::option::Option::Some(p) = self.packed_float.fixed_run_bytes() {
                 n += ::pbrs::rt::key_len_value_len(85, p.len() as u64);
+            }
+            if let ::core::option::Option::Some(p) = self.packed_double.fixed_run_bytes() {
+                n += ::pbrs::rt::key_len_value_len(86, p.len() as u64);
             }
             if let ::core::option::Option::Some(v) = self.oneof_uint32 {
                 n += ::pbrs::rt::tag_len(111, ::pbrs::rt::WIRE_VARINT)
@@ -19890,9 +19815,60 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                 n += ::pbrs::rt::tag_len(120, ::pbrs::rt::WIRE_VARINT)
                     + ::pbrs::rt::varint_len((v) as u64);
             }
+            for t in self.repeated_bool_wrapper.iter() {
+                n += ::pbrs::rt::key_len_value_len(211, t.compute_size());
+            }
+            for t in self.repeated_int32_wrapper.iter() {
+                n += ::pbrs::rt::key_len_value_len(212, t.compute_size());
+            }
+            for t in self.repeated_int64_wrapper.iter() {
+                n += ::pbrs::rt::key_len_value_len(213, t.compute_size());
+            }
+            for t in self.repeated_uint32_wrapper.iter() {
+                n += ::pbrs::rt::key_len_value_len(214, t.compute_size());
+            }
+            for t in self.repeated_uint64_wrapper.iter() {
+                n += ::pbrs::rt::key_len_value_len(215, t.compute_size());
+            }
+            for t in self.repeated_float_wrapper.iter() {
+                n += ::pbrs::rt::key_len_value_len(216, t.compute_size());
+            }
+            for t in self.repeated_double_wrapper.iter() {
+                n += ::pbrs::rt::key_len_value_len(217, t.compute_size());
+            }
+            for t in self.repeated_string_wrapper.iter() {
+                n += ::pbrs::rt::key_len_value_len(218, t.compute_size());
+            }
+            for t in self.repeated_bytes_wrapper.iter() {
+                n += ::pbrs::rt::key_len_value_len(219, t.compute_size());
+            }
             if self.optional_null_value != 0 {
                 n += ::pbrs::rt::tag_len(307, ::pbrs::rt::WIRE_VARINT)
                     + ::pbrs::rt::varint_len((self.optional_null_value) as u64);
+            }
+            for t in self.repeated_duration.iter() {
+                n += ::pbrs::rt::key_len_value_len(311, t.compute_size());
+            }
+            for t in self.repeated_timestamp.iter() {
+                n += ::pbrs::rt::key_len_value_len(312, t.compute_size());
+            }
+            for t in self.repeated_fieldmask.iter() {
+                n += ::pbrs::rt::key_len_value_len(313, t.compute_size());
+            }
+            for t in self.repeated_any.iter() {
+                n += ::pbrs::rt::key_len_value_len(315, t.compute_size());
+            }
+            for t in self.repeated_value.iter() {
+                n += ::pbrs::rt::key_len_value_len(316, t.compute_size());
+            }
+            for t in self.repeated_list_value.iter() {
+                n += ::pbrs::rt::key_len_value_len(317, t.compute_size());
+            }
+            for t in self.repeated_empty.iter() {
+                n += ::pbrs::rt::key_len_value_len(318, t.compute_size());
+            }
+            for t in self.repeated_struct.iter() {
+                n += ::pbrs::rt::key_len_value_len(324, t.compute_size());
             }
             if self.fieldname1 != 0 {
                 n += ::pbrs::rt::tag_len(401, ::pbrs::rt::WIRE_VARINT)
@@ -19985,29 +19961,8 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                 if let ::core::option::Option::Some(p) = c.repeated_sint64.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(36, p.len() as u64);
                 }
-                if let ::core::option::Option::Some(p) = c.repeated_fixed32.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(37, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.repeated_fixed64.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(38, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.repeated_sfixed32.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(39, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.repeated_sfixed64.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(40, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.repeated_float.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(41, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.repeated_double.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(42, p.len() as u64);
-                }
                 if let ::core::option::Option::Some(p) = c.repeated_bool.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(43, p.len() as u64);
-                }
-                for t in c.repeated_foreign_message.iter() {
-                    n += ::pbrs::rt::key_len_value_len(49, t.compute_size());
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_nested_enum.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(51, p.len() as u64);
@@ -20032,15 +19987,6 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                 }
                 if let ::core::option::Option::Some(p) = c.packed_sint64.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(80, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.packed_sfixed32.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(83, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.packed_sfixed64.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(84, p.len() as u64);
-                }
-                if let ::core::option::Option::Some(p) = c.packed_double.fixed_run_bytes() {
-                    n += ::pbrs::rt::key_len_value_len(86, p.len() as u64);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_bool.packed_bytes() {
                     n += ::pbrs::rt::key_len_value_len(87, p.len() as u64);
@@ -20151,33 +20097,6 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                 {
                     n += ::pbrs::rt::key_len_value_len(209, m.compute_size());
                 }
-                for t in c.repeated_bool_wrapper.iter() {
-                    n += ::pbrs::rt::key_len_value_len(211, t.compute_size());
-                }
-                for t in c.repeated_int32_wrapper.iter() {
-                    n += ::pbrs::rt::key_len_value_len(212, t.compute_size());
-                }
-                for t in c.repeated_int64_wrapper.iter() {
-                    n += ::pbrs::rt::key_len_value_len(213, t.compute_size());
-                }
-                for t in c.repeated_uint32_wrapper.iter() {
-                    n += ::pbrs::rt::key_len_value_len(214, t.compute_size());
-                }
-                for t in c.repeated_uint64_wrapper.iter() {
-                    n += ::pbrs::rt::key_len_value_len(215, t.compute_size());
-                }
-                for t in c.repeated_float_wrapper.iter() {
-                    n += ::pbrs::rt::key_len_value_len(216, t.compute_size());
-                }
-                for t in c.repeated_double_wrapper.iter() {
-                    n += ::pbrs::rt::key_len_value_len(217, t.compute_size());
-                }
-                for t in c.repeated_string_wrapper.iter() {
-                    n += ::pbrs::rt::key_len_value_len(218, t.compute_size());
-                }
-                for t in c.repeated_bytes_wrapper.iter() {
-                    n += ::pbrs::rt::key_len_value_len(219, t.compute_size());
-                }
                 if let ::core::option::Option::Some(p) = c.optional_duration.wire_bytes() {
                     n += ::pbrs::rt::key_len_value_len(301, p.len() as u64);
                 } else if let ::core::option::Option::Some(m) = c.optional_duration.as_deref() {
@@ -20213,30 +20132,6 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                 } else if let ::core::option::Option::Some(m) = c.optional_empty.as_deref() {
                     n += ::pbrs::rt::key_len_value_len(308, m.compute_size());
                 }
-                for t in c.repeated_duration.iter() {
-                    n += ::pbrs::rt::key_len_value_len(311, t.compute_size());
-                }
-                for t in c.repeated_timestamp.iter() {
-                    n += ::pbrs::rt::key_len_value_len(312, t.compute_size());
-                }
-                for t in c.repeated_fieldmask.iter() {
-                    n += ::pbrs::rt::key_len_value_len(313, t.compute_size());
-                }
-                for t in c.repeated_any.iter() {
-                    n += ::pbrs::rt::key_len_value_len(315, t.compute_size());
-                }
-                for t in c.repeated_value.iter() {
-                    n += ::pbrs::rt::key_len_value_len(316, t.compute_size());
-                }
-                for t in c.repeated_list_value.iter() {
-                    n += ::pbrs::rt::key_len_value_len(317, t.compute_size());
-                }
-                for t in c.repeated_empty.iter() {
-                    n += ::pbrs::rt::key_len_value_len(318, t.compute_size());
-                }
-                for t in c.repeated_struct.iter() {
-                    n += ::pbrs::rt::key_len_value_len(324, t.compute_size());
-                }
             }
             self.cached_size.set(n);
             n
@@ -20271,6 +20166,9 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             for t in self.repeated_nested_message.iter() {
                 n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
             }
+            for t in self.repeated_foreign_message.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
             if !self.map_string_nested_message.is_empty() {
                 for (_, v) in self.map_string_nested_message.pairs() {
                     n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(v));
@@ -20289,10 +20187,58 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
             if let ::core::option::Option::Some(s) = &self.oneof_bytes {
                 n = n.saturating_add(::pbrs::rt::shared_len_lazy(s));
             }
+            for t in self.repeated_bool_wrapper.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
+            for t in self.repeated_int32_wrapper.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
+            for t in self.repeated_int64_wrapper.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
+            for t in self.repeated_uint32_wrapper.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
+            for t in self.repeated_uint64_wrapper.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
+            for t in self.repeated_float_wrapper.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
+            for t in self.repeated_double_wrapper.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
+            for t in self.repeated_string_wrapper.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
+            for t in self.repeated_bytes_wrapper.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
+            for t in self.repeated_duration.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
+            for t in self.repeated_timestamp.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
+            for t in self.repeated_fieldmask.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
+            for t in self.repeated_any.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
+            for t in self.repeated_value.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
+            for t in self.repeated_list_value.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
+            for t in self.repeated_empty.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
+            for t in self.repeated_struct.iter() {
+                n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
+            }
             if let ::core::option::Option::Some(c) = self.cold.as_deref() {
-                for t in c.repeated_foreign_message.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
-                }
                 if let ::core::option::Option::Some(w) = c.optional_bool_wrapper.cached_wire() {
                     n = n.saturating_add(::pbrs::rt::shared_len_wire(w));
                 } else if let ::core::option::Option::Some(m) = c.optional_bool_wrapper.as_deref() {
@@ -20346,33 +20292,6 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                 {
                     n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(m));
                 }
-                for t in c.repeated_bool_wrapper.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
-                }
-                for t in c.repeated_int32_wrapper.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
-                }
-                for t in c.repeated_int64_wrapper.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
-                }
-                for t in c.repeated_uint32_wrapper.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
-                }
-                for t in c.repeated_uint64_wrapper.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
-                }
-                for t in c.repeated_float_wrapper.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
-                }
-                for t in c.repeated_double_wrapper.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
-                }
-                for t in c.repeated_string_wrapper.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
-                }
-                for t in c.repeated_bytes_wrapper.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
-                }
                 if let ::core::option::Option::Some(w) = c.optional_duration.cached_wire() {
                     n = n.saturating_add(::pbrs::rt::shared_len_wire(w));
                 } else if let ::core::option::Option::Some(m) = c.optional_duration.as_deref() {
@@ -20407,30 +20326,6 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                     n = n.saturating_add(::pbrs::rt::shared_len_wire(w));
                 } else if let ::core::option::Option::Some(m) = c.optional_empty.as_deref() {
                     n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(m));
-                }
-                for t in c.repeated_duration.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
-                }
-                for t in c.repeated_timestamp.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
-                }
-                for t in c.repeated_fieldmask.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
-                }
-                for t in c.repeated_any.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
-                }
-                for t in c.repeated_value.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
-                }
-                for t in c.repeated_list_value.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
-                }
-                for t in c.repeated_empty.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
-                }
-                for t in c.repeated_struct.iter() {
-                    n = n.saturating_add(::pbrs::Serialize::shared_bytes_len(t));
                 }
             }
             n
@@ -20587,22 +20482,22 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                 if let ::core::option::Option::Some(p) = c.repeated_sint64.packed_bytes() {
                     ::pbrs::rt::encode_len_field(out, 36, p);
                 }
-                if let ::core::option::Option::Some(p) = c.repeated_fixed32.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.repeated_fixed32.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 37, p);
                 }
-                if let ::core::option::Option::Some(p) = c.repeated_fixed64.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.repeated_fixed64.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 38, p);
                 }
-                if let ::core::option::Option::Some(p) = c.repeated_sfixed32.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.repeated_sfixed32.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 39, p);
                 }
-                if let ::core::option::Option::Some(p) = c.repeated_sfixed64.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.repeated_sfixed64.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 40, p);
                 }
-                if let ::core::option::Option::Some(p) = c.repeated_float.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.repeated_float.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 41, p);
                 }
-                if let ::core::option::Option::Some(p) = c.repeated_double.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.repeated_double.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 42, p);
                 }
                 if let ::core::option::Option::Some(p) = c.repeated_bool.packed_bytes() {
@@ -20618,7 +20513,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                     ::pbrs::rt::encode_len_header(out, 48, t.compute_size());
                     t.write_to(out);
                 }
-                for t in c.repeated_foreign_message.iter() {
+                for t in self.repeated_foreign_message.iter() {
                     ::pbrs::rt::encode_len_header(out, 49, t.compute_size());
                     t.write_to(out);
                 }
@@ -20906,16 +20801,16 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                 if let ::core::option::Option::Some(p) = self.packed_fixed64.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 82, p);
                 }
-                if let ::core::option::Option::Some(p) = c.packed_sfixed32.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.packed_sfixed32.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 83, p);
                 }
-                if let ::core::option::Option::Some(p) = c.packed_sfixed64.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.packed_sfixed64.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 84, p);
                 }
                 if let ::core::option::Option::Some(p) = self.packed_float.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 85, p);
                 }
-                if let ::core::option::Option::Some(p) = c.packed_double.fixed_run_bytes() {
+                if let ::core::option::Option::Some(p) = self.packed_double.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 86, p);
                 }
                 if let ::core::option::Option::Some(p) = c.packed_bool.packed_bytes() {
@@ -21143,39 +21038,39 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                     ::pbrs::rt::encode_len_header(out, 209, m.compute_size());
                     m.write_to(out);
                 }
-                for t in c.repeated_bool_wrapper.iter() {
+                for t in self.repeated_bool_wrapper.iter() {
                     ::pbrs::rt::encode_len_header(out, 211, t.compute_size());
                     t.write_to(out);
                 }
-                for t in c.repeated_int32_wrapper.iter() {
+                for t in self.repeated_int32_wrapper.iter() {
                     ::pbrs::rt::encode_len_header(out, 212, t.compute_size());
                     t.write_to(out);
                 }
-                for t in c.repeated_int64_wrapper.iter() {
+                for t in self.repeated_int64_wrapper.iter() {
                     ::pbrs::rt::encode_len_header(out, 213, t.compute_size());
                     t.write_to(out);
                 }
-                for t in c.repeated_uint32_wrapper.iter() {
+                for t in self.repeated_uint32_wrapper.iter() {
                     ::pbrs::rt::encode_len_header(out, 214, t.compute_size());
                     t.write_to(out);
                 }
-                for t in c.repeated_uint64_wrapper.iter() {
+                for t in self.repeated_uint64_wrapper.iter() {
                     ::pbrs::rt::encode_len_header(out, 215, t.compute_size());
                     t.write_to(out);
                 }
-                for t in c.repeated_float_wrapper.iter() {
+                for t in self.repeated_float_wrapper.iter() {
                     ::pbrs::rt::encode_len_header(out, 216, t.compute_size());
                     t.write_to(out);
                 }
-                for t in c.repeated_double_wrapper.iter() {
+                for t in self.repeated_double_wrapper.iter() {
                     ::pbrs::rt::encode_len_header(out, 217, t.compute_size());
                     t.write_to(out);
                 }
-                for t in c.repeated_string_wrapper.iter() {
+                for t in self.repeated_string_wrapper.iter() {
                     ::pbrs::rt::encode_len_header(out, 218, t.compute_size());
                     t.write_to(out);
                 }
-                for t in c.repeated_bytes_wrapper.iter() {
+                for t in self.repeated_bytes_wrapper.iter() {
                     ::pbrs::rt::encode_len_header(out, 219, t.compute_size());
                     t.write_to(out);
                 }
@@ -21267,35 +21162,35 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                     ::pbrs::rt::encode_len_header(out, 308, m.compute_size());
                     m.write_to(out);
                 }
-                for t in c.repeated_duration.iter() {
+                for t in self.repeated_duration.iter() {
                     ::pbrs::rt::encode_len_header(out, 311, t.compute_size());
                     t.write_to(out);
                 }
-                for t in c.repeated_timestamp.iter() {
+                for t in self.repeated_timestamp.iter() {
                     ::pbrs::rt::encode_len_header(out, 312, t.compute_size());
                     t.write_to(out);
                 }
-                for t in c.repeated_fieldmask.iter() {
+                for t in self.repeated_fieldmask.iter() {
                     ::pbrs::rt::encode_len_header(out, 313, t.compute_size());
                     t.write_to(out);
                 }
-                for t in c.repeated_any.iter() {
+                for t in self.repeated_any.iter() {
                     ::pbrs::rt::encode_len_header(out, 315, t.compute_size());
                     t.write_to(out);
                 }
-                for t in c.repeated_value.iter() {
+                for t in self.repeated_value.iter() {
                     ::pbrs::rt::encode_len_header(out, 316, t.compute_size());
                     t.write_to(out);
                 }
-                for t in c.repeated_list_value.iter() {
+                for t in self.repeated_list_value.iter() {
                     ::pbrs::rt::encode_len_header(out, 317, t.compute_size());
                     t.write_to(out);
                 }
-                for t in c.repeated_empty.iter() {
+                for t in self.repeated_empty.iter() {
                     ::pbrs::rt::encode_len_header(out, 318, t.compute_size());
                     t.write_to(out);
                 }
-                for t in c.repeated_struct.iter() {
+                for t in self.repeated_struct.iter() {
                     ::pbrs::rt::encode_len_header(out, 324, t.compute_size());
                     t.write_to(out);
                 }
@@ -21504,6 +21399,24 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                     ::pbrs::rt::encode_len_header(out, 27, m.compute_size());
                     m.write_to(out);
                 }
+                if let ::core::option::Option::Some(p) = self.repeated_fixed32.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 37, p);
+                }
+                if let ::core::option::Option::Some(p) = self.repeated_fixed64.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 38, p);
+                }
+                if let ::core::option::Option::Some(p) = self.repeated_sfixed32.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 39, p);
+                }
+                if let ::core::option::Option::Some(p) = self.repeated_sfixed64.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 40, p);
+                }
+                if let ::core::option::Option::Some(p) = self.repeated_float.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 41, p);
+                }
+                if let ::core::option::Option::Some(p) = self.repeated_double.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 42, p);
+                }
                 for t in self.repeated_string.iter() {
                     ::pbrs::rt::encode_len_field(out, 44, t.as_bytes());
                 }
@@ -21512,6 +21425,10 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                 }
                 for t in self.repeated_nested_message.iter() {
                     ::pbrs::rt::encode_len_header(out, 48, t.compute_size());
+                    t.write_to(out);
+                }
+                for t in self.repeated_foreign_message.iter() {
+                    ::pbrs::rt::encode_len_header(out, 49, t.compute_size());
                     t.write_to(out);
                 }
                 for t in self.repeated_string_piece.iter() {
@@ -21774,8 +21691,17 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                 if let ::core::option::Option::Some(p) = self.packed_fixed64.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 82, p);
                 }
+                if let ::core::option::Option::Some(p) = self.packed_sfixed32.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 83, p);
+                }
+                if let ::core::option::Option::Some(p) = self.packed_sfixed64.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 84, p);
+                }
                 if let ::core::option::Option::Some(p) = self.packed_float.fixed_run_bytes() {
                     ::pbrs::rt::encode_len_field(out, 85, p);
+                }
+                if let ::core::option::Option::Some(p) = self.packed_double.fixed_run_bytes() {
+                    ::pbrs::rt::encode_len_field(out, 86, p);
                 }
                 if let ::core::option::Option::Some(v) = self.oneof_uint32 {
                     ::pbrs::rt::encode_tag(out, 111, ::pbrs::rt::WIRE_VARINT);
@@ -21824,9 +21750,77 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
                     ::pbrs::rt::encode_tag(out, 120, ::pbrs::rt::WIRE_VARINT);
                     ::pbrs::rt::encode_varint(out, v as u64);
                 }
+                for t in self.repeated_bool_wrapper.iter() {
+                    ::pbrs::rt::encode_len_header(out, 211, t.compute_size());
+                    t.write_to(out);
+                }
+                for t in self.repeated_int32_wrapper.iter() {
+                    ::pbrs::rt::encode_len_header(out, 212, t.compute_size());
+                    t.write_to(out);
+                }
+                for t in self.repeated_int64_wrapper.iter() {
+                    ::pbrs::rt::encode_len_header(out, 213, t.compute_size());
+                    t.write_to(out);
+                }
+                for t in self.repeated_uint32_wrapper.iter() {
+                    ::pbrs::rt::encode_len_header(out, 214, t.compute_size());
+                    t.write_to(out);
+                }
+                for t in self.repeated_uint64_wrapper.iter() {
+                    ::pbrs::rt::encode_len_header(out, 215, t.compute_size());
+                    t.write_to(out);
+                }
+                for t in self.repeated_float_wrapper.iter() {
+                    ::pbrs::rt::encode_len_header(out, 216, t.compute_size());
+                    t.write_to(out);
+                }
+                for t in self.repeated_double_wrapper.iter() {
+                    ::pbrs::rt::encode_len_header(out, 217, t.compute_size());
+                    t.write_to(out);
+                }
+                for t in self.repeated_string_wrapper.iter() {
+                    ::pbrs::rt::encode_len_header(out, 218, t.compute_size());
+                    t.write_to(out);
+                }
+                for t in self.repeated_bytes_wrapper.iter() {
+                    ::pbrs::rt::encode_len_header(out, 219, t.compute_size());
+                    t.write_to(out);
+                }
                 if self.optional_null_value != 0 {
                     ::pbrs::rt::encode_tag(out, 307, ::pbrs::rt::WIRE_VARINT);
                     ::pbrs::rt::encode_varint(out, self.optional_null_value as u64);
+                }
+                for t in self.repeated_duration.iter() {
+                    ::pbrs::rt::encode_len_header(out, 311, t.compute_size());
+                    t.write_to(out);
+                }
+                for t in self.repeated_timestamp.iter() {
+                    ::pbrs::rt::encode_len_header(out, 312, t.compute_size());
+                    t.write_to(out);
+                }
+                for t in self.repeated_fieldmask.iter() {
+                    ::pbrs::rt::encode_len_header(out, 313, t.compute_size());
+                    t.write_to(out);
+                }
+                for t in self.repeated_any.iter() {
+                    ::pbrs::rt::encode_len_header(out, 315, t.compute_size());
+                    t.write_to(out);
+                }
+                for t in self.repeated_value.iter() {
+                    ::pbrs::rt::encode_len_header(out, 316, t.compute_size());
+                    t.write_to(out);
+                }
+                for t in self.repeated_list_value.iter() {
+                    ::pbrs::rt::encode_len_header(out, 317, t.compute_size());
+                    t.write_to(out);
+                }
+                for t in self.repeated_empty.iter() {
+                    ::pbrs::rt::encode_len_header(out, 318, t.compute_size());
+                    t.write_to(out);
+                }
+                for t in self.repeated_struct.iter() {
+                    ::pbrs::rt::encode_len_header(out, 324, t.compute_size());
+                    t.write_to(out);
                 }
                 if self.fieldname1 != 0 {
                     ::pbrs::rt::encode_tag(out, 401, ::pbrs::rt::WIRE_VARINT);

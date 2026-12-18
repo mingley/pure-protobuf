@@ -104,7 +104,7 @@ pub enum UnknownField {
     Fixed32 { number: u32, value: u32 },
 }
 
-/// Unknown-field list. Empty is an 8-byte null so TAT Default stays small.
+/// An empty unknown-field list occupies one pointer.
 /// Named `fields` so generated `self.unknown.fields.push(...)` keeps working.
 #[expect(
     clippy::box_collection,

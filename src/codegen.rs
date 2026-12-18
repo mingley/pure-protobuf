@@ -42,6 +42,7 @@ mod native_stubs;
 mod parse;
 pub mod prost_stubs;
 mod reflection;
+mod storage;
 mod text;
 mod tonic_stubs;
 
@@ -59,6 +60,7 @@ pub(crate) use naming::*;
 pub(crate) use native_stubs::*;
 pub(crate) use parse::*;
 pub(crate) use reflection::*;
+pub(crate) use storage::*;
 pub(crate) use text::*;
 pub(crate) use tonic_stubs::*;
 

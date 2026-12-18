@@ -12,11 +12,17 @@ at the end.
 
 ## Storage and defaults
 
-Empty repeated fields and maps use nullable storage, avoiding an allocation
-for each absent collection. Wide messages put selected cold fields behind an
-`Option<Box<MsgCold>>`; frequently exercised fields stay on the main struct.
-That split affects both empty-message size and parse allocations, so changes
-need measurements across several message shapes.
+Empty repeated fields and maps use nullable storage. The [generator](../src/codegen/storage.rs)
+chooses the message layout from field types and counts. Renaming a field
+leaves its storage unchanged.
+
+* For messages with one to four simple scalars and at least three other
+  fields, the other fields share an optional box. This keeps scalar-only
+  messages small. MessageSet skips this rule.
+* Otherwise, six or more eligible fields share an optional box. These are
+  repeated scalars except packed fixed-width runs, and lazy well-known
+  messages. Strings, bytes, maps and repeated messages stay on the parent.
+* Smaller layouts keep all fields on the parent.
 
 Generated defaults use a zero-valid layout. Explicit bool presence uses
 `OptBool`, whose zero value means unset; Rust's `Option<bool>` does not have
