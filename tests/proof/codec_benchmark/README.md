@@ -51,6 +51,11 @@ parses and writes a fresh output vector without reading the fields first.
 Both generated codecs must reproduce the fixture bytes before timing starts.
 Use `read_all` to include decoding every element.
 
+Add `--before <cpu-binary> <allocation-binary>` to include an earlier pbrs
+build in each randomized group. Use the same driver for both builds.
+`samples.csv` joins each process's CPU and elapsed totals with the separate
+allocation measurements. [Reproduce the published comparison](../../../docs/benchmarks/running.md#message-codecs).
+
 To exercise a short string in a generated RPC message, run
 `"$codec_run/shipping" rpc_sparse_path pbrs parse_owned 250000 3`.
 The [short-string comparison](https://github.com/mingley/pure-protobuf/blob/770d5d517f6d66dfc16f949641f1fa327c694e0a/docs/evidence/inline-string-cpu-20261207/README.md)

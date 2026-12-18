@@ -18,6 +18,7 @@
 /rust_out_person/target
 /rust_out_shared/target
 /tests/rust_out_conformance/target
+/tests/proof/codec_benchmark/target
 /grpc_remap/target
 /parse-leftover/parse-hello-gap/target
 /parse-leftover/parse-hello-delta/target

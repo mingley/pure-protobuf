@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Collect diagnostic paired codec CPU timings and separate allocation counts."""
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -40,6 +41,22 @@ def read_optional(path):
         return None
 
 
+def write_samples(path, records, summary):
+    """Keep one row per timed process, joining separately collected allocation counts."""
+    costs = {(s["case"], s["operation"]): s["allocation_per_op"] for s in summary}
+    with path.open("w", newline="") as out:
+        writer = csv.writer(out, lineterminator="\n")
+        writer.writerow(("pair", "case", "operation", "backend", "iterations", "cpu_ns",
+                         "wall_ns", "allocations_per_op", "requested_bytes_per_op"))
+        for record in records:
+            case, op, backend = record["case"], record["operation"], record["backend"]
+            samples = record["result"]["samples"]
+            alloc = costs[case, op][backend]
+            totals = [sum(sample[k] for sample in samples) for k in ("iterations", "cpu_ns", "wall_ns")]
+            writer.writerow((record["pair"], case, op, backend, *totals,
+                             alloc["allocation_calls"], alloc["requested_bytes"]))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -48,6 +65,8 @@ def main():
     )
     parser.add_argument("--shipping", required=True, type=Path)
     parser.add_argument("--allocations", required=True, type=Path)
+    parser.add_argument("--before", nargs=2, type=Path, metavar=("CPU", "COUNTERS"),
+                        help="include the previous pbrs build in each randomized pair")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--pairs", type=int, default=5)
     parser.add_argument("--samples", type=int, default=3)
@@ -60,6 +79,10 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     shipping = args.shipping.resolve()
     allocations = args.allocations.resolve()
+    # Each label selects the driver mode and the two matching executables.
+    builds = {"pbrs": ("pbrs", shipping, allocations), "prost": ("prost", shipping, allocations)}
+    if args.before:
+        builds["before"] = ("pbrs", *(path.resolve(strict=True) for path in args.before))
     allowed = sorted(os.sched_getaffinity(0))
     core = allowed[0]
     os.sched_setaffinity(0, {core})
@@ -86,13 +109,15 @@ def main():
         "fixture_scope": "Both peers parse the same borrowed bytes. parse_owned may defer field decoding. read_all visits every populated field and payload byte. round_trip writes fresh owned bytes after parsing.",
         "dedicated_host": False,
     }
+    if args.before:
+        manifest["before_sha256"] = [digest(path) for path in args.before]
     rng = random.Random(args.seed)
     plan = []
     for pair in range(args.pairs):
         cells = [(case, op) for case in cases for op in ops]
         rng.shuffle(cells)
         for case, op in cells:
-            order = ["pbrs", "prost"]
+            order = list(builds)
             rng.shuffle(order)
             for backend in order:
                 plan.append({"pair": pair, "case": case, "operation": op, "backend": backend})
@@ -102,7 +127,8 @@ def main():
     records = []
     with (args.output / "raw.jsonl").open("w") as raw:
         for index, entry in enumerate(plan):
-            command = [str(shipping), entry["case"], entry["backend"], entry["operation"], str(cases[entry["case"]]), str(args.samples)]
+            codec, binary, _ = builds[entry["backend"]]
+            command = [str(binary), entry["case"], codec, entry["operation"], str(cases[entry["case"]]), str(args.samples)]
             proc = subprocess.run(command, text=True, capture_output=True)
             (args.output / f"{index:03d}.stderr").write_text(proc.stderr)
             record = {**entry, "command": command, "returncode": proc.returncode}
@@ -123,8 +149,8 @@ def main():
     allocation_records = []
     for case in cases:
         for op in ops:
-            for backend in ("pbrs", "prost"):
-                command = [str(allocations), case, backend, op, "1000", "1"]
+            for backend, (codec, _, binary) in builds.items():
+                command = [str(binary), case, codec, op, "1000", "1"]
                 proc = subprocess.run(command, text=True, capture_output=True)
                 assert proc.returncode == 0, (command, proc.stderr)
                 result = json.loads(proc.stdout)
@@ -136,7 +162,7 @@ def main():
     for case in cases:
         for op in ops:
             measurements = {}
-            cpu = {backend: [] for backend in ("pbrs", "prost")}
+            cpu = {backend: [] for backend in builds}
             for record in records:
                 if record["case"] == case and record["operation"] == op:
                     avg = statistics.mean(s["cpu_ns"] / s["iterations"] for s in record["result"]["samples"])
@@ -145,7 +171,7 @@ def main():
             ratios = [measurements[(pair, "pbrs")] / measurements[(pair, "prost")] for pair in range(args.pairs)]
             bootstrap = sorted(statistics.median(rng.choices(ratios, k=len(ratios))) for _ in range(20_000))
             alloc = {}
-            for backend in ("pbrs", "prost"):
+            for backend in builds:
                 item = next(r for r in allocation_records if r["case"] == case and r["operation"] == op and r["backend"] == backend)
                 sample = item["result"]["samples"][0]
                 alloc[backend] = {name: sample[name] / sample["iterations"] for name in ("allocation_calls", "requested_bytes")}
@@ -154,9 +180,10 @@ def main():
                 "paired_cpu_ratios_pbrs_over_prost": ratios,
                 "median_paired_ratio": statistics.median(ratios),
                 "diagnostic_percentile_bootstrap_95_interval": [bootstrap[499], bootstrap[19499]],
-                "interval_warning": "five pairs on one shared host; not an independent-host or leadership confidence interval",
+                "interval_warning": "The interval describes this host and configuration only.",
                 "allocation_per_op": alloc,
                 "wire_bytes": fixtures[case][0], "wire_fnv1a64": fixtures[case][1], "checksum": fixtures[case][2]})
+    write_samples(args.output / "samples.csv", records, summary)
     (args.output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     (args.output / "complete.json").write_text(json.dumps({"complete": True, "processes": len(records), "allocation_processes": len(allocation_records), "semantic_prechecks": True}, indent=2) + "\n")
 
