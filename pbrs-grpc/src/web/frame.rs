@@ -10,7 +10,7 @@ use crate::stream::Framed;
 use crate::transport::h2 as backend;
 use crate::transport::{SendResponse as _, SendStream as _};
 use crate::wire::SegFrame;
-use crate::wire::frame_reader::{FrameReader, decode_frame, next_data, release};
+use crate::wire::frame_reader::{FrameReader, decode_frame, next_data_released};
 use crate::wire::grpc_trailers;
 use crate::wire::headers::{
     GRPC_ACCEPT_ENCODING, GRPC_ENCODING, HEADER_CAPACITY, accept_encoding_value, encoding_value,
@@ -572,9 +572,7 @@ pub(crate) async fn read_one_text_message<T: CodecMessage>(
     let mut reader = FrameReader::new(limits);
     let mut found = None;
     let mut padded = false;
-    while let Some(mut chunk) = next_data(recv).await? {
-        let n = chunk.len();
-        release(recv, n)?;
+    while let Some(mut chunk) = next_data_released(recv).await? {
         while !chunk.is_empty() {
             if padded {
                 return Err(Status::invalid_argument(
