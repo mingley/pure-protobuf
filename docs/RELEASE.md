@@ -284,9 +284,10 @@ Run the offline Git and Cargo regression fixtures with
 
 ### Provenance rehearsal and verification
 
-Use the commit SHA and rehearsal run ID from the [candidate record](release-readiness.md#candidate-versions).
-A successful rehearsal contains the three crate archives, its CycloneDX SBOM
-and `release-context.json`. Verify all five with a current GitHub CLI.
+Set `CANDIDATE_SHA` to the full commit SHA under review. In **Actions → Release**,
+open the successful dry run for that SHA and set `REHEARSAL_RUN` to the numeric
+run ID in its URL. Verify the three crate archives, the CycloneDX SBOM and
+`release-context.json` with a current GitHub CLI.
 
 ```bash
 set -euo pipefail
@@ -309,11 +310,12 @@ done
 sha256sum "${crates[@]}"
 ```
 
-Compare the three SHA-256 values with the rehearsal record. The maintainer's
-signed Git tag selects the qualified source for publication. After publication,
-verify each registry archive against the tagged GitHub Release asset and the
-tagged publisher's build provenance. The [December 4 release](release-readiness.md#published-versions)
-records both sets of archive digests.
+Record the three SHA-256 values alongside the candidate SHA and rehearsal run ID.
+The maintainer's signed Git tag selects the qualified source for publication.
+After publication, verify each registry archive against the tagged GitHub
+Release asset and the tagged publisher's build provenance. Update the
+[published versions](release-readiness.md#published-versions) with the verified
+archive digests.
 
 ## Recovery
 

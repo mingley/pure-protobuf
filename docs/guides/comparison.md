@@ -2,8 +2,9 @@
 
 Use this guide to compare APIs and migration work. `pbrs-grpc` uses a direct
 HTTP/2 transport with explicit resource limits and optional integrations.
-xDS is planned but does not ship. This is an implementation snapshot, not a
-performance ranking; measured results belong in the [scoreboard](../scoreboard.md).
+xDS is unsupported. See the [benchmark tables](../benchmarks/README.md)
+for measured results and the [safety notes](../../pbrs-grpc/src/lib.rs) for
+the scope of the runtime’s unsafe code.
 The [direct parity audit](../parity.md) records tested counterexamples and
 current compatibility checks against tonic 0.14.6 and prost 0.14.4.
 
@@ -37,17 +38,15 @@ profile.
 
 ## 1. Architecture, Runtime & Concurrency Model
 
-Start here if you are choosing a runtime model or sizing concurrency. The main
-difference is that `pbrs-grpc` fails fast at configured limits instead of
-queuing unbounded work.
+`pbrs-grpc` can limit handler concurrency across connections. Tonic's server
+builder applies a separate limit to each connection.
 
 | Capability / Concept | `pbrs-grpc` | `tonic` (Rust) | `grpc-go` (Go) |
 |---|---|---|---|
 | **Underlying HTTP/2 Stack** | Direct, prior-knowledge `h2` engine | `hyper` + `tower` layers | Internal Go HTTP/2 transport |
-| **Unsafe Code in Kernel** | Protocol modules forbid unsafe; two Linux-only OS helpers use scoped, documented unsafe | Minimal / hyper internal | Standard Go runtime |
 | **Executor Model** | Tokio through an internal runtime seam; optional thread-per-core mode | Configurable `SharedExec` | Goroutine per stream / worker pool |
-| **Concurrency Limiting** | `ServerConfig::max_concurrent_rpcs` (returns `RESOURCE_EXHAUSTED`) | `tower::limit::ConcurrencyLimitLayer` (queues requests) | Stream semaphore / worker pools |
-| **Load Shedding** | Fast failure at capacity bound | `tower::load_shed::LoadShedLayer` | Handlers manage shed |
+| **Concurrency Limiting** | `ServerConfig::max_concurrent_rpcs` | `Server::concurrency_limit_per_connection` | `grpc.MaxConcurrentStreams` per connection |
+| **Load Shedding** | Rejects excess RPCs with `RESOURCE_EXHAUSTED` | `Server::load_shed(true)` returns `RESOURCE_EXHAUSTED` when the service is busy. The default is to buffer. | Application policy |
 
 ---
 
@@ -80,9 +79,9 @@ are opt-in with `Channel::connect_uri`; xDS remains unsupported.
 | **Authority Override** | `Endpoint::origin` (scheme and authority); `Channel::origin` / `FooClient::origin` (authority) | `Endpoint::origin` (also sets scheme) | `WithAuthority` DialOption |
 | **Connection Pooling** | `ChannelConfig::connections`; resolver-managed LB subchannels when opted in | Single channel or tower pool | SubConn pool with resolver |
 | **Name Resolvers (DNS / xDS)** | DNS/static resolver registry; no xDS | Tower resolver / basic DNS | Pluggable resolver registry (DNS, xDS) |
-| **Load Balancing** | `pick_first` default; `round_robin`, WRR, ring hash, least request, subsetting, priority, outlier detection via `loadBalancingConfig` | Tower/service-specific policy | Resolver/LB policy stack |
-| **Wait-For-Ready** | Call-level overlay: retries until ready | `Endpoint::connect_lazy` | `WithBlock` (deprecated) or `WaitForReady` |
-| **Max Connection Age** | `ServerConfig::max_connection_age` (±10% jitter) | Hyper max age settings | `KeepaliveParams.MaxConnectionAge` |
+| **Load Balancing** | `pick_first` by default. [Resolver policies](../grpc.md#2-lifecycle-deadlines-and-routing) include round robin, WRR, ring hash, least request, subsetting, priority and outlier detection. Native least-request and outlier tracking cover unary attempts only. | Tower/service-specific policy | Resolver/LB policy stack |
+| **Wait-For-Ready** | `Request::set_wait_for_ready` or a `Channel::wait_for_ready` default | No per-RPC setting. `Endpoint::connect_lazy` defers dialing until first use. | `grpc.WaitForReady` call option |
+| **Max Connection Age** | `ServerConfig::max_connection_age` (±10% jitter) | `Server::max_connection_age` and `max_connection_age_grace` | `KeepaliveParams.MaxConnectionAge` |
 | **Keepalive PINGs** | `keep_alive_interval` / `keep_alive_timeout` | `http2_keep_alive_interval` | `KeepaliveParams.Time` / `Timeout` |
 
 ---
@@ -194,7 +193,7 @@ This matrix audits tonic 0.14.x's runtime surface from the local
 | `Request<T>` / `Response<T>` body, metadata, extensions, parts | [`Request`](../../pbrs-grpc/src/request.rs), [`Response`](../../pbrs-grpc/src/request.rs), `Parts`, `ResponseParts`, and re-exported `http::Extensions`. | [`tests/rpc.rs`](../../pbrs-grpc/tests/rpc.rs), [`tests/codegen.rs`](../../pbrs-grpc/tests/codegen.rs), [`tests/gaps.rs`](../../pbrs-grpc/tests/gaps.rs) | **Parity** |
 | Request connection facts: `remote_addr`, peer certs, typed connect info | [`Rpc::remote_addr`, `local_addr`, `peer_identity`, `peer_cred`, `scheme`, `authority`](../../pbrs-grpc/src/server/rpc.rs) are stamped onto [`Request`](../../pbrs-grpc/src/request.rs). Tonic-shaped `TcpConnectInfo`, `UdsConnectInfo`, and `TlsConnectInfo` are also inserted into request extensions. | [`tests/serving.rs`](../../pbrs-grpc/tests/serving.rs), [`tests/tls.rs`](../../pbrs-grpc/tests/tls.rs), [`tests/connect_info.rs`](../../pbrs-grpc/tests/connect_info.rs) | **Parity** |
 | `MetadataMap`, ASCII/binary keys | [`Metadata`](../../pbrs-grpc/src/metadata.rs) / `MetadataMap` supports repeated ASCII keys and base64 `-bin` keys with reserved-key filtering. | [`tests/serving.rs`](../../pbrs-grpc/tests/serving.rs) metadata and hop-by-hop rejection; [`tests/hostile.rs`](../../pbrs-grpc/tests/hostile.rs) bad metadata encodings | **Partial**: pbrs reads do not enforce the `-bin` suffix; tonic typed keys reject the other kind. |
-| Per-call `set_timeout`, wait-for-ready, user-agent, compression | [`Request::set_timeout`, `set_wait_for_ready`, `set_user_agent`, `set_compress`](../../pbrs-grpc/src/request.rs); [`Outgoing`](../../pbrs-grpc/src/request.rs) for client interceptors. | [`tests/resolver.rs`](../../pbrs-grpc/tests/resolver.rs), [`tests/codegen.rs`](../../pbrs-grpc/tests/codegen.rs), [`tests/serving.rs`](../../pbrs-grpc/tests/serving.rs) | **Parity** |
+| `Request::set_timeout`, `Endpoint::user_agent`, client `send_compressed` | [`Request::set_timeout`, `set_user_agent`, `set_compress`](../../pbrs-grpc/src/request.rs) and [`Outgoing`](../../pbrs-grpc/src/request.rs) for client interceptors. `Request::set_wait_for_ready` also controls readiness per RPC. | [`tests/resolver.rs`](../../pbrs-grpc/tests/resolver.rs), [`tests/codegen.rs`](../../pbrs-grpc/tests/codegen.rs), [`tests/serving.rs`](../../pbrs-grpc/tests/serving.rs) | **Parity** |
 | `Status`, `Code`, details, source, and transport error mapping | [`Status`](../../pbrs-grpc/src/status.rs) carries code/message/metadata/details/source; HTTP/2 and I/O mappings attach causes and retry evidence. | [`tests/rpc.rs`](../../pbrs-grpc/tests/rpc.rs) status/details; [`tests/retry_safety.rs`](../../pbrs-grpc/tests/retry_safety.rs) transport mapping; [`tests/binlog.rs`](../../pbrs-grpc/tests/binlog.rs) logged status details | **Parity** |
 | `Streaming<T>` | [`Streaming`](../../pbrs-grpc/src/stream.rs), `StreamSender`, `Framed`, `futures_core::Stream`, and fused stream support. | [`tests/rpc.rs`](../../pbrs-grpc/tests/rpc.rs) all four shapes; [`tests/lifecycle.rs`](../../pbrs-grpc/tests/lifecycle.rs) stream cancellation/shutdown | **Parity** |
 | Client and server interceptors | [`Channel::intercept`](../../pbrs-grpc/src/client/channel.rs), server/router/service [`intercept`](../../pbrs-grpc/src/server/accept.rs), and response interceptors. | [`tests/serving.rs`](../../pbrs-grpc/tests/serving.rs), [`tests/codegen.rs`](../../pbrs-grpc/tests/codegen.rs), [`tests/reflection.rs`](../../pbrs-grpc/tests/reflection.rs) | **Parity** for interceptor hooks; optional Tower adapters support whole-router and unary-client layers as described above. |
