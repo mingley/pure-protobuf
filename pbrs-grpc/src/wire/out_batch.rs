@@ -154,6 +154,10 @@ impl OutBatch {
         self.encode_ready(item, 4)
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.sink.is_empty()
+    }
+
     /// Whether the batch has reached the size worth writing on its own.
     pub(crate) fn is_full(&self) -> bool {
         self.sink.len() >= self.batch_target

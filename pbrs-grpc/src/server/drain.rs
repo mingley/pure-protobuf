@@ -688,61 +688,52 @@ impl ResponseWriter {
         let call = &self.call;
         let mut wire = self.wire;
         wire.send_codec = advertised.unwrap_or_default();
-        let mut batch = OutBatch::new(wire);
+        let mut output = ResponseBatch {
+            permit: crate::limits::BytePermit::empty(),
+            frames: OutBatch::new(wire),
+            call,
+            web,
+        };
         if let Some(tap) = &self.binlog {
-            batch.set_tap(tap.clone());
+            output.frames.set_tap(tap.clone());
         }
         // One map lookup for the whole response. Each encoded message then
         // touches the entry's atomics.
         let channelz_entry = self.channelz_socket.and_then(crate::channelz::socket_entry);
         let mut items = Vec::with_capacity(stream.initial_batch_capacity(OutBatch::BURST));
-        let mut batch_permit = crate::limits::BytePermit::empty();
         let mut interactive = false;
+        let mut first_full = true;
+        let mut wait_for_first = false;
         loop {
             before_commit(call).await;
-            items.clear();
-            let initial_taken = stream.try_recv_many(&mut items, OutBatch::BURST);
-            let initial_taken = if initial_taken > 0 {
-                initial_taken
-            } else {
-                // A client RST while we wait for the next message must abort: a
-                // producer that is itself waiting (Health Watch, a timer) will not
-                // send, so the write path would never see the reset.
-                let n = tokio::select! {
-                    biased;
-                    reset = poll_fn(|cx| send.poll_reset(cx)) => {
-                        drop(reset);
-                        return Err(DrainError::Transport);
-                    }
-                    n = stream.recv_many(&mut items, OutBatch::BURST) => n,
-                };
-                if n == 0 {
-                    break;
-                }
-                n
-            };
-            if initial_taken > 1 {
+            // Every burst begins with a cooperative receive. The nonblocking
+            // channel fallback can make progress even after Tokio asks us to yield.
+            if receive_batch(send, stream, &mut items, OutBatch::BURST, true).await? == 0 {
+                return Ok(());
+            }
+            if items.len() > 1 {
                 interactive = false;
             }
-            let mut seen_in_batch = initial_taken;
+            let mut remaining = OutBatch::BURST;
             let mut yielded = false;
             loop {
+                let taken = items.len();
+                remaining -= taken;
+                // With an explicit byte budget release each pull's permits
+                // before asking a direct producer for the next one.
+                let more = if self.budget.limit().is_none() && remaining > 0 {
+                    stream.response_lookahead(taken, remaining)
+                } else {
+                    None
+                };
                 let mut ready = items.drain(..);
                 while let Some(item) = ready.next() {
-                    let ready_messages = ready.len() + 1;
+                    let ready_messages = ready.len() + 1 + more.unwrap_or(0);
                     let mut item = match item {
                         Ok(item) => item,
                         Err(status) => {
                             let status = consume_item_error(status);
-                            return flush_queued_before_error(
-                                &mut batch,
-                                send,
-                                &mut batch_permit,
-                                status,
-                                call,
-                                web,
-                            )
-                            .await;
+                            return output.fail(send, status).await;
                         }
                     };
                     item.compressed =
@@ -752,43 +743,25 @@ impl ResponseWriter {
                     let frame_len = match checked_budget_frame_len(encoded_len, wire.limits) {
                         Ok(len) => len,
                         Err(status) => {
-                            return flush_queued_before_error(
-                                &mut batch,
-                                send,
-                                &mut batch_permit,
-                                status,
-                                call,
-                                web,
-                            )
-                            .await;
+                            return output.fail(send, status).await;
                         }
                     };
-                    if batch.needs_reclaim_flush() {
-                        wait_reclaim_drain(&mut batch, send, call).await?;
+                    // Give the connection a chance to send the first full
+                    // batch before producing more. An exact final batch
+                    // can commit its trailers immediately.
+                    if wait_for_first || output.frames.needs_reclaim_flush() {
+                        wait_for_output(send, call).await?;
+                        wait_for_first = false;
                     }
-                    if let Err(status) = self.budget.acquire_into(&mut batch_permit, frame_len) {
-                        return flush_queued_before_error(
-                            &mut batch,
-                            send,
-                            &mut batch_permit,
-                            status,
-                            call,
-                            web,
-                        )
-                        .await;
+                    if let Err(status) = self.budget.acquire_into(&mut output.permit, frame_len) {
+                        return output.fail(send, status).await;
                     }
                     if let Err(status) =
-                        batch.encode_ready_with_len(item, encoded_len, ready_messages)
+                        output
+                            .frames
+                            .encode_ready_with_len(item, encoded_len, ready_messages)
                     {
-                        return flush_queued_before_error(
-                            &mut batch,
-                            send,
-                            &mut batch_permit,
-                            status,
-                            call,
-                            web,
-                        )
-                        .await;
+                        return output.fail(send, status).await;
                     }
                     if let Some(obs) = &self.observer {
                         obs.on_bytes_sent(call_labels, frame_len);
@@ -796,44 +769,62 @@ impl ResponseWriter {
                     if let Some(entry) = &channelz_entry {
                         entry.add_messages(true, 1);
                     }
-                    if batch.is_full() {
-                        flush_batch(&mut batch, send, call, web).await?;
-                        batch_permit = crate::limits::BytePermit::empty();
+                    if output.frames.is_full() {
+                        output.flush(send).await?;
+                        wait_for_first = std::mem::take(&mut first_full);
                     }
                 }
                 drop(ready);
-                if batch.is_full() || stream.producer_finished() {
+                if remaining == 0 {
                     break;
                 }
-                let newly_drained = stream.try_recv_many(&mut items, OutBatch::BURST);
-                if newly_drained > 0 {
-                    seen_in_batch += newly_drained;
+                if stream.producer_finished() {
+                    if output.frames.is_empty() || more.is_none() {
+                        break;
+                    }
+                    before_commit(call).await;
+                    if receive_batch(send, stream, &mut items, remaining, false).await? == 0 {
+                        break;
+                    }
+                    continue;
+                }
+                if stream.try_recv_many(&mut items, remaining) > 0 {
                     interactive = false;
                     continue;
                 }
-                if !yielded && (seen_in_batch > 1 || !interactive) {
+                let single = remaining == OutBatch::BURST - 1;
+                if !yielded && (!single || !interactive) {
                     yielded = true;
                     let_producer_catch_up().await;
-                    let caught_up = stream.try_recv_many(&mut items, OutBatch::BURST);
-                    if caught_up > 0 {
-                        seen_in_batch += caught_up;
+                    if stream.try_recv_many(&mut items, remaining) > 0 {
                         interactive = false;
                         continue;
                     }
-                    if seen_in_batch == 1 {
-                        interactive = true;
-                    }
+                    interactive = single;
                 }
                 break;
             }
-            if !batch.is_full() {
-                flush_batch(&mut batch, send, call, web).await?;
-                batch_permit = crate::limits::BytePermit::empty();
+            if !output.frames.is_empty() {
+                output.flush(send).await?;
             }
         }
-        flush_batch(&mut batch, send, call, web).await?;
-        drop(batch_permit);
-        Ok(())
+    }
+}
+
+/// A reset also ends streams waiting indefinitely for the next reply.
+/// After the first pull, flush the partial batch as soon as the source stalls.
+async fn receive_batch<T>(
+    send: &mut backend::SendStream,
+    stream: &mut Streaming<T>,
+    items: &mut Vec<crate::stream::Item<T>>,
+    limit: usize,
+    wait: bool,
+) -> Result<usize, DrainError> {
+    tokio::select! {
+        biased;
+        _ = poll_fn(|cx| send.poll_reset(cx)) => Err(DrainError::Transport),
+        n = stream.recv_many(items, limit) => Ok(n),
+        () = std::future::ready(()), if !wait => Ok(0),
     }
 }
 
@@ -845,34 +836,46 @@ enum DrainError {
     Producer(Status),
 }
 
-async fn flush_batch(
-    batch: &mut OutBatch,
-    send: &mut backend::SendStream,
-    call: &CancelFlag,
+/// A burst owns its budget until all queued messages have reached HTTP/2.
+/// A producer error must flush the successful prefix before its trailers.
+struct ResponseBatch<'a> {
+    permit: crate::limits::BytePermit,
+    frames: OutBatch,
+    call: &'a CancelFlag,
     web: bool,
-) -> Result<(), DrainError> {
-    before_commit(call).await;
-    if web {
-        call.deadline.web_frame_started();
-    }
-    batch
-        .flush(send, false)
-        .await
-        .map_err(|_| DrainError::Transport)?;
-    if web {
-        call.deadline.web_frame_finished();
-    }
-    Ok(())
 }
 
-async fn wait_reclaim_drain(
-    batch: &mut OutBatch,
+impl ResponseBatch<'_> {
+    async fn flush(&mut self, send: &mut backend::SendStream) -> Result<(), DrainError> {
+        before_commit(self.call).await;
+        if self.web {
+            self.call.deadline.web_frame_started();
+        }
+        self.frames
+            .flush(send, false)
+            .await
+            .map_err(|_| DrainError::Transport)?;
+        if self.web {
+            self.call.deadline.web_frame_finished();
+        }
+        self.permit = crate::limits::BytePermit::empty();
+        Ok(())
+    }
+
+    async fn fail(
+        &mut self,
+        send: &mut backend::SendStream,
+        status: Status,
+    ) -> Result<(), DrainError> {
+        self.flush(send).await?;
+        Err(DrainError::Producer(status))
+    }
+}
+
+async fn wait_for_output(
     send: &mut backend::SendStream,
     call: &CancelFlag,
 ) -> Result<(), DrainError> {
-    if !batch.needs_reclaim_flush() {
-        return Ok(());
-    }
     before_commit(call).await;
     poll_fn(|cx| {
         if send.poll_reset(cx).is_ready() {
@@ -893,19 +896,6 @@ async fn wait_reclaim_drain(
 #[inline]
 fn consume_item_error(error: Box<crate::stream::ItemError>) -> Status {
     (*error).into_status()
-}
-
-async fn flush_queued_before_error(
-    batch: &mut OutBatch,
-    send: &mut backend::SendStream,
-    batch_permit: &mut crate::limits::BytePermit,
-    status: Status,
-    call: &CancelFlag,
-    web: bool,
-) -> Result<(), DrainError> {
-    flush_batch(batch, send, call, web).await?;
-    *batch_permit = crate::limits::BytePermit::empty();
-    Err(DrainError::Producer(status))
 }
 
 #[cfg(test)]

@@ -110,16 +110,18 @@ struct External<T> {
 }
 
 impl<T> External<T> {
+    fn stream_mut(&mut self) -> Pin<&mut (dyn Stream<Item = Item<T>> + Send + 'static)> {
+        self.stream
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+    }
+
     fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Item<T>>> {
         if self.done {
             return Poll::Ready(None);
         }
-        let result = self
-            .stream
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_mut()
-            .poll_next(cx);
+        let result = self.stream_mut().poll_next(cx);
         if matches!(&result, Poll::Ready(None | Some(Err(_)))) {
             self.done = true;
         }
@@ -759,6 +761,19 @@ impl<T> Streaming<T> {
     /// input. Application and wire streams must report EOF by polling.
     pub(crate) fn channel_drained(&self) -> bool {
         matches!(&self.source, Source::Channel(rx) if rx.is_closed() && rx.capacity() == rx.max_capacity())
+    }
+
+    /// Only a full direct pull can be extended without polling a source
+    /// that already returned Pending. The hint only sizes a bounded output
+    /// buffer. A zero hint still permits one nonblocking poll.
+    pub(crate) fn response_lookahead(&mut self, taken: usize, remaining: usize) -> Option<usize> {
+        let Source::External(input) = &mut self.source else {
+            return None;
+        };
+        if input.done || taken < input.max_batch {
+            return None;
+        }
+        Some(input.stream_mut().size_hint().0.min(remaining))
     }
 
     /// Reserve only the number of messages this source can supply in a burst.

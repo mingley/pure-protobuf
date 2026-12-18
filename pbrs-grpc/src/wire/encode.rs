@@ -727,8 +727,8 @@ fn append_frame_in_mode<T: CodecMessage>(
         return Ok(());
     }
     let (prefix, need) = identity_frame_size(len, shared, sink.head.len())?;
-    // Only estimate from messages already in hand. A batch flushes on
-    // reaching its byte target, so round up to include the last frame.
+    // Estimate from the ready burst and a bounded producer hint.
+    // Round up to include the frame that crosses the byte target.
     // A shared segment freezes the head and cannot reuse its spare space.
     if sink.is_empty() && shared == 0 && need <= 8 * 1024 {
         let frames = ready_messages.clamp(1, STREAM_BATCH_BYTES.div_ceil(need));

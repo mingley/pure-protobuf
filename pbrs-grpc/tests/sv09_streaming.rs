@@ -117,6 +117,56 @@ async fn closed_bursts_keep_order_across_the_wire_batch_boundary() {
 }
 
 #[tokio::test]
+async fn a_ready_response_queue_respects_an_exhausted_task_budget() {
+    use pbrs_grpc::telemetry::{CallLabels, LifecycleObserver};
+    use std::sync::OnceLock;
+    use tokio::task::coop::has_budget_remaining;
+
+    struct Filled;
+    impl Service for Filled {
+        const NAME: &'static str = "sv09.Filled";
+        async fn call(&self, rpc: Rpc) {
+            rpc.server_streaming(move |_: Request<HelloRequest>| async move {
+                let (tx, stream) = Streaming::channel(129);
+                for i in 0..129 {
+                    tx.send(reply(i)).await?;
+                }
+                tx.close();
+                // The handler used up this turn. A nonblocking fallback must
+                // not continue sending the entire queue in the same poll.
+                for _ in 0..256 {
+                    if !has_budget_remaining() {
+                        break;
+                    }
+                    tokio::task::consume_budget().await;
+                }
+                assert!(!has_budget_remaining());
+                Ok::<_, Status>(Response::new(stream))
+            })
+            .await;
+        }
+    }
+
+    struct FirstSend(Arc<OnceLock<bool>>);
+    impl LifecycleObserver for FirstSend {
+        fn on_bytes_sent(&self, _: &CallLabels<'_>, _: usize) {
+            self.0.get_or_init(has_budget_remaining);
+        }
+    }
+
+    let first = Arc::new(OnceLock::new());
+    let server = Server::new(Filled).observer(FirstSend(first.clone()));
+    let (channel, _guard) = connect_server(server).await;
+    let mut stream = channel
+        .server_streaming::<_, HelloReply>("/sv09.Filled/Read", Request::new(req("")))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(stream.collect().await.unwrap().len(), 129);
+    assert_eq!(first.get(), Some(&true));
+}
+
+#[tokio::test]
 async fn closed_bursts_flush_successes_before_the_terminal_error() {
     for replies in [0, 1, 4, 63, 64, 65, 129] {
         check_burst(Burst {
@@ -332,6 +382,82 @@ async fn wire_backed_bidi_echo_keeps_progressing_and_cancels_its_sender() {
         .expect("wire response cancellation closed the request sender");
 }
 
+struct FullReplies(CancellationSender);
+
+impl Service for FullReplies {
+    const NAME: &'static str = "sv09.FullReplies";
+
+    async fn call(&self, rpc: Rpc) {
+        let guard = self.0.lock().unwrap().take().unwrap();
+        rpc.server_streaming(move |_: Request<HelloRequest>| async move {
+            let source = (0..32).map(move |_| {
+                let _live = &guard;
+                Ok(common::reply("x".repeat(4088)))
+            });
+            Ok::<_, Status>(Response::new(Streaming::from_stream(tokio_stream::iter(
+                source,
+            ))))
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn first_full_batch_resumes_on_window_update_or_reset() {
+    for reset in [false, true] {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            let (guard, mut dropped) = oneshot::channel();
+            let service = FullReplies(CancellationSender::from(Some(guard)));
+            let (peer, io) = tokio::io::duplex(64 * 1024);
+            let server = Server::new(service).max_send_buffer_size(256 * 1024);
+            let serving = tokio::spawn(server.serve_connection(io));
+            let (mut client, connection) = h2::client::Builder::new()
+                .initial_window_size(1024)
+                .handshake(peer)
+                .await
+                .unwrap();
+            let driver = tokio::spawn(connection);
+            let request = http::Request::post("http://localhost/sv09.FullReplies/Read")
+                .header("content-type", "application/grpc")
+                .header("te", "trailers")
+                .body(())
+                .unwrap();
+            let (reply, mut upload) = client.send_request(request, false).unwrap();
+            upload
+                .send_data(bytes::Bytes::from_static(&[0; 5]), true)
+                .unwrap();
+            let mut body = reply.await.unwrap().into_body();
+            let first = body.data().await.unwrap().unwrap();
+
+            // The entire response fits in the local send buffer. A peer with
+            // no remaining credit must still backpressure the producer.
+            assert!(matches!(
+                dropped.try_recv(),
+                Err(oneshot::error::TryRecvError::Empty)
+            ));
+            if reset {
+                upload.send_reset(h2::Reason::CANCEL);
+            } else {
+                let mut total = first.len();
+                body.flow_control().release_capacity(first.len()).unwrap();
+                while let Some(data) = body.data().await {
+                    let len = data.unwrap().len();
+                    total += len;
+                    body.flow_control().release_capacity(len).unwrap();
+                }
+                assert_eq!(total, 32 * 4096);
+                assert_eq!(body.trailers().await.unwrap().unwrap()["grpc-status"], "0");
+            }
+            assert!(dropped.await.is_err());
+            drop((body, upload, client));
+            driver.await.unwrap().unwrap();
+            serving.await.unwrap().unwrap();
+        })
+        .await
+        .expect("stalled producer did not resume or cancel");
+    }
+}
+
 struct Direct;
 
 impl Service for Direct {
@@ -379,13 +505,28 @@ async fn direct_stream_flushes_ready_replies_before_error_or_size_limit() {
     }
 }
 
-struct Pending(CancellationSender);
+#[tokio::test]
+async fn direct_stream_releases_the_byte_budget_between_pulls() {
+    // Each numbered reply uses at most nine bytes including its gRPC prefix.
+    // One full pull fits, but two simultaneous pulls would exhaust the budget.
+    let server = Server::new(Direct).byte_budget(9 * pbrs_grpc::DEFAULT_STREAM_BUFFER);
+    let (channel, _server) = connect_server(server).await;
+    let mut stream = channel
+        .server_streaming::<_, HelloReply>("/sv09.Direct/Read", Request::new(req("fail")))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(stream.collect().await.unwrap_err().code(), Code::Aborted);
+}
+
+struct Pending(CancellationSender, usize);
 
 impl Service for Pending {
     const NAME: &'static str = "sv09.Pending";
 
     async fn call(&self, rpc: Rpc) {
         let guard = self.0.lock().unwrap().take().unwrap();
+        let ready = self.1;
         rpc.server_streaming(move |_: Request<HelloRequest>| async move {
             use futures_util::stream::{self, StreamExt};
             let wait = stream::once(async move {
@@ -393,7 +534,7 @@ impl Service for Pending {
                 drop(guard);
                 Ok(reply(1))
             });
-            let replies = stream::iter([Ok(reply(0))]).chain(wait);
+            let replies = stream::iter((0..ready).map(|i| Ok(reply(i)))).chain(wait);
             Ok::<_, Status>(Response::new(Streaming::from_stream(replies)))
         })
         .await;
@@ -402,23 +543,29 @@ impl Service for Pending {
 
 #[tokio::test]
 async fn direct_stream_flushes_on_pending_and_drops_the_source_on_reset() {
-    let (guard, dropped) = oneshot::channel();
-    let (channel, _server) = connect(Pending(CancellationSender::from(Some(guard)))).await;
-    tokio::time::timeout(Duration::from_secs(2), async {
-        let mut stream = channel
-            .server_streaming::<_, HelloReply>("/sv09.Pending/Read", Request::new(req("")))
-            .await
-            .unwrap()
-            .into_inner();
-        assert_eq!(
-            common::name_of(&stream.message().await.unwrap().unwrap()),
-            "0"
-        );
-        drop(stream);
-        assert!(dropped.await.is_err());
-    })
-    .await
-    .expect("pending producer cancelled");
+    let bound = pbrs_grpc::DEFAULT_STREAM_BUFFER;
+    for ready in [1, bound, bound + 1, 2 * bound] {
+        let (guard, dropped) = oneshot::channel();
+        let (channel, _server) =
+            connect(Pending(CancellationSender::from(Some(guard)), ready)).await;
+        tokio::time::timeout(Duration::from_secs(2), async {
+            let mut stream = channel
+                .server_streaming::<_, HelloReply>("/sv09.Pending/Read", Request::new(req("")))
+                .await
+                .unwrap()
+                .into_inner();
+            for i in 0..ready {
+                assert_eq!(
+                    common::name_of(&stream.message().await.unwrap().unwrap()),
+                    i.to_string()
+                );
+            }
+            drop(stream);
+            assert!(dropped.await.is_err());
+        })
+        .await
+        .expect("pending producer cancelled");
+    }
 }
 
 #[tokio::test]
