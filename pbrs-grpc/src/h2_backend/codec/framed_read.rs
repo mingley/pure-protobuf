@@ -18,14 +18,20 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use tokio::io::AsyncRead;
 use tokio_util::codec::Decoder;
-use tokio_util::codec::FramedRead as InnerFramedRead;
+use tokio_util::io::poll_read_buf;
 
 // 16 MB "sane default" taken from golang http2
 const DEFAULT_SETTINGS_MAX_HEADER_LIST_SIZE: usize = 16 << 20;
 
 #[derive(Debug)]
 pub struct FramedRead<T> {
-    inner: InnerFramedRead<T, H2FrameDecoder>,
+    inner: T,
+    decoder: H2FrameDecoder,
+    buf: BytesMut,
+    terminated: bool,
+    // An oversized allocation can later hold many small frames. Keep its
+    // history until the exhausted buffer rolls over.
+    oversized: bool,
 
     // hpack decoder state
     hpack: hpack::Decoder,
@@ -59,21 +65,17 @@ enum Continuable {
 
 impl<T> FramedRead<T> {
     pub fn new(io: T) -> FramedRead<T> {
-        // tokio-util's length-delimited builder starts at 8 MiB. The
-        // connection then calls `set_max_frame_size` with the HTTP/2 limit.
-        // Start with 68 KiB so full 16–64 KiB HTTP/2 DATA frames read in a
-        // single syscall without an 8 KiB split-and-realloc cycle.
+        // The connection installs its HTTP/2 frame limit before reading.
         let max_frame_len = 8 * 1024 * 1024;
         let max_header_list_size = DEFAULT_SETTINGS_MAX_HEADER_LIST_SIZE;
         let max_continuation_frames =
             calc_max_continuation_frames(max_header_list_size, max_frame_len);
-        let inner = InnerFramedRead::with_capacity(
-            io,
-            H2FrameDecoder::new(max_frame_len),
-            INITIAL_READ_BUFFER_CAPACITY,
-        );
         FramedRead {
-            inner,
+            inner: io,
+            decoder: H2FrameDecoder::new(max_frame_len),
+            buf: BytesMut::with_capacity(INITIAL_READ_BUFFER_CAPACITY),
+            terminated: false,
+            oversized: false,
             hpack: hpack::Decoder::new(DEFAULT_SETTINGS_HEADER_TABLE_SIZE),
             max_header_list_size,
             max_continuation_frames,
@@ -82,17 +84,17 @@ impl<T> FramedRead<T> {
     }
 
     pub fn get_ref(&self) -> &T {
-        self.inner.get_ref()
+        &self.inner
     }
 
     pub fn get_mut(&mut self) -> &mut T {
-        self.inner.get_mut()
+        &mut self.inner
     }
 
     /// Returns the current max frame size setting
     #[inline]
     pub fn max_frame_size(&self) -> usize {
-        self.inner.decoder().max_frame_len
+        self.decoder.max_frame_len
     }
 
     /// Updates the max frame size setting.
@@ -101,7 +103,7 @@ impl<T> FramedRead<T> {
     #[inline]
     pub fn set_max_frame_size(&mut self, val: usize) {
         assert!(DEFAULT_MAX_FRAME_SIZE as usize <= val && val <= MAX_MAX_FRAME_SIZE as usize);
-        self.inner.decoder_mut().max_frame_len = val;
+        self.decoder.max_frame_len = val;
         // Update max CONTINUATION frames too, since its based on this
         self.max_continuation_frames = calc_max_continuation_frames(self.max_header_list_size, val);
     }
@@ -479,6 +481,49 @@ fn data_frame_load_failed(err: frame::Error) -> Error {
     Error::library_go_away(Reason::PROTOCOL_ERROR)
 }
 
+impl<T: AsyncRead + Unpin> FramedRead<T> {
+    fn poll_frame(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<Option<BytesMut>>> {
+        loop {
+            if let Some(bytes) = self.decoder.decode(&mut self.buf)? {
+                self.oversized |= bytes.len() >= INITIAL_READ_BUFFER_CAPACITY;
+                return Poll::Ready(Ok(Some(bytes)));
+            }
+            let n = if self.buf.try_reclaim(1) {
+                ready!(poll_read_buf(Pin::new(&mut self.inner), cx, &mut self.buf))?
+            } else {
+                ready!(self.poll_exhausted(cx))?
+            };
+            if n == 0 {
+                return Poll::Ready(self.decoder.decode_eof(&mut self.buf));
+            }
+        }
+    }
+
+    // The last frame still owns the full allocation. Wait for input before
+    // replacing it. If that frame drops during Pending, poll_frame reclaims
+    // the original allocation on the next poll. Only a partial length
+    // prefix can remain here because the decoder reserves unfinished bodies.
+    #[cold]
+    fn poll_exhausted(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<usize>> {
+        debug_assert!(self.buf.len() < HEAD_LEN);
+        if self.oversized {
+            // Keep the normal rollover after a large frame. Reclaiming it on
+            // the next poll could otherwise pin a multi-MiB idle buffer.
+            self.buf.reserve(1);
+            self.oversized = self.buf.capacity() > INITIAL_READ_BUFFER_CAPACITY;
+            return poll_read_buf(Pin::new(&mut self.inner), cx, &mut self.buf);
+        }
+        // Enough space for small control or DATA frames without allocating
+        // a fresh receive buffer just to discover that input is pending.
+        let mut scratch = [0; 128];
+        let mut read = tokio::io::ReadBuf::new(&mut scratch[self.buf.len()..]);
+        ready!(Pin::new(&mut self.inner).poll_read(cx, &mut read))?;
+        let filled = read.filled();
+        self.buf.extend_from_slice(filled);
+        Poll::Ready(Ok(filled.len()))
+    }
+}
+
 impl<T> Stream for FramedRead<T>
 where
     T: AsyncRead + Unpin,
@@ -489,11 +534,20 @@ where
     // copied the frame into the poll slot and then out again.
     #[inline(always)]
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        if self.terminated {
+            return Poll::Ready(None);
+        }
         loop {
-            let bytes = match ready!(Pin::new(&mut self.inner).poll_next(cx)) {
-                Some(Ok(bytes)) => bytes,
-                Some(Err(e)) => return Poll::Ready(Some(Err(map_err(e)))),
-                None => return Poll::Ready(None),
+            let bytes = match ready!(self.poll_frame(cx)) {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => {
+                    self.terminated = true;
+                    return Poll::Ready(None);
+                }
+                Err(e) => {
+                    self.terminated = true;
+                    return Poll::Ready(Some(Err(map_err(e))));
+                }
             };
 
             let Self {
@@ -531,12 +585,8 @@ fn map_err(err: io::Error) -> Error {
     err.into()
 }
 
-/// HTTP/2 frames are a 3-byte length plus a 9-byte header.
-///
-/// An incomplete frame still reserves its missing tail. A finished frame does
-/// not: that reserve ran while the returned buffer still shared the allocation
-/// and copied the remainder. The next read reserves after the caller has
-/// dropped the frame.
+/// The first three bytes of the nine-byte HTTP/2 header give the payload length.
+/// Grow only when the unfinished frame cannot fit in the current buffer.
 #[derive(Debug)]
 struct H2FrameDecoder {
     max_frame_len: usize,
@@ -577,13 +627,7 @@ impl Decoder for H2FrameDecoder {
                     self.state = ReadState::Data(n);
                     return Ok(None);
                 }
-                Some((n, true)) => {
-                    // Record the length before clearing it. A complete frame
-                    // still passes through `Data` so a short read and a
-                    // finished one share the same store.
-                    self.state = ReadState::Data(n);
-                    n
-                }
+                Some((n, true)) => n,
                 None => return Ok(None),
             },
         };
@@ -606,14 +650,11 @@ fn read_total(src: &mut BytesMut, max_frame_len: usize) -> io::Result<Option<(us
             "provided length would overflow after adjustment",
         ));
     };
-    // `num_skip` is 0, so the header stays in the returned buffer.
-    // One compare both decides readiness and, when short, the reserve.
-    // The caller does not compare the length again.
     let ready = src.len() >= total;
-    if !ready {
-        let needed = total - src.len();
-        let target = INITIAL_READ_BUFFER_CAPACITY.saturating_sub(src.len());
-        src.reserve(needed.max(target));
+    // A partial frame may already have room for its tail. Asking for a
+    // fresh read buffer here would detach shared storage on every split.
+    if !ready && src.capacity() < total {
+        src.reserve(total.max(INITIAL_READ_BUFFER_CAPACITY) - src.len());
     }
     Ok(Some((total, ready)))
 }
@@ -701,6 +742,29 @@ mod tests {
     }
 
     #[test]
+    fn partial_frames_reuse_available_space_with_live_payloads() {
+        for payload_len in [58_usize, 59, 60, 16_384] {
+            let mut wire = vec![0x9a; 9 + payload_len];
+            wire[..9].copy_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0, 1]);
+            wire[..3].copy_from_slice(&(payload_len as u32).to_be_bytes()[1..]);
+            for split in [1, 2, 3, 8, 9, 17, wire.len() - 1] {
+                let mut dec = H2FrameDecoder::new(16_384);
+                let mut buf = BytesMut::with_capacity(super::INITIAL_READ_BUFFER_CAPACITY);
+                buf.extend_from_slice(&settings_ack());
+                let held = dec.decode(&mut buf).unwrap().unwrap().freeze();
+                let start = buf.as_ptr();
+                buf.extend_from_slice(&wire[..split]);
+                assert!(dec.decode(&mut buf).unwrap().is_none());
+                buf.extend_from_slice(&wire[split..]);
+                let frame = dec.decode(&mut buf).unwrap().unwrap();
+                assert_eq!(frame.as_ptr(), start);
+                assert_eq!(frame.as_ref(), wire);
+                assert_eq!(held.as_ref(), &settings_ack());
+            }
+        }
+    }
+
+    #[test]
     fn waits_for_the_payload() {
         let mut dec = H2FrameDecoder::new(16_384);
         let mut buf = BytesMut::from(&b"\x00\x00\x01\x00\x00\x00\x00\x00\x01"[..]);
@@ -720,6 +784,121 @@ mod tests {
             map_err(err),
             Error::GoAway(_, Reason::FRAME_SIZE_ERROR, _)
         ));
+    }
+
+    #[test]
+    fn exhausted_read_waits_for_input_before_replacing_a_shared_buffer() {
+        struct Peer {
+            bytes: std::io::Cursor<Vec<u8>>,
+            pause_at: Option<u64>,
+        }
+        impl tokio::io::AsyncRead for Peer {
+            fn poll_read(
+                mut self: Pin<&mut Self>,
+                cx: &mut Context<'_>,
+                dst: &mut tokio::io::ReadBuf<'_>,
+            ) -> Poll<std::io::Result<()>> {
+                if self.pause_at == Some(self.bytes.position()) {
+                    self.pause_at = None;
+                    cx.waker().wake_by_ref();
+                    return Poll::Pending;
+                }
+                Pin::new(&mut self.bytes).poll_read(cx, dst)
+            }
+        }
+        let mut input = Vec::new();
+        for stream in [1, 3] {
+            input.extend_from_slice(&[0, 0, 59, 0, 0, 0, 0, 0, stream]);
+            input.extend_from_slice(&[stream; 59]);
+        }
+        // The first read fills all storage and leaves zero, one or two
+        // bytes of the next length prefix. Retain the first payload.
+        for capacity in 68..=70 {
+            for pause in [true, false] {
+                let mut framed = FramedRead::new(Peer {
+                    bytes: std::io::Cursor::new(input.clone()),
+                    pause_at: pause.then_some(capacity as u64),
+                });
+                framed.buf = BytesMut::with_capacity(capacity);
+                let mut cx = Context::from_waker(Waker::noop());
+                let mut next = |reader: &mut FramedRead<Peer>| Pin::new(reader).poll_next(&mut cx);
+                let mut first = match next(&mut framed) {
+                    Poll::Ready(Some(Ok(Frame::Data(frame)))) => Some(frame.into_payload()),
+                    other => panic!("expected DATA, got {other:?}"),
+                };
+                let original = first.as_ref().unwrap().as_ptr();
+                if pause {
+                    let tail = framed.buf.as_ptr();
+                    assert!(next(&mut framed).is_pending());
+                    assert_eq!(framed.buf.as_ptr(), tail);
+                    assert_eq!(first.take().unwrap().as_ref(), &[1; 59]);
+                }
+                let second = match next(&mut framed) {
+                    Poll::Ready(Some(Ok(Frame::Data(frame)))) => frame.into_payload(),
+                    other => panic!("expected second DATA, got {other:?}"),
+                };
+                assert_eq!(second.as_ref(), &[3; 59]);
+                if let Some(held) = first {
+                    assert_eq!(held.as_ref(), &[1; 59]);
+                } else {
+                    assert_eq!(second.as_ptr(), original);
+                }
+                assert!(matches!(next(&mut framed), Poll::Ready(None)));
+            }
+        }
+    }
+
+    #[test]
+    fn full_sized_held_frames_do_not_become_the_idle_read_buffer() {
+        for capacity in [super::INITIAL_READ_BUFFER_CAPACITY, 256 * 1024 + 9] {
+            let mut bytes = vec![42; capacity];
+            let [_, a, b, c] = ((capacity - 9) as u32).to_be_bytes();
+            bytes[..9].copy_from_slice(&[a, b, c, 0, 0, 0, 0, 0, 1]);
+            let mut framed = FramedRead::new(std::io::Cursor::new(bytes));
+            framed.buf = BytesMut::with_capacity(capacity);
+            let mut cx = Context::from_waker(Waker::noop());
+            let first = match Pin::new(&mut framed).poll_next(&mut cx) {
+                Poll::Ready(Some(Ok(Frame::Data(frame)))) => frame.into_payload(),
+                other => panic!("expected DATA, got {other:?}"),
+            };
+            assert!(matches!(
+                Pin::new(&mut framed).poll_next(&mut cx),
+                Poll::Ready(None)
+            ));
+            assert!(first.iter().all(|&byte| byte == 42));
+            drop(first);
+            assert!(!framed.buf.try_reclaim(capacity));
+        }
+    }
+
+    #[test]
+    fn smaller_frames_cannot_hide_an_oversized_receive_allocation() {
+        fn data(len: usize) -> Vec<u8> {
+            let [_, a, b, c] = ((len - 9) as u32).to_be_bytes();
+            let mut bytes = vec![42; len];
+            bytes[..9].copy_from_slice(&[a, b, c, 0, 0, 0, 0, 0, 1]);
+            bytes
+        }
+        const LARGE: usize = 256 * 1024;
+        const SMALL: usize = 16 * 1024;
+        let mut input = data(LARGE);
+        input.extend(data(SMALL).repeat(LARGE / SMALL));
+        let mut reader = FramedRead::new(std::io::Cursor::new(input));
+        reader.buf = BytesMut::with_capacity(LARGE);
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut next = || match reader.poll_frame(&mut cx) {
+            Poll::Ready(Ok(bytes)) => bytes,
+            other => panic!("expected complete input, got {other:?}"),
+        };
+        assert_eq!(next().unwrap().len(), LARGE);
+        for _ in 1..LARGE / SMALL {
+            assert_eq!(next().unwrap().len(), SMALL);
+        }
+        let held = next().unwrap();
+        assert!(next().is_none());
+        assert_eq!(held.len(), SMALL);
+        drop(held);
+        assert!(!reader.buf.try_reclaim(LARGE));
     }
 
     #[test]
@@ -755,5 +934,9 @@ mod tests {
             }
             other => panic!("expected a truncated-frame error, got {other:?}"),
         }
+        assert!(matches!(
+            Pin::new(&mut framed).poll_next(&mut cx),
+            Poll::Ready(None)
+        ));
     }
 }

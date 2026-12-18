@@ -2071,56 +2071,10 @@ fn fields_match(fields: &HeaderMap, expect_bits: u8, expect_count: usize) -> boo
     bits == expect_bits
 }
 
-/// Head plus a saved block. The buffer usually already holds both, so this
-/// skips a second reserve. The short buffer stays out of line.
-#[allow(
-    unsafe_code,
-    reason = "the capacity check proved room for the head and the saved block"
-)]
 fn write_replayed_block(head: Head, bytes: &[u8], dst: &mut bytes::BytesMut) {
-    let total = bytes.len() + head.encode_len();
-    if dst.capacity().wrapping_sub(dst.len()) >= total {
-        head.encode_spare(bytes.len(), dst);
-        if !bytes.is_empty() {
-            let len_now = dst.len();
-            // SAFETY: `capacity - len` covered the head and `bytes`. `encode_spare`
-            // published nine bytes, so `bytes.len()` spare bytes remain initialized
-            // by this copy. `set_len` does not reallocate.
-            unsafe {
-                let p = dst.spare_capacity_mut().as_mut_ptr().cast::<u8>();
-                std::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
-                dst.set_len(len_now + bytes.len());
-            }
-        }
-    } else {
-        write_replayed_block_slow(head, bytes, dst);
-    }
-}
-
-#[cold]
-#[inline(never)]
-fn write_replayed_block_slow(head: Head, bytes: &[u8], dst: &mut bytes::BytesMut) {
-    encode_head_into(head, bytes.len(), dst);
+    dst.reserve(head.encode_len() + bytes.len());
+    dst.extend_from_slice(&head.encoded(bytes.len()));
     dst.extend_from_slice(bytes);
-}
-
-/// Nine-byte frame head, written with `BytesMut`'s copy instead of `Limit`'s
-/// chunk walk.
-fn encode_head_into(head: Head, payload_len: usize, dst: &mut bytes::BytesMut) {
-    let len = payload_len as u32;
-    let id: u32 = head.stream_id().into();
-    let prefix = [
-        (len >> 16) as u8,
-        (len >> 8) as u8,
-        len as u8,
-        head.kind() as u8,
-        head.flag(),
-        (id >> 24) as u8,
-        (id >> 16) as u8,
-        (id >> 8) as u8,
-        id as u8,
-    ];
-    dst.extend_from_slice(&prefix);
 }
 
 /// A previously encoded stock block. The field walk runs only after the path,
@@ -2829,6 +2783,23 @@ mod test {
             assert_eq!(again.fields(), first.fields());
             assert_eq!(again.stock_facts(), first.stock_facts());
         }
+    }
+
+    #[test]
+    fn cache_replay_appends_the_complete_header_and_payload() {
+        let head = Head::new(Kind::Headers, 5, StreamId::from(0x1234_5679));
+        for spare in [0, 9, 11, 12, 64] {
+            let mut dst = BytesMut::with_capacity(1 + spare);
+            dst.extend_from_slice(&[23]);
+            write_replayed_block(head, &[1, 2, 3], &mut dst);
+            assert_eq!(
+                &dst[..],
+                &[23, 0, 0, 3, 1, 5, 0x12, 0x34, 0x56, 0x79, 1, 2, 3]
+            );
+        }
+        let mut dst = BytesMut::new();
+        head.encode(0x00ab_cdef, &mut dst);
+        assert_eq!(&dst[..], &[0xab, 0xcd, 0xef, 1, 5, 0x12, 0x34, 0x56, 0x79]);
     }
 
     #[test]

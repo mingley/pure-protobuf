@@ -317,15 +317,13 @@ mod config;
 #[forbid(unsafe_code)]
 mod executor;
 #[forbid(unsafe_code)]
+mod grpc_prefix;
+#[forbid(unsafe_code)]
 mod interceptor;
 #[forbid(unsafe_code)]
 mod keepalive;
 // Connect info is published once without mutating an exposed map.
 mod lazy_ext;
-// `PathAndQuery::from_static` clone is a virtual call that only copies words.
-mod static_copy;
-// The uncompressed gRPC prefix is five bytes in a buffer that was just reserved.
-mod grpc_prefix;
 #[forbid(unsafe_code)]
 pub mod lb;
 #[forbid(unsafe_code)]
@@ -345,6 +343,7 @@ mod rt;
 mod server;
 #[forbid(unsafe_code)]
 pub mod service_config;
+mod static_copy;
 #[forbid(unsafe_code)]
 mod status;
 #[forbid(unsafe_code)]

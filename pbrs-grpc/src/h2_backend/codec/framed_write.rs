@@ -177,7 +177,10 @@ where
         let len = v.payload().remaining();
         debug_assert!(self.wants_chain(len));
         let head = v.head();
-        head.encode_spare(len, self.encoder.buf.get_mut());
+        self.encoder
+            .buf
+            .get_mut()
+            .extend_from_slice(&head.encoded(len));
         self.encoder.copy_data_prefix(v.payload_mut());
         self.encoder.next = Some(Next::Data(v));
     }
@@ -375,7 +378,7 @@ where
             let head = v.head();
 
             // Room for this head was proved by `has_capacity`.
-            head.encode_spare(len, self.buf.get_mut());
+            self.buf.get_mut().extend_from_slice(&head.encoded(len));
 
             self.copy_data_prefix(v.payload_mut());
 
