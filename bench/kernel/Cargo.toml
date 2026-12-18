@@ -1,0 +1,18 @@
+[package]
+name = "kernel-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "kernel-bench"
+path = "driver.rs"
+
+[features]
+count = []
+
+[dependencies]
+libc = "0.2"
+protobuf = { package = "pbrs", path = "../..", default-features = false }
