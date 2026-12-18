@@ -56,7 +56,8 @@ def main():
     client_binary = baseline if args.allocations and baseline else current
     options = SimpleNamespace(duration=30, allocation_counts=args.allocations,
                               calls=args.calls, binary=client_binary)
-    arms = [("native", "native", current), ("native", "tonic", current)]
+    # The allocation comparison also keeps the Tonic server at the baseline.
+    arms = [("native", "native", current), ("native", "tonic", client_binary)]
     if baseline:
         arms.insert(0, ("native", "before", baseline))
     if not args.allocations:
