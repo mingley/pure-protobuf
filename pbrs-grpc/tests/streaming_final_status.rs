@@ -72,6 +72,7 @@ enum Terminal {
     RichError,
     DeadlineExceeded,
     Malformed,
+    Oversized,
     HeadersOnlyOk,
     HeadersOnlyUnavailable,
     HeadersOnlyMissing,
@@ -278,6 +279,11 @@ impl Peer {
                                     } else {
                                         trailers.insert("grpc-status", "0".parse().expect("status"));
                                     }
+                                    if matches!(reply.terminal, Terminal::Oversized) {
+                                        // The complete status field fits. The final metadata field does not.
+                                        let large = "a".repeat(pbrs_grpc::DEFAULT_MAX_HEADER_LIST_SIZE as usize);
+                                        trailers.insert("x-padding", large.parse().expect("padding"));
+                                    }
                                     send.send_trailers(trailers).expect("send trailers");
                                 }
                             }
@@ -423,6 +429,19 @@ async fn unary_and_client_streaming_already_reject_missing_status() {
             .await
             .expect_err("client-streaming requires status"),
     );
+    peer.finish(2).await;
+}
+
+#[tokio::test]
+async fn oversized_trailers_cannot_turn_a_partial_block_into_success() {
+    let mut large = Reply::ok(UNARY);
+    large.terminal = Terminal::Oversized;
+    let (channel, peer) = Peer::start(vec![large, Reply::ok(UNARY)]).await;
+    let call = || channel.unary::<HelloRequest, HelloReply>(UNARY, Request::new(request()));
+    let status = bounded(call()).await.expect_err("oversized trailer block");
+    assert_eq!(status.code(), Code::Internal);
+    let reply = bounded(call()).await.expect("next stream on the connection");
+    assert_reply(reply.into_inner(), "reply");
     peer.finish(2).await;
 }
 

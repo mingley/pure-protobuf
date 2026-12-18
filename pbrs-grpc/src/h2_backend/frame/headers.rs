@@ -92,7 +92,8 @@ struct HeaderBlock {
     /// The decoded header fields
     fields: HeaderMap,
 
-    /// Precomputed size of all of our header fields, for perf reasons
+    /// Decoded bytes across the entire block, including pseudo-headers and
+    /// the HTTP/2 charge of 32 bytes per field. Keep counting after the cap.
     field_size: usize,
 
     /// Set to true if decoding went over the max header list size.
@@ -110,8 +111,7 @@ struct HeaderBlock {
     /// this instead of walking the fields again.
     stock_facts: Option<crate::wire::headers::StockFacts>,
 
-    /// Receive blocks start empty. The first `load` is the only one that
-    /// may replay a cached block; later CONTINUATION bytes must decode.
+    /// Only a complete block received in one frame may use the cache.
     pristine: bool,
 
     /// Pseudo headers, these are broken out as they must be sent as part of the
@@ -1004,7 +1004,8 @@ impl Headers {
         max_header_list_size: usize,
         decoder: &mut hpack::Decoder,
     ) -> Result<(), Error> {
-        self.header_block.load(src, max_header_list_size, decoder)
+        self.header_block
+            .load(src, max_header_list_size, decoder, self.is_end_headers())
     }
 
     pub fn stream_id(&self) -> StreamId {
@@ -1516,7 +1517,8 @@ impl PushPromise {
         max_header_list_size: usize,
         decoder: &mut hpack::Decoder,
     ) -> Result<(), Error> {
-        self.header_block.load(src, max_header_list_size, decoder)
+        self.header_block
+            .load(src, max_header_list_size, decoder, self.is_end_headers())
     }
 
     pub fn stream_id(&self) -> StreamId {
@@ -2238,16 +2240,23 @@ impl HeaderBlock {
         src: &mut BytesMut,
         max_header_list_size: usize,
         decoder: &mut hpack::Decoder,
+        end_headers: bool,
     ) -> Result<(), Error> {
-        // A new receive block is empty. The flag replaces the field walk on
-        // the hit; a miss still records that the block is no longer empty.
-        let fresh = self.pristine;
-        // A repeated block that does not change the dynamic table decodes to
-        // the same headers. The saved bytes were checked when stored, so a
-        // hit does not walk the block again.
-        if fresh {
+        // A complete prefix can be followed by CONTINUATION fields. Decode
+        // fragmented blocks normally so cached facts never describe a prefix.
+        let first = std::mem::take(&mut self.pristine);
+        if first {
             crate::h2_backend::header_pool::clear_stock_https();
-            if let Some((kind, decoded)) = decoder.lookup_saved(src) {
+        }
+        let fresh = first && end_headers;
+        if fresh {
+            if let Some((kind, decoded)) = decoder
+                .lookup_saved(src)
+                .filter(|(_, saved)| saved.field_size < max_header_list_size)
+            {
+                self.field_size = decoded.field_size;
+                self.has_content_length = decoded.has_content_length;
+                self.stock_facts = decoded.stock_facts;
                 match kind {
                     hpack::BlockKind::Response(kind) => {
                         let fields = crate::h2_backend::header_pool::take_matching_response(kind)
@@ -2257,8 +2266,6 @@ impl HeaderBlock {
                             self.stock = StandardMap::Response;
                         }
                         self.pseudo.status = decoded.status;
-                        self.field_size = decoded.field_size;
-                        self.stock_facts = decoded.stock_facts;
                     }
                     hpack::BlockKind::Trailers(kind) => {
                         // A decoded frame may be queued or moved to another worker.
@@ -2266,8 +2273,6 @@ impl HeaderBlock {
                         let fields = crate::h2_backend::header_pool::take_matching_ok_trailer(kind)
                             .unwrap_or_else(|| decoded.fields.clone());
                         crate::h2_backend::header_pool::replace_map(&mut self.fields, fields);
-                        self.field_size = decoded.field_size;
-                        self.stock_facts = decoded.stock_facts;
                         // Pseudos stay empty. The trailer receive path can
                         // free the box without walking them.
                         self.stock = StandardMap::Trailers;
@@ -2312,8 +2317,6 @@ impl HeaderBlock {
                         }
                         self.pseudo.protocol = None;
                         self.pseudo.status = decoded.status;
-                        self.field_size = decoded.field_size;
-                        self.stock_facts = decoded.stock_facts;
                     }
                     hpack::BlockKind::Other => {
                         let saved = decoded.clone();
@@ -2331,11 +2334,8 @@ impl HeaderBlock {
                         self.pseudo.path = saved.path;
                         self.pseudo.protocol = saved.protocol;
                         self.pseudo.status = saved.status;
-                        self.field_size = saved.field_size;
-                        self.stock_facts = saved.stock_facts;
                     }
                 }
-                self.pristine = false;
                 src.clear();
                 return Ok(());
             }
@@ -2357,7 +2357,6 @@ impl HeaderBlock {
         let mut reg = !self.fields.is_empty();
         let mut malformed = false;
         let mut header_list_way_too_large = false;
-        let mut headers_size = self.calculate_header_list_size();
         let max_header_list_abuse_size =
             max_header_list_size.saturating_mul(MAX_HEADER_LIST_ABUSE_MULTIPLIER);
 
@@ -2373,14 +2372,9 @@ impl HeaderBlock {
                 &mut reg,
                 &mut malformed,
                 &mut header_list_way_too_large,
-                &mut headers_size,
                 (max_header_list_size, max_header_list_abuse_size),
             )
         });
-
-        if fresh {
-            self.note_filled();
-        }
 
         match res {
             Ok(()) => {}
@@ -2403,8 +2397,9 @@ impl HeaderBlock {
         if fresh {
             self.stock_facts = Some(crate::wire::headers::stock_facts(&self.fields));
         }
-        if let Some(raw) = raw {
-            let shared_fields = if self.pseudo.method.is_some()
+        if let Some(raw) = raw.filter(|_| !self.is_over_size) {
+            let shared_fields = if !self.has_content_length
+                && self.pseudo.method.is_some()
                 && self.stock_facts.is_some_and(|facts| facts.stock)
                 && self.fields.len() == 4
             {
@@ -2423,6 +2418,7 @@ impl HeaderBlock {
                     protocol: self.pseudo.protocol.clone(),
                     status: self.pseudo.status,
                     field_size: self.field_size,
+                    has_content_length: self.has_content_length,
                     stock_facts: self.stock_facts,
                     shared_fields,
                     stock_https: std::cell::Cell::new(0),
@@ -2433,28 +2429,12 @@ impl HeaderBlock {
         Ok(())
     }
 
-    /// A partial decode that stored a header is no longer a cache candidate.
-    fn note_filled(&mut self) {
-        if self.fields.is_empty()
-            && self.pseudo.method.is_none()
-            && self.pseudo.scheme.is_none()
-            && self.pseudo.authority.is_none()
-            && self.pseudo.path.is_none()
-            && self.pseudo.protocol.is_none()
-            && self.pseudo.status.is_none()
-        {
-            return;
-        }
-        self.pristine = false;
-    }
-
     fn apply_decoded(
         &mut self,
         header: hpack::Header,
         reg: &mut bool,
         malformed: &mut bool,
         header_list_way_too_large: &mut bool,
-        headers_size: &mut usize,
         limits: (usize, usize),
     ) -> ControlFlow<()> {
         use crate::h2_backend::hpack::Header::*;
@@ -2462,7 +2442,7 @@ impl HeaderBlock {
 
         macro_rules! too_big {
             () => {{
-                let size = *headers_size;
+                let size = self.field_size;
                 if size > max_header_list_abuse_size {
                     tracing::trace!("load_hpack; header list size over abuse max");
                     *header_list_way_too_large = true;
@@ -2487,8 +2467,10 @@ impl HeaderBlock {
                     *malformed = true;
                 } else {
                     let __val = $val;
-                    *headers_size +=
-                        decoded_header_size(stringify!($field).len() + 1, __val.as_str().len());
+                    self.field_size = self.field_size.saturating_add(decoded_header_size(
+                        stringify!($field).len() + 1,
+                        __val.as_str().len(),
+                    ));
                     if too_big!().is_break() {
                         return ControlFlow::Break(());
                     }
@@ -2515,12 +2497,11 @@ impl HeaderBlock {
                 } else {
                     *reg = true;
                     let header_size = decoded_header_size(name.as_str().len(), value.len());
-                    *headers_size += header_size;
+                    self.field_size = self.field_size.saturating_add(header_size);
                     if too_big!().is_break() {
                         return ControlFlow::Break(());
                     }
                     if !self.is_over_size {
-                        self.field_size += header_size;
                         let saw_length = name == header::CONTENT_LENGTH;
                         if self.fields.try_append(name, value).is_err() {
                             self.is_over_size = true;
@@ -2698,32 +2679,6 @@ impl HeaderBlock {
         };
         true
     }
-
-    /// Calculates the size of the currently decoded header list.
-    ///
-    /// According to http://httpwg.org/specs/rfc7540.html#SETTINGS_MAX_HEADER_LIST_SIZE
-    ///
-    /// > The value is based on the uncompressed size of header fields,
-    /// > including the length of the name and value in octets plus an
-    /// > overhead of 32 octets for each header field.
-    fn calculate_header_list_size(&self) -> usize {
-        macro_rules! pseudo_size {
-            ($name:ident) => {{
-                self.pseudo
-                    .$name
-                    .as_ref()
-                    .map(|m| decoded_header_size(stringify!($name).len() + 1, m.as_str().len()))
-                    .unwrap_or(0)
-            }};
-        }
-
-        pseudo_size!(method)
-            + pseudo_size!(scheme)
-            + pseudo_size!(status)
-            + pseudo_size!(authority)
-            + pseudo_size!(path)
-            + self.field_size
-    }
 }
 
 fn decoded_header_size(name: usize, value: usize) -> usize {
@@ -2744,6 +2699,80 @@ mod test {
         let (mut frame, mut payload) = Headers::load(head, BytesMut::from(raw)).unwrap();
         frame.load_hpack(&mut payload, 4096, decoder).unwrap();
         frame
+    }
+
+    #[test]
+    fn replay_obeys_the_current_header_list_limit() {
+        let mut decoder = hpack::Decoder::new(4096);
+        // :status and content-type cost 102 decoded bytes, including overhead.
+        // An oversized prefix cannot become a hit. A previously accepted
+        // block must also pass the current limit.
+        for (limit, oversized) in [
+            (96, true),
+            (96, true),
+            (4096, false),
+            (96, true),
+            (4096, false),
+        ] {
+            let head = Head::new(Kind::Headers, END_HEADERS, StreamId::from(1));
+            let (mut frame, mut payload) =
+                Headers::load(head, BytesMut::from(BARE_RESPONSE)).unwrap();
+            frame.load_hpack(&mut payload, limit, &mut decoder).unwrap();
+            assert_eq!(frame.is_over_size(), oversized, "limit {limit}");
+            if !oversized {
+                assert_eq!(frame.fields()[header::CONTENT_TYPE], "application/grpc");
+            }
+        }
+    }
+
+    #[test]
+    fn replay_preserves_the_content_length_check() {
+        let length = b"\x00\x0econtent-length\x0212".as_slice();
+        // A four-field request would otherwise look like a stock request,
+        // whose fast path omits the map needed for content-length checks.
+        let request = b"\x83\x86\x84\x01\x01a\x0f\x10\x10application/grpc\x00\x02te\x08trailers\x00\x04x-id\x011";
+        for prefix in [BARE_RESPONSE, request.as_slice()] {
+            let raw = [prefix, length].concat();
+            let mut decoder = hpack::Decoder::new(4096);
+            for _ in 0..2 {
+                let frame = decode_response(&raw, &mut decoder);
+                assert_eq!(frame.content_length().unwrap(), "12");
+            }
+        }
+    }
+
+    #[test]
+    fn cached_prefix_does_not_hide_continuation_fields() {
+        let mut decoder = hpack::Decoder::new(4096);
+        let _ = decode_response(BARE_RESPONSE, &mut decoder);
+        let head = Head::new(Kind::Headers, 0, StreamId::from(1));
+        let (mut frame, mut payload) = Headers::load(head, BytesMut::from(BARE_RESPONSE)).unwrap();
+        frame.load_hpack(&mut payload, 4096, &mut decoder).unwrap();
+        let mut continuation = BytesMut::from(&b"\x00\x0dgrpc-encoding\x04gzip"[..]);
+        frame
+            .load_hpack(&mut continuation, 4096, &mut decoder)
+            .unwrap();
+        let facts = frame
+            .stock_facts()
+            .unwrap_or_else(|| crate::wire::headers::stock_facts(frame.fields()));
+        assert!(!facts.stock);
+        assert_eq!(frame.fields()["grpc-encoding"], "gzip");
+    }
+
+    #[test]
+    fn rejected_fields_still_count_across_continuations() {
+        let mut decoder = hpack::Decoder::new(4096);
+        let head = Head::new(Kind::Headers, 0, StreamId::from(1));
+        let (mut frame, _) = Headers::load(head, BytesMut::new()).unwrap();
+        // Each decoded field costs 34 bytes, even after the first is dropped.
+        let mut next = || {
+            let mut fragment = BytesMut::from(&b"\x00\x01x\x01a"[..]);
+            frame.load_hpack(&mut fragment, 32, &mut decoder)
+        };
+        for _ in 1..MAX_HEADER_LIST_ABUSE_MULTIPLIER {
+            next().unwrap();
+        }
+        assert!(matches!(next(), Err(Error::HeaderListWayTooLarge)));
     }
 
     #[test]

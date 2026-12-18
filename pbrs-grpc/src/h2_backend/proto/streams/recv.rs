@@ -657,6 +657,12 @@ impl Recv {
         frame: Box<frame::Headers>,
         stream: &mut store::Ptr,
     ) -> Result<(), Error> {
+        // The decoder kept only a prefix of this trailer block. Delivering
+        // it could report success while dropping required metadata.
+        if frame.is_over_size() {
+            return Err(Error::library_reset(stream.id, Reason::PROTOCOL_ERROR));
+        }
+
         // Transition the state
         stream.state.recv_close()?;
 

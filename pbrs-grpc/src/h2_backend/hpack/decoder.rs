@@ -91,6 +91,7 @@ pub struct SavedHeaders {
     pub protocol: Option<Protocol>,
     pub status: Option<StatusCode>,
     pub field_size: usize,
+    pub has_content_length: bool,
     pub stock_facts: Option<crate::wire::headers::StockFacts>,
     /// Stock request headers. A hit shares this handle instead of cloning.
     pub shared_fields: Option<Arc<HeaderMap>>,
