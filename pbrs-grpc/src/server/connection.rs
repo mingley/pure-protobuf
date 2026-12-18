@@ -447,11 +447,14 @@ where
         let mut scope = parallel::Scope::new(parallel);
         // Dropping the core aborts any remaining workers. Join their leases
         // before releasing the socket, including when a handler panics.
-        let result = std::panic::AssertUnwindSafe(serve_io_core_in::<TokioRuntime, D, IO>(
-            dispatch, io, peer, config, goaway, rpc_slots, &mut scope,
-        ))
-        .catch_unwind()
-        .await;
+        let result = {
+            let connection = std::pin::pin!(serve_io_core_in::<TokioRuntime, D, IO>(
+                dispatch, io, peer, config, goaway, rpc_slots, &mut scope,
+            ));
+            std::panic::AssertUnwindSafe(connection)
+                .catch_unwind()
+                .await
+        };
         if let Some(workers) = &scope.workers {
             workers.wait_idle().await;
         }
@@ -492,18 +495,16 @@ where
     D: Dispatch,
     IO: crate::rt::Io,
 {
-    let handshake = R::timeout(
-        config.io_handshake_timeout(),
-        config.h2_builder().handshake(io),
-    );
-    let mut conn = tokio::select! {
-        res = handshake => match res {
-            Ok(Ok(conn)) => conn,
-            Ok(Err(e)) => return Err(Status::unavailable(e.to_string())),
-            Err(_) => return Err(Status::unavailable("http/2 preface timed out")),
-        },
-        _ = wait_for_drain(goaway.clone()) => {
-            return Ok(());
+    let mut conn = {
+        // Keep the connection in place while racing the handshake against shutdown.
+        let handshake = std::pin::pin!(config.h2_builder().handshake(io));
+        tokio::select! {
+            res = R::timeout(config.io_handshake_timeout(), handshake) => match res {
+                Ok(Ok(conn)) => conn,
+                Ok(Err(e)) => return Err(Status::unavailable(e.to_string())),
+                Err(_) => return Err(Status::unavailable("http/2 preface timed out")),
+            },
+            _ = wait_for_drain(goaway.clone()) => return Ok(()),
         }
     };
     // Keep in-flight RPCs attributed to a live socket through shutdown.
