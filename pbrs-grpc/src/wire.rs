@@ -227,15 +227,13 @@ mod tests {
         assert_eq!(select_outbound_codec(Some(true), false, gzip), gzip);
         assert_eq!(select_outbound_codec(None, false, gzip), None);
         assert_eq!(select_outbound_codec(Some(false), true, gzip), None);
-        // Mixed stream: set_compress(true) advertises gzip and must not rewrite
-        // identity send() frames. Overlay still fills those when the envelope
-        // is unset; set_compress(false) opts that fill out.
-        assert_eq!(select_stream_codec(true, Some(true), false, gzip), gzip);
-        assert_eq!(select_stream_codec(false, Some(true), false, gzip), None);
-        assert_eq!(select_stream_codec(false, None, true, gzip), gzip);
-        assert_eq!(select_stream_codec(false, Some(false), true, gzip), None);
-        assert_eq!(select_stream_codec(true, Some(false), true, gzip), gzip);
-        assert_eq!(select_stream_codec(true, Some(true), true, None), None);
+        // A per-message request cannot change headers that were already sent.
+        assert_eq!(select_stream_codec(true, false, None), None);
+        assert_eq!(select_stream_codec(true, true, None), None);
+        assert_eq!(select_stream_codec(false, true, None), None);
+        assert_eq!(select_stream_codec(true, false, gzip), gzip);
+        assert_eq!(select_stream_codec(false, false, gzip), None);
+        assert_eq!(select_stream_codec(false, true, gzip), gzip);
         // Negotiation prefers the configured coding and falls back.
         assert_eq!(
             preferred_codec(

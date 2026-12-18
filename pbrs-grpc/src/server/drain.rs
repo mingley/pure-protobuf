@@ -528,17 +528,17 @@ impl ResponseWriter {
             #[cfg(feature = "grpc-web")]
             let drained = match &mut web {
                 Some((mode, text)) if mode.is_text() => {
-                    self.drain_to_web_text(&mut stream, &mut send, *mode, text, compress, labels)
+                    self.drain_to_web_text(&mut stream, &mut send, *mode, text, codec, labels)
                         .await
                 }
                 _ => {
-                    self.drain_to_wire(&mut stream, &mut send, compress, labels, web.is_some())
+                    self.drain_to_wire(&mut stream, &mut send, codec, labels, web.is_some())
                         .await
                 }
             };
             #[cfg(not(feature = "grpc-web"))]
             let drained = self
-                .drain_to_wire(&mut stream, &mut send, compress, labels, false)
+                .drain_to_wire(&mut stream, &mut send, codec, labels, false)
                 .await;
             let mut status = match drained {
                 Ok(()) => Status::ok(),
@@ -628,7 +628,7 @@ impl ResponseWriter {
         send: &mut backend::SendStream,
         web: crate::web::Mode,
         text: &mut crate::web::TextEncoder,
-        envelope: Option<bool>,
+        advertised: Option<CompressionAlgorithm>,
         call_labels: &CallLabels<'_>,
     ) -> Result<(), DrainError> {
         let call = &self.call;
@@ -649,8 +649,7 @@ impl ResponseWriter {
                 Ok(None) => break,
                 Err(status) => return Err(DrainError::Producer(status)),
             };
-            let codec =
-                select_stream_codec(item.compressed, envelope, self.prefer_gzip, self.negotiated);
+            let codec = select_stream_codec(item.compressed, self.prefer_gzip, advertised);
             let frame = encode_msg(&item.message, codec, wire.limits, wire.gzip_level)
                 .map_err(DrainError::Producer)?;
             let permit = self
@@ -682,13 +681,13 @@ impl ResponseWriter {
         &self,
         stream: &mut Streaming<Resp>,
         send: &mut backend::SendStream,
-        envelope: Option<bool>,
+        advertised: Option<CompressionAlgorithm>,
         call_labels: &CallLabels<'_>,
         web: bool,
     ) -> Result<(), DrainError> {
         let call = &self.call;
         let mut wire = self.wire;
-        wire.send_codec = self.negotiated.unwrap_or_default();
+        wire.send_codec = advertised.unwrap_or_default();
         let mut batch = OutBatch::new(wire);
         if let Some(tap) = &self.binlog {
             batch.set_tap(tap.clone());
@@ -746,13 +745,9 @@ impl ResponseWriter {
                             .await;
                         }
                     };
-                    item.compressed = select_stream_codec(
-                        item.compressed,
-                        envelope,
-                        self.prefer_gzip,
-                        self.negotiated,
-                    )
-                    .is_some();
+                    item.compressed =
+                        select_stream_codec(item.compressed, self.prefer_gzip, advertised)
+                            .is_some();
                     let encoded_len = item.message.encoded_len();
                     let frame_len = match checked_budget_frame_len(encoded_len, wire.limits) {
                         Ok(len) => len,

@@ -647,31 +647,15 @@ pub(crate) fn select_outbound_codec(
     negotiated.filter(|_| handler.unwrap_or(send))
 }
 
-/// Per-message Compressed-Flag on a server stream.
-///
-/// `send_compressed` (`framed`) stays compressed when the peer accepts the
-/// negotiated coding. Identity `send` frames follow the overlay unless the
-/// envelope opted out with [`crate::Response::set_compress`]`(false)`.
-/// [`crate::Response::set_compress`]`(true)` advertises the negotiated
-/// `grpc-encoding` and does not rewrite identity frames, so a mixed stream
-/// keeps both flags.
+/// Only a codec already advertised in the response headers can be used.
+/// An explicit opt-in on the response allows a mixed stream when the
+/// server default is off.
 pub(crate) fn select_stream_codec(
     framed: bool,
-    envelope: Option<bool>,
     send: bool,
-    negotiated: Option<CompressionAlgorithm>,
+    advertised: Option<CompressionAlgorithm>,
 ) -> Option<CompressionAlgorithm> {
-    select_outbound_codec(
-        if framed {
-            Some(true)
-        } else if envelope == Some(false) {
-            Some(false)
-        } else {
-            None
-        },
-        send,
-        negotiated,
-    )
+    advertised.filter(|_| framed || send)
 }
 
 /// How [`check_request`] turns a request away.

@@ -135,6 +135,211 @@ impl Greeter for Echo {
     }
 }
 
+async fn read_wire(body: &mut h2::RecvStream) -> bytes::BytesMut {
+    let mut wire = bytes::BytesMut::new();
+    while let Some(chunk) = bounded(body.data()).await {
+        let chunk = chunk.expect("DATA");
+        wire.extend_from_slice(&chunk);
+        body.flow_control()
+            .release_capacity(chunk.len())
+            .expect("credit");
+    }
+    wire
+}
+
+fn check_messages(wire: &mut bytes::BytesMut, flags: &[bool], codec: CompressionAlgorithm) {
+    for &flag in flags {
+        let frame = pbrs_grpc::codec::pop(wire)
+            .expect("frame")
+            .expect("message");
+        assert_eq!(frame.compressed, flag, "expected flags {flags:?}");
+        if flag {
+            assert_eq!(
+                codec.decode(&frame.payload).expect("decode message"),
+                MESSAGE
+            );
+        } else {
+            assert_eq!(frame.payload, MESSAGE);
+        }
+    }
+}
+
+struct MixedReplies(Option<bool>);
+
+impl pbrs_grpc::Service for MixedReplies {
+    const NAME: &'static str = "helloworld.Greeter";
+
+    async fn call(&self, rpc: pbrs_grpc::Rpc) {
+        let preference = self.0;
+        rpc.server_streaming(move |_: Request<HelloRequest>| async move {
+            let (send, stream) = Streaming::channel(2);
+            send.send(Echo::reply().into_inner()).await?;
+            send.send_compressed(Echo::reply().into_inner()).await?;
+            send.close();
+            let mut response = Response::new(stream);
+            if let Some(preference) = preference {
+                response.set_compress(preference);
+            }
+            Ok::<_, Status>(response)
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn response_stream_flags_require_an_advertised_encoding() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    for (default, preference, accepts, flags) in [
+        (false, None, "deflate", [false, false]),
+        (true, Some(false), "deflate", [false, false]),
+        (true, None, "deflate", [true, true]),
+        (true, Some(true), "deflate", [true, true]),
+        // Explicit opt-in advertises a coding for a mixed stream.
+        (false, Some(true), "deflate", [false, true]),
+        (true, Some(true), "identity", [false, false]),
+    ] {
+        let (client, server) = tokio::io::duplex(64 * 1024);
+        let server = tokio::spawn(async move {
+            let service = Server::new(MixedReplies(preference));
+            let service = if default {
+                service.send_compressed()
+            } else {
+                service
+            };
+            service.serve_connection(server).await.expect("server");
+        });
+        let (mut sender, connection) = bounded(h2::client::handshake(client))
+            .await
+            .expect("raw client handshake");
+        let driver = tokio::spawn(connection);
+        let content_types = if cfg!(feature = "grpc-web") {
+            &[
+                "application/grpc",
+                "application/grpc-web",
+                "application/grpc-web-text",
+            ][..]
+        } else {
+            &["application/grpc"][..]
+        };
+        for &content_type in content_types {
+            let text = content_type.ends_with("-text");
+            let request = http::Request::builder()
+                .method(Method::POST)
+                .uri(format!("http://localhost{SERVER_STREAM}"))
+                .header("content-type", content_type)
+                .header("grpc-accept-encoding", accepts)
+                .header("te", "trailers")
+                .body(())
+                .expect("request");
+            sender = bounded(sender.ready()).await.expect("raw client ready");
+            let (response, mut send) = sender.send_request(request, false).expect("headers");
+            let mut message = frame(false, None);
+            if text {
+                message = STANDARD.encode(message).into();
+            }
+            send.send_data(message, true).expect("request DATA");
+            let response = bounded(response).await.expect("response");
+            let encoding = response
+                .headers()
+                .get("grpc-encoding")
+                .map(|value| value.as_bytes());
+            assert_eq!(encoding, flags.contains(&true).then_some(&b"deflate"[..]));
+            let mut body = response.into_body();
+            let mut wire = read_wire(&mut body).await;
+            if text {
+                wire = STANDARD.decode(wire).expect("base64").as_slice().into();
+            }
+            check_messages(&mut wire, &flags, CompressionAlgorithm::Deflate);
+            if content_type == "application/grpc" {
+                assert!(wire.is_empty());
+                let trailers = bounded(body.trailers())
+                    .await
+                    .expect("trailers")
+                    .expect("status");
+                assert_eq!(trailers["grpc-status"], "0");
+            } else {
+                assert_eq!(wire[0], 0x80);
+                assert_eq!(&wire[5..], b"grpc-status: 0\r\n");
+            }
+        }
+        driver.abort();
+        server.abort();
+    }
+}
+
+#[tokio::test]
+async fn upload_flags_require_an_advertised_encoding() {
+    for path in [CLIENT_STREAM, BIDI] {
+        for enabled in [false, true] {
+            let (client, server) = tokio::io::duplex(64 * 1024);
+            let (channel, peer) = bounded(async {
+                tokio::join!(
+                    Channel::from_io(client, "localhost"),
+                    h2::server::handshake(server)
+                )
+            })
+            .await;
+            let mut peer = peer.expect("peer handshake");
+            let channel = channel.expect("channel").send_compressed();
+            let mut request = Request::new(());
+            request.set_compress(enabled);
+            let (mut sender, call) = if path == CLIENT_STREAM {
+                let (sender, call) =
+                    channel.client_streaming::<HelloRequest, HelloReply>(path, request);
+                (sender, tokio::spawn(async move { call.await.map(drop) }))
+            } else {
+                let (sender, call) = channel.bidi::<HelloRequest, HelloReply>(path, request);
+                (sender, tokio::spawn(async move { call.await.map(drop) }))
+            };
+            let message = || {
+                let mut message = HelloRequest::new();
+                message.set_name("hello");
+                message
+            };
+            sender.set_compress(false);
+            bounded(sender.send(message())).await.expect("plain");
+            bounded(sender.send_compressed(message()))
+                .await
+                .expect("explicit");
+            let mut clone = sender.clone();
+            clone.set_compress(true);
+            bounded(clone.send(message())).await.expect("cloned sender");
+            clone.close();
+            sender.close();
+            let (request, mut reply) = bounded(peer.accept())
+                .await
+                .expect("request")
+                .expect("headers");
+            let driver = tokio::spawn(async move {
+                let _ = peer.accept().await;
+            });
+            let encoding = request
+                .headers()
+                .get("grpc-encoding")
+                .map(|value| value.as_bytes());
+            assert_eq!(encoding, enabled.then_some(&b"gzip"[..]));
+            let mut body = request.into_body();
+            let mut wire = read_wire(&mut body).await;
+            check_messages(
+                &mut wire,
+                &[false, enabled, enabled],
+                CompressionAlgorithm::Gzip,
+            );
+            assert!(wire.is_empty());
+            let response = http::Response::builder()
+                .header("content-type", "application/grpc")
+                .header("grpc-status", "10")
+                .body(())
+                .expect("response");
+            reply.send_response(response, true).expect("trailers");
+            let result = bounded(call).await.expect("call task");
+            assert_eq!(result.expect_err("fixture status").code(), Code::Aborted);
+            driver.abort();
+        }
+    }
+}
+
 #[tokio::test]
 async fn server_checks_compressed_request_flags_for_every_call_shape() {
     let (client, server) = tokio::io::duplex(64 * 1024);

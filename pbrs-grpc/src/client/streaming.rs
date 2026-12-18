@@ -2042,7 +2042,7 @@ impl super::Channel {
     {
         self.client_streaming_with_input(path, req, true, |wire, compress| {
             let (tx, rx) = Streaming::channel(self.local.config.stream_buffer_size());
-            (tx.with_limits(wire.limits).with_compress(compress), rx)
+            (tx.for_upload(wire.limits, compress), rx)
         })
     }
 
@@ -2453,7 +2453,7 @@ impl super::Channel {
     {
         self.bidi_with_input(path, req, true, |wire, compress| {
             let (tx, rx) = Streaming::channel(self.local.config.stream_buffer_size());
-            (tx.with_limits(wire.limits).with_compress(compress), rx)
+            (tx.for_upload(wire.limits, compress), rx)
         })
     }
 

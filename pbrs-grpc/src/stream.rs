@@ -16,16 +16,16 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use tokio::sync::{mpsc, watch};
 
-/// A message plus the gRPC Compressed-Flag its frame carried.
+/// A message and its per-message compression flag.
 ///
-/// Most code ignores the flag and uses [`Streaming::message`] /
-/// [`StreamSender::send`]. Reach for [`Framed`] when a per-message
-/// compression decision matters, as in the official interop suite.
+/// On receive, this records the flag that arrived on the wire. On send,
+/// [`StreamSender::send_framed`] requests compression within the stream's
+/// advertised encoding.
 #[derive(Clone, Debug)]
 pub struct Framed<T> {
     /// The protobuf message.
     pub message: T,
-    /// Whether the frame's Compressed-Flag was set.
+    /// Whether this message used compression or requests it on send.
     pub compressed: bool,
 }
 
@@ -412,6 +412,7 @@ impl<T> Streaming<T> {
                 tx,
                 limits: MessageLimits::unlimited(),
                 compress: false,
+                allow_compression: true,
             },
             Self::new(Source::Channel(rx)),
         )
@@ -862,56 +863,55 @@ impl<T> FusedStream for Streaming<T> {
 
 /// The write half of a message stream.
 ///
-/// Dropping the last sender half-closes the stream cleanly; use
-/// [`Self::fail`] to end it with an error status instead. [`Clone`] shares
-/// the stream: it stays open until every clone is dropped.
-/// [`Self::close`] consumes this handle only.
+/// Clones share the queue and have separate compression preferences.
+/// Dropping the last sender closes the stream cleanly. [`Self::close`]
+/// consumes one handle and [`Self::fail`] queues an error.
+///
+/// An RPC can only compress messages when its headers advertise a
+/// `grpc-encoding`. Enable it on the [request](crate::Request::set_compress)
+/// before opening an upload, or on the [response](crate::Response::set_compress)
+/// before returning a stream. The server selects an encoding the client
+/// accepts. Without an advertised encoding, messages stay uncompressed.
 pub struct StreamSender<T> {
     tx: mpsc::Sender<Item<T>>,
     limits: MessageLimits,
     compress: bool,
+    allow_compression: bool,
 }
 
-/// [`Clone`] shares the stream. The stream stays open until every clone is
-/// dropped. Compress intent is per handle: cloning then
-/// [`StreamSender::set_compress`] does not change the original.
 impl<T> Clone for StreamSender<T> {
     fn clone(&self) -> Self {
         Self {
             tx: self.tx.clone(),
             limits: self.limits,
             compress: self.compress,
+            allow_compression: self.allow_compression,
         }
     }
 }
 
 impl<T> StreamSender<T> {
-    /// Enforce `limits` on every subsequent [`Self::send`].
-    pub(crate) fn with_limits(mut self, limits: MessageLimits) -> Self {
+    pub(crate) fn for_upload(mut self, limits: MessageLimits, advertised: bool) -> Self {
         self.limits = limits;
+        self.compress = advertised;
+        self.allow_compression = advertised;
         self
     }
 
-    pub(crate) fn with_compress(mut self, compress: bool) -> Self {
-        self.compress = compress;
-        self
-    }
-
-    /// Whether [`Self::send`] will gzip.
+    /// Whether this handle requests compression for [`Self::send`].
     ///
-    /// Set by [`crate::Channel::send_compressed`] when this sender was opened
-    /// from a channel, by [`crate::Request::set_compress`] on that RPC, or by
-    /// a client interceptor's [`crate::Outgoing::set_compress`]. Overlays and
-    /// interceptors run before the sender is returned.
+    /// An upload inherits the request setting after channel defaults and
+    /// client interceptors run. Server response compression can also come
+    /// from [`crate::Server::send_compressed`].
     #[must_use]
     pub fn compress(&self) -> bool {
         self.compress
     }
 
-    /// gzip subsequent [`Self::send`] payloads.
+    /// Change this handle's preference for future [`Self::send`] calls.
     ///
-    /// Does not change already-queued messages. [`Self::send_compressed`]
-    /// still gzips a single message regardless of this flag.
+    /// Queued messages, other handles and the stream's advertised
+    /// encoding are unaffected.
     pub fn set_compress(&mut self, compress: bool) {
         self.compress = compress;
     }
@@ -920,11 +920,6 @@ impl<T> StreamSender<T> {
     ///
     /// `Ok(())` means the queue accepted the message. Encoding and transmission
     /// can still fail. Use the call or response stream to check the RPC outcome.
-    ///
-    /// Uncompressed unless this sender was built with channel-wide gzip
-    /// ([`crate::ChannelConfig::send_compressed`]), the request called
-    /// [`crate::Request::set_compress`], or a client interceptor set
-    /// [`crate::Outgoing::set_compress`].
     ///
     /// If the queue closes while a write is waiting, that write returns
     /// [`crate::Code::Cancelled`]. A client response decoder can cause
@@ -942,8 +937,9 @@ impl<T> StreamSender<T> {
         })
     }
 
-    /// Queue one gzip-compressed message (Compressed-Flag 1).
+    /// Request compression for one message, regardless of [`Self::compress`].
     ///
+    /// The stream must already advertise an encoding to use compression.
     pub fn send_compressed(&self, message: T) -> impl Future<Output = Result<(), Status>>
     where
         T: CodecMessage,
@@ -951,12 +947,15 @@ impl<T> StreamSender<T> {
         self.send_framed(Framed::compressed(message))
     }
 
-    /// Queue a message with an explicit Compressed-Flag.
+    /// Queue a message with an explicit compression preference.
+    ///
+    /// On a response stream, the server default also applies to ordinary
+    /// messages. For mixed replies, see [`crate::Response::set_compress`].
     ///
     /// An oversize message fails this send with [`crate::Code::ResourceExhausted`]
     /// and, on a server response producer, ends the stream with that status
     /// so a handler that ignores the error cannot ship OK trailers.
-    pub async fn send_framed(&self, item: Framed<T>) -> Result<(), Status>
+    pub async fn send_framed(&self, mut item: Framed<T>) -> Result<(), Status>
     where
         T: CodecMessage,
     {
@@ -976,6 +975,9 @@ impl<T> StreamSender<T> {
             }
             return Err(status);
         }
+        // Upload headers are fixed at call creation. Normalize before
+        // queueing so retries and the first write see the same flags.
+        item.compressed &= self.allow_compression;
         permit.map_err(|_| Status::cancelled())?.send(Ok(item));
         Ok(())
     }
@@ -1329,7 +1331,7 @@ mod tests {
         tx.send(reply("full")).await.expect("first slot");
         let limited = tx
             .clone()
-            .with_limits(crate::MessageLimits::new().with_max_encoding(0));
+            .for_upload(crate::MessageLimits::new().with_max_encoding(0), false);
         let mut valid = std::pin::pin!(tx.send(reply("queued")));
         let mut oversized = std::pin::pin!(limited.send(reply("oversized")));
         let mut cx = Context::from_waker(Waker::noop());
