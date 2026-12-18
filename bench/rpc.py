@@ -16,7 +16,7 @@ def measure(run, options, directory, client, server, binary, shape, messages, bl
                 payload_bytes=1024, connections=1, in_flight=8, compression="identity",
                 tls=False, repeat=block)
     n = 256 if messages == 128 else 1024
-    counts = [n, 2 * n] if options.allocation_counts else [16 * n]
+    counts = [n, 2 * n] if options.allocation_counts else [options.calls or 16 * n]
     totals = {}
     for count in reversed(counts) if block % 2 else counts:
         options.rpc_count = count
@@ -43,12 +43,19 @@ def main():
     parser.add_argument("output", type=Path, help="new directory for endpoint logs and samples.csv")
     parser.add_argument("--before", type=Path, help="also measure a previous native server")
     parser.add_argument("--allocations", action="store_true", help="use separate allocation-counts builds")
+    parser.add_argument("--replies", type=int, choices=[n for _, n in SHAPES],
+                        help="limit the run to one response count (1 selects unary)")
+    parser.add_argument("--calls", type=int, help="calls per timing block")
     args = parser.parse_args()
+    if args.calls is not None and (args.allocations or not 1 <= args.calls <= 1_000_000):
+        parser.error("--calls requires a timing run and 1 to 1,000,000 calls")
     current = args.binary.resolve(strict=True)
     baseline = args.before.resolve(strict=True) if args.before else None
     run = runpy.run_path(str(ROOT / "scripts/grpc-load-smoke.py"))["run_cell"]
-    options = SimpleNamespace(duration=30, allocation_counts=args.allocations)
     # Use one fixed client binary across server swaps, even across revisions.
+    client_binary = baseline if args.allocations and baseline else current
+    options = SimpleNamespace(duration=30, allocation_counts=args.allocations,
+                              calls=args.calls, binary=client_binary)
     arms = [("native", "native", current), ("native", "tonic", current)]
     if baseline:
         arms.insert(0, ("native", "before", baseline))
@@ -65,10 +72,11 @@ def main():
             if block % 2:
                 order.reverse()
             for shape, messages in SHAPES:
+                if args.replies is not None and messages != args.replies:
+                    continue
                 for client, server, binary in order:
                     directory = args.output / f"{block}-{messages}-{client}-{server}"
                     directory.mkdir()
-                    options.binary = baseline if args.allocations and baseline else current
                     transport = "native" if server == "before" else server
                     result = measure(run, options, directory, client, transport, binary, shape, messages, block)
                     row = dict(block=block, replies=messages, client=client, server=server, **result)
