@@ -81,6 +81,8 @@ codegen = ["std", "reflect"]
 conformance = ["std", "json", "reflect", "text"]
 # Runtime descriptor pool and DynamicMessage.
 reflect = ["std"]
+# Explicit string extension validation for Google's generated Rust bindings.
+rust-out-extensions = ["std"]
 # ProtoJSON support for DynamicMessage and generated field-wise helpers.
 json = ["std", "reflect", "dep:serde", "dep:serde_json"]
 # Text-format support for DynamicMessage and generated field-wise helpers.

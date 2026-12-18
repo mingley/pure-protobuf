@@ -149,7 +149,7 @@ fn decode_into(
     while pos < buf.len() {
         let (num, wire) = decode_tag(buf, &mut pos)?;
         let Some((idx, f)) = table.field_for_decode(num, &mut dense_prefix) else {
-            capture_unknown_into(data, buf, &mut pos, num, wire, depth)?;
+            capture_unknown_into(data, Some(table), buf, &mut pos, num, wire, depth)?;
             continue;
         };
         decode_field(data, idx, f, buf, &mut pos, wire, context, depth)?;
@@ -183,7 +183,7 @@ fn decode_group_into(
         if let Some((index, field)) = table.and_then(|table| table.field_by_number(num)) {
             decode_field(data, index, field, buf, pos, wire, context, depth)?;
         } else if table.is_some() {
-            capture_unknown_into(data, buf, pos, num, wire, depth)?;
+            capture_unknown_into(data, table, buf, pos, num, wire, depth)?;
         } else {
             // A null MiniTable is an inert child, as for LEN messages. Discard
             // its payload while still validating the group's wire framing.
@@ -192,15 +192,28 @@ fn decode_group_into(
     }
 }
 
+// Only an absent field can be an extension. Pass None for an incompatible
+// wire type on a declared field, even if its number was registered.
 fn capture_unknown_into(
     data: *mut MsgData,
+    extendee: Option<&super::MiniTable>,
     buf: &[u8],
     pos: &mut usize,
     number: u32,
     wire: u32,
     depth: u32,
 ) -> Result<(), ParseError> {
-    let field = capture_unknown_with_depth(buf, pos, number, wire, depth)?;
+    let field = match (wire, extendee) {
+        #[cfg(feature = "rust-out-extensions")]
+        (WIRE_LEN, Some(table)) => {
+            let verify = super::extension::verifies_utf8(table, number);
+            UnknownField::LengthDelimited {
+                number,
+                value: read_string_bytes(buf, pos, verify)?.to_vec(),
+            }
+        }
+        _ => capture_unknown_with_depth(buf, pos, number, wire, depth)?,
+    };
     // SAFETY: parsing has exclusive access to this live message. Store the
     // owned field only after its complete wire frame has been validated.
     unsafe { (*data).unknown.fields.push(field) };
@@ -334,7 +347,7 @@ fn decode_field(
     // An incompatible known-field tag is unknown wire data. Preserve it before
     // creating a collection or changing a oneof's active case/presence.
     if wire != expected_wire && !(f.repeated && packable && wire == WIRE_LEN) {
-        capture_unknown_into(data, buf, pos, f.number, wire, depth)?;
+        capture_unknown_into(data, None, buf, pos, f.number, wire, depth)?;
         return Ok(());
     }
     if f.is_map {

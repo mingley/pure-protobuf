@@ -10,5 +10,11 @@ publish = false
 [dependencies]
 protobuf = { package = "pbrs", path = "../..", default-features = false }
 
+[features]
+registered-extensions = ["protobuf/rust-out-extensions", "dep:protobuf"]
+
+[build-dependencies]
+protobuf = { package = "pbrs", path = "../..", default-features = false, features = ["reflect"], optional = true }
+
 [profile.dev]
 debug = 0

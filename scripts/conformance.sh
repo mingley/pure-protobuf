@@ -5,8 +5,8 @@
 set -euo pipefail
 TESTEE=native
 if (( $# )); then
-  if [[ $# != 2 || $1 != --testee || ( $2 != native && $2 != rust-out ) ]]; then
-    echo 'usage: scripts/conformance.sh [--testee native|rust-out]' >&2
+  if [[ $# != 2 || $1 != --testee || ( $2 != native && $2 != rust-out && $2 != rust-out-registered ) ]]; then
+    echo 'usage: scripts/conformance.sh [--testee native|rust-out|rust-out-registered]' >&2
     exit 2
   fi
   TESTEE="$2"
@@ -17,11 +17,14 @@ MANIFEST="$ROOT/Cargo.toml"
 TARGET=conformance
 DEFAULT_OUT="$ROOT/target/conformance-out"
 CARGO_ARGS=(--release)
-if [[ $TESTEE == rust-out ]]; then
+if [[ $TESTEE == rust-out || $TESTEE == rust-out-registered ]]; then
   MANIFEST="$ROOT/tests/rust_out_conformance/Cargo.toml"
   TARGET=conformance-rust-out
-  DEFAULT_OUT="$ROOT/target/conformance-rust-out"
+  DEFAULT_OUT="$ROOT/target/conformance-$TESTEE"
   CARGO_ARGS=(--locked)
+  if [[ $TESTEE == rust-out-registered ]]; then
+    CARGO_ARGS+=(--features registered-extensions)
+  fi
 fi
 OUT="${CONFORMANCE_OUTPUT_DIR:-$DEFAULT_OUT}"
 OUT_REQ1="$OUT/required_1"

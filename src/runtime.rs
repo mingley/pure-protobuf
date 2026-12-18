@@ -19,6 +19,8 @@ pub use array::InnerRepeatedMut;
 pub use array::empty_array;
 pub use extension::ExtensionRegistryPtr;
 pub use extension::MiniTableExtensionPtr;
+#[cfg(feature = "rust-out-extensions")]
+pub use extension::RustOutUtf8Extensions;
 pub use layout::ChildMutPtr;
 pub use layout::FieldKind;
 pub use layout::MessageMutInner;

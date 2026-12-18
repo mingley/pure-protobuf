@@ -1,10 +1,104 @@
-#![allow(
-    clippy::unimplemented,
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "null MiniTable/MessagePtr is a rust_out kernel invariant, not a user Result"
-)]
-
 pub type MiniTableExtensionPtr = *const ();
-
 pub type ExtensionRegistryPtr = *const ();
+
+#[cfg(feature = "rust-out-extensions")]
+mod utf8 {
+    use super::super::{AssociatedMiniTable, MiniTable, MiniTablePtr};
+    use std::collections::BTreeMap;
+    use std::sync::OnceLock;
+
+    type TableFor = fn() -> MiniTablePtr;
+
+    static REGISTRY: OnceLock<RustOutUtf8Extensions> = OnceLock::new();
+
+    /// UTF-8 policies for string extensions of Google's `protoc --rust_out` types.
+    ///
+    /// Public protoc 35.1 and 36.1 emit the file descriptor separately from
+    /// the message MiniTable. A string extension therefore looks like an
+    /// unknown byte sequence to the generated parser. Register every string
+    /// extension with UTF-8 validation enabled, including repeated extensions.
+    /// Bytes, unchecked strings and other unknown fields need no registration.
+    ///
+    /// This adds validation only. Valid extensions retain the same wire
+    /// storage as unknown fields. No typed extension accessors are generated.
+    /// Native pbrs bindings and dynamic messages use their own decoders.
+    ///
+    /// Libraries can add entries to a shared builder. The executable should
+    /// install it once, before parsing any messages or starting worker threads.
+    ///
+    /// ```no_run
+    /// use pbrs::{Message, RustOutUtf8Extensions, runtime::AssociatedMiniTable};
+    ///
+    /// fn initialize<Host: Message + AssociatedMiniTable>(
+    ///     verified_tags: &[u32],
+    /// ) -> Result<(), &'static str> {
+    ///     let mut registry = RustOutUtf8Extensions::default();
+    ///     for &number in verified_tags {
+    ///         registry.register::<Host>(number)?;
+    ///     }
+    ///     registry.install()
+    /// }
+    /// ```
+    #[derive(Debug, Default)]
+    pub struct RustOutUtf8Extensions {
+        // Store the generated OnceLock getters, never addresses borrowed
+        // from a potentially short-lived table. Order each bucket by the
+        // identity of the generated table. Even a common tag needs only a
+        // binary search. No registered pointer is dereferenced.
+        by_number: BTreeMap<u32, Vec<TableFor>>,
+    }
+
+    impl RustOutUtf8Extensions {
+        /// Mark an extension of `M` as a verified string. Use the declaring
+        /// schema's UTF-8 policy and the extended message's generated type.
+        /// Use the exact generated type that will be parsed. Separately
+        /// generated copies of a schema have distinct MiniTables.
+        /// Repeated registration of the same pair is harmless. Declared
+        /// fields always take precedence over extension registrations.
+        pub fn register<M: crate::Message + AssociatedMiniTable>(
+            &mut self,
+            number: u32,
+        ) -> Result<(), &'static str> {
+            if number == 0
+                || number > crate::wire::MAX_FIELD_NUMBER
+                || (19_000..=19_999).contains(&number)
+            {
+                return Err("invalid extension field number");
+            }
+            let table = M::mini_table().0;
+            if table.is_null() {
+                return Err("missing extendee MiniTable");
+            }
+            let hosts = self.by_number.entry(number).or_default();
+            if let Err(index) = hosts.binary_search_by_key(&table, |get| get().0) {
+                hosts.insert(index, M::mini_table);
+            }
+            Ok(())
+        }
+
+        /// Publish the complete registry. The first lookup freezes the policy
+        /// even if empty, so later merges never reinterpret an earlier parse.
+        pub fn install(self) -> Result<(), &'static str> {
+            REGISTRY
+                .set(self)
+                .map_err(|_| "extension policies already in use")
+        }
+    }
+
+    pub(crate) fn verifies_utf8(table: &MiniTable, number: u32) -> bool {
+        REGISTRY
+            .get_or_init(RustOutUtf8Extensions::default)
+            .by_number
+            .get(&number)
+            .is_some_and(|hosts| {
+                hosts
+                    .binary_search_by_key(&std::ptr::from_ref(table), |get| get().0)
+                    .is_ok()
+            })
+    }
+}
+
+#[cfg(feature = "rust-out-extensions")]
+pub use utf8::RustOutUtf8Extensions;
+#[cfg(feature = "rust-out-extensions")]
+pub(crate) use utf8::verifies_utf8;

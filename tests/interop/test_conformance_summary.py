@@ -184,8 +184,11 @@ printf '%s\\n' "$binary" >> fixture-runs
         crate = self.root / "tests/rust_out_conformance"
         (crate / "src").mkdir(parents=True)
         (crate / "Cargo.toml").write_text(
-            '[workspace]\n[package]\nname="conformance-rust-out"\nversion="0.0.0"\nedition="2021"\n')
-        (crate / "src/main.rs").write_text('fn main() { println!("generated"); }\n')
+            '[workspace]\n[package]\nname="conformance-rust-out"\nversion="0.0.0"\nedition="2021"\n'
+            '[features]\nregistered-extensions=[]\n')
+        (crate / "src/main.rs").write_text(
+            'fn main() { println!("{}", if cfg!(feature="registered-extensions") '
+            '{ "registered" } else { "generated" }); }\n')
         subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=crate, env=self.env, check=True)
         self.env["CARGO_TARGET_DIR"] = str(self.root / "separate target")
         result = self.qualify("--testee", "rust-out")
@@ -196,6 +199,15 @@ printf '%s\\n' "$binary" >> fixture-runs
         summary = self.root / "target/conformance-rust-out/summary.json"
         self.assertEqual(json.loads(summary.read_bytes())["testee"], "rust-out")
         self.assertEqual(json.loads(before)["testee"], "native")
+
+        stock = summary.read_bytes()
+        result = self.qualify("--testee", "rust-out-registered")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual((self.root / "fixture-output").read_text().splitlines(),
+                         ["current"] * 3 + ["generated"] * 3 + ["registered"] * 3)
+        registered = self.root / "target/conformance-rust-out-registered/summary.json"
+        self.assertEqual(json.loads(registered.read_bytes())["testee"], "rust-out-registered")
+        self.assertEqual(summary.read_bytes(), stock)
 
         # A missing generated testee must never fall back to the native one.
         runs = (self.root / "fixture-runs").read_bytes()

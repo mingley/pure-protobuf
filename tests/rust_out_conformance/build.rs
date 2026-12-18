@@ -85,6 +85,61 @@ fn main() {
             "#[allow(nonstandard_style, unused, clippy::all)] #[path = {entry:?}] mod {module};\n"
         ));
     }
+    #[cfg(feature = "registered-extensions")]
+    add_extension_policies(&mut modules, upstream, &out, Path::new(&protoc));
     #[expect(clippy::disallowed_methods, reason = "synchronous Cargo build script")]
     fs::write(out.join("modules.rs"), modules).unwrap();
+}
+
+// Public rust_out emits extension declarations in the serialized file
+// descriptor only. Bind their UTF-8 policies to the same generated Rust types.
+// The stock build does not enable this companion or depend on reflection.
+#[cfg(feature = "registered-extensions")]
+fn add_extension_policies(modules: &mut String, upstream: &Path, out: &Path, protoc: &Path) {
+    use std::fmt::Write as _;
+
+    let file = out.join("schemas.fds");
+    let status = Command::new(protoc)
+        .arg("-I")
+        .arg(upstream.join("src"))
+        .arg("-I")
+        .arg(upstream)
+        .arg("--include_imports")
+        .arg("--descriptor_set_out")
+        .arg(&file)
+        .args(SCHEMAS.iter().map(|(_, schema)| schema))
+        .status()
+        .unwrap();
+    assert!(status.success(), "cannot read conformance descriptors");
+    #[expect(clippy::disallowed_methods, reason = "synchronous Cargo build script")]
+    let pool =
+        protobuf::DescriptorPool::from_file_descriptor_set(&fs::read(file).unwrap()).unwrap();
+    modules.push_str("fn extension_registry() -> protobuf::RustOutUtf8Extensions {\n");
+    modules.push_str("let mut registry = protobuf::RustOutUtf8Extensions::default();\n");
+    for name in pool.collect_names() {
+        let host = pool.get_message(&name).unwrap();
+        for field in host.fields.values().filter(|field| {
+            field.extension_name.is_some()
+                && field.field_type == protobuf::FieldType::String
+                && field.utf8_validate
+        }) {
+            let (module, _) = SCHEMAS
+                .iter()
+                .find(|(_, input)| *input == host.file_name)
+                .expect("extendee must have a generated module");
+            let package = &pool.get_file(&host.file_name).unwrap().package;
+            assert_eq!(
+                name,
+                format!("{package}.{}", host.name),
+                "expected a top-level extendee"
+            );
+            writeln!(
+                modules,
+                "registry.register::<crate::{module}::{}>({}).unwrap();",
+                host.name, field.number
+            )
+            .unwrap();
+        }
+    }
+    modules.push_str("registry\n}\n");
 }

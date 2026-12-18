@@ -85,6 +85,8 @@ pub use crate::proxied::{
     AsMut, AsView, IntoMut, IntoProxied, IntoView, Mut, MutProxied, Proxied, View,
 };
 pub use crate::repeated::{ProtoPut, Repeated, RepeatedIter, RepeatedMut, RepeatedView, Singular};
+#[cfg(feature = "rust-out-extensions")]
+pub use crate::runtime::RustOutUtf8Extensions;
 pub use crate::string::{ProtoBytes, ProtoStr, ProtoString, Utf8Error};
 pub use crate::tree_map::{TreeMap, TreeMapMut, TreeMapView, TreeMapViewIter};
 pub use crate::wire::{UnknownFields, WireOut};

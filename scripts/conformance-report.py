@@ -127,7 +127,7 @@ def main() -> int:
     parser.add_argument("timestamp")
     parser.add_argument("edition")
     parser.add_argument("dirty", choices=("0", "1"))
-    parser.add_argument("--testee", choices=("native", "rust-out"), default="native")
+    parser.add_argument("--testee", choices=("native", "rust-out", "rust-out-registered"), default="native")
     args = parser.parse_args()
     summary = build_summary(
         args.out_dir, args.pin, args.sha, args.commit, args.timestamp,

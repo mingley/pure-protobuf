@@ -1436,3 +1436,12 @@ fn repeated_byte_runs_canonicalize_wide_tags_and_retain_only_complete_values() {
         assert_eq!(message.serialized_len(), expected.len());
     }
 }
+
+#[cfg(feature = "rust-out-extensions")]
+#[test]
+fn unregistered_unknown_bytes_freeze_extension_policy() {
+    let wire = len_field(300, &[0xff]);
+    let parsed = Fixture::parse(&wire).unwrap();
+    assert_eq!(parsed.serialize().unwrap(), wire);
+    assert!(pbrs::RustOutUtf8Extensions::default().install().is_err());
+}
