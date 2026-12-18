@@ -463,15 +463,10 @@ impl RecvStream {
         cx: &mut Context<'_>,
         rest: &mut std::collections::VecDeque<Bytes>,
     ) -> Poll<Option<Result<Bytes, Error>>> {
-        let before = rest.len();
         match self.inner.poll_data_batch_released(cx, rest) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(None) => Poll::Ready(None),
-            Poll::Ready(Some(Ok(bytes))) => {
-                let mut total = bytes.len();
-                for extra in rest.iter().skip(before) {
-                    total += extra.len();
-                }
+            Poll::Ready(Some(Ok((bytes, total)))) => {
                 self.recorder.record_data(total);
                 Poll::Ready(Some(Ok(bytes)))
             }

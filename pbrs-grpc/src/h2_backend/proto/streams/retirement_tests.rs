@@ -549,6 +549,59 @@ fn padded_received_data_keeps_payload_and_releases_padding_credit() {
     streams.recv_eof(false).unwrap();
 }
 
+#[test]
+fn receive_batch_leaves_oversized_data_queued_with_its_credit() {
+    let (mut streams, mut send, _, mut codec, _) = setup(65_535);
+    let mut settings = frame::Settings::default();
+    settings.set_initial_window_size(Some(256 * 1024));
+    streams.apply_local_settings(&settings).unwrap();
+    streams
+        .set_target_connection_window_size(256 * 1024)
+        .unwrap();
+    complete(&mut streams, &mut codec).unwrap();
+    let id = StreamId::from(1);
+    streams
+        .recv_headers(Box::new(frame::Headers::new(
+            id,
+            frame::Pseudo::response(http::StatusCode::OK),
+            HeaderMap::new(),
+        )))
+        .unwrap();
+    let cx = Context::from_waker(Waker::noop());
+    assert!(matches!(send.opaque.poll_response(&cx), Poll::Ready(Ok(_))));
+
+    let padded = frame::Data::load(
+        frame::Head::new(frame::Kind::Data, 0x8, id),
+        Bytes::from_static(&[2, b'b', 0, 0]),
+    )
+    .unwrap();
+    streams
+        .recv_data(frame::Data::new(id, Bytes::from_static(b"a")))
+        .unwrap();
+    streams.recv_data(padded).unwrap();
+    let large = Bytes::from(vec![7; 65_537]);
+    let mut last = frame::Data::new(id, large.clone());
+    last.set_end_stream(true);
+    streams.recv_data(last).unwrap();
+
+    let mut rest = std::collections::VecDeque::new();
+    assert!(matches!(
+        send.opaque.poll_data_batch_released(&cx, Some(&mut rest)),
+        Poll::Ready(Some(Ok((first, 2)))) if first == b"a"[..]
+    ));
+    assert_eq!(rest.pop_front().unwrap(), b"b"[..]);
+    assert!(rest.is_empty());
+    assert_eq!(send.opaque.used_recv_capacity(), 65_537);
+    assert!(matches!(
+        send.opaque.poll_data_batch_released(&cx, Some(&mut rest)),
+        Poll::Ready(Some(Ok((first, 65_537)))) if first == large
+    ));
+    assert!(rest.is_empty());
+    assert_eq!(send.opaque.used_recv_capacity(), 0);
+    assert!(matches!(send.opaque.poll_data(&cx), Poll::Ready(None)));
+    streams.recv_eof(false).unwrap();
+}
+
 fn accepted_terminal_case(before_headers: bool, trailers: bool) {
     let mut config = engine_config(65_535);
     config.local_next_stream_id = StreamId::from(2);

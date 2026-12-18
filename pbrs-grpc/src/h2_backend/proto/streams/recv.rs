@@ -89,9 +89,22 @@ pub(super) enum Event {
 
 #[derive(Debug)]
 pub(super) struct DataEvent {
-    pub(super) payload: Bytes,
-    pub(super) is_budgeted: bool,
-    pub(super) is_reserved: bool,
+    payload: Bytes,
+    is_budgeted: bool,
+    is_reserved: bool,
+}
+
+impl DataEvent {
+    /// Return the queue charge once, whether the payload is consumed or discarded.
+    #[inline]
+    pub(super) fn into_payload(self, counts: &mut Counts, stream: &mut Stream) -> Bytes {
+        if self.is_reserved {
+            counts.release_small_response(stream);
+        } else if self.is_budgeted {
+            counts.release_data_frame(self.payload.len());
+        }
+        self.payload
+    }
 }
 
 #[derive(Debug)]
@@ -1248,14 +1261,10 @@ impl Recv {
     ) {
         let mut to_release: WindowSize = 0;
         while let Some(event) = stream.pending_recv.pop_front(&mut self.buffer) {
-            if let Event::Data(data) = &event {
-                if data.is_reserved {
-                    counts.release_small_response(stream);
-                } else if data.is_budgeted {
-                    counts.release_data_frame(data.payload.len());
-                }
+            if let Event::Data(data) = event {
+                let payload = data.into_payload(counts, stream);
                 to_release = to_release
-                    .saturating_add(data.payload.len() as WindowSize)
+                    .saturating_add(payload.len() as WindowSize)
                     .min(stream.in_flight_recv_data);
             }
         }
@@ -1604,8 +1613,11 @@ impl Recv {
     }
 
     #[inline(always)]
-    pub fn try_pop_data(&mut self, stream: &mut Stream) -> Option<DataEvent> {
-        if !matches!(stream.pending_recv.front(&self.buffer), Some(Event::Data(_))) {
+    pub fn try_pop_data(&mut self, stream: &mut Stream, remaining: usize) -> Option<DataEvent> {
+        if !matches!(
+            stream.pending_recv.front(&self.buffer),
+            Some(Event::Data(data)) if data.payload.len() <= remaining
+        ) {
             return None;
         }
         match stream.pending_recv.pop_front(&mut self.buffer) {

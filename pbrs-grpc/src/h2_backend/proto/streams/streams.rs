@@ -2627,72 +2627,30 @@ impl OpaqueStreamRef {
 
         let mut stream = me.store.resolve(self.key);
 
-        me.actions
-            .recv
-            .poll_data(cx, &mut stream)
-            .map(|result| match result {
-                Some(Ok(data)) => {
-                    if data.is_reserved {
-                        me.counts.release_small_response(&mut stream);
-                    } else if data.is_budgeted {
-                        me.counts.release_data_frame(data.payload.len());
-                    }
-                    me.counts
-                        .credit_discarded_for_consumed_data(data.payload.len());
-                    Some(Ok(data.payload))
-                }
-                Some(Err(err)) => Some(Err(err)),
-                None => None,
-            })
+        me.actions.recv.poll_data(cx, &mut stream).map_ok(|data| {
+            let payload = data.into_payload(&mut me.counts, &mut stream);
+            me.counts.credit_discarded_for_consumed_data(payload.len());
+            payload
+        })
     }
 
     /// Take the next chunk and return its window under one stream lock.
-    ///
-    /// The split `poll_data` + `release_capacity` pair locks twice per chunk.
-    /// Callers that release immediately use this instead.
     pub fn poll_data_released(
         &mut self,
         cx: &Context,
     ) -> Poll<Option<Result<Bytes, proto::Error>>> {
-        let mut me = self.inner.lock().unwrap();
-        let me = &mut *me;
-        let mut stream = me.store.resolve(self.key);
-        match me.actions.recv.poll_data(cx, &mut stream) {
-            Poll::Pending => Poll::Pending,
-            Poll::Ready(None) => Poll::Ready(None),
-            Poll::Ready(Some(Err(err))) => Poll::Ready(Some(Err(err))),
-            Poll::Ready(Some(Ok(data))) => {
-                if data.is_reserved {
-                    me.counts.release_small_response(&mut stream);
-                } else if data.is_budgeted {
-                    me.counts.release_data_frame(data.payload.len());
-                }
-                let n = data.payload.len();
-                if n > 0
-                    && me
-                        .actions
-                        .recv
-                        .release_capacity(n as WindowSize, &mut stream, &mut me.actions.task)
-                        .is_err()
-                {
-                    return Poll::Ready(Some(Err(proto::Error::library_go_away(
-                        Reason::INTERNAL_ERROR,
-                    ))));
-                }
-                me.counts.credit_discarded_for_consumed_data(n);
-                Poll::Ready(Some(Ok(data.payload)))
-            }
-        }
+        self.poll_data_batch_released(cx, None)
+            .map_ok(|(first, _)| first)
     }
 
-    /// Take the next chunk plus up to 64 KB of queued follow-on chunks and
-    /// return their window under one stream lock when the receive window is
-    /// large enough that eager release preserves small-window backpressure.
+    /// Take one payload and optionally prefetch queued chunks under the same
+    /// lock. Always admit the first frame, even if it exceeds the batch limit.
+    /// Return the total consumed bytes for the receive-window estimator.
     pub fn poll_data_batch_released(
         &mut self,
         cx: &Context,
-        rest: &mut std::collections::VecDeque<Bytes>,
-    ) -> Poll<Option<Result<Bytes, proto::Error>>> {
+        rest: Option<&mut std::collections::VecDeque<Bytes>>,
+    ) -> Poll<Option<Result<(Bytes, usize), proto::Error>>> {
         const BATCH_WINDOW_MIN: WindowSize = 256 * 1024;
         const BATCH_MAX_BYTES: usize = 64 * 1024;
         const BATCH_MAX_CHUNKS: usize = 64;
@@ -2700,50 +2658,39 @@ impl OpaqueStreamRef {
         let mut me = self.inner.lock().unwrap();
         let me = &mut *me;
         let mut stream = me.store.resolve(self.key);
-        match me.actions.recv.poll_data(cx, &mut stream) {
-            Poll::Pending => Poll::Pending,
-            Poll::Ready(None) => Poll::Ready(None),
-            Poll::Ready(Some(Err(err))) => Poll::Ready(Some(Err(err))),
-            Poll::Ready(Some(Ok(first))) => {
-                if first.is_reserved {
-                    me.counts.release_small_response(&mut stream);
-                } else if first.is_budgeted {
-                    me.counts.release_data_frame(first.payload.len());
+        let Some(first) = ready!(me.actions.recv.poll_data(cx, &mut stream)) else {
+            return Poll::Ready(None);
+        };
+        let first = first?.into_payload(&mut me.counts, &mut stream);
+        let mut total = first.len();
+        // Keep small-window backpressure and leave an oversized follow-on
+        // queued, with its window and framing budget still charged.
+        if let Some(rest) = rest.filter(|_| me.actions.recv.init_window_sz() >= BATCH_WINDOW_MIN) {
+            for _ in 0..BATCH_MAX_CHUNKS {
+                if total >= BATCH_MAX_BYTES {
+                    break;
                 }
-                let mut total_len = first.payload.len();
-                if me.actions.recv.init_window_sz() >= BATCH_WINDOW_MIN {
-                    let mut extra = 0usize;
-                    while total_len < BATCH_MAX_BYTES && extra < BATCH_MAX_CHUNKS {
-                        let Some(next) = me.actions.recv.try_pop_data(&mut stream) else {
-                            break;
-                        };
-                        if next.is_reserved {
-                            me.counts.release_small_response(&mut stream);
-                        } else if next.is_budgeted {
-                            me.counts.release_data_frame(next.payload.len());
-                        }
-                        total_len += next.payload.len();
-                        rest.push_back(next.payload);
-                        extra += 1;
-                    }
-                }
-                if let Ok(window) = WindowSize::try_from(total_len) {
-                    if window > 0
-                        && me
-                            .actions
-                            .recv
-                            .release_capacity(window, &mut stream, &mut me.actions.task)
-                            .is_err()
-                    {
-                        return Poll::Ready(Some(Err(proto::Error::library_go_away(
-                            Reason::INTERNAL_ERROR,
-                        ))));
-                    }
-                }
-                me.counts.credit_discarded_for_consumed_data(total_len);
-                Poll::Ready(Some(Ok(first.payload)))
+                let Some(next) = me
+                    .actions
+                    .recv
+                    .try_pop_data(&mut stream, BATCH_MAX_BYTES - total)
+                else {
+                    break;
+                };
+                let payload = next.into_payload(&mut me.counts, &mut stream);
+                total += payload.len();
+                rest.push_back(payload);
             }
         }
+        // HTTP/2 limits each DATA frame to 24 bits, and the batch limit is smaller.
+        if total != 0 {
+            me.actions
+                .recv
+                .release_capacity(total as WindowSize, &mut stream, &mut me.actions.task)
+                .map_err(|_| proto::Error::library_go_away(Reason::INTERNAL_ERROR))?;
+        }
+        me.counts.credit_discarded_for_consumed_data(total);
+        Poll::Ready(Some(Ok((first, total))))
     }
 
     pub fn poll_trailers(&mut self, cx: &Context) -> Poll<Option<Result<HeaderMap, proto::Error>>> {

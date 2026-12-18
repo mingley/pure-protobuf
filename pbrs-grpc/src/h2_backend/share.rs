@@ -460,15 +460,16 @@ impl RecvStream {
     }
 
     /// Poll for the next data frame plus queued follow-on chunks and release
-    /// their combined window in one lock.
+    /// their combined window in one lock. Returns the first payload and the
+    /// total number of bytes consumed.
     pub fn poll_data_batch_released(
         &mut self,
         cx: &mut Context<'_>,
         rest: &mut std::collections::VecDeque<Bytes>,
-    ) -> Poll<Option<Result<Bytes, crate::h2_backend::Error>>> {
+    ) -> Poll<Option<Result<(Bytes, usize), crate::h2_backend::Error>>> {
         self.inner
             .inner
-            .poll_data_batch_released(cx, rest)
+            .poll_data_batch_released(cx, Some(rest))
             .map_err(Into::into)
     }
 
