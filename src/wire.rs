@@ -151,6 +151,7 @@ impl FieldList {
         v.extend(iter);
     }
 
+    #[inline]
     pub fn iter(&self) -> core::slice::Iter<'_, UnknownField> {
         self.as_slice().iter()
     }

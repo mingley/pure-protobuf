@@ -668,7 +668,8 @@ enum IterSource<'a, T> {
 impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg, T> {
     type Item = crate::proxied::View<'msg, T>;
 
-    #[inline]
+    // Keep the source choice outside a native slice traversal.
+    #[inline(always)]
     fn next(&mut self) -> Option<Self::Item> {
         match &mut self.0 {
             IterSource::Slice(values) => values.next().map(crate::proxied::AsView::as_view),
