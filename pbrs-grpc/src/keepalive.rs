@@ -153,12 +153,8 @@ pub(crate) async fn wait_opt(dead: Option<watch::Receiver<bool>>) {
     }
 }
 
-/// Outstanding RPCs on one HTTP/2 connection.
-///
-/// Idle close (server GOAWAY, client driver stop) and client max-connection-age
-/// wait for [`Self::count`] to reach zero (age also has a grace bound).
-/// Keepalive PINGs do not touch this. Age itself is wall-clock from
-/// handshake; PINGs do not postpone it.
+/// Counts outstanding RPCs for a connection driver. Keepalive PINGs do
+/// not count as activity and never postpone a connection age deadline.
 pub(crate) struct Busy {
     n: AtomicUsize,
     notify: Notify,
@@ -218,10 +214,6 @@ impl Busy {
         if let Some(activity) = &self.keepalive_waker {
             drop(activity.take());
         }
-    }
-
-    pub(crate) async fn notified(&self) {
-        self.notify.notified().await;
     }
 
     /// Subscribe first so a 1→0 transition between the check and the wait is

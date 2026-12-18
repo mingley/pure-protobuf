@@ -512,36 +512,25 @@ where
     });
     let channelz_socket_id = _channelz_socket.as_ref().map(|handle| handle.id());
     let (interval, timeout) = config.keepalive();
-    // In-flight tracking only feeds the idle timer; without one, skip the
-    // lease, the wakeups, and the idle bookkeeping entirely.
     let (age, idle, grace) = config.connection_lifetime();
-    let track_busy = idle.is_some();
-    let age = age.map(|d| crate::config::jitter_age(d, connection_seed(peer.remote)));
-    let dead = crate::keepalive::spawn_if_in::<R>(|| conn.ping_pong(), interval, timeout);
     let born = R::now();
-    let busy = crate::keepalive::Busy::new();
-    let mut last_idle = born;
-    let mut occupied = false;
+    let age_at = age
+        .and_then(|d| born.checked_add(crate::config::jitter_age(d, connection_seed(peer.remote))));
+    let mut idle_since = Some(born);
     let mut draining = false;
-    let mut force_close: Option<tokio::time::Instant> = None;
+    let mut force_close = None;
+    let mut armed = None;
+    let mut timer = std::pin::pin!(None);
+    let dead = crate::keepalive::spawn_if_in::<R>(|| conn.ping_pong(), interval, timeout);
     // Admitted RPCs run on this connection task. Each gets its own wake
     // registration: activity on one stream must not poll every idle handler.
     // Store the concrete dispatch future in the ready-set node rather than
     // boxing it separately and paying a second allocation / dynamic dispatch.
     let mut admitted = FuturesUnordered::new();
-    // Hoisted one-shot waits: re-creating them every round re-registers a
-    // waiter per RPC. Each fires once (`drain` arms `draining`, `dead`
-    // breaks), so they are never polled after completion.
-    let drain_fut = wait_for_drain(goaway.clone());
-    tokio::pin!(drain_fut);
-    let dead_fut = crate::keepalive::wait_opt(dead.clone());
-    tokio::pin!(dead_fut);
-    // The steady connection has no idle timer, age, or keepalive. Those
-    // branches stay out of the poll set so the accept loop does not check
-    // them on every RPC.
-    //
-    // `Accepted` does not carry the request. `select` would store that
-    // 272-byte value in its output and then move it again into the match.
+    let mut drain_fut = std::pin::pin!(wait_for_drain(goaway));
+    let watch_peer = dead.is_some();
+    let mut dead_fut = std::pin::pin!(crate::keepalive::wait_opt(dead));
+
     enum Wait {
         Tick,
         Accepted,
@@ -549,71 +538,60 @@ where
         Stop,
     }
     loop {
-        let in_flight = if track_busy {
-            let n = busy.count();
-            if n == 0 {
-                if occupied {
-                    last_idle = R::now();
-                    occupied = false;
-                }
-            } else {
-                occupied = true;
+        // An admitted future lives through the RPC, including a streaming
+        // response. Its completion wakes this loop, so the ready set also
+        // tracks occupancy without a second counter or notification.
+        let until = if draining {
+            force_close
+        } else if let Some(idle) = idle.filter(|_| admitted.is_empty()) {
+            let since = *idle_since.get_or_insert_with(R::now);
+            let idle_at = since.checked_add(idle);
+            match (age_at, idle_at) {
+                (Some(age), Some(idle)) => Some(age.min(idle)),
+                _ => age_at.or(idle_at),
             }
-            n
         } else {
-            0
+            age_at
         };
-        let age_at = age.and_then(|d| born.checked_add(d));
-        let idle_at = if in_flight == 0 {
-            idle.and_then(|d| last_idle.checked_add(d))
-        } else {
-            None
-        };
-        let steady = age.is_none() && idle.is_none() && dead.is_none() && force_close.is_none();
-        // One slot for the accepted stream. The steady poll writes it here
-        // from `poll_accept` instead of returning it through `select`.
+        // Reuse the same timer and registration until the deadline changes.
+        if until != armed {
+            timer.as_mut().set(until.map(R::sleep_until));
+            armed = until;
+        }
+
         let mut accepted_slot = None;
-        let wait = if steady {
-            std::future::poll_fn(|cx| {
-                if !admitted.is_empty() && poll_admitted(&mut admitted, cx).is_ready() {
-                    return Poll::Ready(Wait::Tick);
-                }
-                match ServerConnection::poll_accept(&mut conn, cx) {
-                    Poll::Ready(accepted) => {
-                        accepted_slot = accepted;
-                        Poll::Ready(Wait::Accepted)
-                    }
-                    Poll::Pending => {
-                        if !draining && drain_fut.as_mut().poll(cx).is_ready() {
-                            Poll::Ready(Wait::Shutdown)
-                        } else {
-                            Poll::Pending
-                        }
-                    }
-                }
-            })
-            .await
-        } else {
-            tokio::select! {
-                biased;
-                _ = std::future::poll_fn(|cx| poll_admitted(&mut admitted, cx)), if !admitted.is_empty() => Wait::Tick,
-                accepted = conn.accept() => {
-                    accepted_slot = accepted;
-                    Wait::Accepted
-                },
-                _ = busy.notified(), if track_busy => Wait::Tick,
-                _ = &mut drain_fut, if !draining => Wait::Shutdown,
-                _ = sleep_until_opt::<R>(age_at), if !draining && age_at.is_some() => Wait::Shutdown,
-                _ = sleep_until_opt::<R>(idle_at), if !draining && idle_at.is_some() => Wait::Shutdown,
-                _ = sleep_until_opt::<R>(force_close), if force_close.is_some() => Wait::Stop,
-                _ = &mut dead_fut, if dead.is_some() => Wait::Stop,
+        let wait = std::future::poll_fn(|cx| {
+            // A perpetually ready accept queue or stream of completions
+            // must not defer GOAWAY, the end of grace or a dead peer.
+            if watch_peer && dead_fut.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(Wait::Stop);
             }
-        };
+            if !draining && drain_fut.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(Wait::Shutdown);
+            }
+            if timer
+                .as_mut()
+                .as_pin_mut()
+                .is_some_and(|sleep| sleep.poll(cx).is_ready())
+            {
+                return Poll::Ready(if draining { Wait::Stop } else { Wait::Shutdown });
+            }
+            if !admitted.is_empty() && poll_admitted(&mut admitted, cx).is_ready() {
+                return Poll::Ready(Wait::Tick);
+            }
+            ServerConnection::poll_accept(&mut conn, cx).map(|accepted| {
+                accepted_slot = accepted;
+                Wait::Accepted
+            })
+        })
+        .await;
         match wait {
             Wait::Tick => {}
             Wait::Stop => break,
             Wait::Shutdown => {
                 draining = true;
+                armed = None;
+                timer.as_mut().set(None);
                 force_close = R::now().checked_add(grace);
                 conn.graceful_shutdown();
             }
@@ -644,9 +622,7 @@ where
                     note_rejected_call(channelz_server, channelz_socket_id);
                     continue;
                 }
-                if track_busy {
-                    occupied = true;
-                }
+                idle_since = None;
                 #[cfg(feature = "grpc-web")]
                 if crate::web::send_cors_preflight(&request, &mut respond, config.grpc_web_cors()) {
                     continue;
@@ -785,7 +761,6 @@ where
                         }
                     },
                 };
-                let lease = track_busy.then(|| busy.start());
                 let queued_at = dispatch.observer().map(|_| std::time::Instant::now());
                 let byte_budget = dispatch.byte_budget();
                 // Admitted futures stay on this connection. Borrow its context
@@ -794,7 +769,6 @@ where
                 let rpc_peer = &peer;
                 let rpc_config = &config;
                 admitted.push(async move {
-                    let _lease = lease;
                     let _permit = permit;
                     if let (Some(obs), Some(queued_at)) = (dispatch.observer(), queued_at) {
                         let path = request.uri().path();
@@ -831,14 +805,6 @@ fn poll_admitted<F: Future<Output = ()>>(
     match futures_core::Stream::poll_next(Pin::new(admitted), cx) {
         Poll::Ready(Some(())) => Poll::Ready(()),
         Poll::Ready(None) | Poll::Pending => Poll::Pending,
-    }
-}
-
-/// Sleep until `at` on runtime `R`, or pend forever when there is none.
-pub(crate) async fn sleep_until_opt<R: Runtime>(at: Option<tokio::time::Instant>) {
-    match at {
-        Some(at) => R::sleep_until(at).await,
-        None => std::future::pending().await,
     }
 }
 
