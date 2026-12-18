@@ -1148,10 +1148,6 @@ impl<IO: AsyncRead + AsyncWrite + Unpin> super::ServerConnection for ServerConne
         }
     }
 
-    fn accept(&mut self) -> impl Future<Output = Option<Result<super::Accepted, Error>>> {
-        std::future::poll_fn(|cx| self.poll_accept(cx))
-    }
-
     fn ping_pong(&mut self) -> Option<PingPong> {
         if self.ping.is_some() {
             None

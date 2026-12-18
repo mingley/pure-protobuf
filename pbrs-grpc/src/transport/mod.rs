@@ -117,8 +117,10 @@ pub(crate) type Accepted = (Request<backend::RecvStream>, backend::SendResponse)
 pub(crate) trait ServerConnection {
     /// Poll for the next inbound stream: headers plus the response handle.
     fn poll_accept(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<Accepted, Error>>>;
-    /// Accept the next inbound stream, driving the connection meanwhile.
-    fn accept(&mut self) -> impl Future<Output = Option<Result<Accepted, Error>>>;
+    #[cfg(test)]
+    fn accept(&mut self) -> impl Future<Output = Option<Result<Accepted, Error>>> {
+        std::future::poll_fn(|cx| self.poll_accept(cx))
+    }
     /// Keepalive ping handle, if the connection still accepts pings.
     fn ping_pong(&mut self) -> Option<backend::PingPong>;
     /// Send GOAWAY; in-flight streams run to completion.
