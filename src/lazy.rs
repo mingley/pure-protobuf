@@ -36,7 +36,10 @@ pub struct Wire {
     inner: WireInner,
 }
 
+// A 32-bit tag next to root_len keeps the shared header compact.
+// It also lets the parser move the tag into Option<Wire> as a unit.
 #[derive(Clone, Debug)]
+#[repr(u32)]
 enum WireInner {
     Inline {
         buf: [u8; Wire::INLINE],
@@ -49,8 +52,8 @@ enum WireInner {
         end: u32,
     },
     Shared {
-        bytes: Bytes,
         root_len: u32,
+        bytes: Bytes,
     },
 }
 
@@ -1061,6 +1064,7 @@ impl<T> LazyInner<T> {
 }
 
 impl<T: MergeBytes> LazyInner<T> {
+    #[inline(always)]
     fn materialize(&self) -> T {
         let mut value = T::default();
         if let Some(wire) = &self.wire {
@@ -1240,6 +1244,7 @@ mod tests {
     #[test]
     fn child_windows_preserve_ranges_and_existing_owners() {
         assert!(size_of::<Wire>() <= size_of::<bytes::Bytes>() + 8);
+        assert_eq!(size_of::<Option<Wire>>(), size_of::<Wire>());
         for len in 1..=Wire::INLINE + 1 {
             let frame: Vec<u8> = (0..len + 3).map(|n| n as u8).collect();
             let mut slot = None;
