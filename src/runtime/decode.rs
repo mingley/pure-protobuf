@@ -251,20 +251,23 @@ fn decode_frame(
                 capture_unknown_into(data, Some(table), buf, pos, num, wire, depth)?;
                 continue;
             };
-            if wire == WIRE_LEN
-                && f.repeated
-                && !f.is_map
-                && matches!(f.ty, FieldType::Bytes | FieldType::String)
+            if wire == WIRE_LEN && !f.is_map && matches!(f.ty, FieldType::Bytes | FieldType::String)
             {
-                decode_strings(
-                    ptr,
-                    (idx, f),
-                    table.verifies_utf8(f),
-                    buf,
-                    pos,
-                    context.arena,
-                    &mut pending,
-                )?;
+                let verify = table.verifies_utf8(f);
+                if f.repeated {
+                    decode_repeated_strings(
+                        ptr,
+                        (idx, f),
+                        verify,
+                        buf,
+                        pos,
+                        context.arena,
+                        &mut pending,
+                    )?;
+                } else {
+                    let payload = read_string_bytes(buf, pos, verify)?;
+                    ptr.set_decoded_slot(idx, f, ptr.store_string(idx as u32, payload.into()));
+                }
             } else {
                 decode_field(data, idx, f, buf, pos, wire, context, depth)?;
             }
@@ -424,11 +427,6 @@ fn decode_field(
         raw: data,
         _phantom: PhantomData,
     };
-    let verify_string = || {
-        // SAFETY: the linked table outlives this arena message.
-        f.ty == FieldType::String
-            && unsafe { ptr.data().mt.0.as_ref() }.is_some_and(|t| t.verifies_utf8(f))
-    };
     let expected_wire = field_wire_type(f.ty);
     let packable = expected_wire != WIRE_LEN && expected_wire != WIRE_SGROUP;
     // An incompatible known-field tag is unknown wire data. Preserve it before
@@ -560,12 +558,6 @@ fn decode_field(
         };
         decode_frame(child, buf, pos, Some(f.number), context, child_depth)?;
         ptr.set_decoded_slot(idx, f, FieldKind::Msg(child));
-        return Ok(());
-    }
-    if matches!(f.ty, FieldType::String | FieldType::Bytes) {
-        let payload = read_string_bytes(buf, pos, verify_string())?;
-        let value = ptr.store_string(payload.to_vec());
-        ptr.set_decoded_slot(idx, f, value);
         return Ok(());
     }
     let v = if f.ty == FieldType::Enum {
@@ -944,7 +936,7 @@ fn consume_same_tag(number: u32, buf: &[u8], pos: &mut usize) -> bool {
     true
 }
 
-fn decode_strings(
+fn decode_repeated_strings(
     ptr: MessagePtr<()>,
     field: (usize, &MiniField),
     verify: bool,

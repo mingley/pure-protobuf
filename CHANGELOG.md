@@ -10,7 +10,11 @@
   stays unchanged. The internal arena no longer implements `Clone`, raw
   fusion requires exclusive access, and map handles remain valid during
   ownership transfers.
-
+- Google-generated messages keep short strings and bytes inside their
+  field slots. Clones share immutable long values, and replacing a field
+  releases its old value. Raw kernel users should initialize
+  `MsgData::strs` with `Default::default()` and account for
+  `FieldKind::Inline` when matching slots.
 - Regenerate bindings to share large fixed-width packed fields with
   `parse_bytes` input. Shared fields can keep a larger allocation alive.
   [Input lifetimes](docs/guides/bytes.md)

@@ -12,12 +12,14 @@ use crate::proxied::{AsView, View};
 use crate::string::ProtoStr;
 use crate::wire::UnknownFields;
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
 use std::ptr::NonNull;
 use std::rc::{Rc, Weak};
 use std::slice;
+use std::sync::Arc;
 use std::sync::OnceLock;
 
 use super::arena::EMPTY_BYTES;
@@ -78,6 +80,47 @@ impl From<&ProtoStr> for StringView {
     }
 }
 
+// The discriminant and byte count leave this much room in the slot
+// already required by a pointer and 32-bit index.
+const INLINE_BYTES: usize = std::mem::size_of::<(usize, u32, u8)>() - 2;
+
+#[derive(Clone, Copy, Debug)]
+pub struct InlineBytes {
+    len: u8,
+    bytes: [u8; INLINE_BYTES],
+}
+
+impl InlineBytes {
+    fn new(value: &[u8]) -> Self {
+        let mut bytes = [0; INLINE_BYTES];
+        bytes[..value.len()].copy_from_slice(value);
+        Self {
+            len: value.len() as u8,
+            bytes,
+        }
+    }
+    pub(super) fn as_slice(&self) -> &[u8] {
+        &self.bytes[..usize::from(self.len)]
+    }
+}
+
+// Finish borrowing the input before mutating its destination. A raw
+// setter can be given a view into the very field it will overwrite.
+pub(super) enum StringValue {
+    Short(InlineBytes),
+    Long(Arc<[u8]>),
+}
+
+impl From<&[u8]> for StringValue {
+    fn from(bytes: &[u8]) -> Self {
+        if bytes.len() <= INLINE_BYTES {
+            Self::Short(InlineBytes::new(bytes))
+        } else {
+            Self::Long(Arc::from(bytes))
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum FieldKind {
     Empty,
@@ -89,8 +132,9 @@ pub enum FieldKind {
     F64(f64),
     Bool(bool),
     Bytes(*const Vec<u8>),
+    Inline(InlineBytes),
     // An opaque owner identity, never dereferenced. Every lookup
-    // checks the owner and index against its containing array.
+    // checks the owner and index against its containing message or array.
     ByteIndex { owner: usize, index: u32 },
     Msg(*mut MsgData),
     Repeated(*const RawArrayInner),
@@ -98,6 +142,16 @@ pub enum FieldKind {
 }
 
 impl FieldKind {
+    pub(super) fn string_bytes(&self) -> Option<&[u8]> {
+        match self {
+            Self::Inline(value) => Some(value.as_slice()),
+            // SAFETY: the caller only reads live slots while their owning
+            // message or collection remains borrowed.
+            Self::Bytes(raw) => unsafe { raw.as_ref() }.map(Vec::as_slice),
+            _ => None,
+        }
+    }
+
     #[inline]
     pub(super) fn is_present(&self) -> bool {
         !matches!(self, Self::Empty)
@@ -136,7 +190,7 @@ impl FieldKind {
 pub struct RawArrayInner {
     pub items: ArrayItems,
     pub strs: RefCell<Vec<Box<Vec<u8>>>>,
-    pub(crate) owner: Cell<Weak<RefCell<ArenaInner>>>,
+    pub(crate) owner: Cell<Weak<ArenaInner>>,
 }
 
 // Fusion updates only the weak link on a pinned collection. Restore it
@@ -149,7 +203,7 @@ fn resolve_owner<T>(link: &Cell<Weak<T>>) -> Option<Rc<T>> {
 }
 
 impl RawArrayInner {
-    pub(super) fn owner(&self) -> Option<Rc<RefCell<ArenaInner>>> {
+    pub(super) fn owner(&self) -> Option<Rc<ArenaInner>> {
         resolve_owner(&self.owner)
     }
 }
@@ -166,11 +220,11 @@ impl Debug for RawArrayInner {
 pub struct RawMapInner {
     pub entries: SharedSlots<(Vec<u8>, FieldKind)>,
     pub strs: RefCell<Vec<Box<Vec<u8>>>>,
-    pub(crate) owner: Cell<Weak<RefCell<ArenaInner>>>,
+    pub(crate) owner: Cell<Weak<ArenaInner>>,
 }
 
 impl RawMapInner {
-    pub(super) fn owner(&self) -> Option<Rc<RefCell<ArenaInner>>> {
+    pub(super) fn owner(&self) -> Option<Rc<ArenaInner>> {
         resolve_owner(&self.owner)
     }
 }
@@ -254,19 +308,93 @@ impl DerefMut for FieldSlots {
     }
 }
 
+// Only long singular values need an owner. Index them by field slot,
+// so replacements release old values and sparse tables stay sparse.
+#[derive(Debug, Default)]
+pub enum StringOwners {
+    #[default]
+    Empty,
+    One(u32, Arc<[u8]>),
+    Many(BTreeMap<u32, Arc<[u8]>>),
+}
+
+impl StringOwners {
+    pub fn len(&self) -> usize {
+        match self {
+            Self::Empty => 0,
+            Self::One(_, _) => 1,
+            Self::Many(values) => values.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::Empty;
+    }
+
+    fn insert(&mut self, index: u32, value: Arc<[u8]>) -> FieldKind {
+        let owner = value.as_ptr().addr();
+        match self {
+            Self::One(i, first) if *i != index => {
+                *self = Self::Many(BTreeMap::from([(*i, Arc::clone(first)), (index, value)]));
+            }
+            Self::Many(values) => {
+                values.insert(index, value);
+            }
+            _ => *self = Self::One(index, value),
+        }
+        FieldKind::ByteIndex { owner, index }
+    }
+
+    fn remove(&mut self, index: u32) {
+        match self {
+            Self::One(i, _) if *i == index => self.clear(),
+            Self::Many(values) => {
+                values.remove(&index);
+            }
+            _ => {}
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct MsgData {
     pub slots: FieldSlots,
-    #[allow(
-        clippy::vec_box,
-        reason = "FieldKind::Bytes holds pointers to these Vec headers across growth"
-    )]
-    pub strs: Vec<Box<Vec<u8>>>,
+    pub strs: StringOwners,
     pub unknown: UnknownFields,
     pub mt: MiniTablePtr,
 }
 
 impl MsgData {
+    pub(super) fn indexed(&self, owner: usize, index: u32) -> Option<&Arc<[u8]>> {
+        let value = match &self.strs {
+            StringOwners::One(i, value) if *i == index => value,
+            StringOwners::Many(values) => values.get(&index)?,
+            _ => return None,
+        };
+        (value.as_ptr().addr() == owner).then_some(value)
+    }
+
+    fn assign(&mut self, index: usize, value: FieldKind) {
+        // Long-to-long writes already replaced the owner in insert().
+        if matches!(self.slots[index], FieldKind::ByteIndex { .. })
+            && !matches!(value, FieldKind::ByteIndex { .. })
+        {
+            self.strs.remove(index as u32);
+        }
+        self.slots[index] = value;
+    }
+
+    pub(super) fn string_bytes<'a>(&'a self, slot: &'a FieldKind) -> Option<&'a [u8]> {
+        match slot {
+            FieldKind::ByteIndex { owner, index } => Some(self.indexed(*owner, *index)?),
+            _ => slot.string_bytes(),
+        }
+    }
+
     pub fn has(&self, index: usize) -> bool {
         self.slots.get(index).is_some_and(FieldKind::is_present)
     }
@@ -429,23 +557,25 @@ impl<T> MessagePtr<T> {
         self.set_slot(index, FieldKind::F64(value));
     }
     pub unsafe fn get_string_at_index(self, index: u32, default_value: StringView) -> StringView {
-        match self.slot(index) {
-            FieldKind::Bytes(p) if !p.is_null() => unsafe { (&*p).as_slice().into() },
-            _ => default_value,
-        }
+        // A view into a short value must refer to the message slot, never
+        // a temporary copy of FieldKind.
+        let data = self.data();
+        data.slots
+            .get(index as usize)
+            .and_then(|slot| data.string_bytes(slot))
+            .map_or(default_value, StringView::from)
     }
     pub unsafe fn set_base_field_string_at_index(self, index: u32, value: StringView) {
-        let bytes = unsafe { value.as_ref() }.to_vec();
-        self.set_slot(index, self.store_string(bytes));
+        let value = StringValue::from(unsafe { value.as_ref() });
+        self.set_slot(index, self.store_string(index, value));
     }
 
-    pub(super) fn store_string(self, bytes: Vec<u8>) -> FieldKind {
-        if bytes.is_empty() {
-            return FieldKind::Bytes(&EMPTY_BYTES);
+    pub(super) fn store_string(self, index: u32, value: StringValue) -> FieldKind {
+        match value {
+            StringValue::Short(bytes) if bytes.len == 0 => FieldKind::Bytes(&EMPTY_BYTES),
+            StringValue::Short(bytes) => FieldKind::Inline(bytes),
+            StringValue::Long(value) => self.data_mut().strs.insert(index, value),
         }
-        let d = self.data_mut();
-        d.strs.push(Box::new(bytes));
-        FieldKind::Bytes(d.strs.last().expect("string was just inserted").as_ref())
     }
 
     pub unsafe fn has_field_at_index(self, index: u32) -> bool {
@@ -561,8 +691,8 @@ impl<T> MessagePtr<T> {
     pub(crate) fn set_decoded_slot(self, index: usize, field: &MiniField, value: FieldKind) {
         if field.oneof_group == 0 {
             let data = self.data_mut();
-            if let Some(slot) = data.slots.get_mut(index) {
-                *slot = value.singular(field);
+            if index < data.slots.len() {
+                data.assign(index, value.singular(field));
                 return;
             }
         }
@@ -581,14 +711,14 @@ impl<T> MessagePtr<T> {
             if field.oneof_group == 0 {
                 value = value.singular(field);
             } else if value.is_present() {
-                for (other, slot) in fields.iter().zip(data.slots.iter_mut()) {
-                    if other.oneof_group == field.oneof_group {
-                        *slot = FieldKind::Empty;
+                for (j, other) in fields.iter().take(data.slots.len()).enumerate() {
+                    if j != i && other.oneof_group == field.oneof_group {
+                        data.assign(j, FieldKind::Empty);
                     }
                 }
             }
         }
-        data.slots[i] = value;
+        data.assign(i, value);
     }
 }
 
@@ -671,25 +801,23 @@ fn copy_msg(dst: *mut MsgData, src: *mut MsgData, arena: &Arena) {
         if d.slots.len() != s.slots.len() {
             d.slots.resize(s.slots.len());
         }
-        // Copy each live string slot once. The source owner list can also
-        // contain bytes from earlier assignments. Keep the destination's
-        // old buffers alive until every source pointer has been read.
-        let old_strings = d.strs.len();
-        for (slot, &value) in d.slots.iter_mut().zip(s.slots.iter()) {
+        // Keep the old buffers alive until every source pointer has been read.
+        let old_strings = std::mem::take(&mut d.strs);
+        for (i, (slot, &value)) in d.slots.iter_mut().zip(s.slots.iter()).enumerate() {
             *slot = match value {
                 FieldKind::Bytes(p) if std::ptr::eq(p, &EMPTY_BYTES) => value,
                 FieldKind::Bytes(p) if !p.is_null() => {
-                    d.strs.push(Box::new((*p).clone()));
-                    FieldKind::Bytes(d.strs.last().expect("string was just copied").as_ref())
+                    d.strs.insert(i as u32, Arc::from((*p).as_slice()))
                 }
+                FieldKind::ByteIndex { owner, index } => s
+                    .indexed(owner, index)
+                    .map_or(value, |arc| d.strs.insert(i as u32, Arc::clone(arc))),
                 FieldKind::Repeated(p) if !p.is_null() => clone_array(&*p, arena),
                 FieldKind::Msg(_) | FieldKind::Map(_) => clone_field_kind(value, arena),
                 other => other,
             };
         }
-        if old_strings != 0 {
-            d.strs.drain(..old_strings);
-        }
+        drop(old_strings);
     }
 }
 
@@ -708,8 +836,11 @@ impl<T: AssociatedMiniTable> Default for OwnedMessageInner<T> {
 
 impl<T: AssociatedMiniTable> OwnedMessageInner<T> {
     pub fn new() -> Self {
-        let arena = Arena::new();
-        let ptr = MessagePtr::new(&arena).expect("alloc");
+        let (arena, raw) = Arena::with_message(T::mini_table());
+        let ptr = MessagePtr {
+            raw,
+            _phantom: PhantomData,
+        };
         Self { ptr, arena }
     }
 
@@ -840,7 +971,7 @@ impl<T: AssociatedMiniTable> Default for MessageViewInner<'static, T> {
         let raw = EMPTY.get_or_init(|| {
             EmptyMsg(MsgData {
                 slots: Vec::new().into(),
-                strs: Vec::new(),
+                strs: Default::default(),
                 unknown: UnknownFields::default(),
                 mt: MiniTablePtr::dangling(),
             })
@@ -902,7 +1033,7 @@ struct OwnedMsgHead {
 pub(crate) fn adopt_owned_msg<T>(
     value: T,
     parent: Option<&Arena>,
-    owner: impl FnOnce() -> Option<Rc<RefCell<ArenaInner>>>,
+    owner: impl FnOnce() -> Option<Rc<ArenaInner>>,
 ) -> FieldKind {
     if std::mem::size_of::<T>() < std::mem::size_of::<OwnedMsgHead>() {
         std::mem::forget(value);
@@ -917,9 +1048,7 @@ pub(crate) fn adopt_owned_msg<T>(
     let parent = match parent {
         Some(parent) => parent,
         None => {
-            resolved = Arena {
-                inner: owner().expect("raw collection outlived its arena"),
-            };
+            resolved = Arena::from_owner(owner().expect("raw collection outlived its arena"));
             &resolved
         }
     };
@@ -1030,16 +1159,73 @@ mod tests {
                 raw: original_arena.alloc_msg(MiniTablePtr(&table)),
                 _phantom: PhantomData,
             };
-            original.set_base_field_string_at_index(0, b"replaced".into());
-            original.set_base_field_string_at_index(0, b"live".into());
+            original.set_base_field_string_at_index(0, b"replaced string payload".into());
+            original.set_base_field_string_at_index(0, b"live message payload".into());
+            assert_eq!(original.data().strs.len(), 1);
             assert!(copy.deep_copy(original, &clone_arena));
             drop(original_arena);
             assert_eq!(copy.data().strs.len(), 1);
             assert!(copy.deep_copy(copy, &clone_arena));
             assert_eq!(
                 copy.get_string_at_index(0, StringView::empty()).as_ref(),
-                b"live"
+                b"live message payload"
             );
+        }
+    }
+
+    #[test]
+    fn singular_owners_follow_clear_replacement_and_oneof_switches() {
+        let mut left = string_field(false);
+        left.oneof_group = 1;
+        let right = MiniField {
+            number: 2,
+            ..left.clone()
+        };
+        let other = MiniField {
+            number: 3,
+            ..string_field(false)
+        };
+        let table = MiniTable {
+            fields: vec![left, right, other],
+            is_map: false,
+            enforce_utf8: false,
+        };
+        let arena = Arena::new();
+        let ptr = MessagePtr::<()> {
+            raw: arena.alloc_msg(MiniTablePtr(&table)),
+            _phantom: PhantomData,
+        };
+        // SAFETY: all setters have exclusive access. Raw views are copied
+        // immediately by each setter, before its source is overwritten.
+        unsafe {
+            for payload in [b"short".as_slice(), b"long string payload"] {
+                ptr.set_base_field_string_at_index(0, payload.into());
+                let view = ptr.get_string_at_index(0, StringView::empty());
+                ptr.set_base_field_string_at_index(0, view);
+                assert_eq!(
+                    ptr.get_string_at_index(0, StringView::empty()).as_ref(),
+                    payload
+                );
+            }
+            assert_eq!(ptr.data().strs.len(), 1);
+            ptr.set_base_field_string_at_index(2, b"unrelated string payload".into());
+            for i in 0..32u8 {
+                ptr.set_base_field_string_at_index(0, (&[i; 64]).into());
+                assert_eq!(ptr.data().strs.len(), 2);
+            }
+            ptr.set_base_field_string_at_index(1, b"new".into());
+            assert!(!ptr.has_field_at_index(0));
+            assert_eq!(ptr.data().strs.len(), 1);
+            ptr.set_base_field_string_at_index(1, b"longer replacement".into());
+            ptr.set_base_field_string_at_index(1, b"".into());
+            assert!(ptr.has_field_at_index(1));
+            assert_eq!(ptr.data().strs.len(), 1);
+            assert_eq!(
+                ptr.get_string_at_index(2, StringView::empty()).as_ref(),
+                b"unrelated string payload"
+            );
+            ptr.clear_field_at_index(2);
+            assert!(ptr.data().strs.is_empty());
         }
     }
 
@@ -1067,7 +1253,7 @@ mod tests {
         assert_ne!(copy, raw);
         // SAFETY: the destination owns this array and its copied handles.
         let array = unsafe { copy.as_ref() }.unwrap();
-        assert!(Rc::ptr_eq(&array.owner().unwrap(), &dst.inner));
+        assert!(Rc::ptr_eq(&array.owner().unwrap(), &dst.storage()));
         let slots = array.items.borrow();
         assert_eq!(slots.len(), len);
         slots.clone()
@@ -1361,7 +1547,7 @@ mod tests {
         // SAFETY: parent owns the transferred pointers for all subsequent uses.
         unsafe { parent.fuse(&dst) };
         drop(dst);
-        assert!(Rc::ptr_eq(&array.owner().unwrap(), &parent.inner));
+        assert!(Rc::ptr_eq(&array.owner().unwrap(), &parent.storage()));
         // SAFETY: parent owns the array. No view spans either write.
         unsafe {
             for value in ["one", "two"] {

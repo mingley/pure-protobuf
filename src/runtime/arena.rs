@@ -8,7 +8,7 @@
 use super::byte_run::ArrayItems;
 use super::layout::FieldSlots;
 use crate::wire::UnknownFields;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell, RefMut, UnsafeCell};
 use std::fmt::Debug;
 use std::marker::PhantomPinned;
 use std::pin::Pin;
@@ -96,11 +96,13 @@ struct StableList<T> {
     head: Option<Pin<Box<StableNode<T>>>>,
 }
 
-impl<T> StableList<T> {
-    fn new() -> Self {
+impl<T> Default for StableList<T> {
+    fn default() -> Self {
         Self { head: None }
     }
+}
 
+impl<T> StableList<T> {
     fn insert(&mut self, data: T) -> &T {
         let node = Box::pin(StableNode {
             data,
@@ -137,8 +139,9 @@ pub(super) const BYTE_BLOCK: usize = 8;
 pub(super) const MIN_BYTE_RUN: usize = 256;
 pub(super) static EMPTY_BYTES: Vec<u8> = Vec::new();
 
-#[derive(Debug)]
-pub struct ArenaInner {
+#[derive(Debug, Default)]
+struct Overflow {
+    roots: Vec<Rc<ArenaInner>>,
     msgs: MessageList,
     arrays: StableList<RawArrayInner>,
     maps: StableList<RawMapInner>,
@@ -149,29 +152,73 @@ pub struct ArenaInner {
     bytes: Vec<Box<Vec<u8>>>,
 }
 
-// Generated messages can move between threads because each owns its arena.
-// Do not expose an Rc clone that could stay on the sending thread.
-#[derive(Debug)]
-pub struct Arena {
-    pub(crate) inner: Rc<RefCell<ArenaInner>>,
+// The Rc pins the first message and array. The message pointer must stay
+// writable while another field or the overflow list is being initialized.
+#[derive(Debug, Default)]
+pub struct ArenaInner {
+    message: OnceCell<UnsafeCell<MsgData>>,
+    array: OnceCell<RawArrayInner>,
+    overflow: RefCell<Option<Box<Overflow>>>,
 }
 
-impl Default for Arena {
-    fn default() -> Self {
-        Self::new()
+impl ArenaInner {
+    fn overflow_mut(&self) -> RefMut<'_, Overflow> {
+        RefMut::map(self.overflow.borrow_mut(), |slot| {
+            slot.get_or_insert_default().as_mut()
+        })
+    }
+}
+
+// Rc operations stay on the thread exclusively allocating or transferring
+// this arena. Shared generated views read only published message data.
+#[derive(Default)]
+pub struct Arena {
+    inner: Cell<Option<Rc<ArenaInner>>>,
+}
+
+impl Debug for Arena {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Arena").finish_non_exhaustive()
     }
 }
 
 impl Arena {
     pub fn new() -> Self {
-        Self {
-            inner: Rc::new(RefCell::new(ArenaInner {
-                msgs: MessageList::default(),
-                arrays: StableList::new(),
-                maps: StableList::new(),
-                bytes: Vec::new(),
-            })),
+        Self::default()
+    }
+
+    fn empty_message(mt: MiniTablePtr) -> MsgData {
+        // SAFETY: the associated table outlives this message.
+        let n = unsafe { mt.0.as_ref() }.map_or(0, |t| t.fields.len());
+        MsgData {
+            slots: FieldSlots::new(n),
+            strs: Default::default(),
+            unknown: UnknownFields::default(),
+            mt,
         }
+    }
+
+    pub(super) fn with_message(mt: MiniTablePtr) -> (Self, *mut MsgData) {
+        let owner = Rc::new(ArenaInner {
+            message: OnceCell::from(UnsafeCell::new(Self::empty_message(mt))),
+            ..ArenaInner::default()
+        });
+        let raw = owner.message.get().expect("new root").get();
+        (Self::from_owner(owner), raw)
+    }
+
+    pub(super) fn from_owner(inner: Rc<ArenaInner>) -> Self {
+        Self {
+            inner: Cell::new(Some(inner)),
+        }
+    }
+
+    // Retrieving ownership is only needed during exclusive allocation or
+    // transfer. A former donor starts a fresh arena on its next allocation.
+    pub(super) fn storage(&self) -> Rc<ArenaInner> {
+        let owner = self.inner.take().unwrap_or_default();
+        self.inner.set(Some(Rc::clone(&owner)));
+        owner
     }
 
     /// Transfer all current allocations from `other` into this arena.
@@ -190,30 +237,58 @@ impl Arena {
     /// Arena::new().fuse(&source);
     /// ```
     pub unsafe fn fuse(&self, other: &Arena) {
-        if Rc::ptr_eq(&self.inner, &other.inner) {
+        if std::ptr::eq(self, other) {
             return;
         }
-        let mut o = other.inner.borrow_mut();
-        let mut s = self.inner.borrow_mut();
-        s.msgs.append(&mut o.msgs);
-        s.bytes.append(&mut o.bytes);
-        // Raw mutators must resolve the owner after a collection changes arenas.
-        s.arrays.transfer(&mut o.arrays, |array| {
-            array.owner.set(Rc::downgrade(&self.inner));
-        });
-        s.maps.transfer(&mut o.maps, |map| {
-            map.owner.set(Rc::downgrade(&self.inner));
-        });
+        let Some(donor) = other.inner.take() else {
+            return;
+        };
+        let target = self.storage();
+        if Rc::ptr_eq(&target, &donor) {
+            other.inner.set(Some(donor));
+            return;
+        }
+        let adopt = |array: &RawArrayInner| array.owner.set(Rc::downgrade(&target));
+        let mut dest = target.overflow_mut();
+        // Flatten transferred owners. No donor remains reachable from the
+        // emptied handle and drop never has to walk a recursive chain.
+        if let Some(mut source) = donor.overflow.borrow_mut().take() {
+            dest.msgs.append(&mut source.msgs);
+            dest.bytes.append(&mut source.bytes);
+            dest.arrays.transfer(&mut source.arrays, adopt);
+            dest.maps.transfer(&mut source.maps, |map| {
+                map.owner.set(Rc::downgrade(&target));
+            });
+            for root in &source.roots {
+                if let Some(array) = root.array.get() {
+                    adopt(array);
+                }
+            }
+            if dest.roots.is_empty() {
+                dest.roots = source.roots;
+            } else {
+                dest.roots.append(&mut source.roots);
+            }
+        }
+        if let Some(array) = donor.array.get() {
+            adopt(array);
+        }
+        if donor.message.get().is_some() || donor.array.get().is_some() {
+            dest.roots.push(donor)
+        }
     }
 
     pub(crate) fn alloc_msg(&self, mt: MiniTablePtr) -> *mut MsgData {
-        let n = unsafe { mt.0.as_ref().map(|t| t.fields.len()).unwrap_or(0) };
-        self.inner.borrow_mut().msgs.push(MsgData {
-            slots: FieldSlots::new(n),
-            strs: Vec::new(),
-            unknown: UnknownFields::default(),
-            mt,
-        })
+        let data = Self::empty_message(mt);
+        let owner = self.storage();
+        if owner.message.get().is_none() {
+            owner
+                .message
+                .set(UnsafeCell::new(data))
+                .expect("fresh message");
+            return owner.message.get().expect("installed message").get();
+        }
+        owner.overflow_mut().msgs.push(data)
     }
 
     pub(crate) fn alloc_array(&self) -> *const RawArrayInner {
@@ -226,27 +301,36 @@ impl Arena {
     }
 
     pub(super) fn alloc_array_storage(&self, items: ArrayItems) -> *const RawArrayInner {
-        self.inner.borrow_mut().arrays.insert(RawArrayInner {
+        let owner = self.storage();
+        let data = RawArrayInner {
             items,
             strs: RefCell::new(Vec::new()),
-            owner: Rc::downgrade(&self.inner).into(),
-        })
+            owner: Rc::downgrade(&owner).into(),
+        };
+        if owner.array.get().is_none() {
+            // Derive published pointers from a fresh shared borrow. A pointer
+            // from the insertion borrow would be invalidated by a later weak
+            // owner update on fusion.
+            owner.array.set(data).expect("fresh array");
+            return owner.array.get().expect("installed array");
+        }
+        owner.overflow_mut().arrays.insert(data)
     }
 
     pub(crate) fn alloc_map(&self) -> *const RawMapInner {
-        self.inner.borrow_mut().maps.insert(RawMapInner {
+        let owner = self.storage();
+        owner.overflow_mut().maps.insert(RawMapInner {
             entries: Vec::new().into(),
             strs: RefCell::new(Vec::new()),
-            owner: Rc::downgrade(&self.inner).into(),
+            owner: Rc::downgrade(&owner).into(),
         })
     }
 
     pub(crate) fn alloc_bytes(&self, bytes: Vec<u8>) -> *const Vec<u8> {
-        let mut owner = self.inner.borrow_mut();
-        owner.bytes.push(Box::new(bytes));
-        // Taking the pointer before moving the Box here would invalidate its provenance.
-        owner
-            .bytes
+        let owner = self.storage();
+        let mut more = owner.overflow_mut();
+        more.bytes.push(Box::new(bytes));
+        more.bytes
             .last()
             .expect("bytes were just inserted")
             .as_ref() as *const Vec<u8>
@@ -256,7 +340,7 @@ impl Arena {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::kernel_array_push;
+    use crate::runtime::{RawArrayInner, kernel_array_push};
 
     #[test]
     fn map_addresses_and_owners_survive_growth_and_fusion() {
@@ -273,12 +357,83 @@ mod tests {
             parent.fuse(&source);
             drop(source);
             let map = &*map;
-            assert!(Rc::ptr_eq(&map.owner().unwrap(), &parent.inner));
+            assert!(Rc::ptr_eq(&map.owner().unwrap(), &parent.storage()));
             map.entries.borrow_mut().push((vec![1], FieldKind::U32(2)));
             assert!(matches!(
                 map.entries.borrow().as_slice(),
                 [(_, FieldKind::U32(2))]
             ));
+        }
+    }
+
+    #[test]
+    fn repeated_root_and_first_array_stay_pinned_through_fusion() {
+        use crate::runtime::{FieldType, MiniField, MiniTable};
+
+        let table = MiniTable {
+            fields: vec![MiniField {
+                number: 1,
+                ty: FieldType::UInt32,
+                repeated: true,
+                packed: false,
+                proto3_singular: false,
+                required: false,
+                is_map: false,
+                sub: MiniTablePtr::dangling(),
+                closed_enum: None,
+                oneof_group: 0,
+            }],
+            is_map: false,
+            enforce_utf8: true,
+        };
+        let mt = MiniTablePtr(&table);
+        let parent = Arena::new();
+        let mut roots = Vec::new();
+        for after in [false, true] {
+            let source = Arena::new();
+            let message = source.alloc_msg(mt);
+            let bytes = source.alloc_bytes(vec![1, 2, 3]);
+            if after {
+                // SAFETY: no handles to the donor will be used independently.
+                unsafe { parent.fuse(&source) };
+            }
+            let owner = if after { &parent } else { &source };
+            let array = owner.alloc_array();
+            let next = owner.alloc_array();
+            assert_ne!(array, next);
+            kernel_array_push(array, 17u32, None, None);
+            // SAFETY: all roots and arrays are live and exclusively owned.
+            unsafe { (&mut (*message).slots)[0] = FieldKind::Repeated(array) };
+            if !after {
+                // SAFETY: parent retains all donor handles until drop.
+                unsafe { parent.fuse(&source) };
+            }
+            roots.push((message, bytes, array, next));
+        }
+        for _ in 0..12 {
+            parent.alloc_msg(mt);
+            parent.alloc_array();
+            parent.alloc_bytes(vec![42]);
+        }
+        let destination = Arena::new();
+        // SAFETY: the destination is the sole owner of all retained handles.
+        unsafe { destination.fuse(&parent) };
+        drop(parent);
+        for (message, bytes, array, next) in roots {
+            kernel_array_push(array, 18u32, None, None);
+            // SAFETY: the destination owns all transferred storage.
+            unsafe {
+                assert!(matches!((&(*message).slots)[0],FieldKind::Repeated(raw) if raw==array));
+                assert_eq!(&*bytes, &[1, 2, 3]);
+                assert_eq!((*array).items.len(), 2);
+                for item in [array, next] {
+                    assert!(
+                        (*item)
+                            .owner()
+                            .is_some_and(|owner| Rc::ptr_eq(&owner, &destination.storage()))
+                    );
+                }
+            }
         }
     }
 
@@ -311,16 +466,16 @@ mod tests {
 
                 // Ownership order is private. Each header must still be
                 // reachable exactly once, with all its original slots.
-                let mut inner = parent.inner.borrow_mut();
-                while let Some(node) = inner.arrays.pop() {
+                let storage = parent.storage();
+                let mut check = |array: &RawArrayInner| {
                     let index = raw
                         .iter()
-                        .position(|&ptr| std::ptr::eq(&node.data, ptr))
+                        .position(|&ptr| std::ptr::eq(array, ptr))
                         .unwrap();
                     let ptr = raw.swap_remove(index);
-                    let owner = node.data.owner().unwrap();
-                    assert!(Rc::ptr_eq(&owner, &parent.inner));
-                    let values = node.data.items.borrow();
+                    let owner = array.owner().unwrap();
+                    assert!(Rc::ptr_eq(&owner, &storage));
+                    let values = array.items.borrow();
                     if ptr == last {
                         assert!(matches!(values.as_slice(), [FieldKind::U32(42)]));
                     } else {
@@ -328,6 +483,19 @@ mod tests {
                             values.as_slice(),
                             [FieldKind::U32(41), FieldKind::U32(42)]
                         ));
+                    }
+                };
+                if let Some(array) = storage.array.get() {
+                    check(array);
+                }
+                if let Some(more) = storage.overflow.borrow_mut().as_mut() {
+                    for donor in &more.roots {
+                        if let Some(array) = donor.array.get() {
+                            check(array);
+                        }
+                    }
+                    while let Some(node) = more.arrays.pop() {
+                        check(&node.data);
                     }
                 }
                 assert!(raw.is_empty());
@@ -340,18 +508,18 @@ mod tests {
         let parent = Arena::new();
         let source = Arena::new();
         let count = if cfg!(miri) { 32 } else { 16_384 };
-        let donor = Rc::downgrade(&source.inner);
+        let donor = Rc::downgrade(&source.storage());
         for _ in 0..count {
             let _ = source.alloc_array();
         }
         // SAFETY: parent outlives every transferred pointer below.
         unsafe { parent.fuse(&source) };
-        assert!(source.inner.borrow().arrays.head.is_none());
+        assert!(source.inner.take().is_none());
         assert_eq!(donor.weak_count(), 1);
         drop(source);
-        let owner = Rc::downgrade(&parent.inner);
+        let owner = Rc::downgrade(&parent.storage());
         assert_eq!(owner.weak_count(), count + 1);
-        assert!(format!("{parent:?}").contains("StableNode"));
+        assert!(format!("{:?}", parent.storage()).contains("StableNode"));
         drop(parent);
         assert!(owner.upgrade().is_none());
     }

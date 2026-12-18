@@ -91,7 +91,14 @@ fn message_len(data: *const MsgData, remaining: u32) -> Result<u64, SerializeErr
         if !slot.is_present() {
             continue;
         }
-        length += slot_len(field, *slot, remaining)?;
+        if let FieldKind::ByteIndex { owner, index } = *slot {
+            let bytes = data
+                .indexed(owner, index)
+                .ok_or_else(|| SerializeError::new("missing byte payload"))?;
+            length += delimited_len(field.number, bytes.len() as u64);
+        } else {
+            length += slot_len(field, *slot, remaining)?;
+        }
     }
     Ok(length)
 }
@@ -116,6 +123,7 @@ fn slot_len(field: &MiniField, slot: FieldKind, remaining: u32) -> Result<u64, S
     Ok(match slot {
         FieldKind::Empty => 0,
         FieldKind::ByteIndex { .. } => return Err(SerializeError::new("missing byte array")),
+        FieldKind::Inline(value) => delimited_len(field.number, value.as_slice().len() as u64),
         FieldKind::Bytes(raw) if !raw.is_null() => {
             // SAFETY: byte slots belong to the live message's arena.
             delimited_len(field.number, unsafe { (*raw).len() } as u64)
@@ -289,7 +297,14 @@ fn encode_msg(
             if !slot.is_present() {
                 continue;
             }
-            encode_slot_at_depth(field, *slot, out, remaining)?;
+            if let FieldKind::ByteIndex { owner, index } = *slot {
+                let bytes = d
+                    .indexed(owner, index)
+                    .ok_or_else(|| SerializeError::new("missing byte payload"))?;
+                encode_len_field(out, field.number, bytes);
+            } else {
+                encode_slot_at_depth(field, *slot, out, remaining)?;
+            }
         }
         d.unknown.encode(out);
     }
@@ -554,6 +569,7 @@ fn encode_slot_at_depth(
     match slot {
         FieldKind::Empty => {}
         FieldKind::ByteIndex { .. } => return Err(SerializeError::new("missing byte array")),
+        FieldKind::Inline(value) => encode_len_field(out, f.number, value.as_slice()),
         FieldKind::Bytes(p) if !p.is_null() => unsafe {
             encode_len_field(out, f.number, &*p);
         },
@@ -743,7 +759,7 @@ mod length_tests {
         let mut message = MsgData {
             mt: MiniTablePtr(&table),
             slots: vec![FieldKind::Repeated(raw), FieldKind::Empty, FieldKind::Empty].into(),
-            strs: Vec::new(),
+            strs: Default::default(),
             unknown: Default::default(),
         };
         message

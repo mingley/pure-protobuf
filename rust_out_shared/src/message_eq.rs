@@ -122,3 +122,27 @@ fn equality_keeps_the_serializers_depth_and_initialization_rules() {
     assert!(parent.serialize().is_err());
     assert!(!message_eq(&parent, &parent));
 }
+
+#[test]
+fn singular_strings_and_bytes_copy_only_the_live_values() {
+    for len in [0, 1, 10, 11, 14, 15, 127, 128, 4096] {
+        let mut original = TestAllTypes::new();
+        let bytes = (0..len).map(|i| i as u8).collect::<Vec<_>>();
+        let text = "λ".repeat(len);
+        original.set_optional_string("replaced string payload");
+        original.set_optional_bytes(b"replaced binary payload".as_slice());
+        original.set_optional_string(text.as_str());
+        original.set_optional_bytes(bytes.as_slice());
+        let encoded = original.serialize().unwrap();
+        let parsed = TestAllTypes::parse(&encoded).unwrap();
+        assert!(message_eq(&original, &parsed));
+        let copy = original.clone();
+        original.set_optional_string("other");
+        assert!(!message_eq(&original, &copy));
+        drop(original);
+        assert_eq!(copy.optional_string().as_bytes(), text.as_bytes());
+        assert_eq!(copy.optional_bytes(), bytes.as_slice());
+        assert!(message_eq(&copy, &parsed));
+        assert_eq!(copy.serialize().unwrap(), encoded);
+    }
+}

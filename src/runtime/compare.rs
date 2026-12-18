@@ -30,7 +30,18 @@ fn messages(a: &MsgData, b: &MsgData, remaining: u32) -> bool {
             .copied()
             .unwrap_or(FieldKind::Empty)
     };
-    (0..a.slots.len().max(b.slots.len())).all(|i| values(field(a, i), field(b, i), depth))
+    (0..a.slots.len().max(b.slots.len())).all(|i| {
+        let (left, right) = (field(a, i), field(b, i));
+        if matches!(left, FieldKind::ByteIndex { .. })
+            || matches!(right, FieldKind::ByteIndex { .. })
+        {
+            return a
+                .string_bytes(&left)
+                .zip(b.string_bytes(&right))
+                .is_some_and(|(x, y)| x == y);
+        }
+        values(left, right, depth)
+    })
 }
 
 fn values(a: FieldKind, b: FieldKind, depth: u32) -> bool {
@@ -48,7 +59,7 @@ fn values(a: FieldKind, b: FieldKind, depth: u32) -> bool {
         }
         // SAFETY: only live slots reached from the two borrowed generated
         // messages enter this module. Their arenas retain nested headers.
-        (Bytes(a), Bytes(b)) => unsafe { a.as_ref() == b.as_ref() },
+        (Bytes(_) | Inline(_), Bytes(_) | Inline(_)) => a.string_bytes() == b.string_bytes(),
         (Msg(a), Msg(b)) => {
             unsafe { a.as_ref().zip(b.as_ref()) }.is_some_and(|(a, b)| messages(a, b, depth))
         }

@@ -168,7 +168,7 @@ impl Fixture {
         Self {
             root: Box::new(MsgData {
                 slots: vec![FieldKind::Empty; parent.fields.len()].into(),
-                strs: Vec::new(),
+                strs: Default::default(),
                 unknown: pbrs::rt::UnknownFields::default(),
                 mt: parent_ptr,
             }),
@@ -1661,4 +1661,58 @@ fn interleaved_empty_fields_keep_separate_byte_owners() {
         (*right).items.borrow_mut()[0] = token;
     }
     assert!(message.serialize().is_err());
+}
+
+#[test]
+fn singular_bytes_check_owner_and_index_before_reading_the_payload() {
+    let mut a = Fixture::default();
+    let mut b = Fixture::default();
+    let schema = Rc::new(table(vec![field(1, FieldType::Bytes)], false));
+    for (msg, value) in [(&mut a, b'a'), (&mut b, b'b')] {
+        msg.root.mt = MiniTablePtr(Rc::as_ptr(&schema));
+        msg._tables.push(schema.clone());
+        msg.clear_and_parse(&len_field(1, &[value; 64])).unwrap();
+    }
+    let saved = b.root.slots[0];
+    let FieldKind::ByteIndex { owner, .. } = saved else {
+        panic!("expected indexed bytes")
+    };
+    for invalid in [
+        a.root.slots[0],
+        FieldKind::ByteIndex {
+            owner,
+            index: u32::MAX,
+        },
+    ] {
+        b.root.slots[0] = invalid;
+        assert!(b.serialize().is_err());
+        assert_eq!(b.serialized_len(), usize::MAX);
+    }
+    b.root.slots[0] = saved;
+    assert_eq!(b.serialize().unwrap(), len_field(1, &[b'b'; 64]));
+}
+
+#[test]
+fn singular_wire_replacements_release_prior_owners() {
+    let mut message = Fixture::default();
+    let schema = Rc::new(table(
+        vec![field(1, FieldType::Bytes), field(2, FieldType::String)],
+        false,
+    ));
+    message.root.mt = MiniTablePtr(Rc::as_ptr(&schema));
+    message._tables.push(schema);
+    for i in 0..32u8 {
+        message.merge_from_bytes(&len_field(1, &[i; 64])).unwrap();
+        message
+            .merge_from_bytes(&len_field(2, &[b'a'; 32]))
+            .unwrap();
+        assert_eq!(message.root.strs.len(), 2);
+    }
+    message.merge_from_bytes(&len_field(2, b"new")).unwrap();
+    assert_eq!(message.root.strs.len(), 1);
+    message.merge_from_bytes(&len_field(1, b"")).unwrap();
+    assert!(message.root.strs.is_empty());
+    message.clear_and_parse(&len_field(1, &[b'B'; 64])).unwrap();
+    assert_eq!(message.root.strs.len(), 1);
+    assert_eq!(message.serialize().unwrap(), len_field(1, &[b'B'; 64]));
 }
