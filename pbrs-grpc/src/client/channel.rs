@@ -1295,8 +1295,9 @@ impl super::Channel {
         Ok(self.with_local(|local| local.user_agent = user_agent))
     }
 
-    /// The `user-agent` sent on every RPC. Applies to every call shape,
-    /// including over TLS, mTLS, Unix, and [`Self::from_io`].
+    /// The channel's default `user-agent`. Individual calls can override it.
+    /// If the header cannot be displayed as text, this accessor returns the
+    /// built-in value and leaves the outbound header unchanged.
     #[must_use]
     pub fn grpc_user_agent(&self) -> &str {
         self.local

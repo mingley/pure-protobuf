@@ -940,8 +940,9 @@ fn build_server(
     })
 }
 
-/// Client-side TLS: a rustls connector requiring negotiated ALPN `h2`.
-/// Built-in constructors keep a session cache for up to 256 server names.
+/// A rustls client connector that requires ALPN `h2`.
+///
+/// Built-in constructors cache up to 256 TLS 1.3 tickets across server names.
 /// Caller configs supplied to [`Self::from_rustls`] retain their own session
 /// policy. Clones share the underlying config and session store.
 ///
@@ -951,9 +952,9 @@ fn build_server(
 /// verifier checks do not run. Use [`Self::from_rustls`] with a trusted
 /// application-owned config instead.
 ///
-/// `server_name` is both SNI and the name verified against the certificate.
-/// It is independent of the TCP address, so you can dial `127.0.0.1` while
-/// verifying `localhost`.
+/// The certificate must match `server_name`, which can be a DNS name or IP
+/// address independent of the dial address. For example, dial `127.0.0.1`
+/// and verify `localhost`. By default rustls also sends DNS names in SNI.
 ///
 /// This config secures the connection. Add application authentication metadata
 /// with [`crate::ClientInterceptor`]; asynchronous per-RPC credential providers
@@ -987,10 +988,10 @@ impl fmt::Debug for ClientTls {
 impl ClientTls {
     /// Use a trusted application-owned rustls client configuration.
     ///
-    /// The config must advertise `h2`; the negotiated protocol is checked
-    /// again after the handshake. `server_name` is passed to rustls for SNI
-    /// and the configured verifier. The supplied [`Arc`], crypto provider,
-    /// verifier, client-certificate resolver and resumption policy are retained.
+    /// The config must advertise `h2`. The handshake must negotiate it.
+    /// Rustls passes `server_name` to the verifier and sends SNI for DNS
+    /// names if enabled. The supplied [`Arc`], crypto provider, verifier,
+    /// client-certificate resolver and resumption policy are retained.
     ///
     /// The caller must configure peer authentication, including appropriate
     /// trust, identity and signature checks. Rustls stores its verifier
@@ -1301,12 +1302,7 @@ fn build_client(
             .map_err(|e| Status::invalid_argument(format!("client certificate: {e}")))?,
     };
     config.alpn_protocols = vec![ALPN_H2.to_vec()];
-    // Session cache for TLS 1.3 ticket resumption (RX-04). Clones of one
-    // `ClientTls` share this `ClientConfig` (and its store), so pooled and
-    // reconnected sockets in a `Channel` resume; a separately constructed
-    // `ClientTls` starts with an empty store. Same parameters as the rustls
-    // default (up to 256 server names; TLS 1.2 session-ID-or-ticket), stated
-    // explicitly so a future default change cannot silently drop resumption.
+    // Clones share this bounded cache. Independent configs start empty.
     config.resumption = rustls::client::Resumption::in_memory_sessions(256);
     let config = Arc::new(config);
     Ok(ClientTls {
