@@ -1284,16 +1284,17 @@ impl super::Channel {
     ///
     /// The document supplies per-method defaults (`timeout`, `waitForReady`,
     /// message caps, `retryPolicy`/`hedgingPolicy`), channel-wide
-    /// `retryThrottling`, and `loadBalancingConfig` selection. Precedence is
-    /// explicit request overlay first, then this channel's typed overlays
-    /// ([`Self::timeout`], [`Self::wait_for_ready`], message caps), then the
-    /// method entry; message caps combine tightest-wins. Cloning shares the
+    /// `retryThrottling`, and `loadBalancingConfig` selection. Clones share the
     /// parsed document and its throttling bucket.
     ///
-    /// Returns [`Code::InvalidArgument`] naming the first invalid entry when
-    /// the document fails validation; the channel is unchanged.
-    /// Distinct from [`Self::config`]: that is typed handshake fields; this is
-    /// the JSON document a resolver would supply.
+    /// Before the outbound hooks run, a request timeout takes precedence over
+    /// the method timeout, which takes precedence over [`Self::timeout`].
+    /// An explicit request choice also wins for wait-for-ready. Otherwise,
+    /// enabling it on the method or [channel](Self::wait_for_ready) suffices.
+    /// Message size limits use the tightest applicable cap.
+    ///
+    /// Returns [`Code::InvalidArgument`] for the first invalid entry.
+    /// [`Self::config`] configures typed channel and handshake settings.
     ///
     /// ```
     /// use pbrs_grpc::Channel;
