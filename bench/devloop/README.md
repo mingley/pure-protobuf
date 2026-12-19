@@ -286,6 +286,9 @@ runs the binary unit tests and comparison diagnostics before measurement.
   and large-byte ownership/copy costs.
 - RPC rows include native compression and explicit prost-codec variants.
 - `lb.*.pick` rows measure steady-state load-balancer picker cost.
+- `lb.weighted_round_robin.report_and_pick` measures a changing ORCA report
+  and one pick among 1,024 weighted peers with one unhealthy peer. The
+  allocation window runs between weight refreshes.
 
 The original pbrs/tonic RPC rows use different generated services and codecs
 (pbrs hello versus prost echo). Native streaming splits its request into four

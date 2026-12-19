@@ -31,6 +31,9 @@
     "lb.weighted_round_robin.pick": {
       "allocs": 0,
       "locks": 0
+    },
+    "lb.weighted_round_robin.report_and_pick": {
+      "allocs": 0
     }
   },
   "note": "Zero ceilings for guarded allocations per pick and the child process's futex-family syscall rate. The futex count includes setup, teardown, wakes and unsuccessful waits; it does not isolate blocking or picker activity. Instructions compare relatively; wall is retained for inspection without a threshold; see baselines/README.md.",

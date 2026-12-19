@@ -1347,10 +1347,8 @@ async fn rpc_pbrs_server_stream_compressed(iters: u64) -> u64 {
 }
 
 fn lb_cells() -> Vec<(&'static str, &'static str)> {
-    // One cell per shipped policy (CH-11); each follows
-    // `lb_pick_first_pick`. pick_first single-ready is the
-    // passthrough-equivalent hot path; the rest share a three-address
-    // ready steady state, wrappers over a round_robin child.
+    // The steady pick cells use one ready address for pick_first and
+    // three for each other policy. The ORCA cell also changes a report.
     vec![
         ("lb.pick_first.pick", "pbrs-grpc"),
         ("lb.round_robin.pick", "pbrs-grpc"),
@@ -1360,6 +1358,7 @@ fn lb_cells() -> Vec<(&'static str, &'static str)> {
         ("lb.priority.pick", "pbrs-grpc"),
         ("lb.outlier_detection.pick", "pbrs-grpc"),
         ("lb.random_subsetting_experimental.pick", "pbrs-grpc"),
+        ("lb.weighted_round_robin.report_and_pick", "pbrs-grpc"),
     ]
 }
 
@@ -1464,15 +1463,56 @@ async fn lb_round_robin_pick(iters: u64) -> u64 {
 async fn lb_weighted_round_robin_pick(iters: u64) -> u64 {
     use pbrs_grpc::lb::WeightedRoundRobin;
     use pbrs_grpc::service_config::WeightedRoundRobinConfig;
-    // Hourly weight recompute: the scheduler builds once in warmup
-    // and the guarded loop measures steady EDF picks between
-    // recomputes (the cadence is deployment-tunable; default 1s).
+    // With no reports, all three peers receive equal shares.
     let policy = WeightedRoundRobin::with_config(WeightedRoundRobinConfig {
         weight_update_period: Duration::from_secs(3600),
         ..Default::default()
     });
     policy.update(lb_ready_addrs()).await;
     lb_guarded_loop!("lb.weighted_round_robin.pick", iters, policy.pick().await)
+}
+
+/// Measure one changed ORCA report and one pick before the next refresh.
+/// Keep one unhealthy peer in the table to exercise cached eligibility.
+async fn lb_report_and_pick(iters: u64) -> u64 {
+    use pbrs_grpc::lb::{HealthSignal, WeightedRoundRobin};
+    use pbrs_grpc::orca::OrcaLoadReport;
+    use pbrs_grpc::resolver::ResolvedAddress;
+    use pbrs_grpc::service_config::WeightedRoundRobinConfig;
+
+    let policy = WeightedRoundRobin::with_config(WeightedRoundRobinConfig {
+        blackout_period: Duration::ZERO,
+        weight_update_period: Duration::from_secs(3600),
+        ..Default::default()
+    });
+    let addresses: Vec<_> = (0..1024)
+        .map(|i| ResolvedAddress::Tcp(([127, 0, 0, 1], 5000 + i).into()))
+        .collect();
+    policy.update(addresses.clone()).await;
+    let reports = [0.25, 0.75].map(|utilization| {
+        let mut report = OrcaLoadReport::new();
+        report.set_application_utilization(utilization);
+        report.set_rps_fractional(100.0);
+        report
+    });
+    for (i, addr) in addresses.iter().enumerate() {
+        policy.note_orca_report(addr, &reports[i % 2], false).await;
+    }
+    policy
+        .note_health(&addresses[0], HealthSignal::Unhealthy)
+        .await;
+    let mut phase = 1;
+    let picks = lb_guarded_loop!("lb.weighted_round_robin.report_and_pick", iters, {
+        phase ^= 1;
+        policy
+            .note_orca_report(&addresses[1], &reports[phase], false)
+            .await;
+        policy.pick().await
+    });
+    let stats = policy.stats().await;
+    assert_eq!(stats.reports_ignored, 0);
+    assert!(stats.reports_accepted >= iters);
+    picks
 }
 
 async fn lb_ring_hash_pick(iters: u64) -> u64 {
@@ -2668,6 +2708,7 @@ fn cmd_run_cell(args: &[String]) {
                 "lb.priority.pick" => lb_priority_pick(iters).await,
                 "lb.outlier_detection.pick" => lb_outlier_detection_pick(iters).await,
                 "lb.random_subsetting_experimental.pick" => lb_random_subsetting_pick(iters).await,
+                "lb.weighted_round_robin.report_and_pick" => lb_report_and_pick(iters).await,
                 _ => panic!("unknown lb cell {id}"),
             }
         });

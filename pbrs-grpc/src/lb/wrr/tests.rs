@@ -206,6 +206,34 @@ async fn single_weighted_endpoint_stays_round_robin() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn sparse_calls_keep_their_shares_across_weight_refreshes() {
+    let config = fast_config();
+    let period = config.weight_update_period;
+    let wrr = WeightedRoundRobin::with_config(config);
+    let peers = [tcp(1), tcp(2)];
+    wrr.update(peers.to_vec()).await;
+    wrr.note_orca_report(&peers[0], &report(0.25, 100.0), false)
+        .await;
+    wrr.note_orca_report(&peers[1], &report(1.0, 100.0), false)
+        .await;
+
+    // A full stride cycle serves four calls on peer 1 and one on peer 2,
+    // even when each pick is the first after a refresh.
+    for _ in 0..20 {
+        let mut light = 0;
+        for _ in 0..5 {
+            tokio::time::advance(period).await;
+            match wrr.pick().await {
+                Pick::Use(addr) => light += usize::from(addr == peers[1]),
+                other => panic!("unexpected pick: {other:?}"),
+            }
+        }
+        assert_eq!(light, 1);
+    }
+    assert_eq!(wrr.stats().await.scheduler_rebuilds, 100);
+}
+
+#[tokio::test(start_paused = true)]
 async fn changing_reports_share_the_interval_but_health_remains_immediate() {
     let wrr = WeightedRoundRobin::with_config(fast_config());
     wrr.update(vec![tcp(1), tcp(2)]).await;
@@ -288,6 +316,42 @@ async fn returning_endpoint_blacks_out_its_stale_report_until_a_fresh_one_mature
     assert_eq!(wrr.weights_snapshot().await[0].1, 0.0);
     tokio::time::advance(blackout).await;
     assert_eq!(wrr.weights_snapshot().await[0].1, 100.0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn idle_redial_and_health_recovery_restart_blackout() {
+    use super::HealthSignal;
+
+    let blackout = Duration::from_secs(2);
+    let wrr = WeightedRoundRobin::with_config(WeightedRoundRobinConfig {
+        blackout_period: blackout,
+        ..fast_config()
+    });
+    let peers = [tcp(1), tcp(2)];
+    wrr.update(peers.to_vec()).await;
+    let addr = &peers[0];
+    let load = report(0.25, 100.0);
+    wrr.note_orca_report(addr, &load, false).await;
+    wrr.note_orca_report(&peers[1], &report(1.0, 100.0), false)
+        .await;
+    tokio::time::advance(blackout).await;
+    let _ = wrr.pick().await;
+    wrr.update(peers.to_vec()).await;
+    wrr.note_health(addr, HealthSignal::Healthy).await;
+    assert_eq!(wrr.weights_snapshot().await[0].1, 400.0);
+
+    // An idle close followed by a successful dial has no failure callback.
+    wrr.note_success(addr).await;
+    assert_eq!(wrr.weights_snapshot().await[0].1, 0.0);
+    let _ = wrr.pick().await;
+    assert_eq!(wrr.stats().await.scheduler_rebuilds, 2);
+    wrr.note_orca_report(addr, &load, false).await;
+    tokio::time::advance(blackout).await;
+    assert_eq!(wrr.weights_snapshot().await[0].1, 400.0);
+
+    wrr.note_health(addr, HealthSignal::Unhealthy).await;
+    wrr.note_health(addr, HealthSignal::Healthy).await;
+    assert_eq!(wrr.weights_snapshot().await[0].1, 0.0);
 }
 
 #[tokio::test]

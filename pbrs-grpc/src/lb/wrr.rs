@@ -57,6 +57,18 @@ struct State {
     last_error: Option<Status>,
 }
 
+impl State {
+    /// A58 restarts blackout when an endpoint returns to READY.
+    fn restart_blackout(&mut self, addr: &ResolvedAddress) {
+        let Some(weight) = self.weights.get_mut(addr) else {
+            return;
+        };
+        if weight.non_empty_since.take().is_some() {
+            self.scheduler = None;
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Down {
     until: Instant,
@@ -499,13 +511,12 @@ impl WeightedRoundRobin {
         }
         let weights = self.effective_weights(state, &ready, now);
         let mut schedule = StaticStride::new(&weights);
-        // A refresh with unchanged equal shares continues the same cycle.
-        if let Some(old) = state.scheduler.take() {
-            if schedule.strides.is_empty()
-                && old.schedule.strides.is_empty()
-                && old.members == ready
-            {
-                schedule.next = old.schedule.next;
+        // Keep fractional service across refreshes. Re-randomizing each
+        // interval biases sparse traffic toward the heaviest member.
+        if let Some(old) = state.scheduler.take().filter(|old| old.members == ready) {
+            schedule.next = old.schedule.next;
+            for (stride, previous) in schedule.strides.iter_mut().zip(old.schedule.strides) {
+                stride.phase = previous.phase;
             }
         }
         let scheduler = state.scheduler.insert(Scheduler {
@@ -641,18 +652,14 @@ impl WeightedRoundRobin {
         self.state.lock().await.stats
     }
 
-    /// Record a successful dial: the address is ready and its failure
-    /// state clears. Clearing early (before backoff expiry) also re-arms
-    /// the weight blackout, as a re-READY does.
+    /// A successful dial installs a new transport, including after an
+    /// idle close where the previous connection had no recorded failure.
     pub async fn note_success(&self, addr: &ResolvedAddress) {
         let mut state = self.state.lock().await;
-        // No let-chains: MSRV 1.85 predates them (E0658).
         if state.down.remove(addr).is_some() {
             state.scheduler = None;
-            if let Some(weight) = state.weights.get_mut(addr) {
-                weight.non_empty_since = None;
-            }
         }
+        state.restart_blackout(addr);
     }
 
     /// Record a Watch starting for a freshly dialed address: it stays
@@ -674,6 +681,7 @@ impl WeightedRoundRobin {
         let mut state = self.state.lock().await;
         let pending = state.health_pending.remove(addr);
         if state.unhealthy.remove(addr) || pending {
+            state.restart_blackout(addr);
             state.scheduler = None;
             self.bump
                 .send_modify(|generation| *generation = generation.wrapping_add(1));
@@ -693,6 +701,9 @@ impl WeightedRoundRobin {
             HealthSignal::Unhealthy => state.unhealthy.insert(addr.clone()),
         };
         if pending || changed {
+            if signal == HealthSignal::Healthy {
+                state.restart_blackout(addr);
+            }
             state.scheduler = None;
         }
         self.bump
