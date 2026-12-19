@@ -36,6 +36,24 @@ for profile in native rust-out-formats rust-out rust-out-registered rust-out-emb
 done
 ```
 
+## Panicking byte owners
+
+The repeated-storage test on 81f6bf09 passed its assertions, then Miri
+reported a three-byte leak. The [focused test](../../../src/string.rs)
+isolates the same problem with a 37-byte buffer. It retains one successful
+copy while converting the last alias. When the external owner panics during
+drop, the copy destined for the caller must also be freed.
+[0fd7e2d4](https://github.com/mingley/pure-protobuf/commit/0fd7e2d4873445136b2b9098099460fecc9b6f8d)
+keeps the copy local until the owner has been dropped. Both tests then
+passed with leak checking and strict provenance enabled on Miri
+`f80689d74e` (December 18). All 224 no-default-feature unit tests passed.
+
+```sh
+# Run the existing arena test at 81f6bf09 and both tests at 0fd7e2d4.
+MIRIFLAGS="-Zmiri-strict-provenance" cargo +nightly miri test --locked -p pbrs   --no-default-features --lib -- into_vec_reclaims_the_copy arena_backed_set_preserves_other_slots
+cargo test --locked -p pbrs --no-default-features --lib
+```
+
 ## HTTP/2 regression checks
 
 A custom Rust `Wake` tries to acquire both the engine and send-buffer

@@ -1386,9 +1386,12 @@
    "relates": [
     "RX-10ae"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / root",
-   "evidence": []
+   "evidence": [
+    "The four new wake tests failed with the old credit handling. 7d65afde passed 234 HTTP/2 tests including rejected over-release, read, release, discard and resize. Wire assertions distinguish connection-only updates from per-stream credit.",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "UK-07ao",
@@ -1474,9 +1477,12 @@
    "relates": [
     "SV-09s"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / root",
-   "evidence": []
+   "evidence": [
+    "ac5b73af failed all three reentry probes. cb9ef76f passed 230 HTTP/2 tests. The last handle, peer reset and implicit cancellation each report one unlocked connection wake. The cancelled case returns unread credit and sends one CANCEL.",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10ad",
@@ -1636,9 +1642,12 @@
    "relates": [
     "SV-09s"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / server",
-   "evidence": []
+   "evidence": [
+    "c2b2c983 passed 50 isolated server_stream_reset repeats. One sibling survives an over-limit attempt, cancellation during output, another peer reset and a deadline. Check terminal origin, logs and reuse of each permit.",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "PK-14ae",
