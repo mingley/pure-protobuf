@@ -1,0 +1,393 @@
+diff --git a/pbrs-grpc/Cargo.toml b/pbrs-grpc/Cargo.toml
+index f8514640..7cb7f66b 100644
+--- a/pbrs-grpc/Cargo.toml
++++ b/pbrs-grpc/Cargo.toml
+@@ -70,6 +70,8 @@ ruzstd = { version = "0.9", optional = true }
+ # default so hot poll/HPACK callsites compile out without imposing a
+ # process-wide `tracing` compile-time level filter.
+ h2-trace = []
++# Isolated load-driver diagnostic, never enabled for competitive timings.
++admission-trace = []
+ # OpenTelemetry metrics bridge (GF-01). Off by default; enabling the
+ # feature without installing an observer costs nothing (Option checks).
+ otel = ["dep:opentelemetry"]
+diff --git a/pbrs-grpc/src/admission_trace.rs b/pbrs-grpc/src/admission_trace.rs
+new file mode 100644
+index 00000000..02473c95
+--- /dev/null
++++ b/pbrs-grpc/src/admission_trace.rs
+@@ -0,0 +1,189 @@
++//! Admission diagnostics for one native load client. All timestamps use one
++//! monotonic origin. Event ordinals, rather than potentially tied timestamps,
++//! define order. Each attempt exclusively updates one preallocated row.
++use std::cell::Cell;
++use std::fs::File;
++use std::future::Future;
++use std::io::{self, BufWriter, Write};
++use std::path::Path;
++use std::sync::OnceLock;
++use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
++use std::time::Instant;
++
++const LIMIT: usize = 300_000;
++static TRACE: OnceLock<Trace> = OnceLock::new();
++
++struct Trace {
++    origin: Instant,
++    calls: AtomicUsize,
++    events: AtomicUsize,
++    started: AtomicUsize,
++    rows: Box<[OnceLock<Attempt>]>,
++}
++
++#[derive(Debug, Default, Clone, Copy)]
++struct Mark {
++    order: usize,
++    ns: u64,
++}
++
++impl Trace {
++    fn ns(&self, at: Instant) -> u64 {
++        u64::try_from(at.duration_since(self.origin).as_nanos()).unwrap_or(u64::MAX)
++    }
++
++    fn mark(&self) -> Mark {
++        Mark {
++            order: self.events.fetch_add(1, Relaxed) + 1,
++            ns: self.ns(Instant::now()),
++        }
++    }
++}
++
++#[derive(Debug, Default, Clone, Copy)]
++struct Call {
++    id: usize,
++    scheduled: u64,
++    actual: u64,
++}
++
++tokio::task_local! {
++    static RPC: (Call, Cell<Option<&'static Attempt>>);
++}
++
++#[derive(Debug)]
++pub(crate) struct Attempt {
++    connection: usize,
++    call: Call,
++    start: Mark,
++    check: OnceLock<(Mark, bool)>,
++    commit: OnceLock<(Mark, u32)>,
++    repolls: AtomicU32,
++    rechecks: AtomicU32,
++    registrations: AtomicU32,
++    first_reply_ns: OnceLock<u64>,
++}
++
++/// Allocate once after warmup and before the measurement window.
++pub fn start() {
++    TRACE.get_or_init(|| Trace {
++        origin: Instant::now(),
++        calls: AtomicUsize::new(0),
++        events: AtomicUsize::new(0),
++        started: AtomicUsize::new(0),
++        rows: std::iter::repeat_with(OnceLock::new).take(LIMIT).collect(),
++    });
++}
++
++/// Poll the existing workload future on its original task. Attempts on a
++/// separate task have no inherited identity and are reported separately.
++pub fn scope<F: Future>(
++    scheduled: Instant,
++    actual: Instant,
++    future: F,
++) -> impl Future<Output = F::Output> {
++    let call = TRACE.get().map_or_else(Call::default, |log| Call {
++        id: log.calls.fetch_add(1, Relaxed) + 1,
++        scheduled: log.ns(scheduled),
++        actual: log.ns(actual),
++    });
++    RPC.scope((call, Cell::new(None)), future)
++}
++
++/// Keep the load driver's original schedule-relative latency. The reporter
++/// excludes multi-attempt calls from attribution to a single HTTP/2 stream.
++pub fn first_reply(ns: u64) {
++    if let Ok(Some(row)) = RPC.try_with(|(_, last)| last.get()) {
++        row.first_reply_ns.get_or_init(|| ns);
++    }
++}
++
++pub(crate) fn connection_id() -> usize {
++    static NEXT: AtomicUsize = AtomicUsize::new(1);
++    NEXT.fetch_add(1, Relaxed)
++}
++
++pub(crate) fn begin(connection: usize) -> Option<&'static Attempt> {
++    let log = TRACE.get()?;
++    let place = log.rows.get(log.started.fetch_add(1, Relaxed))?;
++    let start = log.mark();
++    let call = RPC.try_with(|(call, _)| *call).unwrap_or_default();
++    let row = place.get_or_init(|| Attempt {
++        connection,
++        call,
++        start,
++        check: OnceLock::new(),
++        commit: OnceLock::new(),
++        repolls: AtomicU32::new(0),
++        rechecks: AtomicU32::new(0),
++        registrations: AtomicU32::new(0),
++        first_reply_ns: OnceLock::new(),
++    });
++    let _scope = RPC.try_with(|(_, last)| last.set(Some(row)));
++    Some(row)
++}
++
++impl Attempt {
++    pub(crate) fn check(&self, blocked: bool, after_clone: bool) {
++        if after_clone {
++            self.rechecks.fetch_add(1, Relaxed);
++        } else if self.check.get().is_some() {
++            self.repolls.fetch_add(1, Relaxed);
++        } else if let Some(log) = TRACE.get() {
++            self.check.get_or_init(|| (log.mark(), blocked));
++        }
++    }
++
++    pub(crate) fn registered(&self) {
++        self.registrations.fetch_add(1, Relaxed);
++    }
++
++    pub(crate) fn commit(&self, stream_id: u32) {
++        if let Some(log) = TRACE.get() {
++            self.commit.get_or_init(|| (log.mark(), stream_id));
++        }
++    }
++}
++
++/// Flush after joining the client tasks, including before an unsuccessful
++/// load result exits the process. The footer detects truncation and overflow.
++pub fn dump(path: impl AsRef<Path>) -> io::Result<()> {
++    let log = TRACE
++        .get()
++        .ok_or_else(|| io::Error::other("warmup incomplete"))?;
++    let mut out = BufWriter::new(File::create_new(path)?);
++    writeln!(
++        out,
++        "conn,call,scheduled_ns,actual_ns,start,start_ns,check,check_ns,blocked,repolls,rechecks,registrations,commit,commit_ns,stream,first_ns"
++    )?;
++    let started = log.started.load(Relaxed);
++    for place in log.rows.iter().take(started) {
++        let row = place
++            .get()
++            .ok_or_else(|| io::Error::other("incomplete admission row"))?;
++        let (check, blocked) = row.check.get().copied().unwrap_or_default();
++        let (commit, stream) = row.commit.get().copied().unwrap_or_default();
++        writeln!(
++            out,
++            "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
++            row.connection,
++            row.call.id,
++            row.call.scheduled,
++            row.call.actual,
++            row.start.order,
++            row.start.ns,
++            check.order,
++            check.ns,
++            u8::from(blocked),
++            row.repolls.load(Relaxed),
++            row.rechecks.load(Relaxed),
++            row.registrations.load(Relaxed),
++            commit.order,
++            commit.ns,
++            stream,
++            row.first_reply_ns.get().map_or(-1, |n| i128::from(*n)),
++        )?;
++    }
++    writeln!(out, "#end,{started},{},complete", log.calls.load(Relaxed))?;
++    out.flush()
++}
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/counts.rs b/pbrs-grpc/src/h2_backend/proto/streams/counts.rs
+index 284b9cf1..da078d56 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/counts.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/counts.rs
+@@ -103,6 +103,8 @@ type Admissions = std::sync::Mutex<Waiters>;
+
+ #[derive(Debug)]
+ pub(crate) struct Admission {
++    #[cfg(feature = "admission-trace")]
++    pub(super) trace: Option<&'static crate::admission_trace::Attempt>,
+     queue: Arc<Admissions>,
+     round: u64,
+     index: usize,
+@@ -466,6 +468,8 @@ impl Counts {
+             slot.round = entries.round;
+         } else {
+             *waiter = Some(Admission {
++                #[cfg(feature = "admission-trace")]
++                trace: None,
+                 queue: queue.clone(),
+                 round: entries.round,
+                 index: entries.slots.insert(task),
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/streams.rs b/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
+index 5a1de5f5..e48f20d8 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
+@@ -25,6 +25,8 @@ use std::{fmt, io};
+ // The send-buffer guard is always acquired last and released first.
+ #[derive(Debug)]
+ struct Shared {
++    #[cfg(feature = "admission-trace")]
++    connection_id: usize,
+     state: Mutex<Inner>,
+ }
+
+@@ -279,6 +281,8 @@ where
+             Inner::new(peer, config);
+         Streams {
+             inner: Arc::new(Shared {
++                #[cfg(feature = "admission-trace")]
++                connection_id: crate::admission_trace::connection_id(),
+                 state: Mutex::new(inner),
+             }),
+             send_buffer: Arc::new(SendBuffer::new()),
+@@ -691,6 +695,11 @@ where
+         // Declare before the lock so any extension-owned StreamRef is dropped
+         // after the lock, including on early error returns.
+         let mut deferred_extensions = http::Extensions::new();
++        #[cfg(feature = "admission-trace")]
++        let trace = match waiter.as_ref() {
++            None => crate::admission_trace::begin(self.inner.connection_id),
++            Some(slot) => slot.trace,
++        };
+
+         // TODO: There is a hazard with assigning a stream ID before the
+         // prioritize layer. If prioritization reorders new streams, this
+@@ -704,11 +713,23 @@ where
+             let mut inner = self.inner.lock().unwrap();
+             inner.actions.ensure_no_conn_error()?;
+             let id = inner.actions.send.ensure_next_stream_id()?;
+-            if inner.counts.can_reserve_send_stream() {
++            let ready = inner.counts.can_reserve_send_stream();
++            #[cfg(feature = "admission-trace")]
++            if let Some(row) = trace {
++                row.check(!ready, replacement.is_some());
++            }
++            if ready {
+                 break (inner, id);
+             }
+             if let Some(task) = replacement.take() {
+                 let old = inner.counts.wait_send_capacity(task, waiter);
++                #[cfg(feature = "admission-trace")]
++                if let Some(slot) = waiter.as_mut() {
++                    slot.trace = trace;
++                    if let Some(row) = trace.filter(|_| old.is_none()) {
++                        row.registered();
++                    }
++                }
+                 drop(inner);
+                 drop(old);
+                 return Poll::Pending;
+@@ -749,6 +770,10 @@ where
+             }
+         };
+         me.actions.send.commit_open_id(stream_id);
++        #[cfg(feature = "admission-trace")]
++        if let Some(row) = trace {
++            row.commit(u32::from(stream_id));
++        }
+         let send_window = me.actions.send.init_window_sz();
+         let recv_window = me.actions.recv.init_window_sz();
+
+diff --git a/pbrs-grpc/src/lib.rs b/pbrs-grpc/src/lib.rs
+index 8b74a9b0..b417690d 100644
+--- a/pbrs-grpc/src/lib.rs
++++ b/pbrs-grpc/src/lib.rs
+@@ -268,6 +268,10 @@ extern crate self as pbrs_grpc;
+ // `forbid` on each hand-written module cannot be relaxed from inside it, so
+ // the no-`unsafe` claim is machine-checked rather than a convention. Modules
+ // that `include!` generated message code are excluded from `forbid`.
++#[cfg(feature = "admission-trace")]
++#[doc(hidden)]
++#[forbid(unsafe_code)]
++pub mod admission_trace;
+ #[forbid(unsafe_code)]
+ pub mod codec;
+ #[forbid(unsafe_code)]
+diff --git a/rpc-bench/Cargo.toml b/rpc-bench/Cargo.toml
+index 9632871f..e3e9d6cc 100644
+--- a/rpc-bench/Cargo.toml
++++ b/rpc-bench/Cargo.toml
+@@ -12,6 +12,7 @@ description = "Loopback empty_unary/large_unary/stream/ping_pong/upload: pbrs-gr
+ [features]
+ default = []
+ allocation-counts = []
++admission-trace = ["pbrs-grpc/admission-trace"]
+ copy-counts = ["pbrs-grpc/copy-counts"]
+
+ [dependencies]
+diff --git a/rpc-bench/src/load.rs b/rpc-bench/src/load.rs
+index 0d58dc6a..2f6becef 100644
+--- a/rpc-bench/src/load.rs
++++ b/rpc-bench/src/load.rs
+@@ -556,6 +556,8 @@ pub(crate) struct FirstResponseSamples(Arc<Mutex<Vec<u64>>>);
+ impl FirstResponseSamples {
+     pub(crate) fn record(self, latency: Duration) {
+         let elapsed = latency.as_nanos().min(u128::from(u64::MAX)) as u64;
++        #[cfg(feature = "admission-trace")]
++        pbrs_grpc::admission_trace::first_reply(elapsed);
+         self.0.lock().unwrap().push(elapsed);
+     }
+
+@@ -624,6 +626,10 @@ impl LoadGenerator {
+                 )
+             })?;
+         }
++        #[cfg(feature = "admission-trace")]
++        if std::env::var_os("PBRS_ADMISSION_TRACE").is_some() {
++            pbrs_grpc::admission_trace::start();
++        }
+         Ok(())
+     }
+
+@@ -785,6 +791,8 @@ impl LoadGenerator {
+                     state.active_in_flight.fetch_add(1, Ordering::SeqCst);
+
+                     let fut = invoke(t_sched);
++                    #[cfg(feature = "admission-trace")]
++                    let fut = pbrs_grpc::admission_trace::scope(t_sched, t_actual, fut);
+                     let (res, timed_out) = if let Some(t) = timeout {
+                         match tokio::time::timeout(t, fut).await {
+                             Ok(r) => (r, false),
+@@ -884,6 +892,8 @@ impl LoadGenerator {
+                     handles.spawn(async move {
+                         let _permit = permit;
+                         let t_actual = state.record_scheduling_lag(t_sched, &observer);
++                        #[cfg(feature = "admission-trace")]
++                        let fut = pbrs_grpc::admission_trace::scope(t_sched, t_actual, fut);
+                         let (res, timed_out) = if let Some(t) = timeout {
+                             match tokio::time::timeout(t, fut).await {
+                                 Ok(r) => (r, false),
+diff --git a/rpc-bench/src/main.rs b/rpc-bench/src/main.rs
+index f85c1dcc..d5d4b067 100644
+--- a/rpc-bench/src/main.rs
++++ b/rpc-bench/src/main.rs
+@@ -3230,8 +3230,18 @@ async fn main() {
+         return;
+     }
+     if args.get(1).map(String::as_str) == Some("load") {
+-        if let Err(e) = run_load_benchmark(&args, load_opts).await {
++        let result = run_load_benchmark(&args, load_opts).await;
++        if let Err(e) = &result {
+             eprintln!("Load benchmark failed: {e}");
++        }
++        #[cfg(feature = "admission-trace")]
++        if let Some(path) = std::env::var_os("PBRS_ADMISSION_TRACE")
++            && let Err(e) = pbrs_grpc::admission_trace::dump(path)
++        {
++            eprintln!("Admission trace failed: {e}");
++            std::process::exit(1);
++        }
++        if result.is_err() {
+             std::process::exit(1);
+         }
+         return;

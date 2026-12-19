@@ -1,0 +1,208 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index 82610052..9f240977 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -268,7 +268,7 @@ fn reserve_packed_u32(elems: &[u32], out: &mut Vec<u8>) {
+ macro_rules! varint_codec {
+     ($name:ident, $elem:ty, |$raw:ident| $from:expr_2021, $to:expr_2021, $reuse:ident
+         $(, reserve = $reserve:ident)? $(, prefix = $prefix:ident)? $(, short = $short:ident)?
+-        $(, reserve_short = $reserve_short:ident)?
++        $(, reserve_short = $reserve_short:ident)? $(, mixed = $mixed:path)?
+     ) => {
+         #[derive(Clone, Copy, Debug)]
+         pub enum $name {}
+@@ -299,7 +299,10 @@ macro_rules! varint_codec {
+                 // Keep short runs inlinable by handling large fields separately.
+                 let mut i = 0;
+                 if buf.len() >= 16 {
+-                    i = bulk_decode_varints(buf, 0, out, |$raw| $from)?;
++                    $(if buf.len() >= 32 + 7 && out.is_empty() && out.capacity() > 8 {
++                        i = $mixed(buf, out);
++                    })?
++                    i = bulk_decode_varints(buf, i, out, |$raw| $from)?;
+                 }
+                 $(else if buf.len() >= 8 {
+                     i = $short(buf, out);
+@@ -340,7 +343,8 @@ varint_codec!(
+     |e: u32| e as u64,
+     REUSE_CANONICAL_UINT32,
+     reserve = reserve_packed_u32,
+-    reserve_short = reserve_short_u32
++    reserve_short = reserve_short_u32,
++    mixed = crate::wire::decode_mixed_u32
+ );
+ varint_codec!(
+     VarintI64,
+diff --git a/src/wire.rs b/src/wire.rs
+index 4350575f..247d88cb 100644
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -587,6 +587,59 @@ fn extend_run<const WIDTH: usize, T>(
+     len
+ }
+
++/// Decode a mixed-width prefix into an empty, reserved uint32 vector.
++/// Caller input need not be validated. Leave wider values, uniform runs
++/// and the tail to the ordinary decoder at a known value boundary.
++#[inline(never)]
++pub(crate) fn decode_mixed_u32(buf: &[u8], out: &mut Vec<u32>) -> usize {
++    debug_assert!(out.is_empty());
++    let mut remaining = buf;
++    // Seven lookahead bytes permit an eight-byte load at the last byte
++    // of either window, even if that byte is itself a complete value.
++    while remaining.len() >= 32 + 7 {
++        let mut mask = u64::from(cont_mask32(&remaining[..32]));
++        let valid = if remaining.len() >= 64 + 7 {
++            mask |= u64::from(cont_mask32(&remaining[32..64])) << 32;
++            u64::MAX
++        } else {
++            u64::from(u32::MAX)
++        };
++        let ends = !mask & valid;
++        let mut starts = 1 | (ends << 1);
++        let pairs = mask & (mask << 1);
++        // Require both a singleton and a value of at least three bytes.
++        // Five consecutive continuations could introduce a wide value
++        // or an overflow. Retry this whole window on the checked path.
++        if ends & starts == 0 || pairs == 0 || pairs & (pairs << 2) & (mask << 4) != 0 {
++            break;
++        }
++        let count = ends.count_ones() as usize;
++        if count > out.capacity() - out.len() {
++            break;
++        }
++        // Byte zero and the byte after each terminator are starts. Take
++        // exactly one start per terminator, ignoring any unfinished suffix.
++        out.extend((0..count).map(|_| {
++            let start = starts.trailing_zeros() as usize;
++            starts &= starts - 1;
++            let word = u64::from_le_bytes(*remaining[start..].first_chunk::<8>().unwrap());
++            // Keep only bits below the first clear continuation bit.
++            let stop = !word & 0x8080_8080_8080_8080;
++            let lane = word & stop.wrapping_sub(1);
++            packed_value::<8>(&lane.to_le_bytes()) as u32
++        }));
++        let used = (u64::BITS - ends.leading_zeros()) as usize;
++        remaining = &remaining[used..];
++    }
++    // If a large suffix might need multiple growth steps, preserve the
++    // ordinary decoder's original grouping for undersized caller buffers.
++    if remaining.len() > out.capacity() {
++        out.clear();
++        return 0;
++    }
++    buf.len() - remaining.len()
++}
++
+ /// Decode complete packed varints until fewer than 16 bytes remain.
+ /// Only consume a known width if the mask proves the value ends there.
+ /// Reject overflow before pushing the value, preserving the partial
+@@ -1899,6 +1952,20 @@ mod tests {
+
+         check_codec::<VarintU64, _>(data, &values, ok, |v| v);
+         check_codec::<VarintU32, _>(data, &values, ok, |v| v as u32);
++        if data.len() >= 32 + 7 {
++            // Exercise the pre-reserved path too, including raw caller
++            // input which has never been validated by a packed field.
++            let mut reserved = Vec::with_capacity(values.len().max(9));
++            let capacity = reserved.capacity();
++            assert_eq!(VarintU32::decode(data, &mut reserved).is_ok(), ok);
++            assert_eq!(reserved.capacity(), capacity);
++            assert!(
++                reserved
++                    .iter()
++                    .copied()
++                    .eq(values.iter().map(|&x| x as u32))
++            );
++        }
+         check_codec::<VarintI32, _>(data, &values, ok, |v| v as i32);
+         check_codec::<VarintI64, _>(data, &values, ok, |v| v as i64);
+         check_codec::<ZigZag32, _>(data, &values, ok, ref_zigzag32);
+@@ -2249,6 +2316,87 @@ mod tests {
+         }
+     }
+
++    #[test]
++    fn mixed_u32_windows_stop_at_the_last_terminator() {
++        for width in [32, 64] {
++            for trailing in 0..=4 {
++                // A singleton at width-1 needs all seven lookahead bytes.
++                // Otherwise an unfinished value must be left for the tail.
++                let mut data = vec![0x7f; width + 7];
++                data[1..3].copy_from_slice(&[0x81, 0x92]);
++                let end = width - trailing;
++                data[end..width].fill(0xff);
++                let mut out = Vec::with_capacity(width);
++                assert_eq!(decode_mixed_u32(&data, &mut out), end);
++                assert_eq!(out.len(), end - 2);
++                assert_eq!(out.last(), Some(&127));
++                check_one_varint_input(&data);
++
++                // Removing one lookahead byte leaves at most a 32-byte
++                // window. A 38-byte input must go entirely to the fallback.
++                out.clear();
++                data.truncate(width + 6);
++                assert_eq!(decode_mixed_u32(&data, &mut out), width - 32);
++                check_one_varint_input(&data);
++            }
++        }
++    }
++
++    #[test]
++    fn mixed_u32_windows_preserve_wide_values_and_error_prefixes() {
++        // Move a valid, overlong or malformed varint across each boundary,
++        // including the transition from one 64-byte window to the next.
++        let step = if cfg!(miri) { 17 } else { 1 };
++        for offset in (0..=136).step_by(step) {
++            for width in 1..=10 {
++                let mut bytes = vec![0x7f; offset];
++                for part in bytes.chunks_exact_mut(4) {
++                    part[..2].copy_from_slice(&[0x81, 0x92]);
++                }
++                bytes.extend(core::iter::repeat_n(0xff, width));
++                let end = bytes.len();
++                bytes.extend([0xff, 0x81, 0x7f, 0x7f].repeat(18));
++                for last in [0, 1, 2, 0x7f, 0x80, 0xff] {
++                    bytes[end - 1] = last;
++                    check_one_varint_input(&bytes[..end]);
++                    check_one_varint_input(&bytes);
++                }
++            }
++        }
++    }
++
++    #[test]
++    fn mixed_u32_windows_respect_uniform_runs_and_caller_storage() {
++        use crate::packed::{PackedCodec, VarintU32};
++
++        let mut out = Vec::with_capacity(128);
++        for width in 1..=5 {
++            let mut group = vec![0xff; width];
++            group[width - 1] = 1;
++            assert_eq!(decode_mixed_u32(&group.repeat(80), &mut out), 0);
++            assert!(out.is_empty());
++        }
++
++        let data = [0x81, 0x92, 0x7f, 7].repeat(48);
++        // Each window holds 32 values. A caller with room for only
++        // one window must keep the ordinary vector growth policy.
++        let mut small = Vec::with_capacity(32);
++        assert_eq!(decode_mixed_u32(&data, &mut small), 0);
++        assert!(small.is_empty());
++        assert_eq!(small.capacity(), 32);
++        VarintU32::decode(&data, &mut small).unwrap();
++        let mut baseline = Vec::with_capacity(32);
++        let consumed = bulk_decode_varints(&data, 0, &mut baseline, |v| v as u32).unwrap();
++        assert_eq!(consumed, data.len());
++        assert_eq!(small, baseline);
++        assert_eq!(small.capacity(), baseline.capacity());
++        out.push(42);
++        VarintU32::decode(&data, &mut out).unwrap();
++        assert_eq!(out[0], 42);
++        assert_eq!(&out[1..], small);
++        assert_eq!(out.capacity(), 128);
++    }
++
+     #[test]
+     fn mixed_varints_stop_at_invalid_values_and_keep_long_single_byte_runs() {
+         let mut bytes = [0u8; 18];

@@ -170,8 +170,15 @@ one per stream. Reading an event or clearing the queue returns the slot.
 With two [73-byte replies per stream](evidence/scheduling-20261219/admission-queue/indexed/CHECKS.md#two-unread-replies),
 140 unread second frames can still close the connection. Trailers alone
 do not release queued charges.
-Calling `ChannelConfig::data_frame_budget` disables that reserve even at
-25,600. Servers have no reserve. Empty non-final DATA has a separate lifetime
+
+When queued DATA takes the default client below 6,400 units, the driver
+[gives readers a turn](evidence/scheduling-20261219/readers/). It tries
+again as the balance falls below successive powers of two. Without
+replenishment this adds at most 14 yields. Reads and large frames can
+let the balance cross a threshold again. The runtime may poll the driver
+first, so active readers can still hit the same limit.
+Calling `ChannelConfig::data_frame_budget` disables the reserve and these
+yields even at 25,600. Servers use neither. Empty non-final DATA has a separate lifetime
 cap of 100 per connection. Untracked DATA above the local GOAWAY cutoff
 bypasses these framing checks. Connection flow control still applies.
 

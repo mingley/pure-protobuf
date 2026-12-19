@@ -1,0 +1,44 @@
+diff --git a/src/wire.rs b/src/wire.rs
+index 247d88cb..56908d26 100644
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -593,6 +593,15 @@ fn extend_run<const WIDTH: usize, T>(
+ #[inline(never)]
+ pub(crate) fn decode_mixed_u32(buf: &[u8], out: &mut Vec<u32>) -> usize {
+     debug_assert!(out.is_empty());
++    // A mixed prefix can give way to a long uniform run. Check one
++    // distant window before spending work that might need to be redone.
++    // This only selects a decoder. Both paths still validate the input.
++    if buf.len() >= 2 * 64 {
++        let tail = cont_mask32(&buf[buf.len() - 32..]);
++        if tail & (tail << 1) == 0 || !tail & (!tail << 1) == 0 {
++            return 0;
++        }
++    }
+     let mut remaining = buf;
+     // Seven lookahead bytes permit an eight-byte load at the last byte
+     // of either window, even if that byte is itself a complete value.
+@@ -2365,6 +2374,23 @@ mod tests {
+         }
+     }
+
++    #[test]
++    fn mixed_u32_windows_skip_a_uniform_suffix() {
++        for width in 1..=5 {
++            let mut data = [0, 0x80, 0x80, 1].repeat(32);
++            for _ in 0..64 {
++                data.extend_from_slice(&[0x80; 4][..width - 1]);
++                data.push(1);
++            }
++            let mut out = Vec::with_capacity(128);
++            assert_eq!(decode_mixed_u32(&data, &mut out), 0);
++            assert!(out.is_empty());
++            check_one_varint_input(&data);
++            data.push(0x80);
++            check_one_varint_input(&data);
++        }
++    }
++
+     #[test]
+     fn mixed_u32_windows_respect_uniform_runs_and_caller_storage() {
+         use crate::packed::{PackedCodec, VarintU32};

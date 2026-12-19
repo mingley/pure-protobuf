@@ -1193,6 +1193,183 @@
  ],
  "tasks": [
   {
+   "id": "RX-10aw",
+   "title": "Check the eight-upload loss with independent endpoint swaps",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "bench/rpc.py",
+    "bench/tables.py",
+    "tests/test_bench_rpc.py",
+    "docs/evidence/scheduling-20261219/readers/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Check the eight-upload loss with independent endpoint swaps.",
+   "accept": [
+    "Keep all nine client and server combinations in the focused comparison. Confirm both matrices still render unchanged, test invalid selections and verify longer eight-upload samples against endpoint reports for both codecs."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10at"
+   ],
+   "status": "done",
+   "implementer": "Codex / coordinator",
+   "evidence": [
+    "The upload selector at bbd74b4f reproduced both full matrices byte for byte. Eleven benchmark driver tests passed. The checker rejected both mismatched shapes and missing workloads. All 144 longer runs matched the endpoint reports.",
+    "At 9561e101 vs eb064ec5 the pair lost 37.4% with Prost and 18.2% with generated pbrs at 16,384 calls. At 65,536 calls and 64 warmups these narrowed to 1.3% and 5.0%. With Tonic serving the client lost 5.8% and 6.4% in the longer runs. Earlier CPU and switch changes did not repeat consistently.",
+    "docs/evidence/scheduling-20261219/readers/uploads.md",
+    "docs/evidence/scheduling-20261219/readers/replay.sh",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
+  },
+  {
+   "id": "PK-14aj",
+   "title": "Decode mixed uint32 windows from a mask of value starts",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "docs/evidence/scheduling-20261219/packed/starts/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Decode mixed uint32 windows from a mask of value starts.",
+   "accept": [
+    "Exercise checked and malformed inputs, the alloc-only ARM build, fixed and shuffled workloads, repeated visits, allocations and checksums. Preserve prior results and withhold the experiment on control losses."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14ai"
+   ],
+   "status": "done",
+   "implementer": "Codex / packed6",
+   "evidence": [
+    "On 9561e101 the first mask won all eight shuffled 256-value uint32 blocks at 3.104× previous but lost all 12 on each mixed prefix with a uniform tail. Looking at the last 32 bytes first kept 3.076× previous and 2.809× Prost. All one-byte reads lost 11/12. The ascending int64 control stayed behind in ordinary and aligned builds. Keep both experiments disabled.",
+    "307 and 308 library tests, 84 repeated-storage checks and 565,793 differential inputs per trial. ARM allocation-only and strict Clippy passed. The paired matrices checked input, checksum and allocation agreement.",
+    "docs/evidence/scheduling-20261219/packed/starts/README.md",
+    "docs/evidence/scheduling-20261219/packed/starts/verify.py",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
+  },
+  {
+   "id": "RX-10av",
+   "title": "Test notification order at the peer stream limit",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "docs/evidence/scheduling-20261219/readers/ordered/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Test notification order at the peer stream limit.",
+   "accept": [
+    "Check fallback on cancellation and inactive waiters, terminal stream IDs and allocation requests. Repeat the full fixed-server comparison against the same reader implementation. Retain losses and keep the experimental queue out of production."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10au"
+   ],
+   "status": "done",
+   "implementer": "Codex / scans",
+   "evidence": [
+    "All 1,117 library tests passed including 47 admission checks with cancellation, inactive tasks and terminal IDs. At 1,024 waiters cold registration requested 98,216 bytes vs 32,776 before.",
+    "With two paused replies, first-reply p99 beat 9561e101 in all six blocks at 512 callers and lost all six at 1,024. At 512 the trial lost throughput in all six blocks. No scheduled latency qualified. Retain as an opt-in patch.",
+    "docs/evidence/scheduling-20261219/readers/ordered/README.md",
+    "docs/evidence/scheduling-20261219/readers/ordered/peer/cases.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
+  },
+  {
+   "id": "RX-10au",
+   "title": "Count client admissions overtaken after blocking at the peer stream limit",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "docs/evidence/scheduling-20261219/readers/overtakes/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Count client admissions overtaken after blocking at the peer stream limit.",
+   "accept": [
+    "Keep instrumentation outside production. Check event order against an oracle. Match counts and first-response latency to the same process on one connection. Report per-case overtaking and censored attempts."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10as"
+   ],
+   "status": "done",
+   "implementer": "Codex / scans",
+   "evidence": [
+    "On eb064ec5 all 1,340,990 first replies matched a single attempt and stream ID in 24 runs. At 1,024 callers 220,835 of 225,935 blocked callers were overtaken. In the median run 98.97% of first-reply tail time passed between the first check and stream ID commitment, including necessary waits. The separate probe checks the inversion counter against a quadratic oracle.",
+    "docs/evidence/scheduling-20261219/readers/overtakes/cases.md",
+    "docs/evidence/scheduling-20261219/readers/overtakes/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
+  },
+  {
    "id": "RX-10at",
    "title": "Give active readers a turn when the default client framing budget runs low",
    "lane": "SV",
@@ -1226,9 +1403,16 @@
    "relates": [
     "RX-10as"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / root",
-   "evidence": []
+   "evidence": [
+    "At 59e0a7fb both single-threaded burst tests failed all 25 runs. A single threshold still failed five of 200 concurrent two-worker trials. At 9561e101 all five cases passed 2,200 concurrent runs each. A paused reader still hit the hard limit. GOAWAY takes precedence over pending yields.",
+    "1,545 default tests, 1,181 all-feature tests, 93 Miri checks and 155 interop passes with 34 unsupported. All 154 short debug drains returned tracked counts to zero. The 24-hour run remains open.",
+    "In six fixed Tonic blocks the old client failed 20 calls at 6,500 offers/s versus zero for 9561e101. All 54 scheduled runs missed qualification. First-reply p99 still lost every block to Tonic at 512 and 1,024 with a pause. Without it paired throughput fell to 0.930× previous.",
+    "docs/evidence/scheduling-20261219/readers/README.md",
+    "docs/evidence/scheduling-20261219/readers/verify.py",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10as",

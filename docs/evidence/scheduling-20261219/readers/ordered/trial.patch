@@ -1,0 +1,600 @@
+diff --git a/pbrs-grpc/src/h2_backend/admission_tests.rs b/pbrs-grpc/src/h2_backend/admission_tests.rs
+index a6cbbb95..0bff5039 100644
+--- a/pbrs-grpc/src/h2_backend/admission_tests.rs
++++ b/pbrs-grpc/src/h2_backend/admission_tests.rs
+@@ -296,6 +296,73 @@ impl Wake for WakeGuard {
+     }
+ }
+
++#[tokio::test(start_paused = true)]
++async fn admission_turn_releases_capacity_without_polling_the_selected_request() {
++    for cancel in [false, true] {
++        // Drive one poll at a time. No incoming frame or timer can rescue a
++        // missed wake after the sole open stream closes.
++        let (io, mut peer) = tokio::io::duplex(65536);
++        let (mut send, connection): (SendRequest<Bytes>, _) = h2::client::Builder::new()
++            .initial_max_send_streams(1)
++            .handshake(io)
++            .await
++            .unwrap();
++        let mut connection = Box::pin(connection);
++        let driver = Arc::new(AtomicUsize::new(0));
++        let waker = Waker::from(Arc::new(WakeGuard(driver.clone())));
++        let mut drive = || {
++            assert!(
++                connection
++                    .as_mut()
++                    .poll(&mut Context::from_waker(&waker))
++                    .is_pending()
++            );
++        };
++        let first = send.send_request_when_ready(request(), true).await.unwrap();
++        peer.write_all(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1])
++            .await
++            .unwrap();
++        drive();
++        peer.read_exact(&mut [0; 24]).await.unwrap();
++        assert_eq!(headers(&mut peer).await, 1);
++
++        let mut other = send.clone();
++        let mut selected = Box::pin(send.send_request_when_ready(request(), true));
++        assert!(
++            selected
++                .as_mut()
++                .poll(&mut Context::from_waker(Waker::noop()))
++                .is_pending()
++        );
++        let mut later = Box::pin(other.send_request_when_ready(request(), true));
++        let wakes = Arc::new(AtomicUsize::new(0));
++        let task = Waker::from(Arc::new(WakeGuard(wakes.clone())));
++        let mut poll_later = || later.as_mut().poll(&mut Context::from_waker(&task));
++        assert!(poll_later().is_pending());
++
++        // Final response HEADERS, END_HEADERS | END_STREAM, :status 200.
++        peer.write_all(&[0, 0, 1, 1, 5, 0, 0, 0, 1, 0x88])
++            .await
++            .unwrap();
++        driver.store(0, Ordering::SeqCst);
++        drive();
++        assert_ne!(driver.load(Ordering::SeqCst), 0);
++        assert_eq!(wakes.load(Ordering::SeqCst), 0);
++        assert!(poll_later().is_pending());
++        if cancel {
++            drop(selected);
++        }
++        drive();
++        assert_eq!(wakes.load(Ordering::SeqCst), 1);
++        let Poll::Ready(Ok(next)) = poll_later() else {
++            panic!("unused slot remained blocked");
++        };
++        drive();
++        assert_eq!(headers(&mut peer).await, 3);
++        drop((first, next));
++    }
++}
++
+ #[tokio::test(start_paused = true)]
+ async fn canceled_future_releases_task_waker_while_sender_remains_live() {
+     let (mut send, driver, mut peer) = connection(Some(0)).await;
+diff --git a/pbrs-grpc/src/h2_backend/proto/connection.rs b/pbrs-grpc/src/h2_backend/proto/connection.rs
+index b00ff0d9..7dfd9259 100644
+--- a/pbrs-grpc/src/h2_backend/proto/connection.rs
++++ b/pbrs-grpc/src/h2_backend/proto/connection.rs
+@@ -32,6 +32,9 @@ where
+
+     /// Give ready response readers a turn before consuming more buffered DATA.
+     readers: ReaderTurn,
++
++    /// Recheck unused capacity even if the notified request never runs.
++    admission_turn: bool,
+ }
+
+ /// Only clients with a backlog of small responses need this allocation.
+@@ -193,6 +196,7 @@ where
+             codec,
+             driver_waker: None,
+             readers: ReaderTurn::default(),
++            admission_turn: false,
+             inner: ConnectionInner {
+                 state: State::Open,
+                 error: None,
+@@ -356,6 +360,10 @@ where
+         // without cloning it.
+         let span = tracing::trace_span!(parent: &self.inner.span, "poll");
+         let _e = span.enter();
++        // End preference before any idle or socket-backpressure shortcut.
++        if std::mem::take(&mut self.admission_turn) {
++            self.inner.streams.finish_admission_turn();
++        }
+         // A connection can move from the handshake task to a driver task.
+         // The idle shortcut is valid only for the task already registered;
+         // peer SETTINGS do not tell us which task owns the connection.
+@@ -459,7 +467,12 @@ where
+                     }
+                 }
+                 Some(crate::h2_backend::frame::Frame::Headers(frame)) => {
+-                    self.inner.streams.recv_headers(frame)?;
++                    if self.inner.streams.recv_headers(frame)? && !self.admission_turn {
++                        // One wake covers all response closes in this poll.
++                        // Stream and send-buffer locks are already released.
++                        self.admission_turn = true;
++                        cx.waker().wake_by_ref();
++                    }
+                 }
+                 other => match self.inner.as_dyn().recv_frame(other)? {
+                     ReceivedFrame::Settings(frame) => {
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/counts.rs b/pbrs-grpc/src/h2_backend/proto/streams/counts.rs
+index 5eb19f6e..4e79fe51 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/counts.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/counts.rs
+@@ -91,12 +91,55 @@ impl WakeBatch {
+     }
+ }
+
+-// Only the connection inserts or drains. A canceled request can release
+-// its slot independently, without taking the connection lock.
++// A notified caller keeps its slot until cancellation, admission or a full
++// drain. Only slots with a task are linked, in registration order.
++#[derive(Debug)]
++struct Registration {
++    task: Option<Waker>,
++    prev: Option<usize>,
++    next: Option<usize>,
++}
++
+ #[derive(Debug, Default)]
+ struct Waiters {
+     round: u64,
+-    slots: slab::Slab<Waker>,
++    slots: slab::Slab<Registration>,
++    head: Option<usize>,
++    tail: Option<usize>,
++}
++
++impl Waiters {
++    fn insert(&mut self, task: Waker) -> usize {
++        let index = self.slots.insert(Registration {
++            task: Some(task),
++            prev: self.tail,
++            next: None,
++        });
++        if let Some(tail) = self.tail {
++            self.slots[tail].next = Some(index);
++        } else {
++            self.head = Some(index);
++        }
++        self.tail = Some(index);
++        index
++    }
++
++    fn unlink(&mut self, index: usize) -> Option<Waker> {
++        let slot = &mut self.slots[index];
++        let task = slot.task.take()?;
++        let (prev, next) = (slot.prev.take(), slot.next.take());
++        if let Some(prev) = prev {
++            self.slots[prev].next = next;
++        } else {
++            self.head = next;
++        }
++        if let Some(next) = next {
++            self.slots[next].prev = prev;
++        } else {
++            self.tail = prev;
++        }
++        Some(task)
++    }
+ }
+
+ type Admissions = std::sync::Mutex<Waiters>;
+@@ -115,8 +158,18 @@ impl Admission {
+             && queue
+                 .slots
+                 .get(self.index)
++                .and_then(|slot| slot.task.as_ref())
+                 .is_some_and(|old| old.will_wake(task))
+     }
++
++    fn notified(&self) -> bool {
++        let queue = self.queue.lock().unwrap();
++        self.round == queue.round
++            && queue
++                .slots
++                .get(self.index)
++                .is_some_and(|slot| slot.task.is_none())
++    }
+ }
+
+ impl Drop for Admission {
+@@ -125,10 +178,12 @@ impl Drop for Admission {
+         // another request. Release the lock before dropping a live task.
+         let task = {
+             let mut queue = self.queue.lock().unwrap();
+-            if self.round != queue.round {
++            if self.round != queue.round || !queue.slots.contains(self.index) {
+                 return;
+             }
+-            queue.slots.try_remove(self.index)
++            let task = queue.unlink(self.index);
++            queue.slots.remove(self.index);
++            task
+         };
+         drop(task);
+     }
+@@ -139,6 +194,7 @@ pub(super) struct Counts {
+     pub(super) wakes: WakeBatch,
+     send_capacity_waiters: Option<Arc<Admissions>>,
+     has_admissions: bool,
++    admission_turn: bool,
+     /// Acting as a client or server. This allows us to track which values to
+     /// inc / dec.
+     peer: peer::Dyn,
+@@ -221,6 +277,7 @@ impl Counts {
+             wakes: WakeBatch::default(),
+             send_capacity_waiters: None,
+             has_admissions: false,
++            admission_turn: false,
+             peer,
+             max_send_streams: config.initial_max_send_streams,
+             num_send_streams: 0,
+@@ -455,7 +512,12 @@ impl Counts {
+         self.max_send_streams > self.num_send_streams
+     }
+
+-    pub fn can_reserve_send_stream(&self) -> bool {
++    pub(super) fn can_admit(&self, waiter: Option<&Admission>) -> bool {
++        self.can_reserve_send_stream()
++            && (!self.admission_turn || waiter.is_some_and(Admission::notified))
++    }
++
++    fn can_reserve_send_stream(&self) -> bool {
+         self.max_send_streams
+             > self
+                 .num_send_streams
+@@ -486,29 +548,62 @@ impl Counts {
+             && Arc::ptr_eq(queue, &slot.queue)
+         {
+             if slot.round == entries.round {
+-                return Some(std::mem::replace(&mut entries.slots[slot.index], task));
++                if let Some(old) = &mut entries.slots[slot.index].task {
++                    return Some(std::mem::replace(old, task));
++                }
++                // A previously notified task lost the race for capacity.
++                // Its old slot is already unlinked.
++                entries.slots.remove(slot.index);
+             }
+-            slot.index = entries.slots.insert(task);
++            slot.index = entries.insert(task);
+             slot.round = entries.round;
+         } else {
+             *waiter = Some(Admission {
+                 queue: queue.clone(),
+                 round: entries.round,
+-                index: entries.slots.insert(task),
++                index: entries.insert(task),
+             });
+         }
+         self.has_admissions = true;
+         None
+     }
+
++    // Only the driver can offer a turn. A response close wakes the oldest
++    // linked caller, with no ID assignment or pending-open charge.
++    fn offer_admission(&mut self) {
++        if !self.has_admissions || !self.can_reserve_send_stream() {
++            return;
++        }
++        let mut entries = self.send_capacity_waiters.as_ref().unwrap().lock().unwrap();
++        if let Some(head) = entries.head {
++            self.admission_turn = true;
++            self.wakes.push(entries.unlink(head));
++        } else if !self.admission_turn {
++            self.has_admissions = false;
++        }
++    }
++
++    pub(super) fn admission_turn_pending(&self) -> bool {
++        self.admission_turn
++    }
++
++    pub(super) fn finish_admission_turn(&mut self) {
++        if std::mem::take(&mut self.admission_turn) && self.can_reserve_send_stream() {
++            self.mark_send_capacity_change();
++        }
++    }
++
+     pub fn mark_send_capacity_change(&mut self) {
++        self.admission_turn = false;
+         if !self.has_admissions {
+             return;
+         }
+         self.has_admissions = false;
+         let mut entries = self.send_capacity_waiters.as_ref().unwrap().lock().unwrap();
+-        for task in entries.slots.drain() {
+-            self.wakes.push(Some(task));
++        entries.head = None;
++        entries.tail = None;
++        for slot in entries.slots.drain() {
++            self.wakes.push(slot.task);
+         }
+         if let Some(next) = entries.round.checked_add(1) {
+             entries.round = next;
+@@ -648,25 +743,35 @@ impl Counts {
+             // access; no insertion or removal occurs before this field access.
+             unsafe { (*slot).is_closed() && !((*slot).protocol_unlinked && (*slot).ref_count > 0) };
+         if closing {
+-            self.finish_closed(stream, slot, is_pending_reset);
++            self.finish_closed(stream, slot, is_pending_reset, false);
+         }
+         ret
+     }
+
++    #[inline]
++    pub fn transition_after(&mut self, stream: store::Ptr, is_reset_counted: bool) {
++        self.transition_after_frame(stream, is_reset_counted, false);
++    }
++
+     /// The open-stream case is a closed-state check. Cleanup runs once, on close.
+     #[inline]
+     #[allow(
+         unsafe_code,
+         reason = "the closed check and close cleanup share one slab slot"
+     )]
+-    pub fn transition_after(&mut self, mut stream: store::Ptr, is_reset_counted: bool) {
++    pub(super) fn transition_after_frame(
++        &mut self,
++        mut stream: store::Ptr,
++        is_reset_counted: bool,
++        offer_turn: bool,
++    ) {
+         let slot = stream.stream_ptr();
+         // SAFETY: `slot` is this stream. Close cleanup runs only after the
+         // check and does not read the pointer after the stream is removed.
+         let closing =
+             unsafe { (*slot).is_closed() && !((*slot).protocol_unlinked && (*slot).ref_count > 0) };
+         if closing {
+-            self.finish_closed(stream, slot, is_reset_counted);
++            self.finish_closed(stream, slot, is_reset_counted, offer_turn);
+         }
+     }
+
+@@ -676,7 +781,13 @@ impl Counts {
+         unsafe_code,
+         reason = "close cleanup reads the stream through the slot the caller already resolved"
+     )]
+-    fn finish_closed(&mut self, mut stream: store::Ptr, slot: *mut Stream, is_reset_counted: bool) {
++    fn finish_closed(
++        &mut self,
++        mut stream: store::Ptr,
++        slot: *mut Stream,
++        is_reset_counted: bool,
++        offer_turn: bool,
++    ) {
+         // SAFETY: `slot` is this stream. Unlink updates the id map, not the
+         // slab entry. The entry is removed only after the last read below.
+         let unlinked = if unsafe { !(*slot).is_pending_reset_expiration() } {
+@@ -702,7 +813,7 @@ impl Counts {
+             // access; no insertion or removal occurs before this field access.
+             let id = unsafe { (*slot).id };
+             tracing::trace!("dec_num_streams; stream={:?}", id);
+-            self.dec_num_streams(slot, id);
++            self.dec_num_streams(slot, id, offer_turn);
+         }
+         // SAFETY: the caller resolved this live slot under exclusive stream-store
+         // access; no insertion or removal occurs before this field access.
+@@ -733,7 +844,7 @@ impl Counts {
+         unsafe_code,
+         reason = "the counted flag is cleared through the slot close cleanup already holds"
+     )]
+-    fn dec_num_streams(&mut self, slot: *mut Stream, id: StreamId) {
++    fn dec_num_streams(&mut self, slot: *mut Stream, id: StreamId, offer_turn: bool) {
+         // SAFETY: `slot` is the stream `finish_closed` is releasing. The
+         // slab entry stays until `remove`.
+         assert!(unsafe { (*slot).is_counted });
+@@ -747,7 +858,11 @@ impl Counts {
+             // A queued open can run now. Clear before the connection poll
+             // decides to skip the send lock.
+             super::clear_buffer_idle(&self.buffer_idle);
+-            self.mark_send_capacity_change();
++            if offer_turn {
++                self.offer_admission();
++            } else {
++                self.mark_send_capacity_change();
++            }
+         } else {
+             assert!(self.num_recv_streams > 0);
+             self.num_recv_streams -= 1;
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs b/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs
+index 488229de..b0048a7a 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs
+@@ -1881,6 +1881,99 @@ fn release_admission(end: FinishStream) {
+     streams.recv_eof(true).unwrap();
+ }
+
++#[test]
++fn admission_turn_follows_registration_order_and_broadcasts_exhaustion() {
++    for first_id in [1, u32::from(StreamId::MAX) - 2] {
++        let mut config = engine_config(65_535);
++        config.initial_max_send_streams = 1;
++        config.local_next_stream_id = StreamId::from(first_id);
++        let mut streams = Streams::<Body, client::Peer>::new(config);
++        let mut codec = Codec::new(Io(Arc::new(Output::default())));
++        let request = || Request::post("http://localhost/read").body(()).unwrap();
++        let (_first, _) = streams.send_request(request(), true, None).unwrap();
++        complete(&mut streams, &mut codec).unwrap();
++
++        let probe = lock_probe(&streams);
++        let task = || {
++            Arc::new(DriverWake {
++                probe: probe.clone(),
++                unlocked: StdMutex::new(Vec::new()),
++            })
++        };
++        let (old, current, second, third) = (task(), task(), task(), task());
++        let mut register = |waiter: &mut Option<proto::Admission>, task: &Arc<DriverWake>| {
++            let waker = Waker::from(task.clone());
++            assert!(
++                streams
++                    .poll_send_request(
++                        &mut client::PendingRequest::Explicit(Some(request())),
++                        true,
++                        &Context::from_waker(&waker),
++                        waiter
++                    )
++                    .is_pending()
++            );
++        };
++        let (mut hole, mut head, mut next, mut last) = (None, None, None, None);
++        register(&mut hole, &old);
++        register(&mut head, &old);
++        register(&mut next, &second);
++        drop(hole);
++        register(&mut last, &third); // Reuses a lower slab index.
++        register(&mut head, &current); // Replacement retains priority.
++
++        let close = |id| {
++            let mut frame = frame::Headers::new(
++                StreamId::from(id),
++                frame::Pseudo::response(http::StatusCode::OK),
++                HeaderMap::new(),
++            );
++            frame.set_end_stream();
++            Box::new(frame)
++        };
++        assert!(streams.recv_headers(close(first_id)).unwrap());
++        assert_eq!(*current.unlocked.lock().unwrap(), [true]);
++        assert!(old.unlocked.lock().unwrap().is_empty());
++        assert!(second.unlocked.lock().unwrap().is_empty());
++        assert!(third.unlocked.lock().unwrap().is_empty());
++
++        let cx = Context::from_waker(Waker::noop());
++        let pending = || client::PendingRequest::Explicit(Some(request()));
++        let mut newcomer = None;
++        assert!(
++            streams
++                .poll_send_request(&mut pending(), true, &cx, &mut newcomer)
++                .is_pending()
++        );
++        let Poll::Ready(Ok((opened, _response, _))) =
++            streams.poll_send_request(&mut pending(), true, &cx, &mut head)
++        else {
++            panic!("oldest live registration was not admitted");
++        };
++        drop(head);
++        assert_eq!(opened.stream_id(), StreamId::from(first_id + 2));
++        if opened.stream_id() == StreamId::MAX {
++            // Do not depend on another driver poll, stream reset or drop.
++            assert_eq!(*third.unlocked.lock().unwrap(), [true]);
++            assert!(matches!(
++                streams.poll_send_request(&mut pending(), true, &cx, &mut next),
++                Poll::Ready(Err(_))
++            ));
++        } else {
++            streams.finish_admission_turn();
++            assert!(second.unlocked.lock().unwrap().is_empty());
++            complete(&mut streams, &mut codec).unwrap();
++            assert!(streams.recv_headers(close(first_id + 2)).unwrap());
++            assert!(third.unlocked.lock().unwrap().is_empty());
++        }
++        assert_eq!(*second.unlocked.lock().unwrap(), [true]);
++        streams.recv_eof(true).unwrap();
++        assert_eq!(*second.unlocked.lock().unwrap(), [true]);
++        assert_eq!(*third.unlocked.lock().unwrap(), [true]);
++        assert_eq!(*current.unlocked.lock().unwrap(), [true]);
++    }
++}
++
+ #[test]
+ fn admission_release_headers() {
+     release_admission(FinishStream::Headers);
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/streams.rs b/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
+index 4dcc064e..5054f3b9 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
+@@ -704,7 +704,7 @@ where
+             let mut inner = self.inner.lock().unwrap();
+             inner.actions.ensure_no_conn_error()?;
+             let id = inner.actions.send.ensure_next_stream_id()?;
+-            if inner.counts.can_reserve_send_stream() {
++            if inner.counts.can_admit(waiter.as_ref()) {
+                 break (inner, id);
+             }
+             if let Some(task) = replacement.take() {
+@@ -749,6 +749,11 @@ where
+             }
+         };
+         me.actions.send.commit_open_id(stream_id);
++        if stream_id == StreamId::MAX {
++            // A partial wake can leave other callers parked. Exhaustion
++            // is terminal even if the following HEADERS enqueue fails.
++            me.counts.mark_send_capacity_change();
++        }
+         let send_window = me.actions.send.init_window_sz();
+         let recv_window = me.actions.recv.init_window_sz();
+
+@@ -852,10 +857,13 @@ fn receive_headers<B>(
+     peer: peer::Dyn,
+     buffer: &SendBuffer<B>,
+     frame: Box<frame::Headers>,
+-) -> Result<(), Error> {
++    driver: bool,
++) -> Result<bool, Error> {
++    let offer_turn = driver && !peer.is_server() && frame.is_end_stream();
+     let mut discarded = Vec::new();
+     let mut guard = inner.lock().unwrap();
+-    guard.recv_headers(peer, buffer, frame, &mut discarded)
++    guard.recv_headers(peer, buffer, frame, &mut discarded, offer_turn)?;
++    Ok(guard.counts.admission_turn_pending())
+ }
+
+ impl<B> DynStreams<'_, B> {
+@@ -871,7 +879,7 @@ impl<B> DynStreams<'_, B> {
+     }
+
+     pub fn recv_headers(&mut self, frame: Box<frame::Headers>) -> Result<(), Error> {
+-        receive_headers(self.inner, self.peer, self.send_buffer, frame)
++        receive_headers(self.inner, self.peer, self.send_buffer, frame, false).map(|_| ())
+     }
+
+     pub fn recv_data(&mut self, frame: frame::Data) -> Result<(), Error> {
+@@ -992,6 +1000,7 @@ impl Inner {
+         send_buffer: &SendBuffer<B>,
+         frame: Box<frame::Headers>,
+         discarded: &mut Vec<Frame<B>>,
++        offer_turn: bool,
+     ) -> Result<(), Error> {
+         let id = frame.stream_id();
+
+@@ -1141,6 +1150,7 @@ impl Inner {
+
+         // The send buffer is only used to emit RST_STREAM. A delivered
+         // header block does not touch it.
++        let offer_turn = offer_turn && res.is_ok();
+         let res = if !matches!(res, Err(Error::Reset(..))) {
+             res
+         } else {
+@@ -1154,7 +1164,7 @@ impl Inner {
+                 discarded,
+             )
+         };
+-        counts.transition_after(stream, is_pending_reset);
++        counts.transition_after_frame(stream, is_pending_reset, offer_turn);
+         res
+     }
+
+@@ -1764,8 +1774,13 @@ where
+     }
+
+     /// HEADERS on the steady path. Same as [`Self::recv_data`].
+-    pub(crate) fn recv_headers(&mut self, frame: Box<frame::Headers>) -> Result<(), Error> {
+-        receive_headers(&self.inner, P::r#dyn(), &self.send_buffer, frame)
++    /// Returns true if the driver must revisit admission on its next poll.
++    pub(crate) fn recv_headers(&mut self, frame: Box<frame::Headers>) -> Result<bool, Error> {
++        receive_headers(&self.inner, P::r#dyn(), &self.send_buffer, frame, true)
++    }
++
++    pub(crate) fn finish_admission_turn(&mut self) {
++        self.inner.lock().unwrap().counts.finish_admission_turn();
+     }
+
+     pub fn as_dyn(&self) -> DynStreams<'_, B> {

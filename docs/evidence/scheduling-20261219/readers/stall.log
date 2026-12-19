@@ -1,0 +1,17 @@
+
+running 1 test
+test h2_backend::proto::connection::tests::reader_turn_does_not_block_shutdown ... FAILED
+
+failures:
+
+---- h2_backend::proto::connection::tests::reader_turn_does_not_block_shutdown stdout ----
+
+thread 'h2_backend::proto::connection::tests::reader_turn_does_not_block_shutdown' (2875515) panicked at pbrs-grpc/src/h2_backend/proto/connection.rs:787:9:
+assertion failed: matches!(conn.poll2(&mut cx), Poll::Ready(Ok(())))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    h2_backend::proto::connection::tests::reader_turn_does_not_block_shutdown
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1114 filtered out; finished in 0.00s

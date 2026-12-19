@@ -3,9 +3,12 @@
 [Current measurements](benchmarks/README.md) · [Run locally](benchmarks/running.md) · [Qualification rules](benchmark-contract.md)
 
 The current tables identify their dated source, peer versions and raw captures.
-Compare [all fixed peers](evidence/scheduling-20261219/endpoints/cases.md) and
-[longer native runs](evidence/scheduling-20261219/endpoints/long.csv) from the
-[transport study](evidence/scheduling-20261219). The [codec and kernel
+Compare all nine endpoint pairs with [Prost](evidence/scheduling-20261219/readers/prost.md)
+and [generated pbrs](evidence/scheduling-20261219/readers/pbrs.md).
+The [eight-upload repeat](evidence/scheduling-20261219/readers/uploads.md)
+keeps both fixed peers and uses 65,536 calls per sample.
+The [longer native runs](evidence/scheduling-20261219/endpoints/long.csv)
+cover an earlier transport revision. The [codec and kernel
 tables](evidence/upload-20261219/cases.md) measure in-process operations.
 
 | Question | Start here |
@@ -14,7 +17,7 @@ tables](evidence/upload-20261219/cases.md) measure in-process operations.
 | What happens with Google's bindings? | [Wire kernel](benchmarks/README.md#google-wire-kernel) |
 | How do the transports compare with one codec? | [gRPC](benchmarks/README.md#grpc-with-the-same-codec) |
 | Do more connections help both endpoints? | [One versus four](evidence/scheduling-20261219/connections.md) · [Equal counts against Tonic](evidence/scheduling-20261219/pool-peers.md) |
-| How does a blocked request scale with the queue? | [Admission timings](evidence/scheduling-20261219/admission-queue/indexed/) · [One fixed Tonic server](benchmarks/README.md#two-replies-from-a-fixed-tonic-server) |
+| How does a blocked request scale with the queue? | [Admission timings](evidence/scheduling-20261219/admission-queue/indexed/) · [Waiting for a stream ID](evidence/scheduling-20261219/readers/overtakes/) · [One fixed Tonic server](benchmarks/README.md#two-replies-from-a-fixed-tonic-server) |
 | Where do scheduled offers stall? | [Offered load](benchmarks/README.md#scheduled-calls) |
 | How much does the client reassemble? | [HTTP/2 DATA](benchmarks/README.md#http2-data-fragmentation) |
 | What needs more work? | [Open comparisons](gap-audit.md) |

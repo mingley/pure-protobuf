@@ -1,0 +1,7 @@
+revision,affinity,trials,two_reply_burst_all_readers_already_waiting,two_reply_burst_independent_readers_current_thread,two_reply_burst_independent_readers_two_workers,two_reply_burst_rejects_140th_unread_second_frame,two_reply_burst_reading_one_allows_exactly_one_more
+5d12167184171a111e77c948b207bbd46537c9e3,pinned,100,100,100,96,100,100
+33911a8284fb4f13cbba8cd050867b488ac0d873,pinned,1100,1100,1100,1100,1100,1100
+9561e10120e3a81f6d4b37bf705421830df9aaa3,pinned,1100,1100,1100,1100,1100,1100
+5d12167184171a111e77c948b207bbd46537c9e3,normal,100,100,100,99,100,100
+33911a8284fb4f13cbba8cd050867b488ac0d873,normal,1100,1100,1100,1100,1100,1100
+9561e10120e3a81f6d4b37bf705421830df9aaa3,normal,1100,1100,1100,1100,1100,1100

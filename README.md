@@ -54,25 +54,23 @@ complete stacks with Prost on both endpoints and 1 KiB per message.
 | 1,024 distinct byte strings · parse | CPU ns | 550.6 | C upb FASTTABLE | 5,032 | 9.33× |
 | 1,024 distinct byte strings · scan | CPU ns | 1,478 | C upb FASTTABLE | 2,358 | 1.62× |
 | GoogleMessage2 · parse and edit access | CPU ns | 2,289 | C upb FASTTABLE | 624.9 | 0.27× |
-| gRPC · unary | RPC/s | 51,685 | Tonic | 34,994 | 1.459× |
-| gRPC · 4 streamed replies | RPC/s | 35,111 | Tonic | 29,616 | 1.234× |
-| gRPC · 128 streamed replies | RPC/s | 5,538 | Tonic | 4,145 | 1.291× |
-| gRPC · 128 uploads | RPC/s | 6,072 | Tonic | 5,888 | 1.049× |
-| gRPC · 8 ping-pongs | RPC/s | 9,193 | Tonic | 7,750 | 1.149× |
+| gRPC · unary | RPC/s | 64,410 | Tonic | 40,871 | 1.625× |
+| gRPC · 4 streamed replies | RPC/s | 37,902 | Tonic | 29,888 | 1.210× |
+| gRPC · 128 streamed replies | RPC/s | 6,093 | Tonic | 4,501 | 1.342× |
+| gRPC · 128 uploads | RPC/s | 7,021 | Tonic | 5,404 | 1.334× |
+| gRPC · 8 ping-pongs | RPC/s | 7,678 | Tonic | 7,428 | 1.046× |
 
-In the [full loopback matrix](docs/evidence/scheduling-20261219/endpoints/cases.md),
-both native pairs led Tonic by paired median in nine of nine workloads.
-Generated pbrs ping-pong won just three of six blocks. With a fixed
-Tonic peer, the native Prost server reached 0.910× on ping-pong and the
-client reached 0.910× on 128 replies. Against the previous native build,
-the longer Prost run lost 5.7% on ping-pong and 2.0% on 128 uploads.
-Scheduling lag or missed offers ruled out every scheduled latency run.
+In the [full matrix](docs/benchmarks/README.md#grpc-with-the-same-codec),
+both native pairs led Tonic on median throughput in nine workloads.
+Only four with Prost and six with generated pbrs won all six blocks.
+With the client fixed at Tonic, the server reached 0.960× on Prost
+ping-pong and 0.957× with pbrs. Eight-message uploads regressed
+against the previous pair. See the [longer repeat](docs/evidence/scheduling-20261219/readers/uploads.md).
 
-In a [separate fixed-server test](docs/benchmarks/README.md#two-replies-from-a-fixed-tonic-server)
-at 1,024 concurrent calls, the indexed client improved throughput by
-9.1% over its predecessor and 6.0% over Tonic by median paired ratio.
-First-reply p99 was 175 ms versus Tonic’s 57 ms. These closed-loop
-results do not establish latency under scheduled load.
+Against a [fixed Tonic server](docs/benchmarks/README.md#two-replies-from-a-fixed-tonic-server)
+at 1,024 concurrent calls, the native client led Tonic by 6.0% in
+throughput but lost first-reply p99 at 173 vs 63 ms. None of the
+scheduled runs qualified for a latency comparison.
 
 The experimental Google kernel led FASTTABLE in 228 of 280 cases.
 FASTTABLE still won all ten mixed-record parses followed by mutable

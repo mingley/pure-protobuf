@@ -1,0 +1,45 @@
+diff --git a/tests/proof/codec_benchmark/src/main.rs b/tests/proof/codec_benchmark/src/main.rs
+index f1afd80e..29b2b160 100644
+--- a/tests/proof/codec_benchmark/src/main.rs
++++ b/tests/proof/codec_benchmark/src/main.rs
+@@ -223,6 +223,31 @@ fn shuffle<T>(values: &mut [T], state: &mut u64) {
+     }
+ }
+
++// Only changes the input supplied to the generated-message benchmark.
++fn counters(case: &str) -> Vec<u32> {
++    let mut input = packed_values(case, [7, 128, 16_384, u32::MAX, 0, 1 << 21, 1 << 28, 42]);
++    if case != "packed_uint32_256" {
++        return input;
++    }
++    match std::env::var("PBRS_WIDTHS").as_deref() {
++        Err(_) | Ok("mixed") => (),
++        Ok("one") => input.fill(7),
++        Ok("two") => input.fill(128),
++        Ok("three") => input.fill(16_384),
++        Ok("four") => input.fill(1 << 21),
++        Ok("five") => input.fill(u32::MAX),
++        Ok("one-two") => return [7, 128].repeat(128),
++        Ok("one-five") => return [7, u32::MAX].repeat(128),
++        Ok("mixed-one") => input[32..].fill(7),
++        Ok("mixed-five") => input[32..].fill(u32::MAX),
++        Ok("one-mixed") => input[..32].fill(7),
++        Ok("five-mixed") => input[..32].fill(u32::MAX),
++        Ok("mixed-two") => input[32..].fill(128),
++        Ok(s) => panic!("unknown input {s}"),
++    }
++    input
++}
++
+ fn main() {
+     let args: Vec<String> = std::env::args().collect();
+     assert_eq!(args.len(), 6, "CASE BACKEND OP ITERATIONS SAMPLES");
+@@ -386,7 +411,7 @@ fn main() {
+             p::packed::Counters32,
+             r::packed::Counters32,
+             r::packed::Counters32 {
+-                values: packed_values(case, [7, 128, 16_384, u32::MAX, 0, 1 << 21, 1 << 28, 42])
++                values: counters(case)
+             },
+             |m: &p::packed::Counters32| m.values().iter().map(u64::from).sum(),
+             |m: &r::packed::Counters32| m.values.iter().copied().map(u64::from).sum()

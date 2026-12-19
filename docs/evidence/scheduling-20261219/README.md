@@ -209,6 +209,15 @@ include a waker clone that opens capacity before the poll returns.
 See [fixed-peer load](admission-queue/indexed/RESULTS.md) for the
 distinction between time in registration and RPC latency.
 
+The [uint32 trials](packed/starts/) cut full-read time on 256 shuffled
+values by about two thirds. Neither passes the ascending int64 control.
+
+[Reader scheduling](readers/) at 9561e101 gives ready tasks a chance
+to drain small replies as the default framing budget falls. Its
+[separate admission trace](readers/overtakes/) follows each waiting
+request from the first capacity check to its stream ID and first reply.
+The trace code stays out of both the library and the scored binaries.
+
 ```sh
 cargo test --locked -p pbrs-grpc --lib --test pre_shape_reset --test closed_upload_precedence \
   --test regress_metadata --test interop_assertions --test server_stream_reset \

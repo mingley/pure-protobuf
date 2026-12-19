@@ -98,6 +98,18 @@ also changes the input footprint.
 
 ## gRPC
 
+For the current [client reader comparison](../evidence/scheduling-20261219/readers/),
+run `bash docs/evidence/scheduling-20261219/readers/replay.sh` from
+the repository root on an idle Linux host. It builds eb064ec5 and
+9561e101, runs fixed-peer load first, then checks both codec matrices
+and the [longer uploads](../evidence/scheduling-20261219/readers/uploads.md).
+To isolate one upload length, pass `--uploads 8` or `--uploads 128` to
+both `bench/rpc.py` and `bench/tables.py rpc`. Each keeps all endpoint
+combinations for that length.
+Set `SERVER_CPUS` and `CLIENT_CPUS` to equal, disjoint CPU lists.
+
+### Earlier transport runs
+
 The [loopback driver](../../bench/rpc.py) uses separate endpoint processes.
 Release builds omit allocation and copy counters. The extra drivers
 keep a peer fixed through longer runs and trace scheduled admissions.

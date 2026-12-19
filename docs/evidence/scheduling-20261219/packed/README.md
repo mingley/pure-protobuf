@@ -1,5 +1,8 @@
 # Short packed reads
 
+The [later uint32 study](starts/) compares two longer mixed-window decoders
+with 72 standard cases and separate uniform-width controls.
+
 **Keep all three trials disabled.** The [32-bit trial](lane.patch) improved
 the four targeted full reads in 8/8 blocks. It lost to Prost on those
 inputs and slowed two 256-value controls. It also changed vector growth

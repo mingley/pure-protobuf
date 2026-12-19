@@ -61,6 +61,14 @@ kept allocation counts unchanged and gained 22–32% on shuffled eight-value
 reads. The fixed 256-value `int32` read lost every block. This trial also
 stays disabled.
 
+A [uint32 trial](../evidence/scheduling-20261219/packed/starts/) read
+256 shuffled values 3.104× faster than Before and 2.827× faster than
+Prost. Mixed prefixes with uniform tails lost all 12 control blocks.
+A check of the final 32 bytes recovered those three cases. The
+ascending `int64` read then lost all eight standard blocks and nine
+of 12 control blocks. The [alignment control](../evidence/scheduling-20261219/packed/starts/#instruction-alignment)
+also lost on ascending IDs and one-byte values. Both patches remain disabled.
+
 ## Google wire kernel
 
 [Before](https://github.com/mingley/pure-protobuf/commit/94a5e8b813bac9bb33f4ffdcc0e353599e367a85) · [pbrs](https://github.com/mingley/pure-protobuf/commit/3d7b081a2875b8d0c5a945ed710df6961032a6d3) · [Peer versions](../evidence/upload-20261219/kernel-versions.txt) · [14,000 samples](../evidence/upload-20261219/kernel.csv.gz) · [Allocation requests](../evidence/upload-20261219/kernel-alloc.csv)
@@ -150,7 +158,7 @@ matched Before at parse, mutable access and drop.
 
 ## gRPC with the same codec
 
-[Before](https://github.com/mingley/pure-protobuf/commit/d8cc6f77c91c7b6f93bbe11356d5a727e0c28da2) · [pbrs](https://github.com/mingley/pure-protobuf/commit/445189af47e142f94c22d4ab99df0e0ca28bec60) · Tonic 0.14.6 · Prost 0.14.4 · [All nine endpoint pairs](../evidence/scheduling-20261219/endpoints/prost.csv)
+[Before](https://github.com/mingley/pure-protobuf/commit/eb064ec5dfc2ae00b1d8ea7d8d05531a85e50545) · [pbrs](https://github.com/mingley/pure-protobuf/commit/9561e10120e3a81f6d4b37bf705421830df9aaa3) · Tonic 0.14.6 · Prost 0.14.4 · [All nine endpoint pairs](../evidence/scheduling-20261219/readers/prost.csv)
 
 Completed RPC/s over plaintext loopback. One connection, two workers per
 endpoint, eight calls in flight and 1 KiB per message. Six blocks reverse
@@ -162,47 +170,53 @@ column medians can give a different answer.
 
 | Work | Before | pbrs | Tonic | vs Before | Pair | Server | Client |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Unary | 48,069 | 51,685 | 34,994 | +7.7% | 1.459× | 1.203× | 1.137× |
-| Server × 2 | 39,527 | 37,783 | 31,565 | −5.0% | 1.187× | 1.052× | 1.231× |
-| Server × 4 | 36,116 | 35,111 | 29,616 | −5.2% | 1.234× | 1.119× | 1.236× |
-| Server × 8 | 36,862 | 30,297 | 27,889 | −9.1% | 1.089× | 0.971× | 1.136× |
-| Server × 128 | 5,994 | 5,538 | 4,145 | −10.3% | 1.291× | 1.261× | 0.910× |
-| Client × 8 | 58,259 | 55,595 | 27,437 | −0.6% | 1.837× | 0.938× | 1.378× |
-| Client × 128 | 6,334 | 6,072 | 5,888 | −1.9% | 1.049× | 0.942× | 1.244× |
-| Ping-pong × 8 | 7,745 | 9,193 | 7,750 | +22.7% | 1.149× | 0.910× | 1.114× |
-| Pipelined × 128 | 4,239 | 4,129 | 3,406 | −1.3% | 1.231× | 1.244× | 1.272× |
+| Unary | 52,676 | 64,410 | 40,871 | +5.0% | 1.625× | 1.019× | 1.166× |
+| Server × 2 | 37,549 | 39,107 | 30,571 | +1.6% | 1.303× | 1.069× | 1.286× |
+| Server × 4 | 41,041 | 37,902 | 29,888 | −5.2% | 1.210× | 0.994× | 1.177× |
+| Server × 8 | 36,210 | 36,432 | 25,041 | −0.1% | 1.421× | 1.095× | 1.433× |
+| Server × 128 | 5,455 | 6,093 | 4,501 | +6.9% | 1.342× | 1.274× | 1.034× |
+| Client × 8 | 55,631 | 34,302 | 31,254 | −37.4% | 1.062× | 1.119× | 1.195× |
+| Client × 128 | 6,798 | 7,021 | 5,404 | +6.5% | 1.334× | 1.084× | 1.144× |
+| Ping-pong × 8 | 7,398 | 7,678 | 7,428 | +8.4% | 1.046× | 0.960× | 1.009× |
+| Pipelined × 128 | 4,466 | 4,275 | 3,212 | −3.0% | 1.311× | 1.230× | 1.086× |
 
 ### Native codec with pbrs-grpc
 
-[All nine endpoint pairs](../evidence/scheduling-20261219/endpoints/pbrs.csv) · Generated pbrs messages on native endpoints and Prost on Tonic.
+[All nine endpoint pairs](../evidence/scheduling-20261219/readers/pbrs.csv) · Generated pbrs messages on native endpoints and Prost on Tonic.
 
 | Work | Before | pbrs | Tonic | vs Before | Pair | Server | Client |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Unary | 64,898 | 61,818 | 36,158 | −2.4% | 1.805× | 1.098× | 1.309× |
-| Server × 2 | 42,326 | 36,146 | 31,682 | −17.5% | 1.146× | 1.005× | 1.217× |
-| Server × 4 | 35,008 | 36,395 | 29,836 | −8.5% | 1.251× | 1.078× | 1.233× |
-| Server × 8 | 30,283 | 30,367 | 27,865 | +1.9% | 1.182× | 0.986× | 1.226× |
-| Server × 128 | 7,255 | 6,142 | 4,227 | +3.7% | 1.567× | 1.312× | 1.126× |
-| Client × 8 | 43,163 | 62,319 | 26,099 | +23.1% | 2.077× | 1.050× | 1.400× |
-| Client × 128 | 8,679 | 7,292 | 6,407 | −16.0% | 1.146× | 1.131× | 1.044× |
-| Ping-pong × 8 | 8,225 | 7,814 | 7,896 | +5.1% | 1.035× | 1.004× | 1.049× |
-| Pipelined × 128 | 4,336 | 4,500 | 3,374 | +1.3% | 1.298× | 1.198× | 1.014× |
+| Unary | 46,745 | 48,392 | 32,580 | +3.5% | 1.526× | 1.166× | 1.344× |
+| Server × 2 | 37,458 | 44,854 | 36,265 | +22.5% | 1.375× | 0.993× | 1.168× |
+| Server × 4 | 36,016 | 40,865 | 29,698 | +17.0% | 1.358× | 0.997× | 1.289× |
+| Server × 8 | 31,895 | 39,502 | 26,619 | +11.4% | 1.382× | 1.010× | 1.357× |
+| Server × 128 | 5,824 | 6,323 | 4,829 | −1.8% | 1.309× | 1.143× | 0.993× |
+| Client × 8 | 48,910 | 37,657 | 29,398 | −18.2% | 1.246× | 1.094× | 1.399× |
+| Client × 128 | 8,051 | 8,384 | 6,039 | −0.5% | 1.282× | 1.293× | 1.197× |
+| Ping-pong × 8 | 10,070 | 9,204 | 7,720 | −9.1% | 1.145× | 0.957× | 1.067× |
+| Pipelined × 128 | 4,278 | 4,321 | 3,203 | +2.9% | 1.334× | 1.190× | 1.059× |
 
-Both native pairs had higher paired medians than Tonic on all nine
-workloads. Only unary, two replies and eight uploads won every block
-with Prost. With generated pbrs only eight uploads did. Generated
-ping-pong split the blocks three each way. Against Before, seven
-workloads with Prost and four with generated pbrs regressed.
+Both native pairs led Tonic on the nine paired medians. With Prost
+four workloads won every block. With generated pbrs six did. Both
+pairs won four of six ping-pong blocks. Against Before each pair lost
+four workloads. Eight uploads fell 37.4% with Prost and 18.2% with
+pbrs. In the [65,536-call repeat](../evidence/scheduling-20261219/readers/uploads.md)
+the Prost pair trailed Before by 1.3% (4/8) and generated pbrs by
+5.0% (3/8). With Tonic serving, changing just the client cost 5.8%
+and 6.4% respectively. Both pairs beat Tonic in all eight longer blocks.
 
-With a fixed Tonic client, the Prost server trailed on eight replies,
-both upload sizes and ping-pong. With a fixed Tonic server, the Prost
-client trailed on 128 replies. All five won 2/6 blocks. With generated
-pbrs the server trailed on eight replies (3/6). The pbrs client led
-on all nine paired medians. The comparison predates the later
-[admission changes](../evidence/scheduling-20261219/README.md#stream-task-notifications).
-[All rates, block wins, CPU and call latency](../evidence/scheduling-20261219/endpoints/cases.md#grpc)
+The Prost server trailed Tonic on four replies and ping-pong, winning
+two blocks in each case. The generated server trailed on two replies
+(3/6), four replies (3/6) and ping-pong (1/6). The Prost client led on
+all nine medians but split ping-pong three each way. The generated
+client trailed on 128 replies at 0.993× (3/6).
+
+[Block wins, CPU and latency with Prost](../evidence/scheduling-20261219/readers/prost.md) · [Generated pbrs](../evidence/scheduling-20261219/readers/pbrs.md) · [Method and replay](../evidence/scheduling-20261219/readers/)
 
 ### Longer checks against the previous native build
+
+The [earlier comparison](../evidence/scheduling-20261219/endpoints/cases.md)
+used d8cc6f77 as Before and 445189af as the candidate.
 
 [Eight more blocks](../evidence/scheduling-20261219/endpoints/long.csv) used Prost,
 64 warmups and four combinations of previous and current native peers.
@@ -229,7 +243,7 @@ The [earlier same-binary controls](../evidence/upload-20261219/cpu)
 show substantial shared-host variation. We cannot attribute the deltas
 to an individual change.
 
-The HTTP/2 runs above predate the [indexed admission queue](../evidence/scheduling-20261219/admission-queue/indexed/).
+These longer runs predate the [indexed admission queue](../evidence/scheduling-20261219/admission-queue/indexed/).
 The table below compares 9e188dc0 with 48abf11b on a saturated connection
 model including the stream locks. Times are ns per waiter. Each ratio is
 a paired median over ten blocks. See [all 28 cases](../evidence/scheduling-20261219/admission-queue/indexed/guarded/release/cases.md)
@@ -246,25 +260,26 @@ and the [fat LTO repeat](../evidence/scheduling-20261219/admission-queue/indexed
 
 ### Two replies from a fixed Tonic server
 
-One HTTP/2 connection, 256 streams, Prost on both ends and two 64-byte
-replies 10 ms apart. Rates and first-response p99 in ms are medians
-of six closed-loop runs. Ratios compare the indexed client (9e188dc0)
-with 48abf11b and Tonic 0.14.6 within each block.
+One connection, 256 streams, Prost on both ends and two 64-byte replies
+10 ms apart unless marked. Rates and first-reply p99 in ms are medians
+of six closed-loop runs. Ratios compare the default client (9561e101)
+with eb064ec5 and Tonic 0.14.6 within each block.
 
-| Calls in flight | Indexed RPC/s | vs previous | vs Tonic | Previous p99 | Indexed p99 | Tonic p99 |
+| Calls in flight | pbrs RPC/s | vs previous | vs Tonic | Previous p99 | pbrs p99 | Tonic p99 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 128 | 10,864 | 1.000× | 1.011× | 1.693 | 1.785 | 3.091 |
-| 512 | 21,301 | 1.022× | 1.051× | 62.951 | 64.544 | 23.219 |
-| 1,024 | 20,768 | 1.091× | 1.060× | 187.024 | 175.446 | 57.216 |
-| 512, no pause | 53,887 | 1.079× | 1.191× | 26.357 | 30.382 | 17.657 |
+| 128 | 10,785 | 1.003× | 1.022× | 2.242 | 1.981 | 5.290 |
+| 512 | 20,926 | 0.995× | 1.051× | 66.893 | 68.042 | 24.384 |
+| 1,024 | 20,974 | 0.992× | 1.060× | 175.023 | 172.687 | 63.081 |
+| 512, no pause | 62,628 | 0.930× | 1.129× | 24.972 | 25.467 | 26.466 |
 
-At 1,024 calls, CPU per call fell from 63.23 to 40.13 µs. Tonic used
-35.91 µs. The no-pause paired ratios reversed the ordering of the
-standalone median rates. None of the 54 scheduled runs met the lag
-and completion requirements. At 25,000 offers/s the driver rejected
-46,396 of 300,000 indexed offers and 59,781 of 300,000 Tonic offers.
+At 512 and 1,024 with the pause, both first-reply and completion p99
+lost to Tonic in all six blocks. Removing the pause exposed a 7% paired
+throughput loss against the previous client. At 6,500 offers/s the
+previous build failed 20 calls and the new build failed none. At 25,000
+the driver rejected 46,589 of 300,000 offers for pbrs and 59,380 for
+Tonic. None of the 54 scheduled runs qualified for a latency comparison.
 
-[All cases, CPU and paired wins](../evidence/scheduling-20261219/admission-queue/indexed/peer/cases.md) · [Method, overload and replay](../evidence/scheduling-20261219/admission-queue/indexed/RESULTS.md) · [DATA limit](../evidence/scheduling-20261219/admission-queue/indexed/CHECKS.md#two-unread-replies)
+[All cases, CPU and paired wins](../evidence/scheduling-20261219/readers/peer/cases.md) · [Method, overload and replay](../evidence/scheduling-20261219/readers/) · [Admission order](../evidence/scheduling-20261219/readers/overtakes/)
 
 ### Client workers
 
