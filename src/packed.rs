@@ -1197,6 +1197,26 @@ mod tests {
     use crate::wire::encode_varint;
 
     #[test]
+    fn canonical_u32_runs_reuse_the_input_across_window_boundaries() {
+        fn check<C: PackedCodec>(bytes: &[u8]) {
+            let mut field = Packed::<C>::new();
+            field.append_wire(Wire::from_slice(bytes)).unwrap();
+            let inner = field.inner.as_ref().unwrap();
+            let input = inner.wire.as_ref().unwrap().as_slice();
+            let output = field.packed_bytes().unwrap();
+            assert_eq!(output, bytes);
+            assert!(core::ptr::eq(input, output));
+            assert!(inner.decoded.get().is_none());
+        }
+        for len in [19, 20, 21, 35, 36, 37] {
+            let mut bytes = vec![1; len - 6];
+            bytes.extend([0xff, 0xff, 0xff, 0xff, 0x0f, 0]);
+            check::<VarintU32>(&bytes);
+            check::<ZigZag32>(&bytes);
+        }
+    }
+
+    #[test]
     fn packed_checks_find_the_first_exception_across_overlapping_blocks() {
         // Shift the affected byte through every lane and across the scalar
         // and vector paths. A second overlong value must never mask the first.

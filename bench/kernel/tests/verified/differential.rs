@@ -362,6 +362,32 @@ fn a_short_run_cannot_forward_padded_headers() {
 }
 
 #[test]
+fn interleaved_large_values_normalize_a_padded_first_length() {
+    // The length grows from two bytes to three at 16 KiB.
+    for (len, header) in [(16_383, &[255, 127][..]), (16_384, &[128, 128, 1])] {
+        let payload = vec![0xff; len];
+        let mut wire = vec![10];
+        wire.extend_from_slice(header);
+        *wire.last_mut().unwrap() |= 128;
+        wire.push(0);
+        wire.extend_from_slice(&payload);
+        wire.extend([18, 1, b'x', 10]);
+        wire.extend_from_slice(header);
+        wire.extend_from_slice(&payload);
+        let value = Batch::parse(&wire).unwrap();
+        let mut expected = Vec::new();
+        for _ in 0..2 {
+            expected.push(10);
+            expected.extend_from_slice(header);
+            expected.extend_from_slice(&payload);
+        }
+        expected.extend([18, 1, b'x']);
+        exact(&value, &expected);
+        assert!(value.values().iter().eq([payload.as_slice(); 2]));
+    }
+}
+
+#[test]
 fn interleaved_fields_keep_valid_prefixes_and_independent_edits() {
     // The second bytes value has a padded tag and length. The same byte
     // sequence would be invalid in the adjacent UTF-8 field.
