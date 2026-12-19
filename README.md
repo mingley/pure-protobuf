@@ -54,18 +54,19 @@ complete stacks with Prost on both endpoints and 1 KiB per message.
 | 1,024 distinct byte strings · parse | CPU ns | 550.6 | C upb FASTTABLE | 5,032 | 9.33× |
 | 1,024 distinct byte strings · scan | CPU ns | 1,478 | C upb FASTTABLE | 2,358 | 1.62× |
 | GoogleMessage2 · parse and edit access | CPU ns | 2,289 | C upb FASTTABLE | 624.9 | 0.27× |
-| gRPC · unary | RPC/s | 60,477 | Tonic | 37,241 | 1.388× |
-| gRPC · 4 streamed replies | RPC/s | 38,245 | Tonic | 31,169 | 1.201× |
-| gRPC · 128 streamed replies | RPC/s | 7,934 | Tonic | 4,099 | 1.711× |
-| gRPC · 128 uploads | RPC/s | 5,990 | Tonic | 6,190 | 1.010× |
-| gRPC · 8 ping-pongs | RPC/s | 7,516 | Tonic | 8,372 | 0.965× |
+| gRPC · unary | RPC/s | 51,685 | Tonic | 34,994 | 1.459× |
+| gRPC · 4 streamed replies | RPC/s | 35,111 | Tonic | 29,616 | 1.234× |
+| gRPC · 128 streamed replies | RPC/s | 5,538 | Tonic | 4,145 | 1.291× |
+| gRPC · 128 uploads | RPC/s | 6,072 | Tonic | 5,888 | 1.049× |
+| gRPC · 8 ping-pongs | RPC/s | 9,193 | Tonic | 7,750 | 1.149× |
 
-In the [full loopback matrix](docs/evidence/scheduling-20261219/cases.md),
-both native pairs trailed Tonic on ping-pong. Fixed peers also exposed
-losses on uploads and streamed replies. Against the previous native
-pair, the longer Prost run lost 11.8% on unary and 2.7% on pipelined
-calls. Scheduling lag or missed offers ruled out every scheduled
-latency run.
+In the [full loopback matrix](docs/evidence/scheduling-20261219/endpoints/cases.md),
+both native pairs led Tonic by paired median in nine of nine workloads.
+Generated pbrs ping-pong won just three of six blocks. With a fixed
+Tonic peer, the native Prost server reached 0.910× on ping-pong and the
+client reached 0.910× on 128 replies. Against the previous native build,
+the longer Prost run lost 5.7% on ping-pong and 2.0% on 128 uploads.
+Scheduling lag or missed offers ruled out every scheduled latency run.
 
 The experimental Google kernel led FASTTABLE in 228 of 280 cases.
 FASTTABLE still won all ten mixed-record parses followed by mutable

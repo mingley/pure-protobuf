@@ -3,8 +3,8 @@
 [Current measurements](benchmarks/README.md) · [Run locally](benchmarks/running.md) · [Qualification rules](benchmark-contract.md)
 
 The current tables identify their dated source, peer versions and raw captures.
-Compare [all fixed peers](evidence/scheduling-20261219/cases.md) and
-[longer native runs](evidence/scheduling-20261219/long.csv) from the
+Compare [all fixed peers](evidence/scheduling-20261219/endpoints/cases.md) and
+[longer native runs](evidence/scheduling-20261219/endpoints/long.csv) from the
 [transport study](evidence/scheduling-20261219). The [codec and kernel
 tables](evidence/upload-20261219/cases.md) measure in-process operations.
 

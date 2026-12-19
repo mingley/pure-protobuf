@@ -458,6 +458,7 @@ different call counts. Keep them separate.
 | --- | --- | --- |
 | [Admission and upload checks](admission/cases.md) | 7d65afde | d8cc6f77 |
 | [Stream notifications](stream-wakes/cases.md) | d8cc6f77 | f48a6104 |
+| [Task replacement](endpoints/cases.md) | d8cc6f77 | 445189af |
 
 At d8cc6f77, paired median RPC/s exceeded Tonic on eight of nine
 workloads with Prost and all nine with pbrs. With pbrs, ping-pong reached
@@ -474,11 +475,18 @@ Prost pair gained 11.2% on ping-pong. Throughput fell 10.9% on 128 uploads
 and client CPU rose 19.1%. The six shorter blocks gained 4.1% on that
 same upload shape. These comparisons do not isolate a reliable gain.
 
+At 445189af both pairs led on all nine paired medians. The
+[full tables](../../benchmarks/README.md#grpc-with-the-same-codec)
+show the six fixed-peer losses and the short and long runs that
+disagree. This is the latest complete matrix. Later changes to admission
+are outside its scope.
+
 | Input | Frozen release binary SHA-256 |
 | --- | --- |
 | 7d65afde | `ed5e7e75ccfd5c8e9b0007b4ac9f4bf97bac7f5a692935ee5b058b8d353ae1d5` |
 | d8cc6f77 | `ff15c4ad617c2c854dbc5c36b907357c50bdfdc0fe4995f0600ef390eac0a0be` |
 | f48a6104 | `6a7896bcbe43e4413a4ff4849cdc765ddd4fdfd785db8ec65645265e14c754cf` |
+| 445189af | `c48319e250b8692d4c266ba74507bd681e5948d13cccb530161b4e0320decfbd` |
 
 ## Reassembly with a fixed client
 

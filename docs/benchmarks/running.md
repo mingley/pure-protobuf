@@ -15,15 +15,15 @@ Omit `--cases` to count wins by operation. Each ratio uses matched blocks.
 data=docs/evidence/upload-20261219
 rpc=docs/evidence/scheduling-20261219
 python3 bench/tables.py kernel "$data/kernel.csv.gz" --cases
-python3 "$data/report.py" "$data/scheduled.csv" "$rpc/long.csv"
+python3 "$data/report.py" "$data/scheduled.csv" "$rpc/endpoints/long.csv"
 python3 -B "$data/cpu/report.py" "$data/cpu/control.csv"
 python3 -B "$data/cpu/report.py" "$data/cpu/workers.csv" --vary-client-workers
 for suite in packed shuffled; do
   python3 bench/tables.py "$suite" "$data/packed/$suite.csv" --blocks 8 --cases
 done
 for codec in prost pbrs; do
-  python3 bench/tables.py rpc "$rpc/$codec.csv" --blocks 6
-  python3 -B "$rpc/rates.py" "$rpc/$codec.csv"
+  python3 bench/tables.py rpc "$rpc/endpoints/$codec.csv" --blocks 6
+  python3 -B "$rpc/rates.py" "$rpc/endpoints/$codec.csv"
 done
 ```
 
@@ -41,8 +41,8 @@ core=3
 data=docs/evidence/upload-20261219
 base=94a5e8b813bac9bb33f4ffdcc0e353599e367a85
 current=41c2c2a19764dc5e10869b199115161df9f9e970
-stock=81f6bf09dc4cdba57555f91159168395e1c0cc71
-credit=7d65afde2f2a774a9d754d0404891ae4949841eb
+stock=d8cc6f77c91c7b6f93bbe11356d5a727e0c28da2
+credit=445189af47e142f94c22d4ab99df0e0ca28bec60
 scheduled=8d143e42eecc06889c7a6dbcf983b0f4760135c4
 git cat-file -e "$base^{commit}" || git fetch origin "$base"
 ```
