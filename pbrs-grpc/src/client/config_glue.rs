@@ -1,8 +1,8 @@
 //! Service-config glue: method lookup, throttling, and per-call wire settings.
 
-use super::pool::HealthDirective;
 use crate::config::Wire;
-use crate::service_config::MethodConfig;
+use crate::service_config::{MethodConfig, ServiceConfigState};
+use std::sync::Arc;
 
 impl super::Channel {
     /// The method entry covering `path`, if a document is attached and covers it.
@@ -49,34 +49,14 @@ impl super::Channel {
         Some(crate::service_config::CallRetryThrottle::new(bucket, codes))
     }
 
-    /// Client-side health checking for LB subchannels (A17): the
-    /// watched service name when the master switch is on and the
-    /// attached document opts in with `healthCheckConfig`. Resolved
-    /// per acquire so live adoption and per-clone documents apply;
-    /// subchannels snapshot it at dial.
-    pub(crate) fn health_directive(&self) -> Option<HealthDirective> {
+    /// Snapshot the document for this acquire. A running Watch keeps
+    /// its original service until its connection retires.
+    pub(crate) fn health_directive(&self) -> Option<Arc<ServiceConfigState>> {
         if !self.local.config.health_checking_enabled() {
             return None;
         }
-        self.health_directive_enabled()
-    }
-
-    /// Health checking is enabled. The document read and service-name copy
-    /// stay out of the disabled path, which is one config-byte check.
-    #[cold]
-    #[inline(never)]
-    fn health_directive_enabled(&self) -> Option<HealthDirective> {
         let state = self.local.service_config.get()?;
-        if !state.config.health_check_config() {
-            return None;
-        }
-        Some(HealthDirective {
-            service: state
-                .config
-                .health_service_name()
-                .unwrap_or_default()
-                .to_owned(),
-        })
+        state.config.health_check_config().then_some(state)
     }
 
     /// Per-call wire settings: channel settings tightened by the method entry.

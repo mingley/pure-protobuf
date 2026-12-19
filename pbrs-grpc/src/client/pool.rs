@@ -329,13 +329,8 @@ pub(crate) struct RrTable {
     conns: SlotTable<ResolvedAddress>,
 }
 
-/// Client-side health checking for one acquire (A17): the watched
-/// service name. Resolved per acquire from the channel's service
-/// config plus the master switch; subchannels snapshot it at dial.
-#[derive(Clone, Debug)]
-pub(crate) struct HealthDirective {
-    pub(crate) service: String,
-}
+/// Encoded once per health-enabled service config and shared by subchannels.
+type HealthDirective = Arc<crate::wire::SegFrame>;
 
 impl RrTable {
     fn new() -> Self {
@@ -922,9 +917,17 @@ impl ChannelInner {
         self: &Arc<Self>,
         wait_for_ready: bool,
         observer: Option<&dyn LifecycleObserver>,
-        health: Option<HealthDirective>,
+        health: Option<Arc<crate::service_config::ServiceConfigState>>,
         metadata: Option<RequestMetadata<'_>>,
     ) -> Result<LiveConn, Status> {
+        // Reject a local configuration error before claiming a connection.
+        // Clearing a pending Watch would let other waiters see a healthy peer.
+        let health = match (&self.endpoint, health) {
+            (Endpoint::Balanced(_) | Endpoint::Resolved { .. }, Some(state)) => {
+                Some(watches::health_frame(self, &state)?)
+            }
+            _ => None,
+        };
         if let Endpoint::Balanced(state) = &self.endpoint {
             return balanced::acquire(self, state, wait_for_ready, observer, health).await;
         }

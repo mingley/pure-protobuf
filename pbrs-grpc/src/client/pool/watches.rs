@@ -375,17 +375,14 @@ async fn ensure_health_watch(
             addr: addr.clone(),
             slot: Arc::downgrade(entry),
         };
-        if let Err(target) = spawn_health_watch(
+        spawn_health_watch(
             inner,
             &inner.authority,
             target,
             send.clone(),
             stop.clone(),
             directive,
-        ) {
-            target.gone(&stop).await;
-            return None;
-        }
+        );
     }
     wait_for_health(policy, addr, stop).await
 }
@@ -441,35 +438,48 @@ pub(super) async fn admit_health_watch<K: Clone + Eq + std::hash::Hash>(
     policy.begin_health_watch(key, stop).await
 }
 
+pub(super) fn health_frame(
+    inner: &ChannelInner,
+    state: &crate::service_config::ServiceConfigState,
+) -> Result<HealthDirective, Status> {
+    state
+        .health_frame
+        .get_or_init(|| {
+            let wire = inner.dial.base.wire();
+            let mut request = HealthCheckRequest::new();
+            request.set_service(
+                state
+                    .config
+                    .health_service_name()
+                    .unwrap_or_default()
+                    .to_owned(),
+            );
+            crate::wire::encode_msg(&request, None, wire.limits, wire.gzip_level).map(Arc::new)
+        })
+        .clone()
+}
+
 pub(super) fn spawn_health_watch(
     inner: &ChannelInner,
     authority: &Authority,
     target: HealthTarget,
     send: backend::SendRequest,
     stop: watch::Receiver<bool>,
-    directive: &HealthDirective,
-) -> Result<(), HealthTarget> {
-    let wire = inner.dial.base.wire();
-    let mut request = HealthCheckRequest::new();
-    request.set_service(directive.service.clone());
-    let frame = match crate::wire::encode_msg(&request, None, wire.limits, wire.gzip_level) {
-        Ok(frame) => frame,
-        Err(_) => return Err(target),
-    };
+    frame: &HealthDirective,
+) {
     let watch = HealthWatch {
         channel_id: inner.channelz.id(),
         send,
         authority: authority.clone(),
         https: inner.tls.is_some(),
-        wire,
-        frame,
+        wire: inner.dial.base.wire(),
+        frame: frame.as_ref().clone(),
         target,
         stop,
         empty_attempts: 0,
         reported: None,
     };
     drop(tokio::spawn(watch.run()));
-    Ok(())
 }
 
 /// Gate connection reuse on health: with no directive the pooled

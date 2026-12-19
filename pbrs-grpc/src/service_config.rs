@@ -1879,6 +1879,8 @@ pub(crate) struct ServiceConfigState {
     pub(crate) config: ServiceConfig,
     /// Channel-wide throttling bucket, if the document sets one.
     pub(crate) throttler: Option<Arc<RetryThrottler>>,
+    /// This document belongs to one channel with immutable transport limits.
+    pub(crate) health_frame: std::sync::OnceLock<Result<Arc<crate::wire::SegFrame>, Status>>,
 }
 
 impl SharedServiceConfig {
@@ -1911,7 +1913,11 @@ impl SharedServiceConfig {
                 Arc::new(RetryThrottler::new(params))
             }
         });
-        *state = Some(Arc::new(ServiceConfigState { config, throttler }));
+        *state = Some(Arc::new(ServiceConfigState {
+            config,
+            throttler,
+            health_frame: std::sync::OnceLock::new(),
+        }));
     }
 
     /// The attached state, if any.

@@ -517,19 +517,14 @@ impl Balanced {
                 policy: Arc::clone(&self.policy),
                 id,
             };
-            if spawn_health_watch(
+            spawn_health_watch(
                 inner,
                 &route.authority,
                 target,
                 send.clone(),
                 stop.clone(),
                 directive,
-            )
-            .is_err()
-            {
-                self.policy.health_gone_from(&id, &stop).await;
-                return false;
-            }
+            );
         }
         let mut changes = self.policy.watch();
         loop {

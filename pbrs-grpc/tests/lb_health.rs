@@ -449,6 +449,38 @@ async fn pick_first_unhealthy_fails_over_and_sticks() {
 }
 
 #[tokio::test]
+async fn oversized_watch_request_fails_before_dial_even_when_waiting_for_ready() {
+    let (addr, unaries, _server) = serve_no_health("unchecked").await;
+    // The generated HelloRequest fits, the named HealthCheckRequest does not.
+    let config = ChannelConfig::new().max_encoding_message_size(8);
+    let resolved = Channel::connect_uri_with(
+        &format!("ipv4:{addr}"),
+        config,
+        ResolverConfig::static_only(),
+    )
+    .await
+    .unwrap();
+    let endpoint = Endpoint::from_shared(format!("http://{addr}")).unwrap();
+    let balanced = Endpoint::balance_list([endpoint], config).await.unwrap();
+
+    for channel in [resolved, balanced] {
+        let channel = channel
+            .service_config(r#"{"healthCheckConfig":{"serviceName":"helloworld.Greeter"}}"#)
+            .unwrap();
+        let client = GreeterClient::new(channel.clone());
+        for wait in [false, true] {
+            let mut request = Request::new(req("ada"));
+            request.set_wait_for_ready(wait);
+            request.set_timeout(Duration::from_secs(1));
+            let status = client.say_hello(request).await.unwrap_err();
+            assert_eq!(status.code(), pbrs_grpc::Code::ResourceExhausted);
+        }
+        assert!(!channel.connected());
+    }
+    assert_eq!(unaries.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn health_switch_off_disables_gating() {
     let (addr_a, _unaries_a, _guard_a) = serve_no_health("A").await;
     let (addr_b, unaries_b, reporter_b, _guard_b) = serve_healthy("B").await;

@@ -1,7 +1,7 @@
 //! Per-call machinery: attempts, commitment, and send/open races.
 
 use super::channel::RequestRouting;
-use super::pool::{ChannelInner, HealthDirective, LiveConn};
+use super::pool::{ChannelInner, LiveConn};
 use crate::request::{Request, Response};
 use crate::rt::{Runtime, TokioRuntime};
 use crate::status::{Code, Status, TransportEvidence};
@@ -634,7 +634,7 @@ where
 async fn grab_wait<R: Runtime>(
     inner: Arc<ChannelInner>,
     obs: Option<Arc<dyn LifecycleObserver>>,
-    health: Option<HealthDirective>,
+    health: Option<Arc<crate::service_config::ServiceConfigState>>,
     metadata: Option<&crate::metadata::Metadata>,
     cancel_rx: crate::rpc_cancel::RpcCancel,
     deadline: Option<tokio::time::Instant>,
