@@ -306,6 +306,59 @@ async fn only_one_reserved_frame_per_stream() {
     driver.abort();
 }
 
+// One uncompressed StreamingOutputCallResponse with a 64-byte Payload.body.
+// Each second DATA costs 256 - 73 = 183 while the first is still queued.
+async fn two_reply_burst(read_one: bool) {
+    let (mut peer, mut opened, driver) =
+        setup_reserve(crate::DEFAULT_DATA_FRAME_BUDGET, 256, true).await;
+    let mut reply = [0; 73];
+    reply[..9].copy_from_slice(&[0, 0, 0, 0, 68, 10, 66, 18, 64]);
+    for id in (1..512).step_by(2) {
+        write_frame(&mut peer, 1, 4, id, &[0x88]).await;
+        write_frame(&mut peer, 0, 0, id, &reply).await;
+    }
+    ping_ack(&mut peer).await;
+    // 139 second frames leave 163 units. Trailers close the streams but
+    // the application still owns every unread response.
+    for id in (1..279).step_by(2) {
+        write_frame(&mut peer, 0, 0, id, &reply).await;
+        write_frame(&mut peer, 1, 5, id, TRAILER).await;
+    }
+    ping_ack(&mut peer).await;
+    let mut next = 279;
+    if read_one {
+        let (response, _send) = opened.swap_remove(0);
+        let mut body = response.await.unwrap().into_body();
+        for _ in 0..2 {
+            assert_eq!(body.data().await.unwrap().unwrap().as_ref(), &reply);
+        }
+        assert_eq!(body.trailers().await.unwrap().unwrap()["grpc-status"], "0");
+        write_frame(&mut peer, 0, 0, next, &reply).await;
+        ping_ack(&mut peer).await;
+        next += 2;
+    }
+    write_frame(&mut peer, 0, 0, next, &reply).await;
+    write_frame(&mut peer, 6, 0, 0, b"barrier!").await;
+    peer.flush().await.unwrap();
+    expect_budget_goaway(&mut peer).await;
+    drop(opened);
+    driver.abort();
+}
+
+#[tokio::test]
+async fn two_reply_burst_rejects_140th_unread_second_frame() {
+    tokio::time::timeout(WAIT, two_reply_burst(false))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn two_reply_burst_reading_one_allows_exactly_one_more() {
+    tokio::time::timeout(WAIT, two_reply_burst(true))
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn default_reserve_enables_104th_unpolled_response() {
     let (mut peer, opened, driver) = setup_reserve(25_600, 104, true).await;

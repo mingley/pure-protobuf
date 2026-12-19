@@ -1193,6 +1193,44 @@
  ],
  "tasks": [
   {
+   "id": "RX-10as",
+   "title": "Reproduce the client framing limit with two small replies on many streams",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/response_reserve_tests.rs",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Reproduce the client framing limit with two small replies on many streams.",
+   "accept": [
+    "Use a controlled HTTP/2 peer and default reserve at the measured reply size. Verify the last accepted frame and exact GOAWAY reason with unread bodies and after consuming a response. Account for accepted calls and load-driver rejections separately."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10ao"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / root",
+   "evidence": []
+  },
+  {
    "id": "RX-10ar",
    "title": "Notify blocked requests on final HTTP/2 client stream ID exhaustion",
    "lane": "SV",
