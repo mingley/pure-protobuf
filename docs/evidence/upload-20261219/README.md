@@ -108,3 +108,53 @@ python3 bench/rpc.py "$run/eof-rpc" "$run/eof" --before "$run/before-rpc" \
 python3 bench/tables.py rpc "$run/eof/samples.csv" --blocks 6 --check-runs
 python3 "$data/report.py" "$data/eof.csv"
 ```
+
+## Waking the HTTP/2 driver
+
+The connection waker can run code that acquires the stream and send
+buffer locks. The [regression test](../../../pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs)
+found a lock held by the caller at the first callback. Both request
+admission paths now publish the handles and drop both locks before
+invoking the waker. Failed admission leaves the waker registered.
+
+[Eight blocks](wake.csv) used the same driver as the lock experiments
+and the runtime at [cba9f735](https://github.com/mingley/pure-protobuf/commit/cba9f735cdc3e08967061b9c31c602aecacf4a12).
+The next commit only closes the mock peer after the assertions. The
+server-only column is a control because request admission runs on the
+client. Replacing only the server binary moved one median by 18.3%.
+We kept the fix for correctness. These results give no reliable speedup.
+
+| Work | Client only | Server only | Both | Wins | Client CPU | Server CPU | p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Unary | −9.9% | −8.1% | −0.5% | 4/8 | −5.4% | +2.1% | +17.5% |
+| Replies × 128 | +9.3% | −3.0% | +13.7% | 5/8 | +5.8% | −7.2% | −24.1% |
+| Upload × 8 | +1.6% | +4.1% | +2.5% | 4/8 | +7.8% | +12.2% | −7.0% |
+| Upload × 128 | +0.3% | +2.4% | −2.4% | 4/8 | −2.0% | −12.3% | −9.8% |
+| Ping-pong × 8 | −1.2% | +15.1% | +4.8% | 5/8 | −5.5% | −7.0% | −11.4% |
+| Pipeline × 128 | −1.0% | +18.3% | +12.6% | 5/8 | −12.5% | −3.7% | +13.6% |
+
+## Materializing a verified message
+
+A verified frame stores each field's values together. Building mutable
+storage can install a repeated field immediately. Ordinary merges still
+track interleaved byte runs and preserve a valid prefix on malformed input.
+
+The [first run](kernel-first.csv.gz) used [857d6c35](https://github.com/mingley/pure-protobuf/commit/857d6c350cc8ec40fe264032bf8d9ff2d5a70684)
+against 94a5e8b8 and three [Google builds](kernel-first-versions.txt).
+All ten mutable parses had a paired median above 1× against 94a5e8b8.
+The small GoogleMessage1 proto3 case split five blocks each way.
+FASTTABLE won every mutable parse. [Allocation counts](kernel-first-alloc.csv)
+show 30 requests for the typical GoogleMessage2 tree and one for its
+read-only parse.
+
+The same binary included direct cursors for fixed and variable strings.
+Standalone scans gained on 17 of 22 arrays. Mixed widths, interleaved
+fields and a single eight-byte field lost all ten blocks, at 0.88×,
+0.95× and 0.94×. The direct layout alone did not consistently move
+the per-record dispatch out of the loop.
+
+```sh
+python3 bench/tables.py kernel "$data/kernel-first.csv.gz" --cases
+python3 "$data/report.py" "$data/wake.csv"
+bash "$data/imported.sh"
+```
