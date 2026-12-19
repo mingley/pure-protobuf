@@ -1,0 +1,55 @@
+--- a/src/runtime/byte_run.rs
++++ b/src/runtime/byte_run.rs
+@@ -306,9 +306,49 @@
+             FieldKind::ByteIndex { owner, index } => parsed?.indexed(*owner, *index),
+             _ => None,
+         });
+-        let total = values
+-            .clone()
+-            .try_fold(0usize, |n, bytes| n.checked_add(bytes?.len()))?;
++        let total = if parsed.is_some() {
++            let mut total = 0usize;
++            let mut indexed = 0usize;
++            let mut retained = 0usize;
++            let mut headers = 0usize;
++            for (slot, value) in source.iter().zip(values.clone()) {
++                let len = value?.len();
++                total = total.checked_add(len)?;
++                if matches!(slot, FieldKind::ByteIndex { .. }) {
++                    indexed += 1;
++                    retained = retained.checked_add(len)?;
++                } else if len != 0 {
++                    headers += 1;
++                }
++            }
++            if indexed != 0 {
++                // Keep sparse edits in their original form. Reindexing the
++                // untouched slots alone must cost less than the Vec headers
++                // released by gathering the edited nonempty values.
++                let range = size_of::<Range<u32>>();
++                let freed = headers.checked_mul(size_of::<Vec<u8>>())?;
++                if indexed.checked_mul(range)? >= freed {
++                    return None;
++                }
++                // Edited payloads must be owned in both representations.
++                // Compare the remaining requested bytes, allowing two Arc
++                // counters and ignoring the old edit bookkeeping savings.
++                let old = std::mem::size_of_val(source).checked_add(freed)?;
++                let new = source
++                    .len()
++                    .checked_mul(range)?
++                    .checked_add(retained)?
++                    .checked_add(size_of::<Variable>() + 2 * size_of::<usize>())?;
++                if new >= old {
++                    return None;
++                }
++            }
++            total
++        } else {
++            values
++                .clone()
++                .try_fold(0usize, |n, bytes| n.checked_add(bytes?.len()))?
++        };
+         if total == 0 {
+             return Some(vec![FieldKind::Bytes(&super::arena::EMPTY_BYTES); source.len()].into());
+         }

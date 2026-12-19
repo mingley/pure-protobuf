@@ -1,0 +1,35 @@
+--- a/src/runtime/byte_run.rs
++++ b/src/runtime/byte_run.rs
+@@ -294,3 +294,23 @@
++    fn compact_edits(&self, source: &[FieldKind]) -> Option<Self> {
++        // Count tags across the whole array, including clustered edits.
++        // Empty and null headers count here, so this is an upper bound.
++        let headers = source
++            .iter()
++            .filter(|slot| matches!(slot, FieldKind::Bytes(_)))
++            .count();
++        if headers == source.len() {
++            return Self::from_headers(source);
++        }
++        // Even if every header owned bytes, the indexed slots must cost
++        // less to reindex than those headers. Solve (n - h) * R < h * V
++        // for h before looking up any ranges. Keep the exact test below.
++        let range = size_of::<Range<u32>>();
++        if headers <= source.len().checked_mul(range)? / (range + size_of::<Vec<u8>>()) {
++            return None;
++        }
++        Self::from_slots(source, Some(self))
++    }
++
+     // Flatten edited bytes into an untagged run. The original slots stay
+     // borrowed until the copy finishes, including both index resolutions.
+     fn from_slots(source: &[FieldKind], parsed: Option<&Self>) -> Option<Self> {
+@@ -407,7 +427,7 @@
+         let source = source_slots.borrow();
+         let compact = match (&self.0, source.first()) {
+             (Storage::Parsed { .. }, Some(FieldKind::Bytes(_) | FieldKind::ByteIndex { .. })) => {
+-                Self::from_slots(&source, Some(self))
++                self.compact_edits(&source)
+             }
+             (_, Some(FieldKind::Bytes(_))) => Self::from_headers(&source),
+             _ => None,

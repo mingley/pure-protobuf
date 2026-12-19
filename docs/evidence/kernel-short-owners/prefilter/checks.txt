@@ -1,0 +1,45 @@
+Linux x86_64, AMD EPYC 9V74
+libc6:amd64	2.41-12+deb13u3
+libjemalloc2:amd64	5.3.0-3
+51952ffe97354b56197c9b765582023d435cfbe1930b0c03b778bdb5faa1fff5  /usr/lib/x86_64-linux-gnu/libjemalloc.so.2
+
+verify.sh OUT native
+warning: unused imports: `Parse` and `Serialize`
+ --> driver.rs:2:16
+  |
+2 | use protobuf::{Parse, Serialize};
+  |                ^^^^^  ^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `kernel-bench` (bin "kernel-bench" test) generated 1 warning (run `cargo fix --bin "kernel-bench" -p kernel-bench --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized] target(s) in 2.95s
+     Running unittests driver.rs (OUT/check/debug/build/kernel-bench/8b689d9caee00005/out/kernel_bench-8b689d9caee00005)
+
+running 3 tests
+test ownership::two_edited_generations_outlive_donors_and_fused_arenas ... ok
+test ownership::empty_singleton_and_partial_replacements_keep_independent_slots ... ok
+test ownership::malformed_suffixes_fail_and_long_boundaries_round_trip ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+verify.sh OUT miri
+warning: unused imports: `Parse` and `Serialize`
+ --> driver.rs:2:16
+  |
+2 | use protobuf::{Parse, Serialize};
+  |                ^^^^^  ^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+
+running 3 tests
+test ownership::empty_singleton_and_partial_replacements_keep_independent_slots ... ok
+test ownership::malformed_suffixes_fail_and_long_boundaries_round_trip ... ok
+test ownership::two_edited_generations_outlive_donors_and_fused_arenas ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.27s
+
+warning: 1 warning emitted
+
+Validated 51 inputs against both Rust builds and FASTTABLE
