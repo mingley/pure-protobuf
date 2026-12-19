@@ -52,6 +52,18 @@ def measure(run, args, directory, client, server, cell):
             continue
         metrics = report["metrics"]
         latency = latency_sample(metrics, "e2e", count)
+        if args.copy_client:
+            counts = metrics.get("client_frame_counts", {})
+            fields = ("carry_calls", "carry_bytes", "chunk_slices", "chunk_slice_bytes")
+            if (counts.get("scope") != "process_including_warmup"
+                    or metrics.get("warmup_successful_rpcs", 0)
+                    or any(type(counts.get(k)) is not int or counts[k] < 0 for k in fields)):
+                raise ValueError(f"{path}: expected copy-counts client without warmup")
+            if cell["first_response"]:
+                latency_sample(metrics, "first_response", count)
+            return dict(calls=count, **{k: counts[k] for k in fields})
+        if "client_frame_counts" in metrics:
+            raise ValueError("use an uninstrumented client for timing")
         result = dict(rpc_s=metrics["throughput_qps"], p50_ns=latency["p50_nanos"],
                       p99_ns=latency["p99_nanos"],
                       server_cpu_s=report["server_cpu_during_client_seconds"],
@@ -84,7 +96,10 @@ def main():
     parser.add_argument("binary", type=Path, help="rpc-bench release binary")
     parser.add_argument("output", type=Path, help="new directory for endpoint logs and samples.csv")
     parser.add_argument("--before", type=Path, help="add a previous native build as client and server")
-    parser.add_argument("--allocations", action="store_true", help="use allocation-counts builds")
+    counters = parser.add_mutually_exclusive_group()
+    counters.add_argument("--allocations", action="store_true", help="use allocation-counts builds")
+    counters.add_argument("--copy-client", type=Path,
+                          help="hold one native copy-counts client fixed and record reassembly instead of time")
     parser.add_argument("--native-codec", default="prost", choices=["prost", "pbrs"])
     parser.add_argument("--tonic-codec", default="prost", choices=["prost", "pbrs"])
     parser.add_argument("--calls", type=int, help="calls per timing block")
@@ -102,7 +117,7 @@ def main():
     parser.add_argument("--gzip", action="store_true")
     selector = parser.add_mutually_exclusive_group()
     selector.add_argument("--shape", choices=SHAPES)
-    selector.add_argument("--replies", type=int, choices=(1, *SHAPES["server_stream"]),
+    selector.add_argument("--replies", type=int, choices=(1, 2, 4, 8, 64, 128),
                           help="server reply count (1 selects unary)")
     parser.add_argument("--direct-replies", action="store_true", help="pull server replies without a queue")
     parser.add_argument("--first-response", action="store_true", help="time the first decoded server reply")
@@ -115,6 +130,8 @@ def main():
         parser.error("counts must be positive and --bytes must be nonnegative")
     if not 0 <= args.warmup_rpcs <= 10_000:
         parser.error("--warmup-rpcs requires a count in 0..10000")
+    if args.copy_client and args.warmup_rpcs:
+        parser.error("--copy-client counts the whole process and requires zero warmup")
     if args.direct_replies and "pbrs" in (args.native_codec, args.tonic_codec):
         parser.error("--direct-replies requires Prost on both endpoints")
     if args.cpus:
@@ -134,7 +151,10 @@ def main():
     peers = {"native": ("native", args.native_codec, current), "tonic": ("tonic", args.tonic_codec, current)}
     if args.before:
         peers["before"] = ("native", args.native_codec, args.before.resolve(strict=True))
-    pairs = list(itertools.product(peers, repeat=2))
+    clients = peers
+    if args.copy_client:
+        clients = {"native": ("native", args.native_codec, args.copy_client.resolve(strict=True))}
+    pairs = list(itertools.product(clients, peers))
     run = runpy.run_path(str(ROOT / "scripts/grpc-load-smoke.py"))["run_cell"]
     args.output.mkdir(parents=True, exist_ok=False)
     groups = {}
@@ -148,7 +168,7 @@ def main():
                 order.reverse()
             for shape, n in workloads(args):
                 for client, server in order:
-                    ct, cc, cb = peers[client]
+                    ct, cc, cb = clients[client]
                     st, sc, sb = peers[server]
                     directory = args.output / f"{block}-{shape}-{n}-{client}-{server}"
                     directory.mkdir()

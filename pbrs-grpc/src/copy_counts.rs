@@ -7,8 +7,8 @@
 //!
 //! Sites:
 //!
-//! - `carry_*`: `wire::FrameReader::push` extending a straddling frame
-//!   into `carry` (plus regrowth copies, which land here too).
+//! - `carry_*`: explicit copies into the frame reader's reassembly buffer.
+//!   These may include envelope bytes and exclude allocator-internal copies.
 //! - `chunk_slice_*`: slicing an entire payload out of one DATA chunk.
 //!   A zero-copy witness, not a copy.
 //! - `encode_*`: uncompressed `wire::encode_msg` serializing the message
@@ -140,7 +140,7 @@ pub(crate) fn note_spawn(site: SpawnSite) {
 pub struct CopyCounts {
     /// `carry.extend_from_slice` calls (frame straddled a chunk boundary).
     pub carry_calls: u64,
-    /// Bytes moved into `carry` (includes `BytesMut` regrowth).
+    /// Bytes appended to `carry`, excluding any copies during reallocation.
     pub carry_bytes: u64,
     /// Payloads entirely sliced out of one chunk (zero-copy path taken).
     pub chunk_slices: u64,

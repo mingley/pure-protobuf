@@ -2721,6 +2721,22 @@ async fn run_load_benchmark(_args: &[String], opts: LoadCliArgs) -> Result<(), S
     let workload = output_metrics
         .as_object_mut()
         .expect("RpcMetrics serializes as object");
+    #[cfg(feature = "copy-counts")]
+    if matches!(transport, LoadTransport::Native) {
+        // Each load process drives one client. Read after the last call so
+        // no other stream can contribute part of a frame to this snapshot.
+        let counts = pbrs_grpc::copy_counts();
+        workload.insert(
+            "client_frame_counts".into(),
+            serde_json::json!({
+                "scope": "process_including_warmup",
+                "carry_calls": counts.carry_calls,
+                "carry_bytes": counts.carry_bytes,
+                "chunk_slices": counts.chunk_slices,
+                "chunk_slice_bytes": counts.chunk_slice_bytes,
+            }),
+        );
+    }
     if let Some(trace) = &record.offer_trace {
         workload.insert("offer_trace".into(), serde_json::json!(trace));
     }
