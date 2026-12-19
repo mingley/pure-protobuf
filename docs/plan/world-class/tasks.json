@@ -1193,6 +1193,44 @@
  ],
  "tasks": [
   {
+   "id": "RX-10aj",
+   "title": "Release admission callbacks after stream termination",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/proto/streams/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Release admission callbacks after stream termination.",
+   "accept": [
+    "Hold one active send slot, queue another request, and return the permit on peer reset, headers, terminal DATA and local reset. Preserve wire output and avoid early admission on partial responses. Check both mutexes and poll the waiting request again."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10ai"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / root",
+   "evidence": []
+  },
+  {
    "id": "UK-12f",
    "title": "Reject ambiguous extension bindings during descriptor resolution",
    "lane": "UK",
