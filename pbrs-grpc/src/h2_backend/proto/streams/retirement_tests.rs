@@ -912,38 +912,58 @@ fn scheduled_reset_discards_queued_payload_after_both_guards() {
     streams.recv_eof(true).unwrap();
 }
 
+fn pending_open_reset(window: u32) {
+    for (end, trailers) in [(false, false), (true, false), (false, true)] {
+        let (mut streams, mut send, probe, mut codec, output) = setup(window);
+        assert!(send.is_pending_open());
+        send.send_data(Body::tracked(64, &probe), false).unwrap();
+        send.send_data(Body::tracked(0, &probe), end).unwrap();
+        if trailers {
+            send.send_trailers(HeaderMap::new()).unwrap();
+        }
+        send.send_reset(Reason::CANCEL);
+        let dropped = probe.drops.load(Ordering::Acquire);
+        send.send_reset(Reason::CANCEL);
+        complete(&mut streams, &mut codec).unwrap();
+
+        let bytes = output.bytes.lock().unwrap();
+        let mut wire = bytes.as_slice();
+        let mut kinds = Vec::new();
+        while !wire.is_empty() {
+            let (head, rest) = wire.split_at_checked(9).unwrap();
+            let length =
+                (usize::from(head[0]) << 16) | (usize::from(head[1]) << 8) | usize::from(head[2]);
+            let (payload, rest) = rest.split_at_checked(length).unwrap();
+            assert_eq!(u32::from_be_bytes(head[5..9].try_into().unwrap()), 1);
+            kinds.push(head[3]);
+            if head[3] == 3 {
+                assert_eq!(payload, &u32::from(Reason::CANCEL).to_be_bytes());
+            }
+            wire = rest;
+        }
+        assert_eq!(
+            kinds,
+            [1, 3],
+            "only opening HEADERS then RST_STREAM, window={window}, dropped before flush={dropped}"
+        );
+        drop(bytes);
+        assert_eq!(
+            dropped, 2,
+            "reset releases queued DATA before the writer runs"
+        );
+        observed(&probe, 2);
+        streams.recv_eof(true).unwrap();
+    }
+}
+
 #[test]
 fn pending_open_reset_preserves_headers_before_wire_reset() {
-    let (mut streams, mut send, probe, mut codec, output) = setup(65_535);
-    send.send_data(Body::tracked(64, &probe), false).unwrap();
-    send.send_reset(Reason::CANCEL);
-    assert_eq!(probe.drops.load(Ordering::Acquire), 0);
-    complete(&mut streams, &mut codec).unwrap();
-    observed(&probe, 1);
-    let bytes = output.bytes.lock().unwrap();
-    let head = bytes.get(..9).unwrap();
-    assert_eq!(head[3], 1, "HEADERS opens the idle stream before reset");
-    assert_eq!(u32::from_be_bytes(head[5..9].try_into().unwrap()), 1);
-    let mut wire = bytes.as_slice();
-    let mut kinds = Vec::new();
-    let mut resets = 0;
-    while !wire.is_empty() {
-        let (head, rest) = wire.split_at_checked(9).unwrap();
-        let length =
-            (usize::from(head[0]) << 16) | (usize::from(head[1]) << 8) | usize::from(head[2]);
-        let (payload, rest) = rest.split_at_checked(length).unwrap();
-        kinds.push(head[3]);
-        if head[3] == 3 {
-            resets += 1;
-            assert_eq!(u32::from_be_bytes(head[5..9].try_into().unwrap()), 1);
-            assert_eq!(payload, &u32::from(Reason::CANCEL).to_be_bytes());
-        }
-        wire = rest;
-    }
-    assert_eq!(resets, 1);
-    assert_eq!(kinds.last(), Some(&3), "reset must follow opening HEADERS");
-    drop(bytes);
-    streams.recv_eof(true).unwrap();
+    pending_open_reset(65_535);
+}
+
+#[test]
+fn pending_open_reset_does_not_wait_for_data_credit() {
+    pending_open_reset(0);
 }
 
 #[test]
