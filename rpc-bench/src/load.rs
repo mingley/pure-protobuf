@@ -449,8 +449,14 @@ impl GeneratorState {
         *errs.entry(code.to_string()).or_insert(0) += count;
     }
 
-    fn record_scheduling_lag(&self, scheduled: Instant) -> Instant {
+    fn record_scheduling_lag(
+        &self,
+        scheduled: Instant,
+        observer: &impl offers::TaskObserver,
+    ) -> Instant {
         let actual = Instant::now();
+        // Mark the start before waiting for the histogram lock.
+        observer.started(actual);
         let nanos = actual
             .saturating_duration_since(scheduled)
             .as_nanos()
@@ -857,8 +863,7 @@ impl LoadGenerator {
 
                     handles.spawn(async move {
                         let _permit = permit;
-                        let t_actual = state.record_scheduling_lag(t_sched);
-                        observer.started(t_actual);
+                        let t_actual = state.record_scheduling_lag(t_sched, &observer);
                         let (res, timed_out) = if let Some(t) = timeout {
                             match tokio::time::timeout(t, fut).await {
                                 Ok(r) => (r, false),
@@ -876,7 +881,7 @@ impl LoadGenerator {
                 Err(_) => {
                     // Queue overflow! Do not spawn unbounded tasks
                     on_rejection(t_sched);
-                    state.record_scheduling_lag(t_sched);
+                    state.record_scheduling_lag(t_sched, &());
                     state.rejected_calls.fetch_add(1, Ordering::Relaxed);
                     state.unstarted_calls.fetch_add(1, Ordering::Relaxed);
                     state.record_status_error("QUEUE_OVERFLOW", 1);
@@ -1078,7 +1083,7 @@ mod tests {
     fn test_dispatch_lag_is_measured_at_task_start() {
         let state = GeneratorState::new(true);
         let scheduled = Instant::now() - Duration::from_millis(10);
-        let actual = state.record_scheduling_lag(scheduled);
+        let actual = state.record_scheduling_lag(scheduled, &());
         let samples = state.scheduling_lags.lock().unwrap().clone();
         assert_eq!(samples.len(), 1);
         assert!(samples[0] >= 10_000_000);
@@ -1461,6 +1466,7 @@ mod tests {
         let trace = trace.finish(record.offered_calls);
         assert_eq!((record.successful_calls, record.rejected_calls), (1, 7));
         assert_eq!(trace.omitted, 0);
+        assert_eq!(trace.rejections.admitted_after_due.none_started, 7);
         let first = &trace.offers[0];
         assert_eq!(first.permits_before, 1);
         assert!(first.admitted && first.offered_ns >= 20_000_000);
@@ -1478,6 +1484,42 @@ mod tests {
                 assert_eq!(offer.task_start_ns, None);
             }
         }
+    }
+
+    #[test]
+    fn trace_accounts_for_occupied_slots_beyond_the_prefix() {
+        use offers::TaskObserver;
+
+        let start = Instant::now();
+        let gate = Arc::new(Semaphore::new(2));
+        let mut trace = offers::Recorder::new(1, 2);
+        let (a, first) = trace.admit(start, 0, &gate);
+        let _a = a.unwrap();
+        let (b, second) = trace.admit(start, 0, &gate);
+        let b = b.unwrap();
+        // Hold both permits through the next due time.
+        let reject = |trace: &mut offers::Recorder| {
+            // Use a distinct scheduled timestamp even on coarse clocks.
+            let due = start.elapsed().as_nanos() as u64 + 1;
+            assert!(trace.admit(start, due, &gate).0.is_err());
+        };
+        reject(&mut trace);
+        second.started(Instant::now());
+        reject(&mut trace);
+        first.started(Instant::now());
+        reject(&mut trace);
+        drop(b);
+        let (c, _) = trace.admit(start, start.elapsed().as_nanos() as u64, &gate);
+        let _c = c.unwrap();
+        reject(&mut trace);
+
+        let trace = trace.finish(7);
+        assert_eq!(trace.offers.len(), 1);
+        assert_eq!(trace.omitted, 6);
+        let full = trace.rejections.full_at_due;
+        assert_eq!(full.none_started, 1);
+        assert_eq!(full.some_started, 2);
+        assert_eq!(full.all_started, 1);
     }
 
     #[tokio::test]

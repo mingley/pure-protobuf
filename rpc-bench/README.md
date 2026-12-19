@@ -512,6 +512,26 @@ Use `admitted` for the decision. A permit can become available after the
 finish before cleanup. Its start can be null if it was never polled.
 Neither outcome has a finish timestamp.
 
+`offer_trace.rejections` covers **all** failed permit checks, even after
+the first N offers. The counters sum to `queue_overflows`.
+
+| Last successful permit acquisition | Group |
+| --- | --- |
+| Finished before the rejected call was due | `full_at_due` |
+| Began after the rejected call was due | `admitted_after_due` |
+| The two clock reads straddle or touch the due time | `admission_overlapped_due` |
+
+Only the scheduler takes permits. A full queue at rejection therefore
+stayed full since that last acquisition. A later acquisition shows the
+scheduler was catching up. It cannot establish whether a slot was free
+at the original due time.
+
+Each group counts rejections when none, some or all of the tasks holding
+permits had recorded their start. `concurrent_start` means the start count
+changed around the permit check. Started tasks include client scheduling,
+transport, server work, validation and cleanup. Use a separate untraced
+run for timings.
+
 ### Was a slow call already late at dispatch?
 
 The last three columns split **the same call** at the p99 rank. Add them

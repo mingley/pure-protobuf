@@ -583,6 +583,14 @@ fn bounded_offer_trace_excludes_warmup_and_preserves_rejected_calls() {
         assert_eq!(trace["max_in_flight"], 1);
         assert_eq!(trace["limit"], 8);
         assert_eq!(trace["omitted"], 24);
+        // The prefix is capped, while the aggregate covers every overflow.
+        let groups = trace["rejections"].as_object().unwrap();
+        let rejected: u64 = groups
+            .values()
+            .flat_map(|group| group.as_object().unwrap().values())
+            .map(|count| count.as_u64().unwrap())
+            .sum();
+        assert_eq!(rejected, m["queue_overflows"].as_u64().unwrap());
         let offers = trace["offers"].as_array().unwrap();
         assert_eq!(offers.len(), 8);
         assert_eq!(offers[0]["admitted"], true);
