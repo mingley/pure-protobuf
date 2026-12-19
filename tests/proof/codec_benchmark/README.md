@@ -51,6 +51,15 @@ parses and writes a fresh output vector without reading the fields first.
 Both generated codecs must reproduce the fixture bytes before timing starts.
 Use `read_all` to include decoding every element.
 
+Use `--shuffled` to vary the order of integer widths on every operation.
+The driver cycles through 128 deterministic permutations of each fixture.
+It checks both decoders against every input and both encoders against the
+original bytes before timing. Each sample covers complete cycles. The byte
+count is per message and the fingerprint covers the whole cycle in order.
+The 8- and 16-value signed and unsigned 32-bit runs cover 22–54 payload bytes.
+`wide` mixes unsigned values occupying 1, 2, 3, 5, 6, 7, 8 and 9 bytes.
+The 256-value ramps use the same values as `--packed`.
+
 Add `--before <cpu-binary> <allocation-binary>` to include an earlier pbrs
 build in each randomized group. Use the same driver for both builds.
 `samples.csv` joins each process's CPU and elapsed totals with the separate
