@@ -1258,7 +1258,8 @@
     "docs/gap-audit.md",
     "docs/unsafe-invariants.md",
     "docs/status.md",
-    "src/lib.rs"
+    "src/lib.rs",
+    "src/dynamic.rs"
    ],
    "deliverable": "Keep unchecked extensions distinct from undeclared tags in generated metadata. Reject a contradictory verified registration before modifying the registry.",
    "accept": [
@@ -33859,7 +33860,9 @@
     "docs/evidence/sx-frame-growth/",
     "pbrs-grpc/src/h2_backend/codec/framed_read.rs",
     "docs/benchmarks.md",
-    "docs/gap-audit.md"
+    "docs/gap-audit.md",
+    "docs/benchmarks/",
+    "docs/evidence/scheduling-20261219/"
    ],
    "deliverable": "Compare incomplete-frame reclamation at a matched offered rate and common p99 limit. Retain the 53, 54 and 55 byte controls and measure reads, ownership lifetime, copies, CPU, allocations and peak memory. Reject changes that increase tail latency or copy large split payloads.",
    "accept": [
@@ -33880,14 +33883,15 @@
     "RX-09",
     "RX-10"
    ],
-   "status": "pending",
+   "status": "in_progress",
    "evidence": [
     "22be6a32 · cargo test --locked -p pbrs-grpc --lib an_exhausted_short_tail · hold and release a prior frame at several split lengths. The decoder defers large reservations. A held prefix can still cost an extra allocation. See docs/benchmarks/running.md#grpc for the independent write-side comparison.",
     "docs/evidence/sx-frame-growth/README.md",
     "At 7f04d1d line information identified tokio-util framed_impl.rs:220 reserving one byte with the preceding frame held. The 68-byte frame exhausted the buffer 15 times per 30,000 messages at seven offsets. A try_reclaim prototype before split_to reduced requested bytes from 126 to 59 for one plaintext stream. Throughput fell 4.8–11.8% and p99 rose in all four local cells. Rejected. Measure copies and instructions before any new change. Preserve the full cross-peer and resource checks.",
     "docs/evidence/sx-frame-growth/reserve/ attributes the two reserves and screens 42 cases. At d8f0a51 a disposable incomplete-read patch reduced bytes in all four live streaming cells with 19,384,023 timed exchanges and zero errors. Saturated plaintext p99 rose in every pair despite +7.31% paired median throughput. Keep production unchanged. No new Tonic comparison.",
     "c39a8b47b · Replayed docs/evidence/handoff-20261219/send-room.patch with copy-counts for 12 server-streaming cells of 36 calls each. See HANDOFF.md for commands. Reassembly copies fell for large replies. Check small bidirectional echoes, flow credit, CPU, latency and memory before adopting any change."
-   ]
+   ],
+   "implementer": "Codex / rpc6"
   },
   {
    "id": "SB-27f",
