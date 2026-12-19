@@ -463,21 +463,22 @@ impl Prioritize {
         }
     }
 
-    /// The deadline path also redistributes credit, but its callbacks must not
-    /// run while the engine is locked. The ordinary send path stays unchanged.
-    pub fn reclaim_terminal_capacity(
+    /// A queued body keeps its credit until discarded. Defer sibling
+    /// wakes until cancellation or deadline processing releases both locks.
+    pub fn reclaim_reserved_capacity(
         &mut self,
         stream: &mut store::Ptr,
         counts: &mut Counts,
         wake: &mut Vec<Waker>,
     ) {
         let available = stream.send_flow.available().as_size();
-        if available == 0 {
+        if available as usize <= stream.buffered_send_data {
             return;
         }
-        let reclaimed = stream.send_flow.claim_capacity(available);
+        let reserved = available - stream.buffered_send_data as WindowSize;
+        let reclaimed = stream.send_flow.claim_capacity(reserved);
         debug_assert!(reclaimed.is_ok());
-        let assigned = self.flow.assign_capacity(available);
+        let assigned = self.flow.assign_capacity(reserved);
         debug_assert!(assigned.is_ok());
         while self.flow.available() > 0 {
             let Some(other) = self.pending_capacity.pop(stream) else {
@@ -496,25 +497,6 @@ impl Prioritize {
                     other.restore_send_task_after_terminal(task);
                 }
             });
-        }
-    }
-
-    /// Reclaim just reserved capacity, not buffered capacity, and re-assign
-    /// it to the connection
-    pub fn reclaim_reserved_capacity(&mut self, stream: &mut store::Ptr, counts: &mut Counts) {
-        // only reclaim reserved capacity that isn't already buffered
-        if stream.send_flow.available().as_size() as usize > stream.buffered_send_data {
-            let reserved =
-                stream.send_flow.available().as_size() - stream.buffered_send_data as WindowSize;
-
-            // Panic safety: due to how `reserved` is computed it can't be greater
-            // than what's available.
-            stream
-                .send_flow
-                .claim_capacity(reserved)
-                .expect("window size should be greater than reserved");
-
-            self.assign_connection_capacity(reserved, stream, counts);
         }
     }
 

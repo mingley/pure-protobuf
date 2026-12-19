@@ -772,6 +772,24 @@ where
     }
 }
 
+fn receive_headers<B>(
+    inner: &Mutex<Inner>,
+    peer: peer::Dyn,
+    buffer: &SendBuffer<B>,
+    frame: Box<frame::Headers>,
+) -> Result<(), Error> {
+    let mut discarded = Vec::new();
+    let mut wake = Vec::new();
+    let result = inner
+        .lock()
+        .unwrap()
+        .recv_headers(peer, buffer, frame, &mut discarded, &mut wake);
+    for task in wake {
+        task.wake();
+    }
+    result
+}
+
 impl<B> DynStreams<'_, B> {
     // Keep detached-frame owners before the mutex guard in every resetting
     // entry point. A peer error may clear another stream's outbound queue;
@@ -785,10 +803,7 @@ impl<B> DynStreams<'_, B> {
     }
 
     pub fn recv_headers(&mut self, frame: Box<frame::Headers>) -> Result<(), Error> {
-        let mut discarded = Vec::new();
-        let mut me = self.inner.lock().unwrap();
-
-        me.recv_headers(self.peer, self.send_buffer, frame, &mut discarded)
+        receive_headers(self.inner, self.peer, self.send_buffer, frame)
     }
 
     pub fn recv_data(&mut self, frame: frame::Data) -> Result<(), Error> {
@@ -908,6 +923,7 @@ impl Inner {
         send_buffer: &SendBuffer<B>,
         frame: Box<frame::Headers>,
         discarded: &mut Vec<Frame<B>>,
+        wake: &mut Vec<Waker>,
     ) -> Result<(), Error> {
         let id = frame.stream_id();
 
@@ -1020,6 +1036,8 @@ impl Inner {
                 Err(RecvHeaderBlockError::Oversize(resp)) => {
                     if let Some(resp) = resp {
                         let mut send_buffer = send_buffer.inner.lock().unwrap();
+                        // The 431 and its reset share the same driver.
+                        wake.extend(actions.task.take());
                         let sent = actions.send.send_headers(
                             resp,
                             &mut *send_buffer,
@@ -1029,15 +1047,12 @@ impl Inner {
                         );
                         debug_assert!(sent.is_ok(), "oversize response should not fail");
 
-                        if actions.send.schedule_implicit_reset(
+                        let _ = actions.send.schedule_implicit_reset(
                             &mut stream,
                             Reason::PROTOCOL_ERROR,
                             counts,
-                        ) {
-                            if let Some(task) = actions.task.take() {
-                                task.wake();
-                            }
-                        }
+                            wake,
+                        );
 
                         actions
                             .recv
@@ -1678,9 +1693,7 @@ where
 
     /// HEADERS on the steady path. Same as [`Self::recv_data`].
     pub(crate) fn recv_headers(&mut self, frame: Box<frame::Headers>) -> Result<(), Error> {
-        let mut discarded = Vec::new();
-        let mut me = self.inner.lock().unwrap();
-        me.recv_headers(P::r#dyn(), &self.send_buffer, frame, &mut discarded)
+        receive_headers(&self.inner, P::r#dyn(), &self.send_buffer, frame)
     }
 
     pub fn as_dyn(&self) -> DynStreams<'_, B> {
@@ -2722,10 +2735,11 @@ fn drop_stream_ref(inner: &Mutex<Inner>, key: store::Key) {
 
     // Close, reset and window updates share one driver. Finish the
     // transition before a reentrant executor can poll the connection.
+    let mut wake = Vec::new();
     let actions = &mut me.actions;
     let reset_pending = &me.reset_pending;
     me.counts.transition_at(stream, slot, |counts, stream| {
-        wake_conn |= maybe_cancel(stream, actions, counts, reset_pending);
+        wake_conn |= maybe_cancel(stream, actions, counts, reset_pending, &mut wake);
 
         if stream.ref_count == 0 {
             // Release any recv window back to connection, no one can access
@@ -2736,7 +2750,7 @@ fn drop_stream_ref(inner: &Mutex<Inner>, key: store::Key) {
             let mut ppp = stream.pending_push_promises.take();
             while let Some(promise) = ppp.pop(stream.store_mut()) {
                 counts.transition(promise, |counts, stream| {
-                    wake_conn |= maybe_cancel(stream, actions, counts, reset_pending);
+                    wake_conn |= maybe_cancel(stream, actions, counts, reset_pending, &mut wake);
                 });
             }
         }
@@ -2744,6 +2758,11 @@ fn drop_stream_ref(inner: &Mutex<Inner>, key: store::Key) {
     if wake_conn {
         me.counts.mark_connection_work_pending();
         wake_driver(guard);
+    } else {
+        drop(guard);
+    }
+    for task in wake {
+        task.wake();
     }
 }
 
@@ -2752,6 +2771,7 @@ fn maybe_cancel(
     actions: &mut Actions,
     counts: &mut Counts,
     pending: &AtomicBool,
+    wake: &mut Vec<Waker>,
 ) -> bool {
     if stream.is_canceled_interest() {
         // Server is allowed to early respond without fully consuming the client input stream
@@ -2766,11 +2786,13 @@ fn maybe_cancel(
             Reason::CANCEL
         };
 
-        let wake = actions.send.schedule_implicit_reset(stream, reason, counts);
+        let wake_conn = actions
+            .send
+            .schedule_implicit_reset(stream, reason, counts, wake);
         actions
             .recv
             .enqueue_reset_expiration(stream, counts, pending);
-        wake
+        wake_conn
     } else {
         false
     }
