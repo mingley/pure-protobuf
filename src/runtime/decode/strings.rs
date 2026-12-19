@@ -70,6 +70,19 @@ impl PendingRuns {
             return Ok(false);
         };
         values.append(number, buf, pos)?;
+        // Stay in the repeated-field loop while a short LEN tag selects
+        // another pending run. Leave all other keys for the frame decoder.
+        while let Some(&tag @ 0..=127) = buf.get(*pos) {
+            if u32::from(tag & 7) != WIRE_LEN {
+                break;
+            }
+            let next = u32::from(tag >> 3);
+            let Some(values) = self.get_mut(&next) else {
+                break;
+            };
+            *pos += 1;
+            values.append(next, buf, pos)?;
+        }
         Ok(true)
     }
 
@@ -319,6 +332,37 @@ fn append_owned_strings(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_runs_stop_at_unrelated_keys_and_validate_each_field() {
+        for suffix in [&[8, 1][..], &[26, 0], &[0x8a, 0, 1, 42], &[0x80]] {
+            let mut pending = PendingRuns::default();
+            for (number, tag) in [(1, 10), (2, 18)] {
+                pending.insert(
+                    number,
+                    PendingBytes {
+                        index: number as usize - 1,
+                        verify: number == 2,
+                        first: ByteRun::fixed(&[tag, 0], 2, 2, 1),
+                        later: Vec::new(),
+                    },
+                );
+            }
+            let mut buf = vec![10, 1, 255, 18, 1, 65, 10, 1, 254];
+            let end = buf.len();
+            buf.extend_from_slice(suffix);
+            let mut pos = 1;
+            assert!(pending.resume(1, &buf, &mut pos).unwrap());
+            assert_eq!(pos, end);
+            // This time the binary payload belongs to a UTF-8 field.
+            pos = buf.len() + 1;
+            buf.extend([18, 1, 255]);
+            assert!(pending.resume(2, &buf, &mut pos).is_err());
+            let mut runs = pending.into_values().map(|v| v.finish(&buf));
+            assert_eq!(runs.next().unwrap().get(2), Some([254].as_slice()));
+            assert_eq!(runs.next().unwrap().len(), 2);
+        }
+    }
 
     #[test]
     fn interleaved_records_rebuild_only_validated_headers_and_payloads() {
