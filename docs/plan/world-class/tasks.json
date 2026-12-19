@@ -1193,6 +1193,44 @@
  ],
  "tasks": [
   {
+   "id": "RX-10at",
+   "title": "Give active readers a turn when the default client framing budget runs low",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Give active readers a turn when the default client framing budget runs low.",
+   "accept": [
+    "Reproduce a legal response burst that closes the connection despite ready readers. Preserve hard limits for paused readers, discarded data, explicit budgets and servers. Check actual fixed-peer load before shipping."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10as"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / root",
+   "evidence": []
+  },
+  {
    "id": "RX-10as",
    "title": "Reproduce the client framing limit with two small replies on many streams",
    "lane": "SV",
