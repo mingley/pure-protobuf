@@ -49,10 +49,10 @@ Google's v35.1 runner covered schemas through Edition 2023 on
 on December 19, 2026. Each row links to the runner summary. The binary-only
 profiles skip JSON and text, so both fail the full-suite requirement.
 
-After the packed and interleaved decoding changes, all 6,540 cases passed
-again in each of three runs on [`22be6a325`](https://github.com/mingley/pure-protobuf/commit/22be6a32584520f47b14cba30254718eb1b01608)
-with [native pbrs](evidence/recovered-comparison-20261219/combined-native.json)
-and the [formats adapter](evidence/recovered-comparison-20261219/combined-formats.json).
+After the mixed-width and interleaved field changes, all 6,540 cases
+passed again in each of three runs with
+[native pbrs at `7e037541`](evidence/recovered-comparison-20261219/width-native.json)
+and the [formats adapter at `8839b7a0`](evidence/recovered-comparison-20261219/final-formats.json).
 
 | Bindings | Required runs | Recommended run |
 | --- | --- | --- |
@@ -67,14 +67,18 @@ See exclusions below.
 
 ### gRPC interoperability
 
-The [response writer](https://github.com/mingley/pure-protobuf/commit/91b012c87b7bd2753be5500c5a8489869f1cff25)
+The [native endpoints](https://github.com/mingley/pure-protobuf/commit/ca5ead46a00bee61299a662e9d8eaa595d788277)
 passed 18 native and 28 cross-language calls on each of plaintext and TLS
 with the [pinned Go peer](../tests/interop/README.md). The Go peer has no
-compression cases. Those ran between the native endpoints.
+compression cases. Those ran between the native endpoints. The separate
+[retry check](../tests/interop/README.md#retry-replay-and-throttling)
+completed seven calls in nine attempts with each client on Go 1.25.3.
 
 The [Tonic 0.14.6 matrix](../scripts/grpc-interop-tonic.sh) passed 54 cases
 over plaintext using both Prost and pbrs messages. It excludes per-message
 compression checks and midstream cancellation initiated by a Tonic client.
+The final repeat used debug native endpoints against the same pinned Go
+and release Tonic peers. It measured compatibility only.
 
 ### Slow readers
 

@@ -1,0 +1,15 @@
+{
+  "offered_rpcs": 10240,
+  "dispatched_rpcs": 10045,
+  "successful_rpcs": 10045,
+  "completed_rpcs": 10045,
+  "failed_rpcs": 0,
+  "unfinished_rpcs": 0,
+  "unstarted_rpcs": 195,
+  "queue_overflows": 195,
+  "timeouts": 0,
+  "warmup_successful_rpcs": 32,
+  "duration_nanos": 1596074345,
+  "e2e_p99_ns": 30426597,
+  "first_p99_ns": 30302293
+}
