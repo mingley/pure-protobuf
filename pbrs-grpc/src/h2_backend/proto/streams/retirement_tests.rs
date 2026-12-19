@@ -180,6 +180,79 @@ impl std::task::Wake for DriverWake {
 }
 
 #[test]
+fn last_connection_handle_wakes_outside_the_lock() {
+    let mut streams = Streams::<Body, client::Peer>::new(engine_config(65_535));
+    let driver = Arc::new(DriverWake {
+        probe: lock_probe(&streams),
+        unlocked: StdMutex::new(Vec::new()),
+    });
+    let waker = Waker::from(driver.clone());
+    let mut cx = Context::from_waker(&waker);
+    let mut codec = Codec::new(Io(Arc::new(Output::default())));
+    for same_task in [false, true] {
+        assert!(matches!(
+            streams.poll_complete(&mut cx, &mut codec, same_task),
+            Poll::Ready(Ok(()))
+        ));
+        let handle = streams.clone();
+        drop(handle.clone());
+        assert!(driver.unlocked.lock().unwrap().is_empty());
+        drop(handle);
+        assert!(!streams.has_streams_or_other_references());
+        let mut wakes = driver.unlocked.lock().unwrap();
+        assert_eq!(*wakes, [true]);
+        wakes.clear();
+    }
+}
+
+fn last_stream_wake(peer_reset: bool) {
+    let (mut streams, send, probe, mut codec, output) = setup(65_535);
+    complete(&mut streams, &mut codec).unwrap();
+    if peer_reset {
+        streams
+            .as_dyn()
+            .recv_reset(frame::Reset::new(StreamId::from(1), Reason::CANCEL))
+            .unwrap();
+    }
+    let driver = Arc::new(DriverWake {
+        probe,
+        unlocked: StdMutex::new(Vec::new()),
+    });
+    let waker = Waker::from(driver.clone());
+    let mut cx = Context::from_waker(&waker);
+    assert!(matches!(
+        streams.poll_complete(&mut cx, &mut codec, false),
+        Poll::Ready(Ok(()))
+    ));
+    let before = output.bytes.lock().unwrap().len();
+    drop(send);
+    assert_eq!(*driver.unlocked.lock().unwrap(), [true]);
+    assert!(matches!(
+        streams.poll_complete(&mut cx, &mut codec, true),
+        Poll::Ready(Ok(()))
+    ));
+    let bytes = output.bytes.lock().unwrap();
+    if peer_reset {
+        assert_eq!(bytes.len(), before);
+    } else {
+        // One RST_STREAM(CANCEL) on stream 1.
+        assert_eq!(&bytes[before..], &[0, 0, 4, 3, 0, 0, 0, 0, 1, 0, 0, 0, 8]);
+    }
+    drop(bytes);
+    streams.recv_eof(true).unwrap();
+}
+
+#[test]
+fn last_closed_stream_wakes_outside_the_lock() {
+    last_stream_wake(true);
+}
+
+#[test]
+fn last_cancelled_stream_wakes_outside_the_lock() {
+    last_stream_wake(false);
+}
+
+#[test]
 fn request_admission_wakes_the_driver_once_after_both_guards() {
     enum Admission {
         Legacy,
