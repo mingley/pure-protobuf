@@ -161,6 +161,16 @@ fn check_compiled_extensions(policies: &mut protobuf::RustOutUtf8Extensions) {
     assert!(policies.register_from_pool::<Host>(&stale).is_err());
     assert!(policies.register_from_pool::<Child>(&stale).is_err());
 
+    // A separate library can still add an undeclared verified tag.
+    let mut external = protobuf::DescriptorPool::new();
+    let mut host = (*pool.get_message("policy_test.Host").unwrap()).clone();
+    let mut added = host.fields.remove(&101).unwrap();
+    added.number = 105;
+    added.utf8_validate = true;
+    host.fields.insert(105, added);
+    external.register_message(host);
+    assert_eq!(policies.register_from_pool::<Host>(&external), Ok(1));
+
     // Tag 103 is bytes on Host but a verified string on its nested Child.
     assert_eq!(policies.register_from_pool::<Host>(&pool), Ok(0));
     let mut partial = pool.clone();
@@ -220,16 +230,18 @@ fn register_imported_extensions(policies: &mut protobuf::RustOutUtf8Extensions) 
     assert!(policies.register::<Host>(101).is_err()); // Unchecked string.
     assert!(policies.register::<Host>(103).is_err()); // Bytes.
 
-    // Check the reverse order and manual registration. An absent declaration
-    // in a partial pool is not a conflict, and an identical policy is valid.
-    let mut reverse = protobuf::RustOutUtf8Extensions::default();
-    assert_eq!(reverse.register_from_pool::<Host>(&stale), Ok(2));
-    assert!(reverse.register_from_pool::<Host>(&partial).is_err());
-    assert_eq!(reverse.register_from_pool::<Host>(&stale), Ok(2));
-    let mut manual = protobuf::RustOutUtf8Extensions::default();
-    manual.register::<Alias>(101).unwrap();
-    assert_eq!(manual.register_from_pool::<Host>(&partial), Ok(0));
-    assert!(manual.register_from_pool::<Host>(&pool).is_err());
+    // Without compiled declarations, either runtime source can go first.
+    #[cfg(not(feature = "registered-extensions"))]
+    {
+        let mut reverse = protobuf::RustOutUtf8Extensions::default();
+        assert_eq!(reverse.register_from_pool::<Host>(&stale), Ok(2));
+        assert!(reverse.register_from_pool::<Host>(&partial).is_err());
+        assert_eq!(reverse.register_from_pool::<Host>(&stale), Ok(2));
+        let mut manual = protobuf::RustOutUtf8Extensions::default();
+        manual.register::<Alias>(101).unwrap();
+        assert_eq!(manual.register_from_pool::<Host>(&partial), Ok(0));
+        assert!(manual.register_from_pool::<Host>(&pool).is_err());
+    }
 
     // After installation nested_extension_policy checks that both 101 and
     // 103 still carry opaque bytes on Host, and verifies both on Child.
@@ -263,6 +275,8 @@ fn nested_extension_policy() {
         Child::parse(&unknown).unwrap().serialize().unwrap(),
         unknown
     );
+    #[cfg(feature = "formats")]
+    assert!(Host::parse(&field(105, &[0xff])).is_err());
     assert!(Host::parse(&field(1, &imported)).is_err());
     assert_eq!(
         Host::parse(&imported).unwrap().serialize().unwrap(),

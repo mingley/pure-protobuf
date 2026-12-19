@@ -213,11 +213,21 @@ impl Slot {
     }
 }
 impl MiniTable {
+    // Field numbers use 29 bits. Keep verified numbers unchanged for older
+    // bindings and sort unchecked declarations after them in the same slice.
+    #[cfg(any(feature = "codegen", feature = "rust-out-extensions"))]
+    pub(crate) const UNCHECKED_EXTENSION: u32 = 1 << 31;
+
     #[cfg(feature = "rust-out-extensions")]
-    pub(super) fn verifies_extension(&self, number: u32) -> bool {
+    pub(super) fn has_extension_policy(&self, number: u32, verify: bool) -> bool {
+        let key = if verify {
+            number
+        } else {
+            number | Self::UNCHECKED_EXTENSION
+        };
         self.plan
             .as_ref()
-            .is_some_and(|plan| plan.utf8_extensions.binary_search(&number).is_ok())
+            .is_some_and(|plan| plan.utf8_extensions.binary_search(&key).is_ok())
     }
 
     #[inline(always)]
@@ -375,7 +385,8 @@ pub unsafe fn build_mini_table(mini_descriptor: &'static str) -> MiniTablePtr {
     generated_table(mini_descriptor, &[])
 }
 
-/// Build a generated table with a sorted list of UTF-8 checked extensions.
+/// Build a generated table with sorted extension policies. Verified entries
+/// use plain field numbers. Unchecked entries have bit 31 set.
 ///
 /// # Safety
 /// The descriptor and tags must come from this generated message's schema.
@@ -677,6 +688,24 @@ impl MiniTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "rust-out-extensions")]
+    #[test]
+    fn legacy_extension_lists_leave_unmentioned_numbers_available() {
+        const MAX: u32 = crate::wire::MAX_FIELD_NUMBER;
+        let mut table = decode_mini_table(b"$P");
+        table.plan = Some(DecodePlan::new(&table, &[101, MAX]));
+        assert!(table.has_extension_policy(101, true));
+        assert!(table.has_extension_policy(MAX, true));
+        assert!(!table.has_extension_policy(102, true));
+        assert!(!table.has_extension_policy(102, false));
+
+        let mixed = &[101, MAX | MiniTable::UNCHECKED_EXTENSION];
+        table.plan = Some(DecodePlan::new(&table, mixed));
+        assert!(table.has_extension_policy(101, true));
+        assert!(table.has_extension_policy(MAX, false));
+        assert!(!table.has_extension_policy(MAX, true));
+    }
 
     #[test]
     fn dense_decode_cursor_preserves_the_first_matching_field() {
