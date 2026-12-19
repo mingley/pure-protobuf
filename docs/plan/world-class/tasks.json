@@ -1193,6 +1193,121 @@
  ],
  "tasks": [
   {
+   "id": "SV-09s",
+   "title": "Report cancellation when a DATA send fails",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/server/",
+    "pbrs-grpc/tests/",
+    "docs/evidence/upload-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Report cancellation when a DATA send fails.",
+   "accept": [
+    "Keep established return codes for blocked writes and distinguish producer errors from peer resets."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "SV-09r"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / server",
+   "evidence": []
+  },
+  {
+   "id": "RX-10ab",
+   "title": "Wake the HTTP/2 connection after publishing the request",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/proto/streams/",
+    "docs/evidence/upload-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Wake the HTTP/2 connection after publishing the request.",
+   "accept": [
+    "Test both request paths with a waker that checks both locks, rejection and header order. Repeat long streams."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "E3"
+   ],
+   "relates": [
+    "RX-10y"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / uploads",
+   "evidence": []
+  },
+  {
+   "id": "RX-10aa",
+   "title": "Check the stream lock state once before parking",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/proto/streams/",
+    "docs/evidence/upload-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Check the stream lock state once before parking.",
+   "accept": [
+    "Check wake handoff and the complete six-shape paired control with both peers swapped."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "E3"
+   ],
+   "relates": [
+    "RX-10y"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / uploads",
+   "evidence": []
+  },
+  {
    "id": "SV-09r",
    "title": "Report peer resets while waiting for a streaming reply",
    "lane": "SV",
