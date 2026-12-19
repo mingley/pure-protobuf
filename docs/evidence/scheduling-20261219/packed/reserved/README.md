@@ -30,6 +30,9 @@ binary](visits.md) used [six separate blocks](visits.csv). Its one-visit
 shuffled results reversed the comparison to Prost. Keep those builds
 separate. The fixed eight-value reads still trailed Prost.
 
+The [publication check](../publication/) separates first access from
+parsing and tests one possible explanation for the remaining deficit.
+
 ## Replay from the repository root
 
 ```sh

@@ -1225,9 +1225,13 @@
    "relates": [
     "PK-14ah"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / packed6",
-   "evidence": []
+   "evidence": [
+    "A size-matched local cell saved 3.45 ns and 0.05 ns on the first fixed uint32 read in two release layouts. The shuffled result changed sign with process order. Keep the shared reader contract. All 24 pairs include 8 blocks with checksums.",
+    "docs/evidence/scheduling-20261219/packed/publication/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10aq",
