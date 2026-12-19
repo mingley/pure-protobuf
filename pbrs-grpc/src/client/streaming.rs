@@ -546,6 +546,13 @@ enum PumpEnd {
     Failed(Status),
 }
 
+impl PumpEnd {
+    fn cancel(send: &mut backend::SendStream) -> Self {
+        send.send_reset(Reason::CANCEL);
+        Self::Reset
+    }
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "share the upload pump and its admission state across encoding strategies"
@@ -580,8 +587,7 @@ async fn pump_outbound_budget<T: CodecMessage>(
             remaining = OutBatch::BURST;
         }
         if cancel_rx.is_cancelled() {
-            send.send_reset(Reason::CANCEL);
-            return PumpEnd::Reset;
+            return PumpEnd::cancel(send);
         }
         // A retry can leave a partial burst in the handoff. Finish it first.
         if items.is_empty() && rx.try_recv_many(&mut items, remaining) == 0 {
@@ -611,10 +617,12 @@ async fn pump_outbound_budget<T: CodecMessage>(
             while let Some(Ok(item)) = ready.items.as_slice().first() {
                 // Encoding runs application code and can itself cancel the call.
                 if cancel_rx.is_cancelled() {
-                    send.send_reset(Reason::CANCEL);
-                    return PumpEnd::Reset;
+                    return PumpEnd::cancel(send);
                 }
                 let encoded_len = item.message.encoded_len();
+                if cancel_rx.is_cancelled() {
+                    return PumpEnd::cancel(send);
+                }
                 let frame_len = match checked_budget_frame_len(encoded_len, wire.limits) {
                     Ok(len) => len,
                     Err(status) => return PumpEnd::Failed(status),
@@ -646,6 +654,9 @@ async fn pump_outbound_budget<T: CodecMessage>(
                 // Flush between queued messages. If the last one fills the
                 // batch, the final flush below can also send END_STREAM.
                 if ready_messages > 1 && batch.is_full() {
+                    if cancel_rx.is_cancelled() {
+                        return PumpEnd::cancel(send);
+                    }
                     if batch.flush(send, false).await.is_err() {
                         send.send_reset(Reason::INTERNAL_ERROR);
                         return PumpEnd::Reset;
@@ -658,8 +669,7 @@ async fn pump_outbound_budget<T: CodecMessage>(
             }
             drop(ready);
             if cancel_rx.is_cancelled() {
-                send.send_reset(Reason::CANCEL);
-                return PumpEnd::Reset;
+                return PumpEnd::cancel(send);
             }
             if remaining == 0 || batch.is_full() || rx.producer_finished() {
                 break;

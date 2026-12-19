@@ -76,7 +76,16 @@ async fn connect() -> (Channel, tokio::task::JoinHandle<()>) {
     (channel, driver)
 }
 
-async fn probe(direct: bool, cancel_on_first: bool) {
+#[derive(Clone, Copy, Debug)]
+enum CancelAt {
+    Never,
+    Length,
+    Payload,
+}
+
+async fn probe(direct: bool, trigger: CancelAt) {
+    let cancel_on_first = !matches!(trigger, CancelAt::Never);
+    let cancel_in_len = matches!(trigger, CancelAt::Length);
     let (channel, driver) = connect().await;
     let count = Arc::new(AtomicUsize::new(0));
     let cancel = Arc::new(OnceLock::new());
@@ -84,7 +93,7 @@ async fn probe(direct: bool, cancel_on_first: bool) {
         tx: None,
         count: count.clone(),
         cancel: cancel.clone(),
-        cancel_in_len: false,
+        cancel_in_len,
     };
     let path = "/helloworld.Greeter/ClientHello";
     let call = if direct {
@@ -121,7 +130,11 @@ async fn probe(direct: bool, cancel_on_first: bool) {
     let seen = count.load(Ordering::Relaxed);
     driver.abort();
     if cancel_on_first {
-        assert_eq!(seen, 1, "cancelled upload, direct={direct}");
+        assert_eq!(
+            seen,
+            usize::from(!cancel_in_len),
+            "cancelled upload, direct={direct}, trigger={trigger:?}"
+        );
     } else {
         assert!(
             (1..=64).contains(&seen),
@@ -133,7 +146,7 @@ async fn probe(direct: bool, cancel_on_first: bool) {
 #[tokio::test]
 async fn continuously_ready_uploads_yield_after_one_burst() {
     for direct in [true, false] {
-        tokio::time::timeout(Duration::from_secs(5), probe(direct, false))
+        tokio::time::timeout(Duration::from_secs(5), probe(direct, CancelAt::Never))
             .await
             .expect("server should receive the upload");
     }
@@ -142,9 +155,11 @@ async fn continuously_ready_uploads_yield_after_one_burst() {
 #[tokio::test]
 async fn cancellation_stops_encoding_even_with_ready_input() {
     for direct in [true, false] {
-        tokio::time::timeout(Duration::from_secs(5), probe(direct, true))
-            .await
-            .expect("cancelled upload should stop");
+        for trigger in [CancelAt::Length, CancelAt::Payload] {
+            tokio::time::timeout(Duration::from_secs(5), probe(direct, trigger))
+                .await
+                .expect("cancelled upload should stop");
+        }
     }
 }
 
