@@ -1757,6 +1757,37 @@ async fn dns_startup_empty_answer_clears_channelz_failure_without_address_churn(
 }
 
 #[tokio::test]
+async fn default_service_config_selects_a_static_picker_and_respects_setter_order() {
+    let (a, _, _guard_a) = serve_named("A").await;
+    let (b, _, _guard_b) = serve_named("B").await;
+    let uri = format!("ipv4:{a},{b}");
+    let rr = r#"{"loadBalancingConfig":[{"round_robin":{}}]}"#;
+    let resolver = ResolverConfig::static_only()
+        .with_dns_service_config_recovery(None)
+        .with_default_service_config(rr);
+    let channel = Channel::connect_uri(&uri, resolver).await.unwrap();
+    let client = GreeterClient::new(channel);
+    for tag in ["A:ada", "B:ada", "A:ada", "B:ada"] {
+        unary_tag_is(&client, tag).await;
+    }
+
+    let invalid = ResolverConfig::static_only().with_default_service_config("invalid");
+    let err = Channel::connect_uri(&uri, invalid.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument);
+    let dns_only = invalid.with_dns_service_config_recovery(Some(rr));
+    let channel = Channel::connect_uri(&uri, dns_only).await.unwrap();
+    assert!(channel.service_config_doc().is_none());
+
+    let (resolver, _) = a2_resolver(Arc::new(FixedAddrs(vec![a, b])), &[A24_PICK_FIRST]);
+    let resolver = resolver.with_default_service_config(rr);
+    let client = GreeterClient::new(Channel::connect_uri(A2_URI, resolver).await.unwrap());
+    let first = unary_tag(&client).await;
+    unary_tag_is(&client, &first).await;
+}
+
+#[tokio::test]
 async fn dns_startup_applies_default_until_dns_selects_a_config() {
     let (a, _, _guard_a) = serve_named("A").await;
     let (b, _, _guard_b) = serve_named("B").await;

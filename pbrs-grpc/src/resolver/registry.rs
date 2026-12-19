@@ -43,12 +43,13 @@ pub struct ResolverConfig {
     dns: Option<DnsConfig>,
     dns_provider: Option<Arc<dyn DnsLookup>>,
     txt_provider: Option<Arc<dyn TxtLookup>>,
-    pub(crate) dns_recovery: Option<DnsRecovery>,
+    pub(crate) service_config_fallback: Option<ServiceConfigFallback>,
 }
 
 #[derive(Clone)]
-pub(crate) struct DnsRecovery {
+pub(crate) struct ServiceConfigFallback {
     pub(crate) default: Option<Arc<str>>,
+    pub(crate) dns_only: bool,
 }
 
 impl core::fmt::Debug for ResolverConfig {
@@ -57,7 +58,10 @@ impl core::fmt::Debug for ResolverConfig {
             .field("dns", &self.dns)
             .field("dns_provider", &self.dns_provider.is_some())
             .field("txt_provider", &self.txt_provider.is_some())
-            .field("dns_recovery", &self.dns_recovery.is_some())
+            .field(
+                "service_config_fallback",
+                &self.service_config_fallback.is_some(),
+            )
             .finish()
     }
 }
@@ -99,6 +103,38 @@ impl ResolverConfig {
         self
     }
 
+    /// Use this service config when the resolver supplies none.
+    ///
+    /// Set this before [`Channel::connect_uri`](crate::Channel::connect_uri)
+    /// to choose a load balancer for static addresses. A valid DNS choice
+    /// overrides the default. Missing or invalid initial DNS settings use
+    /// the default, and later invalid updates keep the last valid settings.
+    /// Channel construction validates the default even when DNS wins.
+    ///
+    /// This and [`Self::with_dns_service_config_recovery`] set one fallback.
+    /// The last call wins.
+    ///
+    /// ```no_run
+    /// use pbrs_grpc::{Channel, Status};
+    /// use pbrs_grpc::resolver::ResolverConfig;
+    ///
+    /// # async fn example() -> Result<(), Status> {
+    /// let resolver = ResolverConfig::static_only().with_default_service_config(
+    ///     r#"{"loadBalancingConfig":[{"round_robin":{}}]}"#,
+    /// );
+    /// let channel = Channel::connect_uri("ipv4:127.0.0.1:50051,127.0.0.1:50052", resolver).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn with_default_service_config(mut self, json: &str) -> Self {
+        self.service_config_fallback = Some(ServiceConfigFallback {
+            default: Some(Arc::from(json)),
+            dns_only: false,
+        });
+        self
+    }
+
     /// Keep a DNS channel alive when its first service config is invalid.
     ///
     /// With `None`, fail-fast calls return [`Unavailable`](crate::Code::Unavailable)
@@ -110,7 +146,8 @@ impl ResolverConfig {
     /// empty config. A valid DNS choice supersedes the default. Later invalid
     /// updates keep the last good settings. [`Channel::connect_uri`](crate::Channel::connect_uri)
     /// validates the default even if a DNS choice wins. Initial address
-    /// lookup errors still fail construction. Other schemes are unaffected.
+    /// lookup errors still fail construction. This replaces any previous
+    /// [`Self::with_default_service_config`] and applies only to DNS targets.
     ///
     /// Without this option, an invalid first DNS config fails construction.
     ///
@@ -132,8 +169,9 @@ impl ResolverConfig {
     /// ```
     #[must_use]
     pub fn with_dns_service_config_recovery(mut self, default: Option<&str>) -> Self {
-        self.dns_recovery = Some(DnsRecovery {
+        self.service_config_fallback = Some(ServiceConfigFallback {
             default: default.map(Arc::from),
+            dns_only: true,
         });
         self
     }

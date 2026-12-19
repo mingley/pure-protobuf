@@ -632,7 +632,9 @@ pub(crate) async fn connect_uri_inner(
     };
     let channelz = crate::channelz::Registry::global_shared().register_channel(uri, uri);
     let shared = SharedServiceConfig::default();
-    let recovery = resolver.dns_recovery.filter(|_| target.scheme == "dns");
+    let recovery = resolver
+        .service_config_fallback
+        .filter(|fallback| !fallback.dns_only || target.scheme == "dns");
     let (picker, handle) = resolved::start(
         built,
         shared.clone(),

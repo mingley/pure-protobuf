@@ -190,7 +190,7 @@ impl ResolverFactory for DnsScheme {
             };
             let mut initial_txt = ConfigUpdate::Unchanged;
             if let Err(error) = txt.update(&mut initial_txt).await {
-                if config.dns_recovery.is_none() {
+                if config.service_config_fallback.is_none() {
                     return Err(error);
                 }
                 initial_txt = ConfigUpdate::Invalid;

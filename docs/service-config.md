@@ -293,8 +293,8 @@ Receiving the final message alone gives no such guarantee.
 ## Resolver and health settings
 
 The resolver chooses the load balancer for the shared connection pool.
-To set a DNS fallback before connecting, use
-`ResolverConfig::with_dns_service_config_recovery(Some(json))`.
+Use `ResolverConfig::with_default_service_config(json)` before connecting
+to choose a policy for static addresses or a DNS fallback.
 A valid [DNS TXT choice](resolver-contract.md#dns-service-config-choices)
 takes precedence. A malformed refresh keeps the last valid policy.
 

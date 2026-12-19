@@ -47,6 +47,19 @@ addresses, not a fleet of unrelated authorities. TLS and HTTP authority stay
 stable across updates. Unix sockets and already-connected `from_io` channels
 retain their current path and non-redialable semantics.
 
+## Choosing a policy before connecting
+
+`ResolverConfig::with_default_service_config(json)` sets the default for
+every resolver scheme. A static address list uses it immediately. A valid
+DNS choice takes precedence. The DNS-only recovery option below replaces
+this setting if called later. Both setters configure the same fallback.
+
+```rust
+let resolver = ResolverConfig::static_only()
+    .with_default_service_config(r#"{"loadBalancingConfig":[{"round_robin":{}}]}"#);
+let channel = Channel::connect_uri("ipv4:127.0.0.1:50051,127.0.0.1:50052", resolver).await?;
+```
+
 ## DNS service config choices
 
 For a target such as `dns:///api.example.com:443`, publish an A2 TXT record at

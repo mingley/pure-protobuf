@@ -8,7 +8,9 @@ use super::{
     reconcile_rr, retire_slot, spawn_handoff_drain,
 };
 use crate::channelz::{ChannelId, Connectivity, Registry, TraceSeverity};
-use crate::resolver::{BuiltResolver, ConfigUpdate, DnsRecovery, Resolution, ResolvedAddress};
+use crate::resolver::{
+    BuiltResolver, ConfigUpdate, Resolution, ResolvedAddress, ServiceConfigFallback,
+};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -104,7 +106,7 @@ impl Initial {
 
     fn resolve(
         snapshot: &Resolution,
-        recovery: Option<&DnsRecovery>,
+        recovery: Option<&ServiceConfigFallback>,
     ) -> Result<Option<Self>, Status> {
         // Validate caller input even when the first DNS answer overrides it.
         // Never silently substitute an implicit empty config for invalid DNS.
@@ -130,7 +132,7 @@ pub(super) async fn start(
     shared: SharedServiceConfig,
     channel_id: ChannelId,
     grace: Duration,
-    recovery: Option<DnsRecovery>,
+    recovery: Option<ServiceConfigFallback>,
 ) -> Result<(PickerWatch, ResolverHandle), Status> {
     ensure_default_policies_registered();
     let mut previous = Arc::clone(&built.initial);
