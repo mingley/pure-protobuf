@@ -59,6 +59,16 @@ def cpu_rows(data, candidate, previous, peers):
         yield [op, *(f"{n}/{len(selected)}" for n in [*wins, target]), f"{slow:.2f}× {case} ({peer})"]
 
 
+def case_rows(data, candidate, previous, peers):
+    for (case, operation), group in sorted(data.items()):
+        runs = group.values()
+        times = [median(arm[role] for arm in runs) for role in (previous, candidate, *peers)]
+        wins = sum(arm[candidate] < arm[previous] for arm in runs)
+        ratios = [median(arm[peer] / arm[candidate] for arm in runs) for peer in (previous, *peers)]
+        yield [case, operation, *(f"{t:,.1f}" for t in times), f"{wins}/{len(runs)}",
+               *(f"{r:.2f}×" for r in ratios)]
+
+
 def cpu(args):
     path, = args.csv
     kernel = args.suite == "kernel"
@@ -105,6 +115,10 @@ def cpu(args):
                 check(all(set(row) == roles and len(row) == len(roles) for row in plan), f"bad order {key}")
                 check(all(sorted(pos) == sorted(list(roles) * 2) for pos in zip(*plan)), f"unbalanced {key}")
         print(f"\n### {title}\n")
+        if args.cases:
+            table(["Case", "Work", previous, "pbrs", *peers, "Wins vs before", "vs before",
+                   *(f"vs {peer}" for peer in peers)], case_rows(group, candidate, previous, peers))
+            continue
         table(["Work", previous, *peers, "≥1.5× all peers", "Lowest pbrs speedup"],
               cpu_rows(group, candidate, previous, peers))
 
@@ -245,6 +259,8 @@ if __name__ == "__main__":
     parser.add_argument("suite", choices=("short", "packed", "shuffled", "kernel", "rpc"))
     parser.add_argument("csv", nargs="+", type=Path)
     parser.add_argument("--blocks", type=int)
+    parser.add_argument("--cases", action="store_true",
+                        help="show CPU ns per operation and paired speedups for each individual case")
     parser.add_argument("--replies", type=int, choices=run_path("bench/rpc.py")["REPLIES"],
                         help="check one RPC reply count instead of the full matrix")
     parser.add_argument("--current-only", action="store_true", help="expect both stacks without a historical build")
@@ -252,6 +268,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     check(len({p.resolve() for p in args.csv}) == len(args.csv), "duplicate input")
     check(args.suite == "rpc" or not args.replies, "--replies requires the rpc suite")
+    check(args.suite != "rpc" or not args.cases, "RPC tables already list each case")
     if args.suite == "rpc":
         rpc(args)
     else:

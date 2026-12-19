@@ -9,6 +9,19 @@ from types import SimpleNamespace
 MEASURE = run_path(str(Path(__file__).resolve().parents[1] / "bench/rpc.py"))["measure"]
 
 
+class BenchmarkTables(unittest.TestCase):
+    def test_pairs_within_blocks_before_taking_the_median(self):
+        rows = run_path(str(Path(__file__).resolve().parents[1] / "bench/tables.py"))["case_rows"]
+        data = {("values", "read_all"): {
+            0: dict(before=1, pbrs=2, prost=10),
+            1: dict(before=8, pbrs=4, prost=4),
+            2: dict(before=9, pbrs=12, prost=24),
+        }}
+        self.assertEqual(list(rows(data, "pbrs", "before", ["prost"])), [
+            ["values", "read_all", "8.0", "4.0", "10.0", "1/3", "0.75×", "2.00×"],
+        ])
+
+
 class CopyMeasurements(unittest.TestCase):
     def setUp(self):
         self.counts = dict(scope="process_including_warmup", carry_calls=2, carry_bytes=8,
