@@ -323,6 +323,39 @@ impl MessageDescriptor {
             .and_then(|n| self.fields.get(n))
     }
 
+    // Brackets designate a fully qualified extension. Reflection's short
+    // name fallback could otherwise resolve another package's extension or
+    // even an ordinary field. A known extension of another message is an
+    // error even when the JSON reader skips unknown names.
+    #[cfg(any(feature = "json", feature = "text"))]
+    pub(crate) fn format_field(
+        &self,
+        key: &str,
+        pool: Option<&DescriptorPool>,
+    ) -> Result<Option<&FieldDescriptor>, ParseError> {
+        let Some(name) = key.strip_prefix('[').and_then(|s| s.strip_suffix(']')) else {
+            return Ok(self.field_by_name(key).filter(|field| {
+                // Keep the existing unbracketed MessageSet JSON alias.
+                if let Some(name) = &field.extension_name {
+                    return self.message_set_wire_format && name == key;
+                }
+                // A custom JSON name may contain dots. Other qualified keys
+                // cannot address ordinary fields by their last component.
+                field.name == key || field.json_name == key || !key.contains('.')
+            }));
+        };
+        if let Some((host, _, _)) = pool.and_then(|p| p.inner.extensions_by_name.get(name)) {
+            if host != &self.full_name {
+                return Err(ParseError::new("extension belongs to another message"));
+            }
+        }
+        Ok(self
+            .fields_by_name
+            .get(name)
+            .and_then(|&number| self.field(number))
+            .filter(|field| field.extension_name.as_deref() == Some(name)))
+    }
+
     fn field_name_fallback(&self, name: &str) -> Option<&u32> {
         // Only a qualified name has a distinct short form. Fold at most once,
         // and keep the full name ahead of either short name.

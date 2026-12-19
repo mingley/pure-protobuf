@@ -1222,45 +1222,22 @@ impl<'a> Parser<'a> {
                 self.optional_separator()?;
                 continue;
             }
-            let field = self.resolve_field(&desc, &field_tok)?;
+            let field = desc
+                .format_field(&field_tok, self.pool.as_deref())?
+                .ok_or_else(|| ParseError::owned(format!("unknown field {field_tok}")))?;
             if self.peek() == b':' {
                 self.pos += 1;
                 self.ws();
             }
             if self.peek() == b'[' && field.cardinality == Cardinality::Repeated && !field.is_map {
-                self.parse_list(&mut msg, &field)?;
+                self.parse_list(&mut msg, field)?;
             } else {
-                let v = self.parse_value(&field)?;
-                self.apply_value(&mut msg, &field, v)?;
+                let v = self.parse_value(field)?;
+                self.apply_value(&mut msg, field, v)?;
             }
             self.optional_separator()?;
         }
         Ok(msg)
-    }
-
-    fn resolve_field(
-        &self,
-        desc: &MessageDescriptor,
-        tok: &str,
-    ) -> Result<FieldDescriptor, ParseError> {
-        if let Some(inner) = tok.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-            if let Some(pool) = &self.pool {
-                if let Some((_host, field)) = pool.get_extension(inner) {
-                    return Ok(field);
-                }
-            }
-            if let Some(&n) = desc.fields_by_name.get(inner) {
-                if let Some(f) = desc.field(n) {
-                    if f.extension_name.is_some() {
-                        return Ok(f.clone());
-                    }
-                }
-            }
-            return Err(ParseError::owned(format!("unknown extension {inner}")));
-        }
-        desc.field_by_name(tok)
-            .cloned()
-            .ok_or_else(|| ParseError::owned(format!("unknown field {tok}")))
     }
 
     fn apply_value(
@@ -1537,7 +1514,11 @@ impl<'a> Parser<'a> {
         if self.peek() == b'[' {
             return Ok(std::borrow::Cow::Owned(self.bracket_name()?));
         }
-        Ok(std::borrow::Cow::Borrowed(self.ident()?))
+        let name = self.ident()?;
+        if name.contains('.') {
+            return Err(ParseError::new("expected field identifier"));
+        }
+        Ok(std::borrow::Cow::Borrowed(name))
     }
 
     fn bracket_name(&mut self) -> Result<String, ParseError> {

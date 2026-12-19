@@ -366,28 +366,25 @@ impl<'de> Visitor<'de> for RootMessage<'_> {
             decode_into(self.msg, field, value, self.ignore_unknown, self.pool)
         };
         while let Some(key) = next {
-            // Resolve early only when we may skip materializing a value.
-            let resolved = if self.ignore_unknown {
-                let Some(field) = self.desc.field_by_name(&key) else {
-                    if !ignored.insert(key) {
-                        return Ok(Err(ParseError::new("duplicate json field")));
-                    }
-                    map.next_value::<IgnoredJson>()?;
-                    next = map.next_key()?;
-                    continue;
-                };
-                Some(field)
-            } else {
-                None
-            };
+            let resolved = self.desc.format_field(&key, self.pool.map(Arc::as_ref));
+            if self.ignore_unknown && matches!(resolved, Ok(None)) {
+                if !ignored.insert(key) {
+                    return Ok(Err(ParseError::new("duplicate json field")));
+                }
+                map.next_value::<IgnoredJson>()?;
+                next = map.next_key()?;
+                continue;
+            }
             let JsonNoDup(value) = map.next_value()?;
             next = map.next_key()?;
             // Fail on repeated names before constructing child messages.
             if next.as_ref().is_some_and(|k| *k == key) {
                 return Ok(Err(ParseError::new("duplicate json key")));
             }
-            let Some(field) = resolved.or_else(|| self.desc.field_by_name(&key)) else {
-                return Ok(Err(ParseError::new("unknown json field")));
+            let field = match resolved {
+                Ok(Some(field)) => field,
+                Ok(None) => return Ok(Err(ParseError::new("unknown json field"))),
+                Err(error) => return Ok(Err(error)),
             };
             if !seen.insert(field.number) {
                 return Ok(Err(ParseError::new("duplicate json field")));
@@ -740,7 +737,7 @@ fn decode_message(
     let mut msg = DynamicMessage::new(desc.clone());
     let mut seen = SeenFields::default();
     for (key, val) in obj {
-        let Some(field) = desc.field_by_name(key) else {
+        let Some(field) = desc.format_field(key, pool.map(Arc::as_ref))? else {
             if ignore_unknown {
                 continue;
             }

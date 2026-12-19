@@ -16,8 +16,8 @@
     reason = "integration tests are sync; generated fixtures live in the test crate"
 )]
 use pbrs::{
-    Cardinality, DynamicMessage, FieldDescriptor, FieldType, MessageDescriptor, Presence,
-    Serialize, Value,
+    Cardinality, DescriptorPool, DynamicMessage, FieldDescriptor, FieldType, MessageDescriptor,
+    Presence, Serialize, Value,
 };
 use std::sync::Arc;
 
@@ -116,6 +116,138 @@ fn extension_get_set_roundtrip() {
     assert_eq!(parsed.serialize().unwrap(), bytes);
     msg.clear_extension(101);
     assert!(!msg.has_extension(101));
+}
+
+fn extension_pool() -> Arc<DescriptorPool> {
+    Arc::new(
+        DescriptorPool::from_file_descriptor_set(include_bytes!(
+            "../vendor/google/conformance_fds.bin"
+        ))
+        .unwrap(),
+    )
+}
+
+#[test]
+fn text_extension_must_belong_to_the_current_message() {
+    let pool = extension_pool();
+    let host = pool
+        .get_message("protobuf_test_messages.editions.TestAllTypesEdition2023")
+        .unwrap();
+    let foreign = r#"[protobuf_test_messages.proto2.extension_string]: "wrong host""#;
+    // Both schemas use tag 133 and the same short name.
+    for registry in [Some(pool.clone()), None] {
+        let parse =
+            |s: &str| DynamicMessage::from_text_with_pool(host.clone(), registry.clone(), s);
+        assert!(parse(foreign).is_err());
+        assert!(parse(r#"[extension_string]: "no package""#).is_err());
+        assert!(parse(r#"extension_string: "no brackets""#).is_err());
+        assert!(parse(r#"protobuf_test_messages.editions.extension_string: "bare""#).is_err());
+        let valid =
+            parse("[protobuf_test_messages.edit # split\nions.extension_string]: 'ok'").unwrap();
+        assert_eq!(valid.serialize().unwrap(), b"\xaa\x08\x02ok");
+        assert_eq!(parse(&valid.to_text().unwrap()).unwrap(), valid);
+    }
+    let child = pool
+        .get_message("protobuf_test_messages.editions.ForeignMessageEdition2023")
+        .unwrap();
+    assert!(DynamicMessage::from_text_with_pool(child, Some(pool), foreign).is_err());
+}
+
+#[test]
+fn json_extension_requires_exact_name_and_host_even_in_nested_messages() {
+    let pool = extension_pool();
+    let host = pool
+        .get_message("protobuf_test_messages.editions.TestAllTypesEdition2023")
+        .unwrap();
+    let parse = |s: &str, ignore| {
+        DynamicMessage::from_json_with_pool(host.clone(), Some(pool.clone()), s, ignore)
+    };
+    let valid = parse(
+        r#"{"[protobuf_test_messages.editions.extension_string]":"ok"}"#,
+        false,
+    )
+    .unwrap();
+    assert_eq!(valid.serialize().unwrap(), b"\xaa\x08\x02ok");
+    assert_eq!(parse(&valid.to_json().unwrap(), false).unwrap(), valid);
+    let nested = parse(
+        r#"{"recursiveMessage":{"[protobuf_test_messages.editions.extension_string]":"ok"}}"#,
+        true,
+    )
+    .unwrap();
+    assert_eq!(nested.get_singular(27), Some(&Value::Message(valid)));
+    for name in [
+        "other.extension_string",
+        "extension_string",
+        "other.optional_string",
+        "optional_string",
+        ".protobuf_test_messages.editions.extension_string",
+    ] {
+        let input = format!(r#"{{"[{name}]":"not a match"}}"#);
+        assert!(parse(&input, false).is_err(), "{name}");
+        assert!(
+            parse(&input, true).unwrap().serialize().unwrap().is_empty(),
+            "{name}"
+        );
+    }
+    let foreign = r#"{"[protobuf_test_messages.proto2.extension_string]":"wrong host"}"#;
+    for ignore in [false, true] {
+        assert!(parse(foreign, ignore).is_err());
+        assert!(parse(&format!(r#"{{"recursiveMessage":{foreign}}}"#), ignore).is_err());
+    }
+    for input in [
+        r#"{"protobuf_test_messages.editions.extension_string":"bare"}"#,
+        r#"{"protobuf_test_messages.proto2.extension_string":"wrong host"}"#,
+        r#"{"extension_string":"no package"}"#,
+    ] {
+        assert!(parse(input, false).is_err());
+        assert!(parse(input, true).unwrap().serialize().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn formats_reject_an_invented_package_but_preserve_explicit_json_names() {
+    let mut field = FieldDescriptor::new(
+        "dotted",
+        1,
+        FieldType::String,
+        Cardinality::Optional,
+        Presence::Explicit,
+    );
+    field.json_name = "other.dotted".into();
+    let mut bracket = field.clone();
+    bracket.number = 2;
+    bracket.name = "suffix".into();
+    bracket.json_name = "[suffix".into();
+    let mut custom = field.clone();
+    custom.number = 3;
+    custom.name = "custom".into();
+    custom.json_name = "other[custom]".into();
+    let desc = Arc::new(
+        MessageDescriptor::builder("alias.Host")
+            .field(field)
+            .field(bracket)
+            .field(custom)
+            .build(),
+    );
+    let aliases = r#"{"other.dotted":"ok","[suffix":"ok","other[custom]":"ok"}"#;
+    let parsed = DynamicMessage::from_json(desc.clone(), aliases).unwrap();
+    assert_eq!(
+        parsed.serialize().unwrap(),
+        b"\x0a\x02ok\x12\x02ok\x1a\x02ok"
+    );
+    assert_eq!(
+        DynamicMessage::from_json(desc.clone(), &parsed.to_json().unwrap()).unwrap(),
+        parsed
+    );
+    assert!(DynamicMessage::from_text(desc.clone(), "wrong.dotted: 'x'").is_err());
+    assert!(DynamicMessage::from_text(desc.clone(), "other.dotted: 'x'").is_err());
+    let wrong = r#"{"wrong.dotted":"x"}"#;
+    assert!(DynamicMessage::from_json(desc.clone(), wrong).is_err());
+    assert!(
+        !DynamicMessage::from_json_ignore_unknown(desc, wrong)
+            .unwrap()
+            .has(1)
+    );
 }
 
 #[test]
