@@ -48,20 +48,24 @@ complete stacks with Prost on both endpoints and 1 KiB per message.
 
 | Workload | Unit | pbrs | Peer | Peer result | Relative speed |
 | --- | --- | ---: | --- | ---: | ---: |
-| 256 shuffled `uint64` · parse and read | CPU ns | 567 | Prost | 1,228 | 2.14× |
-| 256 shuffled `uint32` · parse and read | CPU ns | 2,104 | Prost | 1,919 | 0.91× |
-| 256 shuffled `uint32` · round trip | CPU ns | 207 | Prost | 4,326 | 20.88× |
-| 1,024 distinct byte strings · parse | CPU ns | 531 | C upb FASTTABLE | 5,221 | 10.26× |
-| 1,024 distinct byte strings · scan | CPU ns | 2,529 | C upb FASTTABLE | 2,390 | 0.93× |
-| gRPC · unary | RPC/s | 84,558 | Tonic | 46,150 | 1.85× |
-| gRPC · 4 streamed replies | RPC/s | 55,993 | Tonic | 42,799 | 1.32× |
-| gRPC · 128 streamed replies | RPC/s | 10,073 | Tonic | 7,467 | 1.26× |
+| 256 shuffled `uint64` · parse and read | CPU ns | 556.7 | Prost | 1,127 | 2.02× |
+| 256 shuffled `uint32` · parse and read | CPU ns | 2,071 | Prost | 1,768 | 0.84× |
+| 256 shuffled `uint32` · round trip | CPU ns | 198.7 | Prost | 4,131 | 20.85× |
+| 1,024 distinct byte strings · parse | CPU ns | 499.0 | C upb FASTTABLE | 5,035 | 10.13× |
+| 1,024 distinct byte strings · scan | CPU ns | 2,151 | C upb FASTTABLE | 2,327 | 1.10× |
+| GoogleMessage2 · parse and edit access | CPU ns | 2,362 | C upb FASTTABLE | 603.2 | 0.26× |
+| gRPC · unary | RPC/s | 48,960 | Tonic | 30,623 | 1.59× |
+| gRPC · 4 streamed replies | RPC/s | 37,906 | Tonic | 30,124 | 1.36× |
+| gRPC · 128 streamed replies | RPC/s | 6,410 | Tonic | 3,856 | 1.76× |
+| gRPC · 128 uploads | RPC/s | 6,833 | Tonic | 5,817 | 1.15× |
+| gRPC · 8 ping-pongs | RPC/s | 8,278 | Tonic | 8,246 | 1.09× |
 
-The experimental Google kernel can defer editable storage. FASTTABLE
-won all ten mixed-record comparisons that requested mutable access.
-With a fixed Tonic server, the native client reached 0.74× Tonic's
-throughput on 128-message uploads in the short run and 1.04× in the
-longer check. See the endpoint tables for fixed-peer comparisons.
+In the six-block gRPC runs both native pairs beat Tonic in every
+workload but improved on the previous native build in only four of
+nine. The longer Prost check lost 15.4% on eight-message uploads.
+The experimental Google kernel won 223 of 280 cases against
+FASTTABLE. It lost every mixed-record parse followed by mutable access.
+See the longer fixed-peer checks and the complete loss counts below.
 
 [Full results, versions and allocation counts](docs/benchmarks/README.md) ·
 [Run locally](docs/benchmarks/running.md)

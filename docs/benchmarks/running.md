@@ -12,23 +12,30 @@ These commands need only Python. Use Bash for all commands on this page.
 Omit `--cases` to count wins by operation. Each ratio uses matched blocks.
 
 ```sh
-data=docs/evidence/recovered-comparison-20261219
+data=docs/evidence/kernel-rpc-20261219
 python3 bench/tables.py kernel "$data/kernel.csv.gz" --cases
 for suite in packed shuffled; do
-  python3 bench/tables.py "$suite" "$data/$suite.csv" --blocks 6 --cases
+  python3 bench/tables.py "$suite" "$data/packed/$suite.csv" --blocks 6 --cases
 done
-for run in final-prost final-pbrs candidate-prost candidate-pbrs room-matrix; do
-  python3 bench/tables.py rpc "$data/$run.csv"
+for codec in prost pbrs; do
+  python3 bench/tables.py rpc "$data/$codec.csv" --blocks 6
 done
-python3 bench/tables.py rpc "$data/room-longer.csv" --blocks 12 --replies 64
 ```
+
+For packed fields `before` is the shipping decoder and `pbrs` is a
+**rejected** change. See the [data index](../evidence/kernel-rpc-20261219)
+for run counts and the
+[earlier replay](https://github.com/mingley/pure-protobuf/blob/779b6093ae08327239da3fb09d7148b4aa01823d/docs/benchmarks/running.md)
+for the separate whole-write, overload and fragmentation studies.
 
 ## Prepare a rerun
 
 ```sh
 run=$(mktemp -d)
 core=3
-base=b9cba930c76e5b804f35cc17a978ac4ef580233e
+data=docs/evidence/kernel-rpc-20261219
+base=779b6093ae08327239da3fb09d7148b4aa01823d
+current=707e2940d8532cd0f8ccd48c90ba9782adf87d4a
 git cat-file -e "$base^{commit}" || git fetch origin "$base"
 ```
 
@@ -40,7 +47,7 @@ It also builds Google Rust upb, C upb from that crate and the pinned
 v35.1 C upb FASTTABLE decoder. Both C builds use `-O3 -DNDEBUG`.
 
 ```sh
-git worktree add --detach "$run/wire" 8839b7a0
+git worktree add --detach "$run/wire" 8f51a5d4c3ad061fe711199973c7bf81b60507b6
 (cd "$run/wire" && BUILD_ONLY=1 bash bench/kernel.sh "$run/kernel" "$base")
 taskset -c "$core" python3 bench/kernel/compare.py "$run/kernel"
 python3 bench/tables.py kernel "$run/kernel/raw.csv"
@@ -62,13 +69,14 @@ messages and `forward` parses and serializes in one iteration.
 ## Message codecs
 
 Build the same [fixture driver](../../tests/proof/codec_benchmark/README.md)
-against both runtimes. Use separate timing and allocation executables.
+on the baseline with and without the [experimental change](https://github.com/mingley/pure-protobuf/commit/260afcf18ed2c51462d0ecf38b0ece78a291c4a6).
+Use separate timing and allocation executables.
 
 ```sh
 export CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_OPT_LEVEL=0
 git worktree add --detach "$run/previous" "$base"
-git worktree add --detach "$run/codec" 7e037541
-git archive 7e037541 tests/proof/codec_benchmark | tar -x -C "$run/previous"
+git worktree add --detach "$run/codec" "$base"
+git diff 260afcf1^ 260afcf1 -- src/wire.rs | git -C "$run/codec" apply
 build_codec() {
   local manifest="$1/tests/proof/codec_benchmark/Cargo.toml"
   local target="$run/codec-$2"
@@ -94,10 +102,8 @@ also changes the input footprint.
 ## gRPC
 
 The [loopback driver](../../bench/rpc.py) uses separate endpoint processes.
-The published comparison uses `8839b7a0` against `8b9cd665`. The baseline
-adds diagnostics to the recovered code. Timing builds omit counters.
-The other builds reproduce the rejected whole-write experiment and its
-controls. See the [file index](../evidence/recovered-comparison-20261219).
+Release builds omit allocation and copy counters. The extra drivers
+keep a peer fixed through longer runs and trace scheduled admissions.
 
 ```sh
 export CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_OPT_LEVEL=0
@@ -108,80 +114,28 @@ build_rpc() {
     --target-dir "$target" "${@:3}"
   cp "$target/release/rpc-bench" "$run/$2"
 }
-build_rpc 8b9cd665 before-rpc
-build_rpc 51195f6b room-rpc
-build_rpc 8b9cd665 copy-client --features copy-counts
-build_rpc 22be6a32 candidate-rpc
-build_rpc 5f938750 reviewed-rpc
-build_rpc 8839b7a0 final-rpc
-for build in final candidate; do
-  for codec in pbrs prost; do
-    python3 bench/rpc.py "$run/$build-rpc" "$run/$build-$codec" --before "$run/before-rpc" \
-      --cpus 1,2 3,4 --blocks 6 --warmup-rpcs 8 --native-codec "$codec"
-    python3 bench/tables.py rpc "$run/$build-$codec/samples.csv" --check-runs
-  done
+build_rpc "$base" before-rpc
+build_rpc "$current" current-rpc
+for codec in prost pbrs; do
+  python3 bench/rpc.py "$run/current-rpc" "$run/$codec" --before "$run/before-rpc" \
+    --cpus 1,2 3,4 --blocks 6 --warmup-rpcs 8 --native-codec "$codec"
+  python3 bench/tables.py rpc "$run/$codec/samples.csv" --blocks 6 --check-runs
 done
-
-rpc_matrix() {
-  python3 bench/rpc.py "$run/room-rpc" "$run/$1" --before "$run/before-rpc" \
-    --cpus 1,2 3,4 --blocks 6 "${@:2}"
-}
-rpc_matrix timing --warmup-rpcs 8
-python3 bench/tables.py rpc "$run/timing/samples.csv" --check-runs
-for mode in plain tls gzip noise; do
-  opts=()
-  if [[ $mode != plain ]]; then opts+=("--$mode"); fi
-  rpc_matrix "large-$mode" --first-response --bytes 131072 --replies 64 \
-    --calls 36 --in-flight 4 --warmup-rpcs 4 "${opts[@]}"
-  python3 bench/tables.py rpc "$run/large-$mode/samples.csv" --replies 64 --check-runs
-done
-python3 bench/rpc.py "$run/room-rpc" "$run/long" --before "$run/before-rpc" \
-  --cpus 1,2 3,4 --blocks 12 --first-response --bytes 131072 --replies 64 \
-  --calls 216 --in-flight 4 --warmup-rpcs 12
-python3 bench/tables.py rpc "$run/long/samples.csv" --blocks 12 --replies 64 --check-runs
-for cell in '4096 128 8' '65536 128 2' '131072 64 4' '32768 64 4' '262144 64 4'; do
-  read -r size replies flight <<<"$cell"
-  rpc_matrix "copy-$size" --copy-client "$run/copy-client" --first-response \
-    --bytes "$size" --replies "$replies" --in-flight "$flight" --calls 36
-done
-for mode in tls gzip noise native; do
-  opts=("--$mode")
-  if [[ $mode == native ]]; then opts=(--noise --native-codec pbrs); fi
-  rpc_matrix "copy-$mode" --copy-client "$run/copy-client" --first-response \
-    --bytes 131072 --replies 64 --in-flight 4 --calls 36 "${opts[@]}"
-done
-
-# Repeat the 128 KiB case after the upload and wakeup fixes.
-reviewed() {
-  python3 bench/rpc.py "$run/reviewed-rpc" "$run/$1" --before "$run/before-rpc" \
-    --cpus 1,2 3,4 --blocks 6 --first-response --bytes 131072 --replies 64 \
-    --in-flight 4 "${@:2}"
-}
-reviewed edge-large --calls 72 --warmup-rpcs 4
-reviewed edge-copy --calls 36 --copy-client "$run/copy-client"
-python3 bench/tables.py rpc "$run/edge-large/samples.csv" --replies 64 --check-runs
-data=docs/evidence/recovered-comparison-20261219
-for build in reviewed final; do
-  python3 "$data/fixed.py" "$run/before-rpc" "$run/$build-rpc" "$run/$build-fixed"
-done
-python3 "$data/fixed.py" "$run/before-rpc" "$run/final-rpc" "$run/upload-long" --uploads
-
+python3 "$data/factorial.py" "$run/before-rpc" "$run/current-rpc" "$run/factorial" --cpus 1,2 3,4
+fixed=docs/evidence/recovered-comparison-20261219/fixed.py
+python3 "$fixed" "$run/before-rpc" "$run/current-rpc" "$run/uploads" --uploads
+python3 "$fixed" "$run/before-rpc" "$run/current-rpc" "$run/transfers"
+python3 "$data/admission.py" "$run/current-rpc" "$run/admission" --cpus 1,2 3,4 --blocks 4
 for peer in native tonic; do
-  python3 "$data/offered.py" "$run/before-rpc" "$run/final-rpc" \
-    "$run/matched-$peer" --client "$peer"
+  python3 docs/evidence/recovered-comparison-20261219/offered.py "$run/before-rpc" \
+    "$run/current-rpc" "$run/untraced-$peer" --client "$peer"
 done
-
-# Count dropped offers separately. These runs deliberately exceed capacity.
-python3 docs/evidence/recovered-comparison-20261219/offered.py \
-  "$run/before-rpc" "$run/room-rpc" "$run/overload"
-
-# Both original runs stopped at the first incomplete cell.
-rpc_matrix small-queue --first-response --replies 4 --in-flight 128 \
-  --rate 6500 --calls 10240 --warmup-rpcs 32
-python3 bench/rpc.py "$run/reviewed-rpc" "$run/offers" --before "$run/before-rpc" \
-  --cpus 1,2 3,4 --blocks 6 --first-response --replies 4 --in-flight 1024 \
-  --rate 6500 --calls 10240 --warmup-rpcs 32
 ```
+
+The fixed-peer driver uses CPUs 1–2 and 3–4. It verifies every call
+against the endpoint logs. The admission driver allows overflows, including
+two controls with intentionally slow replies. It checks that all offers
+are counted. Keep traced runs separate from latency measurements.
 
 ### Read streaming results
 

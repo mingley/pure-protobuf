@@ -4,6 +4,12 @@
 
 ### pbrs
 
+- Dynamic JSON and text parsing checks bracketed extension names against
+  the containing message. Replacing a descriptor retires stale registrations.
+- The experimental Google kernel skips redundant lookups while scanning
+  repeated bytes and strings. Interleaved fields reuse the pending runs
+  between short tags. Editing a verified single-field message can reuse
+  the field boundaries from parsing.
 - **Experimental Google bindings require a build change.** Run
   [`prepare_rust_out`](docs/upb.md#prepare-google-generated-bindings) after
   protoc to tie mutable proxy borrows to their receiver. Native generation
@@ -44,6 +50,12 @@
 
 ### pbrs-grpc
 
+- Uploads check cancellation and deadlines between encoding callbacks.
+  Cancelling a queued HTTP/2 stream sends its opening headers and reset
+  without waiting for DATA credit or sending its queued body.
+- Flow-controlled writes reuse the observed grant when sizing a prefix.
+- Release oversized idle HTTP/2 buffers and bound staging reservations.
+  A split gRPC header can share a contiguous compressed payload.
 - Default fixed HTTP/2 receive credit is now 8 MiB per stream and
   16 MiB per connection. One unread stream leaves room for another.
   Use `DEFAULT_STREAM_WINDOW_SIZE` for the new default or set

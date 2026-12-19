@@ -1193,6 +1193,387 @@
  ],
  "tasks": [
   {
+   "id": "PK-14ac",
+   "title": "Shorten full reads of mixed-width packed integers",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "docs/evidence/kernel-rpc-20261219/",
+    "docs/gap-audit.md",
+    "src/packed.rs",
+    "src/wire.rs",
+    "tests/"
+   ],
+   "deliverable": "Shorten full reads of mixed-width packed integers.",
+   "accept": [
+    "Measure fixed and shuffled distributions. Preserve partial failures and all accepted encodings."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14ab"
+   ],
+   "status": "done",
+   "implementer": "Codex / packed",
+   "evidence": [
+    "On 779b6093 with the src/wire.rs diff from 260afcf1, measure.py --packed and --shuffled --pairs 6 --samples 2 found 2.40× on shuffled uint32 reads but 0.90× on fixed ones. Disabled the experiment after all 72 allocation and checksum controls matched. Keep both distributions for the next algorithm. See docs/evidence/kernel-rpc-20261219/packed/."
+   ]
+  },
+  {
+   "id": "UK-13a",
+   "title": "Reduce the cost of constructing editable messages from verified frames",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "bench/kernel/tests/",
+    "docs/evidence/kernel-rpc-20261219/",
+    "docs/gap-audit.md",
+    "src/runtime/"
+   ],
+   "deliverable": "Reduce the cost of constructing editable messages from verified frames.",
+   "accept": [
+    "Compare all mixed records before and after, including small frames, sparse fields, edits and full decode checks."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-13"
+   ],
+   "status": "done",
+   "implementer": "Codex / objects",
+   "evidence": [
+    "8f51a5d4 · bash bench/kernel.sh <new-absolute-directory> --test and python3 bench/tables.py kernel <samples> --cases. Verified sparse merges and direct initialization of a single string or bytes field. Mixed parse plus mutable access still loses to C FASTTABLE. See docs/evidence/kernel-rpc-20261219/README.md."
+   ]
+  },
+  {
+   "id": "UK-07aj",
+   "title": "Reduce dispatch during repeated byte and string scans",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "bench/kernel/tests/",
+    "docs/evidence/kernel-rpc-20261219/",
+    "docs/gap-audit.md",
+    "src/repeated.rs",
+    "src/runtime/byte_run.rs",
+    "src/runtime/layout/owned.rs",
+    "tests/"
+   ],
+   "deliverable": "Reduce dispatch during repeated byte and string scans.",
+   "accept": [
+    "Compare scans, parse, clone, encode and first edits with FASTTABLE. Preserve view lifetimes, mixed lengths and iterator behavior."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07ah"
+   ],
+   "status": "done",
+   "implementer": "Codex / scans",
+   "evidence": [
+    "8f51a5d4 · cargo test --locked -p pbrs --test repeated_storage --test upb_kernel and bash scripts/test-rust-out-shared.sh. Measured all 22 scans, including singleton and empty cases. The iterator kept its original x86-64 size. Continue improving scan losses and first edits. See docs/evidence/kernel-rpc-20261219/README.md."
+   ]
+  },
+  {
+   "id": "UK-12b",
+   "title": "Check extension ownership and names during JSON and text parsing",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "docs/evidence/kernel-rpc-20261219/",
+    "docs/gap-audit.md",
+    "src/dynamic.rs",
+    "src/json.rs",
+    "src/text.rs",
+    "tests/dynamic.rs",
+    "tests/json_text_ext.rs"
+   ],
+   "deliverable": "Check extension ownership and names during JSON and text parsing.",
+   "accept": [
+    "Reject wrong extendees and name collisions without changing unregistered binary handling."
+   ],
+   "checks": [
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F1"
+   ],
+   "relates": [
+    "UK-12a"
+   ],
+   "status": "done",
+   "implementer": "Codex / extensions",
+   "evidence": [
+    "707e2940 · bash scripts/conformance.sh and bash docs/evidence/kernel-rpc-20261219/extensions/extension.sh. Matched Google C++ on 54 format controls. The binary-only unregistered recommended UTF-8 failure remains. See docs/evidence/kernel-rpc-20261219/README.md."
+   ]
+  },
+  {
+   "id": "CL-09q",
+   "title": "Attribute dropped offers across the scheduled run",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "docs/evidence/kernel-rpc-20261219/",
+    "docs/gap-audit.md",
+    "rpc-bench/",
+    "scripts/grpc-load-smoke.py",
+    "tests/"
+   ],
+   "deliverable": "Attribute dropped offers across the scheduled run.",
+   "accept": [
+    "Retain offered, started, missed and completed totals and show the limits of attributing queue delay."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C3",
+    "C5",
+    "C8"
+   ],
+   "relates": [
+    "CL-09p"
+   ],
+   "status": "done",
+   "implementer": "Codex / admission",
+   "evidence": [
+    "707e2940d8 · cargo test --locked --manifest-path rpc-bench/Cargo.toml --test load_shapes and admission.py --blocks 4. Counted all rejected offers independently of the trace prefix. Timing attribution and dedicated-core qualification remain open. See docs/evidence/kernel-rpc-20261219/admission.csv."
+   ]
+  },
+  {
+   "id": "RX-13a",
+   "title": "Bound retained read capacity after a large reply",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "docs/evidence/kernel-rpc-20261219/",
+    "docs/gap-audit.md",
+    "pbrs-grpc/src/h2_backend/codec/",
+    "pbrs-grpc/src/wire/frame_reader.rs"
+   ],
+   "deliverable": "Bound retained read capacity after a large reply.",
+   "accept": [
+    "Cover held frames, pending reads, split headers and fragmented bodies."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "E3"
+   ],
+   "relates": [
+    "RX-13"
+   ],
+   "status": "done",
+   "implementer": "Codex / reassembly",
+   "evidence": [
+    "707e2940d8 · cargo test --locked -p pbrs-grpc --lib frame_reader and --lib framed_read. Released idle 600/200/700 KiB and retained 512/200/700 KiB. Split payloads release stale carry backing. Measure detached buffers under slow readers. See docs/evidence/kernel-rpc-20261219/README.md."
+   ]
+  },
+  {
+   "id": "RX-10w",
+   "title": "Check cancellation during preclosed and retryable uploads",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "docs/evidence/kernel-rpc-20261219/",
+    "docs/gap-audit.md",
+    "pbrs-grpc/src/client/",
+    "pbrs-grpc/src/wire/",
+    "pbrs-grpc/tests/"
+   ],
+   "deliverable": "Check cancellation during preclosed and retryable uploads.",
+   "accept": [
+    "Verify call cancellation interrupts subsequent encoders and keep upload and ping-pong controls."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "E3"
+   ],
+   "relates": [
+    "RX-10"
+   ],
+   "status": "done",
+   "implementer": "Codex / scheduling",
+   "evidence": [
+    "707e2940d8 · cargo test --locked -p pbrs-grpc --test client_upload_flow --test policy_retry --test closed_upload_precedence. Checked cancellation after length and encoding, early prefix allocation, and fixed-server uploads. Repeat with sustained mixed traffic. See docs/evidence/kernel-rpc-20261219/README.md."
+   ]
+  },
+  {
+   "id": "RX-10x",
+   "title": "Check writer capacity grants and pending cancellation",
+   "lane": "RX",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "docs/evidence/kernel-rpc-20261219/",
+    "docs/gap-audit.md",
+    "pbrs-grpc/src/h2_backend/proto/streams/",
+    "pbrs-grpc/src/transport/h2/",
+    "pbrs-grpc/src/wire/send.rs"
+   ],
+   "deliverable": "Bound flow-controlled prefixes and send reset after opening headers.",
+   "accept": [
+    "Cover zero peer credit, a window reduction between writes, unlocked body drops and trailing headers. Verify byte counts with constrained capacity."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-hostile",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "E3"
+   ],
+   "relates": [
+    "RX-10"
+   ],
+   "status": "done",
+   "implementer": "Codex / scheduling",
+   "evidence": [
+    "707e2940d8 · cargo test --locked -p pbrs-grpc --lib retirement_tests. Compared credit-limited sends in a single test binary at 7b0e0ab8. On pending-open cancellation, only HEADERS and RST_STREAM remain at both zero and normal credit. Check slow readers on isolated hosts. See docs/evidence/kernel-rpc-20261219/README.md."
+   ]
+  },
+  {
+   "id": "UK-07ak",
+   "title": "Avoid repeated lookups between interleaved byte runs",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "docs/evidence/kernel-rpc-20261219/",
+    "docs/gap-audit.md",
+    "src/runtime/decode/strings.rs"
+   ],
+   "deliverable": "Reuse both pending accumulators between short tags.",
+   "accept": [
+    "Validate short and padded lengths, wrong wire types, mixed validation policy and transitions to more pending fields. Compare every array and mixed workload."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07ah"
+   ],
+   "status": "done",
+   "implementer": "Codex / scans",
+   "evidence": [
+    "8f51a5d4 · bench/kernel.sh against 779b6093. Alternating and mixed-length parsing won 10/10 blocks each. FASTTABLE still leads on mixed lengths. 04977db0 corrected the test offset. cargo +nightly miri test --locked -p pbrs --no-default-features --lib runtime::decode::strings::tests passed. See docs/evidence/kernel-rpc-20261219/README.md."
+   ]
+  },
+  {
    "id": "MX-01",
    "title": "Split src/codegen.rs into a module tree with byte-identical output",
    "lane": "MX",

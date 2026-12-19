@@ -1,0 +1,7 @@
+syntax = "proto3";
+package alias;
+message Host {
+  string custom = 1 [json_name = "other[custom]"];
+  string dotted = 2 [json_name = "other.dotted"];
+  string suffix = 3 [json_name = "[suffix"];
+}

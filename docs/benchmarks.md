@@ -3,7 +3,7 @@
 [Current measurements](benchmarks/README.md) · [Run locally](benchmarks/running.md) · [Qualification rules](benchmark-contract.md)
 
 The current tables identify their dated source, peer versions and raw captures.
-Use the [December 19 samples](evidence/recovered-comparison-20261219) and
+Use the [December 19 samples](evidence/kernel-rpc-20261219) and
 [per-case tables](benchmarks/running.md#inspect-the-published-data) to compare matching rows. A codec microbenchmark measures different work from
 a gRPC round trip.
 
@@ -17,6 +17,8 @@ a gRPC round trip.
 
 ## Historical results
 
+The [previous comparison](evidence/recovered-comparison-20261219) includes
+the rejected whole-write experiment and its longer follow-up.
 Use the [archive](benchmarks-history.md) for studies predating the current tables.
 The full reports include small inputs, losses and rejected experiments.
 

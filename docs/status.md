@@ -44,22 +44,22 @@ package and protocol checks. [Release workflow](RELEASE.md)
 
 ### Protobuf compatibility
 
-Google's v35.1 runner covered schemas through Edition 2023 on
-[`4da1f5eab`](https://github.com/mingley/pure-protobuf/commit/4da1f5eab50027fc93687a4a5e9d0fd184c554a7)
-on December 19, 2026. Each row links to the runner summary. The binary-only
-profiles skip JSON and text, so both fail the full-suite requirement.
+On December 19, 2026 Google's v35.1 runner tested schemas through Edition 2023
+with the [native runtime](https://github.com/mingley/pure-protobuf/commit/707e2940d8532cd0f8ccd48c90ba9782adf87d4a)
+and the [Google kernel](https://github.com/mingley/pure-protobuf/commit/8f51a5d4c3ad061fe711199973c7bf81b60507b6)
+at the linked revisions. Both binary-only profiles skip JSON and text
+and fail the complete-suite check.
 
-After the mixed-width and interleaved field changes, all 6,540 cases
-passed again in each of three runs with
-[native pbrs at `7e037541`](evidence/recovered-comparison-20261219/width-native.json)
-and the [formats adapter at `8839b7a0`](evidence/recovered-comparison-20261219/final-formats.json).
+The [extension comparisons](evidence/kernel-rpc-20261219/extensions/results.csv)
+also cover 54 JSON and text cases checked against Google C++. These
+use known descriptors. Unregistered wire extensions remain unknown fields.
 
 | Bindings | Required runs | Recommended run |
 | --- | --- | --- |
-| [Native pbrs](evidence/recovered-comparison-20261219/native.json) | Both passed 5,631 binary and JSON cases and 909 text cases | All 6,540 passed |
-| [Google Rust, binary only](evidence/recovered-comparison-20261219/rust-out.json) | Both passed 2,834 cases and skipped 3,705 | One failure on [UTF-8 extension 133](upb.md#protobuf-conformance-by-rust-backend) |
-| [Google Rust, registered string extensions](evidence/recovered-comparison-20261219/rust-out-registered.json) | Both passed 2,835 cases and skipped 3,705 | Same counts |
-| [Google Rust, formats adapter](evidence/recovered-comparison-20261219/rust-out-formats.json) | Both passed all 6,540 cases | All 6,540 passed |
+| [Native pbrs](evidence/kernel-rpc-20261219/native.json) | Both passed 5,631 binary and JSON cases and 909 text cases | All 6,540 passed |
+| [Google Rust, binary only](evidence/kernel-rpc-20261219/rust-out.json) | Both passed 2,834 cases and skipped 3,705 | One failure on [UTF-8 extension 133](upb.md#protobuf-conformance-by-rust-backend) |
+| [Google Rust, registered string extensions](evidence/kernel-rpc-20261219/rust-out-registered.json) | Both passed 2,835 cases and skipped 3,705 | Same counts |
+| [Google Rust, formats adapter](evidence/kernel-rpc-20261219/rust-out-formats.json) | Both passed all 6,540 cases | All 6,540 passed |
 
 The [shared consumer suite](codegen-compatibility.md#local-execution)
 covers 239 tests across 21 upstream suites and 15 local recursion tests.
@@ -67,7 +67,7 @@ See exclusions below.
 
 ### gRPC interoperability
 
-The [native endpoints](https://github.com/mingley/pure-protobuf/commit/ca5ead46a00bee61299a662e9d8eaa595d788277)
+The [native endpoints](https://github.com/mingley/pure-protobuf/commit/707e2940d8532cd0f8ccd48c90ba9782adf87d4a)
 passed 18 native and 28 cross-language calls on each of plaintext and TLS
 with the [pinned Go peer](../tests/interop/README.md). The Go peer has no
 compression cases. Those ran between the native endpoints. The separate

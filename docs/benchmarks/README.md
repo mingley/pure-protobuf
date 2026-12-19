@@ -1,6 +1,6 @@
 # Benchmarks
 
-[Run locally](running.md) · [All samples](../evidence/recovered-comparison-20261219) · [Open work](../gap-audit.md) · [Previous results](../benchmarks-history.md)
+[Run locally](running.md) · [All samples](../evidence/kernel-rpc-20261219) · [Open work](../gap-audit.md) · [Previous results](../benchmarks-history.md)
 
 December 19, 2026 · shared AMD EPYC 9V74 · Linux x86-64 · four CPUs of quota · Rust 1.100 · GCC 14.2
 
@@ -12,48 +12,36 @@ dedicated hosts and additional architectures.
 
 ## Generated Rust
 
-[Before](https://github.com/mingley/pure-protobuf/commit/b9cba930c76e5b804f35cc17a978ac4ef580233e) · [pbrs](https://github.com/mingley/pure-protobuf/commit/7e0375416b77fd087c695393e01f34b1d2864144) · Prost 0.14.4 · [Fixed inputs](../evidence/recovered-comparison-20261219/packed.csv) · [Shuffled inputs](../evidence/recovered-comparison-20261219/shuffled.csv)
+[Shipping decoder](https://github.com/mingley/pure-protobuf/commit/779b6093ae08327239da3fb09d7148b4aa01823d) · Prost 0.14.4 · [Fixed inputs](../evidence/kernel-rpc-20261219/packed/packed.csv) · [Shuffled inputs](../evidence/kernel-rpc-20261219/packed/shuffled.csv)
 
-CPU ns per 256-element message, including drop. A full read includes
-parsing. A round trip parses and writes to a fresh buffer without reading
-the fields first. Shuffled runs cycle through 128 orders of the same
-values. The two input sets also differ in cache footprint.
+CPU ns for 256 integers, including drop. Each full read parses a message and
+visits every value. Round trips write a new buffer without visiting fields
+first. Shuffling cycles through 128 orders and changes the cache footprint.
 
-| Input | Work | Before | pbrs | Prost | vs Prost |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Fixed `uint32` | Full read | 751.7 | 763.0 | 892.7 | 1.21× |
-| Fixed `uint32` | Round trip | 407.7 | 208.8 | 2,166 | 10.39× |
-| Fixed `sint32` | Full read | 205.3 | 218.4 | 712.2 | 3.30× |
-| Fixed `sint32` | Round trip | 246.0 | 141.4 | 1,741 | 12.32× |
-| Fixed `uint64` | Parse | 64.9 | 68.4 | 803.7 | 11.98× |
-| Fixed `uint64` | Full read | 225.6 | 223.7 | 831.3 | 3.73× |
-| Fixed `uint64` | Round trip | 140.2 | 139.2 | 1,797 | 12.88× |
-| Shuffled `uint32` | Parse | 85.2 | 85.2 | 1,974 | 23.78× |
-| Shuffled `uint32` | Full read | 2,126 | 2,104 | 1,919 | 0.91× |
-| Shuffled `uint32` | Round trip | 411.7 | 206.7 | 4,326 | 20.88× |
-| Shuffled `sint32` | Parse | 64.1 | 63.7 | 1,140 | 18.12× |
-| Shuffled `sint32` | Full read | 1,415 | 588.8 | 1,178 | 1.96× |
-| Shuffled `sint32` | Round trip | 254.6 | 146.5 | 2,979 | 20.32× |
-| Shuffled `uint64` | Parse | 66.7 | 69.7 | 1,169 | 17.20× |
-| Shuffled `uint64` | Full read | 1,386 | 567.1 | 1,228 | 2.14× |
-| Shuffled `uint64` | Round trip | 150.0 | 151.8 | 2,906 | 19.01× |
+| Input | Work | pbrs | Prost | vs Prost |
+| --- | --- | ---: | ---: | ---: |
+| Fixed `int32` | Full read | 817.5 | 883.1 | 1.06× |
+| Fixed `uint32` | Full read | 800.7 | 795.9 | 0.99× |
+| Fixed `sint32` | Full read | 211.0 | 676.5 | 3.21× |
+| Shuffled `int32` | Full read | 2,079 | 2,301 | 1.11× |
+| Shuffled `uint32` | Full read | 2,071 | 1,768 | 0.84× |
+| Shuffled `uint32` | Round trip | 198.7 | 4,131 | 20.85× |
+| Shuffled `uint64` | Full read | 556.7 | 1,127 | 2.02× |
+| Shuffled wide | Full read | 2,563 | 2,413 | 0.91× |
 
-Checking 16 possible endings together shortened unedited `uint32` and
-`sint32` round trips in every block of both suites. A continuation mask
-lets the full reader handle a mix of one- and two-byte values without
-dispatching on every integer. Shuffled `uint64` full reads fell from
-1,386 to 567 ns. Shuffled `sint32` and `sint64` reads also improved in
-all six blocks.
+Against Prost the shipping decoder won 10 of 13 fixed parses, 7 reads and
+11 round trips. It won every shuffled parse and round trip but only 4 of
+11 reads. Eight shuffled wide integers were the weakest full read at 0.59×.
 
-Against Prost, pbrs won all 11 shuffled parses and round trips but only
-**five full reads**. Across 13 fixed inputs it won ten parses, ten round
-trips and eight reads. Against the previous build, fixed `sint64` reads
-slowed in all six blocks (285 to 308 ns). Shuffled 256-element wide
-integers and 16-element `uint32` reads also regressed in every block.
+**Disabled experiment.** [Compacting 16 bytes at once](https://github.com/mingley/pure-protobuf/commit/260afcf18ed2c51462d0ecf38b0ece78a291c4a6)
+sped up shuffled `int32` and `uint32` full reads by 2.22× and 2.40×
+against the shipping decoder. The same types in fixed order ran at 0.88×
+and 0.90×. Fixed `sint32` reads slowed in all six blocks. In the raw
+files, `before` is shipping and `pbrs` is the experiment.
 
 ## Google wire kernel
 
-[Before](https://github.com/mingley/pure-protobuf/commit/b9cba930c76e5b804f35cc17a978ac4ef580233e) · [pbrs](https://github.com/mingley/pure-protobuf/commit/8839b7a0fcff8fdc6d595a5d965b15bb34425581) · [Peer versions](../evidence/recovered-comparison-20261219/kernel-versions.txt) · [14,000 samples](../evidence/recovered-comparison-20261219/kernel.csv.gz) · [Allocation requests](../evidence/recovered-comparison-20261219/kernel-alloc.csv)
+[Before](https://github.com/mingley/pure-protobuf/commit/779b6093ae08327239da3fb09d7148b4aa01823d) · [pbrs](https://github.com/mingley/pure-protobuf/commit/8f51a5d4c3ad061fe711199973c7bf81b60507b6) · [Peer versions](../evidence/kernel-rpc-20261219/kernel-versions.txt) · [14,000 samples](../evidence/kernel-rpc-20261219/kernel.csv.gz) · [Allocation requests](../evidence/kernel-rpc-20261219/kernel-alloc.csv)
 
 CPU ns per operation, including drop. **Fast** is C upb v35.1 with
 FASTTABLE. **C** uses the upb sources shipped in Google Rust 4.35.1.
@@ -63,41 +51,60 @@ immutable data across clones. C upb deep-copies the payloads.
 
 | Work | Before | pbrs | Fast | C | Google | vs Fast |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| One value · first edit | 153.7 | 152.7 | 44.8 | 43.8 | 108.7 | 0.30× |
-| Distinct · parse | 536.5 | 531.1 | 5,221 | 9,880 | 14,996 | 10.26× |
-| Distinct · scan | 2,521 | 2,529 | 2,390 | 2,668 | 7,425 | 0.93× |
-| Distinct · parse and scan | 3,075 | 3,047 | 7,590 | 12,356 | 22,971 | 2.42× |
-| Distinct · clone | 19.8 | 19.2 | 7,763 | 6,037 | 16,381 | 405.31× |
-| Distinct · first edit | 1,066 | 1,051 | 4,990 | 10,347 | 14,786 | 4.76× |
-| Alternating · parse | 29,516 | 25,781 | 23,543 | 30,271 | 40,265 | 0.91× |
-| Alternating · first edit | 30,296 | 26,595 | 23,444 | 29,410 | 40,134 | 0.88× |
-| Alternating · encode | 9,419 | 555.4 | 9,899 | 9,568 | 11,875 | 17.32× |
-| Mixed lengths · parse | 31,169 | 26,976 | 19,745 | 28,450 | 41,246 | 0.73× |
-| Mixed lengths · encode | 10,648 | 7,727 | 10,246 | 10,064 | 12,528 | 1.31× |
-| GoogleMessage2 · parse | 432.4 | 424.3 | 636.5 | 1,158 | 1,561 | 1.48× |
-| GoogleMessage2 · mutable | 2,360 | 2,386 | 603.4 | 1,117 | 1,514 | 0.25× |
-| GoogleMessage2 · forward | 463.8 | 465.7 | 1,688 | 2,181 | 2,775 | 3.65× |
+| One value · scan | 13.5 | 13.4 | 5.9 | 6.2 | 38.5 | 0.44× |
+| One value · first edit | 151.1 | 155.2 | 44.2 | 43.4 | 105.7 | 0.29× |
+| Empty strings · scan | 1,160 | 883.2 | 608.4 | 606.1 | 6,937 | 0.68× |
+| Distinct · parse | 499.8 | 499.0 | 5,035 | 9,638 | 14,305 | 10.13× |
+| Distinct · scan | 2,499 | 2,151 | 2,327 | 2,620 | 7,364 | 1.10× |
+| Distinct · parse and scan | 2,989 | 2,682 | 7,361 | 12,119 | 22,114 | 2.78× |
+| Distinct · clone | 19.5 | 19.1 | 7,856 | 6,094 | 15,962 | 414.03× |
+| Distinct · first edit | 1,029 | 1,051 | 5,027 | 9,547 | 14,607 | 4.80× |
+| Alternating · parse | 26,105 | 20,459 | 23,086 | 29,601 | 39,711 | 1.12× |
+| Alternating · scan | 4,959 | 4,743 | 4,765 | 5,281 | 14,513 | 1.01× |
+| Alternating · encode | 556.8 | 562.1 | 9,886 | 9,772 | 11,580 | 17.75× |
+| Mixed lengths · parse | 26,159 | 19,323 | 19,129 | 27,574 | 38,302 | 0.98× |
+| Mixed lengths · encode | 8,111 | 8,097 | 9,945 | 9,867 | 12,284 | 1.24× |
+| Small GoogleMessage1 proto3 · mutable | 97.2 | 76.5 | 60.6 | 58.5 | 77.8 | 0.80× |
+| Small GoogleMessage2 · mutable | 93.5 | 74.1 | 42.8 | 43.8 | 64.8 | 0.58× |
+| Small gRPC request · mutable | 82.4 | 83.1 | 39.3 | 39.1 | 57.2 | 0.47× |
+| GoogleMessage2 · parse | 416.9 | 416.2 | 609.2 | 1,135 | 1,528 | 1.46× |
+| GoogleMessage2 · mutable | 2,408 | 2,362 | 603.2 | 1,130 | 1,532 | 0.26× |
+| GoogleMessage2 · forward | 461.2 | 455.3 | 1,648 | 2,135 | 2,734 | 3.60× |
 
 Distinct uses 1,024 eight-byte strings. Alternating and mixed lengths
-interleave 1,024 bytes values with 1,024 UTF-8 strings. Rebuilding a
-fixed-width field once cut parse requests from 27 to 23 and requested
-bytes from 66,552 to 54,152. Variable lengths still need individual
-headers during encoding. Iterating over their validated ranges brought
-encoding below the baseline after an [earlier regression](../evidence/recovered-comparison-20261219/kernel-fixed.csv.gz).
-Scanning that same message rose from 5.92 to 6.14 µs. Requested bytes exclude retained
-backing allocations and cannot measure peak live memory.
+interleave 1,024 byte strings and 1,024 UTF-8 strings. Mutable access
+constructs an editable tree. A first edit also replaces a byte string.
+Requested bytes exclude retained backing storage.
 
-Against FASTTABLE across all 22 byte-array cases, pbrs won 18 parses,
-22 clones, 22 encodes, 15 combined parses and scans, and **two scans of
-existing messages**. It won 12 of 18 first edits. On ten mixed records,
-pbrs won every parse and forward and lost every parse followed by mutable
-access. Compared with the previous Rust kernel, pbrs won 11 of 22 byte-array
-parses and three of ten mixed-record parses.
+| Won by pbrs | Cases | vs Before | vs Fast | vs C | vs Google |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Arrays · parse | 22 | 9 | 19 | 20 | 21 |
+| Scan | 22 | 19 | 10 | 11 | 22 |
+| Parse and scan | 22 | 19 | 15 | 17 | 22 |
+| Clone | 22 | 17 | 22 | 22 | 22 |
+| First edit | 18 | 5 | 13 | 14 | 15 |
+| Encode | 22 | 14 | 22 | 22 | 22 |
+| Mixed records · parse | 10 | 4 | 10 | 10 | 10 |
+| Parse and request mutation | 10 | 6 | 0 | 0 | 1 |
+| Parse and forward | 10 | 7 | 10 | 10 | 10 |
+
+The decoder now keeps both repeated fields available between short tags.
+Alternating and mixed-length parses sped up by 1.27× and 1.36× against
+Before, winning all ten blocks each. Earlier builds disagreed about
+whether those parses improved. See the [first run](../evidence/kernel-rpc-20261219/kernel-first.csv.gz)
+and [clone fix](../evidence/kernel-rpc-20261219/kernel-clone.csv.gz).
+
+Across 280 cases pbrs won **191 against Before** and **223 against
+FASTTABLE**. Eight cases fell below 0.95× against Before. Five lost
+all ten blocks, including scanning 16 labels and requesting mutable
+access to both gRPC response sizes. FASTTABLE still won every mixed
+parse followed by mutable access and 12 of 22 standalone scans.
+
 [Print all 280 comparisons](running.md#inspect-the-published-data).
 
 ## gRPC with the same codec
 
-[Before](https://github.com/mingley/pure-protobuf/commit/8b9cd665556cab53712d79c20551779702a84075) · [Combined implementation](https://github.com/mingley/pure-protobuf/commit/8839b7a0fcff8fdc6d595a5d965b15bb34425581) · Tonic 0.14.6 · Prost 0.14.4 · [All nine endpoint pairs](../evidence/recovered-comparison-20261219/final-prost.csv)
+[Before](https://github.com/mingley/pure-protobuf/commit/779b6093ae08327239da3fb09d7148b4aa01823d) · [pbrs](https://github.com/mingley/pure-protobuf/commit/707e2940d8532cd0f8ccd48c90ba9782adf87d4a) · Tonic 0.14.6 · Prost 0.14.4 · [All nine endpoint pairs](../evidence/kernel-rpc-20261219/prost.csv)
 
 Completed RPC/s over plaintext loopback. One connection, two workers per
 endpoint, eight calls in flight and 1 KiB per message. Six blocks reverse
@@ -108,132 +115,139 @@ client. **Client** uses a fixed Tonic server.
 
 | Work | Before | pbrs | Tonic | vs Before | Pair | Server | Client |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Unary | 85,389 | 84,558 | 46,150 | +0.9% | 1.85× | 1.10× | 1.11× |
-| Server × 2 | 48,855 | 49,702 | 43,332 | +15.1% | 1.24× | 0.96× | 1.14× |
-| Server × 4 | 48,123 | 55,993 | 42,799 | +10.9% | 1.32× | 1.09× | 1.22× |
-| Server × 8 | 44,011 | 43,306 | 37,416 | +15.7% | 1.23× | 1.01× | 1.18× |
-| Server × 128 | 9,077 | 10,073 | 7,467 | +8.7% | 1.26× | 1.41× | 1.02× |
-| Client × 8 | 61,968 | 60,549 | 38,853 | −5.9% | 1.54× | 1.00× | 1.32× |
-| Client × 128 | 10,661 | 12,150 | 10,327 | −5.9% | 1.15× | 1.01× | 0.74× |
-| Ping-pong × 8 | 11,053 | 11,022 | 9,615 | −2.1% | 1.14× | 1.01× | 1.08× |
-| Pipelined × 128 | 7,099 | 6,459 | 5,962 | −10.2% | 1.05× | 1.07× | 1.00× |
+| Unary | 48,306 | 48,960 | 30,623 | 0.0% | 1.59× | 1.13× | 1.42× |
+| Server × 2 | 36,326 | 40,442 | 32,431 | +7.3% | 1.23× | 0.93× | 1.18× |
+| Server × 4 | 38,627 | 37,906 | 30,124 | +3.4% | 1.36× | 1.05× | 1.27× |
+| Server × 8 | 33,042 | 33,952 | 27,193 | +8.2% | 1.20× | 1.02× | 1.25× |
+| Server × 128 | 5,488 | 6,410 | 3,856 | +20.4% | 1.76× | 1.48× | 1.23× |
+| Client × 8 | 39,442 | 36,486 | 29,582 | −9.1% | 1.20× | 1.01× | 1.35× |
+| Client × 128 | 6,695 | 6,833 | 5,817 | −4.2% | 1.15× | 1.01× | 0.94× |
+| Ping-pong × 8 | 9,138 | 8,278 | 8,246 | −9.1% | 1.09× | 0.93× | 0.89× |
+| Pipelined × 128 | 4,241 | 4,056 | 3,294 | −9.5% | 1.33× | 1.14× | 1.06× |
 
 ### Native codec with pbrs-grpc
 
-[Samples](../evidence/recovered-comparison-20261219/final-pbrs.csv) · Same settings using generated pbrs messages on native endpoints and Prost on Tonic.
+[All nine endpoint pairs](../evidence/kernel-rpc-20261219/pbrs.csv) · Generated pbrs messages on native endpoints and Prost on Tonic.
 
 | Work | Before | pbrs | Tonic | vs Before | Pair | Server | Client |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Unary | 87,865 | 88,004 | 44,693 | +0.0% | 1.96× | 1.10× | 1.28× |
-| Server × 2 | 56,635 | 59,541 | 43,017 | +5.2% | 1.49× | 1.20× | 1.23× |
-| Server × 4 | 53,457 | 53,747 | 43,559 | −0.9% | 1.26× | 0.94× | 1.14× |
-| Server × 8 | 44,096 | 47,816 | 36,887 | +3.5% | 1.29× | 1.13× | 1.26× |
-| Server × 128 | 10,643 | 11,080 | 6,867 | +9.2% | 1.72× | 1.52× | 1.10× |
-| Client × 8 | 65,126 | 64,152 | 43,696 | −6.0% | 1.41× | 1.08× | 1.28× |
-| Client × 128 | 13,117 | 11,968 | 10,318 | −4.4% | 1.17× | 0.98× | 0.96× |
-| Ping-pong × 8 | 12,103 | 10,860 | 9,227 | −15.0% | 1.13× | 1.09× | 1.10× |
-| Pipelined × 128 | 6,778 | 7,323 | 6,203 | +15.4% | 1.24× | 1.13× | 0.98× |
+| Unary | 73,572 | 62,348 | 34,053 | −1.4% | 1.89× | 0.99× | 1.25× |
+| Server × 2 | 39,011 | 37,244 | 33,243 | −2.8% | 1.15× | 0.97× | 1.20× |
+| Server × 4 | 37,167 | 40,593 | 28,933 | +14.1% | 1.43× | 1.04× | 1.47× |
+| Server × 8 | 42,335 | 40,403 | 25,710 | −7.7% | 1.48× | 1.01× | 1.25× |
+| Server × 128 | 5,652 | 5,575 | 4,521 | +0.8% | 1.39× | 1.24× | 1.40× |
+| Client × 8 | 43,254 | 54,276 | 32,108 | +13.0% | 1.79× | 1.04× | 1.39× |
+| Client × 128 | 6,962 | 6,313 | 5,573 | +0.2% | 1.11× | 1.04× | 1.10× |
+| Ping-pong × 8 | 7,819 | 7,976 | 7,296 | −0.8% | 1.14× | 1.06× | 1.15× |
+| Pipelined × 128 | 4,456 | 4,416 | 3,369 | −8.5% | 1.33× | 1.06× | 1.10× |
 
-Both native pairs won all nine throughput comparisons with Tonic in
-these runs. Endpoint results differ. With a Tonic client, the native
-server produced two replies at 0.96× with Prost and four at 0.94× with
-pbrs. Some ratios close to parity round to 1.00×.
+Both pairs beat Tonic in all nine workloads by paired median. Each
+improved on Before in **four of nine**. Pipelined throughput fell by
+9.5% with Prost and 8.5% with pbrs. Eight-message uploads moved in
+opposite directions, down 9.1% with Prost and up 13.0% with pbrs.
 
-Compared with the previous native pair, both codecs lost throughput
-on 8 and 128 uploads and on ping-pong by paired median. The pbrs ping-pong change was
-−15.0%. Pipelining went in opposite directions (−10.2% with Prost,
-+15.4% with pbrs). These are local results on shared hardware.
+With a fixed Tonic client, both native servers lost the two-reply case.
+With a fixed Tonic server the native Prost client lost the 128-message
+upload and ping-pong cases.
+These shared-host runs varied in absolute rate, including between the
+two Tonic controls. Compare matched blocks within each table.
 
-With a fixed Tonic server, the native Prost client ran at 0.74× Tonic's
-rate for 128-message uploads. The [longer check](../evidence/recovered-comparison-20261219/upload-long.csv)
-ran 16,384 calls per client in each of 12 blocks. The native client
-beat Tonic in ten blocks (1.04× paired median) and trailed the earlier
-native client by 0.5%. The short-run deficit did not persist.
+### Longer checks against the previous native build
+
+[Eight more blocks](../evidence/kernel-rpc-20261219/factorial.csv) used
+Prost with 64 warmup RPCs and all four combinations of previous and
+current native peers. Each column gives the paired change in RPC/s
+against the previous native pair. The server-only and client-only columns
+keep the other endpoint at Before. Wins count blocks where changing both helped.
+
+| Work | Calls per cell | Server only | Client only | Both | Wins |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unary | 32,768 | −1.6% | +33.1% | +12.4% | 6/8 |
+| Server × 128 | 4,096 | −8.8% | −9.4% | −11.8% | 3/8 |
+| Client × 8 | 32,768 | −5.6% | −12.9% | −15.4% | 1/8 |
+| Client × 128 | 4,096 | −13.5% | −5.9% | −3.5% | 3/8 |
+| Ping-pong × 8 | 8,192 | −1.7% | −6.6% | +1.4% | 4/8 |
+| Pipelined × 128 | 4,096 | −2.3% | −3.3% | −5.3% | 3/8 |
+
+The 8-message upload loss persisted. With both endpoints changed, client
+CPU time rose 25.3% for the same call count. Changing only the client
+increased its CPU time by 22.2%. Process CPU includes warmup. The
+short-run 128-reply gain reversed and ping-pong split four blocks each
+way. These repeats cannot isolate an individual code change.
+
+### Longer streams
+
+Each row uses Prost and holds one endpoint fixed for 12 blocks.
+[Uploads](../evidence/kernel-rpc-20261219/uploads.csv) use 16,384 RPCs
+of 128 × 1 KiB per cell. [Replies](../evidence/kernel-rpc-20261219/transfers.csv)
+use 432 RPCs of 64 × 128 KiB. Columns show RPC/s for the endpoint
+that changed. Wins count blocks faster than Before.
+
+| Work | Fixed endpoint | Before | pbrs | Tonic | vs Before | Wins | vs Tonic |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Uploads | Tonic server | 6,565 | 6,864 | 5,961 | −0.1% | 5 | 1.11× |
+| Replies | Before client | 192 | 183 | 183 | −0.1% | 6 | 0.99× |
+| Replies | Tonic client | 180 | 191 | 192 | +2.0% | 7 | 0.94× |
+
+The short upload test with a fixed Tonic server gave the native client
+0.94× Tonic's rate for 128 messages. In the longer run the native
+client won 10 of 12 blocks against Tonic. For large replies, the
+native server trailed Tonic with both fixed clients.
 
 ### HTTP/2 DATA fragmentation
 
-**Rejected experiment.** Waiting for an entire write reduced reassembly
-but cost throughput in the longer fixed-client controls. The shipping
-path still sends a prefix when the whole write cannot fit.
-
-[Isolated transport change](https://github.com/mingley/pure-protobuf/commit/51195f6bc9f89a65cef46977403b021110c4ce53) · [Original patch replay](../evidence/recovered-comparison-20261219/replay.csv) · [All controls](../evidence/recovered-comparison-20261219)
-
-A fixed native client counted bytes appended to its reassembly buffer.
-Each cell ran 36 calls without warmup. Counts can include part of the
-five-byte gRPC envelope. They exclude allocator copies, codec work and
-HTTP/2 buffering. Gzip counts compressed input.
-
-| Replies × payload | Before | Whole writes | Tonic server |
-| --- | ---: | ---: | ---: |
-| [128 × 4 KiB](../evidence/recovered-comparison-20261219/copy-4k.csv) | 18,482 | 0 | 0 |
-| [128 × 64 KiB](../evidence/recovered-comparison-20261219/copy-64k.csv) | 75,899,964 | 524,352 | 622,668 |
-| [64 × 32 KiB](../evidence/recovered-comparison-20261219/copy-smaller.csv) | 7,228,210 | 0 | 0 |
-| [64 × 128 KiB](../evidence/recovered-comparison-20261219/copy-128k.csv) | 135,077,940 | 1,441,880 | 1,048,640 |
-| [64 × 256 KiB](../evidence/recovered-comparison-20261219/copy-bigger.csv) | 415,510,945 | 3,801,204 | 5,767,344 |
-| [64 × 128 KiB · TLS](../evidence/recovered-comparison-20261219/copy-tls.csv) | 235,093,098 | 1,310,800 | 852,020 |
-| [64 × 128 KiB · gzip](../evidence/recovered-comparison-20261219/copy-gzip.csv) | 0 | 0 | 0 |
-| [64 × 128 KiB · verified data](../evidence/recovered-comparison-20261219/copy-noise.csv) | 154,019,028 | 1,769,580 | 917,560 |
-| [64 × 128 KiB · verified data, native codec](../evidence/recovered-comparison-20261219/copy-native.csv) | 194,065,980 | 1,572,960 | 1,048,640 |
-
-At 64 × 128 KiB, 301,989,888 payload bytes crossed the connection.
-The six runs ranged from 119,676,040 to 176,826,980 copied bytes before
-and 1,441,880 to 2,359,440 after. The experiment waits for a complete write
-to fit the local queue. Larger frames, small peer windows and HTTP/2
-frame limits can still force splits.
-
-With a fixed native client the short plaintext, TLS, gzip and verified
-payload comparisons won 3, 4, 3 and 2 of six blocks respectively.
-[The 216-call repeat](../evidence/recovered-comparison-20261219/room-longer.csv)
-lost throughput in seven of twelve blocks with each fixed client. The
-[432-call repeat](../evidence/recovered-comparison-20261219/edge-fixed.csv)
-tested [the reviewed variant](https://github.com/mingley/pure-protobuf/commit/5f9387505edf3d8d12f98a315c305192908540d1)
-with all six server orders on both CPU placements. Changes below compare
-each server to the baseline within a block. No run here qualifies p99.
-
-| Fixed client | Server | RPC/s | Change | Blocks faster | Completion p50 |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Native | Before | 326.4 | — | — | 11.73 ms |
-| Native | Whole writes | 275.1 | −12.2% | 3/12 | 12.98 ms |
-| Tonic | Before | 318.5 | — | — | 10.99 ms |
-| Tonic | Whole writes | 275.9 | −14.7% | 0/12 | 12.86 ms |
-
-The native client's paired CPU cost fell 18.4% while server CPU rose 8.7%.
-With the Tonic client, first response p50 rose in all 12 blocks. The
-[final server control](../evidence/recovered-comparison-20261219/final-fixed.csv)
-uses the same clients and schedule. Without whole-write waiting, throughput
-changed by −2.4% with the native client (5 of 12 blocks faster) and −0.5%
-with the Tonic client (6 of 12 faster).
+**Earlier experiment, still disabled.** Waiting to fit an entire write
+reduced client reassembly from 135,077,940 to 1,441,880 bytes for
+[36 calls with 64 × 128 KiB replies](../evidence/recovered-comparison-20261219/copy-128k.csv).
+This counts bytes appended to the client buffer. The
+[longer controls](../evidence/recovered-comparison-20261219/edge-fixed.csv)
+lost throughput with both fixed clients. The writer still sends a prefix
+when the full message cannot fit. See the [full earlier study](https://github.com/mingley/pure-protobuf/blob/779b6093ae08327239da3fb09d7148b4aa01823d/docs/benchmarks/README.md#http2-data-fragmentation)
+for the original patch, TLS, compression and alternate sizes.
 
 ### Scheduled calls
 
-At 6,500 calls/s the [first run](../evidence/recovered-comparison-20261219/failed-offers.json)
-dropped 195 of 10,240 offers at 128 in flight. At a limit of 1,024,
-the [next run](../evidence/recovered-comparison-20261219/reviewed-offers.csv)
-stopped when the Tonic pair dropped 290. Both runs used experimental builds.
+[Trace totals](../evidence/kernel-rpc-20261219/admission.csv) at 6,500 calls/s
+with four 1 KiB replies, 128 permits and 10,240 offers per run. A
+single scheduler kept detailed records for the first 32 offers and
+counted every rejection. Four blocks per endpoint pair.
 
-The final comparison kept every run at 128 in flight, with four 1 KiB
-replies. Of 368,640 offers, 5,001 overflowed the client queue across
-19 runs. All dispatched calls completed. The table counts runs with **no
-dropped offers**. Comparing p99 only on these runs would exclude overload.
+| Client → server | Offered | Completed | Dropped | Full when due | Admitted later | Overlap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| pbrs → pbrs | 40,960 | 40,875 | 85 | 9 | 76 | 0 |
+| pbrs → Tonic | 40,960 | 40,496 | 464 | 377 | 87 | 0 |
+| Tonic → pbrs | 40,960 | 40,960 | 0 | 0 | 0 | 0 |
+| Tonic → Tonic | 40,960 | 40,960 | 0 | 0 | 0 | 0 |
+| All pairs | 163,840 | 163,291 | 549 | 386 | 163 | 0 |
 
-| Fixed client | Before | Final server | Tonic server |
+For 386 drops, every permit was occupied continuously from the due time
+through the failed check. For 163, the last successful admission began
+after the rejected call was due. An overlap means that admission
+straddled the due time.
+
+The native client dropped offers with Tonic in all four blocks. Of
+these drops, 377 came after all 128 tasks had recorded a start. A start
+precedes polling the RPC future. These counters cannot identify where a
+call then waited. Scheduler-only runs dropped 316 of 40,960 offers. The
+two deliberately slow controls dropped 8,849 of 20,480. These traced
+runs do not qualify latency.
+
+[Untraced runs](../evidence/kernel-rpc-20261219/README.md) with the same
+offer rate fixed each client at Before. Counts show runs with **no
+dropped offers** out of six. Missing calls preclude a latency claim.
+
+| Fixed client | Before | Current server | Tonic server |
 | --- | ---: | ---: | ---: |
-| [Native](../evidence/recovered-comparison-20261219/matched-native.csv) | 2/6 | 3/6 | 2/6 |
-| [Tonic](../evidence/recovered-comparison-20261219/matched-tonic.csv) | 2/6 | 4/6 | 4/6 |
+| [Native](../evidence/kernel-rpc-20261219/untraced-native.csv) | 5/6 | 4/6 | 5/6 |
+| [Tonic](../evidence/kernel-rpc-20261219/untraced-tonic.csv) | 3/6 | 3/6 | 5/6 |
+
+Across 368,640 offers, 1,824 missed dispatch. Every dispatched call completed.
 
 ### Overload
 
-[All 54 runs](../evidence/recovered-comparison-20261219/overload.csv) overflowed the
-client queue. The same baseline client scheduled one second of calls with
-four 1 KiB replies and 128 in flight. Values show **completed RPC/s /
-dropped offers**, rounded medians. All dispatched calls completed.
-These rows include generator limits and cannot establish server capacity.
-
-| Offers/s | Before | Whole writes | Tonic server |
-| ---: | ---: | ---: | ---: |
-| 32,768 | 32,656 / 64 | 31,543 / 1,170 | 29,331 / 3,328 |
-| 65,536 | 53,383 / 11,506 | 59,311 / 5,874 | 60,862 / 4,600 |
-| 98,304 | 68,047 / 30,151 | 70,895 / 27,265 | 62,645 / 35,574 |
+[All 54 earlier overload trials](../evidence/recovered-comparison-20261219/overload.csv)
+dropped offers. The [previous comparison](https://github.com/mingley/pure-protobuf/blob/779b6093ae08327239da3fb09d7148b4aa01823d/docs/benchmarks/README.md#overload)
+includes the saturation rates and warmup details.
 
 ## Reflection
 
