@@ -294,16 +294,18 @@ impl<'msg, T> RepeatedView<'msg, T> {
             };
             if let Some(run) = records {
                 if let Some((wire, width, prefix)) = run.fixed_records() {
-                    return RepeatedIter(IterSource::Fixed {
+                    return RepeatedIter(IterSource::Bytes {
                         wire,
-                        width,
-                        prefix,
+                        layout: ByteLayout::Fixed {
+                            width: usize::from(width),
+                            prefix: usize::from(prefix),
+                        },
                     });
                 }
                 if let Some((wire, ranges)) = run.ranges() {
-                    return RepeatedIter(IterSource::Ranges {
+                    return RepeatedIter(IterSource::Bytes {
                         wire,
-                        ranges: ranges.iter(),
+                        layout: ByteLayout::Ranges(ranges.iter()),
                     });
                 }
             }
@@ -680,18 +682,21 @@ impl<T: fmt::Debug> fmt::Debug for RepeatedMut<'_, T> {
 
 pub struct RepeatedIter<'msg, T>(IterSource<'msg, T>);
 
+// Keep storage selection separate from the layout of a byte run so the
+// compiler can lift the layout check out of a scan. Widen the compact
+// record dimensions once when constructing the iterator.
+#[cfg(pbrs_std)]
+enum ByteLayout<'a> {
+    Fixed { width: usize, prefix: usize },
+    Ranges(core::slice::Iter<'a, core::ops::Range<u32>>),
+}
+
 enum IterSource<'a, T> {
     Slice(core::slice::Iter<'a, T>),
     #[cfg(pbrs_std)]
-    Fixed {
+    Bytes {
         wire: &'a [u8],
-        width: u16,
-        prefix: u8,
-    },
-    #[cfg(pbrs_std)]
-    Ranges {
-        wire: &'a [u8],
-        ranges: core::slice::Iter<'a, core::ops::Range<u32>>,
+        layout: ByteLayout<'a>,
     },
     #[cfg(pbrs_std)]
     Indexed {
@@ -709,19 +714,19 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
         match &mut self.0 {
             IterSource::Slice(values) => values.next().map(crate::proxied::AsView::as_view),
             #[cfg(pbrs_std)]
-            IterSource::Fixed {
-                wire,
-                width,
-                prefix,
-            } => {
-                let (record, rest) = wire.split_at_checked(usize::from(*width))?;
-                *wire = rest;
-                crate::runtime::bytes_to_view::<T>(record.get(usize::from(*prefix)..)?)
-            }
-            #[cfg(pbrs_std)]
-            IterSource::Ranges { wire, ranges } => {
-                let r = ranges.next()?;
-                crate::runtime::bytes_to_view::<T>(wire.get(r.start as usize..r.end as usize)?)
+            IterSource::Bytes { wire, layout } => {
+                let bytes = match layout {
+                    ByteLayout::Fixed { width, prefix } => {
+                        let (record, rest) = wire.split_at_checked(*width)?;
+                        *wire = rest;
+                        record.get(*prefix..)?
+                    }
+                    ByteLayout::Ranges(ranges) => {
+                        let r = ranges.next()?;
+                        wire.get(r.start as usize..r.end as usize)?
+                    }
+                };
+                crate::runtime::bytes_to_view::<T>(bytes)
             }
             #[cfg(pbrs_std)]
             IterSource::Indexed { view, index } => {
@@ -741,14 +746,15 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
                     values.nth(n - 1)?;
                 }
                 #[cfg(pbrs_std)]
-                IterSource::Fixed { wire, width, .. } => {
-                    let start = n.saturating_mul(usize::from(*width));
-                    *wire = wire.get(start..).unwrap_or_default();
-                }
-                #[cfg(pbrs_std)]
-                IterSource::Ranges { ranges, .. } => {
-                    ranges.nth(n - 1)?;
-                }
+                IterSource::Bytes { wire, layout } => match layout {
+                    ByteLayout::Fixed { width, .. } => {
+                        let start = n.saturating_mul(*width);
+                        *wire = wire.get(start..).unwrap_or_default();
+                    }
+                    ByteLayout::Ranges(ranges) => {
+                        ranges.nth(n - 1)?;
+                    }
+                },
                 #[cfg(pbrs_std)]
                 IterSource::Indexed { index, .. } => *index = index.saturating_add(n),
             }
@@ -769,9 +775,10 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
         let n = match &self.0 {
             IterSource::Slice(values) => values.len(),
             #[cfg(pbrs_std)]
-            IterSource::Fixed { wire, width, .. } => wire.len() / usize::from(*width),
-            #[cfg(pbrs_std)]
-            IterSource::Ranges { ranges, .. } => ranges.len(),
+            IterSource::Bytes { wire, layout } => match layout {
+                ByteLayout::Fixed { width, .. } => wire.len() / *width,
+                ByteLayout::Ranges(ranges) => ranges.len(),
+            },
             #[cfg(pbrs_std)]
             IterSource::Indexed { view, index } => view.len().saturating_sub(*index),
         };

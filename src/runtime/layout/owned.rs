@@ -105,13 +105,22 @@ impl<T> OwnedMessageInner<T> {
             return None;
         }
         let frame = self.state.wire.as_ref()?;
-        match frame {
-            Frame::Repeated { field, run, .. } if u32::from(*field) == index => {
-                Some(crate::RepeatedView::run(run))
+        if let Some(only) = frame.is_only(index) {
+            if only {
+                return match frame {
+                    Frame::Repeated { run, .. } => Some(crate::RepeatedView::run(run)),
+                    _ => None,
+                };
             }
-            _ if self.lookup(index)?.is_some() => None,
-            _ => Some(crate::RepeatedView::from_slice(&[])),
+        } else {
+            // A mixed frame can contain this repeated field. Leave the
+            // ordinary getter to materialize it when the lookup succeeds.
+            let wire = frame.bytes();
+            if !wire.is_empty() && canonical::lookup(self.state.table, index, wire)?.is_some() {
+                return None;
+            }
         }
+        Some(crate::RepeatedView::from_slice(&[]))
     }
     #[inline]
     fn lookup(&self, index: u32) -> Option<Option<&[u8]>> {

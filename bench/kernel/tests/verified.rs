@@ -83,6 +83,39 @@ fn fixed_views_survive_materialization() {
 }
 
 #[test]
+fn repeated_getters_distinguish_absent_fields_from_mixed_frames() {
+    for wire in [b"".as_slice(), b"\x08\x01"] {
+        let stats = grpc::LoadBalancerStatsRequest::parse(wire).unwrap();
+        assert!(stats.metadata_keys().is_empty());
+        assert!(pending(&stats));
+    }
+    let wire = b"\x08\x01\x1a\x03abc\x1a\x00\x1a\x03xyz";
+    let stats = grpc::LoadBalancerStatsRequest::parse(wire).unwrap();
+    assert!(pending(&stats));
+    let mut keys = stats.metadata_keys().iter();
+    assert_eq!(keys.next().unwrap().as_bytes(), b"abc");
+    assert_eq!(keys.nth(1).unwrap().as_bytes(), b"xyz");
+    assert_eq!(keys.len(), 0);
+    exact(&stats, wire);
+}
+
+#[test]
+fn fixed_width_iterators_skip_by_record_and_stay_exhausted() {
+    for width in [0, 1, 8, 127, 128, 16383] {
+        let wire: Vec<_> = (1..=5).flat_map(|n| field(10, &vec![n; width])).collect();
+        let msg = Batch::parse(&wire).unwrap();
+        let mut values = msg.values().iter();
+        assert_eq!(values.nth(1).unwrap(), vec![2; width]);
+        assert_eq!(values.next().unwrap(), vec![3; width]);
+        assert_eq!(values.len(), 2);
+        assert!(values.nth(usize::MAX).is_none());
+        assert_eq!(values.len(), 0);
+        assert!(values.next().is_none());
+        assert!(pending(&msg));
+    }
+}
+
+#[test]
 fn setters_copy_borrowed_views_before_owners_change() {
     for n in [1, 4, 8, 64] {
         let bytes = field(10, b"abcd").repeat(n);
