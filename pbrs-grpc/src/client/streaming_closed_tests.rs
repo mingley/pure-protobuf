@@ -1,7 +1,7 @@
 //! Unit coverage for closed producer transport failures and budget ownership.
 
 use super::{
-    ClosedUpload, UploadSignals, closed_upload_transport_failure, prefer_closed_deadline,
+    CallSignals, ClosedUpload, closed_upload_transport_failure, prefer_closed_deadline,
     write_closed_upload,
 };
 use crate::config::Wire;
@@ -56,7 +56,7 @@ async fn closed_upload_checks_the_call_limit_after_validation() {
             &budget,
             &None,
             None,
-            UploadSignals {
+            CallSignals {
                 cancel: &RpcCancel::new(),
                 deadline: None,
             },
@@ -103,7 +103,7 @@ async fn closed_upload_keeps_the_oversized_segment_and_suffix_until_half_close()
             &budget,
             &None,
             None,
-            UploadSignals {
+            CallSignals {
                 cancel: &RpcCancel::new(),
                 deadline: None,
             },
@@ -185,7 +185,7 @@ async fn closed_upload_preserves_reset_reason_and_budget() {
                     &budget,
                     &None,
                     None,
-                    UploadSignals {
+                    CallSignals {
                         cancel: &RpcCancel::new(),
                         deadline: None,
                     },

@@ -446,8 +446,19 @@ fn identity_frame_size(
 ///
 /// Large shared bytes fields are retained as extra segments instead of
 /// being copied (PK-11); the concatenated bytes are identical.
+#[cfg(test)]
 pub(crate) fn frame_from_msg<T: CodecMessage>(msg: &T, len: usize) -> Result<SegFrame, Status> {
-    let (prefix, need) = identity_frame_size(len, msg.shared_bytes_len(), 0)?;
+    checked_frame_from_msg(msg, len, || Ok(()))
+}
+
+fn checked_frame_from_msg<T: CodecMessage>(
+    msg: &T,
+    len: usize,
+    check: impl FnOnce() -> Result<(), Status>,
+) -> Result<SegFrame, Status> {
+    let shared = msg.shared_bytes_len();
+    check()?;
+    let (prefix, need) = identity_frame_size(len, shared, 0)?;
     let mut sink = SegSink::new();
     sink.reserve_new(need);
     write_uncompressed_prefix(&mut sink, prefix);
@@ -469,10 +480,22 @@ pub(crate) fn encode_msg<T: CodecMessage>(
     limits: MessageLimits,
     gzip_level: u32,
 ) -> Result<SegFrame, Status> {
+    encode_msg_checked(msg, codec, limits, gzip_level, || Ok(()))
+}
+
+/// A synchronous size callback may finish after the call has ended.
+pub(crate) fn encode_msg_checked<T: CodecMessage>(
+    msg: &T,
+    codec: Option<CompressionAlgorithm>,
+    limits: MessageLimits,
+    gzip_level: u32,
+    mut check: impl FnMut() -> Result<(), Status>,
+) -> Result<SegFrame, Status> {
     let len = msg.encoded_len();
+    check()?;
     limits.check_encode(len)?;
     let Some(codec) = codec else {
-        return frame_from_msg(msg, len);
+        return checked_frame_from_msg(msg, len, check);
     };
     // Compression materializes the plaintext in a contiguous allocation. A
     // u32 wire limit does not apply to plaintext, but this allocation must be

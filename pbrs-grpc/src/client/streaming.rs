@@ -3,7 +3,7 @@
 mod upload_retry;
 
 use super::call::{
-    AttemptCommitment, UploadHead, cancel_attempt, cancel_requested, finish_attempt, first_of,
+    AttemptCommitment, CallSignals, UploadHead, cancel_attempt, finish_attempt, first_of,
     is_direct_cancellation, open, peer_rejection_with_metadata_from_head, poll_now,
     prefer_deadline, prefer_peer_rejection_with_trailer, reject_attempt, reset_send_on_cancel,
     response_commits, send_request_frame,
@@ -27,7 +27,7 @@ use crate::telemetry::{
 use crate::timeout::{deadline_from, remaining_timeout};
 use crate::transport::{Error as TransportError, Reason, SendStream, h2 as backend};
 use crate::wire::encode::{FrameBatchHint, checked_budget_frame_len};
-use crate::wire::{OutBatch, SegFrame, encode_msg, finish_stream, finish_unary, reset_on_cancel};
+use crate::wire::{OutBatch, SegFrame, finish_stream, finish_unary, reset_on_cancel};
 use bytes::Bytes;
 use http::HeaderValue;
 use std::future::Future;
@@ -402,7 +402,7 @@ where
                 send.stream_mut(),
                 rx,
                 None,
-                UploadSignals {
+                CallSignals {
                     cancel: &cancel_rx,
                     deadline,
                 },
@@ -564,7 +564,7 @@ async fn pump_outbound_budget<T: CodecMessage>(
     send: &mut backend::SendStream,
     mut source: impl std::borrow::BorrowMut<Streaming<T>>,
     mut pending: Option<&mut Vec<crate::stream::Item<T>>>,
-    signals: UploadSignals<'_>,
+    signals: CallSignals<'_>,
     wire: Wire,
     budget: &ByteBudgetTracker,
     tap: Option<&CallLogger>,
@@ -774,14 +774,7 @@ struct EncodedUpload {
     permit: BytePermit,
 }
 
-// Shared by closed, live and replayed uploads. The outer select only
-// observes cancellation and deadline changes between polls.
-struct UploadSignals<'a> {
-    cancel: &'a crate::rpc_cancel::RpcCancel,
-    deadline: Option<tokio::time::Instant>,
-}
-
-impl UploadSignals<'_> {
+impl CallSignals<'_> {
     fn measure<T: CodecMessage>(
         &self,
         item: &crate::stream::Framed<T>,
@@ -791,15 +784,6 @@ impl UploadSignals<'_> {
         let hint = FrameBatchHint::measured(item, len, ready);
         self.check()?;
         Ok(hint)
-    }
-
-    #[inline]
-    fn check(&self) -> Result<(), Status> {
-        remaining_timeout(self.deadline)?;
-        if cancel_requested(self.cancel) {
-            return Err(Status::cancelled());
-        }
-        Ok(())
     }
 }
 
@@ -814,7 +798,7 @@ fn write_closed_upload<T: CodecMessage>(
     budget: &ByteBudgetTracker,
     tap: &Option<CallLogger>,
     socket: Option<crate::channelz::SocketId>,
-    signals: UploadSignals<'_>,
+    signals: CallSignals<'_>,
 ) -> Result<ClosedUpload, Status> {
     let channelz_entry = socket.and_then(crate::channelz::socket_entry);
     let mut batch = OutBatch::new_closed_upload(wire);
@@ -930,7 +914,7 @@ fn closed_upload_transport_failure(
     // Like the biased streaming selects, an already-ready local signal wins
     // before a queued response. Do not reselect cancellation after a peer
     // result has won this synchronous poll.
-    let signals = UploadSignals {
+    let signals = CallSignals {
         cancel: cancel_rx,
         deadline,
     };
@@ -1402,7 +1386,7 @@ where
                                 send.stream_mut(),
                                 rx,
                                 None,
-                                UploadSignals {
+                                CallSignals {
                                     cancel: &cancel_rx,
                                     deadline,
                                 },
@@ -1690,27 +1674,18 @@ impl super::Channel {
                     return Err(status);
                 }
                 let deadline = deadline_from(req_timeout);
-                let _ = match remaining_timeout(deadline) {
-                    Ok(t) => t,
-                    Err(status) => {
-                        call_guard.cancel(CancellationReason::DeadlineExceeded);
-                        return Err(status);
-                    }
-                };
-                // Encode before opening so an oversize message never occupies a
-                // stream slot, and a transparent retry does not re-serialize.
-                let frame = match encode_msg(
+                let frame = CallSignals {
+                    cancel: &cancel_rx,
+                    deadline,
+                }
+                .encode_request(
+                    &channel,
+                    path,
                     &msg,
-                    compress.then_some(wire.send_codec),
-                    wire.limits,
-                    wire.gzip_level,
-                ) {
-                    Ok(f) => f,
-                    Err(status) => {
-                        call_guard.reject(RejectionReason::MessageEncode, &status);
-                        return Err(status);
-                    }
-                };
+                    compress,
+                    wire,
+                    &mut call_guard,
+                )?;
                 // The original message is no longer needed after encoding.
                 drop(msg);
                 let ua = ua.unwrap_or_else(|| channel.local.user_agent.clone());
@@ -2325,7 +2300,7 @@ impl super::Channel {
                                 &budget,
                                 &tap,
                                 channelz_socket,
-                                UploadSignals {
+                                CallSignals {
                                     cancel: &cancel_rx,
                                     deadline,
                                 },
@@ -2717,7 +2692,7 @@ impl super::Channel {
                         &budget,
                         &tap,
                         channelz_socket,
-                        UploadSignals {
+                        CallSignals {
                             cancel: &cancel_rx,
                             deadline,
                         },

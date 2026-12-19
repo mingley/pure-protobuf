@@ -563,11 +563,11 @@ async fn single_request(case: BatchCase, stream: bool, compressed: bool) {
     let status = if stream {
         let call = channel.server_streaming::<_, HelloReply>(path, request);
         assert!(handle.set(call.handle()).is_ok());
-        call.await.err().expect("cancelled server stream")
+        call.await.expect_err("cancelled server stream")
     } else {
         let call = channel.unary::<_, HelloReply>(path, request);
         assert!(handle.set(call.handle()).is_ok());
-        call.await.err().expect("cancelled unary request")
+        call.await.expect_err("cancelled unary request")
     };
     let cancelled = matches!(case, CancelInSharedLength);
     let code = if cancelled {

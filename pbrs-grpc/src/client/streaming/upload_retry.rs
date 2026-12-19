@@ -169,7 +169,7 @@ impl Attempt<'_> {
             send,
             rx,
             Some(pending),
-            super::UploadSignals {
+            super::CallSignals {
                 cancel: self.cancel,
                 deadline: self.deadline,
             },
@@ -241,7 +241,7 @@ impl Attempt<'_> {
         let mut permit = BytePermit::empty();
         let mut queued = Vec::new();
         let mut queued_bytes = 0usize;
-        let signals = super::UploadSignals {
+        let signals = super::CallSignals {
             cancel: self.cancel,
             deadline: self.deadline,
         };
