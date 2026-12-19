@@ -2105,13 +2105,74 @@ mod replace_waiter {
         }
     }
 
+    fn previous(probe: &Arc<Probe>, woken: &Arc<AtomicBool>) -> Waker {
+        Waker::from(Arc::new(Previous {
+            probe: probe.clone(),
+            woken: woken.clone(),
+        }))
+    }
+
+    #[test]
+    fn clean_client_retirement_releases_stale_tasks_after_unlock() {
+        let (mut streams, mut send, probe, mut codec, _) = setup(65_535);
+        complete(&mut streams, &mut codec).unwrap();
+        let woken = Arc::new(AtomicBool::new(false));
+        // A successful drain can leave a reset registration behind.
+        assert!(matches!(
+            send.poll_send_drained(&Context::from_waker(&previous(&probe, &woken))),
+            Poll::Ready(Ok(()))
+        ));
+        assert!(
+            send.opaque
+                .poll_pushed(&Context::from_waker(&previous(&probe, &woken)))
+                .is_pending()
+        );
+        send.send_data(Body::default(), true).unwrap();
+        complete(&mut streams, &mut codec).unwrap();
+        queued_response_for_future(&mut streams);
+        observed(&probe, 0);
+        drop(send);
+        observed(&probe, 2);
+        assert!(!woken.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn clean_server_retirement_releases_stale_task_after_unlock() {
+        let mut config = engine_config(65_535);
+        config.local_next_stream_id = StreamId::from(2);
+        let mut streams = Streams::<Body, server::Peer>::new(config);
+        let request = Request::post("http://localhost/test.Rpc/Read")
+            .body(())
+            .unwrap();
+        streams
+            .recv_headers(
+                client::Peer::convert_send_message(1.into(), request, None, true).unwrap(),
+            )
+            .unwrap();
+        let (mut send, _) = streams.next_incoming().unwrap();
+        let probe = lock_probe(&streams);
+        let woken = Arc::new(AtomicBool::new(false));
+        assert!(
+            send.poll_reset(
+                &Context::from_waker(&previous(&probe, &woken)),
+                proto::PollReset::AwaitingHeaders,
+            )
+            .is_pending()
+        );
+        send.send_response(Response::new(()), true).unwrap();
+        // With no handles left, buffering the last HEADERS removes the slot.
+        drop(send);
+        observed(&probe, 0);
+        let mut codec = Codec::new(Io(Arc::new(Output::default())));
+        complete(&mut streams, &mut codec).unwrap();
+        observed(&probe, 1);
+        assert!(!woken.load(Ordering::Acquire));
+    }
+
     fn replace(probe: Arc<Probe>, mut poll: impl FnMut(&mut Context<'_>)) -> Arc<DriverWake> {
         let woken = Arc::new(AtomicBool::new(false));
         {
-            let previous = Waker::from(Arc::new(Previous {
-                probe: probe.clone(),
-                woken: woken.clone(),
-            }));
+            let previous = previous(&probe, &woken);
             poll(&mut Context::from_waker(&previous));
         }
         // Only the engine owns the old registration. Its final Drop may
