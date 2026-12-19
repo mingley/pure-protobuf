@@ -66,6 +66,7 @@ At 90fac1e3 the [full comparison](header/tables.md) improved on Before in
 changed allocation counts. Seventeen improved in paired time. Editing a
 singleton took 140.9 ns, down from 158.5 ns. FASTTABLE took 44.5 ns.
 All ten editable parses still trailed both C peers.
+All [held counts and bytes](header/held.csv) matched the baseline.
 [Full samples](header/raw.csv.gz) · [binaries](header/binaries.sha256)
 
 **Keep disabled.** Editing the alternating 1,024-element case reached

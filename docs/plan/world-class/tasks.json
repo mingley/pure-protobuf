@@ -1193,6 +1193,46 @@
  ],
  "tasks": [
   {
+   "id": "SV-09w",
+   "title": "Recheck intact reply prefixes with current wakeups and smaller controls",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/",
+    "pbrs-grpc/src/transport/",
+    "pbrs-grpc/src/wire/send.rs",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Recheck intact reply prefixes with current wakeups and smaller controls.",
+   "accept": [
+    "Compare stock and trial servers with fixed native and Tonic clients and optimized peers. Repeat copy diagnostics, small reply controls, partial credit, ownership and cancellation. Preserve all ordinary and saturated paths."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "SV-09v"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / uploads4",
+   "evidence": []
+  },
+  {
    "id": "PK-14ag",
    "title": "Cache short packed fields for repeated generated reads",
    "lane": "PK",
@@ -1564,9 +1604,13 @@
    "relates": [
     "SV-09u"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / uploads4",
-   "evidence": []
+   "evidence": [
+    "Six focused tests and all 1,086 library tests passed. Median appends dropped roughly 79% on both payloads. With counters off the fixed native client gained 10.3% in 10/12 blocks and Tonic gained 5.9% in 8/12. Repeat against current wakeups before adoption.",
+    "docs/evidence/scheduling-20261219/intact/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10aj",
@@ -1730,9 +1774,13 @@
    "relates": [
     "UK-07ap"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / root",
-   "evidence": []
+   "evidence": [
+    "The empty header improved 17/18 first edits but slowed alternating edits in both runs and both builds. Combined transfer gained 1.985× on 64 KiB unique and slowed small slices. Disabled.",
+    "docs/evidence/scheduling-20261219/mutable/transfer/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10ai",

@@ -448,6 +448,12 @@ only five wins in eight blocks. The longer run lost 8.0% on 128 uploads.
 
 ## Reassembly with a fixed client
 
+The [intact prefix trial](intact/) requests no extra credit. On
+d8cc6f77 it reduced median appends to 31.0 MB on zeros and 29.3 MB on
+noise. In separate timings, 128 KiB replies gained 10.3% with a fixed
+native client and 5.9% with a fixed Tonic client. The trial predates
+the stream wakeup changes.
+
 The [queue probe](rejoin/) measured whether the first part of a split
 reply still occupied the tail when the second part arrived. Matching
 payloads accounted for 51.86% of copied bytes on zeros and 51.43% on

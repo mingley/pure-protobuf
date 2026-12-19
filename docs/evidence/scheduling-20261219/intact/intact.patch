@@ -1,0 +1,651 @@
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/buffer.rs b/pbrs-grpc/src/h2_backend/proto/streams/buffer.rs
+index e392ed852cd62bcadbfec6ee0d6a132ffe70df9d..036de44316d18a500d5ec8748790f718d88aa212 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/buffer.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/buffer.rs
+@@ -154,6 +154,10 @@ impl Deque {
+         buf.slab.get(idxs.head).map(|slot| &slot.value)
+     }
+
++    pub fn back_mut<'a, T>(&self, buf: &'a mut Buffer<T>) -> Option<&'a mut T> {
++        Some(&mut buf.slab[self.indices?.tail].value)
++    }
++
+     #[inline(always)]
+     pub fn push_back<T>(&mut self, buf: &mut Buffer<T>, value: T) {
+         let key = buf.slab.insert(Slot { value, next: None });
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs b/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs
+index ddd89c356935de2612a23a3d25c0c8cd4416892e..85346e38b94449ff2adb7f35e6d14ea6880b05fc 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs
+@@ -150,6 +150,36 @@ impl<B> RetiredData<B> {
+
+ // ===== impl Prioritize =====
+
++/// Only the native single-buffer writer supplies a nonzero prefix. It owns
++/// the entire allocation and the exclusive send handle throughout the wait.
++/// Match that live slice at the queue tail, never equal bytes in another
++/// allocation or an already advanced frame returned by the codec.
++fn rejoin_prefix<B: Buf>(
++    tail: Option<&mut Frame<B>>,
++    whole: &mut frame::Data<B>,
++    prefix: usize,
++) -> bool {
++    if let Some(Frame::Data(first)) = tail {
++        if !first.is_end_stream()
++            && first.stream_id() == whole.stream_id()
++            && first.payload().remaining() == prefix
++            && whole.payload().remaining() <= MAX_WINDOW_SIZE as usize
++            && whole
++                .payload()
++                .chunk()
++                .get(..prefix)
++                .is_some_and(|slice| std::ptr::eq(slice, first.payload().chunk()))
++        {
++            // Leave the old prefix in the caller's pending frame to drop
++            // after both the stream and buffer guards are gone.
++            mem::swap(first.payload_mut(), whole.payload_mut());
++            return true;
++        }
++    }
++    whole.payload_mut().advance(prefix);
++    false
++}
++
+ impl Prioritize {
+     pub fn new(
+         config: &Config,
+@@ -211,10 +241,14 @@ impl Prioritize {
+         // `schedule_send` reads through a second slab index.
+         unsafe {
+             (*sp).pending_send.push_back(buffer, frame);
+-            if (*sp).is_pending_open || (*sp).is_pending_push {
++            if !(*sp).is_send_ready() {
+                 return;
+             }
+         }
++        self.notify_queued(stream, sp, task);
++    }
++
++    fn notify_queued(&mut self, stream: &mut store::Ptr, sp: *mut Stream, task: &mut Option<Waker>) {
+         // Before the wake, so a connection poll cannot observe idle.
+         super::clear_buffer_idle(&self.buffer_idle);
+         // `push` would index this same slot again for the queued flag.
+@@ -249,7 +283,7 @@ impl Prioritize {
+     )]
+     pub fn send_data<B>(
+         &mut self,
+-        pending: &mut Option<frame::Data<B>>,
++        (pending, prefix): (&mut Option<frame::Data<B>>, usize),
+         buffer: &mut Buffer<Frame<B>>,
+         stream: &mut store::Ptr,
+         mut sp: *mut Stream,
+@@ -261,8 +295,8 @@ impl Prioritize {
+     {
+         // Validation borrows the caller's owner. Rejection or a payload
+         // callback panic leaves it there until both outer guards are gone.
+-        let frame = pending.as_ref().expect("pending DATA before acceptance");
+-        let sz = frame.payload().remaining();
++        let frame = pending.as_mut().expect("pending DATA before acceptance");
++        let sz = frame.payload().remaining() - prefix;
+
+         if sz > MAX_WINDOW_SIZE as usize {
+             return Err(UserError::PayloadTooBig);
+@@ -311,16 +345,15 @@ impl Prioritize {
+             //
+             // All rejecting checks and capacity callbacks precede transfer.
+             // Queue insertion owns the frame before any connection wake.
+-            let frame = pending.take().expect("accepted DATA still owned by caller");
+-            if (*sp).send_flow.available() > 0 || (*sp).buffered_send_data == 0 {
+-                // The stream currently has capacity to send the data frame, so
+-                // queue it up and notify the connection task.
+-                self.queue_frame(frame.into(), buffer, stream, sp, task);
+-            } else {
+-                // The stream has no capacity to send the frame now, save it but
+-                // don't notify the connection task. Once additional capacity
+-                // becomes available, the frame will be flushed.
+-                (*sp).pending_send.push_back(buffer, frame.into());
++            let slot = &mut *sp;
++            if prefix == 0 || !rejoin_prefix(slot.pending_send.back_mut(buffer), frame, prefix) {
++                let frame = pending.take().expect("accepted DATA still owned by caller");
++                slot.pending_send.push_back(buffer, frame.into());
++            }
++            if (slot.send_flow.available() > 0 || slot.buffered_send_data == 0)
++                && slot.is_send_ready()
++            {
++                self.notify_queued(stream, sp, task);
+             }
+         }
+
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/send.rs b/pbrs-grpc/src/h2_backend/proto/streams/send.rs
+index d364db5d982dd58830613f8e0952f3bf157ff991..aa42ee7fe53fca7b9c5646ca7392e88685e67e81 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/send.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/send.rs
+@@ -388,7 +388,7 @@ impl Send {
+
+     pub fn send_data<B>(
+         &mut self,
+-        frame: &mut Option<frame::Data<B>>,
++        frame: (&mut Option<frame::Data<B>>, usize),
+         buffer: &mut Buffer<Frame<B>>,
+         stream: &mut store::Ptr,
+         sp: *mut Stream,
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/streams.rs b/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
+index 92c54758e6fb7f097fd8c8004be2bb69636bbd30..a3082810e2c05e23dff6f1ed145a89e25f7a46da 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
+@@ -1875,6 +1875,18 @@ impl<B> StreamRef<B> {
+         data: B,
+         end_stream: bool,
+     ) -> Result<Result<(), crate::h2_backend::Error>, B>
++    where
++        B: Buf,
++    {
++        self.try_send_data_with_prefix(data, end_stream, 0)
++    }
++
++    pub(crate) fn try_send_data_with_prefix(
++        &mut self,
++        data: B,
++        end_stream: bool,
++        prefix: usize,
++    ) -> Result<Result<(), crate::h2_backend::Error>, B>
+     where
+         B: Buf,
+     {
+@@ -1885,7 +1897,7 @@ impl<B> StreamRef<B> {
+         let me = &mut *me;
+         let mut stream = me.store.resolve(self.opaque.key);
+         let actions = &mut me.actions;
+-        let len = data.remaining();
++        let len = data.remaining() - prefix;
+         // The buffer check, the stream id, and an end-of-stream close share
+         // one slot. The close used to look the stream up again.
+         let slot = stream.stream_ptr();
+@@ -1916,7 +1928,7 @@ impl<B> StreamRef<B> {
+         if !end_stream && len > 0 {
+             let result = {
+                 actions.send.send_data(
+-                    &mut pending_frame,
++                    (&mut pending_frame, prefix),
+                     &mut send_buffer,
+                     &mut stream,
+                     slot,
+@@ -1947,7 +1959,7 @@ impl<B> StreamRef<B> {
+             actions
+                 .send
+                 .send_data(
+-                    &mut pending_frame,
++                    (&mut pending_frame, 0),
+                     &mut send_buffer,
+                     stream,
+                     slot,
+@@ -1993,7 +2005,7 @@ impl<B> StreamRef<B> {
+             actions
+                 .send
+                 .send_data(
+-                    &mut pending_frame,
++                    (&mut pending_frame, 0),
+                     send_buffer,
+                     stream,
+                     slot,
+@@ -2247,7 +2259,7 @@ impl<B> StreamRef<B> {
+                                     ending_frame = Some(frame);
+                                     let slot = stream.stream_ptr();
+                                     actions.send.send_data(
+-                                        &mut ending_frame,
++                                        (&mut ending_frame, 0),
+                                         buffer,
+                                         stream,
+                                         slot,
+@@ -2283,7 +2295,7 @@ impl<B> StreamRef<B> {
+                                 ending_frame = Some(frame);
+                                 let slot = stream.stream_ptr();
+                                 actions.send.send_data(
+-                                    &mut ending_frame,
++                                    (&mut ending_frame, 0),
+                                     buffer,
+                                     stream,
+                                     slot,
+diff --git a/pbrs-grpc/src/h2_backend/share.rs b/pbrs-grpc/src/h2_backend/share.rs
+index 58038e68eba7663167fbb9fca25de1e1d33d8262..3b4360a4edf5b3383bfeaf2f0576bc5be502bbeb 100644
+--- a/pbrs-grpc/src/h2_backend/share.rs
++++ b/pbrs-grpc/src/h2_backend/share.rs
+@@ -355,6 +355,17 @@ impl<B: Buf> SendStream<B> {
+         self.inner.try_send_data(data, end_of_stream)
+     }
+
++    /// The native writer retained the entire contiguous owner while sending
++    /// a prefix. Only the remaining bytes need admission.
++    pub(crate) fn try_send_remainder(
++        &mut self,
++        whole: B,
++        prefix: usize,
++    ) -> Result<Result<(), crate::h2_backend::Error>, B> {
++        assert!((1..whole.remaining()).contains(&prefix));
++        self.inner.try_send_data_with_prefix(whole, false, prefix)
++    }
++
+     /// Sends trailers to the remote peer.
+     ///
+     /// Sending trailers implicitly closes the send stream. Once the send stream
+diff --git a/pbrs-grpc/src/transport/h2.rs b/pbrs-grpc/src/transport/h2.rs
+index f19e014eacd7a9c276ed9bc46e4694c649167923..5227d8b703a9a51a2fcde9ed2fc07e12283810a6 100644
+--- a/pbrs-grpc/src/transport/h2.rs
++++ b/pbrs-grpc/src/transport/h2.rs
+@@ -354,6 +354,19 @@ enum DataBuf {
+     Pair(Box<Chain<Bytes, Bytes>>),
+ }
+
++impl DataBuf {
++    #[expect(
++        clippy::unreachable,
++        reason = "the backend returns the same DATA variant on refusal"
++    )]
++    fn into_single(self) -> Bytes {
++        match self {
++            Self::Single(bytes) => bytes,
++            Self::Pair(_) => unreachable!("rejected DATA returned its original buffer"),
++        }
++    }
++}
++
+ impl fmt::Debug for DataBuf {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+         f.debug_struct("DataBuf")
+@@ -405,6 +418,19 @@ impl SendStream {
+         self.0.capacity_and_limit()
+     }
+
++    /// Admit only the suffix of one nonterminal, contiguous DATA payload.
++    /// The caller still owns the original bytes across a refused admission.
++    pub(crate) fn try_send_remainder(
++        &mut self,
++        whole: Bytes,
++        prefix: usize,
++    ) -> Result<Result<(), Error>, Bytes> {
++        self.0
++            .try_send_remainder(DataBuf::Single(whole), prefix)
++            .map(|result| result.map_err(Error))
++            .map_err(DataBuf::into_single)
++    }
++
+     #[expect(
+         clippy::unreachable,
+         reason = "the backend returns the same DATA variant on refusal"
+@@ -449,10 +475,6 @@ impl super::SendStream for SendStream {
+             .map_err(Error)
+     }
+
+-    #[expect(
+-        clippy::unreachable,
+-        reason = "the backend returns the same DATA variant on refusal"
+-    )]
+     fn try_send_data(
+         &mut self,
+         data: Bytes,
+@@ -461,10 +483,7 @@ impl super::SendStream for SendStream {
+         self.0
+             .try_send_data(DataBuf::Single(data), end_of_stream)
+             .map(|result| result.map_err(Error))
+-            .map_err(|data| match data {
+-                DataBuf::Single(bytes) => bytes,
+-                DataBuf::Pair(_) => unreachable!("rejected DATA returned its original buffer"),
+-            })
++            .map_err(DataBuf::into_single)
+     }
+
+     fn send_trailers(&mut self, trailers: HeaderMap) -> Result<(), Error> {
+diff --git a/pbrs-grpc/src/transport/h2/deadline_response_tests.rs b/pbrs-grpc/src/transport/h2/deadline_response_tests.rs
+index d97e9d6e8127e752df391c8132c0d4dd089aaa5e..ae75388ed1535bac1b7d83344a387d5445b4976d 100644
+--- a/pbrs-grpc/src/transport/h2/deadline_response_tests.rs
++++ b/pbrs-grpc/src/transport/h2/deadline_response_tests.rs
+@@ -483,6 +483,218 @@ async fn buffered_data_wakes_a_capacity_waiter_after_unlock() {
+     peer.recover().await;
+ }
+
++#[tokio::test(flavor = "current_thread")]
++async fn intact_prefix_joins_only_the_exact_queued_slice_and_charges_once() {
++    let mut peer = Peer::with_send_buffer(64, 10).await;
++    for same_owner in [true, false] {
++        let (response, mut respond) = peer.open().await;
++        let mut send = respond.send_response(headers(None), false).unwrap();
++        let whole = Bytes::copy_from_slice(b"abcdefghij");
++        let prefix = if same_owner {
++            whole.slice(..7)
++        } else {
++            Bytes::copy_from_slice(b"abcdefg")
++        };
++        send.reserve_capacity(16);
++        send.send_data(prefix, false).unwrap();
++        assert_eq!(send.capacity(), 3);
++        send.try_send_remainder(whole, 7).unwrap().unwrap();
++        assert_eq!(send.capacity(), 0);
++        assert!(send.try_send_data(Bytes::from_static(b"x"), false).is_err());
++        send.send_trailers(trailers("0")).unwrap();
++
++        let mut body = bounded(response).await.unwrap().into_body();
++        let first = bounded(body.data()).await.unwrap().unwrap();
++        if same_owner {
++            assert_eq!(first.as_ref(), b"abcdefghij");
++        } else {
++            assert_eq!(first.as_ref(), b"abcdefg");
++            assert_eq!(
++                bounded(body.data()).await.unwrap().unwrap().as_ref(),
++                b"hij"
++            );
++        }
++        assert!(bounded(body.data()).await.is_none());
++        assert_eq!(
++            bounded(body.trailers()).await.unwrap().unwrap()["grpc-status"],
++            "0"
++        );
++    }
++    peer.recover().await;
++}
++
++#[tokio::test(flavor = "current_thread")]
++async fn intact_prefix_refusal_and_partial_drain_never_replay_bytes() {
++    let mut peer = Peer::with_send_buffer(2, 10).await;
++    let (response, mut respond) = peer.open().await;
++    let mut send = respond.send_response(headers(None), false).unwrap();
++    let whole = Bytes::copy_from_slice(b"abcdefghij");
++    let address = whole.as_ptr();
++    send.send_data(Bytes::from_static(b"!"), false).unwrap();
++    send.send_data(whole.slice(..7), false).unwrap();
++    let whole = send.try_send_remainder(whole, 7).unwrap_err();
++    assert_eq!(whole.as_ptr(), address);
++    assert_eq!(whole.as_ref(), b"abcdefghij");
++
++    // The first two frames exhaust the peer window. The prefix's remaining
++    // six bytes may be back in the queue, but can no longer be replaced.
++    let mut body = bounded(response).await.unwrap().into_body();
++    for first in [b"!", b"a"] {
++        assert_eq!(bounded(body.data()).await.unwrap().unwrap().as_ref(), first);
++    }
++    send.try_send_remainder(whole, 7).unwrap().unwrap();
++    send.send_data(Bytes::from_static(b"."), true).unwrap();
++    body.flow_control().release_capacity(2).unwrap();
++    let mut bytes = Vec::new();
++    while let Some(chunk) = bounded(body.data()).await {
++        let chunk = chunk.unwrap();
++        assert!(chunk.len() <= 2);
++        bytes.extend_from_slice(&chunk);
++        body.flow_control().release_capacity(chunk.len()).unwrap();
++    }
++    assert_eq!(bytes, b"bcdefghij.");
++    assert!(body.is_end_stream());
++    peer.recover().await;
++}
++
++#[tokio::test(flavor = "current_thread")]
++async fn intact_prefix_resumes_on_first_capacity_wake_and_spends_even_one_byte() {
++    // Poll the writer *at* its capacity wake, before the driver can stage the
++    // queued prefix. No scheduler race is necessary to exercise a real join.
++    struct Inline<F>(Mutex<Pin<Box<F>>>);
++    impl<F: Future<Output = ()> + Send + 'static> Wake for Inline<F> {
++        fn wake(self: Arc<Self>) {
++            let waker = Waker::from(Arc::clone(&self));
++            let _progress = self
++                .0
++                .lock()
++                .unwrap()
++                .as_mut()
++                .poll(&mut Context::from_waker(&waker));
++        }
++    }
++
++    let mut peer = Peer::with_send_buffer(64, 10).await;
++    for tiny_grant in [false, true] {
++        let (response, mut respond) = peer.open().await;
++        let mut send = respond.send_response(headers(None), false).unwrap();
++        let sentinels: &[&[u8]] = if tiny_grant {
++            &[b"a", b"bc"]
++        } else {
++            &[b"abc"]
++        };
++        for bytes in sentinels {
++            send.send_data(Bytes::from_static(bytes), false).unwrap();
++        }
++        let writer = Arc::new(Inline(Mutex::new(Box::pin(async move {
++            let frame = crate::wire::SegFrame::single(Bytes::from_static(b"\0\0\0\0\x05hello"));
++            crate::wire::send_frame(&mut send, frame, false, 10)
++                .await
++                .unwrap();
++            send.send_trailers(trailers("0")).unwrap();
++        }))));
++        let waker = Waker::from(Arc::clone(&writer));
++        assert!(
++            writer
++                .0
++                .lock()
++                .unwrap()
++                .as_mut()
++                .poll(&mut Context::from_waker(&waker))
++                .is_pending()
++        );
++
++        let expected: &[&[u8]] = if tiny_grant {
++            &[b"\0\0\0\0\x05he", b"l", b"lo"]
++        } else {
++            &[b"\0\0\0\0\x05hello"]
++        };
++        let mut body = bounded(response).await.unwrap().into_body();
++        for bytes in sentinels.iter().chain(expected) {
++            assert_eq!(
++                bounded(body.data()).await.unwrap().unwrap().as_ref(),
++                *bytes
++            );
++        }
++        assert!(bounded(body.data()).await.is_none());
++        assert_eq!(
++            bounded(body.trailers()).await.unwrap().unwrap()["grpc-status"],
++            "0"
++        );
++    }
++    peer.recover().await;
++}
++
++#[tokio::test(flavor = "current_thread")]
++async fn intact_prefix_obeys_peer_frame_limit_and_releases_owner_after_unlock() {
++    let mut peer = Peer::new(65_535).await;
++    let (response, mut respond) = peer.open().await;
++    let send = Arc::new(Mutex::new(
++        respond.send_response(headers(None), false).unwrap(),
++    ));
++    let probe = NormalSuccessProbe::new(Arc::clone(&send));
++    let expected: Vec<_> = (0..=255_u8).cycle().take(22_000).collect();
++    let whole = Bytes::from_owner(NormalSuccessBody {
++        bytes: expected.clone(),
++        probe: Arc::clone(&probe),
++    });
++    {
++        let mut send = send.lock().unwrap();
++        send.send_data(whole.slice(..500), false).unwrap();
++        send.try_send_remainder(whole, 500).unwrap().unwrap();
++        send.send_trailers(trailers("0")).unwrap();
++    }
++    let mut body = bounded(response).await.unwrap().into_body();
++    let (first, last) = expected.split_at(16_384);
++    for bytes in [first, last] {
++        assert_eq!(bounded(body.data()).await.unwrap().unwrap().as_ref(), bytes);
++    }
++    assert!(bounded(body.data()).await.is_none());
++    assert_eq!(
++        bounded(body.trailers()).await.unwrap().unwrap()["grpc-status"],
++        "0"
++    );
++    probe.finish_worker().await;
++    assert_eq!(probe.observed.load(Ordering::Acquire), 1);
++    peer.recover().await;
++}
++
++#[tokio::test(flavor = "current_thread")]
++async fn intact_prefix_blocked_send_makes_progress_before_cancellation() {
++    let mut peer = Peer::with_send_buffer(64, 10).await;
++    let (response, mut respond) = peer.open().await;
++    let mut send = respond.send_response(headers(None), false).unwrap();
++    send.send_data(Bytes::from_static(b"abc"), false).unwrap();
++    {
++        let frame = crate::wire::SegFrame::single(Bytes::from_static(b"\0\0\0\0\x05hello"));
++        let mut blocked = std::pin::pin!(crate::wire::send_frame(&mut send, frame, false, 10));
++        assert!(
++            blocked
++                .as_mut()
++                .poll(&mut Context::from_waker(Waker::noop()))
++                .is_pending()
++        );
++    }
++    // The cancelled future has admitted seven bytes. Never hold the first
++    // grant waiting for the entire message or append the unadmitted suffix.
++    send.send_trailers(trailers("4")).unwrap();
++    let mut body = bounded(response).await.unwrap().into_body();
++    assert_eq!(
++        bounded(body.data()).await.unwrap().unwrap().as_ref(),
++        b"abc"
++    );
++    assert_eq!(
++        bounded(body.data()).await.unwrap().unwrap().as_ref(),
++        b"\0\0\0\0\x05he"
++    );
++    assert!(bounded(body.data()).await.is_none());
++    assert_eq!(
++        bounded(body.trailers()).await.unwrap().unwrap()["grpc-status"],
++        "4"
++    );
++    peer.recover().await;
++}
++
+ #[tokio::test(flavor = "current_thread")]
+ async fn buffered_data_uses_the_connections_actual_limit() {
+     let mut peer = Peer::with_send_buffer(64, 4).await;
+diff --git a/pbrs-grpc/src/wire/send.rs b/pbrs-grpc/src/wire/send.rs
+index b0d86f70266ee8e42e6689314321a3fb32fc9a1c..428c8b1d30481c35c8b74495a296e3eb0857eece 100644
+--- a/pbrs-grpc/src/wire/send.rs
++++ b/pbrs-grpc/src/wire/send.rs
+@@ -12,7 +12,7 @@ use crate::status::{Code, Pushback, Status};
+ use crate::transport::{Reason, SendResponse, SendStream, h2 as backend};
+ use base64::Engine;
+ use base64::engine::general_purpose::STANDARD_NO_PAD;
+-use bytes::Bytes;
++use bytes::{Buf, Bytes};
+ #[cfg(test)]
+ use futures_util::future::Either;
+ use http::{HeaderMap, HeaderValue, Response, StatusCode};
+@@ -57,11 +57,21 @@ pub(crate) async fn wait_capacity(
+ /// Try the entire write first. If the local queue is full, make
+ /// progress with as little as one byte of peer credit.
+ /// `Bytes` slices share the original allocation.
+-pub(crate) async fn send_bytes(
++pub(crate) fn send_bytes(
++    send: &mut backend::SendStream,
++    frame: Bytes,
++    end: bool,
++    send_buffer: usize,
++) -> impl Future<Output = Result<(), Status>> {
++    send_segment(send, frame, end, send_buffer, false)
++}
++
++async fn send_segment(
+     send: &mut backend::SendStream,
+     mut frame: Bytes,
+     end: bool,
+     send_buffer: usize,
++    mut can_rejoin: bool,
+ ) -> Result<(), Status> {
+     if send_buffer == 0 {
+         return Err(zero_send_buffer());
+@@ -69,22 +79,52 @@ pub(crate) async fn send_bytes(
+     if frame.is_empty() {
+         return send.send_data(frame, end).map_err(Status::from_h2_send);
+     }
++    let mut prefix = 0;
+     while !frame.is_empty() {
+         // Buffer space and peer credit are different limits. Keep the small
+         // write synchronous while space remains; a paused peer must still
+         // stop production when the configured buffer is full.
+         if frame.len() <= send_buffer {
+-            match send.try_send_data(frame, end) {
++            let admission = if prefix == 0 {
++                send.try_send_data(frame, end)
++            } else {
++                send.try_send_remainder(frame, prefix)
++            };
++            match admission {
+                 Ok(result) => return result.map_err(Status::from_h2_send),
+                 Err(unsent) => frame = unsent,
+             }
+         }
+-        let wanted = frame.len().min(send_buffer);
++        let remaining = frame.len() - prefix;
++        let wanted = remaining.min(send_buffer);
+         // Only this writer fills the queue. SETTINGS can shrink the peer
+         // window after the check, but the driver still applies the current
+         // window when it stages DATA. Avoid locking again for a second sample.
+         let n = wanted.min(wait_capacity(send, wanted).await?);
+-        let last = n == frame.len();
++        let last = n == remaining;
++        if prefix != 0 {
++            if last {
++                // This grant covers the entire suffix. Retry bounded admission
++                // with its original owner, even if the driver has moved on.
++                continue;
++            }
++            // A second split loses the opportunity. Spend this grant now.
++            frame.advance(prefix);
++            prefix = 0;
++        }
++        if std::mem::take(&mut can_rejoin)
++            && !last
++            && frame.len() <= send_buffer
++            && n > crate::codec::HEADER_LEN
++            && is_single_message(&frame, frame.len())
++        {
++            // Keep the original view instead of a split tail. Either way the
++            // queue and this future hold one reference apiece.
++            send.send_data(frame.slice(..n), false)
++                .map_err(Status::from_h2_send)?;
++            prefix = n;
++            continue;
++        }
+         // Advance the retained tail in place. Two slices would clone its
+         // shared owner twice and then immediately release the old tail.
+         send.send_data(frame.split_to(n), end && last)
+@@ -164,7 +204,7 @@ pub(crate) async fn send_frame(
+     }
+     for (i, seg) in segments.enumerate() {
+         let last = i + 1 == total;
+-        send_bytes(send, seg, end && last, send_buffer).await?;
++        send_segment(send, seg, end && last, send_buffer, total == 1 && !end).await?;
+     }
+     Ok(())
+ }
+@@ -178,7 +218,12 @@ fn is_large_message_pair(prefix: &[u8], payload_len: usize, len: usize) -> bool
+     {
+         return false;
+     }
+-    let Some([0, a, b, c, d]) = prefix
++    prefix.first() == Some(&0) && is_single_message(prefix, len)
++}
++
++// A single segment can contain a batch of messages.
++fn is_single_message(prefix: &[u8], len: usize) -> bool {
++    let Some([0 | 1, a, b, c, d]) = prefix
+         .first_chunk::<{ crate::codec::HEADER_LEN }>()
+         .copied()
+     else {
+@@ -189,6 +234,15 @@ fn is_large_message_pair(prefix: &[u8], payload_len: usize, len: usize) -> bool
+         .is_ok_and(|message_len| message_len.checked_add(crate::codec::HEADER_LEN) == Some(len))
+ }
+
++#[test]
++fn intact_prefix_only_applies_to_one_complete_envelope() {
++    assert!(is_single_message(b"\0\0\0\0\x02ok", 7));
++    assert!(is_single_message(b"\x01\0\0\0\x02ok", 7));
++    assert!(!is_single_message(b"\0\0\0\0\0\0\0\0\0\0", 10));
++    assert!(!is_single_message(b"\x02\0\0\0\x02ok", 7));
++    assert!(!is_single_message(b"\0\0\0", 3));
++}
++
+ #[test]
+ fn two_piece_data_only_groups_one_complete_message_under_the_frame_limit() {
+     let max = crate::config::DEFAULT_MAX_FRAME_SIZE as usize;
