@@ -1238,6 +1238,47 @@
    ]
   },
   {
+   "id": "UK-12k",
+   "title": "Detect verified registrations of compiled unchecked extensions",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/runtime/",
+    "tests/rust_out_conformance/",
+    "src/codegen/",
+    "docs/upb.md",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md",
+    "docs/unsafe-invariants.md",
+    "docs/status.md",
+    "src/lib.rs"
+   ],
+   "deliverable": "Keep unchecked extensions distinct from undeclared tags in generated metadata. Reject a contradictory verified registration before modifying the registry.",
+   "accept": [
+    "Demonstrate the reverse conflict with a failing test. Check both manual and pool registration, nested hosts, undeclared tags and legacy tables. Keep existing prepared inputs supported. Confirm compiled validation, unknown-field round trips and the five v35.1 profiles."
+   ],
+   "checks": [
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "F1"
+   ],
+   "relates": [
+    "UK-12j"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / ext6",
+   "evidence": []
+  },
+  {
    "id": "UK-12j",
    "title": "Compare compiled extension checks with explicit runtime declarations",
    "lane": "UK",
@@ -1446,13 +1487,14 @@
    "relates": [
     "RX-10av"
    ],
-   "status": "pending",
+   "status": "in_progress",
    "evidence": [
     "The wider wakeup patch passed 1,119 library tests. A separate manual schedule lets 32 younger requests overtake a caller polled every cycle. The six-poll fallback bounds the number of driver polls before a broadcast. The wait bound remains open. The patch remains disabled.",
     "docs/evidence/scheduling-20261219/readers/probes/README.md",
     "6d02173e with the demand-triggered fallback. All 1,123 library tests passed, including driver migration during write backpressure. A new schedule reproduced 32 overtakes by polling a challenging caller again before the original waiter. The experiment remains disabled. No upper bound on the number of lost slots has been established.",
     "docs/evidence/scheduling-20261219/readers/challenge/README.md"
-   ]
+   ],
+   "implementer": "Codex / scans"
   },
   {
    "id": "RX-10az",
@@ -16507,7 +16549,7 @@
     "UK-07ag",
     "UK-07ah"
    ],
-   "status": "pending",
+   "status": "in_progress",
    "evidence": [
     "8839b7a0 · bash bench/kernel.sh with b9cba930c · traverse mixed-length payload ranges once per field. See docs/benchmarks/README.md#google-wire-kernel.",
     "6f40bae6 · bash bench/kernel.sh with b9cba930c and paired FASTTABLE controls. Rebuilt fixed records reduce parse allocations and speed up encoding. Mutable trees, scans and first edits of a singleton trail C upb. See docs/benchmarks/running.md#google-wire-kernel.",
@@ -16517,7 +16559,8 @@
     "7ea52a97 with 6d02173e as the baseline. Three disabled mixed-array clone patches passed native and strict Miri checks. Eight ordered blocks per allocator against C FASTTABLE and a repeated Rust control. The third patch took 6.65 us vs 28.73 for 1,024 half-edited values on glibc, 1.73 vs 1.40 after one edit. Every parse and edit comparison lost to C. The measured CPU cost includes allocation and drop together. Isolate allocator time and cover clustered edits around the cutoff.",
     "docs/evidence/kernel-short-owners/README.md",
     "docs/evidence/kernel-short-owners/prefilter.md"
-   ]
+   ],
+   "implementer": "Codex / mutable5"
   },
   {
    "id": "UK-07e",
