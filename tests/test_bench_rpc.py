@@ -21,6 +21,21 @@ class BenchmarkTables(unittest.TestCase):
             ["values", "read_all", "8.0", "4.0", "10.0", "1/3", "0.75×", "2.00×", "2.67×"],
         ])
 
+    def test_fixed_server_uses_paired_rates_and_counts_strict_wins(self):
+        rows = run_path(str(Path(__file__).resolve().parents[1] / "bench/tables.py"))["rpc_rows"]
+        key = ("unary", 1)
+        blocks = {}
+        names = ("native", "tonic", "before")
+        for i, rates in enumerate([(20, 20, 40), (30, 10, 60), (40, 80, 10)]):
+            blocks[i] = {
+                (client, "tonic"): dict(rpc_s=rate, calls=2000, client_cpu_s=0.02,
+                                        p50_ns=1500, p99_ns=7000, first_p99_ns=6000)
+                for client, rate in zip(names, rates, strict=True)
+            }
+        row, = rows({key: blocks}, [key], names, "client", True)
+        self.assertEqual(row, ["unary × 1", "30", "20", "40", "1.000× · 1/3", "0.500× · 1/3",
+                               "10.0 / 10.0", "1.5 / 1.5", "—", "—"])
+
 
 class CopyMeasurements(unittest.TestCase):
     def setUp(self):

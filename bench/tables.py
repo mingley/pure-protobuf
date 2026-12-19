@@ -195,16 +195,25 @@ def rpc_rows(data, keys, names, side, first):
             pair = ("tonic" if side == "server" else name, "tonic" if side == "client" else name)
             runs[name] = [arm[pair] for arm in data[key].values()]
         rates = [f"{median(float(r['rpc_s']) for r in runs[name]):,.0f}" for name in names]
-        speed = median(float(a["rpc_s"]) / float(b["rpc_s"]) for a, b in zip(runs["native"], runs["tonic"], strict=True))
+        comparisons = []
+        for peer in names[1:]:
+            ratios = [float(a["rpc_s"]) / float(b["rpc_s"])
+                      for a, b in zip(runs["native"], runs[peer], strict=True)]
+            wins = sum(r > 1 for r in ratios)
+            comparisons.append(f"{median(ratios):.3f}× · {wins}/{len(ratios)}")
         endpoints = ("client", "server") if side == "pair" else (side,)
-        tails, costs = [], []
+        latency, costs = [], []
         for name in names[:2]:
             cost = median(sum(float(r[s + "_cpu_s"]) for s in endpoints) * 1e6 / int(r["calls"]) for r in runs[name])
             costs.append(f"{cost:.1f}")
-        for field in (["p99_ns", "first_p99_ns"] if first else ["p99_ns"]):
+        fields = ["p50_ns", "p99_ns"]
+        if first:
+            fields.append("first_p99_ns")
+        for field in fields:
             values = [median(int(r[field]) for r in runs[name]) / 1000 for name in names[:2]]
-            tails.append(" / ".join(f"{v:,.1f}" for v in values) if int(runs["native"][0]["calls"]) >= 10000 else "—")
-        yield [f"{key[0]} × {key[1]}", *rates, f"{speed:.2f}×", " / ".join(costs), *tails]
+            enough = field == "p50_ns" or int(runs["native"][0]["calls"]) >= 10000
+            latency.append(" / ".join(f"{v:,.1f}" for v in values) if enough else "—")
+        yield [f"{key[0]} × {key[1]}", *rates, *comparisons, " / ".join(costs), *latency]
 
 
 def rpc(args):
@@ -254,7 +263,8 @@ def rpc(args):
     print(f"Native codec · {codecs['native']}   Tonic codec · {codecs['tonic']}")
     for side in ("client", "server", "pair"):
         print(f"\n### {side.capitalize()}\n")
-        table(["Work", *names, "pbrs-grpc ÷ Tonic", "CPU µs", "p99 µs", *(["First p99 µs"] if first else [])],
+        table(["Work", *names, *(f"vs {n.title()}" for n in names[1:]),
+               "CPU µs", "p50 µs", "p99 µs", *(["First p99 µs"] if first else [])],
               rpc_rows(data, keys, names, side, first))
 
 
