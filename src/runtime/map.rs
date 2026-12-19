@@ -144,7 +144,8 @@ fn compact(entries: &mut Vec<Entry>, mut release: impl FnMut(FieldKind)) -> Opti
 pub struct MapStorage {
     items: Vec<Entry>,
     index: Option<KeyIndex>,
-    slots: OnceLock<SharedSlots<Entry>>,
+    // Keep the lock out of the arena's inline child until raw access.
+    slots: OnceLock<Box<SharedSlots<Entry>>>,
 }
 
 impl From<Vec<Entry>> for MapStorage {
@@ -152,7 +153,7 @@ impl From<Vec<Entry>> for MapStorage {
         Self {
             items: Vec::new(),
             index: None,
-            slots: OnceLock::from(SharedSlots::from(items)),
+            slots: OnceLock::from(Box::new(SharedSlots::from(items))),
         }
     }
 }
@@ -171,7 +172,8 @@ impl MapStorage {
     }
 
     fn slots(&self) -> &SharedSlots<Entry> {
-        self.slots.get_or_init(|| self.items.clone().into())
+        self.slots
+            .get_or_init(|| Box::new(self.items.clone().into()))
     }
 
     pub fn borrow(&self) -> RwLockReadGuard<'_, Vec<Entry>> {
@@ -226,7 +228,7 @@ impl MapStorage {
 
     pub(crate) fn clear(&self) {
         self.slots
-            .get_or_init(|| Vec::new().into())
+            .get_or_init(|| Box::new(Vec::new().into()))
             .borrow_mut()
             .clear();
     }

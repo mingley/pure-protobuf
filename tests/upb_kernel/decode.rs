@@ -402,16 +402,22 @@ fn many_map_keys_and_duplicate_keys_keep_only_the_final_values() {
 
 #[test]
 fn map_normalization_also_finishes_after_wire_errors() {
-    let mut bytes = [entry(&[&[8, 33]]), entry(&[&[8, 11, 16, 22]])].concat();
-    bytes.push(0);
-    let mut message = Fixture::default();
-    assert!(
-        message
-            .merge_from_bytes_dont_enforce_required(&bytes)
-            .is_err()
-    );
-    assert_eq!(integer(map_value(&message.root), 0), 11);
-    message.merge_from_bytes(&[]).unwrap();
+    // A bad outer tag, a truncated map payload and an incomplete key.
+    // Exercise both a fresh map and a merge into existing entries.
+    for tail in [&[0][..], &[42, 4, 8], &[42, 2, 8, 128]] {
+        let mut message = Fixture::default();
+        for value in [11, 55] {
+            let mut bytes = [entry(&[&[8, 33]]), entry(&[&[8, value, 16, 22]])].concat();
+            bytes.extend_from_slice(tail);
+            assert!(
+                message
+                    .merge_from_bytes_dont_enforce_required(&bytes)
+                    .is_err()
+            );
+            assert_eq!(integer(map_value(&message.root), 0), i32::from(value));
+            message.merge_from_bytes(&[]).unwrap();
+        }
+    }
 }
 #[test]
 fn ancestor_fragments_can_complete_required_descendants() {
