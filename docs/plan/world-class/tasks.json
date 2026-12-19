@@ -1193,6 +1193,45 @@
  ],
  "tasks": [
   {
+   "id": "RX-10ae",
+   "title": "Wake connection drivers after stream and connection handles retire",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/proto/streams/streams.rs",
+    "pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Wake connection drivers after stream and connection handles retire.",
+   "accept": [
+    "Exercise the final idle connection handle, last closed stream and implicit reset. The original driver is notified once after unlocking. Keep preexisting pending-open and capacity notifications and rearming semantics."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "SV-09s"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / root",
+   "evidence": []
+  },
+  {
    "id": "RX-10ad",
    "title": "Separate per-connection scheduling from endpoint worker count",
    "lane": "RX",
@@ -1369,6 +1408,7 @@
    "write": [
     "src/packed/",
     "src/packed.rs",
+    "src/wire.rs",
     "src/decode/",
     "src/encoding/",
     "bench/",
