@@ -24,6 +24,14 @@ const SCHEMAS: &[(&str, &str)] = &[
         "test_messages_proto2_editions_rust_proto",
         "editions/golden/test_messages_proto2_editions.proto",
     ),
+    // Keep imported files before their first user, as in --include_imports.
+    ("wkt_any", "google/protobuf/any.proto"),
+    ("wkt_duration", "google/protobuf/duration.proto"),
+    ("wkt_empty", "google/protobuf/empty.proto"),
+    ("wkt_field_mask", "google/protobuf/field_mask.proto"),
+    ("wkt_struct", "google/protobuf/struct.proto"),
+    ("wkt_timestamp", "google/protobuf/timestamp.proto"),
+    ("wkt_wrappers", "google/protobuf/wrappers.proto"),
     (
         "test_messages_proto3_editions_rust_proto",
         "editions/golden/test_messages_proto3_editions.proto",
@@ -36,13 +44,6 @@ const SCHEMAS: &[(&str, &str)] = &[
         "test_messages_proto3_rust_proto",
         "google/protobuf/test_messages_proto3.proto",
     ),
-    ("wkt_any", "google/protobuf/any.proto"),
-    ("wkt_duration", "google/protobuf/duration.proto"),
-    ("wkt_empty", "google/protobuf/empty.proto"),
-    ("wkt_field_mask", "google/protobuf/field_mask.proto"),
-    ("wkt_struct", "google/protobuf/struct.proto"),
-    ("wkt_timestamp", "google/protobuf/timestamp.proto"),
-    ("wkt_wrappers", "google/protobuf/wrappers.proto"),
 ];
 
 fn main() {
@@ -61,6 +62,8 @@ fn main() {
     fs::write(&mapping, entries).unwrap();
 
     let mut modules = String::new();
+    #[cfg(feature = "registered-extensions")]
+    let mut schemas = Vec::new();
     #[cfg(feature = "embedded-extensions")]
     let mut descriptors = String::new();
     for &(module, file) in SCHEMAS {
@@ -73,7 +76,12 @@ fn main() {
         println!("cargo:rerun-if-changed={}", input.display());
         let dest = out.join("bindings").join(module);
         fs::create_dir_all(&dest).unwrap();
-        let status = Command::new(&protoc)
+        let mut command = Command::new(&protoc);
+        #[cfg(feature = "registered-extensions")]
+        command
+            .arg("--descriptor_set_out")
+            .arg(dest.join("schema.fds"));
+        let status = command
             .arg("-I")
             .arg(src)
             .arg("-I")
@@ -87,6 +95,12 @@ fn main() {
             .status()
             .expect("cannot run pinned protoc");
         assert!(status.success(), "protoc failed on {file}");
+        // Each FileDescriptorSet contributes one repeated file field. Every
+        // import has its own module, so including imports here would duplicate
+        // them. Concatenation preserves the exact descriptors of the bindings.
+        #[cfg(feature = "registered-extensions")]
+        #[expect(clippy::disallowed_methods, reason = "synchronous Cargo build script")]
+        schemas.extend(fs::read(dest.join("schema.fds")).unwrap());
         #[cfg(not(feature = "registered-extensions"))]
         rust_out::prepare_rust_out(&dest).expect("prepare Rust proxies");
         let entry = dest.join(file).with_file_name("generated.rs");
@@ -112,35 +126,22 @@ fn main() {
     #[cfg(any(feature = "registered-extensions", feature = "embedded-extensions"))]
     add_policy_fixture(&mut modules, &out, Path::new(&protoc));
     #[cfg(feature = "registered-extensions")]
-    add_extension_policies(&mut modules, upstream, &out, Path::new(&protoc));
+    {
+        let pool = protobuf::DescriptorPool::from_file_descriptor_set(&schemas).unwrap();
+        for &(_, file) in SCHEMAS {
+            assert!(
+                pool.get_file(file).is_some(),
+                "missing descriptor for {file}"
+            );
+        }
+        protobuf::codegen::prepare_rust_out_with_extensions(out.join("bindings"), &pool).unwrap();
+        #[expect(clippy::disallowed_methods, reason = "synchronous Cargo build script")]
+        fs::write(out.join("schemas.fds"), &schemas).unwrap();
+        #[cfg(feature = "formats")]
+        add_format_handlers(&mut modules, &pool);
+    }
     #[expect(clippy::disallowed_methods, reason = "synchronous Cargo build script")]
     fs::write(out.join("modules.rs"), modules).unwrap();
-}
-
-// Public rust_out emits extension declarations in the serialized file
-// descriptor only. Bind their UTF-8 policies to the same generated Rust types.
-// The stock build does not enable this companion or depend on reflection.
-#[cfg(feature = "registered-extensions")]
-fn add_extension_policies(_modules: &mut String, upstream: &Path, out: &Path, protoc: &Path) {
-    let file = out.join("schemas.fds");
-    let status = Command::new(protoc)
-        .arg("-I")
-        .arg(upstream.join("src"))
-        .arg("-I")
-        .arg(upstream)
-        .arg("--include_imports")
-        .arg("--descriptor_set_out")
-        .arg(&file)
-        .args(SCHEMAS.iter().map(|(_, schema)| schema))
-        .status()
-        .unwrap();
-    assert!(status.success(), "cannot read conformance descriptors");
-    #[expect(clippy::disallowed_methods, reason = "synchronous Cargo build script")]
-    let pool =
-        protobuf::DescriptorPool::from_file_descriptor_set(&fs::read(file).unwrap()).unwrap();
-    protobuf::codegen::prepare_rust_out_with_extensions(out.join("bindings"), &pool).unwrap();
-    #[cfg(feature = "formats")]
-    add_format_handlers(_modules, &pool);
 }
 
 // Public rust_out emits no full-name trait. Provide it alongside each
