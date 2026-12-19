@@ -406,25 +406,24 @@ impl Counts {
         cx: &std::task::Context<'_>,
         waiter: &mut Option<std::sync::Arc<atomic_waker::AtomicWaker>>,
     ) {
-        // AtomicWaker::register drops a displaced task immediately. Take it
-        // first so its destructor runs after unlocking. Capacity changes use
-        // the same engine lock and cannot race the new registration.
-        if let Some(old) = waiter.as_deref().and_then(atomic_waker::AtomicWaker::take) {
-            self.wakes.enqueue(Callback::Release(old));
-        }
+        // Each future belongs to one connection. Only the drain below can
+        // consume its registration, under this same lock. A displaced task
+        // therefore proves the weak slot is still queued. Release it after
+        // unlocking, even if the future moved to a different task.
+        let old = waiter.as_deref().and_then(atomic_waker::AtomicWaker::take);
         let waiter =
             waiter.get_or_insert_with(|| std::sync::Arc::new(atomic_waker::AtomicWaker::new()));
-        waiter.register(cx.waker());
-        self.send_capacity_waiters
-            .retain(|old| old.strong_count() > 0);
-        if !self
-            .send_capacity_waiters
-            .iter()
-            .any(|old| old.as_ptr() == std::sync::Arc::as_ptr(waiter))
-        {
+        if let Some(old) = old {
+            self.wakes.enqueue(Callback::Release(old));
+        } else {
+            // Purge cancellations before each insertion, so repolls cannot
+            // grow the list and dead slots cannot accumulate across bursts.
+            self.send_capacity_waiters
+                .retain(|old| old.strong_count() > 0);
             self.send_capacity_waiters
                 .push(std::sync::Arc::downgrade(waiter));
         }
+        waiter.register(cx.waker());
     }
 
     // Multiple streams can close in one poll. Consume each registration
@@ -739,6 +738,47 @@ mod tests {
         batch.run();
         assert_eq!(task.0.load(Ordering::Relaxed), 1);
         assert_eq!(Arc::strong_count(&task), 2);
+    }
+
+    #[test]
+    fn admission_waiters_repoll_cancel_and_requeue_once_per_round() {
+        use std::sync::atomic::AtomicUsize;
+
+        struct Task(AtomicUsize);
+        impl std::task::Wake for Task {
+            fn wake(self: Arc<Self>) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        let mut counts = counts();
+        let task = Arc::new(Task(AtomicUsize::new(0)));
+        let waker = Waker::from(task.clone());
+        let cx = Context::from_waker(&waker);
+        let mut slots = vec![None; 64];
+        for round in 1..=3 {
+            for _ in 0..3 {
+                for slot in &mut slots {
+                    counts.wait_send_capacity(&cx, slot);
+                    std::mem::take(&mut counts.wakes).run();
+                }
+                assert_eq!(counts.send_capacity_waiters.len(), slots.len());
+            }
+            for slot in &mut slots[1..] {
+                *slot = None;
+            }
+            assert_eq!(Arc::strong_count(&task), 3);
+            counts.wait_send_capacity(&cx, &mut slots[0]);
+            std::mem::take(&mut counts.wakes).run();
+            counts.wait_send_capacity(&cx, &mut slots[1]);
+            assert_eq!(counts.send_capacity_waiters.len(), 2);
+            counts.mark_send_capacity_change();
+            counts.mark_send_capacity_change();
+            assert!(counts.send_capacity_waiters.is_empty());
+            assert_eq!(task.0.load(Ordering::Relaxed), (round - 1) * 2);
+            std::mem::take(&mut counts.wakes).run();
+            assert_eq!(task.0.load(Ordering::Relaxed), round * 2);
+            assert_eq!(Arc::strong_count(&task), 2);
+        }
     }
 
     #[test]
