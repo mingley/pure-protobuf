@@ -138,6 +138,12 @@ def verify_workers(row, report):
           == client_env.get("TOKIO_WORKER_THREADS"), "mismatched client workers")
 
 
+def verify_connections(expected, command):
+    """The smoke runner always passes an explicit --connections=N to the client."""
+    flags = [arg for arg in command if arg.partition("=")[0] == "--connections"]
+    check(flags == [f"--connections={expected}"], "mismatched client connections")
+
+
 def verify_rpc(validate, path, row, n):
     label = "-".join(row[k] for k in ("repeat", "shape", "stream_messages", "client", "server"))
     directory = path.parent / label / str(n)
@@ -146,6 +152,7 @@ def verify_rpc(validate, path, row, n):
     validate(metrics)
     cell = report["cell"]
     verify_workers(row, report)
+    verify_connections(row["connections"], report["commands"]["client"])
     for key in ("repeat", "shape", "stream_messages", "payload_bytes", "in_flight",
                 "connections", "compression", "tls", "first_response", "direct_replies"):
         check(str(cell[key]) == row[key], f"mismatched {key} in {directory}")

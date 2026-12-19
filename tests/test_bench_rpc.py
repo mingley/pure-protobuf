@@ -11,6 +11,15 @@ MEASURE = run_path(str(Path(__file__).resolve().parents[1] / "bench/rpc.py"))["m
 
 
 class BenchmarkTables(unittest.TestCase):
+    def test_connections_must_match_the_client_invocation_exactly_once(self):
+        verify = run_path(str(Path(__file__).resolve().parents[1] / "bench/tables.py"))["verify_connections"]
+        base = ["taskset", "-c", "1,2", "rpc-bench", "load"]
+        verify("4", [*base, "--connections=4"])
+        for invalid in ([], ["--connections=1"], ["--connections=4"] * 2,
+                        ["--connections=4", "--connections", "1"]):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "connections"):
+                verify("4", [*base, *invalid])
+
     def test_matched_table_rejects_client_only_worker_change(self):
         rpc = run_path(str(Path(__file__).resolve().parents[1] / "bench/tables.py"))["rpc"]
         with TemporaryDirectory() as tmp:

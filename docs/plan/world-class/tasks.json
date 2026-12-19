@@ -1207,6 +1207,9 @@
    "write": [
     "pbrs-grpc/src/h2_backend/proto/streams/streams.rs",
     "pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs",
+    "pbrs-grpc/src/h2_backend/proto/streams/recv.rs",
+    "pbrs-grpc/src/h2_backend/proto/streams/send.rs",
+    "pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs",
     "docs/evidence/scheduling-20261219/",
     "docs/gap-audit.md"
    ],
