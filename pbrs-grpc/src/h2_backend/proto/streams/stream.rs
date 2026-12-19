@@ -356,7 +356,8 @@ impl Stream {
         }
     }
 
-    pub fn send_data(&mut self, len: WindowSize, max_buffer_size: usize) {
+    /// Return the newly ready sender for waking after the engine unlocks.
+    pub fn send_data(&mut self, len: WindowSize, max_buffer_size: usize) -> Option<Waker> {
         // Capacity is `min(window, max_buffer) - buffered`. Consuming `len`
         // from both the window and the buffered count leaves that value
         // unchanged while the window is the tighter limit. Local queue
@@ -378,14 +379,14 @@ impl Stream {
         self.requested_send_capacity -= len;
 
         if !window_limited && prev_capacity < self.capacity(max_buffer_size) {
-            self.notify_capacity();
-        } else if self.send_room != 0
-            && self.buffered_send_data <= max_buffer_size - self.send_room as usize
+            self.send_capacity_inc = true;
+        } else if self.send_room == 0
+            || self.buffered_send_data > max_buffer_size - self.send_room as usize
         {
-            // A whole write now fits the local queue, even when the peer
-            // granted no credit beyond what we just wrote.
-            self.notify_send();
+            return None;
         }
+        self.send_room = 0;
+        self.send_task.take()
     }
 
     /// If the capacity was limited because of the max_send_buffer_size,

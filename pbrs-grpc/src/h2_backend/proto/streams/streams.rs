@@ -406,6 +406,9 @@ where
 
                     status
                 };
+                if let Some(sender) = retired.sender.take() {
+                    sender.wake();
+                }
                 drop(discarded_queued);
                 drop(discarded);
                 drop(retired);
