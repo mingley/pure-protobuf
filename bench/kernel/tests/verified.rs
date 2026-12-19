@@ -136,6 +136,37 @@ fn fixed_width_iterators_skip_by_record_and_stay_exhausted() {
 }
 
 #[test]
+fn utf8_cursors_cross_materialization_and_the_length_boundary() {
+    for width in [0, 1, 8, 127, 128] {
+        let labels: Vec<_> = (b'a'..=b'e')
+            .map(|byte| {
+                let mut value = vec![byte; width];
+                if width >= 2 {
+                    value[..2].copy_from_slice("λ".as_bytes());
+                }
+                value
+            })
+            .collect();
+        let wire: Vec<_> = labels.iter().flat_map(|value| field(18, value)).collect();
+        let msg = Batch::parse(&wire).unwrap();
+        let mut cursor = msg.labels().iter();
+        assert_eq!(cursor.next().unwrap().as_bytes(), labels[0]);
+        assert_eq!(cursor.nth(1).unwrap().as_bytes(), labels[2]);
+        assert_eq!(cursor.len(), 2);
+        assert!(pending(&msg));
+        let _ = msg.as_view().get_ptr(Private);
+        assert!(!pending(&msg));
+        assert_eq!(cursor.last().unwrap().as_bytes(), labels[4]);
+        assert!(msg.labels().iter().map(|v| v.as_bytes()).eq(&labels));
+        let mut exhausted = msg.labels().iter();
+        assert!(exhausted.nth(usize::MAX).is_none());
+        assert_eq!(exhausted.size_hint(), (0, Some(0)));
+        assert!(exhausted.next().is_none());
+        exact(&msg, &wire);
+    }
+}
+
+#[test]
 fn setters_copy_borrowed_views_before_owners_change() {
     for n in [1, 4, 8, 64] {
         let bytes = field(10, b"abcd").repeat(n);
