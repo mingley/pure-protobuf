@@ -20,6 +20,7 @@ use crate::service_config::{LbPolicyConfig, ServiceConfig};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+mod backoff;
 mod health;
 mod least_request;
 mod outlier;

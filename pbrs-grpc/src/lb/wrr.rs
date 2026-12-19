@@ -13,6 +13,7 @@
 //! per-call ingestion pauses while OOB is enabled, and OOB failures never
 //! mark addresses unhealthy.
 
+use super::backoff::DialBackoffs;
 use super::{HealthSignal, LbPolicyFactory, Pick, Readiness, register_lb_policy_factory};
 use crate::orca::OrcaLoadReport;
 use crate::resolver::ResolvedAddress;
@@ -41,8 +42,8 @@ pub struct WeightedRoundRobin {
 struct State {
     /// Resolver order; readiness and weights consulted per pick.
     addresses: Vec<ResolvedAddress>,
-    /// Per-address failure state; absent means ready.
-    down: HashMap<ResolvedAddress, Down>,
+    /// Failed dials and their retry deadlines.
+    backoffs: DialBackoffs<ResolvedAddress>,
     /// A17 health reports; absent means unknown (treated ready
     /// unless the address is still awaiting its first Watch).
     unhealthy: HashSet<ResolvedAddress>,
@@ -67,12 +68,6 @@ impl State {
             self.scheduler = None;
         }
     }
-}
-
-#[derive(Clone, Debug)]
-struct Down {
-    until: Instant,
-    rounds: u32,
 }
 
 /// Resolver membership, independent of connection and scheduler lifetimes.
@@ -376,7 +371,7 @@ impl WeightedRoundRobin {
             config,
             state: Mutex::new(State {
                 addresses: Vec::new(),
-                down: HashMap::new(),
+                backoffs: DialBackoffs::new(),
                 unhealthy: HashSet::new(),
                 health_pending: HashSet::new(),
                 weights: HashMap::new(),
@@ -421,7 +416,7 @@ impl WeightedRoundRobin {
                 })
             });
         }
-        state.down.retain(|addr, _| weights.contains_key(addr));
+        state.backoffs.retain(|addr| weights.contains_key(addr));
         state.unhealthy.retain(|addr| weights.contains_key(addr));
         state
             .health_pending
@@ -476,23 +471,16 @@ impl WeightedRoundRobin {
         }
         // Ready membership changes invalidate the scheduler immediately.
         // A timed backoff is the only transition that needs no notification.
-        let mut retry_at: Option<Instant> = None;
-        let State { down, weights, .. } = state;
-        down.retain(|addr, failure| {
-            if failure.until > now {
-                retry_at = Some(retry_at.map_or(failure.until, |at| at.min(failure.until)));
-                return true;
-            }
-            if let Some(weight) = weights.get_mut(addr) {
+        let retry_at = state.backoffs.next_retry(now, |addr| {
+            if let Some(weight) = state.weights.get_mut(addr) {
                 weight.non_empty_since = None;
             }
-            false
         });
         let ready: Vec<_> = state
             .addresses
             .iter()
             .filter(|addr| {
-                !state.down.contains_key(*addr)
+                state.backoffs.ready(addr, now)
                     && !state.unhealthy.contains(*addr)
                     && !state.health_pending.contains(*addr)
             })
@@ -503,7 +491,7 @@ impl WeightedRoundRobin {
             if state
                 .health_pending
                 .iter()
-                .any(|addr| !state.down.contains_key(addr) && !state.unhealthy.contains(addr))
+                .any(|addr| state.backoffs.ready(addr, now) && !state.unhealthy.contains(addr))
             {
                 return Pick::Wait;
             }
@@ -656,7 +644,7 @@ impl WeightedRoundRobin {
     /// idle close where the previous connection had no recorded failure.
     pub async fn note_success(&self, addr: &ResolvedAddress) {
         let mut state = self.state.lock().await;
-        if state.down.remove(addr).is_some() {
+        if state.backoffs.clear(addr) {
             state.scheduler = None;
         }
         state.restart_blackout(addr);
@@ -729,15 +717,10 @@ impl WeightedRoundRobin {
     /// backoff lapses. Wakes waiters.
     pub async fn note_failure(&self, addr: &ResolvedAddress, status: Status) {
         let mut state = self.state.lock().await;
-        let rounds = state.down.get(addr).map_or(0, |down| down.rounds);
-        let delay = super::pick_first::transient_backoff(rounds);
-        state.down.insert(
-            addr.clone(),
-            Down {
-                until: Instant::now() + delay,
-                rounds: rounds.saturating_add(1),
-            },
-        );
+        if !state.weights.contains_key(addr) {
+            return;
+        }
+        state.backoffs.failed(addr);
         state.scheduler = None;
         state.last_error = Some(status);
         self.bump
@@ -780,7 +763,7 @@ impl WeightedRoundRobin {
         let state = self.state.lock().await;
         let now = tokio::time::Instant::now();
         let usable = |addr: &ResolvedAddress| {
-            state.down.get(addr).is_none_or(|down| down.until <= now)
+            state.backoffs.ready(addr, now)
                 && !state.unhealthy.contains(addr)
                 && !state.health_pending.contains(addr)
         };

@@ -8,6 +8,7 @@
 //! (no flap on reorder) and drop removed ones; removed connections
 //! drain in the pool, never migrate streams.
 
+use super::backoff::DialBackoffs;
 use super::{HealthSignal, LbPolicyFactory, Pick, Readiness, register_lb_policy_factory};
 use crate::resolver::ResolvedAddress;
 use crate::status::Status;
@@ -127,8 +128,8 @@ struct State<K> {
     addresses: Vec<K>,
     /// Rotation cursor: index to start the next scan.
     cursor: usize,
-    /// Per-address failure state; absent means ready.
-    down: HashMap<K, Down>,
+    /// Failed dials and their retry deadlines.
+    backoffs: DialBackoffs<K>,
     /// A17 health reports; absent means unknown (treated ready
     /// unless the address is still awaiting its first Watch).
     unhealthy: HashSet<K>,
@@ -149,12 +150,6 @@ struct WatchOwner {
     watching: bool,
 }
 
-#[derive(Clone, Debug)]
-struct Down {
-    until: tokio::time::Instant,
-    rounds: u32,
-}
-
 impl<K: Clone + Eq + std::hash::Hash> KeyedRoundRobin<K> {
     /// Build a new policy. `round_robin` takes no config knobs.
     #[must_use]
@@ -164,7 +159,7 @@ impl<K: Clone + Eq + std::hash::Hash> KeyedRoundRobin<K> {
             state: Mutex::new(State {
                 addresses: Vec::new(),
                 cursor: 0,
-                down: HashMap::new(),
+                backoffs: DialBackoffs::new(),
                 unhealthy: HashSet::new(),
                 health_pending: HashSet::new(),
                 health_watching: HashMap::new(),
@@ -183,7 +178,7 @@ impl<K: Clone + Eq + std::hash::Hash> KeyedRoundRobin<K> {
         if addresses == state.addresses {
             return;
         }
-        state.down.retain(|addr, _| addresses.contains(addr));
+        state.backoffs.retain(|addr| addresses.contains(addr));
         state.unhealthy.retain(|addr| addresses.contains(addr));
         state.health_pending.retain(|addr| addresses.contains(addr));
         state
@@ -208,14 +203,13 @@ impl<K: Clone + Eq + std::hash::Hash> KeyedRoundRobin<K> {
             return KeyedPick::Fail(Status::unavailable("round_robin: no addresses"));
         }
         let now = tokio::time::Instant::now();
-        state.down.retain(|_, down| down.until > now);
         let start = state.cursor % n;
         for offset in 0..n {
             let index = (start + offset) % n;
             let Some(addr) = state.addresses.get(index).cloned() else {
                 continue;
             };
-            if state.down.contains_key(&addr) {
+            if !state.backoffs.ready(&addr, now) {
                 continue;
             }
             if state.unhealthy.contains(&addr) || state.health_pending.contains(&addr) {
@@ -227,7 +221,7 @@ impl<K: Clone + Eq + std::hash::Hash> KeyedRoundRobin<K> {
         // Nothing ready: pending Watch calls mean CONNECTING (wait),
         // otherwise fail with the last dial error.
         if state.addresses.iter().any(|addr| {
-            !state.down.contains_key(addr)
+            state.backoffs.ready(addr, now)
                 && !state.unhealthy.contains(addr)
                 && state.health_pending.contains(addr)
         }) {
@@ -243,7 +237,7 @@ impl<K: Clone + Eq + std::hash::Hash> KeyedRoundRobin<K> {
     /// state clears.
     pub(crate) async fn note_success(&self, addr: &K) {
         let mut state = self.state.lock().await;
-        state.down.remove(addr);
+        state.backoffs.clear(addr);
     }
 
     /// Record a Watch starting for a freshly dialed address: it stays
@@ -404,15 +398,7 @@ impl<K: Clone + Eq + std::hash::Hash> KeyedRoundRobin<K> {
         if !state.addresses.contains(addr) {
             return;
         }
-        let rounds = state.down.get(addr).map_or(0, |down| down.rounds);
-        let delay = super::pick_first::transient_backoff(rounds);
-        state.down.insert(
-            addr.clone(),
-            Down {
-                until: tokio::time::Instant::now() + delay,
-                rounds: rounds.saturating_add(1),
-            },
-        );
+        state.backoffs.failed(addr);
         state.last_error = Some(status);
         self.bump
             .send_modify(|generation| *generation = generation.wrapping_add(1));
@@ -434,7 +420,7 @@ impl<K: Clone + Eq + std::hash::Hash> KeyedRoundRobin<K> {
         let state = self.state.lock().await;
         let now = tokio::time::Instant::now();
         let usable = |addr: &K| {
-            state.down.get(addr).is_none_or(|down| down.until <= now)
+            state.backoffs.ready(addr, now)
                 && !state.unhealthy.contains(addr)
                 && !state.health_pending.contains(addr)
         };

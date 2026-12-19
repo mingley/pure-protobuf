@@ -411,15 +411,20 @@ impl PickFirst {
     }
 }
 
-/// Backoff for an exhausted round: 1s × 1.6^rounds ± 20%, capped.
-/// Shared with round_robin per-address backoff.
+/// Start at one second. Jitter subsequent delays independently so that
+/// clients recovering from a shared outage do not redial in lockstep.
 pub(crate) fn transient_backoff(rounds: u32) -> Duration {
+    if rounds == 0 {
+        return BACKOFF_BASE;
+    }
     let scaled = BACKOFF_BASE.as_secs_f64()
         * BACKOFF_MULTIPLIER.powi(i32::try_from(rounds.min(16)).unwrap_or(16));
     let capped = scaled.min(BACKOFF_MAX.as_secs_f64());
-    // Deterministic ±20% jitter from a counter-free hash of the rounds.
-    let wobble = 0.8 + 0.4 * f64::from((rounds.wrapping_mul(2_654_435_761) >> 9) % 1000) / 1000.0;
-    Duration::from_secs_f64(capped * wobble).max(Duration::from_millis(1))
+    let lower = 0.8 * capped;
+    let upper = (1.2 * capped).min(BACKOFF_MAX.as_secs_f64());
+    let draw = u32::try_from(SplitMix64::seed().next() >> 32).unwrap_or(0);
+    let unit = f64::from(draw) / f64::from(u32::MAX);
+    Duration::from_secs_f64(lower + unit * (upper - lower))
 }
 
 /// Weighted random shuffle (A113): Efraimidis–Spirakis keys —
@@ -685,8 +690,9 @@ mod tests {
 
     #[test]
     fn backoff_grows_and_caps() {
-        let first = transient_backoff(0);
-        assert!(first >= Duration::from_millis(800) && first <= Duration::from_millis(1200));
+        assert_eq!(transient_backoff(0), Duration::from_secs(1));
+        let second = transient_backoff(1);
+        assert!(second >= Duration::from_millis(1280) && second <= Duration::from_millis(1920));
         let later = transient_backoff(100);
         assert!(later <= Duration::from_secs(120));
         assert!(later >= Duration::from_secs(90));

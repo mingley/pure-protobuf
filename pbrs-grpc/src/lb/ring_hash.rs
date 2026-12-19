@@ -12,11 +12,12 @@
 //! down backend disturbs only its own hash range. Health gating
 //! matches `round_robin` (A17).
 
+use super::backoff::DialBackoffs;
 use super::{HealthSignal, LbPolicyFactory, Pick, Readiness, register_lb_policy_factory};
 use crate::resolver::ResolvedAddress;
 use crate::service_config::RingHashConfig;
 use crate::status::Status;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::{Arc, OnceLock};
 use tokio::sync::{Mutex, watch};
 use tokio::time::Instant;
@@ -135,20 +136,14 @@ struct State {
     addresses: Vec<ResolvedAddress>,
     /// Sorted `(hash, address index)` entries; rebuilt on update.
     ring: Vec<(u64, usize)>,
-    /// Per-address failure state; absent means ready.
-    down: HashMap<ResolvedAddress, Down>,
+    /// Failed dials and their retry deadlines.
+    backoffs: DialBackoffs<ResolvedAddress>,
     /// A17 health reports; absent means unknown (treated ready
     /// unless the address is still awaiting its first Watch).
     unhealthy: HashSet<ResolvedAddress>,
     /// Addresses with a Watch in flight but no report yet.
     health_pending: HashSet<ResolvedAddress>,
     last_error: Option<Status>,
-}
-
-#[derive(Clone, Debug)]
-struct Down {
-    until: Instant,
-    rounds: u32,
 }
 
 impl RingHash {
@@ -177,7 +172,7 @@ impl RingHash {
             state: Mutex::new(State {
                 addresses: Vec::new(),
                 ring: Vec::new(),
-                down: HashMap::new(),
+                backoffs: DialBackoffs::new(),
                 unhealthy: HashSet::new(),
                 health_pending: HashSet::new(),
                 last_error: None,
@@ -211,7 +206,7 @@ impl RingHash {
         if addresses == state.addresses {
             return;
         }
-        state.down.retain(|addr, _| addresses.contains(addr));
+        state.backoffs.retain(|addr| addresses.contains(addr));
         state.unhealthy.retain(|addr| addresses.contains(addr));
         state.health_pending.retain(|addr| addresses.contains(addr));
         state.addresses = addresses;
@@ -234,14 +229,13 @@ impl RingHash {
                 "ring_hash: no request hash (request_hash_header unset and no xDS hash)",
             ));
         };
-        let mut state = self.state.lock().await;
+        let state = self.state.lock().await;
         if state.addresses.is_empty() || state.ring.is_empty() {
             return Pick::Fail(Status::unavailable("ring_hash: no addresses"));
         }
         let now = Instant::now();
-        state.down.retain(|_, down| down.until > now);
         let usable = |state: &State, addr: &ResolvedAddress| {
-            !state.down.contains_key(addr)
+            state.backoffs.ready(addr, now)
                 && !state.unhealthy.contains(addr)
                 && !state.health_pending.contains(addr)
         };
@@ -272,7 +266,7 @@ impl RingHash {
         // Nothing usable: pending Watch calls mean CONNECTING (wait),
         // otherwise fail with the last dial error.
         if state.addresses.iter().any(|addr| {
-            !state.down.contains_key(addr)
+            state.backoffs.ready(addr, now)
                 && !state.unhealthy.contains(addr)
                 && state.health_pending.contains(addr)
         }) {
@@ -288,7 +282,7 @@ impl RingHash {
     /// state clears.
     pub async fn note_success(&self, addr: &ResolvedAddress) {
         let mut state = self.state.lock().await;
-        state.down.remove(addr);
+        state.backoffs.clear(addr);
     }
 
     /// Record a Watch starting for a freshly dialed address: it stays
@@ -349,15 +343,10 @@ impl RingHash {
     /// backoff lapses. Wakes waiters.
     pub async fn note_failure(&self, addr: &ResolvedAddress, status: Status) {
         let mut state = self.state.lock().await;
-        let rounds = state.down.get(addr).map_or(0, |down| down.rounds);
-        let delay = super::pick_first::transient_backoff(rounds);
-        state.down.insert(
-            addr.clone(),
-            Down {
-                until: Instant::now() + delay,
-                rounds: rounds.saturating_add(1),
-            },
-        );
+        if !state.addresses.contains(addr) {
+            return;
+        }
+        state.backoffs.failed(addr);
         state.last_error = Some(status);
         self.bump
             .send_modify(|generation| *generation = generation.wrapping_add(1));
@@ -379,7 +368,7 @@ impl RingHash {
         let state = self.state.lock().await;
         let now = tokio::time::Instant::now();
         let usable = |addr: &ResolvedAddress| {
-            state.down.get(addr).is_none_or(|down| down.until <= now)
+            state.backoffs.ready(addr, now)
                 && !state.unhealthy.contains(addr)
                 && !state.health_pending.contains(addr)
         };

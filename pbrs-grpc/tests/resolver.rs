@@ -2134,6 +2134,47 @@ async fn a2_dns_generation_tracks_the_selected_config() {
     );
 }
 
+#[tokio::test(start_paused = true)]
+async fn failed_redials_keep_backoff_until_success_or_retirement() {
+    use pbrs_grpc::lb::{LbPolicy, LeastRequest, Pick, RingHash, RoundRobin, WeightedRoundRobin};
+
+    let addr = ResolvedAddress::Tcp(socket("127.0.0.1", 443));
+    let down = Status::unavailable("dial failed");
+    // 1.25s lies between the largest first delay and the smallest second
+    // delay (1.6s with 20% jitter). No wall clock or random seed is needed.
+    let elapsed = Duration::from_millis(1250);
+    for policy in [
+        LbPolicy::RoundRobin(RoundRobin::new()),
+        LbPolicy::WeightedRoundRobin(WeightedRoundRobin::from_config(None)),
+        LbPolicy::RingHash(RingHash::from_config(None)),
+        LbPolicy::LeastRequest(LeastRequest::from_config(None)),
+    ] {
+        policy.update(vec![addr.clone()]).await;
+        for reset_by_success in [true, false] {
+            assert!(matches!(policy.pick_hash(Some(0)).await, Pick::Use(_)));
+            policy.note_failure(&addr, down.clone()).await;
+            assert!(matches!(policy.pick_hash(Some(0)).await, Pick::Fail(_)));
+            tokio::time::advance(elapsed).await;
+            assert!(matches!(policy.pick_hash(Some(0)).await, Pick::Use(_)));
+            policy.note_failure(&addr, down.clone()).await;
+            tokio::time::advance(elapsed).await;
+            assert!(matches!(policy.pick_hash(Some(0)).await, Pick::Fail(_)));
+            tokio::time::advance(elapsed).await;
+            assert!(matches!(policy.pick_hash(Some(0)).await, Pick::Use(_)));
+            if reset_by_success {
+                policy.note_success(&addr).await;
+            } else {
+                policy.update(Vec::new()).await;
+                policy.note_failure(&addr, down.clone()).await;
+                policy.update(vec![addr.clone()]).await;
+            }
+        }
+        policy.note_failure(&addr, down.clone()).await;
+        tokio::time::advance(elapsed).await;
+        assert!(matches!(policy.pick_hash(Some(0)).await, Pick::Use(_)));
+    }
+}
+
 #[tokio::test]
 async fn round_robin_distributes_evenly() {
     let (addr_a, unaries_a, _guard_a) = serve_named("A").await;
