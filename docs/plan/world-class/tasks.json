@@ -1193,6 +1193,43 @@
  ],
  "tasks": [
   {
+   "id": "CL-09t",
+   "title": "Reduce direct connection pool selection overhead",
+   "lane": "CL",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/client/pool.rs",
+    "pbrs-grpc/src/client/pool/tests.rs",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Reduce direct connection pool selection overhead.",
+   "accept": [
+    "Compare every start position, cap, saturated fallback and idle tie against the unchanged picker. Check unchanged direct and resolved behavior. Time multiple widths and hold the server fixed for end-to-end qualification."
+   ],
+   "checks": [
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "C3",
+    "C5",
+    "C8"
+   ],
+   "relates": [
+    "CL-09s"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / uploads",
+   "evidence": []
+  },
+  {
    "id": "RX-10af",
    "title": "Wake the HTTP/2 driver after publishing receive credit",
    "lane": "SV",
