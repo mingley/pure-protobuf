@@ -299,5 +299,36 @@ fn repeated_view_requires_bytes_or_string() {
     assert!(inner.repeated_bytes::<i32>(0).is_none());
 }
 
+#[test]
+fn long_fields_survive_partial_merges_and_independent_edits() {
+    use grpc::SimpleResponse;
+    let nested = field(18, b"payload with separate ownership");
+    let wire = [
+        field(10, &nested),
+        field(18, b"first long username"),
+        field(50, &[b'h'; 128]),
+    ]
+    .concat();
+    let mut from_wire = SimpleResponse::parse(&wire).unwrap();
+    assert!(pending(&from_wire));
+    let mut ordinary = SimpleResponse::new();
+    ordinary.merge_from_bytes(&wire).unwrap();
+
+    // Commit the complete first field before rejecting truncated OAuth scope.
+    let partial = [field(18, b"another long username"), vec![26, 4, 1]].concat();
+    for owner in [&mut from_wire, &mut ordinary] {
+        assert!(owner.merge_from_bytes(&partial).is_err());
+        assert_eq!(owner.username().as_bytes(), b"another long username");
+    }
+    exact(&from_wire, &ordinary.serialize().unwrap());
+    let copy = from_wire.clone();
+    from_wire.set_hostname("");
+    from_wire.clear_payload();
+    from_wire.set_username("final");
+    exact(&from_wire, &field(18, b"final"));
+    drop(from_wire);
+    exact(&copy, &ordinary.serialize().unwrap());
+}
+
 #[path = "verified/differential.rs"]
 mod differential;

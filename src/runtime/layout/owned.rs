@@ -257,8 +257,7 @@ impl State {
                 Some(frame) => {
                     // The whole frame was checked for required fields.
                     // Merges still validate the complete edited tree.
-                    decode::parse_into(ptr.raw, frame.bytes(), &arena, false, 0)
-                        .expect("verified message");
+                    decode::materialize(ptr.raw, frame, &arena).expect("verified message");
                 }
             }
             (ptr, arena)

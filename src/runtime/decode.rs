@@ -69,7 +69,23 @@ fn field_wire_type(ty: FieldType) -> u32 {
     }
 }
 
-pub(super) fn parse_into(
+pub(super) fn materialize(
+    data: *mut MsgData,
+    frame: &super::canonical::Frame,
+    arena: &Arena,
+) -> Result<(), ParseError> {
+    let mut context = DecodeContext::new(arena, false);
+    if let super::canonical::Frame::Shared { buf, .. } = frame {
+        context.frame = Some(buf);
+    }
+    // The fresh target cannot contain a map from a previous merge.
+    // Verification already established unique, contiguous map entries.
+    decode_into(data, frame.bytes(), &mut context, 0)?;
+    debug_assert!(context.maps.is_empty());
+    Ok(())
+}
+
+fn parse_into(
     data: *mut MsgData,
     buf: &[u8],
     arena: &Arena,
@@ -84,12 +100,7 @@ pub(super) fn parse_into(
             Ok(())
         };
     }
-    let mut context = DecodeContext {
-        enforce_required,
-        arena,
-        maps: Vec::new(),
-        missing_map_required: false,
-    };
+    let mut context = DecodeContext::new(arena, enforce_required);
     let result = decode_into(data, buf, &mut context, depth);
     // Normalize partial successful entries even when a later wire field fails.
     // A subsequent merge must see the same logical map as this parse produced.
@@ -109,13 +120,24 @@ pub(super) fn parse_into(
 }
 
 struct DecodeContext<'a> {
+    frame: Option<&'a std::sync::Arc<[u8]>>,
     enforce_required: bool,
     arena: &'a Arena,
     maps: Vec<RawMap>,
     missing_map_required: bool,
 }
 
-impl DecodeContext<'_> {
+impl<'a> DecodeContext<'a> {
+    fn new(arena: &'a Arena, enforce_required: bool) -> Self {
+        Self {
+            frame: None,
+            arena,
+            enforce_required,
+            maps: Vec::new(),
+            missing_map_required: false,
+        }
+    }
+
     // upb remembers a direct required-field failure after each value fragment,
     // even if a later fragment completes it or another entry replaces it.
     fn note_map_value(&mut self, table: MiniTablePtr, slots: &[FieldKind]) {
@@ -220,7 +242,8 @@ fn decode_frame(
                 && !f.is_map
                 && matches!(f.ty, FieldType::Bytes | FieldType::String)
             {
-                let verify = table.verifies_utf8(f);
+                // Text in a verified frame already passed UTF-8 validation.
+                let verify = context.frame.is_none() && table.verifies_utf8(f);
                 if f.repeated {
                     decode_repeated_strings(
                         ptr,
@@ -229,11 +252,20 @@ fn decode_frame(
                         buf,
                         pos,
                         context.arena,
-                        &mut pending,
+                        context.frame.is_none().then_some(&mut pending),
                     )?;
                 } else {
+                    let start = *pos;
                     let payload = read_string_bytes(buf, pos, verify)?;
-                    ptr.set_decoded_slot(idx, f, ptr.store_string(idx as u32, payload.into()));
+                    let value = context
+                        .frame
+                        .and_then(|bytes| {
+                            ptr.data_mut()
+                                .strs
+                                .window(bytes, &buf[start..*pos], payload.len())
+                        })
+                        .unwrap_or_else(|| ptr.store_string(idx as u32, payload.into()));
+                    ptr.set_decoded_slot(idx, f, value);
                 }
             } else {
                 decode_field(data, idx, f, buf, pos, wire, context, depth)?;

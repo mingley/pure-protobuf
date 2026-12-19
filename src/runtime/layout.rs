@@ -311,8 +311,8 @@ impl DerefMut for FieldSlots {
     }
 }
 
-// Only long singular values need an owner. Index them by field slot,
-// so replacements release old values and sparse tables stay sparse.
+// Long singular values from one verified message can share a detached
+// frame. Eager parsing and subsequent writes own each long value separately.
 #[derive(Clone, Debug, Default)]
 pub enum StringOwners {
     #[default]
@@ -320,6 +320,13 @@ pub enum StringOwners {
     One(u32, Arc<[u8]>),
     Few(Vec<(u32, Arc<[u8]>)>),
     Many(BTreeMap<u32, Arc<[u8]>>),
+    // Initial verified fields share one immutable allocation per message.
+    // A later write can own a replacement independently of live windows.
+    Shared {
+        bytes: Arc<[u8]>,
+        live: u32,
+        writes: Option<Box<Self>>,
+    },
 }
 
 impl StringOwners {
@@ -329,6 +336,9 @@ impl StringOwners {
             Self::One(_, _) => 1,
             Self::Few(values) => values.len(),
             Self::Many(values) => values.len(),
+            Self::Shared { live, writes, .. } => {
+                *live as usize + writes.as_deref().map_or(0, Self::len)
+            }
         }
     }
 
@@ -338,6 +348,46 @@ impl StringOwners {
 
     pub fn clear(&mut self) {
         *self = Self::Empty;
+    }
+
+    // The owner identifies the detached frame. The index addresses the
+    // canonical LEN prefix. No pointer into the frame is retained.
+    pub(super) fn window(
+        &mut self,
+        bytes: &Arc<[u8]>,
+        encoded: &[u8],
+        len: usize,
+    ) -> Option<FieldKind> {
+        // Inline values need no owner. Larger values keep at most a 1 KiB
+        // frame or a frame for which they occupy at least a quarter.
+        if len <= INLINE_BYTES || (bytes.len() > 1024 && len.saturating_mul(4) < bytes.len()) {
+            return None;
+        }
+        let owner = bytes.as_ptr().addr();
+        let offset = encoded.as_ptr().addr().checked_sub(owner)?;
+        bytes.get(offset..)?.get(..encoded.len())?;
+        let index = u32::try_from(offset).ok()?;
+        match self {
+            Self::Shared {
+                bytes: source,
+                live,
+                ..
+            } => {
+                if !Arc::ptr_eq(bytes, source) {
+                    return None;
+                }
+                *live += 1;
+            }
+            _ => {
+                let writes = (!self.is_empty()).then(|| Box::new(std::mem::take(self)));
+                *self = Self::Shared {
+                    bytes: Arc::clone(bytes),
+                    live: 1,
+                    writes,
+                };
+            }
+        }
+        Some(FieldKind::ByteIndex { owner, index })
     }
 
     fn insert(&mut self, index: u32, value: Arc<[u8]>) -> FieldKind {
@@ -368,11 +418,42 @@ impl StringOwners {
                 Self::Many(values)
             }
             Self::Empty | Self::One(..) => Self::One(index, value),
+            Self::Shared {
+                bytes,
+                live,
+                mut writes,
+            } => {
+                writes.get_or_insert_default().insert(index, value);
+                Self::Shared {
+                    bytes,
+                    live,
+                    writes,
+                }
+            }
         };
         FieldKind::ByteIndex { owner, index }
     }
 
-    fn remove(&mut self, index: u32) {
+    fn remove(&mut self, index: u32, owner: usize, replaced: bool) {
+        if let Self::Shared {
+            bytes,
+            live,
+            writes,
+        } = self
+        {
+            if owner == bytes.as_ptr().addr() {
+                *live -= 1;
+                if *live == 0 {
+                    *self = writes.take().map_or(Self::Empty, |values| *values);
+                }
+            } else if let Some(writes) = writes {
+                writes.remove(index, owner, replaced);
+            }
+            return;
+        }
+        if replaced {
+            return;
+        }
         match self {
             Self::One(i, _) if *i == index => self.clear(),
             Self::Few(v) => {
@@ -403,8 +484,18 @@ impl MsgData {
         self.unknown.clear();
     }
 
-    pub(super) fn indexed(&self, owner: usize, index: u32) -> Option<&Arc<[u8]>> {
-        let value = match &self.strs {
+    pub(super) fn indexed(&self, owner: usize, index: u32) -> Option<&[u8]> {
+        let values = match &self.strs {
+            StringOwners::Shared { bytes, writes, .. } => {
+                if owner == bytes.as_ptr().addr() {
+                    let encoded = bytes.get(index as usize..)?;
+                    return crate::wire::read_len_bytes(encoded, &mut 0).ok();
+                }
+                writes.as_deref()?
+            }
+            other => other,
+        };
+        let value = match values {
             StringOwners::One(i, value) if *i == index => value,
             StringOwners::Few(v) => &v.iter().find(|(i, _)| *i == index)?.1,
             StringOwners::Many(values) => values.get(&index)?,
@@ -415,11 +506,14 @@ impl MsgData {
 
     #[inline]
     fn assign(&mut self, index: usize, value: FieldKind) {
-        // Long-to-long writes already replaced the owner in insert().
-        if matches!(self.slots[index], FieldKind::ByteIndex { .. })
-            && !matches!(value, FieldKind::ByteIndex { .. })
-        {
-            self.strs.remove(index as u32);
+        // insert() already replaced an ordinary long value. A window
+        // still needs to release its reference to the original frame.
+        if let FieldKind::ByteIndex { owner, .. } = self.slots[index] {
+            self.strs.remove(
+                index as u32,
+                owner,
+                matches!(value, FieldKind::ByteIndex { .. }),
+            );
         }
         self.slots[index] = value;
     }
@@ -427,7 +521,7 @@ impl MsgData {
     #[inline]
     pub(super) fn string_bytes<'a>(&'a self, slot: &'a FieldKind) -> Option<&'a [u8]> {
         match slot {
-            FieldKind::ByteIndex { owner, index } => Some(self.indexed(*owner, *index)?),
+            FieldKind::ByteIndex { owner, index } => self.indexed(*owner, *index),
             _ => slot.string_bytes(),
         }
     }

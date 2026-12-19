@@ -30,12 +30,7 @@ fn recursion_descent_checks_the_limit_before_incrementing() {
 #[test]
 fn message_value_at_the_limit_is_rejected_before_null_table_access() {
     let arena = Arena::new();
-    let mut context = DecodeContext {
-        enforce_required: true,
-        arena: &arena,
-        maps: Vec::new(),
-        missing_map_required: false,
-    };
+    let mut context = DecodeContext::new(&arena, true);
     let field = MiniField {
         ty: FieldType::Message,
         ..string_field(false)
@@ -222,12 +217,7 @@ fn byte_runs_preserve_valid_prefixes_and_verify_string_tails() {
 #[test]
 fn parsed_string_storage_is_owned_by_the_arena() {
     let arena = Arena::new();
-    let mut context = DecodeContext {
-        enforce_required: true,
-        arena: &arena,
-        maps: Vec::new(),
-        missing_map_required: false,
-    };
+    let mut context = DecodeContext::new(&arena, true);
     let mut pos = 0;
     let field = string_field(false);
     let kind = decode_one(
@@ -314,12 +304,7 @@ fn omitted_scalar_map_values_encode_the_explicit_zero_for_their_wire_type() {
         // test, stays live through encoding, and has no linked children.
         let table = unsafe { Box::from_raw(build_mini_table(descriptor).0.cast_mut()) };
         let arena = Arena::new();
-        let mut context = DecodeContext {
-            enforce_required: true,
-            arena: &arena,
-            maps: Vec::new(),
-            missing_map_required: false,
-        };
+        let mut context = DecodeContext::new(&arena, true);
         for payload in [&[][..], explicit] {
             let (_, value) = MapFields::new(Some(&table))
                 .decode(payload, &mut context, 1)
@@ -366,12 +351,7 @@ fn ordered_scalar_maps_match_reordered_and_duplicate_fields() {
             let table = MiniTable::new(vec![key_field, value_field], true, true);
             let fields = MapFields::new(Some(&table));
             let arena = Arena::new();
-            let mut context = DecodeContext {
-                enforce_required: true,
-                arena: &arena,
-                maps: Vec::new(),
-                missing_map_required: false,
-            };
+            let mut context = DecodeContext::new(&arena, true);
             let mut decode = |buf: &[u8]| {
                 fields
                     .decode(buf, &mut context, 1)

@@ -174,7 +174,7 @@ pub(super) fn decode_repeated_strings(
     buf: &[u8],
     pos: &mut usize,
     arena: &Arena,
-    pending: &mut PendingRuns,
+    pending: Option<&mut PendingRuns>,
 ) -> Result<(), ParseError> {
     let (idx, field) = field;
     // SAFETY: the decoder owns the message and every live array during parsing.
@@ -187,8 +187,12 @@ pub(super) fn decode_repeated_strings(
         return append_owned_strings(&mut items, arena, field.number, buf, pos, verify);
     }
     let (result, run) = parse_byte_run(field.number, buf, pos, verify);
-    let items = match run {
-        Some(first) if result.is_ok() && *pos < buf.len() && field.oneof_group == 0 => {
+    // Verified records for one field are contiguous. Ordinary input
+    // can resume the same run after a different field.
+    let items = match (run, pending) {
+        (Some(first), Some(pending))
+            if result.is_ok() && *pos < buf.len() && field.oneof_group == 0 =>
+        {
             pending.insert(
                 field.number,
                 PendingBytes {
@@ -200,8 +204,8 @@ pub(super) fn decode_repeated_strings(
             );
             return Ok(());
         }
-        Some(run) => ArrayItems::parsed(run),
-        None => Vec::new().into(),
+        (Some(run), _) => ArrayItems::parsed(run),
+        (None, _) => Vec::new().into(),
     };
     ptr.set_decoded_slot(
         idx,
