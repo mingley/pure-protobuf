@@ -127,6 +127,17 @@ def cpu(args):
               cpu_rows(group, candidate, previous, peers))
 
 
+def verify_workers(row, report):
+    """Allow explicit client overrides only in diagnostic captures."""
+    cell = report["cell"]
+    env = report["environment"]
+    client_env = report.get("client_environment", env)
+    check(row["workers"] == str(cell["workers"]) == env.get("TOKIO_WORKER_THREADS"),
+          "mismatched server workers")
+    check(row.get("client_workers", row["workers"]) == str(cell.get("client_workers", cell["workers"]))
+          == client_env.get("TOKIO_WORKER_THREADS"), "mismatched client workers")
+
+
 def verify_rpc(validate, path, row, n):
     label = "-".join(row[k] for k in ("repeat", "shape", "stream_messages", "client", "server"))
     directory = path.parent / label / str(n)
@@ -134,7 +145,8 @@ def verify_rpc(validate, path, row, n):
     metrics = report["metrics"]
     validate(metrics)
     cell = report["cell"]
-    for key in ("repeat", "shape", "stream_messages", "payload_bytes", "workers", "in_flight",
+    verify_workers(row, report)
+    for key in ("repeat", "shape", "stream_messages", "payload_bytes", "in_flight",
                 "connections", "compression", "tls", "first_response", "direct_replies"):
         check(str(cell[key]) == row[key], f"mismatched {key} in {directory}")
     for side, index in (("client", 0), ("server", 2)):
@@ -222,6 +234,8 @@ def rpc(args):
     calls, settings, codecs = {}, set(), {}
     for index, path in enumerate(args.csv):
         for row in read(path):
+            check(row.get("client_workers", row["workers"]) == row["workers"], "unequal worker counts")
+            check(int(row["workers"]) > 0, "worker count must be positive")
             key = row["shape"], int(row["stream_messages"])
             role = row["client"], row["server"]
             masks = (row.get("server_cpus"), row.get("client_cpus"))

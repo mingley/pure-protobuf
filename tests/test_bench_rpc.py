@@ -3,6 +3,7 @@
 import unittest
 from pathlib import Path
 from runpy import run_path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 
@@ -10,6 +11,32 @@ MEASURE = run_path(str(Path(__file__).resolve().parents[1] / "bench/rpc.py"))["m
 
 
 class BenchmarkTables(unittest.TestCase):
+    def test_matched_table_rejects_client_only_worker_change(self):
+        rpc = run_path(str(Path(__file__).resolve().parents[1] / "bench/tables.py"))["rpc"]
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "samples.csv"
+            path.write_text("workers,client_workers,shape,stream_messages,client,server,repeat\n"
+                            "2,1,unary,1,native,tonic,0\n")
+            with self.assertRaisesRegex(ValueError, "unequal worker counts"):
+                rpc(SimpleNamespace(csv=[path]))
+
+    def test_worker_counts_match_both_endpoint_environments(self):
+        verify = run_path(str(Path(__file__).resolve().parents[1] / "bench/tables.py"))["verify_workers"]
+        row = dict(workers="2")
+        report = dict(cell=dict(workers=2), environment=dict(TOKIO_WORKER_THREADS="2"))
+        verify(row, report)
+        report["client_environment"] = dict(TOKIO_WORKER_THREADS="1")
+        with self.assertRaisesRegex(ValueError, "client workers"):
+            verify(row, report)
+        row["client_workers"] = "1"
+        with self.assertRaisesRegex(ValueError, "client workers"):
+            verify(row, report)
+        report["cell"]["client_workers"] = 1
+        verify(row, report)
+        report["environment"]["TOKIO_WORKER_THREADS"] = "3"
+        with self.assertRaisesRegex(ValueError, "server workers"):
+            verify(row, report)
+
     def test_pairs_within_blocks_before_taking_the_median(self):
         rows = run_path(str(Path(__file__).resolve().parents[1] / "bench/tables.py"))["case_rows"]
         data = {("values", "read_all"): {
