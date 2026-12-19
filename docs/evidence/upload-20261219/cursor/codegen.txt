@@ -1,0 +1,16 @@
+before
+0000000000040240 0000000000000644 t <pbrs::runtime::decode::strings::PendingRuns>::resume
+0000000000029080 0000000000000f2d t kernel_bench::scan
+   40728:	mov    (%r14),%rcx
+   40766:	mov    %rax,(%r14)
+   407d4:	mov    (%r14),%ebx
+   407fa:	mov    %rcx,(%r14)
+cursor
+0000000000040240 0000000000000672 t <pbrs::runtime::decode::strings::PendingRuns>::resume
+0000000000029080 0000000000000f2d t kernel_bench::scan
+   4073a:	mov    0x18(%rsp),%rcx
+   40775:	mov    %rax,0x18(%rsp)
+   407ef:	mov    0x18(%rsp),%r12d
+   4081b:	mov    %rcx,0x18(%rsp)
+   4082a:	mov    %rcx,(%r10)
+   40848:	mov    %rax,(%r10)

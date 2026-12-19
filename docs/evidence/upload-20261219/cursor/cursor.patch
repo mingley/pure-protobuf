@@ -1,0 +1,89 @@
+diff --git a/src/runtime/decode/strings.rs b/src/runtime/decode/strings.rs
+index 553d3688..de60c189 100644
+--- a/src/runtime/decode/strings.rs
++++ b/src/runtime/decode/strings.rs
+@@ -84,5 +84,6 @@ impl PendingRuns {
+             let first_tag = (*first_number << 3) | WIRE_LEN;
+             let second_tag = (*second_number << 3) | WIRE_LEN;
+-            while let Some(&tag @ 0..=127) = buf.get(*pos) {
++            let mut cursor = *pos;
++            while let Some(&tag @ 0..=127) = buf.get(cursor) {
+                 let values = if u32::from(tag) == first_tag {
+                     &mut *first
+@@ -92,7 +93,13 @@ impl PendingRuns {
+                     break;
+                 };
+-                *pos += 1;
+-                values.push(buf, pos)?;
++                let mut end = cursor + 1;
++                if let Err(error) = values.push(buf, &mut end) {
++                    // A failed read can still consume the length or payload.
++                    *pos = end;
++                    return Err(error);
++                }
++                cursor = end;
+             }
++            *pos = cursor;
+             return Ok(true);
+         }
+@@ -364,6 +371,15 @@ mod tests {
+         // A third pending field selects the ordinary lookup loop. Both loops
+         // must reject the same next value without publishing it.
++        let mut overflow = [0xff; 11];
++        overflow[0] = 18;
+         for numbers in [&[1, 2][..], &[2, 1], &[2, 3, 1]] {
+-            for suffix in [&[18, 1, 255][..], &[10, 2, 0], &[18, 128]] {
++            for (suffix, consumed) in [
++                (&[18, 1, 255, 10, 0][..], 3),
++                (&[10, 2, 0], 2),
++                (&[18], 1),
++                (&[18, 128], 2),
++                (&[10, 128, 1, 0], 3),
++                (&overflow, 11),
++            ] {
+                 let mut pending = PendingRuns::default();
+                 for &number in numbers {
+@@ -380,7 +396,9 @@ mod tests {
+                 // Accept a padded length, an empty string and non-UTF8 bytes.
+                 let mut wire = vec![10, 0, 18, 0x81, 0, b'A', 18, 0, 10, 1, 255];
++                let start = wire.len();
+                 wire.extend_from_slice(suffix);
+                 let mut pos = 1;
+                 assert!(pending.resume(1, &wire, &mut pos).is_err());
++                assert_eq!(pos, start + consumed);
+                 let bytes = pending.get_mut(&1).unwrap();
+                 assert_eq!(bytes.later, [2..2, 10..11]);
+@@ -393,5 +411,11 @@ mod tests {
+     #[test]
+     fn pending_runs_stop_at_unrelated_keys_and_validate_each_field() {
+-        for suffix in [&[8, 1][..], &[26, 0], &[0x8a, 0, 1, 42], &[0x80]] {
++        for suffix in [
++            &[8, 1][..],
++            &[26, 0],
++            &[0x8a, 0, 1, 42],
++            &[0x82, 1, 0],
++            &[0x80],
++        ] {
+             let mut pending = PendingRuns::default();
+             for (number, tag) in [(1, 10), (2, 18)] {
+@@ -406,5 +430,8 @@ mod tests {
+                 );
+             }
+-            let mut buf = vec![10, 1, 255, 18, 1, 65, 10, 1, 254];
++            let mut buf = vec![10, 1, 255, 18, 127];
++            buf.extend([b'A'; 127]);
++            buf.extend([10, 128, 1]);
++            buf.extend([254; 128]);
+             let end = buf.len();
+             buf.extend_from_slice(suffix);
+@@ -417,6 +444,8 @@ mod tests {
+             assert!(pending.resume(2, &buf, &mut pos).is_err());
+             let mut runs = pending.into_values().map(|v| v.finish(&buf));
+-            assert_eq!(runs.next().unwrap().get(2), Some([254].as_slice()));
+-            assert_eq!(runs.next().unwrap().len(), 2);
++            assert_eq!(runs.next().unwrap().get(2), Some([254; 128].as_slice()));
++            let labels = runs.next().unwrap();
++            assert_eq!(labels.len(), 2);
++            assert_eq!(labels.get(1), Some([b'A'; 127].as_slice()));
+         }
+     }
