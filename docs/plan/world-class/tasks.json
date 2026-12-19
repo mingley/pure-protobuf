@@ -1193,6 +1193,47 @@
  ],
  "tasks": [
   {
+   "id": "PK-14ag",
+   "title": "Cache short packed fields for repeated generated reads",
+   "lane": "PK",
+   "milestone": "M1",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/packed.rs",
+    "src/codegen/",
+    "src/generated/",
+    "src/internal.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Cache short packed fields for repeated generated reads.",
+   "accept": [
+    "Keep public Packed behavior and field size, check malformed and narrowing inputs, first edit and subsequent traversal. Compare fixed and shuffled singletons, short runs and controls against the stock build and Prost."
+   ],
+   "checks": [
+    "core-lib",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A1",
+    "A14"
+   ],
+   "relates": [
+    "PK-14af"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / packed4",
+   "evidence": []
+  },
+  {
    "id": "UK-12g",
    "title": "Validate verified string extension tags against host ranges before registration",
    "lane": "UK",
