@@ -170,8 +170,11 @@ registry.register_from_pool::<host::Child>(&pool)?;
 registry.install()?;
 ```
 
-Use one coherent schema for each host. The pool can be dropped after
-registration. With only the runtime feature, use
+Use one coherent schema for each host. Within a pool, duplicate extension
+names and a second use of the same host and field number are errors.
+Byte-identical imports are read once. Imports with different source
+metadata can still conflict. The pool can be dropped after registration.
+With only the runtime feature, use
 [`registry.register::<Host>(number)?`](../src/runtime/extension.rs) for
 each verified string extension.
 The first lookup freezes the registry, even if empty. Leave bytes and

@@ -31,12 +31,31 @@ UTF-8 in extension 133. Both ways of supplying extension descriptors fix
 that case. The three binary-only modes fail qualification on coverage.
 The formats adapter and native messages pass all 6,540 cases each time.
 
+In [the collision tests](../../../src/dynamic.rs), 4c19b012 accepted
+two extension bindings for the same host and number, two uses of one
+extension name and a collision with an ordinary field. Swapping input
+order could replace a verified string with arbitrary bytes. At e72a21e8
+both descriptor sets and imported Google descriptors reject these
+collisions. Byte-identical repeated imports and the same number on
+independent hosts remain valid. This check applies within one pool.
+It does not reconcile distinct pools. All 430 focused tests passed.
+The [five new runner reports](extensions/conflicts/) match 94f949e9
+on counts and individual run outcomes.
+
+Google's [v35.1 Rust generator](https://github.com/protocolbuffers/protobuf/blob/v35.1/src/google/protobuf/compiler/rust/extension.cc#L49-L54)
+omits extension registrations in open-source output. With no declaration,
+the same wire tag can describe arbitrary bytes or a verified string.
+[The opaque-wire controls](../kernel-google-conformance-20261207/controls.csv)
+compare both interpretations.
+
 ```sh
 # From a checkout of this revision. Use a new destination for the baseline.
 data="$PWD/docs/evidence/scheduling-20261219"
 git worktree add --detach ../hosts-before 81f6bf09
 (cd ../hosts-before && python3 -B "$data/hosts.py" --baseline)
 python3 -B "$data/hosts.py"
+cargo test --locked -p pbrs --features rust-out-extensions --lib --test dynamic \
+  --test dynamic_required_merge --test json_nested_descriptors --test json_text_ext --test extensions
 for profile in native rust-out-formats rust-out rust-out-registered rust-out-embedded; do
   bash scripts/conformance.sh --testee "$profile" || echo "Failed qualification for $profile"
 done

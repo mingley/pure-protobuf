@@ -7,6 +7,7 @@ cross-implementation comparisons, raw data and [replay commands](benchmarks/runn
 
 | Change | Finding | Remaining work |
 | --- | --- | --- |
+| [Extension collisions](evidence/scheduling-20261219/extensions/conflicts/) | e72a21e8 rejects duplicate extension names and host/tag collisions before publishing a descriptor pool. All five v35.1 conformance results matched 94f949e9. | Check repeated imports with different source information and conflicts across independent pools. |
 | [Short packed reads](evidence/scheduling-20261219/packed) | The 32-bit decoder gained 1.08–1.39× on four small reads but trailed Prost in all four. Two 256-value controls slowed. An edited vector reallocated sooner. | Keep disabled. Check the cost of reserving space separately, match both peers across link layouts and include nonempty edits. |
 | [Packed reads](benchmarks/README.md#generated-rust) | The [64-byte trial](evidence/upload-20261219/packed) sped up shuffled `uint32` reads 2.74×. Fixed `int32` reads and shuffled `uint64` slowed. It stays disabled. | Keep mixed runs out of the short and narrow paths. Check signed, wide, overlong and malformed tails. |
 | [Extension checks](status.md#protobuf-compatibility) | The [host check](evidence/scheduling-20261219/hosts.py) rejects missing and duplicate declarations before writing. Both registered modes pass all 2,835 binary cases. | Compare encoded contents across more descriptors. Unregistered string extension 133 still fails the recommended case. |

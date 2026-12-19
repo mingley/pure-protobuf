@@ -1304,9 +1304,13 @@
    "relates": [
     "UK-12e"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / extensions4",
-   "evidence": []
+   "evidence": [
+    "4c19b012 accepted conflicting extensions in both descriptor paths. e72a21e8 rejected both orderings and ordinary field collisions, accepted identical imports and passed 430 tests. All five conformance profiles matched the prior run.",
+    "docs/evidence/scheduling-20261219/extensions/conflicts/native.json",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "CL-09u",
