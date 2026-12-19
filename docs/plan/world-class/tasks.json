@@ -1193,6 +1193,86 @@
  ],
  "tasks": [
   {
+   "id": "RX-10ah",
+   "title": "Wake blocked senders after cancellation and oversized header rejection",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/proto/streams/streams.rs",
+    "pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs",
+    "pbrs-grpc/src/h2_backend/proto/streams/send.rs",
+    "pbrs-grpc/src/h2_backend/proto/streams/prioritize.rs",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Wake blocked senders after cancellation and oversized header rejection.",
+   "accept": [
+    "Park a sibling on flow control and cancel the credit holder. Check available capacity and the reset. Trigger an oversized request via HPACK and verify 431 and wire ordering. Require both locks available on every observed wake."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10af"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / root",
+   "evidence": []
+  },
+  {
+   "id": "RX-10ag",
+   "title": "Recheck returned credit as an HTTP/2 receive window shrinks",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/proto/streams/recv.rs",
+    "pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Recheck returned credit as an HTTP/2 receive window shrinks.",
+   "accept": [
+    "Reproduce a stall with partial reads and unpadded input. Keep the connection and stream windows independent and check padded, closed and duplicate update cases."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10af"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / scans",
+   "evidence": []
+  },
+  {
    "id": "UK-07ap",
    "title": "Drop a panicking byte owner before returning an owned copy",
    "lane": "UK",
