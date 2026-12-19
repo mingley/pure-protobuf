@@ -74,11 +74,15 @@ CARGO_FLAGS=(--locked)
 HAS_OFFLINE_OR_LOCKED=0
 USER_ARGS=()
 
-for arg in "$@"; do
-  if [[ "$arg" == "--offline" || "$arg" == "--locked" ]]; then
-    HAS_OFFLINE_OR_LOCKED=1
-  fi
-  USER_ARGS+=("$arg")
+while (( $# )); do
+  case "$1" in
+    --) USER_ARGS+=("$@"); break ;;
+    # Cargo rejects duplicate --locked. The script already supplies it.
+    --locked) HAS_OFFLINE_OR_LOCKED=1 ;;
+    --offline) HAS_OFFLINE_OR_LOCKED=1; USER_ARGS+=("$1") ;;
+    *) USER_ARGS+=("$1") ;;
+  esac
+  shift
 done
 
 if [[ "$HAS_OFFLINE_OR_LOCKED" -eq 0 ]]; then
