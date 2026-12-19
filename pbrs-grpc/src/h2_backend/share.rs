@@ -346,14 +346,6 @@ impl<B: Buf> SendStream<B> {
         self.inner.send_data(data, end_of_stream)
     }
 
-    pub(crate) fn poll_send_room(
-        &mut self,
-        cx: &Context,
-        len: usize,
-    ) -> Poll<Result<bool, crate::h2_backend::Error>> {
-        self.inner.poll_send_room(cx, len)
-    }
-
     /// Return `data` if it cannot fit within the configured stream buffer.
     pub(crate) fn try_send_data(
         &mut self,

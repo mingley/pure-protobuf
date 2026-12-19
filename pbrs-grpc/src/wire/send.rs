@@ -50,9 +50,8 @@ pub(crate) async fn wait_capacity(send: &mut backend::SendStream, n: usize) -> R
 
 /// Queue one gRPC frame in chunks no larger than the HTTP/2 send budget.
 ///
-/// Keep a fitting write intact when only the tail of the local queue is
-/// free. HTTP/2 still splits DATA at the peer's frame and flow limits.
-/// Oversized writes make progress with as little as one byte of credit.
+/// Try the entire write first. If the local queue is full, make
+/// progress with as little as one byte of peer credit.
 /// `Bytes` slices share the original allocation.
 pub(crate) async fn send_bytes(
     send: &mut backend::SendStream,
@@ -74,13 +73,6 @@ pub(crate) async fn send_bytes(
             match send.try_send_data(frame, end) {
                 Ok(result) => return result.map_err(Status::from_h2_send),
                 Err(unsent) => frame = unsent,
-            }
-            if send
-                .wait_send_room(frame.len())
-                .await
-                .map_err(Status::from_h2_send)?
-            {
-                continue;
             }
         }
         wait_capacity(send, frame.len().min(send_buffer)).await?;
@@ -135,7 +127,7 @@ pub(crate) fn send_frame_if_ready(
 ///
 /// Admit a prefix and one large field together when the send buffer can
 /// hold both. HTTP/2 still splits DATA by the peer's frame and flow limits.
-/// Only fall back to the original pieces when the pair cannot fit.
+/// On buffer refusal, send the original pieces using the per-segment path.
 #[expect(
     clippy::expect_used,
     reason = "SegFrame's segment count matches its iterator"
@@ -150,23 +142,16 @@ pub(crate) async fn send_frame(
     let len = frame.total_len();
     let mut segments = frame.into_segments();
     if total == 2 && len <= send_buffer {
-        let mut first = segments.next().expect("frame prefix");
-        let mut second = segments.next().expect("frame payload");
-        if is_large_message_pair(&first, second.len(), len) {
-            loop {
-                (first, second) = match send.try_send_pair(first, second, end) {
-                    Ok(result) => return result.map_err(Status::from_h2_send),
-                    Err(pair) => pair,
-                };
-                if !send
-                    .wait_send_room(len)
-                    .await
-                    .map_err(Status::from_h2_send)?
-                {
-                    break;
-                }
+        let first = segments.next().expect("frame prefix");
+        let second = segments.next().expect("frame payload");
+        let (first, second) = if is_large_message_pair(&first, second.len(), len) {
+            match send.try_send_pair(first, second, end) {
+                Ok(result) => return result.map_err(Status::from_h2_send),
+                Err(pair) => pair,
             }
-        }
+        } else {
+            (first, second)
+        };
         send_bytes(send, first, false, send_buffer).await?;
         return send_bytes(send, second, end, send_buffer).await;
     }

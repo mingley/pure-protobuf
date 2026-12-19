@@ -52,11 +52,8 @@ pub(super) struct Stream {
     /// TODO: Technically this could be greater than the window size...
     pub buffered_send_data: usize,
 
-    /// Task tracking send capacity, local queue space or a reset.
+    /// Task tracking additional send capacity (i.e. window updates).
     send_task: Option<Waker>,
-
-    /// Write size for a local queue waiter. Zero for other send waiters.
-    send_room: WindowSize,
 
     /// Task waiting for all queued and retiring outbound DATA frames to drop.
     pub(super) drain_task: Option<Waker>,
@@ -215,7 +212,6 @@ impl Stream {
             std::ptr::addr_of_mut!((*slot).requested_send_capacity).write(0);
             std::ptr::addr_of_mut!((*slot).buffered_send_data).write(0);
             std::ptr::addr_of_mut!((*slot).send_task).write(None);
-            std::ptr::addr_of_mut!((*slot).send_room).write(0);
             std::ptr::addr_of_mut!((*slot).drain_task).write(None);
             std::ptr::addr_of_mut!((*slot).retiring_data).write(0);
             std::ptr::addr_of_mut!((*slot).pending_send).write(buffer::Deque::new());
@@ -356,12 +352,12 @@ impl Stream {
         }
     }
 
-    /// Return the newly ready sender for waking after the engine unlocks.
+    /// Return a ready sender for waking after the engine unlocks.
     pub fn send_data(&mut self, len: WindowSize, max_buffer_size: usize) -> Option<Waker> {
         // Capacity is `min(window, max_buffer) - buffered`. Consuming `len`
         // from both the window and the buffered count leaves that value
-        // unchanged while the window is the tighter limit. Local queue
-        // space can still satisfy a pending write.
+        // unchanged while the window is the tighter limit, so there is
+        // nothing new to wake.
         let window_limited = (self.send_flow.available().as_size() as usize) <= max_buffer_size;
         let prev_capacity = if window_limited {
             0
@@ -380,13 +376,10 @@ impl Stream {
 
         if !window_limited && prev_capacity < self.capacity(max_buffer_size) {
             self.send_capacity_inc = true;
-        } else if self.send_room == 0
-            || self.buffered_send_data > max_buffer_size - self.send_room as usize
-        {
-            return None;
+            self.send_task.take()
+        } else {
+            None
         }
-        self.send_room = 0;
-        self.send_task.take()
     }
 
     /// If the capacity was limited because of the max_send_buffer_size,
@@ -423,7 +416,6 @@ impl Stream {
     }
 
     pub fn notify_send(&mut self) {
-        self.send_room = 0;
         if let Some(task) = self.send_task.take() {
             task.wake();
         }
@@ -432,7 +424,6 @@ impl Stream {
     /// Terminal queue cleanup transfers callbacks to its caller for waking
     /// after the stream and send-buffer locks have been released.
     pub(super) fn take_tasks_for_terminal(&mut self) -> [Option<Waker>; 4] {
-        self.send_room = 0;
         [
             self.send_task.take(),
             self.drain_task.take(),
@@ -452,11 +443,6 @@ impl Stream {
 
     pub fn wait_send(&mut self, cx: &Context) {
         self.send_task = Some(cx.waker().clone());
-    }
-
-    pub(super) fn wait_send_room(&mut self, cx: &Context, len: WindowSize) {
-        self.send_room = len;
-        self.wait_send(cx);
     }
 
     pub(super) fn wait_drain(&mut self, cx: &Context) {

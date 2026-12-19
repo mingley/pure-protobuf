@@ -401,14 +401,6 @@ impl SendStream {
         self.0.capacity_and_limit()
     }
 
-    /// Wait for room in the local queue. False means the write exceeds
-    /// the connection's buffer limit even on an empty stream.
-    pub(crate) async fn wait_send_room(&mut self, len: usize) -> Result<bool, Error> {
-        std::future::poll_fn(|cx| self.0.poll_send_room(cx, len))
-            .await
-            .map_err(Error)
-    }
-
     #[expect(
         clippy::unreachable,
         reason = "the backend returns the same DATA variant on refusal"
