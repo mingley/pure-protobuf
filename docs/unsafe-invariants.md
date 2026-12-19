@@ -228,7 +228,7 @@ the same bytes. Empty windows release their backing.
 
 | Storage | Required bounds and lifetime |
 |---|---|
-| Inline | A detached payload fits four machine words. Copy initialized bytes and keep both `u8` offsets within that buffer. |
+| Inline | A detached payload fits `Wire::INLINE` bytes, the size of `Bytes` plus two. Copy initialized bytes and keep both `u8` offsets within that buffer. |
 | Private | Retain the `Arc<[u8]>`. Check addition and conversion to `u32` before storing absolute offsets. Private frames over `u32::MAX` are unsupported. |
 | Shared | Slice immutable `Bytes`. The saturating `root_len` guides retention only. A caller's view can pin a larger allocation. |
 
@@ -486,8 +486,9 @@ code. Bit `i` always records byte `i`'s continuation flag.
   Revisit the unfinished suffix at a known value boundary. Fewer than
   ten bytes cannot overflow a `u64`. A nonempty tail must still end with
   a terminator.
-- Decode only widths established by terminators. A wide pair needs both
-  ends in the window and each width at most nine. Route ten-byte values
-  through the range check. Reject overflow before appending the bad value
-  and preserve all earlier output. Compare against the scalar reference for
-  every continuation mask, alignment, width, truncation and overflow edge.
+- Decode only widths established by terminators. For a repeated width,
+  each complete group must match the continuation pattern. Leave any
+  unmatched suffix at a value boundary. Check the tenth byte before
+  appending a wide value. On overflow preserve all earlier output.
+  Compare with scalar decoding across continuation masks, alignments,
+  widths, truncations and overflow boundaries.
