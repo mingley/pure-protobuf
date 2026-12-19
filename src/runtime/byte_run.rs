@@ -23,12 +23,11 @@ enum Run {
         width: u16,
         prefix: u8,
     },
-    // The three compact ranges use the same metadata space as
-    // count/width/prefix. Payload bytes retain their original offsets.
+    // A real payload starts after its tag and LEN, even if empty.
+    // A zero start marks an unused slot, leaving room for the flag.
     Short {
         wire: Arc<[u8]>,
         ranges: [Range<u8>; 3],
-        count: u8,
         canonical: bool,
     },
     Variable(Arc<Variable>),
@@ -95,7 +94,6 @@ impl ByteRun {
         Self(Run::Short {
             wire: Arc::from(&wire[..end]),
             ranges,
-            count: count as u8,
             canonical,
         })
     }
@@ -145,7 +143,7 @@ impl ByteRun {
         match &self.0 {
             Run::Inline { len, width, .. } => usize::from(len / width),
             Run::Fixed { count, .. } => *count as usize,
-            Run::Short { count, .. } => usize::from(*count),
+            Run::Short { ranges, .. } => ranges.iter().filter(|range| range.start != 0).count(),
             Run::Variable(values) => values.ranges.len(),
         }
     }
@@ -179,16 +177,8 @@ impl ByteRun {
                 let start = index * width;
                 wire.get(start + usize::from(*prefix)..start + width)
             }
-            Run::Short {
-                wire,
-                ranges,
-                count,
-                ..
-            } => {
-                if index >= usize::from(*count) {
-                    return None;
-                }
-                let range = &ranges[index];
+            Run::Short { wire, ranges, .. } => {
+                let range = ranges.get(index).filter(|range| range.start != 0)?;
                 wire.get(range.start as usize..range.end as usize)
             }
             Run::Variable(values) => {
@@ -425,6 +415,32 @@ mod replay_tests {
                 _ => None,
             };
             assert_eq!(actual, Some(*want));
+        }
+    }
+
+    #[test]
+    fn short_runs_distinguish_empty_values_from_unused_slots() {
+        for count in 1..=3 {
+            for canonical in [false, true] {
+                let mut wire = Vec::new();
+                let mut ranges = [const { 0..0 }; 3];
+                for range in &mut ranges[..count] {
+                    wire.push(10);
+                    if !canonical {
+                        wire.push(0x80);
+                    }
+                    wire.push(0);
+                    let end = wire.len() as u8;
+                    *range = end..end;
+                }
+                let run = ByteRun::short(&wire, ranges, count, canonical);
+                assert_eq!(run.len(), count);
+                assert_eq!(run.get(count - 1), Some(&[][..]));
+                assert_eq!(run.get(count), None);
+                assert_eq!(run.get(usize::MAX), None);
+                assert_eq!(run.canonical(1), canonical.then_some(wire.as_slice()));
+                assert_eq!(run.canonical(2), None);
+            }
         }
     }
 
