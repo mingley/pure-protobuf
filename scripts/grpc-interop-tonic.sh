@@ -15,7 +15,7 @@
 #   ping_pong
 #   empty_stream
 #   cancel_after_begin
-#   cancel_after_first_response (native-client direction only; see below)
+#   cancel_after_first_response (Tonic uses test-only upload cancellation)
 #   timeout_on_sleeping_server
 #   custom_metadata
 #   status_code_and_message
@@ -25,9 +25,7 @@
 #
 # Named limitations, recorded as explicit unsupported rows (never fabricated
 # passes): the four gzip cases in both directions (tonic's public API cannot
-# express the official expect_compressed/response_compressed semantics), and
-# tonic-client cancel_after_first_response (no mid-stream client cancel
-# handle in tonic's public API with which to observe terminal CANCELLED).
+# express the official expect_compressed/response_compressed semantics).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -64,7 +62,7 @@ GZIP_CASES=(
 )
 
 GZIP_NOTES="tonic public API cannot express official expect_compressed/response_compressed semantics; explicit unsupported, not fabricated coverage"
-CANCEL_CLIENT_NOTES="tonic public client API has no mid-stream cancel handle to observe terminal CANCELLED; explicit unsupported, not fabricated coverage"
+CANCEL_CLIENT_NOTES="Test-only upload middleware requests HTTP/2 CANCEL after one verified reply. Tonic must receive CANCELLED from a local stream reset and complete a follow-up EmptyCall. Tonic has no built-in mid-stream cancel handle."
 
 CASES=("${DEFAULT_CASES[@]}")
 FILTER_SET=0
@@ -389,6 +387,9 @@ run_case() {
   if [[ -n "$first_attempt_status" && $final_attempts -gt 1 ]]; then
     record_args+=(--first-attempt-status "$first_attempt_status")
   fi
+  if [[ "$case" == cancel_after_first_response && "$direction" == tonic_client_to_native_server ]]; then
+    record_args+=(--notes "$CANCEL_CLIENT_NOTES")
+  fi
 
   "${record_args[@]}" >/dev/null
 
@@ -513,9 +514,6 @@ run_codec_matrix() {
   done
 
   # Pass 2: Tonic client -> Native server (pbrs-grpc-interop-server).
-  # cancel_after_first_response cannot run here: tonic's public client API
-  # has no mid-stream cancel handle, so it records an explicit unsupported
-  # row instead of a fabricated pass.
   echo "== Tonic client ($codec) -> Native server =="
   NATIVE_SERVER_PORT="$(find_free_port)"
   NATIVE_SERVER_PID=""
@@ -529,9 +527,6 @@ run_codec_matrix() {
     NATIVE_SERVER_PID="${TRACKED_PIDS[-1]}"
     TONIC_CLIENT_CASES=()
     for case in "${CASES[@]}"; do
-      if [[ "$case" == "cancel_after_first_response" ]]; then
-        continue
-      fi
       skip=0
       for g in "${GZIP_CASES[@]}"; do
         if [[ "$case" == "$g" ]]; then skip=1; break; fi
@@ -540,10 +535,6 @@ run_codec_matrix() {
     done
     run_tonic_client 127.0.0.1 "$NATIVE_SERVER_PORT" "$peer" "tonic_client_to_native_server" "Native server" "$codec" "${TONIC_CLIENT_CASES[@]}" || OVERALL_FAILED=1
     stop_server "$NATIVE_SERVER_PID"
-  fi
-  if wanted "cancel_after_first_response"; then
-    echo "  skip cancel_after_first_response (tonic client: no cancel handle)"
-    record_case_unsupported "cancel_after_first_response" "$peer" "tonic_client_to_native_server" "$CANCEL_CLIENT_NOTES"
   fi
   for case in "${GZIP_CASES[@]}"; do
     if wanted "$case"; then
