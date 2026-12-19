@@ -1,0 +1,198 @@
+diff --git a/src/repeated.rs b/src/repeated.rs
+index eea20075..5e2cc070 100644
+--- a/src/repeated.rs
++++ b/src/repeated.rs
+@@ -175,6 +175,8 @@ impl<T> FromIterator<T> for Repeated<T> {
+ pub struct RepeatedView<'msg, T>(Source<'msg, T>);
+
+ enum Source<'a, T> {
++    #[cfg(pbrs_std)]
++    Empty,
+     Slice(&'a [T]),
+     #[cfg(pbrs_std)]
+     Kernel(
+@@ -200,6 +202,11 @@ impl<T> Clone for RepeatedView<'_, T> {
+ impl<T> Copy for RepeatedView<'_, T> {}
+
+ impl<'msg, T> RepeatedView<'msg, T> {
++    #[cfg(pbrs_std)]
++    pub(crate) fn empty() -> Self {
++        Self(Source::Empty)
++    }
++
+     pub fn from_slice(inner: &'msg [T]) -> Self {
+         Self(Source::Slice(inner))
+     }
+@@ -244,6 +251,8 @@ impl<'msg, T> RepeatedView<'msg, T> {
+
+     pub fn len(self) -> usize {
+         match self.0 {
++            #[cfg(pbrs_std)]
++            Source::Empty => 0,
+             Source::Slice(v) => v.len(),
+             #[cfg(pbrs_std)]
+             Source::Kernel(raw, _) => {
+@@ -265,6 +274,8 @@ impl<'msg, T> RepeatedView<'msg, T> {
+         T: crate::proxied::Proxied + 'static,
+     {
+         match self.0 {
++            #[cfg(pbrs_std)]
++            Source::Empty => None,
+             Source::Slice(v) => v.get(index).map(crate::proxied::AsView::as_view),
+             #[cfg(pbrs_std)]
+             Source::Kernel(raw, codec) => {
+@@ -286,6 +297,7 @@ impl<'msg, T> RepeatedView<'msg, T> {
+         #[cfg(pbrs_std)]
+         {
+             let records = match self.0 {
++                Source::Empty => return RepeatedIter(IterSource::Empty),
+                 Source::Slice(v) => {
+                     return RepeatedIter(IterSource::Values(Values::Slice(v.iter())));
+                 }
+@@ -686,6 +698,8 @@ pub struct RepeatedIter<'msg, T>(IterSource<'msg, T>);
+ // A fixed byte run needs only the remaining wire, stride and payload offset.
+ // Keep it separate so the record layout is chosen once for a whole scan.
+ enum IterSource<'a, T> {
++    #[cfg(pbrs_std)]
++    Empty,
+     #[cfg(pbrs_std)]
+     FixedBytes {
+         wire: &'a [u8],
+@@ -716,6 +730,8 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
+     #[inline(always)]
+     fn next(&mut self) -> Option<Self::Item> {
+         match &mut self.0 {
++            #[cfg(pbrs_std)]
++            IterSource::Empty => None,
+             IterSource::Values(Values::Slice(values)) => {
+                 values.next().map(crate::proxied::AsView::as_view)
+             }
+@@ -748,6 +764,8 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
+     fn nth(&mut self, n: usize) -> Option<Self::Item> {
+         if n != 0 {
+             match &mut self.0 {
++                #[cfg(pbrs_std)]
++                IterSource::Empty => return None,
+                 IterSource::Values(Values::Slice(values)) => {
+                     values.nth(n - 1)?;
+                 }
+@@ -780,6 +798,8 @@ impl<'msg, T: crate::proxied::Proxied + 'static> Iterator for RepeatedIter<'msg,
+
+     fn size_hint(&self) -> (usize, Option<usize>) {
+         let n = match &self.0 {
++            #[cfg(pbrs_std)]
++            IterSource::Empty => 0,
+             IterSource::Values(Values::Slice(values)) => values.len(),
+             #[cfg(pbrs_std)]
+             IterSource::FixedBytes { wire, width, .. } => wire.len() / *width,
+diff --git a/src/runtime/array.rs b/src/runtime/array.rs
+index 9e0c5b25..07e360cd 100644
+--- a/src/runtime/array.rs
++++ b/src/runtime/array.rs
+@@ -25,7 +25,7 @@ impl<'msg> InnerRepeatedMut<'msg> {
+ }
+
+ pub fn empty_array<T>() -> crate::repeated::RepeatedView<'static, T> {
+-    crate::repeated::RepeatedView::from_slice(&[])
++    crate::repeated::RepeatedView::empty()
+ }
+
+ pub(crate) fn kernel_array_push<T: 'static>(
+diff --git a/src/runtime/canonical.rs b/src/runtime/canonical.rs
+index fac36614..9684379d 100644
+--- a/src/runtime/canonical.rs
++++ b/src/runtime/canonical.rs
+@@ -6,8 +6,12 @@ use crate::wire::{WIRE_EGROUP, WIRE_LEN, decode_tag, read_len_bytes};
+
+ use std::sync::Arc;
+
++// Keep the field index at the same offset in each stored representation.
++// Common field probes should not need to inspect the backing storage.
++#[repr(u8)]
+ #[derive(Debug, Clone)]
+ pub(super) enum Frame {
++    Empty,
+     Inline {
+         field: u16,
+         start: u8,
+@@ -46,15 +50,21 @@ impl Frame {
+     #[inline]
+     pub(super) fn bytes(&self) -> &[u8] {
+         match self {
++            Self::Empty => &[],
+             Self::Inline { len, buf, .. } => &buf[..*len as usize],
+             Self::Shared { buf, .. } => buf,
+             // Only a run of canonical records for this field enters a frame.
+             Self::Repeated { run, .. } => run.storage(),
+         }
+     }
++    pub(super) fn lookup(&self, table: MiniTablePtr, index: u32) -> Option<Option<&[u8]>> {
++        lookup(table, index, self.bytes())
++    }
++
+     #[inline]
+     pub(super) fn is_only(&self, index: u32) -> Option<bool> {
+         let field = match self {
++            Self::Empty => return Some(false),
+             Self::Inline { field, .. }
+             | Self::Shared { field, .. }
+             | Self::Repeated { field, .. } => *field,
+@@ -72,7 +82,7 @@ pub(super) fn verify(table: MiniTablePtr, bytes: &[u8]) -> Option<Frame> {
+     let table = unsafe { table.0.as_ref() }?;
+     if table.required_count()? == 0 {
+         let Some(&tag) = bytes.first() else {
+-            return Some(Frame::new(&[], u16::MAX, 0));
++            return Some(Frame::Empty);
+         };
+         if tag & 0x87 == 2 {
+             let number = u32::from(tag >> 3);
+diff --git a/src/runtime/layout/owned.rs b/src/runtime/layout/owned.rs
+index cad39c6c..7fbc3ddf 100644
+--- a/src/runtime/layout/owned.rs
++++ b/src/runtime/layout/owned.rs
+@@ -116,12 +116,11 @@ impl<T> OwnedMessageInner<T> {
+         } else {
+             // A mixed frame can contain this repeated field. Leave the
+             // ordinary getter to materialize it when the lookup succeeds.
+-            let wire = frame.bytes();
+-            if !wire.is_empty() && canonical::lookup(self.state.table, index, wire)?.is_some() {
++            if frame.lookup(self.state.table, index)?.is_some() {
+                 return None;
+             }
+         }
+-        Some(crate::RepeatedView::from_slice(&[]))
++        Some(crate::RepeatedView::empty())
+     }
+     #[inline]
+     fn lookup(&self, index: u32) -> Option<Option<&[u8]>> {
+@@ -132,7 +131,7 @@ impl<T> OwnedMessageInner<T> {
+         if frame.is_only(index) == Some(false) {
+             return Some(None);
+         }
+-        canonical::lookup(self.state.table, index, frame.bytes())
++        frame.lookup(self.state.table, index)
+     }
+     /// # Safety
+     /// The index must designate the corresponding generated field.
+@@ -163,10 +162,10 @@ impl<T> OwnedMessageInner<T> {
+                         Frame::Shared { start, buf, .. } => {
+                             return StringView::from(&buf[*start as usize..]);
+                         }
+-                        Frame::Repeated { .. } => return default,
++                        Frame::Empty | Frame::Repeated { .. } => return default,
+                     }
+                 }
+-                if let Some(value) = canonical::lookup(self.state.table, index, frame.bytes()) {
++                if let Some(value) = frame.lookup(self.state.table, index) {
+                     return value
+                         .and_then(|v| crate::wire::read_len_bytes(v, &mut 0).ok())
+                         .map_or(default, StringView::from);
+@@ -265,7 +264,7 @@ impl State {
+     fn build_root(&self) -> (MessagePtr<()>, Arena) {
+         let (ptr, arena) = Self::empty_root(self.table);
+         match &self.wire {
+-            None => {}
++            None | Some(Frame::Empty) => {}
+             Some(Frame::Inline {
+                 field,
+                 start,

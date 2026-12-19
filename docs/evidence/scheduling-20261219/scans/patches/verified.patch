@@ -1,0 +1,25 @@
+diff --git a/src/runtime/canonical.rs b/src/runtime/canonical.rs
+index fac36614..98a274a5 100644
+--- a/src/runtime/canonical.rs
++++ b/src/runtime/canonical.rs
+@@ -55,6 +55,7 @@ impl Frame {
+     #[inline]
+     pub(super) fn is_only(&self, index: u32) -> Option<bool> {
+         let field = match self {
++            Self::Inline { len: 0, .. } => return Some(false),
+             Self::Inline { field, .. }
+             | Self::Shared { field, .. }
+             | Self::Repeated { field, .. } => *field,
+diff --git a/src/runtime/layout/owned.rs b/src/runtime/layout/owned.rs
+index cad39c6c..5080c7af 100644
+--- a/src/runtime/layout/owned.rs
++++ b/src/runtime/layout/owned.rs
+@@ -117,7 +117,7 @@ impl<T> OwnedMessageInner<T> {
+             // A mixed frame can contain this repeated field. Leave the
+             // ordinary getter to materialize it when the lookup succeeds.
+             let wire = frame.bytes();
+-            if !wire.is_empty() && canonical::lookup(self.state.table, index, wire)?.is_some() {
++            if canonical::lookup(self.state.table, index, wire)?.is_some() {
+                 return None;
+             }
+         }

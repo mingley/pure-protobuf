@@ -1,0 +1,93 @@
+diff --git a/src/runtime/canonical.rs b/src/runtime/canonical.rs
+index fac36614..9684379d 100644
+--- a/src/runtime/canonical.rs
++++ b/src/runtime/canonical.rs
+@@ -6,8 +6,12 @@ use crate::wire::{WIRE_EGROUP, WIRE_LEN, decode_tag, read_len_bytes};
+
+ use std::sync::Arc;
+
++// Keep the field index at the same offset in each stored representation.
++// Common field probes should not need to inspect the backing storage.
++#[repr(u8)]
+ #[derive(Debug, Clone)]
+ pub(super) enum Frame {
++    Empty,
+     Inline {
+         field: u16,
+         start: u8,
+@@ -46,15 +50,21 @@ impl Frame {
+     #[inline]
+     pub(super) fn bytes(&self) -> &[u8] {
+         match self {
++            Self::Empty => &[],
+             Self::Inline { len, buf, .. } => &buf[..*len as usize],
+             Self::Shared { buf, .. } => buf,
+             // Only a run of canonical records for this field enters a frame.
+             Self::Repeated { run, .. } => run.storage(),
+         }
+     }
++    pub(super) fn lookup(&self, table: MiniTablePtr, index: u32) -> Option<Option<&[u8]>> {
++        lookup(table, index, self.bytes())
++    }
++
+     #[inline]
+     pub(super) fn is_only(&self, index: u32) -> Option<bool> {
+         let field = match self {
++            Self::Empty => return Some(false),
+             Self::Inline { field, .. }
+             | Self::Shared { field, .. }
+             | Self::Repeated { field, .. } => *field,
+@@ -72,7 +82,7 @@ pub(super) fn verify(table: MiniTablePtr, bytes: &[u8]) -> Option<Frame> {
+     let table = unsafe { table.0.as_ref() }?;
+     if table.required_count()? == 0 {
+         let Some(&tag) = bytes.first() else {
+-            return Some(Frame::new(&[], u16::MAX, 0));
++            return Some(Frame::Empty);
+         };
+         if tag & 0x87 == 2 {
+             let number = u32::from(tag >> 3);
+diff --git a/src/runtime/layout/owned.rs b/src/runtime/layout/owned.rs
+index cad39c6c..3c9f7e3b 100644
+--- a/src/runtime/layout/owned.rs
++++ b/src/runtime/layout/owned.rs
+@@ -116,8 +116,7 @@ impl<T> OwnedMessageInner<T> {
+         } else {
+             // A mixed frame can contain this repeated field. Leave the
+             // ordinary getter to materialize it when the lookup succeeds.
+-            let wire = frame.bytes();
+-            if !wire.is_empty() && canonical::lookup(self.state.table, index, wire)?.is_some() {
++            if frame.lookup(self.state.table, index)?.is_some() {
+                 return None;
+             }
+         }
+@@ -132,7 +131,7 @@ impl<T> OwnedMessageInner<T> {
+         if frame.is_only(index) == Some(false) {
+             return Some(None);
+         }
+-        canonical::lookup(self.state.table, index, frame.bytes())
++        frame.lookup(self.state.table, index)
+     }
+     /// # Safety
+     /// The index must designate the corresponding generated field.
+@@ -163,10 +162,10 @@ impl<T> OwnedMessageInner<T> {
+                         Frame::Shared { start, buf, .. } => {
+                             return StringView::from(&buf[*start as usize..]);
+                         }
+-                        Frame::Repeated { .. } => return default,
++                        Frame::Empty | Frame::Repeated { .. } => return default,
+                     }
+                 }
+-                if let Some(value) = canonical::lookup(self.state.table, index, frame.bytes()) {
++                if let Some(value) = frame.lookup(self.state.table, index) {
+                     return value
+                         .and_then(|v| crate::wire::read_len_bytes(v, &mut 0).ok())
+                         .map_or(default, StringView::from);
+@@ -265,7 +264,7 @@ impl State {
+     fn build_root(&self) -> (MessagePtr<()>, Arena) {
+         let (ptr, arena) = Self::empty_root(self.table);
+         match &self.wire {
+-            None => {}
++            None | Some(Frame::Empty) => {}
+             Some(Frame::Inline {
+                 field,
+                 start,

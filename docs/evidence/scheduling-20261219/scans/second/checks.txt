@@ -1,0 +1,45 @@
+Sat Dec 19 15:57:09 UTC 2026
+empty-last
+   Compiling pbrs v0.2.4 (/workspace/work/round5/small)
+   Compiling kernel-bench v0.0.0 (/workspace/work/round5/small/bench/kernel)
+    Finished `release` profile [optimized] target(s) in 12.94s
+   Compiling kernel-bench v0.0.0 (/workspace/work/round5/small/bench/kernel)
+    Finished `release` profile [optimized] target(s) in 5.46s
+    Finished `release` profile [optimized] target(s) in 10.43s
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+   Compiling pbrs v0.2.4 (/workspace/work/round5/small)
+    Finished `dev` profile [unoptimized] target(s) in 40.50s
+owner 64 bytes view 32 iterator 40 scalar view 32 iterator 40
+000000000003f9d0 00000000000000d2 T <pbrs::runtime::layout::owned::State>::verified
+000000000002b2a0 0000000000000152 t <kernel_bench::generated::internal_do_not_use_batch::Batch as pbrs::message::Serialize>::serialize
+000000000002a8c0 00000000000001e7 t <kernel_bench::generated::internal_do_not_use_batch::Batch>::values
+000000000002a410 00000000000001ee t <kernel_bench::generated::internal_do_not_use_batch::Batch>::labels
+000000000002a600 00000000000002bc t <kernel_bench::generated::internal_do_not_use_batch::Batch>::single
+000000000002aaf0 0000000000000682 t <kernel_bench::generated::internal_do_not_use_batch::Batch as pbrs::runtime::reflect::UpbGetMessagePtrMut>::try_load_fresh
+0000000000029030 0000000000000f2d t kernel_bench::scan
+empty-last                972 indexed calls 0 shifts 0 0x29683/56/8 0x29683/66/10 0x297b0/4/zero 0x297e0/33/4 0x297e0/42/6 0x299c2/89/19 0x299c2/98/21
+cfdcc4772865c09ca5e4a183acf9c00b4ed35c69621a883f8f69394e504c7001  /workspace/work/round5/scan-bins/empty-last
+e0bd2000c0838ae44804be163c389a70322a50ad491e29d9480e7c24ca8433b3  /workspace/work/round5/scan-bins/empty-last-alloc
+Sat Dec 19 15:58:19 UTC 2026
+inline-header
+   Compiling pbrs v0.2.4 (/workspace/work/round5/small)
+   Compiling kernel-bench v0.0.0 (/workspace/work/round5/small/bench/kernel)
+    Finished `release` profile [optimized] target(s) in 15.42s
+   Compiling kernel-bench v0.0.0 (/workspace/work/round5/small/bench/kernel)
+    Finished `release` profile [optimized] target(s) in 6.07s
+    Finished `release` profile [optimized] target(s) in 9.32s
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+    Checking pbrs v0.2.4 (/workspace/work/round5/small)
+    Finished `dev` profile [unoptimized] target(s) in 24.04s
+owner 64 bytes view 32 iterator 40 scalar view 32 iterator 40
+000000000003f9a0 00000000000000c4 T <pbrs::runtime::layout::owned::State>::verified
+000000000002b280 0000000000000152 t <kernel_bench::generated::internal_do_not_use_batch::Batch as pbrs::message::Serialize>::serialize
+000000000002a870 00000000000001f8 t <kernel_bench::generated::internal_do_not_use_batch::Batch>::values
+000000000002a3a0 00000000000001ff t <kernel_bench::generated::internal_do_not_use_batch::Batch>::labels
+000000000002a5a0 00000000000002c6 t <kernel_bench::generated::internal_do_not_use_batch::Batch>::single
+000000000002aab0 00000000000006a2 t <kernel_bench::generated::internal_do_not_use_batch::Batch as pbrs::runtime::reflect::UpbGetMessagePtrMut>::try_load_fresh
+0000000000028fc0 0000000000000f2d t kernel_bench::scan
+inline-header             972 indexed calls 0 shifts 0 0x29613/56/8 0x29613/66/10 0x29740/4/zero 0x29770/33/4 0x29770/42/6 0x29952/89/19 0x29952/98/21
+e766470f509c8cd46ad4697fcb68168700ba20984e07ce2d13804211be7b51a0  /workspace/work/round5/scan-bins/inline-header
+88ffa4174d8a49e5a17a644e173679dc338155ae2988b9b0b9428512432b2a23  /workspace/work/round5/scan-bins/inline-header-alloc
+Sat Dec 19 15:59:15 UTC 2026

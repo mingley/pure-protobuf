@@ -1,0 +1,70 @@
+diff --git a/bench/kernel/tests/verified.rs b/bench/kernel/tests/verified.rs
+index 467594fe..338ba992 100644
+--- a/bench/kernel/tests/verified.rs
++++ b/bench/kernel/tests/verified.rs
+@@ -82,6 +82,30 @@ fn fixed_views_survive_materialization() {
+     }
+ }
+
++#[test]
++fn empty_frames_distinguish_absent_fields_from_empty_elements_after_edits() {
++    let mut msg = Batch::parse(&[]).unwrap();
++    let original = msg.clone();
++    assert!(msg.single().is_empty());
++    assert!(msg.values().get(0).is_none());
++    assert!(msg.labels().iter().next().is_none());
++    assert!(pending(&msg) && pending(&original));
++
++    msg.values_mut().push(b"".as_slice());
++    msg.labels_mut().push("");
++    assert_eq!(msg.values().get(0), Some(b"".as_slice()));
++    assert_eq!(msg.labels().get(0).unwrap().as_bytes(), b"");
++    exact(&msg, &[10, 0, 18, 0]);
++
++    let labels = original.labels();
++    let _ = original.as_view().get_ptr(Private);
++    assert!(!pending(&original));
++    msg.set_values(original.values());
++    msg.set_labels(labels);
++    exact(&msg, &[]);
++    exact(&original, &[]);
++}
++
+ #[test]
+ fn repeated_getters_distinguish_absent_fields_from_mixed_frames() {
+     for wire in [b"".as_slice(), b"\x08\x01"] {
+diff --git a/src/runtime/canonical.rs b/src/runtime/canonical.rs
+index fac36614..aa55d51b 100644
+--- a/src/runtime/canonical.rs
++++ b/src/runtime/canonical.rs
+@@ -6,6 +6,9 @@ use crate::wire::{WIRE_EGROUP, WIRE_LEN, decode_tag, read_len_bytes};
+
+ use std::sync::Arc;
+
++// Keep the field index at the same offset in each stored representation.
++// Common field probes should not need to inspect the backing storage.
++#[repr(u8)]
+ #[derive(Debug, Clone)]
+ pub(super) enum Frame {
+     Inline {
+@@ -55,6 +58,7 @@ impl Frame {
+     #[inline]
+     pub(super) fn is_only(&self, index: u32) -> Option<bool> {
+         let field = match self {
++            Self::Inline { len: 0, .. } => return Some(false),
+             Self::Inline { field, .. }
+             | Self::Shared { field, .. }
+             | Self::Repeated { field, .. } => *field,
+diff --git a/src/runtime/layout/owned.rs b/src/runtime/layout/owned.rs
+index cad39c6c..5080c7af 100644
+--- a/src/runtime/layout/owned.rs
++++ b/src/runtime/layout/owned.rs
+@@ -117,7 +117,7 @@ impl<T> OwnedMessageInner<T> {
+             // A mixed frame can contain this repeated field. Leave the
+             // ordinary getter to materialize it when the lookup succeeds.
+             let wire = frame.bytes();
+-            if !wire.is_empty() && canonical::lookup(self.state.table, index, wire)?.is_some() {
++            if canonical::lookup(self.state.table, index, wire)?.is_some() {
+                 return None;
+             }
+         }

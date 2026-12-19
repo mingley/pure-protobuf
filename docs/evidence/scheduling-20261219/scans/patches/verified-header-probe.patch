@@ -1,0 +1,61 @@
+diff --git a/src/runtime/canonical.rs b/src/runtime/canonical.rs
+index fac36614..a93c206f 100644
+--- a/src/runtime/canonical.rs
++++ b/src/runtime/canonical.rs
+@@ -6,6 +6,9 @@ use crate::wire::{WIRE_EGROUP, WIRE_LEN, decode_tag, read_len_bytes};
+
+ use std::sync::Arc;
+
++// Keep the field index at the same offset in each stored representation.
++// Common field probes should not need to inspect the backing storage.
++#[repr(u8)]
+ #[derive(Debug, Clone)]
+ pub(super) enum Frame {
+     Inline {
+@@ -52,9 +55,14 @@ impl Frame {
+             Self::Repeated { run, .. } => run.storage(),
+         }
+     }
++    pub(super) fn lookup(&self, table: MiniTablePtr, index: u32) -> Option<Option<&[u8]>> {
++        lookup(table, index, self.bytes())
++    }
++
+     #[inline]
+     pub(super) fn is_only(&self, index: u32) -> Option<bool> {
+         let field = match self {
++            Self::Inline { len: 0, .. } => return Some(false),
+             Self::Inline { field, .. }
+             | Self::Shared { field, .. }
+             | Self::Repeated { field, .. } => *field,
+diff --git a/src/runtime/layout/owned.rs b/src/runtime/layout/owned.rs
+index cad39c6c..ee19d808 100644
+--- a/src/runtime/layout/owned.rs
++++ b/src/runtime/layout/owned.rs
+@@ -116,8 +116,7 @@ impl<T> OwnedMessageInner<T> {
+         } else {
+             // A mixed frame can contain this repeated field. Leave the
+             // ordinary getter to materialize it when the lookup succeeds.
+-            let wire = frame.bytes();
+-            if !wire.is_empty() && canonical::lookup(self.state.table, index, wire)?.is_some() {
++            if frame.lookup(self.state.table, index)?.is_some() {
+                 return None;
+             }
+         }
+@@ -132,7 +131,7 @@ impl<T> OwnedMessageInner<T> {
+         if frame.is_only(index) == Some(false) {
+             return Some(None);
+         }
+-        canonical::lookup(self.state.table, index, frame.bytes())
++        frame.lookup(self.state.table, index)
+     }
+     /// # Safety
+     /// The index must designate the corresponding generated field.
+@@ -166,7 +165,7 @@ impl<T> OwnedMessageInner<T> {
+                         Frame::Repeated { .. } => return default,
+                     }
+                 }
+-                if let Some(value) = canonical::lookup(self.state.table, index, frame.bytes()) {
++                if let Some(value) = frame.lookup(self.state.table, index) {
+                     return value
+                         .and_then(|v| crate::wire::read_len_bytes(v, &mut 0).ok())
+                         .map_or(default, StringView::from);

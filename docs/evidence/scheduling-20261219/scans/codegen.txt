@@ -1,0 +1,305 @@
+kernel_bench::scan with local symbols retained and instruction addresses, branch targets, RIP displacements and comments omitted
+before 0000000000028fc0 972 instructions 0dd2c2a1a6d812c4f664c6397f6bc215ceb94d64f237f666ad0a6e9790df7925
+chosen 0000000000028f90 972 instructions 0dd2c2a1a6d812c4f664c6397f6bc215ceb94d64f237f666ad0a6e9790df7925
+empty-last 0000000000029030 972 instructions 0dd2c2a1a6d812c4f664c6397f6bc215ceb94d64f237f666ad0a6e9790df7925
+inline-header 0000000000028fc0 972 instructions 0dd2c2a1a6d812c4f664c6397f6bc215ceb94d64f237f666ad0a6e9790df7925
+absent-verified 0000000000028ff0 1056 instructions da2f9986d810fb412e8832e7753a72d1d9b930ce136d213cfc901805c78a378e
+frame-header-probe-absent 0000000000028fb0 1056 instructions da2f9986d810fb412e8832e7753a72d1d9b930ce136d213cfc901805c78a378e
+
+before <kernel_bench::generated::internal_do_not_use_batch::Batch>::values first 22 instructions
+   2a860:	push   %r15
+   2a862:	push   %r14
+   2a864:	push   %rbx
+   2a865:	sub    $0x20,%rsp
+   2a869:	mov    0x38(%rsi),%eax
+   2a86c:	test   %eax,%eax
+   2a86e:	je     2a970 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x110>
+   2a874:	movzbl (%rsi),%eax
+   2a877:	lea    -0x1(%rax),%ecx
+   2a87a:	cmp    $0x2,%ecx
+   2a87d:	jae    2a886 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x26>
+   2a87f:	mov    $0x2,%ecx
+   2a884:	jmp    2a893 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x33>
+   2a886:	mov    $0x4,%ecx
+   2a88b:	test   %eax,%eax
+   2a88d:	jne    2a970 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x110>
+   2a893:	movzwl (%rsi,%rcx,1),%ecx
+   2a897:	test   %ecx,%ecx
+   2a899:	je     2a8c3 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x63>
+   2a89b:	mov    $0x8,%ebx
+   2a8a0:	cmp    $0xffff,%ecx
+   2a8a6:	jne    2a963 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x103>
+
+before <kernel_bench::generated::internal_do_not_use_batch::Batch>::single first 22 instructions
+   2a590:	push   %rbx
+   2a591:	sub    $0x20,%rsp
+   2a595:	mov    0x38(%rdi),%eax
+   2a598:	test   %eax,%eax
+   2a59a:	je     2a704 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x174>
+   2a5a0:	movzbl (%rdi),%ecx
+   2a5a3:	lea    -0x1(%rcx),%eax
+   2a5a6:	cmp    $0x2,%eax
+   2a5a9:	jae    2a5b2 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x22>
+   2a5ab:	mov    $0x2,%eax
+   2a5b0:	jmp    2a5bf <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x2f>
+   2a5b2:	mov    $0x4,%eax
+   2a5b7:	test   %ecx,%ecx
+   2a5b9:	jne    2a704 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x174>
+   2a5bf:	movzwl (%rdi,%rax,1),%edx
+   2a5c3:	mov    $0x1,%eax
+   2a5c8:	cmp    $0x2,%edx
+   2a5cb:	je     2a5fa <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x6a>
+   2a5cd:	cmp    $0xffff,%edx
+   2a5d3:	jne    2a7f1 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x261>
+   2a5d9:	mov    0x20(%rdi),%rsi
+   2a5dd:	test   %ecx,%ecx
+
+before <pbrs::runtime::layout::owned::State>::verified 000000000003f9a0 71 instructions including padding 98fef9813c1b121ce634817ce48c40e10b507cd169311b91d53ea94d89ea57c5
+   3f9a0:	push   %rax
+   3f9a1:	mov    0x38(%rsi),%eax
+   3f9a4:	test   %eax,%eax
+   3f9a6:	je     3f9ce <<pbrs::runtime::layout::owned::State>::verified+0x2e>
+   3f9a8:	movzbl (%rsi),%ecx
+   3f9ab:	cmp    $0xff,%ecx
+   3f9b1:	je     3f9ce <<pbrs::runtime::layout::owned::State>::verified+0x2e>
+   3f9b3:	mov    0x20(%rsi),%rax
+   3f9b7:	test   %ecx,%ecx
+   3f9b9:	je     3f9db <<pbrs::runtime::layout::owned::State>::verified+0x3b>
+   3f9bb:	cmp    $0x1,%ecx
+   3f9be:	jne    3f9ee <<pbrs::runtime::layout::owned::State>::verified+0x4e>
+   3f9c0:	mov    0x8(%rsi),%rcx
+   3f9c4:	mov    0x10(%rsi),%rsi
+   3f9c8:	add    $0x10,%rcx
+   3f9cc:	jmp    3fa2c <<pbrs::runtime::layout::owned::State>::verified+0x8c>
+   3f9ce:	movq   $0x0,0x8(%rdi)
+   3f9d6:	mov    %rdi,%rax
+
+before <kernel_bench::generated::internal_do_not_use_batch::Batch as pbrs::message::Serialize>::serialize 000000000002b280 101 instructions including padding bbb47059a3b4a3d705080de24cf1c1268b53cbe991d9669955574cfde736620d
+
+before <kernel_bench::generated::internal_do_not_use_batch::Batch as pbrs::runtime::reflect::UpbGetMessagePtrMut>::try_load_fresh 000000000002aa90 452 instructions including padding b5cea79ab5ba6b46d943553aa9ffd81f55ef040553743a1d610c99054ec99a8d
+
+chosen <kernel_bench::generated::internal_do_not_use_batch::Batch>::values first 22 instructions
+   2a830:	push   %r15
+   2a832:	push   %r14
+   2a834:	push   %rbx
+   2a835:	sub    $0x20,%rsp
+   2a839:	mov    0x38(%rsi),%eax
+   2a83c:	test   %eax,%eax
+   2a83e:	je     2a945 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x115>
+   2a844:	movzbl (%rsi),%eax
+   2a847:	mov    $0x8,%ebx
+   2a84c:	lea    -0x1(%rax),%ecx
+   2a84f:	cmp    $0x3,%ecx
+   2a852:	jae    2a887 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x57>
+   2a854:	movzwl 0x2(%rsi),%ecx
+   2a858:	test   %ecx,%ecx
+   2a85a:	je     2a894 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x64>
+   2a85c:	cmp    $0xffff,%ecx
+   2a862:	jne    2a938 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x108>
+   2a868:	cmp    $0x1,%rax
+   2a86c:	je     2a8ae <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x7e>
+   2a86e:	cmp    $0x2,%eax
+   2a871:	jne    2a8c6 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x96>
+   2a873:	mov    %rdi,%r14
+
+chosen <kernel_bench::generated::internal_do_not_use_batch::Batch>::single first 22 instructions
+   2a570:	push   %rbx
+   2a571:	sub    $0x20,%rsp
+   2a575:	mov    0x38(%rdi),%eax
+   2a578:	test   %eax,%eax
+   2a57a:	je     2a6dc <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x16c>
+   2a580:	movzbl (%rdi),%edx
+   2a583:	mov    $0x1,%eax
+   2a588:	lea    -0x1(%rdx),%ecx
+   2a58b:	cmp    $0x3,%ecx
+   2a58e:	jae    2a5c7 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x57>
+   2a590:	movzwl 0x2(%rdi),%ecx
+   2a594:	cmp    $0x2,%ecx
+   2a597:	je     2a5d5 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x65>
+   2a599:	cmp    $0xffff,%ecx
+   2a59f:	jne    2a7cd <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x25d>
+   2a5a5:	mov    0x20(%rdi),%rsi
+   2a5a9:	cmp    $0x1,%edx
+   2a5ac:	je     2a608 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x98>
+   2a5ae:	cmp    $0x2,%edx
+   2a5b1:	jne    2a620 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0xb0>
+   2a5b3:	mov    0x8(%rdi),%rcx
+   2a5b7:	mov    %rdi,%rbx
+
+chosen <pbrs::runtime::layout::owned::State>::verified 000000000003f940 74 instructions including padding 440f86434d64e0dcd8b2a46a19a71fb09a05e1996e1fde64a5cbb90b67ac0920
+   3f940:	push   %rax
+   3f941:	mov    0x38(%rsi),%ecx
+   3f944:	test   %ecx,%ecx
+   3f946:	je     3f973 <<pbrs::runtime::layout::owned::State>::verified+0x33>
+   3f948:	mov    %rsi,%rax
+   3f94b:	movzbl (%rsi),%esi
+   3f94e:	cmp    $0xff,%esi
+   3f954:	je     3f973 <<pbrs::runtime::layout::owned::State>::verified+0x33>
+   3f956:	mov    0x20(%rax),%rcx
+   3f95a:	mov    %esi,%edx
+   3f95c:	lea    -0x2f787(%rip),%r8        # 101dc <anon.2fd1d13077c54e8460df61d0c5100a73.20.llvm.9841299622122399152+0x144>
+   3f963:	movslq (%r8,%rdx,4),%rdx
+   3f967:	add    %r8,%rdx
+   3f96a:	jmp    *%rdx
+   3f96c:	mov    $0x1,%edx
+   3f971:	jmp    3f9b9 <<pbrs::runtime::layout::owned::State>::verified+0x79>
+   3f973:	movq   $0x0,0x8(%rdi)
+   3f97b:	mov    %rdi,%rax
+
+chosen <kernel_bench::generated::internal_do_not_use_batch::Batch as pbrs::message::Serialize>::serialize 000000000002b210 101 instructions including padding bbb47059a3b4a3d705080de24cf1c1268b53cbe991d9669955574cfde736620d
+
+chosen <kernel_bench::generated::internal_do_not_use_batch::Batch as pbrs::runtime::reflect::UpbGetMessagePtrMut>::try_load_fresh 000000000002aa60 436 instructions including padding a8328dc1d36755837da37c28e04524ebe80d51ac6d388bfe1924da1d34489adc
+
+empty-last <kernel_bench::generated::internal_do_not_use_batch::Batch>::values first 22 instructions
+   2a8c0:	push   %r15
+   2a8c2:	push   %r14
+   2a8c4:	push   %rbx
+   2a8c5:	sub    $0x20,%rsp
+   2a8c9:	mov    0x38(%rsi),%eax
+   2a8cc:	test   %eax,%eax
+   2a8ce:	je     2a9cf <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x10f>
+   2a8d4:	movzbl (%rsi),%ecx
+   2a8d7:	xor    %eax,%eax
+   2a8d9:	mov    $0x8,%ebx
+   2a8de:	cmp    $0x3,%ecx
+   2a8e1:	jae    2a913 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x53>
+   2a8e3:	movzwl 0x2(%rsi),%eax
+   2a8e7:	test   %eax,%eax
+   2a8e9:	je     2a91e <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x5e>
+   2a8eb:	cmp    $0xffff,%eax
+   2a8f0:	jne    2a9c2 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x102>
+   2a8f6:	test   %ecx,%ecx
+   2a8f8:	je     2a938 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x78>
+   2a8fa:	cmp    $0x1,%ecx
+   2a8fd:	jne    2a950 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x90>
+   2a8ff:	mov    %rdi,%r14
+
+empty-last <kernel_bench::generated::internal_do_not_use_batch::Batch>::single first 22 instructions
+   2a600:	push   %rbx
+   2a601:	sub    $0x20,%rsp
+   2a605:	mov    0x38(%rdi),%eax
+   2a608:	test   %eax,%eax
+   2a60a:	je     2a76e <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x16e>
+   2a610:	movzbl (%rdi),%ecx
+   2a613:	xor    %esi,%esi
+   2a615:	mov    $0x1,%eax
+   2a61a:	cmp    $0x3,%ecx
+   2a61d:	jae    2a655 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x55>
+   2a61f:	movzwl 0x2(%rdi),%edx
+   2a623:	cmp    $0x2,%edx
+   2a626:	je     2a664 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x64>
+   2a628:	cmp    $0xffff,%edx
+   2a62e:	jne    2a85b <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x25b>
+   2a634:	mov    0x20(%rdi),%rsi
+   2a638:	test   %ecx,%ecx
+   2a63a:	je     2a696 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x96>
+   2a63c:	cmp    $0x1,%ecx
+   2a63f:	jne    2a6ae <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0xae>
+   2a641:	mov    0x8(%rdi),%rcx
+   2a645:	mov    %rdi,%rbx
+
+empty-last <pbrs::runtime::layout::owned::State>::verified 000000000003f9d0 76 instructions including padding 44e91deecba5d45fbc2793aba28bea0727e68b202aec4354ea4a0e7a7e13b181
+   3f9d0:	push   %rax
+   3f9d1:	mov    0x38(%rsi),%eax
+   3f9d4:	test   %eax,%eax
+   3f9d6:	je     3fa0c <<pbrs::runtime::layout::owned::State>::verified+0x3c>
+   3f9d8:	movzbl (%rsi),%ecx
+   3f9db:	cmp    $0xff,%ecx
+   3f9e1:	je     3fa0c <<pbrs::runtime::layout::owned::State>::verified+0x3c>
+   3f9e3:	mov    0x20(%rsi),%rax
+   3f9e7:	mov    %ecx,%ecx
+   3f9e9:	lea    -0x2f814(%rip),%rdx        # 101dc <anon.2fd1d13077c54e8460df61d0c5100a73.20.llvm.9841299622122399152+0x144>
+   3f9f0:	movslq (%rdx,%rcx,4),%rcx
+   3f9f4:	add    %rdx,%rcx
+   3f9f7:	jmp    *%rcx
+   3f9f9:	mov    %rsi,%rcx
+   3f9fc:	movzbl 0x5(%rsi),%esi
+   3fa00:	cmp    $0x1b,%rsi
+   3fa04:	jae    3fa7a <<pbrs::runtime::layout::owned::State>::verified+0xaa>
+   3fa06:	add    $0x6,%rcx
+
+empty-last <kernel_bench::generated::internal_do_not_use_batch::Batch as pbrs::message::Serialize>::serialize 000000000002b2a0 101 instructions including padding bbb47059a3b4a3d705080de24cf1c1268b53cbe991d9669955574cfde736620d
+
+empty-last <kernel_bench::generated::internal_do_not_use_batch::Batch as pbrs::runtime::reflect::UpbGetMessagePtrMut>::try_load_fresh 000000000002aaf0 436 instructions including padding ef670baa48369d20f7b20b74b838afd3c511e650b2b6131353a14b1877f054de
+
+inline-header <kernel_bench::generated::internal_do_not_use_batch::Batch>::values first 22 instructions
+   2a870:	push   %r15
+   2a872:	push   %r14
+   2a874:	push   %rbx
+   2a875:	sub    $0x20,%rsp
+   2a879:	mov    0x38(%rsi),%eax
+   2a87c:	test   %eax,%eax
+   2a87e:	je     2a990 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x120>
+   2a884:	movzbl (%rsi),%eax
+   2a887:	lea    -0x1(%rax),%ecx
+   2a88a:	cmp    $0x2,%ecx
+   2a88d:	jb     2a89d <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x2d>
+   2a88f:	test   %eax,%eax
+   2a891:	jne    2a990 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x120>
+   2a897:	cmpb   $0x0,0x5(%rsi)
+   2a89b:	je     2a8ed <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x7d>
+   2a89d:	movzwl 0x2(%rsi),%ecx
+   2a8a1:	test   %ecx,%ecx
+   2a8a3:	je     2a8d3 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x63>
+   2a8a5:	mov    $0x8,%ebx
+   2a8aa:	cmp    $0xffff,%ecx
+   2a8b0:	jne    2a983 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::values+0x113>
+   2a8b6:	test   %eax,%eax
+
+inline-header <kernel_bench::generated::internal_do_not_use_batch::Batch>::single first 22 instructions
+   2a5a0:	push   %rbx
+   2a5a1:	sub    $0x20,%rsp
+   2a5a5:	mov    0x38(%rdi),%eax
+   2a5a8:	test   %eax,%eax
+   2a5aa:	je     2a718 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x178>
+   2a5b0:	movzbl (%rdi),%ecx
+   2a5b3:	lea    -0x1(%rcx),%eax
+   2a5b6:	cmp    $0x2,%eax
+   2a5b9:	jb     2a5c9 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x29>
+   2a5bb:	test   %ecx,%ecx
+   2a5bd:	jne    2a718 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x178>
+   2a5c3:	cmpb   $0x0,0x5(%rdi)
+   2a5c7:	je     2a636 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x96>
+   2a5c9:	movzwl 0x2(%rdi),%edx
+   2a5cd:	mov    $0x1,%eax
+   2a5d2:	cmp    $0x2,%edx
+   2a5d5:	je     2a604 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x64>
+   2a5d7:	cmp    $0xffff,%edx
+   2a5dd:	jne    2a805 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0x265>
+   2a5e3:	mov    0x20(%rdi),%rsi
+   2a5e7:	test   %ecx,%ecx
+   2a5e9:	je     2a640 <<kernel_bench::generated::internal_do_not_use_batch::Batch>::single+0xa0>
+
+inline-header <pbrs::runtime::layout::owned::State>::verified 000000000003f9a0 71 instructions including padding fc1c23c82a44dd74a6d6ab22fa6ab2d3af2a86bceecaf2838de6bb6cb0ecfe0f
+   3f9a0:	push   %rax
+   3f9a1:	mov    0x38(%rsi),%eax
+   3f9a4:	test   %eax,%eax
+   3f9a6:	je     3f9ce <<pbrs::runtime::layout::owned::State>::verified+0x2e>
+   3f9a8:	movzbl (%rsi),%ecx
+   3f9ab:	cmp    $0xff,%ecx
+   3f9b1:	je     3f9ce <<pbrs::runtime::layout::owned::State>::verified+0x2e>
+   3f9b3:	mov    0x20(%rsi),%rax
+   3f9b7:	test   %ecx,%ecx
+   3f9b9:	je     3f9db <<pbrs::runtime::layout::owned::State>::verified+0x3b>
+   3f9bb:	cmp    $0x1,%ecx
+   3f9be:	jne    3f9ee <<pbrs::runtime::layout::owned::State>::verified+0x4e>
+   3f9c0:	mov    0x8(%rsi),%rcx
+   3f9c4:	mov    0x10(%rsi),%rsi
+   3f9c8:	add    $0x10,%rcx
+   3f9cc:	jmp    3fa2c <<pbrs::runtime::layout::owned::State>::verified+0x8c>
+   3f9ce:	movq   $0x0,0x8(%rdi)
+   3f9d6:	mov    %rdi,%rax
+
+inline-header <kernel_bench::generated::internal_do_not_use_batch::Batch as pbrs::message::Serialize>::serialize 000000000002b280 101 instructions including padding bbb47059a3b4a3d705080de24cf1c1268b53cbe991d9669955574cfde736620d
+
+inline-header <kernel_bench::generated::internal_do_not_use_batch::Batch as pbrs::runtime::reflect::UpbGetMessagePtrMut>::try_load_fresh 000000000002aab0 451 instructions including padding 72263edaa49059feac97676d6f5cda185d3c86262f424a2a569ecbc613b9975a
+
+C upb FASTTABLE scan repeated field lookup
+    61df:	movzwl 0x4(%rax),%eax
+    61e3:	mov    (%rbx,%rax,1),%rax
+    61e7:	test   %rax,%rax
+    61ea:	je     6422 <scan+0x4c2>
+    61f0:	mov    (%rax),%r9
+    61f3:	mov    0x8(%rax),%r10
+    61f7:	and    $0xfffffffffffffff8,%r9
+    61fb:	test   %r10,%r10

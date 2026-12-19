@@ -1,0 +1,17 @@
+81f6bf09dc4cdba57555f91159168395e1c0cc71 with candidate.patch
+On x86_64, using size.sh, independent shipping control
+owner 64 bytes view 32 iterator 40 scalar view 32 iterator 40
+On x86_64, using size.sh, chosen
+owner 64 bytes view 32 iterator 40 scalar view 32 iterator 40
+Generated verified release, pbrs lib, repeated_storage, upb_kernel, clippy, thumbv7em-none-eabi alloc-only (check.sh)
+    Finished `release` profile [optimized] target(s) in 10.41s
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+   Compiling pbrs v0.2.4 (/workspace/work/round5/small)
+    Finished `test` profile [unoptimized] target(s) in 1m 20s
+test result: ok. 298 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.73s
+test result: ok. 84 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s
+test result: ok. 67 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+   Compiling pbrs v0.2.4 (/workspace/work/round5/small)
+    Finished `dev` profile [unoptimized] target(s) in 30.79s
+   Compiling pbrs v0.2.4 (/workspace/work/round5/small)
+    Finished `dev` profile [unoptimized] target(s) in 1.33s
