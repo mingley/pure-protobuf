@@ -454,6 +454,22 @@ See the [four-reply client comparison](https://github.com/mingley/pure-protobuf/
 for a worked example with rejected offers, scheduled latency and separate CPU
 and allocation runs.
 
+### Which calls held permits at the first rejection?
+
+For a constant-rate `load` with `--shape=server_stream`, add
+`--trace-offers=32 --trace-overflow --first-response-latency`.
+The prefix covers the first 32 offers. Separately,
+`offer_trace.first_overflow` records the calls holding permits at the
+first rejection anywhere on the schedule, up to 4,096 in flight. It is
+absent if all offers were admitted.
+
+Times are nanoseconds from the start of the schedule. Compare each
+holder's task start, first validated reply, finish and release with the
+failed check's `offered_ns` and `checked_ns`. Events between these two
+readings have uncertain order. A missing milestone means it was never
+recorded. Tracing adds synchronization. Rerun without tracing to measure
+latency.
+
 ### Is the generator late before doing any RPC work?
 
 Run `load-control` on the same client host as `load`. Keep the release
