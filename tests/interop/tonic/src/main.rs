@@ -16,9 +16,9 @@
 //! fabricated passes): the four gzip cases (per-message compression
 //! control/observation is unavailable via tonic's public API, so the
 //! official `expect_compressed` / `response_compressed` semantics cannot be
-//! implemented), and tonic-client `cancel_after_first_response` (tonic's
-//! public client API has no mid-stream cancel handle with which to observe
-//! terminal CANCELLED).
+//! implemented). For `cancel_after_first_response`, test-only request
+//! middleware triggers an HTTP/2 reset. Tonic has no built-in mid-stream
+//! cancel handle. Its response decoder and transport run unchanged.
 
 #![allow(
     clippy::unwrap_used,
@@ -56,6 +56,8 @@ use tonic::server::{
 use tonic::transport::{Channel, Server};
 use tonic::{Code, Request, Response, Status};
 use tower_service::Service;
+
+mod cancellation;
 
 const LARGE_REQ: usize = 271828;
 const LARGE_RESP: usize = 314159;
@@ -446,7 +448,7 @@ where
 
 #[derive(Clone)]
 pub struct TestServiceClient {
-    grpc: Grpc<Channel>,
+    grpc: Grpc<cancellation::ResetChannel>,
 }
 
 impl TestServiceClient {
@@ -454,7 +456,7 @@ impl TestServiceClient {
         let uri = format!("http://{host}:{port}");
         let channel = Channel::from_shared(uri)?.connect().await?;
         Ok(Self {
-            grpc: Grpc::new(channel),
+            grpc: Grpc::new(cancellation::ResetChannel(channel)),
         })
     }
 
@@ -596,6 +598,11 @@ pub async fn run_client_case(
         "ping_pong" => ping_pong(client).await,
         "empty_stream" => empty_stream(client).await,
         "cancel_after_begin" => cancel_after_begin(client).await,
+        "cancel_after_first_response" => {
+            let status = cancellation::pbrs(client, Some(h2::Reason::CANCEL)).await?;
+            cancellation::require_cancel(status)?;
+            empty_unary(client).await
+        }
         "timeout_on_sleeping_server" => timeout_on_sleeping_server(client).await,
         "custom_metadata" => custom_metadata(client).await,
         "status_code_and_message" => status_code_and_message(client).await,
@@ -1967,7 +1974,7 @@ pub mod prost_mode {
 
     #[derive(Clone)]
     pub struct TestServiceClient {
-        grpc: Grpc<Channel>,
+        grpc: Grpc<super::cancellation::ResetChannel>,
     }
 
     impl TestServiceClient {
@@ -1975,7 +1982,7 @@ pub mod prost_mode {
             let uri = format!("http://{host}:{port}");
             let channel = Channel::from_shared(uri)?.connect().await?;
             Ok(Self {
-                grpc: Grpc::new(channel),
+                grpc: Grpc::new(super::cancellation::ResetChannel(channel)),
             })
         }
 
@@ -2119,6 +2126,11 @@ pub mod prost_mode {
             "ping_pong" => ping_pong(client).await,
             "empty_stream" => empty_stream(client).await,
             "cancel_after_begin" => cancel_after_begin(client).await,
+            "cancel_after_first_response" => {
+                let status = super::cancellation::prost(client, Some(h2::Reason::CANCEL)).await?;
+                super::cancellation::require_cancel(status)?;
+                empty_unary(client).await
+            }
             "timeout_on_sleeping_server" => timeout_on_sleeping_server(client).await,
             "custom_metadata" => custom_metadata(client).await,
             "status_code_and_message" => status_code_and_message(client).await,
