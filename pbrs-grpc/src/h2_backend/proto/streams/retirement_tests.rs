@@ -1425,3 +1425,136 @@ fn io_failure_and_codec_teardown_release_retired_and_chained_owners_unlocked() {
     assert!(output.bytes.lock().unwrap().is_empty());
     streams.recv_eof(true).unwrap();
 }
+
+mod stream_credit {
+    use super::*;
+
+    type Client = Streams<Body, client::Peer>;
+    type Writer = Codec<Io, Prioritized<Body>>;
+
+    fn flush(streams: &mut Client, codec: &mut Writer, output: &Output, expected: &[u8]) {
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(matches!(
+            streams.poll_complete(&mut cx, codec, true),
+            Poll::Ready(Ok(()))
+        ));
+        assert_eq!(output.bytes.lock().unwrap().as_slice(), expected);
+        output.bytes.lock().unwrap().clear();
+        // Even a forced second poll must not advertise the same credit again.
+        complete(streams, codec).unwrap();
+        assert!(output.bytes.lock().unwrap().is_empty());
+    }
+
+    fn partial_read() -> (Client, StreamRef<Body>, Writer, Arc<Output>) {
+        let (mut streams, mut send, _, mut codec, output) = setup(65_535);
+        let mut settings = frame::Settings::default();
+        settings.set_initial_window_size(Some(10));
+        streams.apply_local_settings(&settings).unwrap();
+        complete(&mut streams, &mut codec).unwrap();
+        output.bytes.lock().unwrap().clear();
+        streams
+            .recv_headers(Box::new(frame::Headers::new(
+                1.into(),
+                frame::Pseudo::response(http::StatusCode::OK),
+                HeaderMap::new(),
+            )))
+            .unwrap();
+        let cx = Context::from_waker(Waker::noop());
+        assert!(matches!(send.opaque.poll_response(&cx), Poll::Ready(Ok(_))));
+        streams
+            .recv_data(frame::Data::new(1.into(), Bytes::from_static(b"abcd")))
+            .unwrap();
+        assert!(matches!(
+            send.opaque.poll_data(&cx),
+            Poll::Ready(Some(Ok(_)))
+        ));
+        // The peer still has six bytes. Releasing two is below the threshold of three.
+        send.opaque.release_capacity(2).unwrap();
+        assert_eq!(send.opaque.used_recv_capacity(), 2);
+        flush(&mut streams, &mut codec, &output, &[]);
+        (streams, send, codec, output)
+    }
+
+    #[test]
+    fn paused_reader_does_not_strand_credit_when_peer_fills_the_window() {
+        let (mut streams, send, mut codec, output) = partial_read();
+        streams
+            .recv_data(frame::Data::new(1.into(), Bytes::from_static(b"efghij")))
+            .unwrap();
+        assert_eq!(send.opaque.used_recv_capacity(), 8);
+        flush(
+            &mut streams,
+            &mut codec,
+            &output,
+            &[0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 2],
+        );
+        streams
+            .recv_data(frame::Data::new(1.into(), Bytes::from_static(b"kl")))
+            .unwrap();
+        assert_eq!(send.opaque.used_recv_capacity(), 10);
+        flush(&mut streams, &mut codec, &output, &[]);
+        streams.recv_eof(true).unwrap();
+    }
+
+    #[test]
+    fn shrinking_window_reaches_threshold_and_coalesces_updates() {
+        let (mut streams, send, mut codec, output) = partial_read();
+        // Remaining window 5, threshold floor(5 / 2) = 2. Two more frames
+        // before a poll must still yield just one update.
+        for _ in 0..3 {
+            streams
+                .recv_data(frame::Data::new(1.into(), Bytes::from_static(b"x")))
+                .unwrap();
+        }
+        assert_eq!(send.opaque.used_recv_capacity(), 5);
+        flush(
+            &mut streams,
+            &mut codec,
+            &output,
+            &[0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 2],
+        );
+        streams.recv_eof(true).unwrap();
+    }
+
+    #[test]
+    fn padding_is_returned_once_and_terminal_streams_need_no_credit() {
+        for (padded, end) in [(true, false), (true, true), (false, true)] {
+            let (mut streams, send, mut codec, output) = partial_read();
+            let mut data = if padded {
+                frame::Data::load(
+                    frame::Head::new(frame::Kind::Data, 0x8, 1.into()),
+                    Bytes::from_static(&[1, b'e', b'f', b'g', b'h', 0]),
+                )
+                .unwrap()
+            } else {
+                frame::Data::new(1.into(), Bytes::from_static(b"efghij"))
+            };
+            data.set_end_stream(end);
+            streams.recv_data(data).unwrap();
+            assert_eq!(send.opaque.used_recv_capacity(), if padded { 6 } else { 8 });
+            let expected: &[u8] = if end {
+                &[]
+            } else {
+                &[0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 4]
+            };
+            flush(&mut streams, &mut codec, &output, expected);
+            streams.recv_eof(true).unwrap();
+        }
+    }
+
+    #[test]
+    fn settings_reduction_also_rechecks_partial_credit() {
+        let (mut streams, send, mut codec, output) = partial_read();
+        let mut settings = frame::Settings::default();
+        settings.set_initial_window_size(Some(4));
+        streams.apply_local_settings(&settings).unwrap();
+        assert_eq!(send.opaque.used_recv_capacity(), 2);
+        flush(
+            &mut streams,
+            &mut codec,
+            &output,
+            &[0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 2],
+        );
+        streams.recv_eof(true).unwrap();
+    }
+}
