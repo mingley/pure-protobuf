@@ -623,6 +623,12 @@ impl Counts {
         // SAFETY: the caller resolved this live slot under exclusive stream-store
         // access; no insertion or removal occurs before this field access.
         if unsafe { (*slot).release_ready() } {
+            // A clean end can leave a reset or push registration behind.
+            // No handle remains to poll it. Release the task after unlocking
+            // without scheduling it or disturbing already queued wakes.
+            for task in stream.take_tasks().into_iter().flatten() {
+                self.wakes.enqueue(Callback::Release(task));
+            }
             stream.remove();
         }
     }

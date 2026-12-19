@@ -419,11 +419,19 @@ impl Stream {
     }
 
     /// Detach every current registration before the slot can be released.
+    pub(super) fn take_tasks(&mut self) -> [Option<Waker>; 4] {
+        [
+            self.send_task.take(),
+            self.drain_task.take(),
+            self.recv_task.take(),
+            self.push_task.take(),
+        ]
+    }
+
     pub(super) fn notify_all(&mut self, counts: &mut Counts) {
-        self.notify_send(counts);
-        counts.wakes.push(self.drain_task.take());
-        self.notify_recv(counts);
-        self.notify_push(counts);
+        for task in self.take_tasks() {
+            counts.wakes.push(task);
+        }
     }
 
     pub fn wait_send(&mut self, cx: &Context, counts: &mut Counts) {
