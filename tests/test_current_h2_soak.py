@@ -33,7 +33,9 @@ def complete_report():
     return {"schema": "pbrs.current-h2-smoke.v3",
             "source": {"commit": "a" * 40, "tree": "b" * 40, "dirty": False, "cargo_lock_sha256": "c" * 64},
             "binary": {"sha256": "d" * 64}, "tools": {"rustc": "rustc", "cargo": "cargo", "python": "python"},
-            "commands": {"build": ["cargo", "test"], "test": ["test-executable"]},
+            "commands": {"build": ["cargo", "test", "--locked", "-p", "pbrs-grpc", "--test",
+                                   "resource_qualification", "--no-run", "--message-format=json"],
+                         "test": ["test-executable"]},
             "duration_requested_seconds": 1, "duration_actual_seconds": 1.1,
             "settings": SOAK.SETTINGS.copy(), "process_limits": {
                 key: {"soft": 1024, "hard": 1024} for key in SOAK.LIMIT_NAMES},
@@ -49,6 +51,23 @@ def complete_report():
 class CurrentH2EvidenceTest(unittest.TestCase):
     def test_complete_diagnostic_is_valid_and_unqualified(self):
         self.assertEqual(SOAK.validate_report(complete_report()), [])
+
+    def test_profile_must_match_build_command(self):
+        for profile, other in (("release", "debug"), ("debug", "release")):
+            with self.subTest(profile=profile):
+                report = complete_report()
+                report["build_profile"] = profile
+                command = SOAK.build_test_command(profile)
+                self.assertEqual("--release" in command, profile == "release")
+                report["commands"]["build"] = command
+                self.assertEqual(SOAK.validate_report(report), [])
+                report["build_profile"] = other
+                self.assertIn("inconsistent build profile", SOAK.validate_report(report))
+                report.pop("build_profile")
+                if profile == "release":
+                    self.assertIn("inconsistent build profile", SOAK.validate_report(report))
+        with self.assertRaises(ValueError):
+            SOAK.build_test_command("other")
 
     def test_missing_wrong_and_dirty_source_rejected_before_build(self):
         for pin in (None, "", "a" * 8, "z" * 40):

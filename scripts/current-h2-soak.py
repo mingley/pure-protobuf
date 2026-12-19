@@ -111,6 +111,16 @@ def observe_process(pid, elapsed):
             "file_descriptors": len(list((Path("/proc") / str(pid) / "fd").iterdir()))}
 
 
+def build_test_command(profile):
+    if profile not in ("debug", "release"):
+        raise ValueError("unknown build profile")
+    build = ["cargo", "test", "--locked", "-p", "pbrs-grpc", "--test",
+             "resource_qualification", "--no-run", "--message-format=json"]
+    if profile == "release":
+        build.append("--release")
+    return build
+
+
 def validate_report(report):
     errors = []
     if report.get("schema") != "pbrs.current-h2-smoke.v3":
@@ -128,6 +138,12 @@ def validate_report(report):
         errors.append("incomplete tool pins")
     if any(not report.get("commands", {}).get(stage) for stage in ("build", "test")):
         errors.append("missing exact execution commands")
+    else:
+        # Older v3 diagnostics only ran the default Cargo test profile.
+        build = report["commands"]["build"]
+        profile = report.get("build_profile", "debug")
+        if profile not in ("debug", "release") or build != build_test_command(profile):
+            errors.append("inconsistent build profile")
     requested, actual = report.get("duration_requested_seconds"), report.get("duration_actual_seconds")
     if (type(requested) not in (int, float) or type(actual) not in (int, float)
             or not math.isfinite(requested) or not math.isfinite(actual)
@@ -219,8 +235,7 @@ def run(args):
         raise ValueError("output directory must be new to preserve earlier failures")
     # Artifacts must live outside tracked/untracked source or in an ignored directory.
     output.mkdir(parents=True)
-    build_command = ["cargo", "test", "--locked", "-p", "pbrs-grpc", "--test",
-                     "resource_qualification", "--no-run", "--message-format=json"]
+    build_command = build_test_command(args.build_profile)
     with (output / "build.stdout.jsonl").open("w") as stdout, (output / "build.stderr.log").open("w") as stderr:
         subprocess.run(build_command, cwd=ROOT, stdout=stdout, stderr=stderr, check=True)
     source_after = freeze_source(args.source)
@@ -271,7 +286,7 @@ def run(args):
               "tools": {"rustc": command(["rustc", "-Vv"]), "cargo": command(["cargo", "-V"]),
                         "python": sys.version},
               "binary": {"path": str(executable), "sha256": launch_sha256},
-              "commands": {"build": build_command, "test": test_command},
+              "build_profile": args.build_profile, "commands": {"build": build_command, "test": test_command},
               "settings": SETTINGS, "process_limits": effective, "process_limits_requested": limits,
               "duration_requested_seconds": args.duration, "duration_actual_seconds": time.monotonic() - start,
               "events": events, "process_samples": samples, "exit_code": exit_code,
@@ -296,6 +311,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", help="required full clean HEAD pin")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--build-profile", choices=("debug", "release"), default="debug")
     parser.add_argument("--duration", type=float, default=30)
     parser.add_argument("--seed", type=int, default=20261002)
     parser.add_argument("--memory-bytes", type=int, default=1024 * 1024 * 1024)
