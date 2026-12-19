@@ -1193,6 +1193,47 @@
  ],
  "tasks": [
   {
+   "id": "SV-09v",
+   "title": "Rejoin an intact two-part DATA prefix without waiting for additional capacity",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/wire/",
+    "pbrs-grpc/src/h2_backend/",
+    "pbrs-grpc/src/transport/",
+    "pbrs-grpc/tests/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Rejoin an intact two-part DATA prefix without waiting for additional capacity.",
+   "accept": [
+    "Preserve partial progress, bounded admission, frame and window caps, exact payload and end markers under normal conditions, tiny grants and cancellations. Require identity of the original live owner, no extra queued reference and unlocked release. Compare copied bytes and fixed-peer throughput before any adoption."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "SV-09u"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / uploads4",
+   "evidence": []
+  },
+  {
    "id": "RX-10aj",
    "title": "Release admission callbacks after stream termination",
    "lane": "SV",
