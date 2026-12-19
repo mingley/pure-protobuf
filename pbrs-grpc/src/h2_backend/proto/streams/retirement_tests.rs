@@ -168,6 +168,89 @@ fn lock_probe<P: Peer>(streams: &Streams<Body, P>) -> Arc<Probe> {
     })
 }
 
+struct DriverWake {
+    probe: Arc<Probe>,
+    unlocked: StdMutex<Vec<bool>>,
+}
+
+impl std::task::Wake for DriverWake {
+    fn wake(self: Arc<Self>) {
+        self.unlocked.lock().unwrap().push((self.probe.available)());
+    }
+}
+
+#[test]
+fn request_admission_wakes_the_driver_once_after_both_guards() {
+    enum Admission {
+        Legacy,
+        Explicit,
+        Standard,
+    }
+    for admission in [Admission::Legacy, Admission::Explicit, Admission::Standard] {
+        let mut streams = Streams::<Body, client::Peer>::new(engine_config(65_535));
+        let driver = Arc::new(DriverWake {
+            probe: lock_probe(&streams),
+            unlocked: StdMutex::new(Vec::new()),
+        });
+        let waker = Waker::from(driver.clone());
+        let output = Arc::new(Output::default());
+        let mut codec = Codec::new(Io(output.clone()));
+        assert!(matches!(
+            streams.poll_complete(&mut Context::from_waker(&waker), &mut codec, false),
+            Poll::Ready(Ok(()))
+        ));
+        let request = || Request::post("http://localhost/test.Upload/Write");
+        let invalid = request().header("connection", "close").body(()).unwrap();
+        let cx = Context::from_waker(Waker::noop());
+        // Rejecting a request must preserve the idle driver's registration.
+        if matches!(admission, Admission::Legacy) {
+            assert!(streams.send_request(invalid, false, None).is_err());
+        } else {
+            let mut pending = client::PendingRequest::Explicit(Some(invalid));
+            assert!(matches!(
+                streams.poll_send_request(&mut pending, false, &cx, &mut None),
+                Poll::Ready(Err(_))
+            ));
+        }
+        assert!(driver.unlocked.lock().unwrap().is_empty());
+
+        let (mut send, _response) = if matches!(admission, Admission::Legacy) {
+            let (send, _) = streams
+                .send_request(request().body(()).unwrap(), false, None)
+                .unwrap();
+            (send, None)
+        } else {
+            let mut pending = if matches!(admission, Admission::Standard) {
+                client::PendingRequest::Standard(crate::wire::headers::StandardPost {
+                    https: false,
+                    authority: "localhost",
+                    path: "/test.Upload/Write",
+                })
+            } else {
+                client::PendingRequest::Explicit(Some(request().body(()).unwrap()))
+            };
+            let Poll::Ready(Ok((send, response, _))) =
+                streams.poll_send_request(&mut pending, false, &cx, &mut None)
+            else {
+                panic!("valid request must be admitted");
+            };
+            (send, Some(response))
+        };
+        assert_eq!(*driver.unlocked.lock().unwrap(), [true]);
+        let body = Body::tracked(3, &driver.probe);
+        assert!(matches!(send.try_send_data(body, true), Ok(Ok(()))));
+        assert_eq!(*driver.unlocked.lock().unwrap(), [true]);
+        complete(&mut streams, &mut codec).unwrap();
+        assert_eq!(
+            output.bytes.lock().unwrap()[3],
+            1,
+            "HEADERS opens the stream"
+        );
+        assert_eq!(data(&output), [(1, vec![b'x'; 3])]);
+        streams.recv_eof(true).unwrap();
+    }
+}
+
 fn setup(
     window: u32,
 ) -> (
