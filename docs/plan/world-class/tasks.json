@@ -1193,6 +1193,92 @@
  ],
  "tasks": [
   {
+   "id": "RX-10af",
+   "title": "Wake the HTTP/2 driver after publishing receive credit",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/h2_backend/proto/streams/streams.rs",
+    "pbrs-grpc/src/h2_backend/proto/streams/recv.rs",
+    "pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs",
+    "pbrs-grpc/src/h2_backend/proto/streams/lock/fallback.rs",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Wake the HTTP/2 driver after publishing receive credit.",
+   "accept": [
+    "Exercise automatic read, manual credit, rejected over-release, receive discard and window resizing. Check both connection and stream WINDOW_UPDATE on the wire and the lock state at wakeup."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "RX-10ae"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / root",
+   "evidence": []
+  },
+  {
+   "id": "UK-07ao",
+   "title": "Separate storage and scalar setup costs in small mutable messages",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/runtime/layout.rs",
+    "src/runtime/layout/tests.rs",
+    "src/runtime/byte_run.rs",
+    "src/runtime/layout/owned.rs",
+    "bench/kernel/",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Separate storage and scalar setup costs in small mutable messages.",
+   "accept": [
+    "Measure the first edit and materialization separately with matching C fast table, direct C and Google Rust controls. Test independent edits, clone and lifetimes under Miri before promoting any representation change."
+   ],
+   "checks": [
+    "core-lib",
+    "upb-kernel",
+    "shared-out",
+    "conformance",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07an"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / mutable",
+   "evidence": []
+  },
+  {
    "id": "RX-10ae",
    "title": "Wake connection drivers after stream and connection handles retire",
    "lane": "SV",
