@@ -70,7 +70,7 @@ to 0.923×. Seven cases fell below 0.95× 7d65afde.
 
 The [complete run](empty/raw.csv.gz) led 7d65afde in 146 of 280 cases,
 direct C in 238, FASTTABLE in 226 and Google Rust in 267. FASTTABLE
-won nine scans. All [allocation checks](empty/alloc.csv) matched 7d65afde.
+won nine scans. All [allocation checks](empty/alloc.csv) and [live byte counts](empty/held.csv) matched 7d65afde.
 After the 7,500 batch samples, a missing `records.pb` stopped setup for
 the mixed records. Restoring the fixture and restarting that group
 reproduced both initial allocation rows. The remaining 6,500 timing
