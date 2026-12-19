@@ -480,22 +480,18 @@ where
         is_initial: bool,
     ) -> Result<(), Error> {
         let mut discarded = Vec::new();
-        let mut me = self.inner.lock().unwrap();
-        let me = &mut *me;
-
-        let mut send_buffer = self.send_buffer.inner.lock().unwrap();
-        let send_buffer = &mut *send_buffer;
-
-        me.counts.apply_remote_settings(frame, is_initial);
-
-        me.actions.send.apply_remote_settings(
-            frame,
-            send_buffer,
-            &mut me.store,
-            &mut me.counts,
-            &mut me.actions.task,
-            &mut discarded,
-        )
+        with_admission_change(self.inner.lock().unwrap(), |me| {
+            let mut send_buffer = self.send_buffer.inner.lock().unwrap();
+            me.counts.apply_remote_settings(frame, is_initial);
+            me.actions.send.apply_remote_settings(
+                frame,
+                &mut *send_buffer,
+                &mut me.store,
+                &mut me.counts,
+                &mut me.actions.task,
+                &mut discarded,
+            )
+        })
     }
 
     pub fn apply_local_settings(&mut self, frame: &frame::Settings) -> Result<(), Error> {
@@ -772,6 +768,22 @@ where
     }
 }
 
+// A connection transition can close many streams. Detach admission
+// waiters before any inner close can notify them. Take each current
+// registration under the lock so a later poll keeps its own waker.
+fn with_admission_change<T>(
+    mut guard: MutexGuard<'_, Inner>,
+    change: impl FnOnce(&mut Inner) -> T,
+) -> T {
+    let tasks: Vec<_> = guard.counts.take_send_capacity_wakers().collect();
+    let result = change(&mut guard);
+    drop(guard);
+    for task in tasks {
+        task.wake();
+    }
+    result
+}
+
 fn receive_headers<B>(
     inner: &Mutex<Inner>,
     peer: peer::Dyn,
@@ -822,18 +834,16 @@ impl<B> DynStreams<'_, B> {
     /// Notify all streams that a connection-level error happened.
     pub fn handle_error(&mut self, err: proto::Error) -> StreamId {
         let mut discarded = Vec::new();
-        let mut me = self.inner.lock().unwrap();
-        let result = me.handle_error(self.send_buffer, err, &mut discarded);
-        me.counts.wake_send_capacity();
-        result
+        with_admission_change(self.inner.lock().unwrap(), |me| {
+            me.handle_error(self.send_buffer, err, &mut discarded)
+        })
     }
 
     pub fn recv_go_away(&mut self, frame: &frame::GoAway) -> Result<(), Error> {
         let mut discarded = Vec::new();
-        let mut me = self.inner.lock().unwrap();
-        let result = me.recv_go_away(self.send_buffer, frame, &mut discarded);
-        me.counts.wake_send_capacity();
-        result
+        with_admission_change(self.inner.lock().unwrap(), |me| {
+            me.recv_go_away(self.send_buffer, frame, &mut discarded)
+        })
     }
 
     pub fn last_processed_id(&self) -> StreamId {
@@ -854,10 +864,9 @@ impl<B> DynStreams<'_, B> {
 
     pub fn recv_eof(&mut self, clear_pending_accept: bool) -> Result<(), ()> {
         let mut discarded = Vec::new();
-        let mut me = self.inner.lock().map_err(|_| ())?;
-        let result = me.recv_eof(self.send_buffer, clear_pending_accept, &mut discarded);
-        me.counts.wake_send_capacity();
-        result
+        with_admission_change(self.inner.lock().map_err(|_| ())?, |me| {
+            me.recv_eof(self.send_buffer, clear_pending_accept, &mut discarded)
+        })
     }
 
     pub fn send_reset(
@@ -871,9 +880,9 @@ impl<B> DynStreams<'_, B> {
     }
 
     pub fn send_go_away(&mut self, last_processed_id: StreamId) {
-        let mut me = self.inner.lock().unwrap();
-        me.actions.recv.go_away(last_processed_id);
-        me.counts.wake_send_capacity();
+        with_admission_change(self.inner.lock().unwrap(), |me| {
+            me.actions.recv.go_away(last_processed_id);
+        });
     }
 }
 

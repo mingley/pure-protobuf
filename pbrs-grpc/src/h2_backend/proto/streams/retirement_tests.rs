@@ -1117,6 +1117,113 @@ fn settings_window_error_discards_queued_payload_after_both_guards() {
     streams.recv_eof(true).unwrap();
 }
 
+#[derive(Clone, Copy)]
+enum AdmissionChange {
+    Settings,
+    Eof,
+    ConnectionError,
+    PeerGoAway,
+    LocalGoAway,
+}
+
+fn admission_change(change: AdmissionChange) {
+    let mut config = engine_config(65_535);
+    config.initial_max_send_streams = 0;
+    let mut streams = Streams::<Body, client::Peer>::new(config);
+    let probe = || {
+        Arc::new(DriverWake {
+            probe: lock_probe(&streams),
+            unlocked: StdMutex::new(Vec::new()),
+        })
+    };
+    let (old, current, cancelled) = (probe(), probe(), probe());
+    let request = || {
+        client::PendingRequest::Explicit(Some(
+            Request::post("http://localhost/test.Upload/Write")
+                .body(())
+                .unwrap(),
+        ))
+    };
+    let mut pending = request();
+    let mut waiter = None;
+    for task in [&old, &current, &current] {
+        let waker = Waker::from(task.clone());
+        let cx = Context::from_waker(&waker);
+        assert!(
+            streams
+                .poll_send_request(&mut pending, false, &cx, &mut waiter)
+                .is_pending()
+        );
+    }
+    {
+        let waker = Waker::from(cancelled.clone());
+        let cx = Context::from_waker(&waker);
+        let mut registration = None;
+        assert!(
+            streams
+                .poll_send_request(&mut request(), false, &cx, &mut registration)
+                .is_pending()
+        );
+    }
+    assert!(current.unlocked.lock().unwrap().is_empty());
+    match change {
+        AdmissionChange::Settings => {
+            let mut settings = frame::Settings::default();
+            settings.set_max_concurrent_streams(Some(1));
+            streams.apply_remote_settings(&settings, false).unwrap();
+        }
+        AdmissionChange::Eof => streams.recv_eof(true).unwrap(),
+        AdmissionChange::ConnectionError => {
+            streams
+                .as_dyn()
+                .handle_error(Error::library_go_away(Reason::INTERNAL_ERROR));
+        }
+        AdmissionChange::PeerGoAway => {
+            streams
+                .as_dyn()
+                .recv_go_away(&frame::GoAway::new(0.into(), Reason::NO_ERROR))
+                .unwrap();
+        }
+        AdmissionChange::LocalGoAway => streams.as_dyn().send_go_away(0.into()),
+    }
+    assert!(old.unlocked.lock().unwrap().is_empty());
+    assert!(cancelled.unlocked.lock().unwrap().is_empty());
+    assert_eq!(*current.unlocked.lock().unwrap(), [true]);
+    let cx = Context::from_waker(Waker::noop());
+    let retry = streams.poll_send_request(&mut pending, false, &cx, &mut waiter);
+    match change {
+        AdmissionChange::Settings => assert!(matches!(retry, Poll::Ready(Ok(_)))),
+        // A local GOAWAY limits incoming streams. Our peer's limit is still zero.
+        AdmissionChange::LocalGoAway => assert!(retry.is_pending()),
+        _ => assert!(matches!(retry, Poll::Ready(Err(_)))),
+    }
+}
+
+#[test]
+fn admission_change_settings() {
+    admission_change(AdmissionChange::Settings);
+}
+
+#[test]
+fn admission_change_eof() {
+    admission_change(AdmissionChange::Eof);
+}
+
+#[test]
+fn admission_change_connection_error() {
+    admission_change(AdmissionChange::ConnectionError);
+}
+
+#[test]
+fn admission_change_peer_go_away() {
+    admission_change(AdmissionChange::PeerGoAway);
+}
+
+#[test]
+fn admission_change_local_go_away() {
+    admission_change(AdmissionChange::LocalGoAway);
+}
+
 #[test]
 fn cancellation_returns_capacity_to_a_waiting_sibling_after_unlock() {
     let (mut streams, mut first, probe, mut codec, output) = setup(65_535);
