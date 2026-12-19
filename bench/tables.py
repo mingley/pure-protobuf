@@ -2,6 +2,7 @@
 """Check release samples and print Markdown tables from the repository root."""
 import argparse
 import csv
+import gzip
 import json
 import math
 from collections import defaultdict
@@ -26,7 +27,8 @@ def table(columns, rows):
 
 
 def read(path):
-    with path.open(newline="") as file:
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", newline="") as file:
         for row in csv.DictReader(file):
             check(None not in row and None not in row.values(), f"malformed row in {path}")
             yield row
