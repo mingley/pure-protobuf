@@ -375,12 +375,14 @@ impl Send {
         stream: &mut store::Ptr,
         reason: Reason,
         counts: &mut Counts,
+        wake: &mut Vec<Waker>,
     ) -> bool {
         if stream.state.is_closed() {
             return false;
         }
         stream.state.set_scheduled_reset(reason);
-        self.prioritize.reclaim_reserved_capacity(stream, counts);
+        self.prioritize
+            .reclaim_reserved_capacity(stream, counts, wake);
         self.prioritize.schedule_send(stream)
     }
 
@@ -460,7 +462,7 @@ impl Send {
         self.prioritize
             .discard_queued(buffer, stream, preserve_headers, discarded);
         self.prioritize
-            .reclaim_terminal_capacity(stream, counts, wake);
+            .reclaim_reserved_capacity(stream, counts, wake);
     }
 
     pub fn take_discarded_frame<T, B>(
