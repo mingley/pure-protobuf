@@ -471,8 +471,8 @@ impl super::SendStream for SendStream {
         self.0.poll_reset(cx).map_ok(Reason).map_err(Error)
     }
 
-    fn poll_send_drained(&mut self, cx: &mut Context<'_>) -> Poll<()> {
-        self.0.poll_send_drained(cx)
+    fn poll_send_drained(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
+        self.0.poll_send_drained(cx).map_err(Error)
     }
 }
 
@@ -1123,6 +1123,7 @@ impl<IO: AsyncRead + AsyncWrite + Unpin> super::ServerConnection for ServerConne
     fn poll_accept(
         &mut self,
         cx: &mut Context<'_>,
+        queued_first: bool,
     ) -> Poll<Option<Result<super::Accepted, Error>>> {
         // Adaptive window and keepalive are off unless a driver was installed.
         // The timed-out flag is only set from that driver.
@@ -1136,7 +1137,7 @@ impl<IO: AsyncRead + AsyncWrite + Unpin> super::ServerConnection for ServerConne
         }
         // One map, inside `poll_accept_with`. Mapping the finished request
         // here copied the head a second time.
-        match self.inner.poll_accept_with(cx, |flow| {
+        match self.inner.poll_accept_with(cx, queued_first, |flow| {
             RecvStream::new(
                 crate::h2_backend::RecvStream::new(flow),
                 self.recorder.clone(),
@@ -1535,6 +1536,33 @@ mod reset_cause_tests {
     }
 
     #[tokio::test]
+    async fn drain_waits_for_credit_and_reports_a_peer_reset() {
+        let mut peer = Peer::new().await;
+        let mut send = peer
+            .respond
+            .send_response(http::Response::new(()), false)
+            .unwrap();
+        // More than the default HTTP/2 window. Keep the peer's credit
+        // withheld and reset only after the drain waiter is registered.
+        send.send_data(Bytes::from(vec![0; 128 * 1024]), false)
+            .unwrap();
+        let mut reset = false;
+        let cause = bounded(poll_fn(|cx| {
+            let drained = send.poll_send_drained(cx);
+            if !reset {
+                assert!(drained.is_pending());
+                peer.send.send_reset(h2::Reason::CANCEL);
+                reset = true;
+            }
+            drained
+        }))
+        .await
+        .unwrap_err();
+        assert!(cause.is_reset() && cause.is_remote());
+        assert_eq!(cause.reason(), Some(super::Reason::CANCEL));
+    }
+
+    #[tokio::test]
     async fn reset_capability_does_not_report_normal_response_completion_as_cancel() {
         let mut peer = Peer::new().await;
         let mut cx = Context::from_waker(Waker::noop());
@@ -1554,6 +1582,9 @@ mod reset_cause_tests {
             b"complete".as_slice()
         );
         assert!(bounded(body.data()).await.is_none());
+        bounded(poll_fn(|cx| send.poll_send_drained(cx)))
+            .await
+            .unwrap();
         assert!(peer.capability.poll_reset_cause(&mut cx).is_pending());
     }
 }

@@ -580,20 +580,40 @@ impl Send {
         self.prioritize.in_flight_stream()
     }
 
+    pub(super) fn poll_reset_cause(
+        &self,
+        cx: &Context,
+        stream: &mut Stream,
+    ) -> Poll<crate::h2_backend::Error> {
+        match self.poll_reset(cx, stream, PollReset::Streaming) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Err(error)) => Poll::Ready(error),
+            Poll::Ready(Ok(reason)) => Poll::Ready(
+                stream
+                    .state
+                    .send_error()
+                    .unwrap_or_else(|| Error::library_reset(stream.id, reason))
+                    .into(),
+            ),
+        }
+    }
+
     pub(super) fn poll_send_drained(
         &mut self,
         cx: &Context,
         stream: &mut store::Ptr,
-    ) -> Poll<()> {
-        if !stream.state.is_send_streaming() {
-            return Poll::Ready(());
+    ) -> Poll<Result<(), crate::h2_backend::Error>> {
+        // Observe reset and queue state under the same connection lock.
+        if let Poll::Ready(error) = self.poll_reset_cause(cx, stream) {
+            return Poll::Ready(Err(error));
         }
-        if stream.buffered_send_data == 0
-            && stream.pending_send.is_empty()
-            && stream.retiring_data == 0
-            && self.prioritize.in_flight_stream() != Some(stream.key())
+        if !stream.state.is_send_streaming()
+            || (stream.buffered_send_data == 0
+                && stream.pending_send.is_empty()
+                && stream.retiring_data == 0
+                && self.prioritize.in_flight_stream() != Some(stream.key()))
         {
-            return Poll::Ready(());
+            return Poll::Ready(Ok(()));
         }
         self.may_have_drain_waiters = true;
         stream.wait_drain(cx);

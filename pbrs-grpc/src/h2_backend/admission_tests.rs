@@ -301,3 +301,93 @@ async fn extension_drop_can_reenter_sender_without_deadlocking_stream_lock() {
 
 #[path = "admission_additional_tests.rs"]
 mod additional;
+
+/// A pending client is free to wait for its previous response before
+/// starting the next request. Do not defer socket work across that wait.
+async fn server_burst(count: u8) -> (h2::server::Connection<DuplexStream, Bytes>, DuplexStream) {
+    let (io, mut peer) = tokio::io::duplex(65536);
+    let mut request = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
+    request.extend_from_slice(&[0, 0, 0, 4, 0, 0, 0, 0, 0]); // SETTINGS
+    let block = b"\x83\x86\x84\x01\x09localhost"; // POST http://localhost/
+    for i in 0..count {
+        request.extend_from_slice(&[
+            0,
+            0,
+            u8::try_from(block.len()).unwrap(),
+            1,
+            5,
+            0,
+            0,
+            0,
+            i * 2 + 1,
+        ]);
+        request.extend_from_slice(block);
+    }
+    peer.write_all(&request).await.unwrap();
+    let conn = h2::server::handshake(io).await.unwrap();
+    (conn, peer)
+}
+
+fn sent_headers(peer: &mut DuplexStream) -> Vec<u32> {
+    use futures_util::FutureExt;
+
+    // The entire response fits in the duplex buffer. All frames sent
+    // by the connection so far are complete and immediately readable.
+    let mut ids = Vec::new();
+    while let Some(next) = frame(peer).now_or_never() {
+        if next.kind == 1 {
+            ids.push(next.id);
+        }
+    }
+    ids
+}
+
+#[tokio::test]
+async fn decoded_requests_share_a_flush_but_never_wait_for_new_input() {
+    use futures_util::FutureExt;
+
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let (mut conn, mut peer) = server_burst(6).await;
+        let mut batches = Vec::new();
+        for queued_first in [false, true, true, true, false, true] {
+            let (_, mut respond, _) = std::future::poll_fn(|cx| {
+                conn.poll_accept_with(cx, queued_first, h2::RecvStream::new)
+            })
+            .await
+            .unwrap()
+            .unwrap();
+            respond
+                .send_response(http::Response::new(()), true)
+                .unwrap();
+            batches.push(sent_headers(&mut peer));
+        }
+        // The first four responses shared a flush before call five.
+        assert!(batches.iter().take(4).all(Vec::is_empty));
+        assert_eq!(batches.get(4).unwrap(), &[1, 3, 5, 7]);
+        assert!(batches.get(5).unwrap().is_empty());
+        assert!(
+            std::future::poll_fn(|cx| conn.poll_accept_with(cx, true, h2::RecvStream::new))
+                .now_or_never()
+                .is_none()
+        );
+        assert_eq!(sent_headers(&mut peer), [9, 11]);
+    })
+    .await
+    .expect("queued requests stalled");
+}
+
+#[tokio::test]
+async fn graceful_shutdown_services_the_socket_even_with_ready_requests() {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let (mut conn, mut peer) = server_burst(3).await;
+        let (_, mut respond) = conn.accept().await.unwrap().unwrap();
+        respond
+            .send_response(http::Response::new(()), true)
+            .unwrap();
+        conn.graceful_shutdown();
+        let (_, _respond) = conn.accept().await.unwrap().unwrap();
+        assert_eq!(sent_headers(&mut peer), [1]);
+    })
+    .await
+    .expect("shutdown stalled");
+}

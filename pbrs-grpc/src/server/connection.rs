@@ -544,6 +544,7 @@ where
     // Only an accepted connection on a multi-worker runtime may hand off
     // a suspended call. A caller-driven connection retains all its work.
     let mut admitted = parallel::Calls::new(scope.parallel);
+    let mut queued_accepts = 0;
     let mut drain_fut = std::pin::pin!(wait_for_drain(goaway));
     let watch_peer = dead.is_some();
     let mut dead_fut = std::pin::pin!(crate::keepalive::wait_opt(dead));
@@ -593,10 +594,16 @@ where
             {
                 return Poll::Ready(if draining { Wait::Stop } else { Wait::Shutdown });
             }
-            if !admitted.is_empty() && admitted.poll_next(cx).is_ready() {
+            let suspended = !admitted.is_empty();
+            if suspended && admitted.poll_next(cx).is_ready() {
                 return Poll::Ready(Wait::Tick);
             }
-            ServerConnection::poll_accept(&mut conn, cx).map(|accepted| {
+            // A suspended handler may have queued only its initial headers.
+            // Let a few already-decoded requests share that flush. Ready
+            // handlers and shutdown always service the socket immediately.
+            let queued_first = suspended && !draining && queued_accepts < 3;
+            ServerConnection::poll_accept(&mut conn, cx, queued_first).map(|accepted| {
+                queued_accepts = if queued_first { queued_accepts + 1 } else { 0 };
                 accepted_slot = accepted;
                 Wait::Accepted
             })

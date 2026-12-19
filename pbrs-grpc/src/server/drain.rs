@@ -700,7 +700,16 @@ impl ResponseWriter {
         // One map lookup for the whole response. Each encoded message then
         // touches the entry's atomics.
         let channelz_entry = self.channelz_socket.and_then(crate::channelz::socket_entry);
-        let mut items = Vec::with_capacity(stream.initial_batch_capacity(OutBatch::BURST));
+        // Drop each direct response before polling the next one. This keeps
+        // one message live even for large replies. Explicit byte budgets
+        // keep the original pull boundaries for releasing permits.
+        let direct = if self.budget.limit().is_none() {
+            stream.direct_response_limit()
+        } else {
+            0
+        };
+        let limit = if direct == 0 { OutBatch::BURST } else { 1 };
+        let mut items = Vec::with_capacity(stream.initial_batch_capacity(limit));
         let mut interactive = false;
         let mut first_full = true;
         let mut wait_for_first = false;
@@ -708,7 +717,7 @@ impl ResponseWriter {
             before_commit(call).await;
             // Every burst begins with a cooperative receive. The nonblocking
             // channel fallback can make progress even after Tokio asks us to yield.
-            if receive_batch(send, stream, &mut items, OutBatch::BURST, true).await? == 0 {
+            if receive_batch(send, stream, &mut items, limit, true).await? == 0 {
                 return Ok(());
             }
             if items.len() > 1 {
@@ -719,16 +728,16 @@ impl ResponseWriter {
             loop {
                 let taken = items.len();
                 remaining -= taken;
-                // With an explicit byte budget release each pull's permits
-                // before asking a direct producer for the next one.
-                let more = if self.budget.limit().is_none() && remaining > 0 {
-                    stream.response_lookahead(taken, remaining)
-                } else {
-                    None
-                };
+                let mut further = direct.saturating_sub(taken).min(remaining);
+                let mut stalled = false;
                 let mut ready = items.drain(..);
-                while let Some(item) = ready.next() {
-                    let ready_messages = ready.len() + 1 + more.unwrap_or(0);
+                let mut next = ready.next();
+                while let Some(item) = next {
+                    let ready_messages = if direct > 0 && output.frames.is_empty() {
+                        1 + stream.direct_response_hint(remaining)
+                    } else {
+                        1 + ready.len()
+                    };
                     let mut item = match item {
                         Ok(item) => item,
                         Err(status) => {
@@ -773,17 +782,29 @@ impl ResponseWriter {
                         output.flush(send).await?;
                         wait_for_first = std::mem::take(&mut first_full);
                     }
+                    next = ready.next();
+                    if next.is_none() && further > 0 && !output.frames.is_empty() {
+                        next = stream.try_direct_response().await;
+                        if next.is_some() {
+                            further -= 1;
+                            remaining -= 1;
+                        } else {
+                            stalled = true;
+                        }
+                    }
                 }
                 drop(ready);
-                if remaining == 0 {
+                // A producer yield can only fill a partial write. After a
+                // full write, begin the next burst with a cooperative receive.
+                if remaining == 0 || output.frames.is_empty() || stalled {
                     break;
                 }
                 if stream.producer_finished() {
-                    if output.frames.is_empty() || more.is_none() {
+                    if direct == 0 {
                         break;
                     }
                     before_commit(call).await;
-                    if receive_batch(send, stream, &mut items, remaining, false).await? == 0 {
+                    if receive_batch(send, stream, &mut items, 1, false).await? == 0 {
                         break;
                     }
                     continue;
@@ -877,13 +898,9 @@ async fn wait_for_output(
     call: &CancelFlag,
 ) -> Result<(), DrainError> {
     before_commit(call).await;
-    poll_fn(|cx| {
-        if send.poll_reset(cx).is_ready() {
-            return Poll::Ready(Err(DrainError::Transport));
-        }
-        send.poll_send_drained(cx).map(Ok)
-    })
-    .await?;
+    poll_fn(|cx| send.poll_send_drained(cx))
+        .await
+        .map_err(|_| DrainError::Transport)?;
     before_commit(call).await;
     Ok(())
 }

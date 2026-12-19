@@ -390,9 +390,11 @@ impl<B: Buf> SendStream<B> {
         self.inner.tcp_peer()
     }
 
-    /// Poll until all queued, in-flight, and retiring outbound DATA frames for
-    /// this stream have been dropped, or the send side is no longer streaming.
-    pub(crate) fn poll_send_drained(&mut self, cx: &mut Context) -> Poll<()> {
+    /// Wait for outbound DATA to drain, failing on reset or disconnect.
+    pub(crate) fn poll_send_drained(
+        &mut self,
+        cx: &mut Context,
+    ) -> Poll<Result<(), crate::h2_backend::Error>> {
         self.inner.poll_send_drained(cx)
     }
 

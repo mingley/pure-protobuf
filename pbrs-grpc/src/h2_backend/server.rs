@@ -499,7 +499,7 @@ where
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<(Request<RecvStream>, SendResponse<B>), crate::h2_backend::Error>>>
     {
-        self.poll_accept_with(cx, RecvStream::new).map(|accepted| {
+        self.poll_accept_with(cx, false, RecvStream::new).map(|accepted| {
             accepted.map(|result| {
                 result.map(|(mut request, respond, info)| {
                     // Raw HTTP/2 consumers expect a complete owned header map.
@@ -520,17 +520,21 @@ where
     pub(crate) fn poll_accept_with<R>(
         &mut self,
         cx: &mut Context<'_>,
+        queued_first: bool,
         wrap: impl FnOnce(FlowControl) -> R,
     ) -> Poll<Option<Result<Accepted<R, B>, crate::h2_backend::Error>>> {
-        // Always try to advance the internal state. Getting Pending also is
-        // needed to allow this function to return Pending.
-        if self.poll_closed(cx)?.is_ready() {
-            // If the socket is closed, don't return anything
-            // TODO: drop any pending streams
-            return Poll::Ready(None);
+        let mut incoming = None;
+        if queued_first {
+            incoming = self.connection.next_incoming();
         }
-
-        if let Some((inner, head)) = self.connection.next_incoming() {
+        // Even a queued-first poll must drive the socket before parking.
+        if incoming.is_none() {
+            if self.poll_closed(cx)?.is_ready() {
+                return Poll::Ready(None);
+            }
+            incoming = self.connection.next_incoming();
+        }
+        if let Some((inner, head)) = incoming {
             let (request, info) = match head {
                 Incoming::Cached(post) => (
                     cached_simple_post(post.https),

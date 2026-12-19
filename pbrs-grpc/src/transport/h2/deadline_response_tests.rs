@@ -746,6 +746,11 @@ async fn normal_success_small_copied_owner_drop_reenters_unlocked() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn normal_success_medium_copied_owner_drop_reenters_unlocked() {
+    ordinary_success_owner_case(8 * 1024, false).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn normal_success_large_chained_tail_drop_reenters_unlocked() {
     ordinary_success_owner_case(16_384, false).await;
 }

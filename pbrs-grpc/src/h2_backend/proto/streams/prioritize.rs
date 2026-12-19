@@ -975,39 +975,32 @@ impl Prioritize {
                     // `transition_after`, and `sp` is not used after that.
                     let is_pending_reset = unsafe { (*sp).is_pending_reset_expiration() };
 
+                    // Keep the frame in its matched form while updating the
+                    // stream. Repacking it before these checks would move the
+                    // entire enum across the queue and close operations.
+                    let finish = move |this: &mut Self, mut stream: store::Ptr<'_>, counts: &mut Counts| {
+                        // SAFETY: this popped slot stays occupied through the
+                        // checks. Finish reading it before re-linking the tail.
+                        let slot = unsafe { &*sp };
+                        if cfg!(debug_assertions) && slot.state.is_idle() {
+                            debug_assert!(slot.id > this.last_opened_id);
+                            this.last_opened_id = slot.id;
+                        }
+                        let closing = slot.state.is_closed()
+                            && !(slot.protocol_unlinked && slot.ref_count > 0);
+                        if !slot.pending_send.is_empty() || slot.state.is_scheduled_reset() {
+                            this.pending_send.push_resolved(&mut stream, sp);
+                        }
+                        if closing {
+                            counts.transition_after(stream, is_pending_reset);
+                        }
+                    };
+
                     // SAFETY: sp is the occupied slot resolved by the current send operation.
                     // Queue/flow updates do not grow the stream slab; close cleanup is last.
                     let frame = match unsafe { (*sp).pending_send.pop_front(buffer) } {
-                        // Headers are a pointer, but the frame enum is padded to
-                        // the data variant. Holding that value across the
-                        // requeue and close checks copied it into `buffer`.
                         Some(Frame::Headers(frame)) => {
-                            // SAFETY: sp is the occupied slot resolved by the current send operation.
-                            // Queue/flow updates do not grow the stream slab; close cleanup is last.
-                            if cfg!(debug_assertions) && unsafe { (*sp).state.is_idle() } {
-                                // SAFETY: sp is the occupied slot resolved by the current send operation.
-                                // Queue/flow updates do not grow the stream slab; close cleanup is last.
-                                debug_assert!(unsafe { (*sp).id } > self.last_opened_id);
-                                // SAFETY: sp is the occupied slot resolved by the current send operation.
-                                // Queue/flow updates do not grow the stream slab; close cleanup is last.
-                                self.last_opened_id = unsafe { (*sp).id };
-                            }
-                            // SAFETY: sp is the occupied slot resolved by the current send operation.
-                            // Queue/flow updates do not grow the stream slab; close cleanup is last.
-                            if unsafe {
-                                !(*sp).pending_send.is_empty() || (*sp).state.is_scheduled_reset()
-                            } {
-                                self.pending_send.push_resolved(&mut stream, sp);
-                            }
-                            // SAFETY: sp is the occupied slot resolved by the current send operation.
-                            // Queue/flow updates do not grow the stream slab; close cleanup is last.
-                            let closing = unsafe {
-                                (*sp).state.is_closed()
-                                    && !((*sp).protocol_unlinked && (*sp).ref_count > 0)
-                            };
-                            if closing {
-                                counts.transition_after(stream, is_pending_reset);
-                            }
+                            finish(self, stream, counts);
                             dst.buffer_headers(frame).expect("invalid frame");
                             return true;
                         }
@@ -1052,12 +1045,20 @@ impl Prioritize {
                                 continue;
                             }
 
-                            // Only send up to the max frame length
-                            let len = cmp::min(sz, max_len);
-
-                            // Only send up to the stream's window capacity
-                            let len =
-                                cmp::min(len, stream_capacity.as_size() as usize) as WindowSize;
+                            // Two credited frames can share a write when no
+                            // other stream is waiting. The codec places the
+                            // short prefix before the large DATA frame.
+                            let credit = stream_capacity.as_size() as usize;
+                            let len = if sz > max_len
+                                && sz - max_len <= crate::h2_backend::codec::MAX_DATA_PREFIX
+                                && sz <= credit
+                                && self.pending_send.is_empty()
+                                && self.pending_open.is_empty()
+                            {
+                                sz
+                            } else {
+                                cmp::min(cmp::min(sz, max_len), credit)
+                            } as WindowSize;
 
                             // There *must* be be enough connection level
                             // capacity at this point.
@@ -1103,32 +1104,24 @@ impl Prioritize {
                             // them left a 56-byte value live across the calls,
                             // and `buffer_data` then copied it again.
                             let key = stream.key();
-                            // SAFETY: sp is the occupied slot resolved by the current send operation.
-                            // Queue/flow updates do not grow the stream slab; close cleanup is last.
-                            if cfg!(debug_assertions) && unsafe { (*sp).state.is_idle() } {
-                                // SAFETY: sp is the occupied slot resolved by the current send operation.
-                                // Queue/flow updates do not grow the stream slab; close cleanup is last.
-                                debug_assert!(unsafe { (*sp).id } > self.last_opened_id);
-                                // SAFETY: sp is the occupied slot resolved by the current send operation.
-                                // Queue/flow updates do not grow the stream slab; close cleanup is last.
-                                self.last_opened_id = unsafe { (*sp).id };
+                            // Keep the final grpc-status beside a large
+                            // response. Never bypass another DATA, an unsent
+                            // tail, or an application metadata block.
+                            let mut status = None;
+                            if len == sz && len >= frame::DEFAULT_MAX_FRAME_SIZE as usize && !eos {
+                                // SAFETY: the popped slot is still occupied.
+                                // Removing a frame leaves the stream slab alone.
+                                let pending = unsafe { &mut (*sp).pending_send };
+                                if matches!(pending.front(buffer), Some(Frame::Headers(h))
+                                    if h.is_end_stream() && h.is_stock_trailers())
+                                {
+                                    let Some(Frame::Headers(header)) = pending.pop_front(buffer) else {
+                                        unreachable!("inspected status frame")
+                                    };
+                                    status = Some(header);
+                                }
                             }
-                            // SAFETY: sp is the occupied slot resolved by the current send operation.
-                            // Queue/flow updates do not grow the stream slab; close cleanup is last.
-                            if unsafe {
-                                !(*sp).pending_send.is_empty() || (*sp).state.is_scheduled_reset()
-                            } {
-                                self.pending_send.push_resolved(&mut stream, sp);
-                            }
-                            // SAFETY: sp is the occupied slot resolved by the current send operation.
-                            // Queue/flow updates do not grow the stream slab; close cleanup is last.
-                            let closing = unsafe {
-                                (*sp).state.is_closed()
-                                    && !((*sp).protocol_unlinked && (*sp).ref_count > 0)
-                            };
-                            if closing {
-                                counts.transition_after(stream, is_pending_reset);
-                            }
+                            finish(self, stream, counts);
                             debug_assert_eq!(self.in_flight_data_frame, InFlightData::Nothing);
                             self.in_flight_data_frame = InFlightData::DataFrame(key);
                             let data = frame.map(|buf| Prioritized {
@@ -1137,13 +1130,7 @@ impl Prioritize {
                                 end_of_stream: eos,
                                 stream: key,
                             });
-                            // A 1 KiB body is chained. Writing it here keeps
-                            // the frame out of `buffer_data`'s argument slot.
-                            if dst.wants_chain(len) {
-                                dst.buffer_chained_data(data);
-                            } else {
-                                dst.buffer_data(data).expect("invalid frame");
-                            }
+                            dst.buffer_data(data, len < sz, status).expect("invalid frame");
                             return true;
                         }
                         Some(Frame::PushPromise(pp)) => {
@@ -1167,58 +1154,9 @@ impl Prioritize {
                         }
                     };
 
-                    // SAFETY: sp is the occupied slot resolved by the current send operation.
-                    // Queue/flow updates do not grow the stream slab; close cleanup is last.
-                    if cfg!(debug_assertions) && unsafe { (*sp).state.is_idle() } {
-                        // SAFETY: sp is the occupied slot resolved by the current send operation.
-                        // Queue/flow updates do not grow the stream slab; close cleanup is last.
-                        debug_assert!(unsafe { (*sp).id } > self.last_opened_id);
-                        // SAFETY: sp is the occupied slot resolved by the current send operation.
-                        // Queue/flow updates do not grow the stream slab; close cleanup is last.
-                        self.last_opened_id = unsafe { (*sp).id };
-                    }
-
-                    // SAFETY: sp is the occupied slot resolved by the current send operation.
-                    // Queue/flow updates do not grow the stream slab; close cleanup is last.
-                    if unsafe { !(*sp).pending_send.is_empty() || (*sp).state.is_scheduled_reset() }
-                    {
-                        // TODO: Only requeue the sender IF it is ready to send
-                        // the next frame. i.e. don't requeue it if the next
-                        // frame is a data frame and the stream does not have
-                        // any more capacity.
-                        // `push` would index the slot `sp` already names.
-                        self.pending_send.push_resolved(&mut stream, sp);
-                    }
-
-                    // `transition_after` indexes the slab again. An open
-                    // stream only needs the closed check, and `sp` is still
-                    // the slot `pop` resolved. Close cleanup consumes `stream`.
-                    // SAFETY: sp is the occupied slot resolved by the current send operation.
-                    // Queue/flow updates do not grow the stream slab; close cleanup is last.
-                    let closing = unsafe {
-                        (*sp).state.is_closed() && !((*sp).protocol_unlinked && (*sp).ref_count > 0)
-                    };
-                    if closing {
-                        counts.transition_after(stream, is_pending_reset);
-                    }
-
-                    // DATA and HEADERS were already matched above. Encoding
-                    // them through `buffer` would match the same 56-byte
-                    // enum again.
-                    match frame {
-                        Frame::Data(data) => {
-                            debug_assert_eq!(self.in_flight_data_frame, InFlightData::Nothing);
-                            self.in_flight_data_frame =
-                                InFlightData::DataFrame(data.payload().stream);
-                            dst.buffer_data(data).expect("invalid frame");
-                        }
-                        Frame::Headers(headers) => {
-                            dst.buffer_headers(headers).expect("invalid frame");
-                        }
-                        other => {
-                            dst.buffer(other).expect("invalid frame");
-                        }
-                    }
+                    finish(self, stream, counts);
+                    // Only control frames reach this point.
+                    dst.buffer(frame).expect("invalid frame");
                     return true;
                 }
                 None => return false,

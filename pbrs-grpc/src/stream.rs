@@ -738,17 +738,37 @@ impl<T> Streaming<T> {
         matches!(&self.source, Source::Channel(rx) if rx.is_closed() && rx.capacity() == rx.max_capacity())
     }
 
-    /// Only a full direct pull can be extended without polling a source
-    /// that already returned Pending. The hint only sizes a bounded output
-    /// buffer. A zero hint still permits one nonblocking poll.
-    pub(crate) fn response_lookahead(&mut self, taken: usize, remaining: usize) -> Option<usize> {
+    /// Number of direct responses allowed between cooperative polls. Channel
+    /// and wire sources always use their regular receive operations.
+    pub(crate) fn direct_response_limit(&self) -> usize {
+        match &self.source {
+            Source::External(input) => input.max_batch,
+            _ => 0,
+        }
+    }
+
+    /// The hint only sizes a bounded output buffer.
+    pub(crate) fn direct_response_hint(&mut self, remaining: usize) -> usize {
+        match &mut self.source {
+            Source::External(input) if !input.done => {
+                input.stream_mut().size_hint().0.min(remaining)
+            }
+            _ => 0,
+        }
+    }
+
+    /// Continue the current cooperative pull, stopping at the first stall.
+    pub(crate) async fn try_direct_response(&mut self) -> Option<Item<T>> {
         let Source::External(input) = &mut self.source else {
             return None;
         };
-        if input.done || taken < input.max_batch {
-            return None;
-        }
-        Some(input.stream_mut().size_hint().0.min(remaining))
+        poll_fn(|cx| {
+            Poll::Ready(match input.poll_next(cx) {
+                Poll::Ready(item) => item,
+                Poll::Pending => None,
+            })
+        })
+        .await
     }
 
     /// Reserve only the number of messages this source can supply in a burst.

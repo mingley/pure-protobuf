@@ -619,17 +619,12 @@ async fn pump_outbound_budget<T: CodecMessage>(
                     Ok(len) => len,
                     Err(status) => return PumpEnd::Failed(status),
                 };
-                if batch.needs_reclaim_flush() {
-                    let drained = std::future::poll_fn(|cx| {
-                        if send.poll_reset(cx).is_ready() {
-                            return std::task::Poll::Ready(false);
-                        }
-                        send.poll_send_drained(cx).map(|()| true)
-                    })
-                    .await;
-                    if !drained {
-                        return PumpEnd::Reset;
-                    }
+                if batch.needs_reclaim_flush()
+                    && std::future::poll_fn(|cx| send.poll_send_drained(cx))
+                        .await
+                        .is_err()
+                {
+                    return PumpEnd::Reset;
                 }
                 // The front stays in the drain while waiting. From next()
                 // through recording the envelope there is no await.

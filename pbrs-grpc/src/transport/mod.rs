@@ -38,11 +38,9 @@ pub(crate) trait SendStream {
     fn send_reset(&mut self, reason: Reason);
     /// Poll for a reset sent by the peer.
     fn poll_reset(&mut self, cx: &mut Context<'_>) -> Poll<Result<Reason, Error>>;
-    /// Poll until all queued, in-flight, and retiring outbound DATA frames for
-    /// this stream have been dropped, or the send side is no longer streaming.
-    fn poll_send_drained(&mut self, _cx: &mut Context<'_>) -> Poll<()> {
-        Poll::Ready(())
-    }
+    /// Wait for queued, in-flight and retiring DATA to drain.
+    /// A reset or transport error takes precedence over an empty queue.
+    fn poll_send_drained(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Error>>;
 }
 
 /// Completion and trailers for one inbound HTTP/2 stream.
@@ -122,12 +120,16 @@ pub(crate) type Accepted = (
 /// Server connection driver: accepts streams until the connection closes.
 pub(crate) trait ServerConnection {
     /// Poll for the next inbound stream: headers plus the response handle.
-    fn poll_accept(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<Accepted, Error>>>;
+    fn poll_accept(
+        &mut self,
+        cx: &mut Context<'_>,
+        queued_first: bool,
+    ) -> Poll<Option<Result<Accepted, Error>>>;
     #[cfg(test)]
     async fn accept(
         &mut self,
     ) -> Option<Result<(Request<backend::RecvStream>, backend::SendResponse), Error>> {
-        std::future::poll_fn(|cx| self.poll_accept(cx))
+        std::future::poll_fn(|cx| self.poll_accept(cx, false))
             .await
             .map(|result| {
                 result.map(|(mut request, respond, info)| {

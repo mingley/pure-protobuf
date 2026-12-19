@@ -45,19 +45,16 @@ struct Encoder<B> {
     /// Next frame to encode
     next: Option<Next<B>>,
 
+    /// Bytes at the end of the header buffer that follow a chained DATA.
+    trailing: usize,
+
     /// Last data frame
     last_data_frame: Option<frame::Data<B>>,
 
     /// Max frame size, this is specified by the peer
     max_frame_size: FrameSize,
 
-    /// Chain payloads bigger than this.
-    chain_threshold: usize,
-
     vectored: bool,
-
-    /// Min buffer required to attempt to write a frame
-    min_buffer_capacity: usize,
 }
 
 #[derive(Debug)]
@@ -72,17 +69,9 @@ enum Next<B> {
 /// frame that big.
 const DEFAULT_BUFFER_CAPACITY: usize = 16 * 1_024;
 
-/// Chain payloads bigger than this when vectored I/O is enabled.
-///
-/// Payloads up to 4 KiB are copied into the 16 KiB frame buffer so bursts of
-/// small gRPC DATA frames coalesce into a single write syscall while payloads
-/// at or above 4 KiB stay zero-copy via `writev`.
-const CHAIN_THRESHOLD: usize = 4096;
-
-/// Chain payloads bigger than this when vectored I/O is **not** enabled.
-/// A larger value in this scenario will reduce the number of small and
-/// fragmented data being sent, and hereby improve the throughput.
-const CHAIN_THRESHOLD_WITHOUT_VECTORED_IO: usize = 4096;
+/// Enough room for another small frame after copying a DATA payload.
+const SMALL_PAYLOAD: usize = 4096;
+const MIN_BUFFER_CAPACITY: usize = SMALL_PAYLOAD + frame::HEADER_LEN;
 
 /// A short protobuf prefix can join the DATA header before the large tail.
 const MAX_VECTORED_PREFIX: usize = 256;
@@ -95,11 +84,6 @@ where
 {
     pub fn new(inner: T) -> FramedWrite<T, B> {
         let vectored = inner.is_write_vectored();
-        let chain_threshold = if vectored {
-            CHAIN_THRESHOLD
-        } else {
-            CHAIN_THRESHOLD_WITHOUT_VECTORED_IO
-        };
         FramedWrite {
             inner,
             final_flush_done: false,
@@ -108,11 +92,10 @@ where
                 hpack: hpack::Encoder::default(),
                 buf: Cursor::new(BytesMut::with_capacity(DEFAULT_BUFFER_CAPACITY)),
                 next: None,
+                trailing: 0,
                 last_data_frame: None,
                 max_frame_size: frame::DEFAULT_MAX_FRAME_SIZE,
-                chain_threshold,
                 vectored,
-                min_buffer_capacity: chain_threshold + frame::HEADER_LEN,
             },
         }
     }
@@ -155,40 +138,53 @@ where
         self.encoder.buffer(item)
     }
 
-    /// Buffer a DATA frame the caller already matched.
-    pub(crate) fn buffer_data(&mut self, item: frame::Data<B>) -> Result<(), UserError> {
-        self.needs_flush = true;
-        self.encoder.buffer_data(item)
-    }
-
-    /// One frame, at least `chain_threshold` bytes. The head is stored and
-    /// the body stays beside it for `writev`, so this does not take the
-    /// small-frame copy path.
+    /// A flow-controlled slice keeps ownership of the unsent payload.
     #[inline(always)]
-    pub(crate) fn wants_chain(&self, len: usize) -> bool {
-        len >= self.encoder.chain_threshold && len <= self.max_frame_size()
-    }
-
-    /// Same bytes `buffer_data` would write for a chained payload. Inlined
-    /// so the frame is stored into `next` once.
-    #[inline(always)]
-    pub(crate) fn buffer_chained_data(&mut self, mut v: frame::Data<B>) {
+    pub(crate) fn buffer_data(
+        &mut self,
+        mut item: frame::Data<B>,
+        partial: bool,
+    ) -> Result<(), UserError> {
         self.needs_flush = true;
-        let len = v.payload().remaining();
-        debug_assert!(self.wants_chain(len));
-        let head = v.head();
-        self.encoder
-            .buf
-            .get_mut()
-            .extend_from_slice(&head.encoded(len));
-        self.encoder.copy_data_prefix(v.payload_mut());
-        self.encoder.next = Some(Next::Data(v));
+        let len = item.payload().remaining();
+        let max = self.encoder.max_frame_size();
+        if len > max {
+            // Both DATA frames must be large enough to replenish the
+            // receiver's framing budget, including a non-final prefix.
+            let prefix =
+                (len - max).max(crate::h2_backend::proto::DEFAULT_DATA_FRAME_OVERHEAD_THRESHOLD);
+            if prefix > super::MAX_DATA_PREFIX || partial {
+                return Err(PayloadTooBig);
+            }
+            // Put the short frame first. Its bytes join the contiguous
+            // header buffer, leaving the large body chained with its owner.
+            let end = item.is_end_stream();
+            item.set_end_stream(false);
+            let buf = self.encoder.buf.get_mut();
+            buf.extend_from_slice(&item.head().encoded(prefix));
+            buf.put(item.payload_mut().take(prefix));
+            item.set_end_stream(end);
+        }
+        self.encoder.buffer_data(item, partial)
     }
 
     /// Buffer a HEADERS frame the caller already matched.
     pub(crate) fn buffer_headers(&mut self, item: Box<frame::Headers>) -> Result<(), UserError> {
         self.needs_flush = true;
         self.encoder.buffer_headers(item)
+    }
+
+    /// Append a bare success trailer after a complete DATA. A single
+    /// grpc-status field including any table update always fits a frame.
+    pub(crate) fn buffer_status(&mut self, status: Box<frame::Headers>) {
+        debug_assert!(status.is_stock_trailers() && status.is_end_stream());
+        let before = self.encoder.buf.get_ref().len();
+        let mut buf = limited_write_buf!(self.encoder);
+        let continuation = frame::Headers::encode_box(status, &mut self.encoder.hpack, &mut buf);
+        assert!(continuation.is_none(), "unexpected status continuation");
+        if matches!(self.encoder.next, Some(Next::Data(_))) {
+            self.encoder.trailing = self.encoder.buf.get_ref().len() - before;
+        }
     }
 
     /// Flush buffered data to the wire
@@ -200,40 +196,49 @@ where
             while !self.encoder.is_empty() {
                 let n = match self.encoder.next {
                     Some(Next::Data(ref mut frame)) => {
-                        // One contiguous payload is two slices: the encoded
-                        // head and the body. Building those directly skips the
-                        // cursor chain and its 64-slot vectored scratch.
                         let pos = self.encoder.buf.position() as usize;
-                        let head_len = self.encoder.buf.get_ref().len().saturating_sub(pos);
-                        let body_all =
-                            frame.payload().chunk().len() == frame.payload().remaining();
-                        if body_all && self.inner.is_write_vectored() {
-                            let n = {
-                                let head = &self.encoder.buf.get_ref()[pos..pos + head_len];
-                                let body = frame.payload().chunk();
-                                if head.is_empty() {
-                                    ready!(Pin::new(&mut self.inner).poll_write(cx, body))?
-                                } else if body.is_empty() {
-                                    ready!(Pin::new(&mut self.inner).poll_write(cx, head))?
-                                } else {
-                                    let bufs = [IoSlice::new(head), IoSlice::new(body)];
-                                    ready!(Pin::new(&mut self.inner).poll_write_vectored(
-                                        cx, &bufs
-                                    ))?
-                                }
+                        let bytes = self.encoder.buf.get_ref();
+                        let cut = bytes.len() - self.encoder.trailing;
+                        let head_len = cut.saturating_sub(pos);
+                        let body = frame.payload().chunk();
+                        if body.len() == frame.payload().remaining()
+                            && self.inner.is_write_vectored()
+                        {
+                            // Only append the trailer when every remaining
+                            // payload byte precedes it in the same write.
+                            let head = &bytes[pos..pos + head_len];
+                            let tail = &bytes[cut.max(pos)..];
+                            let mut io = Pin::new(&mut self.inner);
+                            let n = if head.is_empty() && body.is_empty() {
+                                ready!(io.as_mut().poll_write(cx, tail))?
+                            } else if head.is_empty() && tail.is_empty() {
+                                ready!(io.as_mut().poll_write(cx, body))?
+                            } else {
+                                let bufs =
+                                    [IoSlice::new(head), IoSlice::new(body), IoSlice::new(tail)];
+                                let from = usize::from(head.is_empty());
+                                let to = 3 - usize::from(tail.is_empty());
+                                ready!(io.as_mut().poll_write_vectored(cx, &bufs[from..to]))?
                             };
-                            let head_wrote = n.min(head_len);
-                            if head_wrote > 0 {
-                                self.encoder.buf.set_position((pos + head_wrote) as u64);
-                            }
-                            let body_wrote = n - head_wrote;
+                            let body_wrote = n.saturating_sub(head_len).min(body.len());
                             if body_wrote > 0 {
                                 frame.payload_mut().advance(body_wrote);
                             }
+                            self.encoder.buf.set_position((pos + n - body_wrote) as u64);
                             n
+                        } else if !frame.payload().has_remaining() {
+                            ready!(poll_write_buf(
+                                Pin::new(&mut self.inner),
+                                cx,
+                                &mut self.encoder.buf
+                            ))?
                         } else {
-                            let mut buf = (&mut self.encoder.buf).chain(frame.payload_mut());
-                            ready!(poll_write_buf(Pin::new(&mut self.inner), cx, &mut buf))?
+                            // Buf may expose only a prefix through chunks_vectored.
+                            // Write the trailer separately until the last chunk.
+                            let mut bytes = (&mut self.encoder.buf)
+                                .take(head_len)
+                                .chain(frame.payload_mut());
+                            ready!(poll_write_buf(Pin::new(&mut self.inner), cx, &mut bytes))?
                         }
                     }
                     _ => {
@@ -296,6 +301,7 @@ where
     /// arm that encodes again, so it stays out of this call.
     #[inline]
     fn unset_frame(&mut self) -> ControlFlow {
+        self.trailing = 0;
         self.buf.set_position(0);
         self.buf.get_mut().clear();
 
@@ -325,7 +331,7 @@ where
         debug_assert!(self.has_capacity());
 
         match item {
-            Frame::Data(v) => self.buffer_data(v)?,
+            Frame::Data(v) => self.buffer_data(v, false)?,
             Frame::Headers(v) => self.buffer_headers(v)?,
             Frame::PushPromise(v) => {
                 let mut buf = limited_write_buf!(self);
@@ -366,7 +372,19 @@ where
         Ok(())
     }
 
-    fn buffer_data(&mut self, mut v: frame::Data<B>) -> Result<(), UserError> {
+    // Preserve the chained owner's lifetime when a send is split by
+    // stream credit or frame size. A complete frame can share the current
+    // buffer with its trailers if it leaves a small frame of headroom.
+    #[inline]
+    fn chain(&self, len: usize, partial: bool) -> bool {
+        len >= SMALL_PAYLOAD
+            && (partial
+                || self.buf.get_ref().len() + frame::HEADER_LEN + len + MIN_BUFFER_CAPACITY
+                    > DEFAULT_BUFFER_CAPACITY)
+    }
+
+    #[inline(always)]
+    fn buffer_data(&mut self, mut v: frame::Data<B>, partial: bool) -> Result<(), UserError> {
         // Ensure that the payload is not greater than the max frame.
         let len = v.payload().remaining();
 
@@ -374,7 +392,7 @@ where
             return Err(PayloadTooBig);
         }
 
-        if len >= self.chain_threshold {
+        if self.chain(len, partial) {
             let head = v.head();
 
             // Room for this head was proved by `has_capacity`.
@@ -399,14 +417,14 @@ where
 
     #[inline]
     fn copy_data_prefix(&mut self, payload: &mut B) {
-        if self.buf.get_ref().remaining() >= self.chain_threshold {
+        if self.buf.get_ref().remaining() >= SMALL_PAYLOAD {
             return;
         }
         let first = payload.chunk().len();
         if first == payload.remaining() {
             return;
         }
-        let headroom = self.chain_threshold - self.buf.remaining();
+        let headroom = SMALL_PAYLOAD - self.buf.remaining();
         // For vectored writes, absorbing just the leading protobuf prefix
         // lets a contiguous large tail use the existing two-slice write.
         // Preserve the bounded prefill for nonvectored or larger chunks.
@@ -428,13 +446,14 @@ where
 
     fn has_capacity(&self) -> bool {
         self.next.is_none()
-            && (self.buf.get_ref().capacity() - self.buf.get_ref().len()
-                >= self.min_buffer_capacity)
+            && (self.buf.get_ref().capacity() - self.buf.get_ref().len() >= MIN_BUFFER_CAPACITY)
     }
 
     fn is_empty(&self) -> bool {
         match self.next {
-            Some(Next::Data(ref frame)) => !frame.payload().has_remaining(),
+            Some(Next::Data(ref frame)) => {
+                !frame.payload().has_remaining() && !self.buf.has_remaining()
+            }
             _ => !self.buf.has_remaining(),
         }
     }
@@ -554,6 +573,128 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn medium_data_leaves_a_trailer_slot_without_growing_the_buffer() {
+        for vectored in [false, true] {
+            let io = ShortWriter {
+                bytes: Vec::new(),
+                vectored,
+            };
+            let mut writer = FramedWrite::new(io);
+            let len = DEFAULT_BUFFER_CAPACITY - (MIN_BUFFER_CAPACITY + frame::HEADER_LEN);
+            assert!(!writer.encoder.chain(len, false));
+            assert!(writer.encoder.chain(len, true));
+            assert!(writer.encoder.chain(len + 1, false));
+            let bytes = Bytes::from(vec![0x7b; len]);
+            let stream = 1_u32.into();
+            writer
+                .buffer_data(frame::Data::new(stream, bytes.clone()), false)
+                .unwrap();
+            assert!(writer.has_capacity());
+            let sent = writer.take_last_data_frame().expect("copied DATA");
+            assert!(!sent.payload().has_remaining());
+            let mut trailers = http::HeaderMap::new();
+            trailers.insert("grpc-status", http::HeaderValue::from_static("0"));
+            writer
+                .buffer_headers(frame::Headers::trailers_boxed(stream, trailers))
+                .unwrap();
+            assert_eq!(
+                writer.encoder.buf.get_ref().capacity(),
+                DEFAULT_BUFFER_CAPACITY
+            );
+            poll_fn(|cx| writer.flush(cx)).await.unwrap();
+            let written = &writer.inner.bytes;
+            let end = frame::HEADER_LEN + len;
+            assert_eq!(written.get(frame::HEADER_LEN..end), Some(bytes.as_ref()));
+            assert_eq!(written.get(end + 3), Some(&1), "HEADERS");
+            assert_eq!(written.get(end + 4), Some(&5), "END_STREAM | END_HEADERS");
+        }
+    }
+
+    #[tokio::test]
+    async fn chained_data_can_start_with_a_short_nonterminal_prefix() {
+        for vectored in [false, true] {
+            for extra in [1, 97, super::super::MAX_DATA_PREFIX] {
+                for eos in [false, true] {
+                    let mut writer = FramedWrite::new(ShortWriter {
+                        bytes: Vec::new(),
+                        vectored,
+                    });
+                    let stream = 1_u32.into();
+                    let first =
+                        extra.max(crate::h2_backend::proto::DEFAULT_DATA_FRAME_OVERHEAD_THRESHOLD);
+                    let rest = 16384 + extra - first;
+                    let body = Bytes::from(vec![0x7b; first]).chain(Bytes::from(vec![0x12; rest]));
+                    let mut data = frame::Data::new(stream, body);
+                    data.set_end_stream(eos);
+                    writer.buffer_data(data, false).unwrap();
+                    assert!(!writer.has_capacity());
+                    poll_fn(|cx| writer.flush(cx)).await.unwrap();
+                    assert!(
+                        !writer
+                            .take_last_data_frame()
+                            .unwrap()
+                            .payload()
+                            .has_remaining()
+                    );
+                    assert!(writer.has_capacity());
+                    let mut bytes = &writer.inner.bytes[..];
+                    for (n, end, mark) in [(first, false, 0x7b), (rest, eos, 0x12)] {
+                        assert_eq!(bytes.get_uint(3) as usize, n);
+                        assert_eq!(bytes.get_u8(), 0);
+                        assert_eq!(bytes.get_u8(), u8::from(end));
+                        assert_eq!(bytes.get_u32(), 1);
+                        assert!(bytes.get(..n).unwrap().iter().all(|b| *b == mark));
+                        bytes.advance(n);
+                    }
+                    assert!(bytes.is_empty());
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn joined_status_follows_all_payload_chunks_through_short_writes() {
+        for vectored in [false, true] {
+            for chunk in [17, 8192] {
+                let mut writer = FramedWrite::new(ShortWriter {
+                    bytes: Vec::new(),
+                    vectored,
+                });
+                let stream = 1_u32.into();
+                let body =
+                    Bytes::from(vec![0x7b; chunk]).chain(Bytes::from(vec![0x12; 16384 - chunk]));
+                writer
+                    .buffer_data(frame::Data::new(stream, body), false)
+                    .unwrap();
+                let mut trailers = http::HeaderMap::new();
+                trailers.insert("grpc-status", http::HeaderValue::from_static("0"));
+                writer.buffer_status(frame::Headers::trailers_boxed(stream, trailers));
+                assert!(writer.encoder.trailing > 0);
+                assert!(!writer.has_capacity());
+                poll_fn(|cx| writer.flush(cx)).await.unwrap();
+                assert!(
+                    !writer
+                        .take_last_data_frame()
+                        .unwrap()
+                        .payload()
+                        .has_remaining()
+                );
+                assert!(writer.has_capacity());
+                assert_eq!(writer.encoder.trailing, 0);
+                let written = &writer.inner.bytes;
+                let payload = written
+                    .get(frame::HEADER_LEN..frame::HEADER_LEN + 16384)
+                    .unwrap();
+                assert!(payload.iter().take(chunk).all(|byte| *byte == 0x7b));
+                assert!(payload.iter().skip(chunk).all(|byte| *byte == 0x12));
+                let end = frame::HEADER_LEN + 16384;
+                assert_eq!(written.get(end + 3), Some(&1));
+                assert_eq!(written.get(end + 4), Some(&5));
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn data_prefill_retains_large_tail_with_a_short_vectored_prefix() {
         const PREFIX: &[u8] = b"gRPC and protobuf prefix";
         let tail = Bytes::from(vec![0xab; 12 * 1024]);
@@ -569,14 +710,14 @@ mod tests {
                     let mut data = frame::Data::new(1_u32.into(), body);
                     data.set_end_stream(true);
                     if optimized {
-                        writer.buffer_chained_data(data);
+                        writer.buffer_data(data, false).unwrap();
                     } else {
                         writer.buffer(Frame::Data(data)).unwrap();
                     }
                     let expected_head = if vectored || prefix.is_empty() {
                         frame::HEADER_LEN + prefix.len()
                     } else {
-                        CHAIN_THRESHOLD_WITHOUT_VECTORED_IO
+                        SMALL_PAYLOAD
                     };
                     assert_eq!(writer.encoder.buf.get_ref().len(), expected_head);
                     poll_fn(|cx| writer.flush(cx)).await.unwrap();

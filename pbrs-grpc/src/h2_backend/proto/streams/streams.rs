@@ -2361,9 +2361,11 @@ impl<B> StreamRef<B> {
         me.actions.send.poll_capacity(cx, &mut stream)
     }
 
-    /// Poll until all queued, in-flight, and retiring outbound DATA frames for
-    /// this stream have been dropped, or the send side is no longer streaming.
-    pub(crate) fn poll_send_drained(&mut self, cx: &Context) -> Poll<()> {
+    /// Wait for outbound DATA to drain, failing on reset or disconnect.
+    pub(crate) fn poll_send_drained(
+        &mut self,
+        cx: &Context,
+    ) -> Poll<Result<(), crate::h2_backend::Error>> {
         let mut me = self.opaque.inner.lock().unwrap();
         let me = &mut *me;
 
@@ -2392,21 +2394,7 @@ impl<B> StreamRef<B> {
         let mut me = self.opaque.inner.lock().unwrap();
         let me = &mut *me;
         let mut stream = me.store.resolve(self.opaque.key);
-        match me
-            .actions
-            .send
-            .poll_reset(cx, &mut stream, proto::PollReset::Streaming)
-        {
-            Poll::Pending => Poll::Pending,
-            Poll::Ready(Err(error)) => Poll::Ready(error),
-            Poll::Ready(Ok(reason)) => Poll::Ready(
-                stream
-                    .state
-                    .send_error()
-                    .unwrap_or_else(|| Error::library_reset(stream.id, reason))
-                    .into(),
-            ),
-        }
+        me.actions.send.poll_reset_cause(cx, &mut stream)
     }
 
     pub(crate) fn tcp_peer(&self) -> Option<std::net::SocketAddr> {

@@ -2,6 +2,10 @@ mod error;
 mod framed_read;
 mod framed_write;
 
+/// A few messages can put an otherwise full DATA over the frame limit.
+/// Bound the prefix copied to avoid another pass through the scheduler.
+pub(crate) const MAX_DATA_PREFIX: usize = 2048;
+
 pub use self::error::{SendError, UserError};
 
 use self::framed_read::FramedRead;
@@ -148,18 +152,19 @@ where
         self.framed_write().buffer(item)
     }
 
-    pub(crate) fn buffer_data(&mut self, item: frame::Data<B>) -> Result<(), UserError> {
-        self.framed_write().buffer_data(item)
-    }
-
     #[inline(always)]
-    pub(crate) fn wants_chain(&self, len: usize) -> bool {
-        self.inner.get_ref().wants_chain(len)
-    }
-
-    #[inline(always)]
-    pub(crate) fn buffer_chained_data(&mut self, item: frame::Data<B>) {
-        self.framed_write().buffer_chained_data(item);
+    pub(crate) fn buffer_data(
+        &mut self,
+        item: frame::Data<B>,
+        partial: bool,
+        status: Option<Box<frame::Headers>>,
+    ) -> Result<(), UserError> {
+        let writer = self.framed_write();
+        writer.buffer_data(item, partial)?;
+        if let Some(status) = status {
+            writer.buffer_status(status);
+        }
+        Ok(())
     }
 
     pub(crate) fn buffer_headers(&mut self, item: Box<frame::Headers>) -> Result<(), UserError> {
