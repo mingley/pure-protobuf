@@ -2311,6 +2311,61 @@ mod replace_waiter {
     }
 
     #[test]
+    #[allow(unsafe_code, reason = "Wake does not expose the waker clone callback")]
+    fn admission_rechecks_capacity_opened_by_waker_clone() {
+        use std::task::{RawWaker, RawWakerVTable};
+
+        thread_local! {
+            static PEER: Cell<Option<Streams<Body, client::Peer>>> = const { Cell::new(None) };
+        }
+
+        fn on_clone(_: *const ()) -> RawWaker {
+            if let Some(mut peer) = PEER.take() {
+                if available(&peer.inner.state) && available(&peer.send_buffer.inner) {
+                    let mut settings = frame::Settings::default();
+                    settings.set_max_concurrent_streams(Some(1));
+                    peer.apply_remote_settings(&settings, false).unwrap();
+                } else {
+                    // Even dropping the peer takes the engine lock. Keep it
+                    // alive until the poll returns so a regression fails fast.
+                    PEER.set(Some(peer));
+                }
+            }
+            RawWaker::new(std::ptr::null(), &VTABLE)
+        }
+        static VTABLE: RawWakerVTable = RawWakerVTable::new(on_clone, |_| {}, |_| {}, |_| {});
+
+        // SAFETY: All callbacks ignore the null data pointer. Clones share
+        // the static table, own no resources and access only thread-local
+        // state. Wake and drop are no-ops on every thread.
+        let waker = unsafe { Waker::new(std::ptr::null(), &VTABLE) };
+        for replace in [false, true] {
+            let mut config = engine_config(65_535);
+            config.initial_max_send_streams = 0;
+            let mut streams = Streams::<Body, client::Peer>::new(config);
+            let mut pending = request();
+            let mut waiter = None;
+            if replace {
+                let cx = Context::from_waker(Waker::noop());
+                assert!(
+                    streams
+                        .poll_send_request(&mut pending, true, &cx, &mut waiter)
+                        .is_pending()
+                );
+            }
+            PEER.set(Some(streams.clone()));
+            let cx = Context::from_waker(&waker);
+            let result = streams.poll_send_request(&mut pending, true, &cx, &mut waiter);
+            assert!(PEER.take().is_none(), "expected a clone outside both locks");
+            let Poll::Ready(Ok((send, _, _))) = result else {
+                panic!("admission missed the slot opened during clone");
+            };
+            assert_eq!(send.stream_id(), StreamId::from(1));
+            streams.recv_eof(true).unwrap();
+        }
+    }
+
+    #[test]
     fn admission_replacement_can_open_capacity_from_drop() {
         struct OpenSlot {
             probe: Arc<Probe>,
