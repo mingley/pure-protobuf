@@ -1193,6 +1193,47 @@
  ],
  "tasks": [
   {
+   "id": "UK-07ar",
+   "title": "Transfer uniquely owned byte vectors and avoid empty collection headers",
+   "lane": "UK",
+   "milestone": "M4",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "src/string.rs",
+    "src/runtime/layout.rs",
+    "src/runtime/layout/tests.rs",
+    "tests/repeated_storage.rs",
+    "docs/evidence/scheduling-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Transfer uniquely owned byte vectors and avoid empty collection headers.",
+   "accept": [
+    "Check zero new allocations for exact-size unique input. Preserve detachment and alias independence for slices, initially overallocated vectors, external drop panics and immutable defaults. Compare generated empty and nonempty edits against unmodified production and both FASTTABLE ownership modes."
+   ],
+   "checks": [
+    "core-lib",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "A8",
+    "A13",
+    "F1",
+    "F6"
+   ],
+   "relates": [
+    "UK-07ap"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / root",
+   "evidence": []
+  },
+  {
    "id": "RX-10ai",
    "title": "Allow synchronous admission waiter reentry on connection transitions",
    "lane": "SV",
