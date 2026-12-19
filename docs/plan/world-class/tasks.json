@@ -1269,9 +1269,13 @@
    "relates": [
     "PK-14af"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / packed4",
-   "evidence": []
+   "evidence": [
+    "33c02146 passed 89 storage tests, strict Clippy, regeneration and an alloc-only build. The 104-byte generated cache removed the extra allocation on four reads but slowed both singletons and 15 of 24 full reads. Disabled.",
+    "docs/evidence/scheduling-20261219/packed/cache/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "UK-12g",

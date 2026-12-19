@@ -12,7 +12,9 @@ it reserves from the same mask. Mixed widths need only the low 32 bits.
 It shifts the final word to keep every load inside the input.
 
 A [separate generated-view experiment](view/) beat Prost on all four
-one-pass targets but lost on every eight-pass comparison.
+one-pass targets but lost on every eight-pass comparison. An
+[inline cache](cache/) removed the extra vector allocation, but slowed
+both singleton controls and 15 of 24 full reads.
 
 ## Eight-block comparison
 

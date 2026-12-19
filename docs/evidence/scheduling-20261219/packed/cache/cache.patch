@@ -1,0 +1,1446 @@
+diff --git a/src/codegen/messages.rs b/src/codegen/messages.rs
+index e01b020b6a3dfd1f861810675888c0ae8ce17f90..ae5c35ba28910a671ba6206f0c7a86d3bbf3cbdb 100644
+--- a/src/codegen/messages.rs
++++ b/src/codegen/messages.rs
+@@ -73,9 +73,10 @@ pub(crate) fn emit_box_eq(src: &mut String, field: &str, ty: &str) {
+
+ pub(crate) fn packed_storage_ty(f: &FieldDescriptor) -> Cow<'static, str> {
+     match f.field_type {
+-        FieldType::Int32 | FieldType::Enum => runtime_path("::pbrs::rt::PackedI32"),
++        FieldType::Int32 => runtime_path("::pbrs::rt::GeneratedPackedI32"),
++        FieldType::Enum => runtime_path("::pbrs::rt::PackedI32"),
+         FieldType::Int64 => runtime_path("::pbrs::rt::PackedI64"),
+-        FieldType::Uint32 => runtime_path("::pbrs::rt::PackedU32"),
++        FieldType::Uint32 => runtime_path("::pbrs::rt::GeneratedPackedU32"),
+         FieldType::Uint64 => runtime_path("::pbrs::rt::PackedU64"),
+         FieldType::Sint32 => runtime_path("::pbrs::rt::PackedS32"),
+         FieldType::Sint64 => runtime_path("::pbrs::rt::PackedS64"),
+@@ -891,6 +892,10 @@ pub(crate) fn emit_accessors(
+             "    pub fn {id}_mut(&mut self) -> {runtime}::RepeatedMut<'_, {t}> {{ self.cached_size.dirty(); {st}.as_mut() }}"
+         );
+         emit_set_doc(src, desc, f);
++        let packed = match f.field_type {
++            FieldType::Int32 | FieldType::Uint32 => packed_storage_ty(f),
++            _ => runtime_path("::pbrs::rt::Packed"),
++        };
+         if is_packed_scalar(f) && cold.stored_cold(f) {
+             // Finish collection before replacing the field. No cold storage
+             // means an empty input already matches the stored value.
+@@ -900,12 +905,12 @@ pub(crate) fn emit_accessors(
+                  let values: {runtime}::Repeated<_> = v.into_iter().collect(); \
+                  if values.is_empty() && self.cold.is_none() {{ return; }} \
+                  self.cached_size.dirty(); \
+-                 {st} = {runtime}::rt::Packed::from_repeated(values); }}"
++                 {st} = {packed}::from_repeated(values); }}"
+             );
+         } else if is_packed_scalar(f) {
+             let _ = writeln!(
+                 src,
+-                "    pub fn set_{m}(&mut self, v: impl ::core::iter::IntoIterator<Item = {t}>) {{ self.cached_size.dirty(); {st} = {runtime}::rt::Packed::from_repeated(v.into_iter().collect()); }}"
++                "    pub fn set_{m}(&mut self, v: impl ::core::iter::IntoIterator<Item = {t}>) {{ self.cached_size.dirty(); {st} = {packed}::from_repeated(v.into_iter().collect()); }}"
+             );
+         } else {
+             let _ = writeln!(
+diff --git a/src/generated/test_messages_edition2023.rs b/src/generated/test_messages_edition2023.rs
+index 42b2ec554ea6fc19ae5b32feb4de757ff2659f09..f33b4324d0cfcc1bcaeefeccb3ea5f95aff6d86f 100644
+--- a/src/generated/test_messages_edition2023.rs
++++ b/src/generated/test_messages_edition2023.rs
+@@ -1383,18 +1383,18 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
+     ::pbrs::impl_typed_message!(GroupLikeType, GroupLikeTypeView, GroupLikeTypeMut);
+     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
+     struct TestAllTypesEdition2023Cold {
+-        repeated_int32: ::pbrs::rt::PackedI32,
++        repeated_int32: ::pbrs::rt::GeneratedPackedI32,
+         repeated_int64: ::pbrs::rt::PackedI64,
+-        repeated_uint32: ::pbrs::rt::PackedU32,
++        repeated_uint32: ::pbrs::rt::GeneratedPackedU32,
+         repeated_uint64: ::pbrs::rt::PackedU64,
+         repeated_sint32: ::pbrs::rt::PackedS32,
+         repeated_sint64: ::pbrs::rt::PackedS64,
+         repeated_bool: ::pbrs::rt::PackedBool,
+         repeated_nested_enum: ::pbrs::rt::PackedI32,
+         repeated_foreign_enum: ::pbrs::rt::PackedI32,
+-        packed_int32: ::pbrs::rt::PackedI32,
++        packed_int32: ::pbrs::rt::GeneratedPackedI32,
+         packed_int64: ::pbrs::rt::PackedI64,
+-        packed_uint32: ::pbrs::rt::PackedU32,
++        packed_uint32: ::pbrs::rt::GeneratedPackedU32,
+         packed_uint64: ::pbrs::rt::PackedU64,
+         packed_sint32: ::pbrs::rt::PackedS32,
+         packed_sint64: ::pbrs::rt::PackedS64,
+@@ -2400,7 +2400,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
+                 return;
+             }
+             self.cached_size.dirty();
+-            self.cold_mut().repeated_int32 = ::pbrs::rt::Packed::from_repeated(values);
++            self.cold_mut().repeated_int32 = ::pbrs::rt::GeneratedPackedI32::from_repeated(values);
+         }
+         /// Field `repeated_int64` (number 32).
+         ///
+@@ -2446,7 +2446,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
+                 return;
+             }
+             self.cached_size.dirty();
+-            self.cold_mut().repeated_uint32 = ::pbrs::rt::Packed::from_repeated(values);
++            self.cold_mut().repeated_uint32 = ::pbrs::rt::GeneratedPackedU32::from_repeated(values);
+         }
+         /// Field `repeated_uint64` (number 34).
+         ///
+@@ -3166,7 +3166,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
+                 return;
+             }
+             self.cached_size.dirty();
+-            self.cold_mut().packed_int32 = ::pbrs::rt::Packed::from_repeated(values);
++            self.cold_mut().packed_int32 = ::pbrs::rt::GeneratedPackedI32::from_repeated(values);
+         }
+         /// Field `packed_int64` (number 76).
+         ///
+@@ -3212,7 +3212,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
+                 return;
+             }
+             self.cached_size.dirty();
+-            self.cold_mut().packed_uint32 = ::pbrs::rt::Packed::from_repeated(values);
++            self.cold_mut().packed_uint32 = ::pbrs::rt::GeneratedPackedU32::from_repeated(values);
+         }
+         /// Field `packed_uint64` (number 78).
+         ///
+@@ -8003,7 +8003,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
+                     31 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedI32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
+@@ -8023,7 +8023,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
+                     33 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedU32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
+@@ -8709,7 +8709,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
+                     75 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedI32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
+@@ -8729,7 +8729,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
+                     77 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedU32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
+@@ -8851,7 +8851,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
+                     89 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedI32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
+@@ -8871,7 +8871,7 @@ mod __gen_conformance_test_protos_test_messages_edition2023_proto {
+                     91 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedU32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
+diff --git a/src/generated/test_messages_proto2.rs b/src/generated/test_messages_proto2.rs
+index 0dc2116d0e61cece29dddb33866f76439f8e2238..50589e1a84b1bcbaca128ea971e80824c5adaad9 100644
+--- a/src/generated/test_messages_proto2.rs
++++ b/src/generated/test_messages_proto2.rs
+@@ -7814,9 +7814,9 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
+         repeated_bool: ::pbrs::Repeated<bool>,
+         repeated_nested_enum: ::pbrs::Repeated<i32>,
+         repeated_foreign_enum: ::pbrs::Repeated<i32>,
+-        packed_int32: ::pbrs::rt::PackedI32,
++        packed_int32: ::pbrs::rt::GeneratedPackedI32,
+         packed_int64: ::pbrs::rt::PackedI64,
+-        packed_uint32: ::pbrs::rt::PackedU32,
++        packed_uint32: ::pbrs::rt::GeneratedPackedU32,
+         packed_uint64: ::pbrs::rt::PackedU64,
+         packed_sint32: ::pbrs::rt::PackedS32,
+         packed_sint64: ::pbrs::rt::PackedS64,
+@@ -9696,7 +9696,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
+                 return;
+             }
+             self.cached_size.dirty();
+-            self.cold_mut().packed_int32 = ::pbrs::rt::Packed::from_repeated(values);
++            self.cold_mut().packed_int32 = ::pbrs::rt::GeneratedPackedI32::from_repeated(values);
+         }
+         /// Field `packed_int64` (number 76).
+         ///
+@@ -9742,7 +9742,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
+                 return;
+             }
+             self.cached_size.dirty();
+-            self.cold_mut().packed_uint32 = ::pbrs::rt::Packed::from_repeated(values);
++            self.cold_mut().packed_uint32 = ::pbrs::rt::GeneratedPackedU32::from_repeated(values);
+         }
+         /// Field `packed_uint64` (number 78).
+         ///
+@@ -15933,7 +15933,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
+                     31 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedI32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
+@@ -15953,7 +15953,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
+                     33 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedU32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
+@@ -16640,7 +16640,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
+                     75 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedI32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
+@@ -16660,7 +16660,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
+                     77 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedU32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
+@@ -16782,7 +16782,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
+                     89 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedI32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
+@@ -16802,7 +16802,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
+                     91 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedU32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
+@@ -26921,7 +26921,7 @@ mod __gen_google_protobuf_test_messages_proto2_proto {
+                     1011 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedI32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
+diff --git a/src/generated/test_messages_proto2_editions.rs b/src/generated/test_messages_proto2_editions.rs
+index 82f0c847d65c8f9748d6590dae5d439a9a8266f6..0b719d47840d70a808375e60cfa949f960dd7d7a 100644
+--- a/src/generated/test_messages_proto2_editions.rs
++++ b/src/generated/test_messages_proto2_editions.rs
+@@ -7796,9 +7796,9 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
+         repeated_bool: ::pbrs::Repeated<bool>,
+         repeated_nested_enum: ::pbrs::Repeated<i32>,
+         repeated_foreign_enum: ::pbrs::Repeated<i32>,
+-        packed_int32: ::pbrs::rt::PackedI32,
++        packed_int32: ::pbrs::rt::GeneratedPackedI32,
+         packed_int64: ::pbrs::rt::PackedI64,
+-        packed_uint32: ::pbrs::rt::PackedU32,
++        packed_uint32: ::pbrs::rt::GeneratedPackedU32,
+         packed_uint64: ::pbrs::rt::PackedU64,
+         packed_sint32: ::pbrs::rt::PackedS32,
+         packed_sint64: ::pbrs::rt::PackedS64,
+@@ -9679,7 +9679,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
+                 return;
+             }
+             self.cached_size.dirty();
+-            self.cold_mut().packed_int32 = ::pbrs::rt::Packed::from_repeated(values);
++            self.cold_mut().packed_int32 = ::pbrs::rt::GeneratedPackedI32::from_repeated(values);
+         }
+         /// Field `packed_int64` (number 76).
+         ///
+@@ -9725,7 +9725,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
+                 return;
+             }
+             self.cached_size.dirty();
+-            self.cold_mut().packed_uint32 = ::pbrs::rt::Packed::from_repeated(values);
++            self.cold_mut().packed_uint32 = ::pbrs::rt::GeneratedPackedU32::from_repeated(values);
+         }
+         /// Field `packed_uint64` (number 78).
+         ///
+@@ -15916,7 +15916,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
+                     31 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedI32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
+@@ -15936,7 +15936,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
+                     33 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedU32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
+@@ -16623,7 +16623,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
+                     75 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedI32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
+@@ -16643,7 +16643,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
+                     77 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedU32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
+@@ -16765,7 +16765,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
+                     89 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedI32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
+@@ -16785,7 +16785,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
+                     91 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedU32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
+@@ -26911,7 +26911,7 @@ mod __gen_editions_golden_test_messages_proto2_editions_proto {
+                     1011 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedI32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
+diff --git a/src/generated/test_messages_proto3.rs b/src/generated/test_messages_proto3.rs
+index 7751e4c84b3ab6eb384e23018738e58669d03b1e..fb805529058d06e28704b8d0469b2f15000ea83d 100644
+--- a/src/generated/test_messages_proto3.rs
++++ b/src/generated/test_messages_proto3.rs
+@@ -8465,18 +8465,18 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
+     );
+     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
+     struct TestAllTypesProto3Cold {
+-        repeated_int32: ::pbrs::rt::PackedI32,
++        repeated_int32: ::pbrs::rt::GeneratedPackedI32,
+         repeated_int64: ::pbrs::rt::PackedI64,
+-        repeated_uint32: ::pbrs::rt::PackedU32,
++        repeated_uint32: ::pbrs::rt::GeneratedPackedU32,
+         repeated_uint64: ::pbrs::rt::PackedU64,
+         repeated_sint32: ::pbrs::rt::PackedS32,
+         repeated_sint64: ::pbrs::rt::PackedS64,
+         repeated_bool: ::pbrs::rt::PackedBool,
+         repeated_nested_enum: ::pbrs::rt::PackedI32,
+         repeated_foreign_enum: ::pbrs::rt::PackedI32,
+-        packed_int32: ::pbrs::rt::PackedI32,
++        packed_int32: ::pbrs::rt::GeneratedPackedI32,
+         packed_int64: ::pbrs::rt::PackedI64,
+-        packed_uint32: ::pbrs::rt::PackedU32,
++        packed_uint32: ::pbrs::rt::GeneratedPackedU32,
+         packed_uint64: ::pbrs::rt::PackedU64,
+         packed_sint32: ::pbrs::rt::PackedS32,
+         packed_sint64: ::pbrs::rt::PackedS64,
+@@ -9372,7 +9372,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
+                 return;
+             }
+             self.cached_size.dirty();
+-            self.cold_mut().repeated_int32 = ::pbrs::rt::Packed::from_repeated(values);
++            self.cold_mut().repeated_int32 = ::pbrs::rt::GeneratedPackedI32::from_repeated(values);
+         }
+         /// Field `repeated_int64` (number 32).
+         ///
+@@ -9418,7 +9418,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
+                 return;
+             }
+             self.cached_size.dirty();
+-            self.cold_mut().repeated_uint32 = ::pbrs::rt::Packed::from_repeated(values);
++            self.cold_mut().repeated_uint32 = ::pbrs::rt::GeneratedPackedU32::from_repeated(values);
+         }
+         /// Field `repeated_uint64` (number 34).
+         ///
+@@ -10134,7 +10134,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
+                 return;
+             }
+             self.cached_size.dirty();
+-            self.cold_mut().packed_int32 = ::pbrs::rt::Packed::from_repeated(values);
++            self.cold_mut().packed_int32 = ::pbrs::rt::GeneratedPackedI32::from_repeated(values);
+         }
+         /// Field `packed_int64` (number 76).
+         ///
+@@ -10180,7 +10180,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
+                 return;
+             }
+             self.cached_size.dirty();
+-            self.cold_mut().packed_uint32 = ::pbrs::rt::Packed::from_repeated(values);
++            self.cold_mut().packed_uint32 = ::pbrs::rt::GeneratedPackedU32::from_repeated(values);
+         }
+         /// Field `packed_uint64` (number 78).
+         ///
+@@ -18073,7 +18073,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
+                     31 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedI32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
+@@ -18093,7 +18093,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
+                     33 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedU32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
+@@ -18775,7 +18775,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
+                     75 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedI32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
+@@ -18795,7 +18795,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
+                     77 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedU32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
+@@ -18917,7 +18917,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
+                     89 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedI32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
+@@ -18937,7 +18937,7 @@ mod __gen_google_protobuf_test_messages_proto3_proto {
+                     91 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedU32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
+diff --git a/src/generated/test_messages_proto3_editions.rs b/src/generated/test_messages_proto3_editions.rs
+index 9e8f1c59a1f14c4dd7924ea5516cd9690ebd86ef..1945149531726e2c70b6a82599a4feaab9f9d09b 100644
+--- a/src/generated/test_messages_proto3_editions.rs
++++ b/src/generated/test_messages_proto3_editions.rs
+@@ -8466,18 +8466,18 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
+     );
+     #[derive(::core::clone::Clone, ::core::fmt::Debug, ::core::cmp::PartialEq)]
+     struct TestAllTypesProto3Cold {
+-        repeated_int32: ::pbrs::rt::PackedI32,
++        repeated_int32: ::pbrs::rt::GeneratedPackedI32,
+         repeated_int64: ::pbrs::rt::PackedI64,
+-        repeated_uint32: ::pbrs::rt::PackedU32,
++        repeated_uint32: ::pbrs::rt::GeneratedPackedU32,
+         repeated_uint64: ::pbrs::rt::PackedU64,
+         repeated_sint32: ::pbrs::rt::PackedS32,
+         repeated_sint64: ::pbrs::rt::PackedS64,
+         repeated_bool: ::pbrs::rt::PackedBool,
+         repeated_nested_enum: ::pbrs::rt::PackedI32,
+         repeated_foreign_enum: ::pbrs::rt::PackedI32,
+-        packed_int32: ::pbrs::rt::PackedI32,
++        packed_int32: ::pbrs::rt::GeneratedPackedI32,
+         packed_int64: ::pbrs::rt::PackedI64,
+-        packed_uint32: ::pbrs::rt::PackedU32,
++        packed_uint32: ::pbrs::rt::GeneratedPackedU32,
+         packed_uint64: ::pbrs::rt::PackedU64,
+         packed_sint32: ::pbrs::rt::PackedS32,
+         packed_sint64: ::pbrs::rt::PackedS64,
+@@ -9374,7 +9374,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
+                 return;
+             }
+             self.cached_size.dirty();
+-            self.cold_mut().repeated_int32 = ::pbrs::rt::Packed::from_repeated(values);
++            self.cold_mut().repeated_int32 = ::pbrs::rt::GeneratedPackedI32::from_repeated(values);
+         }
+         /// Field `repeated_int64` (number 32).
+         ///
+@@ -9420,7 +9420,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
+                 return;
+             }
+             self.cached_size.dirty();
+-            self.cold_mut().repeated_uint32 = ::pbrs::rt::Packed::from_repeated(values);
++            self.cold_mut().repeated_uint32 = ::pbrs::rt::GeneratedPackedU32::from_repeated(values);
+         }
+         /// Field `repeated_uint64` (number 34).
+         ///
+@@ -10136,7 +10136,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
+                 return;
+             }
+             self.cached_size.dirty();
+-            self.cold_mut().packed_int32 = ::pbrs::rt::Packed::from_repeated(values);
++            self.cold_mut().packed_int32 = ::pbrs::rt::GeneratedPackedI32::from_repeated(values);
+         }
+         /// Field `packed_int64` (number 76).
+         ///
+@@ -10182,7 +10182,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
+                 return;
+             }
+             self.cached_size.dirty();
+-            self.cold_mut().packed_uint32 = ::pbrs::rt::Packed::from_repeated(values);
++            self.cold_mut().packed_uint32 = ::pbrs::rt::GeneratedPackedU32::from_repeated(values);
+         }
+         /// Field `packed_uint64` (number 78).
+         ///
+@@ -18075,7 +18075,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
+                     31 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedI32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
+@@ -18095,7 +18095,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
+                     33 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedU32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
+@@ -18777,7 +18777,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
+                     75 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedI32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
+@@ -18797,7 +18797,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
+                     77 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedU32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
+@@ -18919,7 +18919,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
+                     89 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedI32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedI32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as i32;
+@@ -18939,7 +18939,7 @@ mod __gen_editions_golden_test_messages_proto3_editions_proto {
+                     91 => match w {
+                         ::pbrs::rt::WIRE_LEN => {
+                             let (s, e) = ::pbrs::rt::read_len_span(data, pos)?;
+-                            ::pbrs::rt::PackedU32::validate_bytes(&data[s..e])?;
++                            ::pbrs::rt::GeneratedPackedU32::validate_bytes(&data[s..e])?;
+                         }
+                         ::pbrs::rt::WIRE_VARINT => {
+                             let _ = ::pbrs::rt::decode_varint(data, pos)? as u32;
+diff --git a/src/packed.rs b/src/packed.rs
+index 8261005234a1f13fd2bd3dfa42eafe5835f851d4..3f5fa470cc7ec7378308de9f69efed02f3b8c5e5 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -16,6 +16,13 @@ use crate::wire::{
+ #[cfg(not(pbrs_std))]
+ use alloc::{boxed::Box, vec::Vec};
+
++#[cfg(all(pbrs_std, target_pointer_width = "64"))]
++mod inline;
++#[cfg(not(all(pbrs_std, target_pointer_width = "64")))]
++pub use self::{PackedI32 as GeneratedPackedI32, PackedU32 as GeneratedPackedU32};
++#[cfg(all(pbrs_std, target_pointer_width = "64"))]
++pub use inline::{GeneratedPackedI32, GeneratedPackedU32};
++
+ #[cfg(test)]
+ #[path = "packed/wire_tests.rs"]
+ mod wire_tests;
+@@ -458,14 +465,14 @@ fn first_varint_check<C: PackedCodec>(buf: &[u8]) -> Option<usize> {
+
+ /// An empty buffer records that we can borrow the validated run.
+ #[inline(never)]
+-fn normalize_varints<C: PackedCodec>(field: &Packed<C>, buf: &[u8]) -> Vec<u8> {
++fn normalize_varints<C: PackedCodec>(buf: &[u8], encode: impl FnOnce() -> Vec<u8>) -> Vec<u8> {
+     if (C::REUSE_CANONICAL_INT32 || C::REUSE_CANONICAL_UINT32 || C::REUSE_CANONICAL_BOOL)
+         && canonical_single_bytes::<C>(buf)
+     {
+         return Vec::new();
+     }
+     if C::REUSE_CANONICAL_BOOL {
+-        return field.encode_values();
++        return encode();
+     }
+     if C::REUSE_CANONICAL_INT32 {
+         let mut tail = buf;
+@@ -473,7 +480,7 @@ fn normalize_varints<C: PackedCodec>(field: &Packed<C>, buf: &[u8]) -> Vec<u8> {
+             // A negative int32 is sign extended through the tenth byte.
+             // Its fifth byte carries the sign bit and three more ones.
+             let [0xf8..=0xff, 0xff, 0xff, 0xff, 0xff, 1, rest @ ..] = &tail[index..] else {
+-                return field.encode_values();
++                return encode();
+             };
+             tail = rest;
+         }
+@@ -761,6 +768,24 @@ fn retained_run(wire: Wire) -> Wire {
+     }
+ }
+
++// Validate the bytes we will retain. Avoid allocating a temporary shared
++// slice before deciding whether a sparse span should be detached.
++fn validated_varint_span<C: PackedCodec>(
++    parent: &Wire,
++    start: usize,
++    end: usize,
++) -> Result<Option<Wire>, ParseError> {
++    let payload = &parent.as_slice()[start..end];
++    C::validate(payload)?;
++    Ok((!payload.is_empty()).then(|| {
++        if parent.should_window_span(payload.len()) {
++            parent.window(start, end)
++        } else {
++            Wire::detached(payload)
++        }
++    }))
++}
++
+ struct PackedInner<C: PackedCodec> {
+     wire: Option<Wire>,
+     decoded: OnceLock<Vec<C::Elem>>,
+@@ -804,48 +829,12 @@ impl<C: PackedCodec> Packed<C> {
+     }
+
+     pub fn packed_bytes(&self) -> Option<&[u8]> {
+-        let inner = self.inner.as_ref()?;
+-        if let Some(wire) = &inner.wire {
+-            let bytes = wire.as_slice();
+-            if C::MEMCPY_SAFE {
+-                return Some(bytes);
+-            }
+-            if can_reuse_varints::<C>() {
+-                if (!C::REUSE_CANONICAL_BOOL && bytes.len() == 1)
+-                    || (bytes.len() <= Wire::INLINE && canonical_single_bytes::<C>(bytes))
+-                {
+-                    return Some(bytes);
+-                }
+-                let normalized = inner.encoded.get_or_init(|| normalize_varints(self, bytes));
+-                return Some(if normalized.is_empty() {
+-                    bytes
+-                } else {
+-                    normalized
+-                });
+-            }
+-        }
+-        if self.is_empty() {
+-            return None;
+-        }
+-        Some(inner.encoded.get_or_init(|| self.encode_values()))
+-    }
+-
+-    fn encode_values(&self) -> Vec<u8> {
+-        let mut out = Vec::new();
+-        C::encode(self.as_slice(), &mut out);
+-        out
++        self.inner.as_deref()?.packed_bytes()
+     }
+
+     #[inline]
+     pub fn is_empty(&self) -> bool {
+-        let Some(i) = self.inner.as_ref() else {
+-            return true;
+-        };
+-        if let Some(v) = i.decoded.get() {
+-            v.is_empty()
+-        } else {
+-            i.wire.as_ref().is_none_or(|w| w.as_slice().is_empty())
+-        }
++        self.inner.as_deref().is_none_or(PackedInner::is_empty)
+     }
+
+     /// Generated parsers can merge a packed varint run from the input slice.
+@@ -868,25 +857,7 @@ impl<C: PackedCodec> Packed<C> {
+         {
+             return self.append_bytes(&data[start..end]);
+         }
+-        self.start_varint_run(Wire::ensure(wire, data), start, end)
+-    }
+-
+-    // Decide whether to keep the window before creating it. Even a
+-    // temporary Bytes slice can allocate a refcount for the whole frame.
+-    fn start_varint_run(
+-        &mut self,
+-        parent: &Wire,
+-        start: usize,
+-        end: usize,
+-    ) -> Result<(), ParseError> {
+-        let payload = &parent.as_slice()[start..end];
+-        C::validate(payload)?;
+-        if !payload.is_empty() {
+-            let run = if parent.should_window_span(payload.len()) {
+-                parent.window(start, end)
+-            } else {
+-                Wire::detached(payload)
+-            };
++        if let Some(run) = validated_varint_span::<C>(Wire::ensure(wire, data), start, end)? {
+             self.inner = Some(PackedInner::from_run(run));
+         }
+         Ok(())
+@@ -1013,25 +984,14 @@ impl<C: PackedCodec> Packed<C> {
+         let Some(i) = self.inner.as_ref() else {
+             return &[];
+         };
+-        if let Some(values) = i.decoded.get() {
+-            return values;
+-        }
+-        i.first_slice()
++        i.as_slice()
+     }
+
+     #[inline]
+     fn force_vec(&mut self) -> &mut Vec<C::Elem> {
+         let i = match &mut self.inner {
+             Some(i) => {
+-                // Fixed-width writers often borrow decoded values directly.
+-                // Discard any cached bytes without rebuilding an empty cell.
+-                drop(i.encoded.take());
+-                // Repeated writes can keep using the decoded vector, even
+-                // after serializing it. Only a lazy or missing vector needs
+-                // preparation before the first edit.
+-                if i.wire.is_some() || i.decoded.get_mut().is_none() {
+-                    i.materialize_for_write();
+-                }
++                i.prepare_edit();
+                 i
+             }
+             // A fresh field has no cached encoding or wire data. Initialize
+@@ -1057,6 +1017,57 @@ impl<C: PackedCodec> Default for PackedInner<C> {
+ }
+
+ impl<C: PackedCodec> PackedInner<C> {
++    fn packed_bytes(&self) -> Option<&[u8]> {
++        if let Some(wire) = &self.wire {
++            let bytes = wire.as_slice();
++            if C::MEMCPY_SAFE {
++                return Some(bytes);
++            }
++            if can_reuse_varints::<C>() {
++                if (!C::REUSE_CANONICAL_BOOL && bytes.len() == 1)
++                    || (bytes.len() <= Wire::INLINE && canonical_single_bytes::<C>(bytes))
++                {
++                    return Some(bytes);
++                }
++                let normalized = self
++                    .encoded
++                    .get_or_init(|| normalize_varints::<C>(bytes, || self.encode_values()));
++                return Some(if normalized.is_empty() {
++                    bytes
++                } else {
++                    normalized
++                });
++            }
++        }
++        if self.is_empty() {
++            return None;
++        }
++        Some(self.encoded.get_or_init(|| self.encode_values()))
++    }
++
++    fn encode_values(&self) -> Vec<u8> {
++        let mut out = Vec::new();
++        C::encode(self.as_slice(), &mut out);
++        out
++    }
++
++    #[inline]
++    fn is_empty(&self) -> bool {
++        if let Some(v) = self.decoded.get() {
++            v.is_empty()
++        } else {
++            self.wire.as_ref().is_none_or(|w| w.as_slice().is_empty())
++        }
++    }
++
++    #[inline]
++    fn as_slice(&self) -> &[C::Elem] {
++        if let Some(values) = self.decoded.get() {
++            return values;
++        }
++        self.first_slice()
++    }
++
+     // Keep cache initialization outside the caller's reduction loop.
+     #[inline(never)]
+     fn first_slice(&self) -> &[C::Elem] {
+@@ -1135,6 +1146,16 @@ impl<C: PackedCodec> PackedInner<C> {
+         Ok(())
+     }
+
++    #[inline]
++    fn prepare_edit(&mut self) {
++        // Repeated writes can keep using the decoded vector, even after
++        // serialization. Only lazy or missing values need materialization.
++        drop(self.encoded.take());
++        if self.wire.is_some() || self.decoded.get_mut().is_none() {
++            self.materialize_for_write();
++        }
++    }
++
+     // Keep lazy decoding out of the common edit path.
+     #[inline(never)]
+     fn materialize_for_write(&mut self) {
+@@ -1153,11 +1174,17 @@ impl<C: PackedCodec> PackedInner<C> {
+     // Keep the work of cloning a populated field off the empty path.
+     #[inline(never)]
+     fn clone_boxed(&self) -> Box<Self> {
+-        let mut copy = Box::new(Self {
++        Box::new(self.clone())
++    }
++}
++
++impl<C: PackedCodec> Clone for PackedInner<C> {
++    fn clone(&self) -> Self {
++        let mut copy = Self {
+             wire: self.wire.clone(),
+             decoded: OnceLock::new(),
+             encoded: OnceLock::new(),
+-        });
++        };
+         // An unread run stays lazy. The new cache is still private, so
+         // existing values can initialize it directly.
+         if let Some(values) = self.decoded.get() {
+diff --git a/src/packed/inline.rs b/src/packed/inline.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..dd63756bff4bcab2bc3b80b5f02be65c4d7d4d13
+--- /dev/null
++++ b/src/packed/inline.rs
+@@ -0,0 +1,287 @@
++//! Generated int32/uint32 fields can cache eight values in the existing
++//! field allocation. Other codecs and direct Packed users retain their
++//! ordinary storage and slice allocation contracts.
++
++use super::*;
++
++pub type GeneratedPackedI32 = Generated<VarintI32>;
++pub type GeneratedPackedU32 = Generated<VarintU32>;
++
++pub trait Word: PackedCodec + Clone {
++    fn from_varint(value: u64) -> Self::Elem;
++}
++
++impl Word for VarintI32 {
++    fn from_varint(value: u64) -> i32 {
++        value as i32
++    }
++}
++
++impl Word for VarintU32 {
++    fn from_varint(value: u64) -> u32 {
++        value as u32
++    }
++}
++
++// The only public paths to Generated are the two concrete aliases.
++#[derive(Clone)]
++pub struct Generated<C: Word>(Option<Box<Storage<C>>>);
++
++#[derive(Clone)]
++enum Storage<C: Word> {
++    Regular(PackedInner<C>),
++    Short(Short<C>),
++    Single(u8),
++}
++
++struct Short<C: Word> {
++    wire: [u8; 32],
++    len: u8,
++    count: u8,
++    decoded: OnceLock<[C::Elem; 8]>,
++    // An empty boxed slice records that the retained bytes are canonical.
++    // Only a normalized short payload needs a separate allocation.
++    encoded: OnceLock<Box<[u8]>>,
++}
++
++const _: () = {
++    assert!(size_of::<GeneratedPackedI32>() == size_of::<usize>());
++    assert!(size_of::<GeneratedPackedU32>() == size_of::<usize>());
++    assert!(size_of::<Storage<VarintI32>>() == size_of::<PackedInner<VarintI32>>());
++    assert!(size_of::<Storage<VarintU32>>() == size_of::<PackedInner<VarintU32>>());
++};
++
++impl<C: Word> Clone for Short<C> {
++    fn clone(&self) -> Self {
++        Self {
++            wire: self.wire,
++            len: self.len,
++            count: self.count,
++            decoded: self.decoded.clone(),
++            encoded: OnceLock::new(),
++        }
++    }
++}
++
++impl<C: Word> Short<C> {
++    #[inline]
++    fn bytes(&self) -> &[u8] {
++        &self.wire[..usize::from(self.len)]
++    }
++
++    #[inline]
++    fn values(&self) -> &[C::Elem] {
++        let count = usize::from(self.count);
++        let values = self.decoded.get_or_init(|| {
++            let mut values = [C::Elem::default(); 8];
++            let mut pos = 0;
++            for item in &mut values[..count] {
++                let raw = decode_varint(self.bytes(), &mut pos).expect("validated packed run");
++                *item = C::from_varint(raw);
++            }
++            values
++        });
++        &values[..count]
++    }
++
++    fn packed_bytes(&self) -> &[u8] {
++        let bytes = self.bytes();
++        let normalized = self.encoded.get_or_init(|| {
++            normalize_varints::<C>(bytes, || {
++                let mut out = Vec::new();
++                C::encode(self.values(), &mut out);
++                out
++            })
++            .into_boxed_slice()
++        });
++        if normalized.is_empty() {
++            bytes
++        } else {
++            normalized
++        }
++    }
++}
++
++impl<C: Word> Storage<C> {
++    #[inline]
++    fn from_borrowed(buf: &[u8]) -> Result<Self, ParseError> {
++        if (16..=32).contains(&buf.len()) {
++            let mask = crate::wire::validate_short_varints(buf)?;
++            let count = buf.len() - mask.count_ones() as usize;
++            if count <= 8 {
++                return Ok(Self::Short(Short {
++                    wire: crate::string::copy_inline(buf),
++                    len: buf.len() as u8,
++                    count: count as u8,
++                    decoded: OnceLock::new(),
++                    encoded: OnceLock::new(),
++                }));
++            }
++        } else {
++            C::validate(buf)?;
++            if let [byte] = buf {
++                return Ok(Self::Single(*byte));
++            }
++        }
++        Ok(Self::from_wire(Wire::detached(buf)))
++    }
++
++    fn from_wire(wire: Wire) -> Self {
++        Self::Regular(PackedInner {
++            wire: Some(wire),
++            ..Default::default()
++        })
++    }
++
++    fn from_values(values: Vec<C::Elem>) -> Self {
++        Self::Regular(PackedInner {
++            decoded: OnceLock::from(values),
++            ..Default::default()
++        })
++    }
++
++    // Keep the field allocation when the caller asks for editable storage.
++    // An unread run being merged can still use the ordinary inline append.
++    fn regular(&mut self, merging: bool) -> &mut PackedInner<C> {
++        loop {
++            *self = match self {
++                Self::Regular(field) => return field,
++                Self::Single(byte) => Self::from_wire(Wire::detached(core::slice::from_ref(byte))),
++                Self::Short(run) if merging && run.decoded.get().is_none() => {
++                    Self::from_wire(Wire::detached(run.bytes()))
++                }
++                Self::Short(run) => {
++                    let items = run.values();
++                    let mut values = Vec::with_capacity(items.len().max(4).next_power_of_two());
++                    values.extend_from_slice(items);
++                    Self::from_values(values)
++                }
++            };
++        }
++    }
++}
++
++impl<C: Word> Default for Generated<C> {
++    fn default() -> Self {
++        Self(None)
++    }
++}
++
++impl<C: Word> Generated<C> {
++    #[inline]
++    pub fn validate_bytes(buf: &[u8]) -> Result<(), ParseError> {
++        C::validate(buf)
++    }
++
++    pub fn from_repeated(values: Repeated<C::Elem>) -> Self {
++        let values = values.into_vec();
++        Self((!values.is_empty()).then(|| Box::new(Storage::from_values(values))))
++    }
++
++    #[inline]
++    pub fn append_varint_run(
++        &mut self,
++        wire: &mut Option<Wire>,
++        data: &[u8],
++        start: usize,
++        end: usize,
++    ) -> Result<(), ParseError> {
++        // Preserve Wire's offset checks, including for a skipped empty run.
++        let large =
++            (data.len() > u32::MAX as usize).then(|| Wire::ensure(wire, data).window(start, end));
++        let buf = large.as_ref().map_or(&data[start..end], Wire::as_slice);
++        if buf.is_empty() {
++            return Ok(());
++        }
++        if let Some(slot) = self.0.as_deref_mut() {
++            C::validate(buf)?;
++            let field = slot.regular(true);
++            field.append_validated(buf)?;
++            // A successful inline merge can now qualify for a short cache.
++            if let Some(run) = &field.wire {
++                let combined = run.as_slice();
++                if (16..=32).contains(&combined.len()) {
++                    *slot = Storage::from_borrowed(combined)?;
++                }
++            }
++            return Ok(());
++        }
++        let slot = if let Some(span) = large {
++            C::validate(span.as_slice())?;
++            Storage::from_wire(retained_run(span))
++        } else if wire.is_none() && (end == data.len() || buf.len() <= Wire::INLINE) {
++            Storage::from_borrowed(buf)?
++        } else {
++            let Some(span) = validated_varint_span::<C>(Wire::ensure(wire, data), start, end)?
++            else {
++                return Ok(());
++            };
++            Storage::from_wire(span)
++        };
++        self.0 = Some(Box::new(slot));
++        Ok(())
++    }
++
++    #[inline]
++    fn as_slice(&self) -> &[C::Elem] {
++        match self.0.as_deref() {
++            None => &[],
++            Some(Storage::Single(byte)) => {
++                C::borrowed_values(core::slice::from_ref(byte)).expect("single byte")
++            }
++            Some(Storage::Short(run)) => run.values(),
++            Some(Storage::Regular(field)) => field.as_slice(),
++        }
++    }
++
++    #[inline]
++    pub fn as_view(&self) -> RepeatedView<'_, C::Elem> {
++        RepeatedView::from_slice(self.as_slice())
++    }
++
++    pub fn packed_bytes(&self) -> Option<&[u8]> {
++        match self.0.as_deref()? {
++            Storage::Single(byte) => Some(core::slice::from_ref(byte)),
++            Storage::Short(run) => Some(run.packed_bytes()),
++            Storage::Regular(field) => field.packed_bytes(),
++        }
++    }
++
++    fn force_vec(&mut self) -> &mut Vec<C::Elem> {
++        let slot = self
++            .0
++            .get_or_insert_with(|| Box::new(Storage::from_values(Vec::new())));
++        let field = slot.regular(false);
++        field.prepare_edit();
++        field.decoded.get_mut().expect("packed decoded")
++    }
++
++    pub fn as_mut(&mut self) -> RepeatedMut<'_, C::Elem> {
++        RepeatedMut::from_vec(self.force_vec())
++    }
++
++    pub fn push(&mut self, value: C::Elem) {
++        self.force_vec().push(value);
++    }
++
++    pub fn reserve(&mut self, additional: usize) {
++        if additional != 0 {
++            self.force_vec().reserve(additional);
++        }
++    }
++}
++
++impl<C: Word> PartialEq for Generated<C> {
++    fn eq(&self, other: &Self) -> bool {
++        self.as_slice() == other.as_slice()
++    }
++}
++
++impl<C: Word> core::fmt::Debug for Generated<C>
++where
++    C::Elem: core::fmt::Debug,
++{
++    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
++        core::fmt::Debug::fmt(self.as_slice(), f)
++    }
++}
+diff --git a/src/rt.rs b/src/rt.rs
+index 65a637063a903611d3b274e86c22570c7eff6a9b..1f9d484b943f8fa5b9c5543928c7d3148b62c6d6 100644
+--- a/src/rt.rs
++++ b/src/rt.rs
+@@ -24,6 +24,8 @@ pub use crate::packed::{
+     PackedSfx32, PackedSfx64, PackedU32, PackedU64, VarintI32, VarintI64, VarintU32, VarintU64,
+     ZigZag32, ZigZag64,
+ };
++#[doc(hidden)]
++pub use crate::packed::{GeneratedPackedI32, GeneratedPackedU32};
+ pub use crate::wire::{
+     SHARED_SEND_THRESHOLD, UnknownField, UnknownFields, WIRE_EGROUP, WIRE_I32, WIRE_I64, WIRE_LEN,
+     WIRE_SGROUP, WIRE_VARINT, WireOut, capture_unknown, capture_unknown_with_depth, check_size,
+diff --git a/src/wire.rs b/src/wire.rs
+index 4350575f7f4a6bde22ce0ca1bb494636d325dad8..d6c95b2ae36d6bd72c1dc3512b3c47eb74faf857 100644
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -414,11 +414,7 @@ fn validate_mixed_runs(mut buf: &[u8]) -> Result<&[u8], ParseError> {
+ #[inline(never)]
+ fn validate_bulk_16(buf: &[u8]) -> Result<usize, ParseError> {
+     if buf.len() <= 32 {
+-        let mask = cont_mask32(buf);
+-        validate_tenths(buf, u64::from(mask))?;
+-        if buf[buf.len() - 1] >= 128 {
+-            return Err(ParseError::new("truncated varint"));
+-        }
++        validate_short_varints(buf)?;
+         return Ok(buf.len());
+     }
+     let mut remaining = buf;
+@@ -474,6 +470,18 @@ fn validate_bulk_16(buf: &[u8]) -> Result<usize, ParseError> {
+     Ok(buf.len() - remaining.len())
+ }
+
++/// Check a 16–32 byte run and retain the continuation mask for callers
++/// that also need the number of complete values.
++#[inline]
++pub(crate) fn validate_short_varints(buf: &[u8]) -> Result<u32, ParseError> {
++    let mask = cont_mask32(buf);
++    validate_tenths(buf, u64::from(mask))?;
++    if buf[buf.len() - 1] >= 128 {
++        return Err(ParseError::new("truncated varint"));
++    }
++    Ok(mask)
++}
++
+ /// Continuations for 16 to 32 bytes. Both loads stay in the slice.
+ /// The two masks agree on the bytes shared by overlapping loads.
+ #[inline]
+diff --git a/tests/repeated_storage.rs b/tests/repeated_storage.rs
+index 0e0022c71462b132fa9ce5e45093ba3bf0c1137f..3893da1514e03838bd428c1671571c8c38a9912e 100644
+--- a/tests/repeated_storage.rs
++++ b/tests/repeated_storage.rs
+@@ -691,6 +691,241 @@ fn packed_uint32_short_counts_grow_once_and_preserve_split_edits() {
+     }
+ }
+
++#[cfg(all(feature = "conformance", pbrs_std, target_pointer_width = "64"))]
++#[test]
++fn generated_short_varints_cache_values_until_an_edit() -> Result<(), pbrs::ParseError> {
++    use pbrs::gencode::TestAllTypesProto3 as Message;
++    use pbrs::{Parse, Serialize};
++
++    let signed = [7, -1, 0, 1 << 14, 1 << 21, 128, i32::MAX, 42];
++    let unsigned = [7, u32::MAX, 0, 1 << 14, 1 << 21, 128, 1 << 28, 42];
++    let mut source = Message::new();
++    source.set_packed_int32(signed);
++    source.set_packed_uint32(unsigned);
++    let wire = source.serialize().unwrap();
++    let owner = pbrs::rt::Bytes::copy_from_slice(&wire);
++
++    for (mut msg, shared) in [
++        (Message::parse(&wire)?, false),
++        (Message::parse_bytes(owner.clone())?, true),
++    ] {
++        for pass in 0..8 {
++            let ((), calls) = measure(|| {
++                let a = black_box(&msg).packed_int32();
++                let b = black_box(&msg).packed_uint32();
++                assert!(a.iter().eq(signed));
++                assert!(b.iter().eq(unsigned));
++                assert_eq!(a.len(), 8);
++                assert_eq!(b.get(1), Some(u32::MAX));
++                assert_eq!(a.get(usize::MAX), None);
++                assert_eq!(b.iter().count(), 8);
++                let mut it = a.iter();
++                assert_eq!(it.nth(1), Some(-1));
++                assert_eq!(it.size_hint(), (6, Some(6)));
++                assert_eq!(it.next(), Some(0));
++                assert_eq!(it.last(), Some(42));
++                let mut it = b.into_iter();
++                assert_eq!(it.nth(usize::MAX), None);
++                assert_eq!(it.len(), 0);
++                assert_eq!(it.next(), None);
++            });
++            // Retained shared windows still use the normal decoded cache.
++            assert_eq!(calls, if shared && pass == 0 { 2 } else { 0 });
++        }
++        assert_eq!(format!("{:?}", msg.packed_int32()), format!("{signed:?}"));
++        assert_eq!(
++            format!("{:?}", msg.packed_uint32()),
++            format!("{unsigned:?}")
++        );
++        let mut copy = Repeated::from_vec(vec![0u32; 8]);
++        let ((), calls) = measure(|| copy.as_mut().copy_from(msg.packed_uint32()));
++        assert_eq!(calls, 0);
++        assert_eq!(copy.as_slice(), unsigned);
++        let snapshot = msg.clone();
++        assert_eq!(msg.serialize().unwrap(), wire);
++        let ((), calls, bytes) = measure_storage(|| {
++            msg.packed_uint32_mut().set(1, 99);
++            msg.packed_int32_mut().set(1, -2);
++            assert_eq!(msg.packed_int32().get(1), Some(-2));
++            assert_eq!(msg.packed_uint32().get(1), Some(99));
++        });
++        assert_eq!((calls, bytes), if shared { (0, 0) } else { (2, 64) });
++        let reparsed = Message::parse(&msg.serialize().unwrap())?;
++        assert_eq!(reparsed.packed_int32().get(1), Some(-2));
++        assert_eq!(reparsed.packed_uint32().get(1), Some(99));
++        assert_eq!(snapshot.serialize().unwrap(), wire);
++    }
++    assert_eq!(owner.as_ref(), wire);
++    Ok(())
++}
++
++#[cfg(all(feature = "conformance", pbrs_std, target_pointer_width = "64"))]
++#[test]
++fn generated_short_varints_match_direct_decoding() -> Result<(), pbrs::ParseError> {
++    use pbrs::gencode::TestAllTypesProto3 as Message;
++    use pbrs::rt::{PackedCodec, VarintI32, VarintU32, encode_len_field};
++    use pbrs::{Parse, Serialize};
++
++    for count in 2..=9 {
++        for len in 15..=33.min(10 * count) {
++            // Mix nonminimal encodings and high bits truncated on 32-bit reads.
++            let mut run = Vec::new();
++            for i in 0..count {
++                let width = (len + i) / count;
++                run.extend(std::iter::repeat_n(0xff, width - 1));
++                run.push(if width == 10 || i % 2 == 0 { 1 } else { 0 });
++            }
++            let mut signed = Vec::new();
++            let mut unsigned = Vec::new();
++            VarintI32::decode(&run, &mut signed)?;
++            VarintU32::decode(&run, &mut unsigned)?;
++            let mut wire = Vec::new();
++            encode_len_field(&mut wire, 75, &run);
++            encode_len_field(&mut wire, 77, &run);
++            let msg = Message::parse(&wire)?;
++            let ((), calls) = measure(|| {
++                let a = msg.packed_int32();
++                let b = msg.packed_uint32();
++                assert!(a.iter().eq(signed.iter().copied()));
++                assert!(b.iter().eq(unsigned.iter().copied()));
++                for i in 0..=count {
++                    assert_eq!(a.get(i), signed.get(i).copied());
++                    assert_eq!(b.iter().nth(i), unsigned.get(i).copied());
++                }
++            });
++            if (16..=32).contains(&len) && count <= 8 {
++                assert_eq!(calls, 0);
++            } else {
++                assert!(calls >= 2);
++            }
++            let mut canonical = Message::new();
++            canonical.set_packed_int32(signed);
++            canonical.set_packed_uint32(unsigned);
++            assert_eq!(msg.serialize().unwrap(), canonical.serialize().unwrap());
++        }
++    }
++    Ok(())
++}
++
++#[cfg(all(feature = "conformance", pbrs_std, target_pointer_width = "64"))]
++#[test]
++fn generated_short_varints_preserve_growth_after_split_reads() -> Result<(), pbrs::ParseError> {
++    use pbrs::Parse;
++    use pbrs::gencode::TestAllTypesProto3 as Message;
++    use pbrs::rt::{PackedCodec, VarintU32, encode_len_field};
++
++    let values = [u32::MAX, u32::MAX, 1 << 21, 1, 1];
++    let mut wire = Vec::new();
++    for chunk in values.chunks(3) {
++        let mut run = Vec::new();
++        VarintU32::encode(chunk, &mut run);
++        encode_len_field(&mut wire, 77, &run);
++    }
++    let mut msg = Message::parse(&wire)?;
++    let ((), calls, bytes) = measure_storage(|| {
++        assert!(msg.packed_uint32().iter().eq(values));
++        msg.packed_uint32_mut().push(2);
++        msg.packed_uint32_mut().push(3);
++    });
++    assert_eq!((calls, bytes), (1, 32));
++    assert!(
++        msg.packed_uint32()
++            .iter()
++            .eq(values.into_iter().chain([2, 3]))
++    );
++    Ok(())
++}
++
++#[cfg(all(feature = "conformance", pbrs_std, target_pointer_width = "64"))]
++#[test]
++fn generated_short_varints_validate_before_publishing() -> Result<(), pbrs::ParseError> {
++    use pbrs::rt::{GeneratedPackedI32, PackedCodec, VarintI32};
++
++    let values = [7, 128, 16_384, -1, 0, 1 << 21, 1 << 28, 42];
++    let mut wire = Vec::new();
++    VarintI32::encode(&values, &mut wire);
++    let mut field = GeneratedPackedI32::default();
++    assert_eq!(size_of::<GeneratedPackedI32>(), size_of::<usize>());
++    let (status, calls, bytes) =
++        measure_storage(|| field.append_varint_run(&mut None, &wire, 0, wire.len()));
++    status?;
++    assert_eq!((calls, bytes), (1, 104));
++
++    let mut overflow = vec![0xff; 9];
++    overflow.push(2);
++    overflow.extend([0; 6]);
++    for bad in [overflow, vec![0x80; 20], [vec![0; 31], vec![0x80]].concat()] {
++        let mut fresh = GeneratedPackedI32::default();
++        assert!(
++            fresh
++                .append_varint_run(&mut None, &bad, 0, bad.len())
++                .is_err()
++        );
++        assert!(fresh.as_view().is_empty());
++        assert!(
++            field
++                .append_varint_run(&mut None, &bad, 0, bad.len())
++                .is_err()
++        );
++        assert_eq!(field.packed_bytes(), Some(wire.as_slice()));
++    }
++
++    let mut mismatched = Some(pbrs::rt::Wire::from_slice(&[0x80; 16]));
++    let mut fresh = GeneratedPackedI32::default();
++    assert!(
++        fresh
++            .append_varint_run(&mut mismatched, &[1; 16], 0, 16)
++            .is_err()
++    );
++    assert!(fresh.as_view().is_empty());
++
++    let ((), calls) = measure(|| {
++        assert!(field.as_view().iter().eq(values));
++        assert_eq!(field.packed_bytes(), Some(wire.as_slice()));
++    });
++    assert_eq!(calls, 0);
++    let mut copy = field.clone();
++    copy.append_varint_run(&mut None, &[9], 0, 1)?;
++    assert!(copy.as_view().iter().eq(values.into_iter().chain([9])));
++    assert!(field.as_view().iter().eq(values));
++    Ok(())
++}
++
++#[cfg(all(feature = "conformance", pbrs_std, target_pointer_width = "64"))]
++#[test]
++fn generated_short_varints_share_normalization_and_release_it_on_edit()
++-> Result<(), pbrs::ParseError> {
++    use pbrs::gencode::TestAllTypesProto3 as Message;
++    use pbrs::rt::encode_len_field;
++    use pbrs::{Parse, Serialize};
++
++    // Each five-byte uint32::MAX must sign-extend to a ten-byte int32 -1.
++    let mut input = Vec::new();
++    encode_len_field(&mut input, 75, &[0xff, 0xff, 0xff, 0xff, 15].repeat(5));
++    let mut expected = Message::new();
++    expected.set_packed_int32([-1; 5]);
++    let canonical = expected.serialize().unwrap();
++    for read_first in [false, true] {
++        let mut msg = Message::parse(&input)?;
++        if read_first {
++            std::thread::scope(|scope| {
++                scope.spawn(|| assert_eq!(msg.serialize().unwrap(), canonical));
++                scope.spawn(|| assert!(msg.packed_int32().iter().eq([-1; 5])));
++                assert_eq!(msg.serialize().unwrap(), canonical);
++            });
++            let mut out = Vec::with_capacity(canonical.len());
++            let ((), requests) = measure(|| msg.encode(&mut out).unwrap());
++            assert_eq!(requests, 0);
++            assert_eq!(out, canonical);
++        }
++        let ((), calls, bytes) = measure_storage(|| msg.packed_int32_mut().set(1, 0));
++        assert_eq!((calls, bytes), (1, 32));
++        let edited = Message::parse(&msg.serialize().unwrap())?;
++        assert!(edited.packed_int32().iter().eq([-1, 0, -1, -1, -1]));
++    }
++    Ok(())
++}
++
+ #[cfg(all(feature = "conformance", pbrs_std))]
+ #[test]
+ fn packed_uint32_generated_first_read_and_edit() -> Result<(), pbrs::ParseError> {
