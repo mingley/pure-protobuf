@@ -275,10 +275,13 @@ impl FrameReader {
     }
 
     fn spill_staged_to_carry(&mut self, next_len: usize) {
+        // At the staging limit the next DATA chunk can also contain
+        // complete following frames. Only the current frame enters carry.
         let observed = self
             .staged_len
             .saturating_add(self.chunk.len())
-            .saturating_add(next_len);
+            .saturating_add(next_len)
+            .min(self.staged_frame_len);
         if !self.carry.try_reclaim(observed) {
             self.carry = BytesMut::with_capacity(observed);
         }
@@ -1926,6 +1929,40 @@ mod tests {
         );
         assert_eq!(second.payload.as_ref(), payload);
         reader.finish().expect("complete second input");
+    }
+
+    #[test]
+    fn staging_limit_spill_reserves_only_the_current_frame() {
+        // Start with a bare header. Fill all staging slots and leave two
+        // payload bytes, one in each of the last two DATA chunks.
+        let len = (MAX_STAGED_CHUNKS - 1) * STAGE_MIN_CHUNK_BYTES + 2;
+        let mut header = vec![0];
+        header.extend_from_slice(&u32::try_from(len).expect("length").to_be_bytes());
+        let mut reader = FrameReader::new(MessageLimits::default());
+        reader.push(Bytes::from(header));
+        let segment = Bytes::from_static(&[0xAA; STAGE_MIN_CHUNK_BYTES]);
+        for _ in 1..MAX_STAGED_CHUNKS {
+            assert!(reader.next_frame().expect("incomplete").is_none());
+            reader.push(segment.clone());
+        }
+        assert!(reader.next_frame().expect("penultimate chunk").is_none());
+        reader.push(Bytes::from_static(&[0xBB]));
+        assert!(reader.next_frame().expect("final byte missing").is_none());
+        assert_eq!(reader.staged.len(), MAX_STAGED_CHUNKS);
+
+        let mut last = vec![0xCC];
+        last.extend_from_slice(&framed(&vec![0xDD; 512 * 1024]));
+        let last = Bytes::from(last);
+        let tail = last.as_ptr().wrapping_add(1 + codec::HEADER_LEN);
+        reader.push(last);
+        assert_eq!(reader.carry.capacity(), codec::HEADER_LEN + len);
+        let first = reader.next_frame().expect("valid frame").expect("first");
+        assert_eq!(first.payload.len(), len);
+        assert_eq!(&first.payload[len - 3..], &[0xAA, 0xBB, 0xCC]);
+        let next = reader.next_frame().expect("valid frame").expect("second");
+        assert_eq!(next.payload.as_ptr(), tail, "following bytes remain shared");
+        assert_eq!(next.payload.len(), 512 * 1024);
+        reader.finish().expect("complete input");
     }
 
     #[test]
