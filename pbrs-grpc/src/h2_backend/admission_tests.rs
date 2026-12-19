@@ -237,6 +237,42 @@ async fn many_waiters_wake_without_oversubscribing_capacity() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn admission_survives_cancellation_and_refill_at_capacity_one() {
+    let (mut send, driver, mut peer) = connection(Some(1)).await;
+    let first = send.send_request_when_ready(request(), true).await.unwrap();
+    assert_eq!(headers(&mut peer).await, 1);
+
+    let mut live = Vec::new();
+    let mut canceled = Vec::new();
+    for _ in 0..3 {
+        live.push(pending_request(&send).await);
+        canceled.push(pending_request(&send).await);
+    }
+    // Join each cancellation before refilling its slot while stream 1 is open.
+    for task in canceled {
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        live.push(pending_request(&send).await);
+    }
+    quiet(&mut peer).await;
+    assert!(live.iter().all(|task| !task.is_finished()));
+
+    let mut id = 1;
+    for admitted in 1..=live.len() {
+        reset(&mut peer, id).await;
+        id += 2;
+        assert_eq!(headers(&mut peer).await, id);
+        quiet(&mut peer).await;
+        assert_eq!(live.iter().filter(|t| t.is_finished()).count(), admitted);
+    }
+    for task in live {
+        drop(task.await.unwrap().unwrap());
+    }
+    drop(first);
+    driver.abort();
+}
+
+#[tokio::test(start_paused = true)]
 async fn connection_death_wakes_even_a_zero_capacity_waiter() {
     let (send, driver, peer) = connection(Some(0)).await;
     let pending = pending_request(&send).await;

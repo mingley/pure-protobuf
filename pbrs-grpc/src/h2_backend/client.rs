@@ -666,7 +666,7 @@ pub struct SendRequestWhenReady<'a, B: Buf> {
     sender: &'a mut SendRequest<B>,
     request: PendingRequest<'a>,
     end_of_stream: bool,
-    waiter: Option<std::sync::Arc<atomic_waker::AtomicWaker>>,
+    waiter: Option<proto::Admission>,
 }
 
 impl<B: Buf> SendRequestWhenReady<'_, B> {

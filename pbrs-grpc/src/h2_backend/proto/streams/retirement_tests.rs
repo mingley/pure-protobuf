@@ -1126,11 +1126,16 @@ enum AdmissionChange {
     ConnectionError,
     PeerGoAway,
     LocalGoAway,
+    LastLegacyId { invalid: bool },
 }
 
 fn admission_change(change: AdmissionChange) {
     let mut config = engine_config(65_535);
     config.initial_max_send_streams = 0;
+    let penultimate = StreamId::from(u32::from(StreamId::MAX) - 2);
+    if matches!(change, AdmissionChange::LastLegacyId { .. }) {
+        config.local_next_stream_id = penultimate;
+    }
     let mut streams = Streams::<Body, client::Peer>::new(config);
     let probe = || {
         Arc::new(DriverWake {
@@ -1187,6 +1192,31 @@ fn admission_change(change: AdmissionChange) {
                 .unwrap();
         }
         AdmissionChange::LocalGoAway => streams.as_dyn().send_go_away(0.into()),
+        AdmissionChange::LastLegacyId { invalid } => {
+            let post = || Request::post("http://localhost/test.Upload/Write");
+            let (first, _) = streams
+                .send_request(post().body(()).unwrap(), true, None)
+                .unwrap();
+            assert_eq!(first.stream_id(), penultimate);
+            assert!(current.unlocked.lock().unwrap().is_empty());
+
+            let last = if invalid {
+                Request::post("/relative").version(http::Version::HTTP_2)
+            } else {
+                post()
+            };
+            let result = streams.send_request(last.body(()).unwrap(), true, None);
+            if invalid {
+                assert!(matches!(
+                    result,
+                    Err(SendError::User(UserError::MissingUriSchemeAndAuthority))
+                ));
+            } else {
+                assert_eq!(result.as_ref().unwrap().0.stream_id(), StreamId::MAX);
+            }
+            // Neither dropping the handles nor polling the driver should be necessary.
+            assert_eq!(*current.unlocked.lock().unwrap(), [true]);
+        }
     }
     assert!(old.unlocked.lock().unwrap().is_empty());
     assert!(cancelled.unlocked.lock().unwrap().is_empty());
@@ -1197,6 +1227,16 @@ fn admission_change(change: AdmissionChange) {
         AdmissionChange::Settings => assert!(matches!(retry, Poll::Ready(Ok(_)))),
         // A local GOAWAY limits incoming streams. Our peer's limit is still zero.
         AdmissionChange::LocalGoAway => assert!(retry.is_pending()),
+        AdmissionChange::LastLegacyId { .. } => {
+            let Poll::Ready(Err(error)) = retry else {
+                panic!("exhausted stream IDs must fail even at zero capacity");
+            };
+            let expected = crate::h2_backend::Error::from(UserError::OverflowedStreamId);
+            assert_eq!(error.to_string(), expected.to_string());
+            assert!(matches!(pending, client::PendingRequest::Explicit(Some(_))));
+            streams.recv_eof(true).unwrap();
+            assert_eq!(*current.unlocked.lock().unwrap(), [true]);
+        }
         _ => assert!(matches!(retry, Poll::Ready(Err(_)))),
     }
 }
@@ -1224,6 +1264,16 @@ fn admission_change_peer_go_away() {
 #[test]
 fn admission_change_local_go_away() {
     admission_change(AdmissionChange::LocalGoAway);
+}
+
+#[test]
+fn admission_change_last_legacy_id() {
+    admission_change(AdmissionChange::LastLegacyId { invalid: false });
+}
+
+#[test]
+fn admission_change_rejected_last_legacy_id() {
+    admission_change(AdmissionChange::LastLegacyId { invalid: true });
 }
 
 #[test]
@@ -2308,6 +2358,61 @@ mod replace_waiter {
         client::PendingRequest::Explicit(Some(
             Request::post("http://localhost/read").body(()).unwrap(),
         ))
+    }
+
+    #[test]
+    #[allow(unsafe_code, reason = "Wake does not expose the waker clone callback")]
+    fn admission_rechecks_capacity_opened_by_waker_clone() {
+        use std::task::{RawWaker, RawWakerVTable};
+
+        thread_local! {
+            static PEER: Cell<Option<Streams<Body, client::Peer>>> = const { Cell::new(None) };
+        }
+
+        fn on_clone(_: *const ()) -> RawWaker {
+            if let Some(mut peer) = PEER.take() {
+                if available(&peer.inner.state) && available(&peer.send_buffer.inner) {
+                    let mut settings = frame::Settings::default();
+                    settings.set_max_concurrent_streams(Some(1));
+                    peer.apply_remote_settings(&settings, false).unwrap();
+                } else {
+                    // Even dropping the peer takes the engine lock. Keep it
+                    // alive until the poll returns so a regression fails fast.
+                    PEER.set(Some(peer));
+                }
+            }
+            RawWaker::new(std::ptr::null(), &VTABLE)
+        }
+        static VTABLE: RawWakerVTable = RawWakerVTable::new(on_clone, |_| {}, |_| {}, |_| {});
+
+        // SAFETY: All callbacks ignore the null data pointer. Clones share
+        // the static table, own no resources and access only thread-local
+        // state. Wake and drop are no-ops on every thread.
+        let waker = unsafe { Waker::new(std::ptr::null(), &VTABLE) };
+        for replace in [false, true] {
+            let mut config = engine_config(65_535);
+            config.initial_max_send_streams = 0;
+            let mut streams = Streams::<Body, client::Peer>::new(config);
+            let mut pending = request();
+            let mut waiter = None;
+            if replace {
+                let cx = Context::from_waker(Waker::noop());
+                assert!(
+                    streams
+                        .poll_send_request(&mut pending, true, &cx, &mut waiter)
+                        .is_pending()
+                );
+            }
+            PEER.set(Some(streams.clone()));
+            let cx = Context::from_waker(&waker);
+            let result = streams.poll_send_request(&mut pending, true, &cx, &mut waiter);
+            assert!(PEER.take().is_none(), "expected a clone outside both locks");
+            let Poll::Ready(Ok((send, _, _))) = result else {
+                panic!("admission missed the slot opened during clone");
+            };
+            assert_eq!(send.stream_id(), StreamId::from(1));
+            streams.recv_eof(true).unwrap();
+        }
     }
 
     #[test]

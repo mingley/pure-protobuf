@@ -21,6 +21,7 @@ pub(crate) use self::send::PollReset;
 pub(crate) use self::streams::{DynStreams, OpaqueStreamRef, StreamRef, Streams};
 
 use self::buffer::Buffer;
+pub(crate) use self::counts::Admission;
 use self::counts::Counts;
 use self::flow_control::FlowControl;
 use self::prioritize::{Prioritize, RetiredData};

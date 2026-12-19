@@ -356,6 +356,12 @@ PROTOC="$PWD/target/pinned-protoc-build/protoc" \
 
 ### Stream storage and retirement
 
+- The [admission clone test](../pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs)
+  builds a test-only `Waker` with a static vtable. Every callback ignores
+  the null data pointer. Neither the original nor a clone owns a resource
+  through that pointer. Clone takes a peer from thread-local storage to
+  simulate a capacity change. Other threads see only their own state.
+  Wake and drop are no-ops. No data pointer is dereferenced or freed.
 - The Linux [stream mutex](../pbrs-grpc/src/h2_backend/proto/streams/lock.rs)
   grants exclusive `UnsafeCell` access with Acquire/Release synchronization.
   Private futex calls borrow a live, aligned `AtomicU32` at a stable address.
