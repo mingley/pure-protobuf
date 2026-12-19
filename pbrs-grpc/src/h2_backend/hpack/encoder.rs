@@ -1,10 +1,10 @@
 use super::table::{Index, Table};
-use super::{huffman, Header};
+use super::{Header, huffman};
 use crate::h2_backend::tracing;
 
 use bytes::{BufMut, BytesMut};
-use std::cell::Cell;
 use http::header::{HeaderName, HeaderValue};
+use std::cell::Cell;
 
 const DEFAULT_MAX_ALLOWED_SIZE: usize = 4 * 1024;
 
@@ -369,29 +369,13 @@ impl Encoder {
             Index::Indexed(idx, _) => {
                 encode_int(idx, 7, 0x80, dst);
             }
-            Index::Name(idx, _) => {
-                // Copy the value out before touching `dst` or the cache. The
-                // table borrow cannot overlap those writes.
-                let mut scratch = [0u8; LITERAL_CACHE];
-                let copied = {
-                    let header = self.table.resolve(index);
-                    let value = header.value_slice();
-                    if header.is_sensitive() {
-                        encode_int(idx, 4, 0b10000, dst);
-                    } else {
-                        encode_int(idx, 4, 0, dst);
-                    }
-                    if value.len() > scratch.len() {
-                        encode_str(value, dst);
-                        None
-                    } else {
-                        let n = value.len();
-                        scratch[..n].copy_from_slice(value);
-                        Some(n)
-                    }
-                };
-                if let Some(n) = copied {
-                    self.write_cached_literal(&scratch[..n], dst);
+            Index::Name(idx, ref header) => {
+                let value = header.value_slice();
+                if header.is_sensitive() || value.len() > LITERAL_CACHE {
+                    encode_not_indexed(idx, value, header.is_sensitive(), dst);
+                } else {
+                    encode_int(idx, 4, 0, dst);
+                    self.write_cached_literal(value, dst);
                 }
             }
             Index::Inserted(_) => {
@@ -429,9 +413,7 @@ impl Encoder {
     /// already encoded that exact literal.
     fn write_cached_literal(&mut self, value: &[u8], dst: &mut BytesMut) {
         if let Some(cache) = &self.literal {
-            if cache.value_len as usize == value.len()
-                && &cache.value[..value.len()] == value
-            {
+            if cache.value_len as usize == value.len() && &cache.value[..value.len()] == value {
                 let n = cache.encoded_len as usize;
                 dst.extend_from_slice(&cache.encoded[..n]);
                 return;
@@ -796,6 +778,23 @@ mod test {
         assert_eq!(&[0b11111, 47], &res[..2]);
         assert_eq!(0x80 | 4, res[2]);
         assert_eq!("12345", huff_decode(&res[3..]));
+    }
+
+    #[test]
+    fn sensitive_static_value_uses_only_the_name_index() {
+        let mut encoder = Encoder::default();
+        let plain = header("accept-encoding", "gzip, deflate");
+        assert_eq!(encode(&mut encoder, vec![plain.clone()])[..], [0x90]);
+        let mut sensitive = plain.clone();
+        let Header::Field { ref mut value, .. } = sensitive else {
+            unreachable!()
+        };
+        value.set_sensitive(true);
+        let bytes = encode(&mut encoder, vec![sensitive]);
+        assert_eq!(&bytes[..2], &[0x1f, 1]);
+        assert_eq!(huff_decode(&bytes[3..]), "gzip, deflate");
+        assert!(encoder.literal.is_none());
+        assert_eq!(encode(&mut encoder, vec![plain])[..], [0x90]);
     }
 
     #[test]

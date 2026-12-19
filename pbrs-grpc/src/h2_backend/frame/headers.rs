@@ -2656,6 +2656,39 @@ mod test {
     }
 
     #[test]
+    fn cache_preserves_never_indexed_values_across_repeated_sends() {
+        let mut encoder = Encoder::default();
+        let mut decoder = hpack::Decoder::new(4096);
+        for sensitive in [false, false, false, true, false] {
+            let mut fields = HeaderMap::new();
+            let mut code = HeaderValue::from_static("0");
+            code.set_sensitive(sensitive);
+            fields.insert(GRPC_STATUS_NAME, code);
+            let trailers = Headers::trailers(StreamId::from(1), fields);
+            let mut bytes = BytesMut::new();
+            assert!(
+                trailers
+                    .encode(&mut encoder, &mut (&mut bytes).limit(4096))
+                    .is_none()
+            );
+            let mut body = bytes.split_off(frame::HEADER_LEN);
+            let mut payload = std::io::Cursor::new(&mut body);
+            let mut mark = None;
+            decoder
+                .decode(&mut payload, |field| {
+                    if let hpack::Header::Field { name, value } = field {
+                        assert_eq!(name, GRPC_STATUS_NAME);
+                        assert_eq!(value, "0");
+                        mark = Some(value.is_sensitive());
+                    }
+                    std::ops::ControlFlow::Continue(())
+                })
+                .unwrap();
+            assert_eq!(mark, Some(sensitive));
+        }
+    }
+
+    #[test]
     fn cache_never_turns_empty_or_sensitive_trailers_into_public_success() {
         use crate::h2_backend::header_pool::{self, Slot};
         header_pool::recycle(Slot::Trailers, header_pool::make_stock(Slot::Trailers));

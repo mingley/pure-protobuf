@@ -28,8 +28,6 @@ pub struct Table {
 #[derive(Debug, Clone, Copy)]
 struct Hit {
     epoch: u64,
-    hash: HashValue,
-    kind: u8,
     name: [u8; HIT_NAME],
     name_len: u8,
     value: [u8; HIT_VALUE],
@@ -78,8 +76,6 @@ struct HashValue(usize);
 impl Hit {
     const EMPTY: Self = Self {
         epoch: 0,
-        hash: HashValue(0),
-        kind: 0,
         name: [0; HIT_NAME],
         name_len: 0,
         value: [0; HIT_VALUE],
@@ -174,6 +170,14 @@ impl Table {
 
     /// Index the header in the HPACK table.
     pub fn index(&mut self, header: Header) -> Index {
+        // RFC 7541 §6.2.3 permits an indexed name only. A public field with
+        // the same bytes can already be in either table or the hit cache.
+        if header.is_sensitive() {
+            return match index_static(&header) {
+                Some((n, _)) => Index::Name(n, header),
+                None => self.index_dynamic(header, None),
+            };
+        }
         // A repeated field is already indexed. This skips the static-table
         // match and the hash probe while the dynamic table is unchanged.
         if let Some(indexed) = self.early_hit(&header) {
@@ -207,9 +211,7 @@ impl Table {
     fn index_dynamic(&mut self, header: Header, statik: Option<(usize, bool)>) -> Index {
         debug_assert!(self.assert_valid_state("one"));
 
-        // Non-sensitive headers always take the grow path, so the length is
-        // not required there. Sensitivity is checked first to skip it.
-        if !header.is_sensitive() || header.len() + self.size < self.max_size {
+        if !header.is_sensitive() {
             self.reserve_one();
         }
 
@@ -221,10 +223,6 @@ impl Table {
         }
 
         let hash = hash_header(&header);
-        if let Some(indexed) = self.cached_hit(hash, &header) {
-            return Index::Indexed(indexed, header);
-        }
-
         let desired_pos = desired_pos(self.mask, hash);
         let mut probe = desired_pos;
         let mut dist = 0;
@@ -262,6 +260,10 @@ impl Table {
     ) -> Index {
         debug_assert!(self.assert_valid_state("top"));
 
+        if header.is_sensitive() {
+            return Index::Name(index.wrapping_add(self.inserted) + DYN_OFFSET, header);
+        }
+
         // There already is a match for the given header name. Check if a value
         // matches. The header will also only be inserted if the table is not at
         // capacity.
@@ -279,12 +281,6 @@ impl Table {
             if let Some(next) = self.slots[real_idx].next {
                 index = next;
                 continue;
-            }
-
-            if header.is_sensitive() {
-                // Should we assert this?
-                // debug_assert!(statik.is_none());
-                return Index::Name(real_idx + DYN_OFFSET, header);
             }
 
             self.update_size(header.len(), Some(index));
@@ -397,22 +393,6 @@ impl Table {
         }
     }
 
-    /// `indexed` is still the dynamic-table index for this header when the
-    /// table has not inserted or evicted since it was recorded.
-    fn cached_hit(&self, hash: HashValue, header: &Header) -> Option<usize> {
-        let hit = &self.hits[hash.0 % HIT_SLOTS];
-        if hit.epoch != self.epoch || hit.hash != hash {
-            return None;
-        }
-        let value = header.value_slice();
-        let n = hit.value_len as usize;
-        if value.len() == n && value == &hit.value[..n] {
-            Some(hit.indexed)
-        } else {
-            None
-        }
-    }
-
     fn early_hit(&self, header: &Header) -> Option<usize> {
         let Header::Field { name, value } = header else {
             return None;
@@ -423,7 +403,7 @@ impl Table {
             return None;
         }
         for hit in &self.hits {
-            if hit.epoch != self.epoch || hit.kind != 1 {
+            if hit.epoch != self.epoch {
                 continue;
             }
             if hit.name_len as usize != name.len() || hit.value_len as usize != value.len() {
@@ -441,17 +421,15 @@ impl Table {
         if value.len() > HIT_VALUE {
             return;
         }
-        let (kind, name) = match header {
-            Header::Field { name, .. } => (1u8, name.as_str().as_bytes()),
-            _ => (0, &[][..]),
+        let Header::Field { name, .. } = header else {
+            return;
         };
-        if kind == 1 && name.len() > HIT_NAME {
+        let name = name.as_str().as_bytes();
+        if name.len() > HIT_NAME {
             return;
         }
         let hit = &mut self.hits[hash.0 % HIT_SLOTS];
         hit.epoch = self.epoch;
-        hit.hash = hash;
-        hit.kind = kind;
         hit.name_len = name.len() as u8;
         if !name.is_empty() {
             hit.name[..name.len()].copy_from_slice(name);
