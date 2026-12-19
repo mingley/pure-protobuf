@@ -420,7 +420,6 @@ where
         // check and then comparison of the queue possibly multiple times a
         // second (and thus, the clock wouldn't have changed enough to matter).
         self.clear_expired_reset_streams();
-        ready!(self.readers.poll(cx));
 
         loop {
             // First, ensure that the `Connection` is able to receive a frame
@@ -445,6 +444,10 @@ where
                     "graceful GOAWAY should be NO_ERROR"
                 );
             }
+            // GOAWAY must take priority even if a reader yield remains
+            // pending when the last stream closes. No stream locks are
+            // held here. The outer poll still flushes writes and updates.
+            ready!(self.readers.poll(cx));
             ready!(self.poll_ready(cx))?;
 
             // DATA and HEADERS do not touch GOAWAY, settings, or ping state.
@@ -452,10 +455,7 @@ where
             match ready!(Pin::new(&mut self.codec).poll_next(cx)?) {
                 Some(crate::h2_backend::frame::Frame::Data(frame)) => {
                     if self.inner.streams.recv_data(frame)? {
-                        // Poll only after both stream locks are released.
-                        // The outer poll still flushes writes and window updates.
                         self.readers.start();
-                        ready!(self.readers.poll(cx));
                     }
                 }
                 Some(crate::h2_backend::frame::Frame::Headers(frame)) => {
