@@ -2351,6 +2351,37 @@ impl<B> StreamRef<B> {
         me.actions.send.capacity(&mut stream)
     }
 
+    /// Wait for local queue space, independent of the peer's flow windows.
+    /// A per-channel override can exceed the bound set during the handshake.
+    /// Return false in that case so the caller can still send smaller chunks.
+    pub(crate) fn poll_send_room(
+        &mut self,
+        cx: &Context,
+        len: usize,
+    ) -> Poll<Result<bool, crate::h2_backend::Error>> {
+        let mut me = self.opaque.inner.lock().unwrap();
+        let me = &mut *me;
+        let mut stream = me.store.resolve(self.opaque.key);
+        if !stream.state.is_send_streaming() {
+            let error = stream
+                .state
+                .send_error()
+                .map_or_else(|| UserError::InactiveStreamId.into(), Into::into);
+            return Poll::Ready(Err(error));
+        }
+        let limit = me.actions.send.max_buffer_size();
+        if len > limit {
+            return Poll::Ready(Ok(false));
+        }
+        if stream.buffered_send_data <= limit - len {
+            return Poll::Ready(Ok(true));
+        }
+        // Both HTTP/2 builders cap the buffer at u32::MAX. Record only
+        // the needed queue space, without reserving connection credit.
+        stream.wait_send_room(cx, len as WindowSize);
+        Poll::Pending
+    }
+
     /// Request to be notified when the stream's capacity increases
     pub fn poll_capacity(&mut self, cx: &Context) -> Poll<Option<Result<WindowSize, UserError>>> {
         let mut me = self.opaque.inner.lock().unwrap();

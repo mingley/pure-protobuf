@@ -118,6 +118,10 @@ impl Peer {
     }
 
     async fn with_send_buffer(window: u32, send_buffer: usize) -> Self {
+        Self::with_limits(window, send_buffer, 16 * 1024).await
+    }
+
+    async fn with_limits(window: u32, send_buffer: usize, frame_size: u32) -> Self {
         let (client_io, server_io) = tokio::io::duplex(1024 * 1024);
         let (accepted_tx, accepted) = mpsc::unbounded_channel();
         let flush = Arc::new(FlushGate {
@@ -146,6 +150,7 @@ impl Peer {
         });
         let (requests, connection) = h2::client::Builder::new()
             .initial_window_size(window)
+            .max_frame_size(frame_size)
             .handshake(client_io)
             .await
             .unwrap();
@@ -435,6 +440,196 @@ async fn partial_message_terminal_discards_tail(pair: bool, ending: DeadlineEndi
         body.flow_control().release_capacity(first.len()).unwrap();
     }
     assert_eq!(observed.load(Ordering::Acquire), 1);
+    peer.recover().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn buffered_data_keeps_fitting_writes_whole() {
+    use crate::wire::send::send_bytes;
+
+    // No driver poll between the first two writes. The second would
+    // otherwise be split at the four bytes left in the local buffer.
+    let mut peer = Peer::with_send_buffer(64, 9).await;
+    let (response, mut respond) = peer.open().await;
+    let mut send = respond.send_response(headers(None), false).unwrap();
+    let chunks = [b"first".as_slice(), b"second", b"third1234"];
+    for (index, chunk) in chunks.iter().enumerate() {
+        bounded(send_bytes(
+            &mut send,
+            Bytes::from_static(chunk),
+            index == 2,
+            9,
+        ))
+        .await
+        .unwrap();
+    }
+    let mut body = bounded(response).await.unwrap().into_body();
+    for chunk in chunks {
+        let bytes = bounded(body.data()).await.unwrap().unwrap();
+        assert_eq!(bytes.as_ref(), chunk);
+        body.flow_control().release_capacity(bytes.len()).unwrap();
+    }
+    assert!(body.is_end_stream());
+    peer.recover().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn buffered_data_keeps_a_shared_body_with_its_prefix() {
+    use crate::wire::encode::SegSink;
+    use pbrs::rt::WireOut;
+
+    let body = Bytes::from(vec![7; 32 * 1024]);
+    let mut sink = SegSink::new();
+    sink.put_slice(&[0, 0, 0, 128, 0]);
+    sink.put_shared(&body);
+    let frame = sink.finish();
+    let len = frame.total_len();
+    let mut peer = Peer::with_limits(65_535, len, 65_535).await;
+    let (response, mut respond) = peer.open().await;
+    let mut send = respond.send_response(headers(None), false).unwrap();
+    send.try_send_data(Bytes::from_static(b"first"), false)
+        .unwrap()
+        .unwrap();
+    bounded(crate::wire::send_frame(&mut send, frame, true, len))
+        .await
+        .unwrap();
+    let mut recv = bounded(response).await.unwrap().into_body();
+    assert_eq!(
+        bounded(recv.data()).await.unwrap().unwrap().as_ref(),
+        b"first"
+    );
+    let bytes = bounded(recv.data()).await.unwrap().unwrap();
+    assert_eq!(bytes.len(), len);
+    assert_eq!(&bytes[..5], &[0, 0, 0, 128, 0]);
+    assert_eq!(&bytes[5..], body.as_ref());
+    assert!(recv.is_end_stream());
+    peer.recover().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn buffered_data_wakes_when_only_local_room_returns() {
+    use crate::wire::send::send_bytes;
+
+    let mut peer = Peer::with_send_buffer(3, 8).await;
+    let (response, mut respond) = peer.open().await;
+    let mut send = respond.send_response(headers(None), false).unwrap();
+    send.try_send_data(Bytes::from_static(b"abcdefgh"), false)
+        .unwrap()
+        .unwrap();
+    // The first DATA exhausts peer credit, but makes room for the
+    // second write. Its admission must not require a WINDOW_UPDATE.
+    bounded(send_bytes(&mut send, Bytes::from_static(b"ijk"), true, 8))
+        .await
+        .unwrap();
+    let mut body = bounded(response).await.unwrap().into_body();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = bounded(body.data()).await {
+        let chunk = chunk.unwrap();
+        assert!(chunk.len() <= 3);
+        bytes.extend_from_slice(&chunk);
+        body.flow_control().release_capacity(chunk.len()).unwrap();
+    }
+    assert_eq!(bytes, b"abcdefghijk");
+    peer.recover().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn buffered_data_large_wait_wakes_once_on_one_byte_windows() {
+    struct Counter(AtomicU8);
+    impl Wake for Counter {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    let limit = u32::MAX as usize;
+    let mut peer = Peer::with_send_buffer(1, limit).await;
+    let (response, mut respond) = peer.open().await;
+    let mut send = respond.send_response(headers(None), false).unwrap();
+    send.try_send_data(Bytes::from_static(b"abcde"), false)
+        .unwrap()
+        .unwrap();
+    // Check an otherwise overflowing queued + requested sum without
+    // allocating a multi-gigabyte payload. Room returns after three bytes.
+    let counter = Arc::new(Counter(AtomicU8::new(0)));
+    let waker = Waker::from(Arc::clone(&counter));
+    let mut body;
+    {
+        let mut waiting = std::pin::pin!(send.wait_send_room(limit - 2));
+        assert!(
+            waiting
+                .as_mut()
+                .poll(&mut Context::from_waker(&waker))
+                .is_pending()
+        );
+        body = bounded(response).await.unwrap().into_body();
+        for byte in b"abc" {
+            let data = bounded(body.data()).await.unwrap().unwrap();
+            assert_eq!(data.as_ref(), &[*byte]);
+            assert_eq!(counter.0.load(Ordering::Relaxed), u8::from(*byte == b'c'));
+            body.flow_control().release_capacity(1).unwrap();
+        }
+        assert!(bounded(waiting).await.unwrap());
+    }
+    send.send_data(Bytes::new(), true).unwrap();
+    let mut tail = Vec::new();
+    while let Some(data) = bounded(body.data()).await {
+        let data = data.unwrap();
+        tail.extend_from_slice(&data);
+        body.flow_control().release_capacity(data.len()).unwrap();
+    }
+    assert_eq!(tail, b"de");
+    peer.recover().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn buffered_data_uses_the_connections_actual_limit() {
+    let mut peer = Peer::with_send_buffer(64, 4).await;
+    let (response, mut respond) = peer.open().await;
+    let mut send = respond.send_response(headers(None), false).unwrap();
+    // A per-call overlay can be larger than the bound set during dial.
+    bounded(crate::wire::send::send_bytes(
+        &mut send,
+        Bytes::from_static(b"abcdefghi"),
+        true,
+        16,
+    ))
+    .await
+    .unwrap();
+    let mut body = bounded(response).await.unwrap().into_body();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = bounded(body.data()).await {
+        let chunk = chunk.unwrap();
+        assert!(chunk.len() <= 4);
+        bytes.extend_from_slice(&chunk);
+    }
+    assert_eq!(bytes, b"abcdefghi");
+    peer.recover().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn buffered_data_reset_wakes_a_blocked_sender() {
+    let mut peer = Peer::with_send_buffer(0, 8).await;
+    let (response, mut respond) = peer.open().await;
+    let mut send = respond.send_response(headers(None), false).unwrap();
+    send.try_send_data(Bytes::from_static(b"abcdefgh"), false)
+        .unwrap()
+        .unwrap();
+    let mut blocked = std::pin::pin!(crate::wire::send::send_bytes(
+        &mut send,
+        Bytes::from_static(b"ijk"),
+        true,
+        8
+    ));
+    assert!(
+        blocked
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+            .is_pending()
+    );
+    drop(bounded(response).await.unwrap());
+    let status = bounded(blocked).await.unwrap_err();
+    assert_eq!(status.code(), crate::Code::Cancelled);
     peer.recover().await;
 }
 
