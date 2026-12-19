@@ -1599,9 +1599,9 @@ impl super::Channel {
         let req_timeout = req.timeout();
         // Field moves, not `into_parts`: passing the envelope by value copies it.
         let msg = req.message;
-        let md = req.metadata;
-        let compress = req.compress.unwrap_or(false);
-        let ua = req.user_agent;
+        let md = req.head.metadata;
+        let compress = req.head.compress.unwrap_or(false);
+        let ua = req.head.user_agent;
         Call::new(
             cancel,
             Box::pin(async move {
@@ -2111,9 +2111,9 @@ impl super::Channel {
         let wait = req.wait_for_ready();
         let req_timeout = req.timeout();
         // Field moves, not `into_parts`: passing the envelope by value copies it.
-        let md = req.metadata;
-        let compress = req.compress.unwrap_or(false);
-        let ua = req.user_agent;
+        let md = req.head.metadata;
+        let compress = req.head.compress.unwrap_or(false);
+        let ua = req.head.user_agent;
         let call = Call::new(
             cancel,
             Box::pin(async move {
@@ -2510,9 +2510,9 @@ impl super::Channel {
         let wait = req.wait_for_ready();
         let req_timeout = req.timeout();
         // Field moves, not `into_parts`: passing the envelope by value copies it.
-        let md = req.metadata;
-        let compress = req.compress.unwrap_or(false);
-        let ua = req.user_agent;
+        let md = req.head.metadata;
+        let compress = req.head.compress.unwrap_or(false);
+        let ua = req.head.user_agent;
         let call = Call::new(
             cancel,
             Box::pin(async move {

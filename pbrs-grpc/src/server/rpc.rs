@@ -16,7 +16,7 @@ use crate::compression::CompressionAlgorithm;
 use crate::config::ServerConfig;
 use crate::limits::{ByteBudgetTracker, MessageLimits};
 use crate::metadata::Metadata;
-use crate::request::{Request, Response};
+use crate::request::{Request, Response, ResponsePolicy};
 use crate::status::{Code, Status};
 use crate::stream::Streaming;
 use crate::telemetry::{
@@ -878,20 +878,19 @@ impl<T> Prepared<Response<T>> {
                     } else {
                         path.take()
                     };
-                    response.apply_outbound(
+                    response = response.intercept_server(
+                        hook,
                         stamp,
-                        writer.wire.gzip_level,
-                        writer.prefer_gzip,
-                        peer_accepts_gzip,
-                        writer.wire.accept_gzip,
-                        writer.deadline,
-                        timeout,
-                        peer_timeout,
-                        rpc_timeout,
-                        Some(writer.wire.limits),
-                        Some(writer.wire.send_buffer),
-                    );
-                    response = crate::interceptor::intercept_response(response, Some(hook))?;
+                        ResponsePolicy {
+                            wire: writer.wire,
+                            compresses_outbound: writer.prefer_gzip,
+                            accepts_gzip: peer_accepts_gzip,
+                            deadline: writer.deadline,
+                            timeout,
+                            peer_timeout,
+                            rpc_timeout,
+                        },
+                    )?;
                 }
                 if writer.call.deadline.expired() {
                     return Err(Status::deadline_exceeded());

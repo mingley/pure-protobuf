@@ -486,13 +486,34 @@ impl Drop for BytePermit {
 /// let unlimited = MessageLimits::unlimited();
 /// assert_eq!(unlimited.max_decoding(), None);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct MessageLimits {
-    max_decoding: Option<usize>,
-    max_encoding: Option<usize>,
-    max_compression_frames: Option<usize>,
+    // Store effective maxima so each byte check is one comparison. Keep
+    // the tags together instead of padding each Option to two words.
+    // An explicit MAX and no configured limit still round-trip distinctly.
+    max_decoding: usize,
+    max_encoding: usize,
+    max_compression_frames: usize,
     #[cfg(feature = "zstd")]
-    max_zstd_window: Option<u64>,
+    max_zstd_window: u64,
+    decoding_set: bool,
+    encoding_set: bool,
+    compression_frames_set: bool,
+    #[cfg(feature = "zstd")]
+    zstd_window_set: bool,
+}
+
+impl std::fmt::Debug for MessageLimits {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut limits = f.debug_struct("MessageLimits");
+        limits
+            .field("max_decoding", &self.max_decoding())
+            .field("max_encoding", &self.max_encoding())
+            .field("max_compression_frames", &self.max_compression_frames());
+        #[cfg(feature = "zstd")]
+        limits.field("max_zstd_window", &self.max_zstd_window());
+        limits.finish()
+    }
 }
 
 impl Default for MessageLimits {
@@ -502,13 +523,12 @@ impl Default for MessageLimits {
     /// Inbound is capped because a peer controls it; outbound is not because
     /// the local service does.
     fn default() -> Self {
-        Self {
-            max_decoding: Some(DEFAULT_MAX_DECODING_MESSAGE_SIZE),
-            max_encoding: None,
-            max_compression_frames: Some(1024),
-            #[cfg(feature = "zstd")]
-            max_zstd_window: Some(8 * 1024 * 1024),
-        }
+        let limits = Self::unlimited()
+            .with_max_decoding(DEFAULT_MAX_DECODING_MESSAGE_SIZE)
+            .with_max_compression_frames(1024);
+        #[cfg(feature = "zstd")]
+        let limits = limits.with_max_zstd_window(8 * 1024 * 1024);
+        limits
     }
 }
 
@@ -530,11 +550,16 @@ impl MessageLimits {
     #[must_use]
     pub fn unlimited() -> Self {
         Self {
-            max_decoding: None,
-            max_encoding: None,
-            max_compression_frames: None,
+            max_decoding: usize::MAX,
+            max_encoding: usize::MAX,
+            max_compression_frames: usize::MAX,
             #[cfg(feature = "zstd")]
-            max_zstd_window: None,
+            max_zstd_window: u64::MAX,
+            decoding_set: false,
+            encoding_set: false,
+            compression_frames_set: false,
+            #[cfg(feature = "zstd")]
+            zstd_window_set: false,
         }
     }
 
@@ -542,7 +567,8 @@ impl MessageLimits {
     /// Applies to every call shape.
     #[must_use]
     pub fn with_max_decoding(mut self, limit: usize) -> Self {
-        self.max_decoding = Some(limit);
+        self.max_decoding = limit;
+        self.decoding_set = true;
         self
     }
 
@@ -550,34 +576,37 @@ impl MessageLimits {
     /// Applies to every call shape.
     #[must_use]
     pub fn with_max_encoding(mut self, limit: usize) -> Self {
-        self.max_encoding = Some(limit);
+        self.max_encoding = limit;
+        self.encoding_set = true;
         self
     }
 
     /// Lift the inbound cap.
     #[must_use]
     pub fn with_unlimited_decoding(mut self) -> Self {
-        self.max_decoding = None;
+        self.max_decoding = usize::MAX;
+        self.decoding_set = false;
         self
     }
 
     /// Lift the outbound cap.
     #[must_use]
     pub fn with_unlimited_encoding(mut self) -> Self {
-        self.max_encoding = None;
+        self.max_encoding = usize::MAX;
+        self.encoding_set = false;
         self
     }
 
     /// Inbound cap in bytes.
     #[must_use]
     pub fn max_decoding(self) -> Option<usize> {
-        self.max_decoding
+        self.decoding_set.then_some(self.max_decoding)
     }
 
     /// Outbound cap in bytes.
     #[must_use]
     pub fn max_encoding(self) -> Option<usize> {
-        self.max_encoding
+        self.encoding_set.then_some(self.max_encoding)
     }
 
     /// Limit gzip members and Zstd standard or skippable frames per gRPC message.
@@ -588,14 +617,16 @@ impl MessageLimits {
     /// Exceeding the limit returns `RESOURCE_EXHAUSTED` before the next reset.
     #[must_use]
     pub fn with_max_compression_frames(mut self, limit: usize) -> Self {
-        self.max_compression_frames = Some(limit);
+        self.max_compression_frames = limit;
+        self.compression_frames_set = true;
         self
     }
 
     /// Lift the per-message compression-frame count limit for trusted input.
     #[must_use]
     pub fn with_unlimited_compression_frames(mut self) -> Self {
-        self.max_compression_frames = None;
+        self.max_compression_frames = usize::MAX;
+        self.compression_frames_set = false;
         self
     }
 
@@ -604,7 +635,8 @@ impl MessageLimits {
     /// [`Self::with_unlimited_decoding`] preserves this limit.
     #[must_use]
     pub fn max_compression_frames(self) -> Option<usize> {
-        self.max_compression_frames
+        self.compression_frames_set
+            .then_some(self.max_compression_frames)
     }
 
     /// Cap the history window accepted from a Zstd frame, in bytes.
@@ -616,7 +648,8 @@ impl MessageLimits {
     #[cfg(feature = "zstd")]
     #[must_use]
     pub fn with_max_zstd_window(mut self, limit: u64) -> Self {
-        self.max_zstd_window = Some(limit);
+        self.max_zstd_window = limit;
+        self.zstd_window_set = true;
         self
     }
 
@@ -627,23 +660,19 @@ impl MessageLimits {
     #[cfg(feature = "zstd")]
     #[must_use]
     pub fn max_zstd_window(self) -> Option<u64> {
-        self.max_zstd_window
+        self.zstd_window_set.then_some(self.max_zstd_window)
     }
 
     pub(crate) fn check_decode(self, n: usize) -> Result<(), Status> {
-        if let Some(max) = self.max_decoding {
-            if n > max {
-                return Err(Self::decoding_limit_exceeded(n, max));
-            }
+        if n > self.max_decoding {
+            return Err(Self::decoding_limit_exceeded(n, self.max_decoding));
         }
         Ok(())
     }
 
     pub(crate) fn check_encode(self, n: usize) -> Result<(), Status> {
-        if let Some(max) = self.max_encoding {
-            if n > max {
-                return Err(Self::encoding_limit_exceeded(n, max));
-            }
+        if n > self.max_encoding {
+            return Err(Self::encoding_limit_exceeded(n, self.max_encoding));
         }
         Ok(())
     }
@@ -667,7 +696,7 @@ impl MessageLimits {
     /// only stop where a cap tells it to. That is why [`Self::unlimited`]
     /// documents itself as trusted-peer only.
     pub(crate) fn inflate_budget(self) -> usize {
-        self.max_decoding.unwrap_or(usize::MAX)
+        self.max_decoding
     }
 }
 
@@ -1110,6 +1139,38 @@ mod tests {
         let limits = MessageLimits::unlimited();
         assert!(limits.check_decode(usize::MAX).is_ok());
         assert!(limits.check_encode(usize::MAX).is_ok());
+    }
+
+    #[test]
+    fn explicit_extremes_are_distinct_from_unlimited() {
+        let none = MessageLimits::unlimited();
+        for cap in [0, usize::MAX] {
+            let limits = none
+                .with_max_decoding(cap)
+                .with_max_encoding(cap)
+                .with_max_compression_frames(cap);
+            assert_eq!(limits.max_decoding(), Some(cap));
+            assert_eq!(limits.max_encoding(), Some(cap));
+            assert_eq!(limits.max_compression_frames(), Some(cap));
+            assert_eq!(limits.inflate_budget(), cap);
+            assert_ne!(limits, none);
+            assert!(limits.check_decode(cap).is_ok());
+            assert!(limits.check_encode(cap).is_ok());
+            assert_eq!(limits.check_decode(1).is_err(), cap == 0);
+            assert_eq!(limits.check_encode(1).is_err(), cap == 0);
+            assert_eq!(
+                limits
+                    .with_unlimited_decoding()
+                    .with_unlimited_encoding()
+                    .with_unlimited_compression_frames(),
+                none
+            );
+        }
+        #[cfg(feature = "zstd")]
+        assert_eq!(
+            none.with_max_zstd_window(u64::MAX).max_zstd_window(),
+            Some(u64::MAX)
+        );
     }
 
     #[test]

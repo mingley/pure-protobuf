@@ -100,31 +100,19 @@ where
 
 pub(crate) type ResponseHook = Arc<dyn ResponseInterceptor>;
 
-/// Run `hook` on `response` after the handler returned `Ok` or after a
-/// successful receive.
-pub(crate) fn intercept_response<T>(
-    response: crate::Response<T>,
-    hook: Option<&dyn ResponseInterceptor>,
-) -> Result<crate::Response<T>, Status> {
-    match hook {
-        None => Ok(response),
-        Some(hook) => {
-            let (msg, mut parts) = response.into_message_and_parts();
-            hook.intercept(&mut parts)?;
-            Ok(crate::Response::from_message_and_parts(msg, parts))
-        }
-    }
-}
-
 /// Run every hook in order after a successful receive or handler `Ok`.
 pub(crate) fn intercept_response_all<T>(
-    mut response: crate::Response<T>,
+    response: crate::Response<T>,
     hooks: &[ResponseHook],
 ) -> Result<crate::Response<T>, Status> {
-    for hook in hooks {
-        response = intercept_response(response, Some(hook.as_ref()))?;
+    if hooks.is_empty() {
+        return Ok(response);
     }
-    Ok(response)
+    let (message, mut parts) = response.into_message_and_parts();
+    for hook in hooks {
+        hook.intercept(&mut parts)?;
+    }
+    Ok(crate::Response::from_message_and_parts(message, parts))
 }
 
 /// A [`Service`] with an [`Interceptor`] in front of it, and optionally a
@@ -507,8 +495,11 @@ mod tests {
             Ok(())
         }
         let stacked = super::ResponseThen::new(std::sync::Arc::new(first), second);
-        let resp =
-            super::intercept_response(crate::Response::new(1u32), Some(&stacked)).expect("stack");
+        let resp = super::intercept_response_all(
+            crate::Response::new(1u32),
+            &[std::sync::Arc::new(stacked)],
+        )
+        .expect("stack");
         assert_eq!(resp.metadata().get("x-stack"), Some("ab"));
     }
 
@@ -522,15 +513,32 @@ mod tests {
         }
         let mut resp = crate::Response::new(1u32);
         resp.extensions_mut().insert(7u8);
-        let resp = super::intercept_response(resp, Some(&stamp)).expect("stamp");
+        let resp =
+            super::intercept_response_all(resp, &[std::sync::Arc::new(stamp)]).expect("stamp");
         assert_eq!(resp.metadata().get("x-from-ext"), Some("7"));
         assert_eq!(resp.extensions().get::<u8>().copied(), Some(7));
     }
 
     #[test]
-    fn response_interceptor_none_is_identity() {
-        let resp = super::intercept_response(crate::Response::new(1u32), None).expect("none");
-        assert!(resp.metadata().is_empty());
+    fn intercept_response_all_stops_on_error() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+
+        let called = Arc::new(AtomicBool::new(false));
+        let second = called.clone();
+        let hooks: [super::ResponseHook; 2] = [
+            Arc::new(|_: &mut crate::ResponseParts| Err(crate::Status::internal("stop"))),
+            Arc::new(move |_: &mut crate::ResponseParts| {
+                second.store(true, Ordering::Relaxed);
+                Ok(())
+            }),
+        ];
+        let status = super::intercept_response_all(crate::Response::new(1u32), &hooks)
+            .expect_err("first hook failed");
+        assert_eq!(status.code(), crate::Code::Internal);
+        assert!(!called.load(Ordering::Relaxed));
     }
 
     #[test]
@@ -592,22 +600,26 @@ mod tests {
             Ok(())
         }
         let at = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-        let resp = super::intercept_response(
-            crate::Response::new(1u32)
-                .with_path(Some("/helloworld.Greeter/SayHello".into()))
-                .with_gzip_level(9)
-                .with_compresses_outbound(true)
-                .with_accepts_gzip(true)
-                .with_accepts_compressed(true)
-                .with_deadline(Some(at))
-                .with_timeout(Some(std::time::Duration::from_secs(5)))
-                .with_peer_timeout(Some(std::time::Duration::from_secs(30)))
-                .with_rpc_timeout(Some(std::time::Duration::from_secs(9)))
-                .with_limits(Some(crate::MessageLimits::default()))
-                .with_send_buffer_size(Some(crate::config::DEFAULT_MAX_SEND_BUFFER_SIZE)),
-            Some(&require_path),
-        )
-        .expect("path");
+        let saved = std::sync::Arc::new(std::sync::OnceLock::new());
+        let sink = saved.clone();
+        let hook = move |parts: &mut crate::ResponseParts| {
+            require_path(parts)?;
+            assert!(sink.set(parts.clone()).is_ok());
+            parts.metadata_mut().insert("x-hook", "yes")?;
+            Ok(())
+        };
+        let sent = crate::Response::new(1u32)
+            .intercept_server(
+                &hook,
+                Some("/helloworld.Greeter/SayHello".into()),
+                crate::request::response_policy_fixture(at),
+            )
+            .expect("path");
+        assert_eq!(sent.metadata().get("x-hook"), Some("yes"));
+        // A retained copy still carries the hook's settings after the write.
+        let parts = saved.get().expect("captured parts").clone();
+        assert!(parts.metadata().is_empty());
+        let resp = crate::Response::from_message_and_parts(sent.into_inner(), parts).map(u64::from);
         assert_eq!(resp.path(), Some("/helloworld.Greeter/SayHello"));
         assert_eq!(resp.service(), Some("helloworld.Greeter"));
         assert_eq!(resp.method(), Some("SayHello"));

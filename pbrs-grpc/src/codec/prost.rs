@@ -161,7 +161,8 @@ impl<T> Streaming<T> {
 
     /// Read the next prost message.
     pub async fn message(&mut self) -> Result<Option<T>, Status> {
-        Ok(self.inner.message().await?.map(Message::into_inner))
+        let frame = std::future::poll_fn(|cx| self.inner.poll_framed(cx)).await?;
+        Ok(frame.map(|frame| frame.message.0))
     }
 
     /// Collect all prost messages.
@@ -210,6 +211,7 @@ impl<T> StreamSender<T> {
     }
 
     /// Queue one prost message.
+    #[inline]
     pub fn send(&self, message: T) -> impl Future<Output = Result<(), Status>>
     where
         Message<T>: CodecMessage,
@@ -218,6 +220,7 @@ impl<T> StreamSender<T> {
     }
 
     /// Queue one compressed prost message.
+    #[inline]
     pub fn send_compressed(&self, message: T) -> impl Future<Output = Result<(), Status>>
     where
         Message<T>: CodecMessage,
@@ -226,6 +229,7 @@ impl<T> StreamSender<T> {
     }
 
     /// Queue one framed prost message.
+    #[inline]
     pub fn send_framed(&self, item: Framed<T>) -> impl Future<Output = Result<(), Status>>
     where
         Message<T>: CodecMessage,

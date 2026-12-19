@@ -151,28 +151,10 @@ pub(crate) fn insert_connect_info(
     }
 }
 
-/// An RPC message with metadata and call settings.
-///
-/// On the client, use the setters to override defaults for a single call.
-/// The generated method supplies the path.
-///
-/// ```
-/// use pbrs_grpc::Request;
-/// use std::time::Duration;
-///
-/// let mut request = Request::new("payload");
-/// request.set_timeout(Duration::from_secs(5));
-/// request.metadata_mut().insert("x-tenant", "acme")?;
-/// assert_eq!(request.timeout(), Some(Duration::from_secs(5)));
-/// # Ok::<(), pbrs_grpc::Status>(())
-/// ```
-///
-/// On the server, a handler sees the incoming [path](Self::path), the
-/// enforced [deadline](Self::deadline) and any metadata or typed
-/// [extensions](Self::extensions) added by interceptors.
+// Shared by Request and Parts. Only Request has the payload and lazily
+// publishes transport extensions before a lookup or a split.
 #[derive(Clone)]
-pub struct Request<T> {
-    pub(crate) message: T,
+pub(crate) struct RequestHead {
     pub(crate) metadata: Metadata,
     timeout: Option<Duration>,
     pub(crate) compress: Option<bool>,
@@ -197,49 +179,44 @@ pub struct Request<T> {
     send_buffer_size: usize,
     encoding: Option<String>,
     cancel: Option<Arc<crate::server::drain::CancelFlag>>,
-    extensions: crate::lazy_ext::LazyExt,
     /// Call-site [`Request::set_user_agent`] / interceptor
     /// [`Outgoing::set_user_agent`] override. `None` uses the channel value.
     pub(crate) user_agent: Option<http::HeaderValue>,
-    diagnostic_payload: bool,
     diagnostic_config: Option<crate::telemetry::DiagnosticConfig>,
+}
+
+/// An RPC message with metadata and call settings.
+///
+/// On the client, use the setters to override defaults for a single call.
+/// The generated method supplies the path.
+///
+/// ```
+/// use pbrs_grpc::Request;
+/// use std::time::Duration;
+///
+/// let mut request = Request::new("payload");
+/// request.set_timeout(Duration::from_secs(5));
+/// request.metadata_mut().insert("x-tenant", "acme")?;
+/// assert_eq!(request.timeout(), Some(Duration::from_secs(5)));
+/// # Ok::<(), pbrs_grpc::Status>(())
+/// ```
+///
+/// On the server, a handler sees the incoming [path](Self::path), the
+/// enforced [deadline](Self::deadline) and any metadata or typed
+/// [extensions](Self::extensions) added by interceptors.
+#[derive(Clone)]
+pub struct Request<T> {
+    pub(crate) message: T,
+    pub(crate) head: RequestHead,
+    extensions: crate::lazy_ext::LazyExt,
+    diagnostic_payload: bool,
 }
 
 impl<T> Request<T> {
     /// Wrap a message with empty metadata and no per-call overrides.
     #[must_use]
     pub fn new(message: T) -> Self {
-        Self {
-            message,
-            metadata: Metadata::new(),
-            timeout: None,
-            compress: None,
-            compressed: false,
-            remote_addr: None,
-            local_addr: None,
-            peer_identity: None,
-            peer_cred: None,
-            authority: None,
-            scheme: None,
-            path: None,
-            deadline: None,
-            wait_for_ready: None,
-            limits: None,
-            peer_timeout: None,
-            rpc_timeout: None,
-            accepts_gzip: false,
-            compresses_outbound: false,
-            gzip_level: crate::config::DEFAULT_GZIP_COMPRESSION_LEVEL,
-            accepts_compressed: true,
-            concurrent_rpc_limit: None,
-            send_buffer_size: crate::config::DEFAULT_MAX_SEND_BUFFER_SIZE,
-            encoding: None,
-            cancel: None,
-            extensions: crate::lazy_ext::LazyExt::new(),
-            user_agent: None,
-            diagnostic_payload: false,
-            diagnostic_config: None,
-        }
+        Self::from_metadata(message, Metadata::new(), None, None, None)
     }
 
     /// Take the message, discarding the rest of the request.
@@ -270,37 +247,11 @@ impl<T> Request<T> {
     }
 
     fn into_parts_inner(self) -> (T, Parts) {
-        let extensions = self.extensions.into_inner();
         (
             self.message,
             Parts {
-                metadata: self.metadata,
-                timeout: self.timeout,
-                compress: self.compress,
-                compressed: self.compressed,
-                remote_addr: self.remote_addr,
-                local_addr: self.local_addr,
-                peer_identity: self.peer_identity,
-                peer_cred: self.peer_cred,
-                authority: self.authority,
-                scheme: self.scheme,
-                path: self.path,
-                deadline: self.deadline,
-                wait_for_ready: self.wait_for_ready,
-                limits: self.limits,
-                peer_timeout: self.peer_timeout,
-                rpc_timeout: self.rpc_timeout,
-                accepts_gzip: self.accepts_gzip,
-                compresses_outbound: self.compresses_outbound,
-                gzip_level: self.gzip_level,
-                accepts_compressed: self.accepts_compressed,
-                concurrent_rpc_limit: self.concurrent_rpc_limit,
-                send_buffer_size: self.send_buffer_size,
-                encoding: self.encoding,
-                cancel: self.cancel,
-                extensions,
-                user_agent: self.user_agent,
-                diagnostic_config: self.diagnostic_config,
+                head: self.head,
+                extensions: self.extensions.into_inner(),
             },
         )
     }
@@ -310,34 +261,9 @@ impl<T> Request<T> {
     pub fn from_message_and_parts<U>(message: U, parts: Parts) -> Request<U> {
         let mut request = Request {
             message,
-            metadata: parts.metadata,
-            timeout: parts.timeout,
-            compress: parts.compress,
-            compressed: parts.compressed,
-            remote_addr: parts.remote_addr,
-            local_addr: parts.local_addr,
-            peer_identity: parts.peer_identity,
-            peer_cred: parts.peer_cred,
-            authority: parts.authority,
-            scheme: parts.scheme,
-            path: parts.path,
-            deadline: parts.deadline,
-            wait_for_ready: parts.wait_for_ready,
-            limits: parts.limits,
-            peer_timeout: parts.peer_timeout,
-            rpc_timeout: parts.rpc_timeout,
-            accepts_gzip: parts.accepts_gzip,
-            compresses_outbound: parts.compresses_outbound,
-            gzip_level: parts.gzip_level,
-            accepts_compressed: parts.accepts_compressed,
-            concurrent_rpc_limit: parts.concurrent_rpc_limit,
-            send_buffer_size: parts.send_buffer_size,
-            encoding: parts.encoding,
-            cancel: parts.cancel,
+            head: parts.head,
             extensions: crate::lazy_ext::LazyExt::from_extensions(parts.extensions),
-            user_agent: parts.user_agent,
             diagnostic_payload: false,
-            diagnostic_config: parts.diagnostic_config,
         };
         request.publish_existing_connect_info();
         request
@@ -357,12 +283,12 @@ impl<T> Request<T> {
     /// Initial request metadata.
     #[must_use]
     pub fn metadata(&self) -> &Metadata {
-        &self.metadata
+        &self.head.metadata
     }
 
     /// Edit the initial request metadata.
     pub fn metadata_mut(&mut self) -> &mut Metadata {
-        &mut self.metadata
+        &mut self.head.metadata
     }
 
     /// Allow [`fmt::Debug`] to show the payload. It is redacted by default.
@@ -386,21 +312,21 @@ impl<T> Request<T> {
         &mut self,
         config: crate::telemetry::DiagnosticConfig,
     ) -> &mut Self {
-        self.diagnostic_config = Some(config);
+        self.head.diagnostic_config = Some(config);
         self
     }
 
     /// Builder form of [`Self::set_diagnostic_config`].
     #[must_use]
     pub fn with_diagnostic_config(mut self, config: crate::telemetry::DiagnosticConfig) -> Self {
-        self.diagnostic_config = Some(config);
+        self.head.diagnostic_config = Some(config);
         self
     }
 
     /// Whether [`fmt::Debug`] may display the payload.
     #[must_use]
     pub fn is_diagnostic_payload_allowed(&self) -> bool {
-        if let Some(config) = &self.diagnostic_config {
+        if let Some(config) = &self.head.diagnostic_config {
             config.is_payload_allowed()
         } else {
             self.diagnostic_payload
@@ -415,8 +341,9 @@ impl<T> Request<T> {
         let authority = self.authority();
         let labels =
             crate::telemetry::CallLabels::new(path, authority, crate::telemetry::CallRole::Server);
-        let mut ctx = crate::telemetry::TelemetryContext::new(labels).with_metadata(&self.metadata);
-        if let Some(config) = &self.diagnostic_config {
+        let mut ctx =
+            crate::telemetry::TelemetryContext::new(labels).with_metadata(&self.head.metadata);
+        if let Some(config) = &self.head.diagnostic_config {
             ctx = ctx.with_config(config.clone());
         }
         ctx
@@ -427,13 +354,13 @@ impl<T> Request<T> {
     /// In a server handler, changing this field leaves the enforced
     /// [deadline](Self::deadline) in place.
     pub fn set_timeout(&mut self, timeout: Duration) {
-        self.timeout = Some(timeout);
+        self.head.timeout = Some(timeout);
     }
 
     /// Remove the relative timeout. A channel or service default can still
     /// supply one when the client dispatches this request.
     pub fn clear_timeout(&mut self) {
-        self.timeout = None;
+        self.head.timeout = None;
     }
 
     /// The relative timeout, if set.
@@ -442,7 +369,7 @@ impl<T> Request<T> {
     /// from the client, server and interceptor limits. It does not count down.
     #[must_use]
     pub fn timeout(&self) -> Option<Duration> {
-        self.timeout
+        self.head.timeout
     }
 
     /// The absolute deadline enforced by the server, if any.
@@ -451,7 +378,7 @@ impl<T> Request<T> {
     /// `deadline.saturating_duration_since(tokio::time::Instant::now())`.
     #[must_use]
     pub fn deadline(&self) -> Option<tokio::time::Instant> {
-        self.deadline
+        self.head.deadline
     }
 
     /// Choose whether to wait for the channel to connect.
@@ -461,24 +388,24 @@ impl<T> Request<T> {
     /// channel, set a [timeout](Self::set_timeout) so an unreachable peer
     /// cannot leave the call waiting indefinitely.
     pub fn set_wait_for_ready(&mut self, wait: bool) {
-        self.wait_for_ready = Some(wait);
+        self.head.wait_for_ready = Some(wait);
     }
 
     /// Remove the wait-for-ready override so channel defaults can apply.
     pub fn clear_wait_for_ready(&mut self) {
-        self.wait_for_ready = None;
+        self.head.wait_for_ready = None;
     }
 
     /// The wait-for-ready setting, or `false` when unset.
     #[must_use]
     pub fn wait_for_ready(&self) -> bool {
-        self.wait_for_ready.unwrap_or(false)
+        self.head.wait_for_ready.unwrap_or(false)
     }
 
     /// Whether wait-for-ready was set, including an explicit `false`.
     #[must_use]
     pub fn wait_for_ready_is_set(&self) -> bool {
-        self.wait_for_ready.is_some()
+        self.head.wait_for_ready.is_some()
     }
 
     /// Local typed values shared with interceptors.
@@ -500,24 +427,24 @@ impl<T> Request<T> {
     /// Enable or disable compression of outgoing request messages for this
     /// call. An explicit `false` overrides [`crate::Channel::send_compressed`].
     pub fn set_compress(&mut self, compress: bool) {
-        self.compress = Some(compress);
+        self.head.compress = Some(compress);
     }
 
     /// Remove the compression override so channel defaults can apply.
     pub fn clear_compress(&mut self) {
-        self.compress = None;
+        self.head.compress = None;
     }
 
     /// The outbound compression setting, or `false` when unset.
     #[must_use]
     pub fn compress(&self) -> bool {
-        self.compress.unwrap_or(false)
+        self.head.compress.unwrap_or(false)
     }
 
     /// Whether compression was set, including an explicit `false`.
     #[must_use]
     pub fn compress_is_set(&self) -> bool {
-        self.compress.is_some()
+        self.head.compress.is_some()
     }
 
     /// The full per-call `user-agent` override, if set and visible as text.
@@ -526,7 +453,8 @@ impl<T> Request<T> {
     /// [`Outgoing::user_agent`].
     #[must_use]
     pub fn user_agent(&self) -> Option<&str> {
-        self.user_agent
+        self.head
+            .user_agent
             .as_ref()
             .and_then(|value| value.to_str().ok())
     }
@@ -538,19 +466,19 @@ impl<T> Request<T> {
     /// and leave the override unchanged. Client interceptors can replace it.
     /// The transport overwrites any `user-agent` supplied in metadata.
     pub fn set_user_agent(&mut self, prefix: impl AsRef<str>) -> Result<(), Status> {
-        self.user_agent = Some(crate::wire::user_agent_value(prefix.as_ref())?);
+        self.head.user_agent = Some(crate::wire::user_agent_value(prefix.as_ref())?);
         Ok(())
     }
 
     /// Whether the request overrides the channel's `user-agent`.
     #[must_use]
     pub fn user_agent_is_set(&self) -> bool {
-        self.user_agent.is_some()
+        self.head.user_agent.is_some()
     }
 
     /// Restore the channel's `user-agent`.
     pub fn clear_user_agent(&mut self) {
-        self.user_agent = None;
+        self.head.user_agent = None;
     }
 
     /// Whether the received request message was compressed.
@@ -559,13 +487,13 @@ impl<T> Request<T> {
     /// For client or bidirectional streams, inspect each [`crate::Framed`] item.
     #[must_use]
     pub fn compressed(&self) -> bool {
-        self.compressed
+        self.head.compressed
     }
 
     /// The remote socket address, if available on the server.
     #[must_use]
     pub fn remote_addr(&self) -> Option<SocketAddr> {
-        self.remote_addr
+        self.head.remote_addr
     }
 
     /// The server's local socket address, if supplied by the transport.
@@ -574,7 +502,7 @@ impl<T> Request<T> {
     /// provide one through [`crate::Incoming::peer`].
     #[must_use]
     pub fn local_addr(&self) -> Option<SocketAddr> {
-        self.local_addr
+        self.head.local_addr
     }
 
     /// The client certificate chain on a mutual TLS connection.
@@ -583,21 +511,21 @@ impl<T> Request<T> {
     /// transport can supply an identity through [`crate::Incoming::peer`].
     #[must_use]
     pub fn peer_identity(&self) -> Option<&PeerIdentity> {
-        self.peer_identity.as_ref()
+        self.head.peer_identity.as_ref()
     }
 
     /// Unix peer credentials, if the server obtained them from the socket
     /// or from [`crate::Incoming::peer`].
     #[must_use]
     pub fn peer_cred(&self) -> Option<PeerCred> {
-        self.peer_cred
+        self.head.peer_cred
     }
 
     /// The client's original `grpc-timeout` before server and interceptor
     /// limits, if supplied.
     #[must_use]
     pub fn peer_timeout(&self) -> Option<Duration> {
-        self.peer_timeout
+        self.head.peer_timeout
     }
 
     /// The server's [configured timeout](crate::Server::timeout), if any.
@@ -606,7 +534,7 @@ impl<T> Request<T> {
     /// limits apply.
     #[must_use]
     pub fn rpc_timeout(&self) -> Option<Duration> {
-        self.rpc_timeout
+        self.head.rpc_timeout
     }
 
     /// Whether the client advertised gzip in `grpc-accept-encoding`.
@@ -615,7 +543,7 @@ impl<T> Request<T> {
     /// was uncompressed. Locally built requests return `false`.
     #[must_use]
     pub fn accepts_gzip(&self) -> bool {
-        self.accepts_gzip
+        self.head.accepts_gzip
     }
 
     /// Whether the server enables response compression by default.
@@ -623,20 +551,20 @@ impl<T> Request<T> {
     /// The selected encoding still needs peer support.
     #[must_use]
     pub fn compresses_outbound(&self) -> bool {
-        self.compresses_outbound
+        self.head.compresses_outbound
     }
 
     /// The server's gzip compression level. New requests use
     /// [`crate::DEFAULT_GZIP_COMPRESSION_LEVEL`].
     #[must_use]
     pub fn gzip_level(&self) -> u32 {
-        self.gzip_level
+        self.head.gzip_level
     }
 
     /// Whether the server accepts compressed requests. Defaults to `true`.
     #[must_use]
     pub fn accepts_compressed(&self) -> bool {
-        self.accepts_compressed
+        self.head.accepts_compressed
     }
 
     /// The server's [concurrent RPC limit](crate::Server::max_concurrent_rpcs),
@@ -644,7 +572,7 @@ impl<T> Request<T> {
     /// before reaching the handler.
     #[must_use]
     pub fn concurrent_rpc_limit(&self) -> Option<usize> {
-        self.concurrent_rpc_limit
+        self.head.concurrent_rpc_limit
     }
 
     /// The server's HTTP/2 send buffer threshold in bytes.
@@ -653,7 +581,7 @@ impl<T> Request<T> {
     /// New requests use [`crate::DEFAULT_MAX_SEND_BUFFER_SIZE`].
     #[must_use]
     pub fn send_buffer_size(&self) -> usize {
-        self.send_buffer_size
+        self.head.send_buffer_size
     }
 
     /// The incoming `grpc-encoding` for the call, or `None` for identity
@@ -661,7 +589,7 @@ impl<T> Request<T> {
     /// the individual message.
     #[must_use]
     pub fn encoding(&self) -> Option<&str> {
-        self.encoding.as_deref()
+        self.head.encoding.as_deref()
     }
 
     /// Whether this server RPC was cancelled or finished.
@@ -669,7 +597,10 @@ impl<T> Request<T> {
     /// Locally built requests return `false`. Use [`Self::cancelled`] to wait.
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
-        self.cancel.as_ref().is_some_and(|flag| flag.is_cancelled())
+        self.head
+            .cancel
+            .as_ref()
+            .is_some_and(|flag| flag.is_cancelled())
     }
 
     /// Wait for the server RPC to end.
@@ -683,11 +614,11 @@ impl<T> Request<T> {
     /// built request the future never resolves.
     #[must_use = "cancelled does nothing unless awaited"]
     pub fn cancelled(&self) -> impl Future<Output = ()> + Send + 'static + use<T> {
-        crate::server::drain::wait_cancel(self.cancel.clone())
+        crate::server::drain::wait_cancel(self.head.cancel.clone())
     }
 
     pub(crate) fn set_cancel(&mut self, flag: Arc<crate::server::drain::CancelFlag>) {
-        self.cancel = Some(flag);
+        self.head.cancel = Some(flag);
     }
 
     /// The incoming HTTP/2 `:authority`, such as `example.org:443`.
@@ -695,7 +626,7 @@ impl<T> Request<T> {
     /// This is a client-supplied routing value and can differ from TLS SNI.
     #[must_use]
     pub fn authority(&self) -> Option<&str> {
-        self.authority.as_deref()
+        self.head.authority.as_deref()
     }
 
     /// The incoming scheme, usually `http` or `https`.
@@ -706,7 +637,7 @@ impl<T> Request<T> {
     /// Do not use it as proof of TLS.
     #[must_use]
     pub fn scheme(&self) -> Option<&str> {
-        self.scheme.as_deref()
+        self.head.scheme.as_deref()
     }
 
     /// The incoming gRPC path, such as `/helloworld.Greeter/SayHello`.
@@ -714,7 +645,7 @@ impl<T> Request<T> {
     /// New requests have no path. The generated client supplies it at dispatch.
     #[must_use]
     pub fn path(&self) -> Option<&str> {
-        self.path.as_deref()
+        self.head.path.as_deref()
     }
 
     /// The service in [`Self::path`], such as `helloworld.Greeter`.
@@ -722,7 +653,7 @@ impl<T> Request<T> {
     /// Returns `None` for an absent path and `Some("")` if it cannot be split.
     #[must_use]
     pub fn service(&self) -> Option<&str> {
-        self.path.as_deref().map(|p| split_path(p).0)
+        self.head.path.as_deref().map(|p| split_path(p).0)
     }
 
     /// The method in [`Self::path`], such as `SayHello`.
@@ -730,14 +661,14 @@ impl<T> Request<T> {
     /// Returns `None` for an absent path and `Some("")` if it cannot be split.
     #[must_use]
     pub fn method(&self) -> Option<&str> {
-        self.path.as_deref().map(|p| split_path(p).1)
+        self.head.path.as_deref().map(|p| split_path(p).1)
     }
 
     /// The server's message limits for this call. Locally built requests
     /// return `None` even when the channel has limits.
     #[must_use]
     pub fn limits(&self) -> Option<MessageLimits> {
-        self.limits
+        self.head.limits
     }
 
     pub(crate) fn from_metadata(
@@ -749,33 +680,35 @@ impl<T> Request<T> {
     ) -> Self {
         Self {
             message,
-            metadata,
-            timeout: None,
-            compress: None,
-            compressed: false,
-            remote_addr,
-            local_addr,
-            peer_identity,
-            peer_cred: None,
-            authority: None,
-            scheme: None,
-            path: None,
-            deadline: None,
-            wait_for_ready: None,
-            limits: None,
-            peer_timeout: None,
-            rpc_timeout: None,
-            accepts_gzip: false,
-            compresses_outbound: false,
-            gzip_level: crate::config::DEFAULT_GZIP_COMPRESSION_LEVEL,
-            accepts_compressed: true,
-            concurrent_rpc_limit: None,
-            send_buffer_size: crate::config::DEFAULT_MAX_SEND_BUFFER_SIZE,
-            encoding: None,
-            cancel: None,
+            head: RequestHead {
+                metadata,
+                timeout: None,
+                compress: None,
+                compressed: false,
+                remote_addr,
+                local_addr,
+                peer_identity,
+                peer_cred: None,
+                authority: None,
+                scheme: None,
+                path: None,
+                deadline: None,
+                wait_for_ready: None,
+                limits: None,
+                peer_timeout: None,
+                rpc_timeout: None,
+                accepts_gzip: false,
+                compresses_outbound: false,
+                gzip_level: crate::config::DEFAULT_GZIP_COMPRESSION_LEVEL,
+                accepts_compressed: true,
+                concurrent_rpc_limit: None,
+                send_buffer_size: crate::config::DEFAULT_MAX_SEND_BUFFER_SIZE,
+                encoding: None,
+                cancel: None,
+                user_agent: None,
+                diagnostic_config: None,
+            },
             extensions: crate::lazy_ext::LazyExt::new(),
-            user_agent: None,
-            diagnostic_config: None,
             diagnostic_payload: false,
         }
     }
@@ -798,69 +731,69 @@ impl<T> Request<T> {
         scheme: Option<HttpStr>,
         path: Option<HttpStr>,
     ) {
-        self.authority = authority;
-        self.scheme = scheme;
-        self.path = path;
+        self.head.authority = authority;
+        self.head.scheme = scheme;
+        self.head.path = path;
         self.publish_existing_connect_info();
     }
 
     pub(crate) fn set_deadline(&mut self, at: tokio::time::Instant) {
-        self.deadline = Some(at);
+        self.head.deadline = Some(at);
     }
 
     pub(crate) fn set_peer_cred(&mut self, cred: Option<PeerCred>) {
-        self.peer_cred = cred;
+        self.head.peer_cred = cred;
     }
 
     pub(crate) fn set_limits(&mut self, limits: MessageLimits) {
-        self.limits = Some(limits);
+        self.head.limits = Some(limits);
     }
 
     pub(crate) fn set_compressed(&mut self, compressed: bool) {
-        self.compressed = compressed;
+        self.head.compressed = compressed;
     }
 
     pub(crate) fn set_peer_timeout(&mut self, timeout: Option<Duration>) {
-        self.peer_timeout = timeout;
+        self.head.peer_timeout = timeout;
     }
 
     pub(crate) fn set_rpc_timeout(&mut self, timeout: Option<Duration>) {
-        self.rpc_timeout = timeout;
+        self.head.rpc_timeout = timeout;
     }
 
     pub(crate) fn set_accepts_gzip(&mut self, accepts: bool) {
-        self.accepts_gzip = accepts;
+        self.head.accepts_gzip = accepts;
     }
 
     pub(crate) fn set_compresses_outbound(&mut self, gzip: bool) {
-        self.compresses_outbound = gzip;
+        self.head.compresses_outbound = gzip;
     }
 
     pub(crate) fn set_gzip_level(&mut self, level: u32) {
-        self.gzip_level = level;
+        self.head.gzip_level = level;
     }
 
     pub(crate) fn set_accepts_compressed(&mut self, accept: bool) {
-        self.accepts_compressed = accept;
+        self.head.accepts_compressed = accept;
     }
 
     pub(crate) fn set_concurrent_rpc_limit(&mut self, n: Option<usize>) {
-        self.concurrent_rpc_limit = n;
+        self.head.concurrent_rpc_limit = n;
     }
 
     pub(crate) fn set_send_buffer_size(&mut self, bytes: usize) {
-        self.send_buffer_size = bytes;
+        self.head.send_buffer_size = bytes;
     }
 
     pub(crate) fn set_encoding(&mut self, encoding: Option<String>) {
-        self.encoding = encoding;
+        self.head.encoding = encoding;
     }
 
     pub(crate) fn set_lazy_extensions(&mut self, extensions: crate::lazy_ext::LazyExt) {
         self.extensions = extensions;
         // Context can arrive before set_http installs the transport scheme.
         // Let set_http classify it once, without inventing cleartext TLS info.
-        if self.scheme.is_some() {
+        if self.head.scheme.is_some() {
             self.publish_existing_connect_info();
         }
     }
@@ -871,10 +804,10 @@ impl<T> Request<T> {
         if let Some(map) = self.extensions.initialized_mut() {
             insert_connect_info(
                 map,
-                self.scheme.as_deref(),
-                self.remote_addr,
-                self.local_addr,
-                self.peer_identity.as_ref(),
+                self.head.scheme.as_deref(),
+                self.head.remote_addr,
+                self.head.local_addr,
+                self.head.peer_identity.as_ref(),
             );
         }
     }
@@ -882,13 +815,13 @@ impl<T> Request<T> {
     /// TCP and TLS connect info are derived from the address fields. Handlers
     /// that never read the map do not hash it.
     fn publish_connect_info(&self) {
-        let remote_addr = self.remote_addr;
-        let local_addr = self.local_addr;
+        let remote_addr = self.head.remote_addr;
+        let local_addr = self.head.local_addr;
         if remote_addr.is_none() && local_addr.is_none() {
             return;
         }
-        let https = self.scheme.as_deref() == Some("https");
-        let identity = self.peer_identity.as_ref();
+        let https = self.head.scheme.as_deref() == Some("https");
+        let identity = self.head.peer_identity.as_ref();
         self.extensions.publish(|map| {
             insert_connect_info(
                 map,
@@ -913,7 +846,7 @@ impl<T> Request<T> {
             authority,
             scheme: if https { "https" } else { "http" },
             channel_user_agent: user_agent,
-            user_agent: &mut self.user_agent,
+            user_agent: &mut self.head.user_agent,
             limits: config.limits(),
             rpc_timeout: config.rpc_timeout(),
             waits_for_ready: config.waits_for_ready(),
@@ -923,10 +856,10 @@ impl<T> Request<T> {
             concurrent_rpc_limit: config.concurrent_rpc_limit(),
             stream_buffer_size: config.stream_buffer_size(),
             send_buffer_size: config.send_buffer_size(),
-            metadata: &mut self.metadata,
-            timeout: &mut self.timeout,
-            wait_for_ready: &mut self.wait_for_ready,
-            compress: &mut self.compress,
+            metadata: &mut self.head.metadata,
+            timeout: &mut self.head.timeout,
+            wait_for_ready: &mut self.head.wait_for_ready,
+            compress: &mut self.head.compress,
             extensions: self.extensions.get_mut(),
             connected: false,
         }
@@ -1261,7 +1194,7 @@ impl<T: fmt::Debug> fmt::Debug for Request<T> {
         } else {
             &"[REDACTED]"
         };
-        let config = self.diagnostic_config.as_ref();
+        let config = self.head.diagnostic_config.as_ref();
         let authority = self
             .authority()
             .map(|value| diagnostic_identity(value, config));
@@ -1283,14 +1216,15 @@ impl<T: fmt::Debug> fmt::Debug for Request<T> {
             .map(|value| diagnostic_identity(value, config));
         f.debug_struct("Request")
             .field("message", message_display)
-            .field("metadata", &self.metadata)
-            .field("timeout", &self.timeout)
-            .field("deadline", &self.deadline)
-            .field("compress", &self.compress)
-            .field("compressed", &self.compressed)
+            .field("metadata", &self.head.metadata)
+            .field("timeout", &self.head.timeout)
+            .field("deadline", &self.head.deadline)
+            .field("compress", &self.head.compress)
+            .field("compressed", &self.head.compressed)
             .field(
                 "remote_addr",
                 &self
+                    .head
                     .remote_addr
                     .as_ref()
                     .map(|value| diagnostic_debug_value(value, config)),
@@ -1298,6 +1232,7 @@ impl<T: fmt::Debug> fmt::Debug for Request<T> {
             .field(
                 "local_addr",
                 &self
+                    .head
                     .local_addr
                     .as_ref()
                     .map(|value| diagnostic_debug_value(value, config)),
@@ -1305,6 +1240,7 @@ impl<T: fmt::Debug> fmt::Debug for Request<T> {
             .field(
                 "peer_identity",
                 &self
+                    .head
                     .peer_identity
                     .as_ref()
                     .map(|value| diagnostic_debug_value(value, config)),
@@ -1312,6 +1248,7 @@ impl<T: fmt::Debug> fmt::Debug for Request<T> {
             .field(
                 "peer_cred",
                 &self
+                    .head
                     .peer_cred
                     .as_ref()
                     .map(|value| diagnostic_debug_value(value, config)),
@@ -1321,16 +1258,16 @@ impl<T: fmt::Debug> fmt::Debug for Request<T> {
             .field("path", &path)
             .field("service", &service)
             .field("method", &method)
-            .field("wait_for_ready", &self.wait_for_ready)
-            .field("limits", &self.limits)
-            .field("peer_timeout", &self.peer_timeout)
-            .field("rpc_timeout", &self.rpc_timeout)
-            .field("accepts_gzip", &self.accepts_gzip)
-            .field("compresses_outbound", &self.compresses_outbound)
-            .field("gzip_level", &self.gzip_level)
-            .field("accepts_compressed", &self.accepts_compressed)
-            .field("concurrent_rpc_limit", &self.concurrent_rpc_limit)
-            .field("send_buffer_size", &self.send_buffer_size)
+            .field("wait_for_ready", &self.head.wait_for_ready)
+            .field("limits", &self.head.limits)
+            .field("peer_timeout", &self.head.peer_timeout)
+            .field("rpc_timeout", &self.head.rpc_timeout)
+            .field("accepts_gzip", &self.head.accepts_gzip)
+            .field("compresses_outbound", &self.head.compresses_outbound)
+            .field("gzip_level", &self.head.gzip_level)
+            .field("accepts_compressed", &self.head.accepts_compressed)
+            .field("concurrent_rpc_limit", &self.head.concurrent_rpc_limit)
+            .field("send_buffer_size", &self.head.send_buffer_size)
             .field("encoding", &encoding)
             .field("cancelled", &self.is_cancelled())
             .field("extensions", &self.extensions.len())
@@ -1358,45 +1295,20 @@ impl<T: fmt::Debug> fmt::Debug for Request<T> {
 /// ```
 #[derive(Clone)]
 pub struct Parts {
-    metadata: Metadata,
-    timeout: Option<Duration>,
-    compress: Option<bool>,
-    compressed: bool,
-    remote_addr: Option<SocketAddr>,
-    local_addr: Option<SocketAddr>,
-    peer_identity: Option<PeerIdentity>,
-    peer_cred: Option<PeerCred>,
-    authority: Option<HttpStr>,
-    scheme: Option<HttpStr>,
-    path: Option<HttpStr>,
-    deadline: Option<tokio::time::Instant>,
-    wait_for_ready: Option<bool>,
-    limits: Option<MessageLimits>,
-    peer_timeout: Option<Duration>,
-    rpc_timeout: Option<Duration>,
-    accepts_gzip: bool,
-    compresses_outbound: bool,
-    gzip_level: u32,
-    accepts_compressed: bool,
-    concurrent_rpc_limit: Option<usize>,
-    send_buffer_size: usize,
-    encoding: Option<String>,
-    cancel: Option<Arc<crate::server::drain::CancelFlag>>,
+    head: RequestHead,
     extensions: http::Extensions,
-    user_agent: Option<http::HeaderValue>,
-    diagnostic_config: Option<crate::telemetry::DiagnosticConfig>,
 }
 
 impl Parts {
     /// Initial request metadata.
     #[must_use]
     pub fn metadata(&self) -> &Metadata {
-        &self.metadata
+        &self.head.metadata
     }
 
     /// Edit the initial request metadata.
     pub fn metadata_mut(&mut self) -> &mut Metadata {
-        &mut self.metadata
+        &mut self.head.metadata
     }
 
     /// Set the diagnostic policy for these parts and any rebuilt request.
@@ -1404,21 +1316,21 @@ impl Parts {
         &mut self,
         config: crate::telemetry::DiagnosticConfig,
     ) -> &mut Self {
-        self.diagnostic_config = Some(config);
+        self.head.diagnostic_config = Some(config);
         self
     }
 
     /// Builder form of [`Self::set_diagnostic_config`].
     #[must_use]
     pub fn with_diagnostic_config(mut self, config: crate::telemetry::DiagnosticConfig) -> Self {
-        self.diagnostic_config = Some(config);
+        self.head.diagnostic_config = Some(config);
         self
     }
 
     /// The diagnostic configuration, if set.
     #[must_use]
     pub fn diagnostic_config(&self) -> Option<&crate::telemetry::DiagnosticConfig> {
-        self.diagnostic_config.as_ref()
+        self.head.diagnostic_config.as_ref()
     }
 
     /// Build a server telemetry context from the request metadata and labels.
@@ -1428,8 +1340,9 @@ impl Parts {
         let authority = self.authority();
         let labels =
             crate::telemetry::CallLabels::new(path, authority, crate::telemetry::CallRole::Server);
-        let mut ctx = crate::telemetry::TelemetryContext::new(labels).with_metadata(&self.metadata);
-        if let Some(config) = &self.diagnostic_config {
+        let mut ctx =
+            crate::telemetry::TelemetryContext::new(labels).with_metadata(&self.head.metadata);
+        if let Some(config) = &self.head.diagnostic_config {
             ctx = ctx.with_config(config.clone());
         }
         ctx
@@ -1438,99 +1351,100 @@ impl Parts {
     /// The relative timeout. See [`Request::timeout`].
     #[must_use]
     pub fn timeout(&self) -> Option<Duration> {
-        self.timeout
+        self.head.timeout
     }
 
     /// Set a relative timeout without changing the server's deadline.
     pub fn set_timeout(&mut self, timeout: Duration) {
-        self.timeout = Some(timeout);
+        self.head.timeout = Some(timeout);
     }
 
     /// Clear the relative timeout. Client defaults can still apply.
     pub fn clear_timeout(&mut self) {
-        self.timeout = None;
+        self.head.timeout = None;
     }
 
     /// The absolute deadline enforced by the server, if any.
     #[must_use]
     pub fn deadline(&self) -> Option<tokio::time::Instant> {
-        self.deadline
+        self.head.deadline
     }
 
     /// The outbound compression setting, or `false` when unset.
     #[must_use]
     pub fn compress(&self) -> bool {
-        self.compress.unwrap_or(false)
+        self.head.compress.unwrap_or(false)
     }
 
     /// Whether the request includes a compression setting.
     #[must_use]
     pub fn compress_is_set(&self) -> bool {
-        self.compress.is_some()
+        self.head.compress.is_some()
     }
 
     /// Enable or disable compression of outgoing request messages.
     pub fn set_compress(&mut self, compress: bool) {
-        self.compress = Some(compress);
+        self.head.compress = Some(compress);
     }
 
     /// Remove the request's compression override.
     pub fn clear_compress(&mut self) {
-        self.compress = None;
+        self.head.compress = None;
     }
 
     /// Whether the received request message was compressed.
     /// See [`Request::compressed`] for streaming inputs.
     #[must_use]
     pub fn compressed(&self) -> bool {
-        self.compressed
+        self.head.compressed
     }
 
     /// The wait-for-ready setting, or `false` when unset.
     #[must_use]
     pub fn wait_for_ready(&self) -> bool {
-        self.wait_for_ready.unwrap_or(false)
+        self.head.wait_for_ready.unwrap_or(false)
     }
 
     /// Whether the request includes a wait-for-ready setting.
     #[must_use]
     pub fn wait_for_ready_is_set(&self) -> bool {
-        self.wait_for_ready.is_some()
+        self.head.wait_for_ready.is_some()
     }
 
     /// Choose whether to wait for a connection. See [`Request::set_wait_for_ready`].
     pub fn set_wait_for_ready(&mut self, wait: bool) {
-        self.wait_for_ready = Some(wait);
+        self.head.wait_for_ready = Some(wait);
     }
 
     /// Remove the wait-for-ready override.
     pub fn clear_wait_for_ready(&mut self) {
-        self.wait_for_ready = None;
+        self.head.wait_for_ready = None;
     }
 
     /// The full per-call `user-agent` override, if set and visible as text.
     #[must_use]
     pub fn user_agent(&self) -> Option<&str> {
-        self.user_agent
+        self.head
+            .user_agent
             .as_ref()
             .and_then(|value| value.to_str().ok())
     }
 
     /// Set a `user-agent` prefix. See [`Request::set_user_agent`] for validation.
     pub fn set_user_agent(&mut self, prefix: impl AsRef<str>) -> Result<(), Status> {
-        self.user_agent = Some(crate::wire::user_agent_value(prefix.as_ref())?);
+        self.head.user_agent = Some(crate::wire::user_agent_value(prefix.as_ref())?);
         Ok(())
     }
 
     /// Whether the request overrides the channel's `user-agent`.
     #[must_use]
     pub fn user_agent_is_set(&self) -> bool {
-        self.user_agent.is_some()
+        self.head.user_agent.is_some()
     }
 
     /// Restore the channel's `user-agent`.
     pub fn clear_user_agent(&mut self) {
-        self.user_agent = None;
+        self.head.user_agent = None;
     }
 
     /// Local typed values from [`Request::extensions`].
@@ -1547,133 +1461,136 @@ impl Parts {
     /// The remote socket address, if available.
     #[must_use]
     pub fn remote_addr(&self) -> Option<SocketAddr> {
-        self.remote_addr
+        self.head.remote_addr
     }
 
     /// The server's local socket address, if available.
     #[must_use]
     pub fn local_addr(&self) -> Option<SocketAddr> {
-        self.local_addr
+        self.head.local_addr
     }
 
     /// The client certificate chain, if supplied by the transport.
     #[must_use]
     pub fn peer_identity(&self) -> Option<&PeerIdentity> {
-        self.peer_identity.as_ref()
+        self.head.peer_identity.as_ref()
     }
 
     /// Unix peer credentials, if available.
     #[must_use]
     pub fn peer_cred(&self) -> Option<PeerCred> {
-        self.peer_cred
+        self.head.peer_cred
     }
 
     /// The client's original `grpc-timeout`, if supplied.
     #[must_use]
     pub fn peer_timeout(&self) -> Option<Duration> {
-        self.peer_timeout
+        self.head.peer_timeout
     }
 
     /// The configured server timeout, if any.
     #[must_use]
     pub fn rpc_timeout(&self) -> Option<Duration> {
-        self.rpc_timeout
+        self.head.rpc_timeout
     }
 
     /// Whether the client advertised support for gzip responses.
     #[must_use]
     pub fn accepts_gzip(&self) -> bool {
-        self.accepts_gzip
+        self.head.accepts_gzip
     }
 
     /// Whether the server enables response compression by default.
     #[must_use]
     pub fn compresses_outbound(&self) -> bool {
-        self.compresses_outbound
+        self.head.compresses_outbound
     }
 
     /// The server's gzip compression level.
     #[must_use]
     pub fn gzip_level(&self) -> u32 {
-        self.gzip_level
+        self.head.gzip_level
     }
 
     /// Whether the server accepts compressed requests.
     #[must_use]
     pub fn accepts_compressed(&self) -> bool {
-        self.accepts_compressed
+        self.head.accepts_compressed
     }
 
     /// The server's concurrent RPC limit, if configured.
     #[must_use]
     pub fn concurrent_rpc_limit(&self) -> Option<usize> {
-        self.concurrent_rpc_limit
+        self.head.concurrent_rpc_limit
     }
 
     /// The server's HTTP/2 send buffer threshold in bytes.
     #[must_use]
     pub fn send_buffer_size(&self) -> usize {
-        self.send_buffer_size
+        self.head.send_buffer_size
     }
 
     /// The incoming `grpc-encoding`, or `None` for identity or a local request.
     #[must_use]
     pub fn encoding(&self) -> Option<&str> {
-        self.encoding.as_deref()
+        self.head.encoding.as_deref()
     }
 
     /// Whether the server RPC was cancelled or finished.
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
-        self.cancel.as_ref().is_some_and(|flag| flag.is_cancelled())
+        self.head
+            .cancel
+            .as_ref()
+            .is_some_and(|flag| flag.is_cancelled())
     }
 
     /// Wait for the RPC to end. See [`Request::cancelled`] for timing.
     #[must_use = "cancelled does nothing unless awaited"]
     pub fn cancelled(&self) -> impl Future<Output = ()> + Send + 'static + use<> {
-        crate::server::drain::wait_cancel(self.cancel.clone())
+        crate::server::drain::wait_cancel(self.head.cancel.clone())
     }
 
     /// The incoming HTTP/2 `:authority`, if supplied.
     #[must_use]
     pub fn authority(&self) -> Option<&str> {
-        self.authority.as_deref()
+        self.head.authority.as_deref()
     }
 
     /// The incoming scheme. See [`Request::scheme`] before trusting this value.
     #[must_use]
     pub fn scheme(&self) -> Option<&str> {
-        self.scheme.as_deref()
+        self.head.scheme.as_deref()
     }
 
     /// The incoming gRPC method path, if present.
     #[must_use]
     pub fn path(&self) -> Option<&str> {
-        self.path.as_deref()
+        self.head.path.as_deref()
     }
 
     /// The service name from [`Request::service`].
     #[must_use]
     pub fn service(&self) -> Option<&str> {
-        self.path.as_deref().map(|p| split_path(p).0)
+        self.head.path.as_deref().map(|p| split_path(p).0)
     }
 
     /// The method name from [`Request::method`].
     #[must_use]
     pub fn method(&self) -> Option<&str> {
-        self.path.as_deref().map(|p| split_path(p).1)
+        self.head.path.as_deref().map(|p| split_path(p).1)
     }
 
     /// The server's message limits for the call, if available.
     #[must_use]
     pub fn limits(&self) -> Option<MessageLimits> {
-        self.limits
+        self.head.limits
     }
 }
 
 impl fmt::Debug for Parts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let config = self.diagnostic_config.as_ref();
+        let config = self.head.diagnostic_config.as_ref();
         let authority = self
             .authority()
             .map(|value| diagnostic_identity(value, config));
@@ -1694,14 +1611,15 @@ impl fmt::Debug for Parts {
             .user_agent()
             .map(|value| diagnostic_identity(value, config));
         f.debug_struct("Parts")
-            .field("metadata", &self.metadata)
-            .field("timeout", &self.timeout)
-            .field("deadline", &self.deadline)
-            .field("compress", &self.compress)
-            .field("compressed", &self.compressed)
+            .field("metadata", &self.head.metadata)
+            .field("timeout", &self.head.timeout)
+            .field("deadline", &self.head.deadline)
+            .field("compress", &self.head.compress)
+            .field("compressed", &self.head.compressed)
             .field(
                 "remote_addr",
                 &self
+                    .head
                     .remote_addr
                     .as_ref()
                     .map(|value| diagnostic_debug_value(value, config)),
@@ -1709,6 +1627,7 @@ impl fmt::Debug for Parts {
             .field(
                 "local_addr",
                 &self
+                    .head
                     .local_addr
                     .as_ref()
                     .map(|value| diagnostic_debug_value(value, config)),
@@ -1716,6 +1635,7 @@ impl fmt::Debug for Parts {
             .field(
                 "peer_identity",
                 &self
+                    .head
                     .peer_identity
                     .as_ref()
                     .map(|value| diagnostic_debug_value(value, config)),
@@ -1723,6 +1643,7 @@ impl fmt::Debug for Parts {
             .field(
                 "peer_cred",
                 &self
+                    .head
                     .peer_cred
                     .as_ref()
                     .map(|value| diagnostic_debug_value(value, config)),
@@ -1732,22 +1653,46 @@ impl fmt::Debug for Parts {
             .field("path", &path)
             .field("service", &service)
             .field("method", &method)
-            .field("wait_for_ready", &self.wait_for_ready)
-            .field("limits", &self.limits)
-            .field("peer_timeout", &self.peer_timeout)
-            .field("rpc_timeout", &self.rpc_timeout)
-            .field("accepts_gzip", &self.accepts_gzip)
-            .field("compresses_outbound", &self.compresses_outbound)
-            .field("gzip_level", &self.gzip_level)
-            .field("accepts_compressed", &self.accepts_compressed)
-            .field("concurrent_rpc_limit", &self.concurrent_rpc_limit)
-            .field("send_buffer_size", &self.send_buffer_size)
+            .field("wait_for_ready", &self.head.wait_for_ready)
+            .field("limits", &self.head.limits)
+            .field("peer_timeout", &self.head.peer_timeout)
+            .field("rpc_timeout", &self.head.rpc_timeout)
+            .field("accepts_gzip", &self.head.accepts_gzip)
+            .field("compresses_outbound", &self.head.compresses_outbound)
+            .field("gzip_level", &self.head.gzip_level)
+            .field("accepts_compressed", &self.head.accepts_compressed)
+            .field("concurrent_rpc_limit", &self.head.concurrent_rpc_limit)
+            .field("send_buffer_size", &self.head.send_buffer_size)
             .field("encoding", &encoding)
             .field("cancelled", &self.is_cancelled())
             .field("extensions", &self.extensions.len())
             .field("user_agent", &user_agent)
             .finish_non_exhaustive()
     }
+}
+
+/// Metadata carried on both local and received responses.
+#[derive(Clone)]
+struct ResponseHead {
+    metadata: Metadata,
+    trailers: Metadata,
+    compress: Option<bool>,
+    encoding: Option<String>,
+    path: Option<HttpStr>,
+    extensions: http::Extensions,
+    diagnostic_config: Option<crate::telemetry::DiagnosticConfig>,
+}
+
+/// Settings observed by the server response interceptor and any retained parts.
+#[derive(Clone, Copy)]
+pub(crate) struct ResponsePolicy {
+    pub(crate) wire: crate::config::Wire,
+    pub(crate) compresses_outbound: bool,
+    pub(crate) accepts_gzip: bool,
+    pub(crate) deadline: Option<tokio::time::Instant>,
+    pub(crate) timeout: Option<Duration>,
+    pub(crate) peer_timeout: Option<Duration>,
+    pub(crate) rpc_timeout: Option<Duration>,
 }
 
 /// A successful RPC reply with initial metadata and trailers.
@@ -1773,50 +1718,39 @@ impl fmt::Debug for Parts {
 #[derive(Clone)]
 pub struct Response<T> {
     message: T,
-    metadata: Metadata,
-    trailers: Metadata,
-    compress: Option<bool>,
-    encoding: Option<String>,
-    path: Option<Cow<'static, str>>,
-    gzip_level: u32,
-    compresses_outbound: bool,
-    accepts_gzip: bool,
-    accepts_compressed: bool,
-    deadline: Option<tokio::time::Instant>,
-    timeout: Option<Duration>,
-    peer_timeout: Option<Duration>,
-    rpc_timeout: Option<Duration>,
-    limits: Option<MessageLimits>,
-    send_buffer_size: Option<usize>,
-    extensions: http::Extensions,
+    head: ResponseHead,
+    // Only a response rebuilt from captured interceptor parts keeps the
+    // policy. Ordinary replies never allocate it.
+    policy: Option<Box<ResponsePolicy>>,
     diagnostic_payload: bool,
-    diagnostic_config: Option<crate::telemetry::DiagnosticConfig>,
 }
 
 impl<T> Response<T> {
     /// Wrap a message with empty metadata and trailers.
     #[must_use]
     pub fn new(message: T) -> Self {
+        Self::from_headers(message, Metadata::new(), Metadata::new(), None)
+    }
+
+    fn from_headers(
+        message: T,
+        metadata: Metadata,
+        trailers: Metadata,
+        compress: Option<bool>,
+    ) -> Self {
         Self {
             message,
-            metadata: Metadata::new(),
-            trailers: Metadata::new(),
-            compress: None,
-            encoding: None,
-            path: None,
-            gzip_level: crate::config::DEFAULT_GZIP_COMPRESSION_LEVEL,
-            compresses_outbound: false,
-            accepts_gzip: false,
-            accepts_compressed: false,
-            deadline: None,
-            timeout: None,
-            peer_timeout: None,
-            rpc_timeout: None,
-            limits: None,
-            send_buffer_size: None,
-            extensions: http::Extensions::new(),
+            head: ResponseHead {
+                metadata,
+                trailers,
+                compress,
+                encoding: None,
+                path: None,
+                extensions: http::Extensions::new(),
+                diagnostic_config: None,
+            },
+            policy: None,
             diagnostic_payload: false,
-            diagnostic_config: None,
         }
     }
 
@@ -1835,23 +1769,8 @@ impl<T> Response<T> {
         (
             self.message,
             ResponseParts {
-                metadata: self.metadata,
-                trailers: self.trailers,
-                compress: self.compress,
-                encoding: self.encoding,
-                path: self.path,
-                gzip_level: self.gzip_level,
-                compresses_outbound: self.compresses_outbound,
-                accepts_gzip: self.accepts_gzip,
-                accepts_compressed: self.accepts_compressed,
-                deadline: self.deadline,
-                timeout: self.timeout,
-                peer_timeout: self.peer_timeout,
-                rpc_timeout: self.rpc_timeout,
-                limits: self.limits,
-                send_buffer_size: self.send_buffer_size,
-                extensions: self.extensions,
-                diagnostic_config: self.diagnostic_config,
+                head: self.head,
+                policy: self.policy.map(|policy| *policy),
             },
         )
     }
@@ -1861,24 +1780,9 @@ impl<T> Response<T> {
     pub fn from_message_and_parts(message: T, parts: ResponseParts) -> Self {
         Self {
             message,
-            metadata: parts.metadata,
-            trailers: parts.trailers,
-            compress: parts.compress,
-            encoding: parts.encoding,
-            path: parts.path,
-            gzip_level: parts.gzip_level,
-            compresses_outbound: parts.compresses_outbound,
-            accepts_gzip: parts.accepts_gzip,
-            accepts_compressed: parts.accepts_compressed,
-            deadline: parts.deadline,
-            timeout: parts.timeout,
-            peer_timeout: parts.peer_timeout,
-            rpc_timeout: parts.rpc_timeout,
-            limits: parts.limits,
-            send_buffer_size: parts.send_buffer_size,
-            extensions: parts.extensions,
+            head: parts.head,
+            policy: parts.policy.map(Box::new),
             diagnostic_payload: false,
-            diagnostic_config: parts.diagnostic_config,
         }
     }
 
@@ -1899,19 +1803,23 @@ impl<T> Response<T> {
     /// flag resets to its default.
     #[must_use]
     pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Response<U> {
-        let (message, parts) = self.into_message_and_parts();
-        Response::from_message_and_parts(f(message), parts)
+        Response {
+            message: f(self.message),
+            head: self.head,
+            policy: self.policy,
+            diagnostic_payload: false,
+        }
     }
 
     /// Initial response metadata, sent before the message.
     #[must_use]
     pub fn metadata(&self) -> &Metadata {
-        &self.metadata
+        &self.head.metadata
     }
 
     /// Edit the initial response metadata.
     pub fn metadata_mut(&mut self) -> &mut Metadata {
-        &mut self.metadata
+        &mut self.head.metadata
     }
 
     /// Custom trailers sent with the final successful status.
@@ -1921,12 +1829,12 @@ impl<T> Response<T> {
     /// Binary trailers stay separate from the initial headers.
     #[must_use]
     pub fn trailers(&self) -> &Metadata {
-        &self.trailers
+        &self.head.trailers
     }
 
     /// Edit the trailers sent on success. For errors use [`Status::metadata_mut`].
     pub fn trailers_mut(&mut self) -> &mut Metadata {
-        &mut self.trailers
+        &mut self.head.trailers
     }
 
     /// Allow [`fmt::Debug`] to show the payload. It is redacted by default.
@@ -1950,21 +1858,21 @@ impl<T> Response<T> {
         &mut self,
         config: crate::telemetry::DiagnosticConfig,
     ) -> &mut Self {
-        self.diagnostic_config = Some(config);
+        self.head.diagnostic_config = Some(config);
         self
     }
 
     /// Builder form of [`Self::set_diagnostic_config`].
     #[must_use]
     pub fn with_diagnostic_config(mut self, config: crate::telemetry::DiagnosticConfig) -> Self {
-        self.diagnostic_config = Some(config);
+        self.head.diagnostic_config = Some(config);
         self
     }
 
     /// Whether [`fmt::Debug`] may display the payload.
     #[must_use]
     pub fn is_diagnostic_payload_allowed(&self) -> bool {
-        if let Some(config) = &self.diagnostic_config {
+        if let Some(config) = &self.head.diagnostic_config {
             config.is_payload_allowed()
         } else {
             self.diagnostic_payload
@@ -1979,12 +1887,12 @@ impl<T> Response<T> {
     /// adds them.
     #[must_use]
     pub fn extensions(&self) -> &http::Extensions {
-        &self.extensions
+        &self.head.extensions
     }
 
     /// Edit the response's local extensions.
     pub fn extensions_mut(&mut self) -> &mut http::Extensions {
-        &mut self.extensions
+        &mut self.head.extensions
     }
 
     /// Choose whether to compress the reply. An explicit `false` overrides
@@ -1996,12 +1904,12 @@ impl<T> Response<T> {
     /// [`crate::StreamSender::send_compressed`] for selected messages.
     /// Ordinary [`crate::StreamSender::send`] follows the server default.
     pub fn set_compress(&mut self, compress: bool) {
-        self.compress = Some(compress);
+        self.head.compress = Some(compress);
     }
 
     /// Remove the compression override so the server default can apply.
     pub fn clear_compress(&mut self) {
-        self.compress = None;
+        self.head.compress = None;
     }
 
     /// The requested compression setting, or `false` when unset.
@@ -2009,14 +1917,14 @@ impl<T> Response<T> {
     /// On received replies this returns [`Self::compressed`].
     #[must_use]
     pub fn compress(&self) -> bool {
-        self.compress.unwrap_or(false)
+        self.head.compress.unwrap_or(false)
     }
 
     /// Whether a compression setting or received flag is present, including
     /// an explicit `false`.
     #[must_use]
     pub fn compress_is_set(&self) -> bool {
-        self.compress.is_some()
+        self.head.compress.is_some()
     }
 
     /// Whether the received response message was compressed.
@@ -2025,7 +1933,7 @@ impl<T> Response<T> {
     /// built, this reports the [requested setting](Self::compress).
     #[must_use]
     pub fn compressed(&self) -> bool {
-        self.compress.unwrap_or(false)
+        self.head.compress.unwrap_or(false)
     }
 
     /// The `grpc-encoding` advertised on a received reply.
@@ -2034,7 +1942,7 @@ impl<T> Response<T> {
     /// messages can still be uncompressed when an encoding is present.
     #[must_use]
     pub fn encoding(&self) -> Option<&str> {
-        self.encoding.as_deref()
+        self.head.encoding.as_deref()
     }
 
     /// The gRPC method path, such as `/helloworld.Greeter/SayHello`.
@@ -2043,41 +1951,23 @@ impl<T> Response<T> {
     /// path. A newly built response has none.
     #[must_use]
     pub fn path(&self) -> Option<&str> {
-        self.path.as_deref()
+        self.head.path.as_deref()
     }
 
     /// The service name in [`Self::path`]. See [`Request::service`].
     #[must_use]
     pub fn service(&self) -> Option<&str> {
-        self.path.as_deref().map(|p| split_path(p).0)
+        self.head.path.as_deref().map(|p| split_path(p).0)
     }
 
     /// The method name in [`Self::path`]. See [`Request::method`].
     #[must_use]
     pub fn method(&self) -> Option<&str> {
-        self.path.as_deref().map(|p| split_path(p).1)
-    }
-
-    #[allow(
-        dead_code,
-        reason = "unit tests chain this; RPC stamping uses apply_outbound"
-    )]
-    pub(crate) fn with_path(mut self, path: Option<String>) -> Self {
-        self.path = path.map(Cow::Owned);
-        self
+        self.head.path.as_deref().map(|p| split_path(p).1)
     }
 
     pub(crate) fn with_static_path(mut self, path: &'static str) -> Self {
-        self.path = Some(Cow::Borrowed(path));
-        self
-    }
-
-    #[allow(
-        dead_code,
-        reason = "unit tests chain this; RPC stamping uses apply_outbound"
-    )]
-    pub(crate) fn with_gzip_level(mut self, gzip_level: u32) -> Self {
-        self.gzip_level = gzip_level;
+        self.head.path = Some(Cow::Borrowed(path));
         self
     }
 
@@ -2085,61 +1975,29 @@ impl<T> Response<T> {
     /// received responses use [`crate::DEFAULT_GZIP_COMPRESSION_LEVEL`].
     #[must_use]
     pub fn gzip_level(&self) -> u32 {
-        self.gzip_level
-    }
-
-    #[allow(
-        dead_code,
-        reason = "unit tests chain this; RPC stamping uses apply_outbound"
-    )]
-    pub(crate) fn with_compresses_outbound(mut self, compresses_outbound: bool) -> Self {
-        self.compresses_outbound = compresses_outbound;
-        self
+        self.policy
+            .as_ref()
+            .map_or(crate::config::DEFAULT_GZIP_COMPRESSION_LEVEL, |p| {
+                p.wire.gzip_level
+            })
     }
 
     /// Whether the server enables compression by default.
     #[must_use]
     pub fn compresses_outbound(&self) -> bool {
-        self.compresses_outbound
-    }
-
-    #[allow(
-        dead_code,
-        reason = "unit tests chain this; RPC stamping uses apply_outbound"
-    )]
-    pub(crate) fn with_accepts_gzip(mut self, accepts_gzip: bool) -> Self {
-        self.accepts_gzip = accepts_gzip;
-        self
+        self.policy.as_ref().is_some_and(|p| p.compresses_outbound)
     }
 
     /// Whether the client advertised support for gzip responses.
     #[must_use]
     pub fn accepts_gzip(&self) -> bool {
-        self.accepts_gzip
-    }
-
-    #[allow(
-        dead_code,
-        reason = "unit tests chain this; RPC stamping uses apply_outbound"
-    )]
-    pub(crate) fn with_accepts_compressed(mut self, accepts_compressed: bool) -> Self {
-        self.accepts_compressed = accepts_compressed;
-        self
+        self.policy.as_ref().is_some_and(|p| p.accepts_gzip)
     }
 
     /// Whether the server accepts compressed requests.
     #[must_use]
     pub fn accepts_compressed(&self) -> bool {
-        self.accepts_compressed
-    }
-
-    #[allow(
-        dead_code,
-        reason = "unit tests chain this; RPC stamping uses apply_outbound"
-    )]
-    pub(crate) fn with_deadline(mut self, deadline: Option<tokio::time::Instant>) -> Self {
-        self.deadline = deadline;
-        self
+        self.policy.as_ref().is_some_and(|p| p.wire.accept_gzip)
     }
 
     /// The server's absolute deadline, if any, while intercepting the reply.
@@ -2148,141 +2006,65 @@ impl<T> Response<T> {
     /// have no server deadline.
     #[must_use]
     pub fn deadline(&self) -> Option<tokio::time::Instant> {
-        self.deadline
-    }
-
-    #[allow(
-        dead_code,
-        reason = "unit tests chain this; RPC stamping uses apply_outbound"
-    )]
-    pub(crate) fn with_timeout(mut self, timeout: Option<Duration>) -> Self {
-        self.timeout = timeout;
-        self
+        self.policy.as_ref().and_then(|p| p.deadline)
     }
 
     /// The server's effective timeout at dispatch, if any. Use
     /// [`Self::deadline`] to compute the time remaining during a write.
     #[must_use]
     pub fn timeout(&self) -> Option<Duration> {
-        self.timeout
-    }
-
-    #[allow(
-        dead_code,
-        reason = "unit tests chain this; RPC stamping uses apply_outbound"
-    )]
-    pub(crate) fn with_peer_timeout(mut self, peer_timeout: Option<Duration>) -> Self {
-        self.peer_timeout = peer_timeout;
-        self
+        self.policy.as_ref().and_then(|p| p.timeout)
     }
 
     /// The client's original `grpc-timeout`, if supplied.
     #[must_use]
     pub fn peer_timeout(&self) -> Option<Duration> {
-        self.peer_timeout
-    }
-
-    #[allow(
-        dead_code,
-        reason = "unit tests chain this; RPC stamping uses apply_outbound"
-    )]
-    pub(crate) fn with_rpc_timeout(mut self, rpc_timeout: Option<Duration>) -> Self {
-        self.rpc_timeout = rpc_timeout;
-        self
+        self.policy.as_ref().and_then(|p| p.peer_timeout)
     }
 
     /// The configured server timeout, before any client or interceptor limits.
     #[must_use]
     pub fn rpc_timeout(&self) -> Option<Duration> {
-        self.rpc_timeout
-    }
-
-    #[allow(
-        dead_code,
-        reason = "unit tests chain this; RPC stamping uses apply_outbound"
-    )]
-    pub(crate) fn with_limits(mut self, limits: Option<MessageLimits>) -> Self {
-        self.limits = limits;
-        self
+        self.policy.as_ref().and_then(|p| p.rpc_timeout)
     }
 
     /// Server message limits during response interception, otherwise `None`.
     #[must_use]
     pub fn limits(&self) -> Option<MessageLimits> {
-        self.limits
+        self.policy.as_ref().map(|p| p.wire.limits)
     }
 
-    #[allow(
-        dead_code,
-        reason = "unit tests chain this; RPC stamping uses apply_outbound"
-    )]
-    pub(crate) fn with_send_buffer_size(mut self, send_buffer_size: Option<usize>) -> Self {
-        self.send_buffer_size = send_buffer_size;
-        self
-    }
-
-    /// Attach the server's call settings before invoking the response interceptor.
-    #[inline]
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "stamp the existing outbound overlays in place without moving response maps"
-    )]
-    pub(crate) fn apply_outbound(
-        &mut self,
+    /// Keep the server policy on the stack while the hook runs. Only the
+    /// message and mutable headers are needed to write the response.
+    pub(crate) fn intercept_server(
+        mut self,
+        hook: &dyn crate::ResponseInterceptor,
         path: Option<HttpStr>,
-        gzip_level: u32,
-        compresses_outbound: bool,
-        accepts_gzip: bool,
-        accepts_compressed: bool,
-        deadline: Option<tokio::time::Instant>,
-        timeout: Option<Duration>,
-        peer_timeout: Option<Duration>,
-        rpc_timeout: Option<Duration>,
-        limits: Option<MessageLimits>,
-        send_buffer_size: Option<usize>,
-    ) {
-        self.path = path;
-        self.gzip_level = gzip_level;
-        self.compresses_outbound = compresses_outbound;
-        self.accepts_gzip = accepts_gzip;
-        self.accepts_compressed = accepts_compressed;
-        self.deadline = deadline;
-        self.timeout = timeout;
-        self.peer_timeout = peer_timeout;
-        self.rpc_timeout = rpc_timeout;
-        self.limits = limits;
-        self.send_buffer_size = send_buffer_size;
+        policy: ResponsePolicy,
+    ) -> Result<Self, Status> {
+        self.head.path = path;
+        let mut parts = ResponseParts {
+            head: self.head,
+            policy: Some(policy),
+        };
+        hook.intercept(&mut parts)?;
+        Ok(Self {
+            message: self.message,
+            head: parts.head,
+            policy: None,
+            diagnostic_payload: false,
+        })
     }
 
     /// The server's HTTP/2 send buffer threshold in bytes during response
     /// interception, otherwise `None`.
     #[must_use]
     pub fn send_buffer_size(&self) -> Option<usize> {
-        self.send_buffer_size
+        self.policy.as_ref().map(|p| p.wire.send_buffer)
     }
 
     pub(crate) fn from_parts(message: T, metadata: Metadata, trailers: Metadata) -> Self {
-        Self {
-            message,
-            metadata,
-            trailers,
-            compress: Some(false),
-            encoding: None,
-            path: None,
-            gzip_level: crate::config::DEFAULT_GZIP_COMPRESSION_LEVEL,
-            compresses_outbound: false,
-            accepts_gzip: false,
-            accepts_compressed: false,
-            deadline: None,
-            timeout: None,
-            peer_timeout: None,
-            rpc_timeout: None,
-            limits: None,
-            send_buffer_size: None,
-            extensions: http::Extensions::new(),
-            diagnostic_payload: false,
-            diagnostic_config: None,
-        }
+        Self::from_parts_compress(message, metadata, trailers, false)
     }
 
     pub(crate) fn from_parts_compress(
@@ -2291,37 +2073,21 @@ impl<T> Response<T> {
         trailers: Metadata,
         compress: bool,
     ) -> Self {
-        Self {
-            message,
-            metadata,
-            trailers,
-            compress: Some(compress),
-            encoding: None,
-            path: None,
-            gzip_level: crate::config::DEFAULT_GZIP_COMPRESSION_LEVEL,
-            compresses_outbound: false,
-            accepts_gzip: false,
-            accepts_compressed: false,
-            deadline: None,
-            timeout: None,
-            peer_timeout: None,
-            rpc_timeout: None,
-            limits: None,
-            send_buffer_size: None,
-            extensions: http::Extensions::new(),
-            diagnostic_payload: false,
-            diagnostic_config: None,
-        }
+        Self::from_headers(message, metadata, trailers, Some(compress))
     }
 
     pub(crate) fn with_encoding(mut self, encoding: Option<String>) -> Self {
-        self.encoding = encoding;
+        self.head.encoding = encoding;
         self
     }
 
     pub(crate) fn split(self) -> (T, Metadata, Metadata, Option<bool>) {
-        let (message, parts) = self.into_message_and_parts();
-        (message, parts.metadata, parts.trailers, parts.compress)
+        (
+            self.message,
+            self.head.metadata,
+            self.head.trailers,
+            self.head.compress,
+        )
     }
 }
 
@@ -2332,32 +2098,17 @@ impl<T> Response<T> {
 /// policy here as on [`Response`]. Received replies carry no server policy.
 #[derive(Clone)]
 pub struct ResponseParts {
-    metadata: Metadata,
-    trailers: Metadata,
-    compress: Option<bool>,
-    encoding: Option<String>,
-    path: Option<Cow<'static, str>>,
-    gzip_level: u32,
-    compresses_outbound: bool,
-    accepts_gzip: bool,
-    accepts_compressed: bool,
-    deadline: Option<tokio::time::Instant>,
-    timeout: Option<Duration>,
-    peer_timeout: Option<Duration>,
-    rpc_timeout: Option<Duration>,
-    limits: Option<MessageLimits>,
-    send_buffer_size: Option<usize>,
-    extensions: http::Extensions,
-    diagnostic_config: Option<crate::telemetry::DiagnosticConfig>,
+    head: ResponseHead,
+    policy: Option<ResponsePolicy>,
 }
 
 impl fmt::Debug for ResponseParts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let config = self.diagnostic_config.as_ref();
+        let config = self.head.diagnostic_config.as_ref();
         f.debug_struct("ResponseParts")
-            .field("metadata", &self.metadata)
-            .field("trailers", &self.trailers)
-            .field("compress", &self.compress)
+            .field("metadata", &self.head.metadata)
+            .field("trailers", &self.head.trailers)
+            .field("compress", &self.head.compress)
             .field(
                 "encoding",
                 &self
@@ -2368,17 +2119,17 @@ impl fmt::Debug for ResponseParts {
                 "path",
                 &self.path().map(|value| diagnostic_identity(value, config)),
             )
-            .field("gzip_level", &self.gzip_level)
-            .field("compresses_outbound", &self.compresses_outbound)
-            .field("accepts_gzip", &self.accepts_gzip)
-            .field("accepts_compressed", &self.accepts_compressed)
-            .field("deadline", &self.deadline)
-            .field("timeout", &self.timeout)
-            .field("peer_timeout", &self.peer_timeout)
-            .field("rpc_timeout", &self.rpc_timeout)
-            .field("limits", &self.limits)
-            .field("send_buffer_size", &self.send_buffer_size)
-            .field("extensions", &self.extensions.len())
+            .field("gzip_level", &self.gzip_level())
+            .field("compresses_outbound", &self.compresses_outbound())
+            .field("accepts_gzip", &self.accepts_gzip())
+            .field("accepts_compressed", &self.accepts_compressed())
+            .field("deadline", &self.deadline())
+            .field("timeout", &self.timeout())
+            .field("peer_timeout", &self.peer_timeout())
+            .field("rpc_timeout", &self.rpc_timeout())
+            .field("limits", &self.limits())
+            .field("send_buffer_size", &self.send_buffer_size())
+            .field("extensions", &self.head.extensions.len())
             .finish()
     }
 }
@@ -2387,23 +2138,23 @@ impl ResponseParts {
     /// Initial response metadata.
     #[must_use]
     pub fn metadata(&self) -> &Metadata {
-        &self.metadata
+        &self.head.metadata
     }
 
     /// Edit the initial response metadata.
     pub fn metadata_mut(&mut self) -> &mut Metadata {
-        &mut self.metadata
+        &mut self.head.metadata
     }
 
     /// Trailers for a successful response. See [`Response::trailers`].
     #[must_use]
     pub fn trailers(&self) -> &Metadata {
-        &self.trailers
+        &self.head.trailers
     }
 
     /// Edit the trailers sent on success.
     pub fn trailers_mut(&mut self) -> &mut Metadata {
-        &mut self.trailers
+        &mut self.head.trailers
     }
 
     /// Set the diagnostic policy for these parts and any rebuilt response.
@@ -2411,145 +2162,149 @@ impl ResponseParts {
         &mut self,
         config: crate::telemetry::DiagnosticConfig,
     ) -> &mut Self {
-        self.diagnostic_config = Some(config);
+        self.head.diagnostic_config = Some(config);
         self
     }
 
     /// Builder form of [`Self::set_diagnostic_config`].
     #[must_use]
     pub fn with_diagnostic_config(mut self, config: crate::telemetry::DiagnosticConfig) -> Self {
-        self.diagnostic_config = Some(config);
+        self.head.diagnostic_config = Some(config);
         self
     }
 
     /// The diagnostic configuration, if set.
     #[must_use]
     pub fn diagnostic_config(&self) -> Option<&crate::telemetry::DiagnosticConfig> {
-        self.diagnostic_config.as_ref()
+        self.head.diagnostic_config.as_ref()
     }
 
     /// Set the response compression preference. See [`Response::set_compress`]
     /// for streaming behavior.
     pub fn set_compress(&mut self, compress: bool) {
-        self.compress = Some(compress);
+        self.head.compress = Some(compress);
     }
 
     /// Remove the compression override so the server default can apply.
     pub fn clear_compress(&mut self) {
-        self.compress = None;
+        self.head.compress = None;
     }
 
     /// The compression setting or received flag, or `false` when unset.
     #[must_use]
     pub fn compress(&self) -> bool {
-        self.compress.unwrap_or(false)
+        self.head.compress.unwrap_or(false)
     }
 
     /// Whether a compression setting or received flag is present.
     #[must_use]
     pub fn compress_is_set(&self) -> bool {
-        self.compress.is_some()
+        self.head.compress.is_some()
     }
 
     /// The message's compression flag. See [`Response::compressed`].
     #[must_use]
     pub fn compressed(&self) -> bool {
-        self.compress.unwrap_or(false)
+        self.head.compress.unwrap_or(false)
     }
 
     /// The received `grpc-encoding`, or `None` for identity or a local reply.
     #[must_use]
     pub fn encoding(&self) -> Option<&str> {
-        self.encoding.as_deref()
+        self.head.encoding.as_deref()
     }
 
     /// The gRPC path from [`Response::path`], if available.
     #[must_use]
     pub fn path(&self) -> Option<&str> {
-        self.path.as_deref()
+        self.head.path.as_deref()
     }
 
     /// The service name in [`Self::path`], if present.
     #[must_use]
     pub fn service(&self) -> Option<&str> {
-        self.path.as_deref().map(|p| split_path(p).0)
+        self.head.path.as_deref().map(|p| split_path(p).0)
     }
 
     /// The method name in [`Self::path`], if present.
     #[must_use]
     pub fn method(&self) -> Option<&str> {
-        self.path.as_deref().map(|p| split_path(p).1)
+        self.head.path.as_deref().map(|p| split_path(p).1)
     }
 
     /// The server's gzip level or [`crate::DEFAULT_GZIP_COMPRESSION_LEVEL`].
     #[must_use]
     pub fn gzip_level(&self) -> u32 {
-        self.gzip_level
+        self.policy
+            .as_ref()
+            .map_or(crate::config::DEFAULT_GZIP_COMPRESSION_LEVEL, |p| {
+                p.wire.gzip_level
+            })
     }
 
     /// Whether the server enables compression by default.
     #[must_use]
     pub fn compresses_outbound(&self) -> bool {
-        self.compresses_outbound
+        self.policy.as_ref().is_some_and(|p| p.compresses_outbound)
     }
 
     /// Whether the client advertised gzip support.
     #[must_use]
     pub fn accepts_gzip(&self) -> bool {
-        self.accepts_gzip
+        self.policy.as_ref().is_some_and(|p| p.accepts_gzip)
     }
 
     /// Whether the server accepts compressed requests.
     #[must_use]
     pub fn accepts_compressed(&self) -> bool {
-        self.accepts_compressed
+        self.policy.as_ref().is_some_and(|p| p.wire.accept_gzip)
     }
 
     /// The absolute deadline enforced while the server writes the reply.
     #[must_use]
     pub fn deadline(&self) -> Option<tokio::time::Instant> {
-        self.deadline
+        self.policy.as_ref().and_then(|p| p.deadline)
     }
 
     /// The server's effective timeout at dispatch, if any.
     #[must_use]
     pub fn timeout(&self) -> Option<Duration> {
-        self.timeout
+        self.policy.as_ref().and_then(|p| p.timeout)
     }
 
     /// The client's original `grpc-timeout`, if supplied.
     #[must_use]
     pub fn peer_timeout(&self) -> Option<Duration> {
-        self.peer_timeout
+        self.policy.as_ref().and_then(|p| p.peer_timeout)
     }
 
     /// The server's configured timeout, if any.
     #[must_use]
     pub fn rpc_timeout(&self) -> Option<Duration> {
-        self.rpc_timeout
+        self.policy.as_ref().and_then(|p| p.rpc_timeout)
     }
 
     /// Server message limits, if available.
     #[must_use]
     pub fn limits(&self) -> Option<MessageLimits> {
-        self.limits
+        self.policy.as_ref().map(|p| p.wire.limits)
     }
 
     /// The server's HTTP/2 send buffer threshold in bytes, if available.
     #[must_use]
     pub fn send_buffer_size(&self) -> Option<usize> {
-        self.send_buffer_size
+        self.policy.as_ref().map(|p| p.wire.send_buffer)
     }
 
     /// Local typed values from [`Response::extensions`].
     #[must_use]
     pub fn extensions(&self) -> &http::Extensions {
-        &self.extensions
+        &self.head.extensions
     }
 
     /// Edit the response's local extensions.
     pub fn extensions_mut(&mut self) -> &mut http::Extensions {
-        &mut self.extensions
+        &mut self.head.extensions
     }
 }
 
@@ -2560,7 +2315,7 @@ impl<T: fmt::Debug> fmt::Debug for Response<T> {
         } else {
             &"[REDACTED]"
         };
-        let config = self.diagnostic_config.as_ref();
+        let config = self.head.diagnostic_config.as_ref();
         let path = self.path().map(|value| diagnostic_identity(value, config));
         let service = self
             .service()
@@ -2573,25 +2328,38 @@ impl<T: fmt::Debug> fmt::Debug for Response<T> {
             .map(|value| diagnostic_identity(value, config));
         f.debug_struct("Response")
             .field("message", message_display)
-            .field("metadata", &self.metadata)
-            .field("trailers", &self.trailers)
-            .field("compress", &self.compress)
+            .field("metadata", &self.head.metadata)
+            .field("trailers", &self.head.trailers)
+            .field("compress", &self.head.compress)
             .field("encoding", &encoding)
             .field("path", &path)
             .field("service", &service)
             .field("method", &method)
-            .field("gzip_level", &self.gzip_level)
-            .field("compresses_outbound", &self.compresses_outbound)
-            .field("accepts_gzip", &self.accepts_gzip)
-            .field("accepts_compressed", &self.accepts_compressed)
-            .field("deadline", &self.deadline)
-            .field("timeout", &self.timeout)
-            .field("peer_timeout", &self.peer_timeout)
-            .field("rpc_timeout", &self.rpc_timeout)
-            .field("limits", &self.limits)
-            .field("send_buffer_size", &self.send_buffer_size)
-            .field("extensions", &self.extensions.len())
+            .field("gzip_level", &self.gzip_level())
+            .field("compresses_outbound", &self.compresses_outbound())
+            .field("accepts_gzip", &self.accepts_gzip())
+            .field("accepts_compressed", &self.accepts_compressed())
+            .field("deadline", &self.deadline())
+            .field("timeout", &self.timeout())
+            .field("peer_timeout", &self.peer_timeout())
+            .field("rpc_timeout", &self.rpc_timeout())
+            .field("limits", &self.limits())
+            .field("send_buffer_size", &self.send_buffer_size())
+            .field("extensions", &self.head.extensions.len())
             .finish()
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn response_policy_fixture(at: tokio::time::Instant) -> ResponsePolicy {
+    ResponsePolicy {
+        wire: crate::ServerConfig::new().gzip_compression_level(9).wire(),
+        compresses_outbound: true,
+        accepts_gzip: true,
+        deadline: Some(at),
+        timeout: Some(Duration::from_secs(5)),
+        peer_timeout: Some(Duration::from_secs(30)),
+        rpc_timeout: Some(Duration::from_secs(9)),
     }
 }
 
@@ -2886,9 +2654,9 @@ mod tests {
 
         for identity in [None, PeerIdentity::from_der_certs([b"peer-leaf"])] {
             let mut request = Request::new(7_u32);
-            request.remote_addr = Some("127.0.0.1:12345".parse().expect("peer"));
-            request.local_addr = Some("127.0.0.1:443".parse().expect("local"));
-            request.peer_identity = identity.clone();
+            request.head.remote_addr = Some("127.0.0.1:12345".parse().expect("peer"));
+            request.head.local_addr = Some("127.0.0.1:443".parse().expect("local"));
+            request.head.peer_identity = identity.clone();
             request.set_http(None, Some(super::HttpStr::Borrowed("https")), None);
             let first = request
                 .extensions()
@@ -2924,8 +2692,8 @@ mod tests {
             TcpConnectInfo::default(),
             user_identity.clone(),
         ));
-        request.remote_addr = Some("127.0.0.1:12345".parse().expect("peer"));
-        request.peer_identity = PeerIdentity::from_der_certs([b"transport-leaf"]);
+        request.head.remote_addr = Some("127.0.0.1:12345".parse().expect("peer"));
+        request.head.peer_identity = PeerIdentity::from_der_certs([b"transport-leaf"]);
         request.set_http(None, Some(super::HttpStr::Borrowed("https")), None);
         let info = request
             .extensions()
@@ -2948,7 +2716,7 @@ mod tests {
         let mut map = http::Extensions::new();
         map.insert(Context(clones.clone()));
         let mut request = Request::new(());
-        request.remote_addr = Some("127.0.0.1:12345".parse().expect("peer"));
+        request.head.remote_addr = Some("127.0.0.1:12345".parse().expect("peer"));
         request.set_lazy_extensions(crate::lazy_ext::LazyExt::from_extensions(map));
         request.set_http(None, Some(super::HttpStr::Borrowed("http")), None);
         assert!(request.extensions().get::<Context>().is_some());
@@ -3225,18 +2993,11 @@ mod tests {
         assert!(mapped.limits().is_none());
         assert!(mapped.send_buffer_size().is_none());
         let at = tokio::time::Instant::now() + Duration::from_secs(5);
-        let stamped = mapped
-            .with_path(Some("/helloworld.Greeter/SayHello".into()))
-            .with_gzip_level(9)
-            .with_compresses_outbound(true)
-            .with_accepts_gzip(true)
-            .with_accepts_compressed(true)
-            .with_deadline(Some(at))
-            .with_timeout(Some(Duration::from_secs(5)))
-            .with_peer_timeout(Some(Duration::from_secs(30)))
-            .with_rpc_timeout(Some(Duration::from_secs(9)))
-            .with_limits(Some(crate::MessageLimits::default()))
-            .with_send_buffer_size(Some(crate::config::DEFAULT_MAX_SEND_BUFFER_SIZE));
+        let (message, mut parts) = mapped
+            .with_static_path("/helloworld.Greeter/SayHello")
+            .into_message_and_parts();
+        parts.policy = Some(super::response_policy_fixture(at));
+        let stamped = Response::from_message_and_parts(message, parts);
         assert_eq!(stamped.path(), Some("/helloworld.Greeter/SayHello"));
         assert_eq!(stamped.service(), Some("helloworld.Greeter"));
         assert_eq!(stamped.method(), Some("SayHello"));
@@ -3383,7 +3144,7 @@ mod tests {
 
         let encoding = "éééé private-encoding";
         let response = Response::new("sensitive-payload")
-            .with_path(Some(path.to_string()))
+            .with_static_path(path)
             .with_encoding(Some(encoding.to_string()));
         let default_response = format!("{response:?}");
         assert!(!default_response.contains(path));
@@ -3427,10 +3188,10 @@ mod tests {
             Some("éééé private-scheme".into()),
             Some("/private.Service/Method".into()),
         );
-        request.remote_addr = Some("192.0.2.100:51401".parse().expect("remote"));
-        request.local_addr = Some("127.0.0.1:51402".parse().expect("local"));
-        request.peer_identity = PeerIdentity::from_der_certs([b"private-cert-leaf"]);
-        request.peer_cred = Some(PeerCred::new(914_217, 914_218, Some(914_219)));
+        request.head.remote_addr = Some("192.0.2.100:51401".parse().expect("remote"));
+        request.head.local_addr = Some("127.0.0.1:51402".parse().expect("local"));
+        request.head.peer_identity = PeerIdentity::from_der_certs([b"private-cert-leaf"]);
+        request.set_peer_cred(Some(PeerCred::new(914_217, 914_218, Some(914_219))));
         request.set_encoding(Some("éééé private-encoding".into()));
         request
             .set_user_agent("private-user-agent/1")

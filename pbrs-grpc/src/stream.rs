@@ -89,11 +89,20 @@ enum Source<T> {
     External(Box<External<T>>),
 }
 
-// Keep client accounting with the boxed reader, out of application
-// queues and the HTTP/2 framing layer.
+// The existing boxed reader also owns the connection and RPC. Application
+// channels and external producers never need this state.
 struct WireInput<T> {
     reader: crate::wire::WireStream<T>,
     load: crate::client::pool::AttemptLoad,
+    lease: Option<crate::keepalive::Lease>,
+    driver: Option<watch::Sender<bool>>,
+    reset: Option<crate::rpc_cancel::RpcCancel>,
+    cancel_log: Option<crate::rpc_cancel::UnaryCancelLog>,
+    /// Ends a bidi request pump without marking clean EOF as cancellation.
+    outbound_completion: Option<tokio::sync::oneshot::Sender<()>>,
+    /// Remains occupied until drop even after the response ends.
+    rpc_slot: Option<tokio::sync::OwnedSemaphorePermit>,
+    channelz: Option<ChannelzStream>,
 }
 
 struct External<T> {
@@ -215,34 +224,9 @@ impl<T> External<T> {
 /// ```
 pub struct Streaming<T> {
     source: Source<T>,
-    /// Client connection lease. `None` on server-produced streams and on
-    /// channels that do not idle-close.
-    lease: Option<crate::keepalive::Lease>,
-    /// Keeps the client HTTP/2 driver alive after [`crate::Channel`] is
-    /// dropped. `None` on server-produced streams.
-    driver: Option<watch::Sender<bool>>,
-    /// Client cancel sender. Dropping a received stream before the end
-    /// resets the RPC, including bidi while the send half is still held.
-    /// `None` on application channels and server-inbound streams.
-    reset: Option<crate::rpc_cancel::RpcCancel>,
-    /// Keeps binary-log caller-cancel registration alive until this received
-    /// stream finishes or is dropped. `None` when binary logging is disabled,
-    /// on application channels, and on server-inbound streams.
-    cancel_log: Option<crate::rpc_cancel::UnaryCancelLog>,
-    /// Ends a bidi request pump when its response ends or is dropped. Separate
-    /// from caller cancellation so clean EOF leaves CallHandle state intact.
-    outbound_completion: Option<tokio::sync::oneshot::Sender<()>>,
-    /// Client [`crate::Channel::max_concurrent_rpcs`] permit. Held until this
-    /// received stream is dropped so a server-streaming or bidi RPC stays in
-    /// the cap after headers. `None` on application channels, server-inbound
-    /// streams, and uncapped channels.
-    rpc_slot: Option<tokio::sync::OwnedSemaphorePermit>,
     /// Set when [`Self::poll_framed`] yields end-of-stream or `Err`, so
     /// combinators that honour [`FusedStream`] skip further polls.
     terminated: bool,
-    /// Channelz socket-stream attribution. `None` on application
-    /// channels and unbound streams.
-    channelz: Option<ChannelzStream>,
 }
 
 /// Channelz socket-stream state for a received stream: which socket
@@ -263,26 +247,83 @@ struct ChannelzStream {
     count_only: bool,
 }
 
-/// Resolve a socket id once. A missing id binds nothing, matching the
-/// registry's silent no-op for stale handles.
-fn channelz_binding(
-    socket: crate::channelz::SocketId,
-) -> Option<std::sync::Arc<crate::channelz::SocketEntry>> {
-    crate::channelz::socket_entry(socket)
+impl<T> WireInput<T> {
+    /// Polling for trailers discards unread messages without counting them.
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Result<Option<Framed<T>>, Status>> {
+        // Reset runs on a background task. Check cancellation around the
+        // decoder as well, including when it ran user code on buffered data.
+        let cancelled = || {
+            self.reset
+                .as_ref()
+                .is_some_and(crate::rpc_cancel::RpcCancel::is_cancelled)
+        };
+        let poll = if cancelled() {
+            Poll::Ready(Err(self.reader.cancel_read()))
+        } else {
+            let poll = self.reader.poll_next(cx);
+            if cancelled() {
+                Poll::Ready(Err(self.reader.cancel_read()))
+            } else {
+                poll
+            }
+        };
+        if let Poll::Ready(result @ (Ok(None) | Err(_))) = &poll {
+            self.reader.account_terminal(result);
+            self.load
+                .finish(result.as_ref().map(|_| self.reader.trailers()));
+            self.cancel_log.take();
+            self.outbound_completion.take();
+            if result.is_ok() {
+                // An observed clean end stays final after CallHandle cancellation.
+                self.reset.take();
+            }
+        }
+        poll
+    }
+
+    fn poll_message(&mut self, cx: &mut Context<'_>) -> Poll<Result<Option<Framed<T>>, Status>> {
+        let poll = self.poll_next(cx);
+        if let Some(state) = self.channelz.as_mut() {
+            match &poll {
+                Poll::Ready(Ok(Some(_))) => state.entry.add_messages(false, 1),
+                Poll::Ready(Ok(None)) => state.clean_end = true,
+                Poll::Ready(Err(_)) => self.channelz_end(false),
+                Poll::Pending => {}
+            }
+        }
+        poll
+    }
+
+    fn channelz_end(&mut self, ok: bool) {
+        if let Some(state) = self
+            .channelz
+            .as_mut()
+            .filter(|state| !state.ended && !state.count_only)
+        {
+            state.ended = true;
+            state.entry.add_stream_end(ok);
+        }
+    }
+}
+
+impl<T> Drop for WireInput<T> {
+    fn drop(&mut self) {
+        if let Some(reset) = self.reset.take() {
+            if !self.reader.finished() {
+                reset.signal();
+            }
+        }
+        self.cancel_log.take();
+        let clean = self.channelz.as_ref().is_some_and(|state| state.clean_end);
+        self.channelz_end(clean);
+    }
 }
 
 impl<T> Streaming<T> {
     fn new(source: Source<T>) -> Self {
         Self {
             source,
-            lease: None,
-            driver: None,
-            reset: None,
-            cancel_log: None,
-            outbound_completion: None,
-            rpc_slot: None,
             terminated: false,
-            channelz: None,
         }
     }
 
@@ -432,6 +473,13 @@ impl<T> Streaming<T> {
         Self::new(Source::Wire(Box::new(WireInput {
             reader: inner,
             load: Default::default(),
+            lease: None,
+            driver: None,
+            reset: None,
+            cancel_log: None,
+            outbound_completion: None,
+            rpc_slot: None,
+            channelz: None,
         })))
     }
 
@@ -452,8 +500,10 @@ impl<T> Streaming<T> {
         mut self,
         cancel_log: Option<crate::rpc_cancel::UnaryCancelLog>,
     ) -> Self {
-        if !self.finished() {
-            self.cancel_log = cancel_log;
+        if let Source::Wire(wire) = &mut self.source {
+            if !wire.reader.finished() {
+                wire.cancel_log = cancel_log;
+            }
         }
         self
     }
@@ -462,7 +512,9 @@ impl<T> Streaming<T> {
         mut self,
         completion: tokio::sync::oneshot::Sender<()>,
     ) -> Self {
-        self.outbound_completion = Some(completion);
+        if let Source::Wire(wire) = &mut self.source {
+            wire.outbound_completion = Some(completion);
+        }
         self
     }
 
@@ -479,10 +531,10 @@ impl<T> Streaming<T> {
     ) -> Self {
         if let Source::Wire(wire) = &mut self.source {
             wire.load = load;
+            wire.lease = lease;
+            wire.driver = driver;
+            wire.reset = reset;
         }
-        self.lease = lease;
-        self.driver = driver;
-        self.reset = reset;
         self
     }
 
@@ -491,72 +543,49 @@ impl<T> Streaming<T> {
         mut self,
         rpc_slot: Option<tokio::sync::OwnedSemaphorePermit>,
     ) -> Self {
-        self.rpc_slot = rpc_slot;
+        if let Source::Wire(wire) = &mut self.source {
+            wire.rpc_slot = rpc_slot;
+        }
         self
     }
 
-    /// Attribute this stream's messages and end to a channelz
-    /// socket. Received messages count as observed through the poll
-    /// paths (`trailers()`-discarded ones are not counted); the end
-    /// records at `trailers()`, at a wire error, or at drop (clean
-    /// iff end-of-messages was observed).
-    pub(crate) fn bind_channelz_socket(
-        mut self,
-        socket: Option<crate::channelz::SocketId>,
-    ) -> Self {
-        self.channelz = socket
-            .and_then(channelz_binding)
-            .map(|entry| ChannelzStream {
-                entry,
-                ended: false,
-                clean_end: false,
-                count_only: false,
-            });
-        self
+    /// Attribute received messages and the stream end to a client socket.
+    pub(crate) fn bind_channelz_socket(self, socket: Option<crate::channelz::SocketId>) -> Self {
+        self.with_channelz(socket, false)
     }
 
-    /// Attribute this stream's received messages to a channelz socket
-    /// without recording the stream end. Server inbound streams use
-    /// this: the RPC terminal arms own the end.
+    /// The server records the stream end separately.
     pub(crate) fn bind_channelz_socket_count_only(
-        mut self,
+        self,
         socket: Option<crate::channelz::SocketId>,
     ) -> Self {
-        self.channelz = socket
-            .and_then(channelz_binding)
-            .map(|entry| ChannelzStream {
-                entry,
-                ended: false,
-                clean_end: false,
-                count_only: true,
-            });
+        self.with_channelz(socket, true)
+    }
+
+    fn with_channelz(
+        mut self,
+        socket: Option<crate::channelz::SocketId>,
+        count_only: bool,
+    ) -> Self {
+        if let Source::Wire(wire) = &mut self.source {
+            wire.channelz =
+                socket
+                    .and_then(crate::channelz::socket_entry)
+                    .map(|entry| ChannelzStream {
+                        entry,
+                        ended: false,
+                        clean_end: false,
+                        count_only,
+                    });
+        }
         self
-    }
-
-    /// Record the stream end once (first call wins). No-op on
-    /// count-only bindings: the owner records the end itself.
-    fn channelz_end(&mut self, ok: bool) {
-        if let Some(state) = self
-            .channelz
-            .as_mut()
-            .filter(|state| !state.ended && !state.count_only)
-        {
-            state.ended = true;
-            state.entry.add_stream_end(ok);
-        }
-    }
-
-    fn finished(&self) -> bool {
-        match &self.source {
-            Source::Channel(_) | Source::External(_) => true,
-            Source::Wire(wire) => wire.reader.finished(),
-        }
     }
 
     /// The next message, `Ok(None)` at end of stream, `Err` on status.
     ///
     pub async fn message(&mut self) -> Result<Option<T>, Status> {
-        Ok(self.next_framed().await?.map(Framed::into_inner))
+        let frame = poll_fn(|cx| self.poll_framed(cx)).await?;
+        Ok(frame.map(|frame| frame.message))
     }
 
     /// [`Self::message`] keeping the Compressed-Flag.
@@ -565,39 +594,14 @@ impl<T> Streaming<T> {
         poll_fn(|cx| self.poll_framed(cx)).await
     }
 
-    fn poll_framed(&mut self, cx: &mut Context<'_>) -> Poll<Result<Option<Framed<T>>, Status>> {
+    pub(crate) fn poll_framed(
+        &mut self,
+        cx: &mut Context<'_>,
+    ) -> Poll<Result<Option<Framed<T>>, Status>> {
         if self.terminated {
             return Poll::Ready(Ok(None));
         }
-        let poll = self.poll_source(cx);
-        if matches!(&poll, Poll::Ready(Ok(None) | Err(_))) {
-            self.terminated = true;
-            self.cancel_log.take();
-            self.outbound_completion.take();
-        }
-        match &poll {
-            Poll::Ready(Ok(Some(_))) => {
-                if let Some(state) = self.channelz.as_ref() {
-                    state.entry.add_messages(false, 1);
-                }
-            }
-            Poll::Ready(Ok(None)) => {
-                // A later CallHandle cancellation cannot reopen an end already
-                // observed by this reader. Other handles retain their flag.
-                self.reset.take();
-                if let Some(state) = self.channelz.as_mut() {
-                    state.clean_end = true;
-                }
-            }
-            Poll::Ready(Err(_)) => self.channelz_end(false),
-            Poll::Pending => {}
-        }
-        poll
-    }
-
-    /// Poll without counting messages: `trailers()` discards unread ones.
-    fn poll_source(&mut self, cx: &mut Context<'_>) -> Poll<Result<Option<Framed<T>>, Status>> {
-        match &mut self.source {
+        let poll = match &mut self.source {
             Source::External(input) => input
                 .poll_next(cx)
                 .map(|item| item.transpose().map_err(|error| (*error).into_status())),
@@ -607,34 +611,12 @@ impl<T> Streaming<T> {
                 Poll::Ready(Some(Ok(framed))) => Poll::Ready(Ok(Some(framed))),
                 Poll::Ready(Some(Err(error))) => Poll::Ready(Err((*error).into_status())),
             },
-            Source::Wire(wire) => {
-                // Sending RST_STREAM happens on a background task. Observe the
-                // local flag here too: buffered messages and OK trailers can
-                // otherwise win before that task gets another poll. Clean EOF
-                // drops this binding, so an observed end remains final.
-                let cancelled = || {
-                    self.reset
-                        .as_ref()
-                        .is_some_and(crate::rpc_cancel::RpcCancel::is_cancelled)
-                };
-                let poll = if cancelled() {
-                    Poll::Ready(Err(wire.reader.cancel_read()))
-                } else {
-                    let poll = wire.reader.poll_next(cx);
-                    if cancelled() {
-                        Poll::Ready(Err(wire.reader.cancel_read()))
-                    } else {
-                        poll
-                    }
-                };
-                if let Poll::Ready(result @ (Ok(None) | Err(_))) = &poll {
-                    wire.reader.account_terminal(result);
-                    wire.load
-                        .finish(result.as_ref().map(|_| wire.reader.trailers()));
-                }
-                poll
-            }
+            Source::Wire(wire) => wire.poll_message(cx),
+        };
+        if matches!(&poll, Poll::Ready(Ok(None) | Err(_))) {
+            self.terminated = true;
         }
+        poll
     }
 
     /// Collect the whole stream. Fails on the first error status.
@@ -672,28 +654,18 @@ impl<T> Streaming<T> {
     /// Streams made with [`Self::channel`] or [`Self::from_stream`] return empty
     /// metadata without consuming remaining messages.
     pub async fn trailers(&mut self) -> Result<Metadata, Status> {
-        if !matches!(&self.source, Source::Wire(_)) {
+        let Source::Wire(wire) = &mut self.source else {
             return Ok(Metadata::new());
-        }
+        };
         let result = loop {
-            match poll_fn(|cx| self.poll_source(cx)).await {
+            match poll_fn(|cx| wire.poll_next(cx)).await {
                 Ok(Some(_)) => {}
-                Ok(None) => {
-                    break Ok(match &self.source {
-                        Source::Wire(wire) => wire.reader.trailers().clone(),
-                        Source::Channel(_) | Source::External(_) => Metadata::new(),
-                    });
-                }
+                Ok(None) => break Ok(wire.reader.trailers().clone()),
                 Err(status) => break Err(status),
             }
         };
         self.terminated = true;
-        self.cancel_log.take();
-        self.outbound_completion.take();
-        if result.is_ok() {
-            self.reset.take();
-        }
-        self.channelz_end(result.is_ok());
+        wire.channelz_end(result.is_ok());
         result
     }
 
@@ -702,20 +674,25 @@ impl<T> Streaming<T> {
     /// This is what lets the wire layer batch: a burst of small messages
     /// becomes one write instead of one per message. Returns the number taken,
     /// or zero at end of stream.
-    pub(crate) async fn recv_many(&mut self, out: &mut Vec<Item<T>>, limit: usize) -> usize {
-        match &mut self.source {
-            Source::External(input) => poll_fn(|cx| input.poll_many(cx, out, limit)).await,
-            Source::Channel(rx) => rx.recv_many(out, limit).await,
-            // A server can relay a received response stream directly. Observe its
-            // terminal status and cancellation just as a caller reading it would.
-            Source::Wire(_) => match self.next_framed().await.transpose() {
+    pub(crate) fn recv_many(
+        &mut self,
+        out: &mut Vec<Item<T>>,
+        limit: usize,
+    ) -> impl Future<Output = usize> {
+        poll_fn(move |cx| match &mut self.source {
+            Source::External(input) => input.poll_many(cx, out, limit),
+            Source::Channel(rx) => rx.poll_recv_many(cx, out, limit),
+            // Relayed responses must observe the same terminal status and
+            // cancellation as an application polling the wire stream.
+            Source::Wire(_) if limit == 0 => Poll::Ready(0),
+            Source::Wire(_) => self.poll_framed(cx).map(|next| match next.transpose() {
                 None => 0,
                 Some(item) => {
                     out.push(item.map_err(|status| Box::new(ItemError::Other(status))));
                     1
                 }
-            },
-        }
+            }),
+        })
     }
 
     /// Drain a closed in-memory channel. `None` when this stream is wire-backed
@@ -733,13 +710,11 @@ impl<T> Streaming<T> {
         // One locked pop of everything already queued. `try_recv` locks once
         // per message. If the task budget is spent, fall back to that path so
         // a `Pending` poll cannot leave messages in the channel.
-        let pending = {
-            let waker = std::task::Waker::noop();
-            let mut cx = std::task::Context::from_waker(waker);
-            let fut = std::pin::pin!(rx.recv_many(&mut out, usize::MAX));
-            fut.poll(&mut cx).is_pending()
-        };
-        if pending {
+        let mut cx = Context::from_waker(std::task::Waker::noop());
+        if rx
+            .poll_recv_many(&mut cx, &mut out, usize::MAX)
+            .is_pending()
+        {
             while let Ok(item) = rx.try_recv() {
                 out.push(item);
             }
@@ -801,7 +776,7 @@ impl<T> Streaming<T> {
             return 0;
         }
         let mut noop_cx = Context::from_waker(std::task::Waker::noop());
-        if let Poll::Ready(n) = std::pin::pin!(rx.recv_many(out, limit)).poll(&mut noop_cx) {
+        if let Poll::Ready(n) = rx.poll_recv_many(&mut noop_cx, out, limit) {
             return n;
         }
         // Unlike recv_many, try_recv releases each permit immediately. A
@@ -828,32 +803,22 @@ impl<T> Streaming<T> {
 
 impl<T> std::fmt::Debug for Streaming<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let source = match &self.source {
-            Source::Channel(_) => "channel",
-            Source::Wire(_) => "wire",
-            Source::External(_) => "external",
+        let (source, wire) = match &self.source {
+            Source::Channel(_) => ("channel", None),
+            Source::Wire(wire) => ("wire", Some(wire)),
+            Source::External(_) => ("external", None),
         };
         f.debug_struct("Streaming")
             .field("source", &source)
-            .field("busy", &self.lease.is_some())
-            .field("driver", &self.driver.is_some())
-            .field("reset", &self.reset.is_some())
-            .field("rpc_slot", &self.rpc_slot.is_some())
+            .field("busy", &wire.is_some_and(|input| input.lease.is_some()))
+            .field("driver", &wire.is_some_and(|input| input.driver.is_some()))
+            .field("reset", &wire.is_some_and(|input| input.reset.is_some()))
+            .field(
+                "rpc_slot",
+                &wire.is_some_and(|input| input.rpc_slot.is_some()),
+            )
             .field("terminated", &self.terminated)
             .finish_non_exhaustive()
-    }
-}
-
-impl<T> Drop for Streaming<T> {
-    fn drop(&mut self) {
-        if let Some(reset) = self.reset.take() {
-            if !self.finished() {
-                reset.signal();
-            }
-        }
-        self.cancel_log.take();
-        let clean = self.channelz.as_ref().is_some_and(|state| state.clean_end);
-        self.channelz_end(clean);
     }
 }
 
@@ -942,6 +907,7 @@ impl<T> StreamSender<T> {
     ///
     /// Exceeding the outbound cap returns [`crate::Code::ResourceExhausted`]
     /// and also ends a server response stream with that status.
+    #[inline]
     pub fn send(&self, message: T) -> impl Future<Output = Result<(), Status>>
     where
         T: CodecMessage,
@@ -955,6 +921,7 @@ impl<T> StreamSender<T> {
     /// Request compression for one message, regardless of [`Self::compress`].
     ///
     /// The stream must already advertise an encoding to use compression.
+    #[inline]
     pub fn send_compressed(&self, message: T) -> impl Future<Output = Result<(), Status>>
     where
         T: CodecMessage,
@@ -970,31 +937,31 @@ impl<T> StreamSender<T> {
     /// An oversize message fails this send with [`crate::Code::ResourceExhausted`]
     /// and, on a server response producer, ends the stream with that status
     /// so a handler that ignores the error cannot ship OK trailers.
-    pub async fn send_framed(&self, mut item: Framed<T>) -> Result<(), Status>
+    pub fn send_framed(&self, mut item: Framed<T>) -> impl Future<Output = Result<(), Status>>
     where
         T: CodecMessage,
     {
-        // Skip the length walk when no cap is set: `check_encode` is a
-        // no-op then, and the drain measures again for the frame anyway.
-        let error = if self.limits.max_encoding().is_some() {
-            self.limits.check_encode(item.message.encoded_len()).err()
-        } else {
-            None
-        };
-        // Wait for space with a small future. Keep the message here until
-        // it can move into the queue, including on the error path.
-        let permit = self.tx.reserve().await;
-        if let Some(status) = error {
-            if let Ok(permit) = permit {
-                permit.send(Err(Box::new(ItemError::Other(status.clone()))));
-            }
-            return Err(status);
-        }
-        // Upload headers are fixed at call creation. Normalize before
-        // queueing so retries and the first write see the same flags.
+        // Upload headers are fixed at call creation. Retries and the first
+        // write must see the same compression flag.
         item.compressed &= self.allow_compression;
-        permit.map_err(|_| Status::cancelled())?.send(Ok(item));
-        Ok(())
+        async move {
+            // Skip the length walk when no cap is set. The drain needs
+            // the encoded length again when it writes the frame.
+            let error = if self.limits.max_encoding().is_some() {
+                self.limits.check_encode(item.message.encoded_len()).err()
+            } else {
+                None
+            };
+            let permit = self.tx.reserve().await;
+            if let Some(status) = error {
+                if let Ok(permit) = permit {
+                    permit.send(Err(Box::new(ItemError::Other(status.clone()))));
+                }
+                return Err(status);
+            }
+            permit.map_err(|_| Status::cancelled())?.send(Ok(item));
+            Ok(())
+        }
     }
 
     /// End the stream with an error status instead of a clean half-close.
@@ -1111,6 +1078,27 @@ mod tests {
                 assert_eq!(text(&item.expect("message").message), i.to_string());
             }
         }
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_batch_wait_preserves_the_next_message() {
+        let (tx, mut stream) = Streaming::channel(2);
+        let mut batch = Vec::new();
+        {
+            let mut receive = std::pin::pin!(stream.recv_many(&mut batch, 2));
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            assert!(std::future::Future::poll(receive.as_mut(), &mut cx).is_pending());
+        }
+        tx.send(reply("retained")).await.expect("send");
+        tx.close();
+        assert_eq!(stream.recv_many(&mut batch, 0).await, 0);
+        assert!(batch.is_empty());
+        assert_eq!(stream.recv_many(&mut batch, 2).await, 1);
+        assert_eq!(stream.recv_many(&mut batch, 2).await, 0);
+        assert_eq!(
+            text(&batch.pop().expect("one item").expect("message").message),
+            "retained"
+        );
     }
 
     #[tokio::test]
@@ -1358,6 +1346,26 @@ mod tests {
             oversized.await.expect_err("size").code(),
             Code::ResourceExhausted
         );
+    }
+
+    #[tokio::test]
+    async fn a_waiting_size_error_follows_already_queued_messages() {
+        let (tx, mut stream) = Streaming::<HelloReply>::channel(1);
+        tx.send(reply("first")).await.expect("first slot");
+        let limited = tx.for_upload(crate::MessageLimits::new().with_max_encoding(0), false);
+        let mut send = std::pin::pin!(limited.send_compressed(reply("oversized")));
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(send.as_mut().poll(&mut cx).is_pending());
+        assert_eq!(
+            text(&stream.message().await.expect("receive").expect("message")),
+            "first"
+        );
+        let status = send.await.expect_err("size");
+        assert_eq!(status.code(), Code::ResourceExhausted);
+        let observed = stream.message().await.expect_err("terminal size error");
+        assert_eq!(observed.code(), status.code());
+        assert_eq!(observed.message(), status.message());
+        assert!(stream.message().await.expect("fused").is_none());
     }
 
     #[tokio::test]
