@@ -404,8 +404,12 @@ Transparent retry is **strictly forbidden** in all of the following conditions:
    - A `grpc-status`, including `UNAVAILABLE`, does not prove the application
      did not process the request. The status alone cannot trigger transparent
      retry; a configured policy may evaluate it for policy retry.
-5. **Caller Cancellation or Timeout:**
-   - Client-side `CallHandle::cancel` or local deadline expiration immediately terminates the RPC.
+5. **Caller cancellation or timeout**
+   - A caller cancellation or expired deadline stops retries. Uploads
+     [check between callbacks](evidence/scheduling-20261219/README.md#live-upload-cancellation)
+     before charging the next message or accepting a queued sender error.
+     A synchronous encoder already running must return first. If the
+     encoder itself fails, its error is preserved.
 
 ---
 

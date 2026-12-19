@@ -128,6 +128,16 @@ matched [41c2c2a1](../upload-20261219/interop.csv) case by case, including
 in the Go retry comparison. This run predates the last row. At 1b849a80
 all 1,075 library tests passed, including the five new admission cases.
 
+At 8bddbd92 the same lock probe still failed on five ways of ending
+one stream. At e856e09a the stream guard collects pending admission
+tasks only when capacity changes with waiters registered. It takes the
+registrations before unlocking and calls them afterwards. The driver
+coalesces multiple closes in the same critical section. Partial headers
+and DATA do not free the slot. A terminal HEADERS or DATA frame, either
+reset and dropping the last handle each permit the next request on
+stream 3. All 1,080 library tests and strict Clippy passed. This covers
+the admission waiters, with other per-stream callbacks still to audit.
+
 ```sh
 cargo test --locked -p pbrs-grpc --lib --test pre_shape_reset --test closed_upload_precedence \
   --test regress_metadata --test interop_assertions --test server_stream_reset \
@@ -138,6 +148,34 @@ bash scripts/grpc-interop.sh
 bash scripts/grpc-interop.sh --use-tls
 bash scripts/grpc-interop-tonic.sh
 (cd tests/interop/go && GOTOOLCHAIN=go1.25.3 go run -mod=readonly ./retry)
+```
+
+## Live upload cancellation
+
+The [batch tests](../../../pbrs-grpc/tests/client_upload_flow.rs) advance
+paused time inside an encoder. At 0f88fa8c cancellation could yield the
+next queued error, and expiry could trigger another byte charge or
+another encode in the same poll. At 38546be2 the live and retry pumps
+check the same deadline and cancellation signals as closed uploads.
+
+| Event | Before | After |
+| --- | --- | --- |
+| First payload cancels, sender error queued | INVALID_ARGUMENT | CANCELLED |
+| First payload reaches deadline, next charge exceeds budget | RESOURCE_EXHAUSTED | DEADLINE_EXCEEDED |
+| First payload reaches deadline | Two encodes | One encode |
+| Length callback reaches deadline | Two encodes | Zero encodes |
+
+The 50 combinations cover upload and bidirectional calls with and
+without retries. The peer observed a CANCEL reset and no preceding DATA
+on 26 open streams. The other 24 cases closed the producer before
+dispatch. Byte permits returned to zero. A failed encoder kept its
+own error. All 189 tests in nine integration binaries passed.
+
+```sh
+cargo test --locked -p pbrs-grpc --no-fail-fast --test client_upload_flow --test closed_upload \
+  --test closed_upload_precedence --test closed_upload_response --test early_upload_response \
+  --test policy_retry --test prequeued_request_failure --test streaming_final_status \
+  --test retry_deadline_boundary -- --test-threads=1
 ```
 
 ## Scheduled load and test coverage

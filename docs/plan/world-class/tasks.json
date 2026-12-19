@@ -1267,9 +1267,13 @@
    "relates": [
     "RX-10ai"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / root",
-   "evidence": []
+   "evidence": [
+    "8bddbd92 reproduced locked admission callbacks on five stream endings. e856e09a passed all five and all 1,080 gRPC library tests.",
+    "pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "UK-12f",
@@ -1346,9 +1350,13 @@
    "relates": [
     "CL-09s"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / admission",
-   "evidence": []
+   "evidence": [
+    "0f88fa8c reproduced four status and callback failures. 38546be2 passed 50 batch controls and 189 integration tests including 26 open streams reset before sending any DATA.",
+    "pbrs-grpc/tests/client_upload_flow.rs",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "UK-07ar",
