@@ -35,6 +35,15 @@
 
 ### pbrs-grpc
 
+- Preserve the HPACK never-indexed flag when an earlier call used the
+  same header value without marking it sensitive. Sensitive literals
+  bypass the encoder cache.
+- Keep the request target, metadata and compression settings with each
+  HTTP/2 stream across worker changes. Standard requests and responses
+  can reach the encoder without building a complete HTTP header map.
+- On a multithreaded Tokio server with the default executor, poll new
+  calls once on the connection and hand suspended calls to workers.
+  [Execution and shutdown](docs/decisions/grpc-execution.md)
 - Share response handling across all four call shapes. Use the number of
   ready messages to reserve space for the first streaming batch.
 - Honor the original deadline across synchronous logging and interceptors.

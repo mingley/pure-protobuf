@@ -20596,7 +20596,8 @@
     "SB-27k on 5a3e543 kept the same server for the current timer, sleep plus spin and sleep alone. Of 72 RPC runs none cleared both the lag screen and workload checks. Removing the spin gave no consistent CPU savings across the four equal-admission RPC pairs. Keep the timer and see docs/evidence/grpc-driver-wakes/README.md for the no-peer controls. SB-27l separates time before the permit decision from time waiting for the task. The transport comparison still needs isolated headroom.",
     "SB-27l on 18bf31c found 531 rejections in 102,400 untraced ready tasks. At 385 of 435 individually recorded rejections, 32 earlier admissions still awaited first poll. See docs/evidence/grpc-ready-admission/README.md. Another 434 rejections had no timestamps. Keep the current driver and producer. Verify scheduling lag, CPU headroom and isolation separately before attributing misses to a peer.",
     "SB-27m on b76ab85 adds independent per-probe lag verdicts to the extended runner. See bench/stack-matrix/scenarios/README.md. The native and Tonic/Prost smoke probes each completed all 27 offers. Only one met the lag limit and neither passed the separate CPU check. These debug runs verify reporting only. Keep isolated generator headroom, matched admission and endpoint instruction attribution open.",
-    "RX-10e measured the single-stream client at 7136e43 with a scheduler control at 9bb3b6e. See docs/evidence/sx-client-stream/README.md. Fewer polls and instructions did not predict the throughput leader. Next pair client and server wake-to-run delays with per-exchange timestamps on isolated cores. Remaining RPC shapes and server attribution are open."
+    "RX-10e measured the single-stream client at 7136e43 with a scheduler control at 9bb3b6e. See docs/evidence/sx-client-stream/README.md. Fewer polls and instructions did not predict the throughput leader. Next pair client and server wake-to-run delays with per-exchange timestamps on isolated cores. Remaining RPC shapes and server attribution are open.",
+    "dcaa5d856. HTTP/2 carries the incoming request and metadata through accept (4bca33ca6). Client admission uses one capacity check and stream transition (16e63d6df). cargo test --locked -p pbrs-grpc --lib passed 1,002 tests. Repeat the matched-peer timing and allocation checks before updating the performance table."
    ]
   },
   {
@@ -21495,7 +21496,8 @@
     "docs/evidence/sv-09/manifest.json",
     "docs/evidence/sv-09-inline-writer.md",
     "docs/evidence/sv-09-dispatch-slot.md",
-    "docs/evidence/sv-09-borrowed-timeout.md"
+    "docs/evidence/sv-09-borrowed-timeout.md",
+    "docs/decisions/grpc-execution.md"
    ],
    "reviewer": "coordinator"
   },
@@ -22478,7 +22480,8 @@
     "Six queue replay tests and nine original controls passed. docs/evidence/cl-09p/ has all attempts and the reproduction commands. Pinned CPUs were shared. No deadline RPC, Tonic or timeout claim. Isolation and downstream checks remain open.",
     "03ec568. docs/evidence/cl-09p/submit.py found 1,399 of 2,336 missed submissions with both the prior submission and timer read on time. Timer read p99 failed in five of nine windows. All nine missed at submission. The observed phase pattern is exploratory.",
     "6d08194. docs/evidence/cl-09p/phase/ tracked 120,000 measured offers at four offsets without rejections. Of 3,719 misses, 2,793 followed on-time timer reads and prior submissions. All 12 shared-CPU windows missed the p99 limits at submission and admission. No RPC comparison.",
-    "docs/evidence/cl-09p/lag/ replays 210,000 offers across 21 windows. Over 91% of late admissions followed on-time submission with all earlier offers received by due. Handoff alone exceeded 16.6236 µs for 62,887 and 66,184 admissions. Physical isolation and matched-load RPC comparisons remain open."
+    "docs/evidence/cl-09p/lag/ replays 210,000 offers across 21 windows. Over 91% of late admissions followed on-time submission with all earlier offers received by due. Handoff alone exceeded 16.6236 µs for 62,887 and 66,184 admissions. Physical isolation and matched-load RPC comparisons remain open.",
+    "16e63d6df validates the target before waiting for capacity. dcaa5d856 passes cargo test --locked -p pbrs-grpc --lib including deadline, metadata and HPACK tests. The isolated-core admission comparison remains open."
    ],
    "status": "pending"
   },

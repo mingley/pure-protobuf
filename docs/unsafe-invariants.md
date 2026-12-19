@@ -360,13 +360,15 @@ PROTOC="$PWD/target/pinned-protoc-build/protoc" \
   its own shared map, scheme and compression facts. Move that handle into
   the stream's request before recycling the frame. Other consumers restore
   the owned fields. A frame crossing workers never depends on a local pool.
+- `StandardPost` borrows the authority until admission. The resulting
+  frame must own it or refer to process-lifetime text. Validate the
+  method path before sending. Check pseudo-headers as well as ordinary
+  fields before reusing an encoding. Sensitive headers bypass replay.
+  Empty trailers cannot supply a status, even when a pool holds a map.
 - `BytesStr::as_str` relies on immutable, UTF-8-checked input. Server HTTP
-  names use `Cow<'static, str>` and own dynamic text. Bitwise copies in the
-  HTTP helpers and backend require static URI or string storage and no
-  resource that either copy could free. Stock request and response templates
-  need allocation-free empty headers and absent extensions. Clone dynamic
-  values. Keep pointer keys' owners alive or compare text to avoid address
-  reuse. Allocate permanent cache entries inside the winning initializer.
+  names use `Cow<'static, str>`. Retain cached URI components in a
+  `OnceLock`, clone requests through `http` and compare the actual text
+  before borrowing a static name. Never use a freed address as identity.
 
 ### Cancellation, local caches and Linux calls
 

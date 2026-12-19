@@ -35,6 +35,9 @@ Check pointer stability through growth and arena fusion against the
 
 ## Follow a native RPC
 
+[How an RPC runs](decisions/grpc-execution.md) covers task scheduling,
+admission, deadlines and the lifetime of queued data.
+
 - **Client.** A [generated stub](../src/codegen/native_stubs.rs) calls a
   `Channel`. Its [pool](../pbrs-grpc/src/client/pool.rs) manages connections.
   An [attempt](../pbrs-grpc/src/client/call.rs) tracks whether the request
