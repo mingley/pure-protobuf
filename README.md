@@ -48,9 +48,9 @@ complete stacks with Prost on both endpoints and 1 KiB per message.
 
 | Workload | Unit | pbrs | Peer | Peer result | Relative speed |
 | --- | --- | ---: | --- | ---: | ---: |
-| 256 shuffled `uint64` · parse and read | CPU ns | 556.7 | Prost | 1,127 | 2.02× |
-| 256 shuffled `uint32` · parse and read | CPU ns | 2,071 | Prost | 1,768 | 0.84× |
-| 256 shuffled `uint32` · round trip | CPU ns | 198.7 | Prost | 4,131 | 20.85× |
+| 256 shuffled `uint64` · parse and read | CPU ns | 557.7 | Prost | 1,083 | 1.93× |
+| 256 shuffled `uint32` · parse and read | CPU ns | 2,078 | Prost | 1,817 | 0.87× |
+| 256 shuffled `uint32` · round trip | CPU ns | 200.5 | Prost | 4,148 | 20.60× |
 | 1,024 distinct byte strings · parse | CPU ns | 499.0 | C upb FASTTABLE | 5,035 | 10.13× |
 | 1,024 distinct byte strings · scan | CPU ns | 2,151 | C upb FASTTABLE | 2,327 | 1.10× |
 | GoogleMessage2 · parse and edit access | CPU ns | 2,362 | C upb FASTTABLE | 603.2 | 0.26× |

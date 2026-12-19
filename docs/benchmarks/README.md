@@ -1,6 +1,6 @@
 # Benchmarks
 
-[Run locally](running.md) · [All samples](../evidence/kernel-rpc-20261219) · [Open work](../gap-audit.md) · [Previous results](../benchmarks-history.md)
+[Run locally](running.md) · [All samples](../evidence/upload-20261219) · [Open work](../gap-audit.md) · [Previous results](../benchmarks-history.md)
 
 December 19, 2026 · shared AMD EPYC 9V74 · Linux x86-64 · four CPUs of quota · Rust 1.100 · GCC 14.2
 
@@ -12,32 +12,39 @@ dedicated hosts and additional architectures.
 
 ## Generated Rust
 
-[Shipping decoder](https://github.com/mingley/pure-protobuf/commit/779b6093ae08327239da3fb09d7148b4aa01823d) · Prost 0.14.4 · [Fixed inputs](../evidence/kernel-rpc-20261219/packed/packed.csv) · [Shuffled inputs](../evidence/kernel-rpc-20261219/packed/shuffled.csv)
+[Shipping decoder](https://github.com/mingley/pure-protobuf/commit/94a5e8b813bac9bb33f4ffdcc0e353599e367a85) · Prost 0.14.4 · [Fixed inputs](../evidence/upload-20261219/packed/packed.csv) · [Shuffled inputs](../evidence/upload-20261219/packed/shuffled.csv)
 
-CPU ns for 256 integers, including drop. Each full read parses a message and
+CPU ns per message, including drop. Each full read parses a message and
 visits every value. Round trips write a new buffer without visiting fields
 first. Shuffling cycles through 128 orders and changes the cache footprint.
 
-| Input | Work | pbrs | Prost | vs Prost |
-| --- | --- | ---: | ---: | ---: |
-| Fixed `int32` | Full read | 817.5 | 883.1 | 1.06× |
-| Fixed `uint32` | Full read | 800.7 | 795.9 | 0.99× |
-| Fixed `sint32` | Full read | 211.0 | 676.5 | 3.21× |
-| Shuffled `int32` | Full read | 2,079 | 2,301 | 1.11× |
-| Shuffled `uint32` | Full read | 2,071 | 1,768 | 0.84× |
-| Shuffled `uint32` | Round trip | 198.7 | 4,131 | 20.85× |
-| Shuffled `uint64` | Full read | 556.7 | 1,127 | 2.02× |
-| Shuffled wide | Full read | 2,563 | 2,413 | 0.91× |
+| Input | Values | Work | pbrs | Prost | vs Prost |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Fixed `int32` | 8 | Full read | 85.1 | 65.7 | 0.78× |
+| Fixed `int32` | 256 | Full read | 813.1 | 945.4 | 1.16× |
+| Fixed `uint32` | 8 | Full read | 90.2 | 60.8 | 0.69× |
+| Fixed `uint32` | 256 | Full read | 771.9 | 833.5 | 1.09× |
+| Fixed `sint32` | 256 | Full read | 213.5 | 750.0 | 3.58× |
+| Shuffled `int32` | 256 | Full read | 2,109 | 2,302 | 1.09× |
+| Shuffled `uint32` | 8 | Full read | 101.8 | 68.4 | 0.67× |
+| Shuffled `uint32` | 16 | Full read | 148.6 | 137.5 | 0.93× |
+| Shuffled `uint32` | 256 | Full read | 2,078 | 1,817 | 0.87× |
+| Shuffled `uint32` | 256 | Round trip | 200.5 | 4,148 | 20.60× |
+| Shuffled `uint64` | 256 | Full read | 557.7 | 1,083 | 1.93× |
+| Shuffled wide | 8 | Full read | 119.0 | 74.5 | 0.63× |
+| Shuffled wide | 256 | Full read | 2,535 | 2,483 | 0.98× |
 
-Against Prost the shipping decoder won 10 of 13 fixed parses, 7 reads and
-11 round trips. It won every shuffled parse and round trip but only 4 of
-11 reads. Eight shuffled wide integers were the weakest full read at 0.59×.
+Against Prost the shipping decoder won 10 of 13 fixed parses, 8 reads
+and 11 round trips. It won every shuffled parse and round trip but
+only 4 of 11 shuffled reads. Eight shuffled wide values were the
+weakest full read at 0.63×.
 
-**Disabled experiment.** [Compacting 16 bytes at once](https://github.com/mingley/pure-protobuf/commit/260afcf18ed2c51462d0ecf38b0ece78a291c4a6)
-sped up shuffled `int32` and `uint32` full reads by 2.22× and 2.40×
-against the shipping decoder. The same types in fixed order ran at 0.88×
-and 0.90×. Fixed `sint32` reads slowed in all six blocks. In the raw
-files, `before` is shipping and `pbrs` is the experiment.
+The [disabled decoder](../evidence/upload-20261219/packed/window.patch)
+examined up to 64 continuation bits together. Shuffled 256-value
+`int32` and `uint32` reads improved 2.52× and 2.74× over shipping
+in the eight-block comparison. Fixed `int32` reads of 8 and 256 values
+each lost seven blocks. Shuffled `uint64` lost all eight. The raw
+files label shipping as `before` and the trial as `pbrs`.
 
 ## Google wire kernel
 

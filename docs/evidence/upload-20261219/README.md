@@ -187,3 +187,32 @@ scheduler with an immediately ready task lost 1,374 of 61,440. All 256
 holders in the deliberately delayed controls had seen a reply. Tracing
 adds synchronization, so use these timelines only for diagnosis. See
 [the replay](../../benchmarks/running.md#grpc) for the untraced controls.
+
+## Packed integers
+
+The [trial](packed/window.patch) follows the boundary-mask approach in
+[Vectorized VByte Decoding](https://arxiv.org/abs/1503.07387). It uses
+up to four 16-byte masks to locate varint terminators. It leaves a
+nine-byte tail for lookahead and checks that the tenth byte fits.
+The [replay](packed/replay.sh) builds both the shipping and experimental
+decoder at 94a5e8b8. Each uses the same harness and Prost 0.14.4.
+
+[Fixed inputs](packed/packed.csv) and [shuffled inputs](packed/shuffled.csv)
+cover 72 combinations of fixture and operation in eight blocks on CPU 3.
+Separate allocation probes found matching counts and requested bytes
+for the two pbrs builds in every case. The table shows full reads.
+A ratio above 1× favors the experimental decoder.
+
+| Input | Values | vs shipping | Wins | vs Prost |
+| --- | ---: | ---: | ---: | ---: |
+| Fixed `int32` | 8 | 0.98× | 1/8 | 0.76× |
+| Fixed `int32` | 256 | 0.98× | 1/8 | 1.14× |
+| Fixed `uint32` | 256 | 1.01× | 5/8 | 1.10× |
+| Shuffled `int32` | 256 | 2.52× | 8/8 | 2.81× |
+| Shuffled `uint32` | 256 | 2.74× | 8/8 | 2.39× |
+| Shuffled wide | 256 | 2.31× | 8/8 | 2.23× |
+| Shuffled `uint64` | 256 | 0.96× | 0/8 | 1.85× |
+
+The trial stays disabled. Its test build passed the 500,000-input
+differential campaign and the targeted Miri test. Keep the short
+inputs and shuffled `uint64` controls when changing the dispatch.
