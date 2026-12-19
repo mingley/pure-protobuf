@@ -2179,9 +2179,14 @@
    "relates": [
     "CL-09s"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / uploads",
-   "evidence": []
+   "evidence": [
+    "c283848f agrees in 15,081,164 differential checks and improves isolated four-slot costs. The RPC median fell on nine of 18 comparisons including both long uploads. Disabled.",
+    "docs/evidence/scheduling-20261219/connections.md",
+    "docs/evidence/scheduling-20261219/picker/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10af",
@@ -2360,9 +2365,14 @@
    "relates": [
     "RX-10ac"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / root",
-   "evidence": []
+   "evidence": [
+    "Eight blocks and 576 timings on 41c2c2a1 with matched workers. Four connections improved 35/36 paired medians but lost 16.9% on the native pipeline. At four connections the native pair trailed Tonic on 128 replies and 128 uploads. Socket counts verified separately.",
+    "docs/evidence/scheduling-20261219/connections.md",
+    "docs/evidence/scheduling-20261219/pool-peers.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "UK-07an",
@@ -2620,9 +2630,14 @@
    "relates": [
     "CL-09r"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / uploads",
-   "evidence": []
+   "evidence": [
+    "1251da06 avoids two mutex operations for a shared sender clone and nonfinal drop. 267 focused tests and Clippy passed. With the fixed native server, eight uploads fell 8.4%. With Tonic, 128 uploads fell 7.1%. Disabled.",
+    "docs/evidence/scheduling-20261219/connections.md",
+    "docs/evidence/scheduling-20261219/sender.patch",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "SB-27w",

@@ -7,6 +7,9 @@ Rust 1.100 still divides once to compute the initial index. The old loop
 also divided for every subsequent position. Ties rotate as before.
 Saturated pools still pick the smallest load.
 
+**Disabled.** With four connections the [fixed-server comparison](../connections.md#first-idle-connection-in-a-pool-of-four)
+lost throughput in nine of 18 cases, including 128 uploads with both peers.
+
 ## Isolated cost
 
 Median baseline ns per selection and paired speedups on the original

@@ -101,6 +101,9 @@ also changes the input footprint.
 The [loopback driver](../../bench/rpc.py) uses separate endpoint processes.
 Release builds omit allocation and copy counters. The extra drivers
 keep a peer fixed through longer runs and trace scheduled admissions.
+The [connection study](../evidence/scheduling-20261219/README.md#replaying-the-transport-comparisons)
+includes separate build pins for one and four connections, two client
+trials and an untimed check of socket counts.
 
 ```sh
 export CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_OPT_LEVEL=0

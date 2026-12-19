@@ -364,6 +364,21 @@ are part of each comparison. Separate [traces](connections.csv) confirm one
 or four connect calls and successful accepts for all eight configurations.
 They do not measure the distribution of RPCs between sockets.
 
+[Four connections versus one](connections.md) raised the median
+rate in 35 of 36 comparisons at 41c2c2a1, including all nine Tonic pairs.
+With native endpoints, eight uploads rose to 2.227× and ping-pong to
+1.818×. The 128-message pipeline fell to 0.831× and used more CPU at
+both ends. Voluntary client switches dropped 84.4% for eight uploads
+and just 4.3% for the pipeline. These changes do not establish which
+part of the scheduler caused the difference.
+
+[Compared with Tonic at equal counts](pool-peers.md), the native pair
+went from 1.310× to 0.771× for 128 replies and from 1.018× to 0.874×
+for 128 uploads. Both implementations benefited from more connections.
+Tonic benefited more on those two workloads. Six of the 18 fixed-peer
+medians fell below parity with four connections. The default stays
+unchanged. This study predates the newer transport changes.
+
 ## Sharing sender ownership
 
 The [disabled client patch](sender.patch) shares one connection handle
@@ -386,6 +401,32 @@ connection and 64 warmups followed by 196,608 unary calls, 131,072 uploads
 or 8,192 pipelined calls. The archived stacks come from `pprof --collapsed`.
 All timing runs omit the profiler.
 
+Against [fixed servers](connections.md#shared-sender-on-one-connection)
+sharing raised the median rate in 13 of 18 workloads. Eight uploads
+lost 8.4% against native. Against Tonic, 128 uploads lost 7.1% and
+ping-pong lost 5.7%. No gain won more than six of eight blocks.
+
+## Choosing an idle connection
+
+The [picker trial](picker/) visited at most two contiguous ranges,
+returning early on an idle connection. At a width of four it was
+1.267× faster for a fixed busy pool and 3.415× for an idle one.
+All 15,081,164 differential checks agreed. In the [full RPCs](connections.md#first-idle-connection-in-a-pool-of-four)
+the median rose in six of nine cases with a native server and three
+of nine with Tonic. Long uploads lost 5.2% and 6.8% respectively.
+The pipeline with Tonic fell to 0.781×. The shared host and small
+isolated cost make attribution uncertain. Both client trials stay disabled.
+
+## Connection study builds
+
+| Frozen build | SHA-256 |
+| --- | --- |
+| Pool sizes, 41c2c2a1 | `e9dbf0b8b0a3b3ce4be38e41f2a5be04e651236183743402c7c7c2411a30de23` |
+| Sender control, 81f6bf09 | `897d9382ff4c935097e1bb4c03d5f8ee3812536c65cf91e98284936a03553cbb` |
+| Shared sender, 1251da06 | `a0bff2eceb206bd640db6effd552a7c1647dbecf12e101f08f0a83d3bca106f8` |
+| Picker control, 7d65afde | `ed5e7e75ccfd5c8e9b0007b4ac9f4bf97bac7f5a692935ee5b058b8d353ae1d5` |
+| Picker trial, c283848f | `154d8a9a091dd5eb4a5be0826c6c9bc37cc6194298a145d92835179ad5d822fd` |
+
 ## Replaying the transport comparisons
 
 Run from the checkout containing these drivers. Use Linux, Python 3.11+
@@ -405,7 +446,12 @@ git -C "$run/shared-src" apply "$PWD/$d/sender.patch"
 cargo build --release --locked --manifest-path "$run/shared-src/rpc-bench/Cargo.toml" \
   --target-dir "$run/shared-target"
 cp "$run/shared-target/release/rpc-bench" "$run/shared"
-sha256sum "$run"/{stock,credit,pool-rpc,shared}
+git worktree add --detach "$run/picker-src" 7d65afde
+git -C "$run/picker-src" apply "$PWD/$d/picker/picker.patch"
+cargo build --release --locked --manifest-path "$run/picker-src/rpc-bench/Cargo.toml" \
+  --target-dir "$run/picker-target"
+cp "$run/picker-target/release/rpc-bench" "$run/picker"
+sha256sum "$run"/{stock,credit,pool-rpc,shared,picker}
 
 for codec in prost pbrs; do
   python3 -B bench/rpc.py "$run/credit" "$run/credit-$codec" --before "$run/stock" \
@@ -425,13 +471,17 @@ python3 -B "$d/report.py" "$run" --runs "$run/pool"
 python3 -B "$d/sender.py" "$run/stock" "$run/shared" "$run/clients"
 cp "$run/clients/samples.csv" "$run/sender.csv"
 python3 -B "$d/report.py" "$run" --sender --runs "$run/clients"
+python3 -B "$d/sender.py" "$run/credit" "$run/picker" "$run/choices" --connections 4
+cp "$run/choices/samples.csv" "$run/picker.csv"
+python3 -B "$d/report.py" "$run" --sender --connections 4 --runs "$run/choices"
 ```
 
 The one- and four-connection runs rotate all eight combinations of
 client, server and connection count through every position once. Within
 each workload every ordered pair of different combinations occurs once
-as neighbors. The independent sender runs rotate the four client/server
-combinations through each position once per CPU placement. Separate
+as neighbors. In the sender and picker runs only the client changes.
+The four combinations rotate through each position once per CPU
+placement. Each server runs the control executable. Separate
 processes use disjoint CPU sets 1–2 and 3–4. All runs have two Tokio
 workers per endpoint, eight requests in flight, 1 KiB payloads,
 plaintext and no compression. These comparisons warm up 64 calls.

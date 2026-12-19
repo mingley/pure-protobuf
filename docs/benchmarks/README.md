@@ -243,6 +243,18 @@ replies, 6.2% for 128 uploads and 5.5% for pipelining. Both releases
 showed the same directions. The standard comparisons keep two workers
 per endpoint.
 
+### Connection count
+
+At [41c2c2a1](https://github.com/mingley/pure-protobuf/commit/41c2c2a19764dc5e10869b199115161df9f9e970)
+the [one versus four comparison](../evidence/scheduling-20261219/connections.md)
+held both endpoints at two workers with eight calls in flight in total.
+Four connections helped 35 of 36 paired medians across all combinations
+of client and server. The native pair lost 16.9% on the pipeline.
+At [equal connection counts](../evidence/scheduling-20261219/pool-peers.md)
+the native pair trailed Tonic at four connections on 128 replies (0.771×,
+1/8 wins) and 128 uploads (0.874×, 3/8). These dev-loop controls predate
+the current matrix. Both client experiments remain disabled.
+
 ### Longer streams
 
 These earlier checks compare [707e2940](https://github.com/mingley/pure-protobuf/commit/707e2940d8532cd0f8ccd48c90ba9782adf87d4a)
