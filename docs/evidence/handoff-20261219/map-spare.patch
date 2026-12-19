@@ -1,0 +1,28 @@
+--- a/src/runtime/map.rs
++++ b/src/runtime/map.rs
+@@ -171,16 +171,20 @@
+         }
+     }
+
+-    fn slots(&self) -> &SharedSlots<Entry> {
+-        self.slots
+-            .get_or_init(|| Box::new(self.items.clone().into()))
++    fn slots(&self, additional: usize) -> &SharedSlots<Entry> {
++        self.slots.get_or_init(|| {
++            let mut entries = Vec::with_capacity(self.items.len() + additional);
++            entries.extend_from_slice(&self.items);
++            Box::new(entries.into())
++        })
+     }
+
+     pub fn borrow(&self) -> RwLockReadGuard<'_, Vec<Entry>> {
+-        self.slots().borrow()
++        self.slots(0).borrow()
+     }
+     pub fn borrow_mut(&self) -> RwLockWriteGuard<'_, Vec<Entry>> {
+-        self.slots().borrow_mut()
++        // A first insert should not immediately double the copied vector.
++        self.slots(1).borrow_mut()
+     }
+
+     #[inline]

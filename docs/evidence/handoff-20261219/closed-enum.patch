@@ -1,0 +1,555 @@
+diff --git a/src/codegen/descriptors.rs b/src/codegen/descriptors.rs
+index d46077e49..52e1c2ebf 100644
+--- a/src/codegen/descriptors.rs
++++ b/src/codegen/descriptors.rs
+@@ -1,7 +1,7 @@
+ //! MX-01 split of `super`: descriptors (mechanical move, no behavior change).
+
+ use super::*;
+-use crate::dynamic::{Cardinality, DescriptorPool, FieldType, ServiceDescriptor};
++use crate::dynamic::{DescriptorPool, ServiceDescriptor};
+ use crate::wire::{self, WIRE_LEN, decode_tag, encode_len_field, read_len_bytes};
+ use std::borrow::Cow;
+ use std::path::{Path, PathBuf};
+@@ -595,30 +595,6 @@ use {runtime}::prelude::*;\n\
+                 message
+             });
+             let desc = emitted.as_ref().unwrap_or(desc.as_ref());
+-            if edition2024 {
+-                for field in desc.fields.values() {
+-                    let repeated_closed = field.cardinality == Cardinality::Repeated
+-                        && field.enum_ty.as_ref().is_some_and(|en| en.closed);
+-                    let map_closed = field.is_map
+-                        && field
+-                            .message
+-                            .as_ref()
+-                            .and_then(|entry| entry.field(2))
+-                            .filter(|value| value.field_type == FieldType::Enum)
+-                            .and_then(|value| value.type_name.as_deref())
+-                            .and_then(|name| pool.get_enum(name))
+-                            .is_some_and(|en| en.closed);
+-                    if repeated_closed || map_closed {
+-                        return Err(CodegenError::MalformedDescriptor {
+-                            detail: format!(
+-                                "Edition 2024 closed enum in repeated/map field {}.{} is not supported",
+-                                desc.full_name, field.name
+-                            ),
+-                            path: Some(PathBuf::from(&desc.file_name)),
+-                        });
+-                    }
+-                }
+-            }
+             emit_message(&mut src, desc, edition2024, &pool);
+             emit_map_decoders(&mut src, desc, edition2024, &pool)?;
+         }
+diff --git a/src/codegen/parse.rs b/src/codegen/parse.rs
+index e6c13310c..a21629b7e 100644
+--- a/src/codegen/parse.rs
++++ b/src/codegen/parse.rs
+@@ -1,7 +1,9 @@
+ //! Generated binary parsing, validation and required-field checks.
+
+ use super::*;
+-use crate::dynamic::{Cardinality, DescriptorPool, FieldDescriptor, FieldType, MessageDescriptor};
++use crate::dynamic::{
++    Cardinality, DescriptorPool, EnumDescriptor, FieldDescriptor, FieldType, MessageDescriptor,
++};
+ use std::borrow::Cow;
+ use std::collections::{BTreeMap, BTreeSet, VecDeque};
+ use std::path::PathBuf;
+@@ -460,7 +462,7 @@ pub(crate) fn emit_codec(
+             }
+             let bit = required.iter().position(|r| r.number == f.number);
+             let _ = writeln!(src, "            {} => match w {{", f.number);
+-            emit_validate_arm(src, f, bit, borrowed_self);
++            emit_validate_arm(src, f, bit, borrowed_self, edition2024);
+             let _ = writeln!(
+                 src,
+                 "                _ => {runtime}::rt::skip_field_with_number_and_depth(data, pos, n, w, depth)?,"
+@@ -702,6 +704,7 @@ pub(crate) fn emit_validate_arm(
+     f: &FieldDescriptor,
+     req_bit: Option<usize>,
+     borrowed_self: bool,
++    edition2024: bool,
+ ) {
+     let runtime = runtime_crate_path();
+     let num = f.number;
+@@ -726,6 +729,17 @@ pub(crate) fn emit_validate_arm(
+                 src,
+                 "                    while ip < d.len() {{ let (nn, ww) = {runtime}::rt::decode_tag(d, &mut ip)?; match (nn, ww) {{ (2, {runtime}::rt::WIRE_LEN) => {{ if entry_depth >= {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }} let (vs, ve) = {runtime}::rt::read_len_span(d, &mut ip)?; let mut vp = 0; {value_type}::validate_inner(&w.window(vs, ve), &mut vp, entry_depth + 1)?; }}, _ => {runtime}::rt::skip_field_with_number_and_depth(d, &mut ip, nn, ww, entry_depth)?, }} }}{mark}"
+             );
++        } else if closed_map_enum(f, edition2024).is_some()
++            && f.message
++                .as_ref()
++                .and_then(|entry| entry.field(1))
++                .is_some_and(|key| key.field_type == FieldType::String && key.utf8_validate)
++        {
++            // A rejected entry still has to be valid before a lazy child is published.
++            let _ = writeln!(
++                src,
++                "                    while ip < d.len() {{ let (nn, ww) = {runtime}::rt::decode_tag(d, &mut ip)?; if nn == 1 && ww == {runtime}::rt::WIRE_LEN {{ {runtime}::rt::require_utf8({runtime}::rt::read_len_bytes(d, &mut ip)?)?; }} else {{ {runtime}::rt::skip_field_with_number_and_depth(d, &mut ip, nn, ww, entry_depth)?; }} }}{mark}"
++            );
+         } else {
+             let _ = writeln!(
+                 src,
+@@ -1067,6 +1081,49 @@ fn child_input(
+     window.into()
+ }
+
++fn closed_enum(f: &FieldDescriptor, edition2024: bool) -> Option<&EnumDescriptor> {
++    if !edition2024 || f.field_type != FieldType::Enum {
++        return None;
++    }
++    f.enum_ty.as_deref().filter(|en| en.closed)
++}
++
++fn closed_map_enum(f: &FieldDescriptor, edition2024: bool) -> Option<&EnumDescriptor> {
++    closed_enum(map_value_field(f)?, edition2024)
++}
++
++fn enum_accepts(en: &EnumDescriptor, expr: &str) -> String {
++    let numbers = en
++        .values
++        .keys()
++        .map(ToString::to_string)
++        .collect::<Vec<_>>()
++        .join(" | ");
++    if numbers.is_empty() {
++        "false".to_string()
++    } else {
++        format!("matches!({expr}, {numbers})")
++    }
++}
++
++// A packed span cannot be replayed unchanged when some elements are unknown.
++// Match DynamicMessage and C++ by sign-extending the decoded i32 on diversion.
++fn emit_closed_repeated(src: &mut String, en: &EnumDescriptor, num: u32, slot: &str) {
++    let runtime = runtime_crate_path();
++    let known = enum_accepts(en, "value");
++    let push = format!(
++        "if {known} {{ {slot}.push(value); }} else {{ self.unknown.fields.push({runtime}::rt::UnknownField::Varint {{ number: {num}, value: value as u64 }}); }}"
++    );
++    let _ = writeln!(
++        src,
++        "                {runtime}::rt::WIRE_VARINT => {{ let value = {runtime}::rt::decode_varint(data, pos)? as i32; {push} }}"
++    );
++    let _ = writeln!(
++        src,
++        "                {runtime}::rt::WIRE_LEN => {{ let p = {runtime}::rt::read_len_bytes(data, pos)?; let mut i = 0; while i < p.len() {{ let value = {runtime}::rt::decode_varint(p, &mut i)? as i32; {push} }} }}"
++    );
++}
++
+ pub(crate) fn emit_merge_arm(
+     src: &mut String,
+     desc: &MessageDescriptor,
+@@ -1091,18 +1148,27 @@ pub(crate) fn emit_merge_arm(
+             src,
+             "                    let (s, e) = {runtime}::rt::read_len_span(data, pos)?;"
+         );
+-        let _ = writeln!(
+-            src,
+-            "                    let (kk, vv) = decode_map_entry_{}_{}_{num}(data, wire, s, e, depth + 1)?;",
++        let decode = format!(
++            "decode_map_entry_{}_{}_{num}(data, wire, s, e, depth + 1)?",
+             rust_ident(&desc.full_name).replace("r#", ""),
+             field_id(f).replace("r#", "")
+         );
+-        let _ = writeln!(src, "                    {st}.push_entry(kk, vv);");
++        if closed_map_enum(f, edition2024).is_some() {
++            let _ = writeln!(
++                src,
++                "                    if let ::core::option::Option::Some((kk, vv)) = {decode} {{ {st}.push_entry(kk, vv); }} else {{ self.unknown.fields.push({runtime}::rt::UnknownField::LengthDelimited {{ number: {num}, value: data[s..e].to_vec() }}); }}"
++            );
++        } else {
++            let _ = writeln!(src, "                    let (kk, vv) = {decode};");
++            let _ = writeln!(src, "                    {st}.push_entry(kk, vv);");
++        }
+         let _ = writeln!(src, "                }}");
+         return;
+     }
+     if f.cardinality == Cardinality::Repeated {
+-        if f.field_type == FieldType::String && f.utf8_validate && num < 16 {
++        if let Some(en) = closed_enum(f, edition2024) {
++            emit_closed_repeated(src, en, num, &st);
++        } else if f.field_type == FieldType::String && f.utf8_validate && num < 16 {
+             // The runtime can check adjacent strings in one pass when the
+             // separating tags and lengths are single ASCII bytes.
+             let tag = (num << 3) | crate::wire::WIRE_LEN;
+@@ -1277,36 +1343,24 @@ pub(crate) fn emit_merge_arm(
+         let _ = writeln!(src, "                    }}");
+         return;
+     }
+-    if edition2024 && f.field_type == FieldType::Enum {
+-        if let Some(en) = f.enum_ty.as_ref().filter(|en| en.closed) {
+-            let known = en
+-                .values
+-                .keys()
+-                .map(ToString::to_string)
+-                .collect::<Vec<_>>()
+-                .join(" | ");
+-            let is_known = if known.is_empty() {
+-                "false".to_string()
+-            } else {
+-                format!("matches!(value as i32, {known})")
+-            };
+-            let assign = if is_option(f) {
+-                format!("{st} = ::core::option::Option::Some(value as i32)")
+-            } else {
+-                format!("{st} = value as i32")
+-            };
+-            let _ = writeln!(
+-                src,
+-                "                {runtime}::rt::WIRE_VARINT => {{ let value = {runtime}::rt::decode_varint(data, pos)?; if {is_known} {{"
+-            );
+-            emit_oneof_clear(src, desc, f, cold);
+-            let _ = writeln!(src, "                    {assign};");
+-            let _ = writeln!(
+-                src,
+-                "                }} else {{ self.unknown.fields.push({runtime}::rt::UnknownField::Varint {{ number: {num}, value }}); }} }}"
+-            );
+-            return;
+-        }
++    if let Some(en) = closed_enum(f, edition2024) {
++        let is_known = enum_accepts(en, "value as i32");
++        let assign = if is_option(f) {
++            format!("{st} = ::core::option::Option::Some(value as i32)")
++        } else {
++            format!("{st} = value as i32")
++        };
++        let _ = writeln!(
++            src,
++            "                {runtime}::rt::WIRE_VARINT => {{ let value = {runtime}::rt::decode_varint(data, pos)?; if {is_known} {{"
++        );
++        emit_oneof_clear(src, desc, f, cold);
++        let _ = writeln!(src, "                    {assign};");
++        let _ = writeln!(
++            src,
++            "                }} else {{ self.unknown.fields.push({runtime}::rt::UnknownField::Varint {{ number: {num}, value }}); }} }}"
++        );
++        return;
+     }
+     let expr = read_scalar_expr(f.field_type, "data", "pos");
+     let w = wire_const(f.field_type);
+@@ -1402,9 +1456,22 @@ pub(crate) fn emit_map_decoders(
+         let kty = map_key_ty(f);
+         let vty = map_val_ty(f);
+         let message_value = matches!(vty, FieldType::Message | FieldType::Group);
++        let closed = closed_map_enum(f, edition2024);
++        let pair = if let Some(en) = closed {
++            // Both protoc 35 and 36 require zero as the first map enum value.
++            if en.listed.first().is_none_or(|(n, _)| *n != 0) {
++                return Err(CodegenError::MalformedDescriptor {
++                    detail: format!("map enum {} must start at zero", en.full_name),
++                    path: Some(PathBuf::from(&desc.file_name)),
++                });
++            }
++            format!("::core::option::Option<({k}, {v})>")
++        } else {
++            format!("({k}, {v})")
++        };
+         let _ = writeln!(
+             src,
+-            "fn decode_map_entry_{msg}_{id}_{num}(parent_data: &[u8], wire: &mut ::core::option::Option<{runtime}::rt::Wire>, start: usize, end: usize, depth: u32) -> ::core::result::Result<({k}, {v}), {runtime}::ParseError> {{"
++            "fn decode_map_entry_{msg}_{id}_{num}(parent_data: &[u8], wire: &mut ::core::option::Option<{runtime}::rt::Wire>, start: usize, end: usize, depth: u32) -> ::core::result::Result<{pair}, {runtime}::ParseError> {{"
+         );
+         let _ = writeln!(
+             src,
+@@ -1424,6 +1491,9 @@ pub(crate) fn emit_map_decoders(
+         } else {
+             let _ = writeln!(src, "    let mut val = {v}::default();");
+         }
++        if closed.is_some() {
++            let _ = writeln!(src, "    let mut rejected = false;");
++        }
+         let _ = writeln!(src, "    let mut pos = 0;");
+         let _ = writeln!(
+             src,
+@@ -1453,6 +1523,14 @@ pub(crate) fn emit_map_decoders(
+                 src,
+                 "        (2, {runtime}::rt::WIRE_LEN) => {{ if depth >= {runtime}::RECURSION_LIMIT {{ return ::core::result::Result::Err({runtime}::ParseError::new(\"recursion limit exceeded\")); }} let (s, e) = {runtime}::rt::read_len_span(data, &mut pos)?; let mut ip = 0; let mut sw = {child_wire}; val.get_or_insert_with({v}::default).merge_inner(&data[s..e], &mut sw, &mut ip, depth + 1, {enforce}, ::core::option::Option::None)?; }},"
+             );
++        } else if let Some(en) = closed {
++            // Finish validating all fields. Any unrecognized value preserves
++            // the original entry, even if another value follows it.
++            let known = enum_accepts(en, "val");
++            let _ = writeln!(
++                src,
++                "        (2, {runtime}::rt::WIRE_VARINT) => {{ val = {runtime}::rt::decode_varint(data, &mut pos)? as i32; rejected |= !{known}; }},"
++            );
+         } else {
+             emit_map_scalar_decode(src, 2, "val", vty, val_utf8, is_selected_bytes(f));
+         }
+@@ -1466,6 +1544,11 @@ pub(crate) fn emit_map_decoders(
+                 src,
+                 "    ::core::result::Result::Ok((key, val.unwrap_or_default()))"
+             );
++        } else if closed.is_some() {
++            let _ = writeln!(
++                src,
++                "    ::core::result::Result::Ok((!rejected).then_some((key, val)))"
++            );
+         } else {
+             let _ = writeln!(src, "    ::core::result::Result::Ok((key, val))");
+         }
+diff --git a/tests/fixtures/edition2024/closed_enum_consumer.rs b/tests/fixtures/edition2024/closed_enum_consumer.rs
+new file mode 100644
+index 000000000..b9c421101
+--- /dev/null
++++ b/tests/fixtures/edition2024/closed_enum_consumer.rs
+@@ -0,0 +1,114 @@
++//! Executed in the native generated consumer assembled by tests/plugin.rs.
++
++use super::cg14::reference::{Cases, FILE_DESCRIPTOR_SET};
++use pbrs::{DescriptorPool, DynamicMessage, Parse, Serialize, Value};
++
++fn hex_column(line: &str, column: &str) -> Vec<u8> {
++    let text = line
++        .split_whitespace()
++        .find_map(|part| part.strip_prefix(column))
++        .expect("checked vector column");
++    text.as_bytes()
++        .chunks_exact(2)
++        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
++        .collect()
++}
++
++fn known(message: &DynamicMessage, number: u32) -> Vec<i32> {
++    message
++        .get_repeated(number)
++        .unwrap_or_default()
++        .iter()
++        .map(|value| {
++            let Value::Enum(number) = value else {
++                panic!("expected an enum")
++            };
++            *number
++        })
++        .collect()
++}
++
++#[test]
++fn closed_collections_match_reflection_and_survive_edits() -> Result<(), Box<dyn std::error::Error>>
++{
++    let pool = DescriptorPool::from_file_descriptor_set(FILE_DESCRIPTOR_SET)?;
++    let desc = pool.get_message("cg14.reference.Cases").unwrap();
++    let cases = include_str!("reference/observed.txt");
++    assert_eq!(cases.lines().count(), 9);
++    for line in cases.lines() {
++        let input = hex_column(line, "input=");
++        let reflected = DynamicMessage::parse_with(desc.clone(), &input)?;
++        let mut message = Cases::parse(&input)?;
++        let mut packed = known(&reflected, 1);
++        let mut expanded = known(&reflected, 2);
++        assert!(
++            message.packed_values().iter().eq(packed.iter().copied()),
++            "{line}"
++        );
++        assert!(
++            message
++                .expanded_values()
++                .iter()
++                .eq(expanded.iter().copied()),
++            "{line}"
++        );
++        assert_eq!(message.enum_map().get(1), None, "{line}");
++        assert_eq!(
++            message.enum_map().get(3),
++            line.starts_with("map_mixed ").then_some(1),
++            "{line}"
++        );
++        // The C++ reader rewrites a wide map value. pbrs keeps the whole
++        // original rejected entry, including the high bits.
++        let expected = if line.starts_with("map_highbit64 ") {
++            input
++        } else {
++            hex_column(line, "generated=")
++        };
++        let wire = message.serialize()?;
++        assert_eq!(wire, expected, "{line}");
++        assert_eq!(wire, reflected.serialize()?, "{line}");
++        assert_eq!(message.compute_size() as usize, wire.len());
++
++        message.packed_values_mut().push(1);
++        message.expanded_values_mut().push(0);
++        message.enum_map_mut().insert(1, 1);
++        message.set_marker(42);
++        let edited = message.serialize()?;
++        let parsed = Cases::parse(&edited)?;
++        packed.push(1);
++        expanded.push(0);
++        assert!(parsed.packed_values().iter().eq(packed), "{line}");
++        assert!(parsed.expanded_values().iter().eq(expanded), "{line}");
++        assert_eq!(parsed.enum_map().get(1), Some(1));
++        assert_eq!(parsed.marker(), 42);
++        let after = DynamicMessage::parse_with(desc.clone(), &edited)?;
++        assert_eq!(after.unknown_fields(), reflected.unknown_fields(), "{line}");
++    }
++    Ok(())
++}
++
++#[test]
++fn closed_collections_validate_complete_payloads() -> Result<(), Box<dyn std::error::Error>> {
++    // A later valid value inside a rejected entry cannot shadow an earlier
++    // accepted entry for the same key.
++    let data = [26, 4, 8, 1, 16, 1, 26, 6, 8, 1, 16, 2, 16, 0];
++    let parsed = Cases::parse(&data)?;
++    assert_eq!(parsed.enum_map().get(1), Some(1));
++    assert_eq!(parsed.serialize()?, data);
++    assert_eq!(Cases::parse(&[26, 0])?.enum_map().get(0), Some(0));
++    assert_eq!(
++        Cases::parse(&[10, 0, 18, 0])?.serialize()?,
++        Vec::<u8>::new()
++    );
++    for malformed in [
++        &[10, 1, 128, 8, 1][..], // packed varint must end inside its span
++        &[18, 2, 2, 128],        // expanded field can also receive packed values
++        &[26, 3, 16, 2, 128],    // invalid tag after an unrecognized value
++        &[26, 3, 16, 2, 8],      // missing key value after rejection
++        &[26, 2, 16, 128],       // unterminated map enum
++    ] {
++        assert!(Cases::parse(malformed).is_err(), "{malformed:?}");
++    }
++    Ok(())
++}
+diff --git a/tests/plugin.rs b/tests/plugin.rs
+index 8d2547364..ba02ae985 100644
+--- a/tests/plugin.rs
++++ b/tests/plugin.rs
+@@ -4971,6 +4971,7 @@ fn edition2024_checked_generated_consumer_compiles_under_rust_2024_lints() {
+         "inheritance",
+         "visibility",
+         "extensions",
++        "closed_enum",
+     ];
+     let mut fds = Vec::new();
+     for name in names {
+@@ -5044,6 +5045,10 @@ fn edition2024_checked_generated_consumer_compiles_under_rust_2024_lints() {
+ #![deny(clippy::all, clippy::pedantic, clippy::nursery)]
+ include!("mod.rs");
+
++#[cfg(test)]
++#[path = "@ROOT@/tests/fixtures/edition2024/closed_enum_consumer.rs"]
++mod closed_enum_tests;
++
+ #[cfg(test)]
+ mod checks {
+     use super::edition2024;
+@@ -5453,7 +5458,7 @@ mod checks {
+         );
+         if subcommand == "test" {
+             assert!(
+-                String::from_utf8_lossy(&result.stdout).contains("9 passed; 0 failed"),
++                String::from_utf8_lossy(&result.stdout).contains("11 passed; 0 failed"),
+                 "Edition 2024 consumer cases did not all run: {}",
+                 String::from_utf8_lossy(&result.stdout)
+             );
+@@ -5592,6 +5597,10 @@ fn edition2024_plugin_binary_advertises_2024_for_qualified_consumers() {
+             &["extensions.proto"],
+             include_bytes!("fixtures/edition2024/fds/extensions.fds").as_slice(),
+         ),
++        (
++            &["closed_enum.proto"],
++            include_bytes!("fixtures/edition2024/fds/closed_enum.fds").as_slice(),
++        ),
+         (
+             &[
+                 "legacy_style.proto",
+@@ -5626,27 +5635,6 @@ fn edition2024_plugin_binary_advertises_2024_for_qualified_consumers() {
+     }
+ }
+
+-#[test]
+-fn edition2024_plugin_binary_rejects_closed_collections_cleanly() {
+-    let fds: &[u8] = include_bytes!("fixtures/edition2024/fds/closed_enum.fds");
+-    let request = edition2024_plugin_request(&["closed_enum.proto"], fds);
+-    let result = run_plugin_bin(&request);
+-    assert!(
+-        result.status.success(),
+-        "plugin process failed: {}",
+-        String::from_utf8_lossy(&result.stderr)
+-    );
+-    assert_eq!(response_maximum_edition(&result.stdout), Some(1001));
+-    let (files, error) = plugin_response_files_and_error(&result.stdout);
+-    assert_eq!(files, 0, "closed collections must not generate files");
+-    let raw = error.expect("closed collections must fail with an error");
+-    let error = String::from_utf8_lossy(&raw);
+-    assert!(
+-        error.contains("closed enum in repeated/map field"),
+-        "unexpected closed-collection error: {error}"
+-    );
+-}
+-
+ #[test]
+ fn edition2024_protoc_negotiates_2024_plugin_support() {
+     // End-to-end proof that a 2024-capable protoc sends Edition 2024 files to
+@@ -5708,7 +5696,6 @@ fn edition2024_protoc_negotiates_2024_plugin_support() {
+         "missing DefaultEnum:\n{generated}"
+     );
+
+-    // The fail-closed subset still fails loudly through real negotiation.
+     let output = Command::new("protoc")
+         .arg(format!(
+             "--plugin=protoc-gen-pbrs={}",
+@@ -5721,19 +5708,16 @@ fn edition2024_protoc_negotiates_2024_plugin_support() {
+         .output()
+         .expect("run protoc with pbrs plugin on closed_enum source");
+     assert!(
+-        !output.status.success(),
+-        "closed_enum unexpectedly generated"
+-    );
+-    assert!(
+-        String::from_utf8_lossy(&output.stderr).contains("closed enum in repeated/map field"),
+-        "closed_enum did not fail for its approved reason: {}",
++        output.status.success(),
++        "closed_enum failed: {}",
+         String::from_utf8_lossy(&output.stderr)
+     );
++    assert!(tmp.join("closed_enum.rs").is_file());
+     let _ = std::fs::remove_dir_all(&tmp);
+ }
+
+ #[test]
+-fn edition2024_closed_enum_collections_fail_closed() {
++fn edition2024_closed_collections_resolve_imported_enums() {
+     fn field(name: &str, number: u64, label: u64, ty: u64, type_name: Option<&str>) -> Vec<u8> {
+         let mut bytes = Vec::new();
+         pbrs::rt::encode_len_field(&mut bytes, 1, name.as_bytes());
+@@ -5791,33 +5775,12 @@ fn edition2024_closed_enum_collections_fail_closed() {
+         pbrs::rt::encode_len_field(&mut file, 4, &message);
+         let mut fds = reference.to_vec();
+         pbrs::rt::encode_len_field(&mut fds, 1, &file);
+-        let error = pbrs::codegen::generate_from_file_descriptor_set(&fds, &[name])
+-            .expect_err("unimplemented closed enum collection must not generate");
++        let outputs = pbrs::codegen::generate_from_file_descriptor_set(&fds, &[name])
++            .expect("generate the imported closed enum field");
+         assert!(
+-            matches!(
+-                error,
+-                pbrs::codegen::CodegenError::MalformedDescriptor { .. }
+-            ) && error
+-                .to_string()
+-                .contains("closed enum in repeated/map field"),
+-            "{kind}: {error}"
++            outputs
++                .iter()
++                .any(|(path, _)| path == &format!("{kind}.rs"))
+         );
+     }
+ }
+-
+-#[test]
+-fn edition2024_checked_closed_enum_reference_remains_fail_closed() {
+-    let fds = include_bytes!("fixtures/edition2024/fds/closed_enum.fds");
+-    let error =
+-        pbrs::codegen::generate_from_file_descriptor_set(fds, &["closed_enum.proto".to_string()])
+-            .expect_err("checked repeated and map CLOSED enums are not yet generated");
+-    assert!(
+-        matches!(
+-            error,
+-            pbrs::codegen::CodegenError::MalformedDescriptor { .. }
+-        ) && error
+-            .to_string()
+-            .contains("closed enum in repeated/map field"),
+-        "{error}"
+-    );
+-}

@@ -6142,7 +6142,8 @@
    "notes": "Track 3 implementation plan: switch PackedInner.encoded (src/packed.rs:192) from OnceLock<Vec<u8>> to OnceLock<ProtoBytes> (<=23B inline SSO) and borrow decoded slices directly on little-endian C::MEMCPY_SAFE fixed-width types instead of materializing a duplicate byte cache on fresh encode.",
    "evidence": [
     "c7134a345 · docs/benchmarks/README.md#generated-rust · tests/proof/codec_benchmark/measure.py --packed with the baseline option in docs/benchmarks/running.md. Three canonical 256-element round trips use 3 allocation requests instead of 13. Parse-only CPU rose on those inputs. Large fixed-width controls remain open.",
-    "2b9af70cb · Packed integers and generated children. cargo test --locked -p pbrs --lib --test repeated_storage --test upb_kernel passed 285 + 84 + 67 cases including reads and two appends. The ordered codegen fixture, both depth tests, nine codec output tests and thumbv7em-none-eabi alloc-only check passed. Repeat measurements with changing integer widths before claiming peer wins."
+    "2b9af70cb · Packed integers and generated children. cargo test --locked -p pbrs --lib --test repeated_storage --test upb_kernel passed 285 + 84 + 67 cases including reads and two appends. The ordered codegen fixture, both depth tests, nine codec output tests and thumbv7em-none-eabi alloc-only check passed. Repeat measurements with changing integer widths before claiming peer wins.",
+    "2b9af70cb · bash scripts/conformance.sh passed all 6,540 cases twice in required mode and once in recommended mode. See docs/evidence/handoff-20261219/native.json. Mixed-width read and first-edit comparisons remain open."
    ]
   },
   {
@@ -13038,7 +13039,8 @@
    "status": "pending",
    "evidence": [
     "adc77e87a · docs/benchmarks/README.md#google-wire-kernel · bash bench/kernel.sh as in docs/benchmarks/running.md. Independent clones can share matching pinned byte runs. The strict-provenance Miri checks in runtime::decode::tests::byte_runs passed. Parsing costs one additional allocation on the distinct 1024-value input. Profile retention after edits and the short-run crossover.",
-    "ddcdb2150. Linked scalar dispatch, sparse slots, arena reuse and indexed decoded maps passed cargo test --locked -p pbrs --lib --test upb_kernel --no-default-features --features copy-counts (211 + 67 tests). Compare first edits and retained bytes on short inputs with both C upb decoders."
+    "ddcdb2150. Linked scalar dispatch, sparse slots, arena reuse and indexed decoded maps passed cargo test --locked -p pbrs --lib --test upb_kernel --no-default-features --features copy-counts (211 + 67 tests). Compare first edits and retained bytes on short inputs with both C upb decoders.",
+    "e987eb51b · bash scripts/conformance.sh --testee rust-out-formats passed 6,540 cases in each run. See docs/evidence/handoff-20261219/rust-out-formats.json. With 2e9b0d891, bash bench/kernel.sh \"$PWD/target/verified-test\" --test passed 17 generated consumer tests each with protoc 35.1 and 36.1. Compare verified and materialized reads and retained memory separately."
    ]
   },
   {
@@ -16843,7 +16845,8 @@
     "commit 836964fb: server-streaming policy retry via shared policy_retry_delay/PolicyDecision; replays from buffered request bytes; commits on first response message or success completion so mid-stream failures never retry; tests cover trailers-only retry and created-then-cancelled verdict",
     "commit 836964fb: channel-scoped lock-free RetryStats (attempts/retries/hedged sends/throttled/pushback-delayed/first-message commits) recorded from unary, hedging, and streaming paths, exported via Channel::retry_stats for GF-01/A96",
     "docs: retry-contract.md section 1b updated (streaming retry, stats, throttling-at-headers approximation)",
-    "checks: format, clippy lib -D warnings clean, rustdoc -D warnings clean, native-lib (248), native-rpc, native-hostile, serving (1097), policy_retry (20/20); one interop_cli timing flake in the full parallel run passes alone and as full binary (45/45)"
+    "checks: format, clippy lib -D warnings clean, rustdoc -D warnings clean, native-lib (248), native-rpc, native-hostile, serving (1097), policy_retry (20/20); one interop_cli timing flake in the full parallel run passes alone and as full binary (45/45)",
+    "5d62385af · In tests/interop/go, go run -mod=readonly ./retry passed seven calls in nine attempts on each client. Ordered replay, pushback, throttling, recovery and overflow ran on plaintext loopback. Concurrent failures and TLS remain open."
    ]
   },
   {
@@ -30358,7 +30361,8 @@
    "evidence": [
     "docs/evidence/sx-frame-growth/README.md",
     "At 7f04d1d line information identified tokio-util framed_impl.rs:220 reserving one byte with the preceding frame held. The 68-byte frame exhausted the buffer 15 times per 30,000 messages at seven offsets. A try_reclaim prototype before split_to reduced requested bytes from 126 to 59 for one plaintext stream. Throughput fell 4.8–11.8% and p99 rose in all four local cells. Rejected. Measure copies and instructions before any new change. Preserve the full cross-peer and resource checks.",
-    "docs/evidence/sx-frame-growth/reserve/ attributes the two reserves and screens 42 cases. At d8f0a51 a disposable incomplete-read patch reduced bytes in all four live streaming cells with 19,384,023 timed exchanges and zero errors. Saturated plaintext p99 rose in every pair despite +7.31% paired median throughput. Keep production unchanged. No new Tonic comparison."
+    "docs/evidence/sx-frame-growth/reserve/ attributes the two reserves and screens 42 cases. At d8f0a51 a disposable incomplete-read patch reduced bytes in all four live streaming cells with 19,384,023 timed exchanges and zero errors. Saturated plaintext p99 rose in every pair despite +7.31% paired median throughput. Keep production unchanged. No new Tonic comparison.",
+    "c39a8b47b · Replayed docs/evidence/handoff-20261219/send-room.patch with copy-counts for 12 server-streaming cells of 36 calls each. See HANDOFF.md for commands. Reassembly copies fell for large replies. Check small bidirectional echoes, flow credit, CPU, latency and memory before adopting any change."
    ]
   },
   {

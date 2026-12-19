@@ -1,0 +1,141 @@
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/stream.rs b/pbrs-grpc/src/h2_backend/proto/streams/stream.rs
+index eb4d7e2a5..e316f6528 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/stream.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/stream.rs
+@@ -372,6 +372,9 @@ impl Stream {
+         debug_assert!(self.buffered_send_data >= len as usize);
+         self.buffered_send_data -= len as usize;
+         self.requested_send_capacity -= len;
++        if self.drain_task.is_some() && len > 0 {
++            self.notify_drain();
++        }
+
+         if !window_limited && prev_capacity < self.capacity(max_buffer_size) {
+             self.notify_capacity();
+diff --git a/pbrs-grpc/src/h2_backend/proto/streams/streams.rs b/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
+index e21390164..a00f3aca6 100644
+--- a/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
++++ b/pbrs-grpc/src/h2_backend/proto/streams/streams.rs
+@@ -2361,6 +2361,29 @@ impl<B> StreamRef<B> {
+         me.actions.send.poll_capacity(cx, &mut stream)
+     }
+
++    pub(crate) fn poll_room(
++        &mut self,
++        cx: &Context,
++        want: usize,
++    ) -> Poll<Result<bool, crate::h2_backend::Error>> {
++        let mut me = self.opaque.inner.lock().unwrap();
++        let me = &mut *me;
++        let mut stream = me.store.resolve(self.opaque.key);
++        let send = &mut me.actions.send;
++        let max = send.max_buffer_size();
++        if let Poll::Ready(e) = send.poll_reset_cause(cx, &mut stream) {
++            return Poll::Ready(Err(e));
++        }
++        if max < want || !stream.state.is_send_streaming() {
++            return Poll::Ready(Ok(false));
++        }
++        if stream.buffered_send_data <= max - want {
++            return Poll::Ready(Ok(true));
++        }
++        stream.wait_drain(cx);
++        Poll::Pending
++    }
++
+     /// Wait for outbound DATA to drain, failing on reset or disconnect.
+     pub(crate) fn poll_send_drained(
+         &mut self,
+diff --git a/pbrs-grpc/src/h2_backend/share.rs b/pbrs-grpc/src/h2_backend/share.rs
+index 8f4fdcf3b..ec8b5ac8a 100644
+--- a/pbrs-grpc/src/h2_backend/share.rs
++++ b/pbrs-grpc/src/h2_backend/share.rs
+@@ -390,6 +390,14 @@ impl<B: Buf> SendStream<B> {
+         self.inner.tcp_peer()
+     }
+
++    pub(crate) fn poll_room(
++        &mut self,
++        cx: &Context,
++        want: usize,
++    ) -> Poll<Result<bool, crate::h2_backend::Error>> {
++        self.inner.poll_room(cx, want)
++    }
++
+     /// Wait for outbound DATA to drain, failing on reset or disconnect.
+     pub(crate) fn poll_send_drained(
+         &mut self,
+diff --git a/pbrs-grpc/src/transport/h2.rs b/pbrs-grpc/src/transport/h2.rs
+index 5936a737d..3171a3bf7 100644
+--- a/pbrs-grpc/src/transport/h2.rs
++++ b/pbrs-grpc/src/transport/h2.rs
+@@ -414,6 +414,10 @@ impl SendStream {
+             Err(DataBuf::Single(_)) => unreachable!("rejected DATA returned its original buffer"),
+         }
+     }
++
++    pub(crate) fn poll_room(&mut self, cx: &Context<'_>, want: usize) -> Poll<Result<bool, Error>> {
++        self.0.poll_room(cx, want).map_err(Error)
++    }
+ }
+
+ impl fmt::Debug for SendStream {
+diff --git a/pbrs-grpc/src/wire/send.rs b/pbrs-grpc/src/wire/send.rs
+index 949f0632c..fba2e5fc4 100644
+--- a/pbrs-grpc/src/wire/send.rs
++++ b/pbrs-grpc/src/wire/send.rs
+@@ -66,6 +66,34 @@ pub(crate) async fn send_bytes(
+                 Ok(result) => return result.map_err(Status::from_h2_send),
+                 Err(unsent) => frame = unsent,
+             }
++            // Only the application buffer has to fit the frame. Waiting for
++            // the peer to credit a whole message can block a small window.
++            static MODE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
++            let mode = MODE.get_or_init(|| std::env::var("PBRS_ROOM").unwrap_or_default());
++            let n = frame.len();
++            let ready = if mode == "frame" || mode == "half" {
++                let watermark = if mode == "half" {
++                    (send_buffer / 2).max(n)
++                } else {
++                    n
++                };
++                std::future::poll_fn(|cx| send.poll_room(cx, watermark))
++                    .await
++                    .map_err(Status::from_h2_send)?
++            } else if mode == "drain" {
++                std::future::poll_fn(|cx| send.poll_send_drained(cx))
++                    .await
++                    .map_err(Status::from_h2_send)?;
++                true
++            } else {
++                false
++            };
++            if ready {
++                match send.try_send_data(frame, end) {
++                    Ok(result) => return result.map_err(Status::from_h2_send),
++                    Err(data) => frame = data,
++                }
++            }
+         }
+         wait_capacity(send, frame.len().min(send_buffer)).await?;
+         let n = frame.len().min(send.capacity()).min(send_buffer);
+diff --git a/rpc-bench/src/main.rs b/rpc-bench/src/main.rs
+index d7a190361..93f60dc3f 100644
+--- a/rpc-bench/src/main.rs
++++ b/rpc-bench/src/main.rs
+@@ -3196,7 +3196,15 @@ async fn main() {
+             eprintln!("Load benchmark failed: {e}");
+             std::process::exit(1);
+         }
++        #[cfg(feature = "copy-counts")]
++        {
++            let counts = pbrs_grpc::copy_counts();
++            eprintln!(
++                "carry_bytes={} carry_calls={}",
++                counts.carry_bytes, counts.carry_calls
++            );
++        }
+         return;
+     }
+
+     if args.get(1).map(String::as_str) == Some("benchmark-server")

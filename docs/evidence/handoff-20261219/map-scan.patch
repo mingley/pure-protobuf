@@ -1,0 +1,56 @@
+--- a/src/runtime/map.rs
++++ b/src/runtime/map.rs
+@@ -109,8 +109,8 @@
+     }
+ }
+
+-// At most 28 comparisons for a small map, with no table allocation.
+-const SMALL: usize = 8;
++// At most 120 comparisons for a small map, with no table allocation.
++const SMALL: usize = 16;
+
+ // Keep the final occurrence of each key in wire order. If there were
+ // no duplicates, the table already contains the final positions.
+@@ -234,10 +234,20 @@
+     }
+ }
+
+-// Avoid a whole-slice comparison on obvious misses in linear scans.
++// Reject unequal prefixes or suffixes before comparing the middle.
++// The two reads can overlap on short keys.
+ #[inline]
+ fn same_key(a: &[u8], b: &[u8]) -> bool {
+-    a.len() == b.len() && a.first() == b.first() && a.last() == b.last() && a == b
++    let n = a.len();
++    if n != b.len() {
++        return false;
++    }
++    if n < 4 {
++        return a.first() == b.first() && a.last() == b.last() && a == b;
++    }
++    a.first_chunk::<4>() == b.first_chunk::<4>()
++        && a.last_chunk::<4>() == b.last_chunk::<4>()
++        && (n <= 8 || a[4..n - 4] == b[4..n - 4])
+ }
+
+ #[inline]
+@@ -472,4 +482,18 @@
+         drop(map.borrow());
+         check();
+     }
+-}
++
++    #[test]
++    fn linear_scans_compare_every_byte_even_when_chunks_overlap() {
++        for len in (0..=17).chain([31, 64, 129]) {
++            let key = vec![0xff; len];
++            assert!(same_key(&key, &key));
++            for pos in 0..len {
++                let mut other = key.clone();
++                other[pos] = 0;
++                assert!(!same_key(&key, &other));
++                assert!(!same_key(&key, &key[..pos]));
++            }
++        }
++    }
++}

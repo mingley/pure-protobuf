@@ -1,0 +1,100 @@
+diff --git a/pbrs-grpc/src/h2_backend/codec/framed_read.rs b/pbrs-grpc/src/h2_backend/codec/framed_read.rs
+index ec1868790..6a3cde876 100644
+--- a/pbrs-grpc/src/h2_backend/codec/framed_read.rs
++++ b/pbrs-grpc/src/h2_backend/codec/framed_read.rs
+@@ -32,6 +32,8 @@ pub struct FramedRead<T> {
+     // An oversized allocation can later hold many small frames. Keep its
+     // history until the exhausted buffer rolls over.
+     oversized: bool,
++    hint: usize,
++    adaptive: bool,
+
+     // hpack decoder state
+     hpack: hpack::Decoder,
+@@ -73,10 +75,26 @@ impl<T> FramedRead<T> {
+         let max_header_list_size = DEFAULT_SETTINGS_MAX_HEADER_LIST_SIZE;
+         let max_continuation_frames =
+             calc_max_continuation_frames(max_header_list_size, max_frame_len);
++        let flags = std::env::var("PBRS_READ").unwrap_or_default();
++        let ceiling = if flags.contains('C') {
++            136 * 1024
++        } else {
++            INITIAL_READ_BUFFER_CAPACITY
++        };
++        let mut decoder = H2FrameDecoder::new(max_frame_len);
++        decoder.exact = if flags.contains('E') {
++            32 * 1024
++        } else if flags.contains('A') {
++            16 * 1024
++        } else {
++            usize::MAX
++        };
+         FramedRead {
+             inner: io,
+-            decoder: H2FrameDecoder::new(max_frame_len),
+-            buf: BytesMut::with_capacity(INITIAL_READ_BUFFER_CAPACITY),
++            hint: 0,
++            adaptive: flags.contains('H'),
++            decoder,
++            buf: BytesMut::with_capacity(ceiling),
+             terminated: false,
+             oversized: false,
+             hpack: hpack::Decoder::new(DEFAULT_SETTINGS_HEADER_TABLE_SIZE),
+@@ -489,6 +507,14 @@ impl<T: AsyncRead + Unpin> FramedRead<T> {
+         loop {
+             if let Some(bytes) = self.decoder.decode(&mut self.buf)? {
+                 self.oversized |= bytes.len() >= INITIAL_READ_BUFFER_CAPACITY;
++                if self.adaptive || self.decoder.exact != usize::MAX {
++                    self.hint =
++                        if bytes.len() >= self.decoder.exact.min(INITIAL_READ_BUFFER_CAPACITY) {
++                            bytes.len().min(IDLE_READ_BUFFER_LIMIT)
++                        } else {
++                            0
++                        };
++                }
+                 return Poll::Ready(Ok(Some(bytes)));
+             }
+             // A 64 KiB frame can leave a short tail. Reclaim empty storage
+@@ -530,6 +556,12 @@ impl<T: AsyncRead + Unpin> FramedRead<T> {
+     #[cold]
+     fn poll_exhausted(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<usize>> {
+         debug_assert!(self.buf.len() < HEAD_LEN);
++        if self.hint > 0 {
++            let extra = self.hint.saturating_sub(self.buf.len()).max(1);
++            self.buf.reserve(extra);
++            self.oversized |= self.buf.capacity() > INITIAL_READ_BUFFER_CAPACITY;
++            return poll_read_buf(Pin::new(&mut self.inner), cx, &mut self.buf);
++        }
+         if self.oversized {
+             // Keep the normal rollover after a large frame. Reclaiming it on
+             // the next poll could otherwise pin a multi-MiB idle buffer.
+@@ -615,6 +647,7 @@ fn map_err(err: io::Error) -> Error {
+ struct H2FrameDecoder {
+     max_frame_len: usize,
+     state: ReadState,
++    exact: usize,
+ }
+
+ #[derive(Debug)]
+@@ -630,6 +663,7 @@ impl H2FrameDecoder {
+         Self {
+             max_frame_len,
+             state: ReadState::Head,
++            exact: usize::MAX,
+         }
+     }
+ }
+@@ -652,7 +686,12 @@ impl Decoder for H2FrameDecoder {
+             if src.capacity() < total
+                 && (total <= INITIAL_READ_BUFFER_CAPACITY || src.len() == src.capacity())
+             {
+-                src.reserve(total.max(INITIAL_READ_BUFFER_CAPACITY) - src.len());
++                let want = if total >= self.exact {
++                    total
++                } else {
++                    total.max(INITIAL_READ_BUFFER_CAPACITY)
++                };
++                src.reserve(want - src.len());
+             }
+             self.state = ReadState::Data(total);
+             return Ok(None);

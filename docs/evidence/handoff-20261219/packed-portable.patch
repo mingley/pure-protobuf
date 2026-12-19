@@ -1,0 +1,165 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -386,11 +386,7 @@
+     const WINDOW: usize = 64;
+     const STEP: usize = WINDOW - 9;
+     while let Some(chunk) = buf.first_chunk::<WINDOW>() {
+-        let mut mask = 0_u64;
+-        for (i, part) in chunk.chunks_exact(16).enumerate() {
+-            mask |= u64::from(cont_mask16(part.try_into().unwrap())) << (16 * i);
+-        }
+-
++        let mask = cont_mask64(chunk);
+         validate_tenths(chunk, mask)?;
+         if buf.len() < WINDOW + STEP {
+             // Only the last window needs to find a value boundary.
+@@ -413,9 +409,8 @@
+ /// shell (and its inlining) unchanged for short buffers.
+ #[inline(never)]
+ fn validate_bulk_16(buf: &[u8]) -> Result<usize, ParseError> {
+-    if buf.len() <= 32 {
+-        let mask = cont_mask32(buf);
+-        validate_tenths(buf, u64::from(mask))?;
++    if buf.len() <= 64 {
++        validate_tenths(buf, cont_mask64(buf))?;
+         if buf[buf.len() - 1] >= 128 {
+             return Err(ParseError::new("truncated varint"));
+         }
+@@ -483,6 +478,18 @@
+     u32::from(low) | (u32::from(high) << (buf.len() - 16))
+ }
+
++/// Continuation bits for 16 to 64 bytes. For longer fields, two
++/// 32-byte windows cover the entire run. Duplicate bits always agree.
++#[inline]
++fn cont_mask64(buf: &[u8]) -> u64 {
++    if buf.len() <= 32 {
++        return u64::from(cont_mask32(buf));
++    }
++    let low = cont_mask32(buf.first_chunk::<32>().unwrap());
++    let high = cont_mask32(buf.last_chunk::<32>().unwrap());
++    u64::from(low) | (u64::from(high) << (buf.len() - 32))
++}
++
+ /// A validated varint ends at every clear continuation bit. Count
+ /// complete values once before allocating. Keep room for appends without
+ /// rounding a large run just above a power of two to nearly twice its size.
+@@ -490,8 +497,8 @@
+     if buf.len() < 16 {
+         return 0;
+     }
+-    let count = if buf.len() <= 32 {
+-        buf.len() - cont_mask32(buf).count_ones() as usize
++    let count = if buf.len() <= 64 {
++        buf.len() - cont_mask64(buf).count_ones() as usize
+     } else {
+         count_varints(buf)
+     };
+@@ -561,9 +568,19 @@
+         .all(|value| value[9] <= 1 && value[..9].iter().fold(0xff, |bits, &b| bits & b) >= 0x80)
+ }
+
+-/// Extend adjacent groups of complete, equal-width values. The extra
+-/// byte after a 15-byte group belongs to the next window, so ignore
+-/// its continuation bit when comparing the next group.
++/// Continuation mask for a stream of equal-width integers.
++const fn periodic_mask(width: u32) -> u16 {
++    let mut mask = u16::MAX;
++    let mut end = width - 1;
++    while end < 16 {
++        mask &= !(1 << end);
++        end += width;
++    }
++    mask
++}
++
++/// Extend adjacent groups of complete, equal-width values. Ignore
++/// control bits past the last complete value in each window.
+ #[inline(always)]
+ fn extend_run<const WIDTH: usize, T>(
+     bytes: &[u8],
+@@ -579,6 +596,15 @@
+             break;
+         }
+         len += stride;
++    }
++    // The last load overlaps the run. Ignore its leading bytes and
++    // accept the tail only if every remaining value has the same width.
++    let rest = bytes.len() - len;
++    if rest > 0 && rest < 16 && rest % WIDTH == 0 {
++        let last = cont_mask16(bytes.last_chunk::<16>().unwrap()) >> (16 - rest);
++        if mask & (u16::MAX >> (16 - rest)) == last {
++            len += rest;
++        }
+     }
+     out.extend(
+         bytes[..len]
+@@ -657,20 +683,24 @@
+             i += singles;
+             continue;
+         }
+-        // Skip group dispatch unless every common bit continues.
+-        // Three- and five-byte groups leave the last byte unused.
+-        const THREE: u16 = 0x36db;
+-        const FOUR: u16 = 0x7777;
+-        const FIVE: u16 = 0x3def;
+-        const EIGHT: u16 = 0x7f7f;
+-        const SHARED: u16 = THREE & FOUR & FIVE & EIGHT;
++        // Enter the grouped decoder only for a periodic window.
++        // Incomplete suffixes stay with the next window.
++        const THREE: u16 = periodic_mask(3);
++        const FOUR: u16 = periodic_mask(4);
++        const FIVE: u16 = periodic_mask(5);
++        const SIX: u16 = periodic_mask(6);
++        const SEVEN: u16 = periodic_mask(7);
++        const EIGHT: u16 = periodic_mask(8);
++        const SHARED: u16 = THREE & FOUR & FIVE & SIX & SEVEN & EIGHT;
+         if mask & SHARED == SHARED {
+             let bytes = &buf[i..];
+             let run = match mask {
++                THREE => extend_run::<3, _>(bytes, mask, out, &conv),
+                 FOUR => extend_run::<4, _>(bytes, mask, out, &conv),
++                FIVE => extend_run::<5, _>(bytes, mask, out, &conv),
++                SIX => extend_run::<6, _>(bytes, mask, out, &conv),
++                SEVEN => extend_run::<7, _>(bytes, mask, out, &conv),
+                 EIGHT => extend_run::<8, _>(bytes, mask, out, &conv),
+-                _ if mask & 0x7fff == THREE => extend_run::<3, _>(bytes, mask, out, &conv),
+-                _ if mask & 0x7fff == FIVE => extend_run::<5, _>(bytes, mask, out, &conv),
+                 _ => 0,
+             };
+             if run != 0 {
+@@ -1883,8 +1913,33 @@
+     }
+
+     #[test]
++    fn overlapping_masks_match_each_continuation_bit() {
++        let mut input = [0u8; 64];
++        for len in 16..=input.len() {
++            let bytes = &mut input[..len];
++            for index in 0..len {
++                bytes[index] = 0x80;
++                assert_eq!(cont_mask64(bytes), 1u64 << index);
++                bytes[index] = 0;
++            }
++            for width in 1..=10 {
++                for (i, b) in bytes.iter_mut().enumerate() {
++                    *b = if (i + 1) % width == 0 || i + 1 == len {
++                        1
++                    } else {
++                        0x80
++                    };
++                }
++                validate_varints(bytes).unwrap();
++                assert!(decoded_capacity(bytes) >= len.div_ceil(width));
++            }
++            bytes.fill(0);
++        }
++    }
++
++    #[test]
+     fn packed_uniform_groups_stop_before_the_next_value() {
+-        for width in [3, 4, 5, 8] {
++        for width in 3..=8 {
+             let high_bit = 1u64 << (7 * (width - 1));
+             let mut bytes = Vec::new();
+             for value in 0..37 {

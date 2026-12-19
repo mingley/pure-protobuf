@@ -44,18 +44,17 @@ package and protocol checks. [Release workflow](RELEASE.md)
 
 ### Protobuf compatibility
 
-Google's v35.1 runner covered schemas through Edition 2023. The
-[native tests](https://github.com/mingley/pure-protobuf/commit/adc77e87ae8b822e8b52f83f101ad5fe51e61fa0)
-ran on December 18. The
-[Google Rust tests](https://github.com/mingley/pure-protobuf/commit/ca3153873908b2aeb953518072613daa1f3f8060)
-ran again on December 19.
+On December 19, Google's v35.1 runner covered schemas through Edition 2023
+on [native pbrs](https://github.com/mingley/pure-protobuf/commit/2b9af70cb630f925724a23338a299650792cabd7)
+and the [Google Rust kernel](https://github.com/mingley/pure-protobuf/commit/e987eb51b87e89e34b3ab24f406a4c728de8e7e6).
+Each row links to the runner summary.
 
 | Bindings | Required runs | Recommended run |
 | --- | --- | --- |
-| Native pbrs | Both passed 5,631 binary and JSON cases and 909 text cases | All 6,540 passed |
-| Google Rust, binary only | Both passed 2,834 cases and skipped 3,705 | One failure on [UTF-8 extension 133](upb.md#protobuf-conformance-by-rust-backend) |
-| Google Rust, registered string extensions | Both passed 2,835 cases and skipped 3,705 | Same counts |
-| Google Rust, formats adapter | Both passed all 6,540 cases | All 6,540 passed |
+| [Native pbrs](evidence/handoff-20261219/native.json) | Both passed 5,631 binary and JSON cases and 909 text cases | All 6,540 passed |
+| [Google Rust, binary only](evidence/handoff-20261219/rust-out.json) | Both passed 2,834 cases and skipped 3,705 | One failure on [UTF-8 extension 133](upb.md#protobuf-conformance-by-rust-backend) |
+| [Google Rust, registered string extensions](evidence/handoff-20261219/rust-out-registered.json) | Both passed 2,835 cases and skipped 3,705 | Same counts |
+| [Google Rust, formats adapter](evidence/handoff-20261219/rust-out-formats.json) | Both passed all 6,540 cases | All 6,540 passed |
 
 The [shared consumer suite](codegen-compatibility.md#local-execution)
 covers 239 tests across 21 upstream suites and 15 local recursion tests.
