@@ -203,8 +203,14 @@ impl<T> OwnedMessageInner<T> {
             .map(|ptr| MessageViewInner(ViewSource::Tree(ptr)))
     }
 
+    #[inline]
     fn unique(&mut self) -> (MessagePtr<T>, &Arena) {
-        let _ = self.state.root();
+        // Exclusive access cannot race a shared reader publishing a root.
+        // Install an initialized lock directly instead of running the
+        // synchronization protocol needed by shared getters.
+        if self.state.root.get().is_none() {
+            self.state.root = OnceLock::from(self.state.build_root());
+        }
         self.state.wire = None;
         let (ptr, arena) = self.state.root.get().expect("materialized");
         (
@@ -252,25 +258,51 @@ impl State {
     }
     #[inline]
     fn root(&self) -> &(MessagePtr<()>, Arena) {
-        self.root.get_or_init(|| {
-            let (ptr, arena) = Self::empty_root(self.table);
-            match &self.wire {
-                None => {}
-                Some(Frame::Repeated { field, run, .. }) => {
-                    // Reuse checked offsets and immutable backing. This
-                    // arena owns a separate overlay on the first edit.
-                    let storage = ArrayItems::parsed(run.clone());
-                    let array = arena.alloc_array_storage(storage);
-                    ptr.set_slot(u32::from(*field), FieldKind::Repeated(array));
-                }
-                Some(frame) => {
-                    // The whole frame was checked for required fields.
-                    // Merges still validate the complete edited tree.
-                    decode::materialize(ptr.raw, frame, &arena).expect("verified message");
-                }
+        self.root.get_or_init(|| self.build_root())
+    }
+
+    fn build_root(&self) -> (MessagePtr<()>, Arena) {
+        let (ptr, arena) = Self::empty_root(self.table);
+        match &self.wire {
+            None => {}
+            Some(Frame::Inline {
+                field,
+                start,
+                len,
+                buf,
+            }) if *field != u16::MAX => {
+                // Verification already located the only string or byte
+                // field. The inline frame will move on the first edit.
+                let payload = &buf[usize::from(*start)..usize::from(*len)];
+                let index = u32::from(*field);
+                ptr.set_slot(index, ptr.store_string(index, payload.into()));
             }
-            (ptr, arena)
-        })
+            Some(Frame::Shared { field, start, buf }) if *field != u16::MAX => {
+                // A single shared field has a short tag. Retain its LEN
+                // prefix just as the ordinary materializer does.
+                let payload = &buf[usize::from(*start)..];
+                let index = u32::from(*field);
+                let value = ptr
+                    .data_mut()
+                    .strs
+                    .window(buf, &buf[1..], payload.len())
+                    .unwrap_or_else(|| ptr.store_string(index, payload.into()));
+                ptr.set_slot(index, value);
+            }
+            Some(Frame::Repeated { field, run, .. }) => {
+                // Reuse checked offsets and immutable backing. This
+                // arena owns a separate overlay on the first edit.
+                let storage = ArrayItems::parsed(run.clone());
+                let array = arena.alloc_array_storage(storage);
+                ptr.set_slot(u32::from(*field), FieldKind::Repeated(array));
+            }
+            Some(frame) => {
+                // The whole frame was checked for required fields.
+                // Merges still validate the complete edited tree.
+                decode::materialize(ptr.raw, frame, &arena).expect("verified message");
+            }
+        }
+        (ptr, arena)
     }
 }
 

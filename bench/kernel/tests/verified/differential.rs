@@ -113,6 +113,70 @@ fn required_defaults_and_replacement() {
 }
 
 #[test]
+fn a_single_string_keeps_presence_and_independent_owners_after_materialization() {
+    // Include the last inline frame, the first shared frame and each
+    // transition in the length prefix up to three bytes.
+    for n in [0, 1, 14, 15, 24, 25, 127, 128, 16_383, 16_384] {
+        let value = vec![b'x'; n];
+        let wire = len(1, &value);
+        let mut msg = Grouped::parse(&wire).unwrap();
+        assert!(pending(&msg));
+        let copy = msg.clone();
+        let view = msg.field1().as_bytes();
+        let _ = msg.get_ptr(Private);
+        assert_eq!(view, value);
+        assert!(msg.has_field1());
+        exact(&msg, &wire);
+        msg.set_field1("replacement");
+        exact(&msg, &len(1, b"replacement"));
+        drop(msg);
+        assert!(copy.has_field1());
+        exact(&copy, &wire);
+        assert_eq!(copy.field1().as_bytes(), value);
+    }
+}
+
+#[test]
+fn editing_a_verified_tree_preserves_sparse_slots_and_merge_semantics() {
+    let child = [
+        fixed(21, &u64::MAX.to_le_bytes()),
+        fixed(203, &123u32.to_le_bytes()),
+        len(205, &[b'c'; 32]),
+        scalar(300, u64::MAX),
+    ]
+    .concat();
+    let wire = [
+        len(1, &[b'a'; 48]),
+        scalar(2, u64::MAX),
+        len(5, &[1; 16]),
+        len(15, &child),
+        len(129, &[b'z'; 72]),
+        scalar(280, 1),
+    ]
+    .concat();
+    let mut msg = New::parse(&wire).unwrap();
+    assert!(pending(&msg));
+    let copy = msg.clone();
+    let mut eager = New::new();
+    eager.merge_from_bytes(&wire).unwrap();
+    for value in [&mut msg, &mut eager] {
+        value.field15_mut().set_field203(0);
+        assert_eq!(value.field15().field300(), u64::MAX);
+        assert_eq!(value.field2(), -1);
+        assert_eq!(value.field280(), 1);
+        // A merge can replace the same field twice and clear implicit
+        // presence, even when the original frame had only unique fields.
+        let more = [len(1, b"new"), len(1, b""), scalar(280, 0), len(5, &[2; 8])].concat();
+        value.merge_from_bytes(&more).unwrap();
+        assert_eq!(value.field5().len(), 3);
+        assert!(value.field1().as_bytes().is_empty());
+        assert_eq!(value.field280(), 0);
+    }
+    exact(&msg, &eager.serialize().unwrap());
+    exact(&copy, &wire);
+}
+
+#[test]
 fn sorted_nested_and_sparse_fields() {
     let mut msg = Old::new();
     msg.set_field1("ok");
