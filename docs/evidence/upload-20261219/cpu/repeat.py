@@ -11,6 +11,9 @@ from types import SimpleNamespace
 
 WORK = [("unary", 1, 32768), ("client_stream", 8, 32768), ("bidi_pipelined", 128, 4096)]
 ORDERS = ("ABBA", "BABA", "BAAB", "AABB", "BBAA", "ABAB")
+EXTRA = [("server_stream", 128, 4096), ("client_stream", 128, 4096), ("bidi", 8, 8192)]
+# Each client × worker combination follows every other once per CPU assignment.
+WORKER_ORDERS = ("ABba", "BaAb", "abBA", "bAaB")
 
 
 def throttled():
@@ -24,6 +27,7 @@ def main():
     parser.add_argument("current", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--cpus", nargs=2, default=["1,2", "3,4"])
+    parser.add_argument("--vary-client-workers", action="store_true")
     args = parser.parse_args()
     first, second = [set(map(int, group.split(","))) for group in args.cpus]
     if len(first) != 2 or len(second) != 2 or first & second or not first | second <= os.sched_getaffinity(0):
@@ -38,20 +42,24 @@ def main():
     args.output.mkdir(parents=True)
     (args.output / "hashes.json").write_text(json.dumps(hashes, indent=2) + "\n")
     out = args.output / "samples.csv"
+    orders = WORKER_ORDERS if args.vary_client_workers else ORDERS
+    work = WORK + EXTRA if args.vary_client_workers else WORK
     with out.open("x", newline="") as file:
         writer = None
-        for block in range(2 * len(ORDERS)):
+        for block in range(2 * len(orders)):
             sc, cc = args.cpus if block % 2 == 0 else reversed(args.cpus)
-            # Each mask sees all six assignments of two A and two B clients.
-            order = ORDERS[(block // 2 + 3 * (block % 2)) % len(ORDERS)]
-            for shape, messages, calls in random.Random(73 + block).sample(WORK, len(WORK)):
-                for slot, key in enumerate(order):
+            order = orders[(block // 2 + 3 * (block % 2)) % len(orders)]
+            for shape, messages, calls in random.Random(73 + block).sample(work, len(work)):
+                for slot, treatment in enumerate(order):
+                    key = treatment.upper()
                     repeat = 4 * block + slot
                     name = "before" if key == "A" else "native"
                     cell = dict(shape=shape, stream_messages=messages, payload_bytes=1024, in_flight=8,
                                 connections=1, workers=2, tls=False, compression="identity", noise=False,
                                 warmup_rpcs=64, direct_replies=False, first_response=False, repeat=repeat,
                                 server_cpus=sc, client_cpus=cc)
+                    if args.vary_client_workers:
+                        cell["client_workers"] = 1 if treatment.islower() else 2
                     directory = args.output / f"{repeat}-{shape}-{messages}-{name}-before"
                     directory.mkdir()
                     options = SimpleNamespace(calls=calls, allocations=False, copy_client=None)
@@ -60,6 +68,11 @@ def main():
                                      clients["A"], dict(cell, pair=("native", "prost") * 2))
                     delta = throttled() - start
                     report = json.loads((directory / str(calls) / "run.json").read_text())
+                    if report["environment"]["TOKIO_WORKER_THREADS"] != "2":
+                        raise ValueError("unexpected server configuration")
+                    env = report.get("client_environment", report["environment"])
+                    if env["TOKIO_WORKER_THREADS"] != str(cell.get("client_workers", 2)):
+                        raise ValueError("unexpected client configuration")
                     usage = report["client_rusage"]
                     ticks = report["resource_samples"][-1]["client"]
                     for field in ("user", "system"):

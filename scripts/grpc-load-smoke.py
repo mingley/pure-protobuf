@@ -317,6 +317,13 @@ def run_cell(args, cell, directory, *, server_binary=None):
     server = client = None
     report = {"cell": cell, "commands": {"server": server_cmd, "client": client_cmd},
               "environment": {"TOKIO_WORKER_THREADS": workers}, "passed": False}
+    client_env = env
+    if "client_workers" in cell:
+        count = cell["client_workers"]
+        if type(count) is not int or count < 1:
+            raise ValueError("invalid client worker count")
+        report["client_environment"] = {"TOKIO_WORKER_THREADS": str(count)}
+        client_env = {**env, **report["client_environment"]}
     try:
         with (directory / "server.stdout").open("w") as server_out, \
                 (directory / "server.stderr").open("w") as server_err, \
@@ -338,7 +345,7 @@ def run_cell(args, cell, directory, *, server_binary=None):
                 raise TimeoutError("server readiness timeout")
             client_cmd.append(f"--server_addr={address}")
             server_before = counters(server.pid)
-            client = subprocess.Popen(client_cmd, stdout=client_out, stderr=client_err, env=env)
+            client = subprocess.Popen(client_cmd, stdout=client_out, stderr=client_err, env=client_env)
             samples = []
             deadline = time.monotonic() + args.duration + 15
             while True:

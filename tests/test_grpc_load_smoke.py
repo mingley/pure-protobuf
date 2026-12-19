@@ -66,6 +66,31 @@ class AccountingTests(unittest.TestCase):
     def test_complete_success(self):
         SMOKE.validate_metrics(self.metrics)
 
+    def test_worker_override_is_confined_to_the_client(self):
+        cell = dict(pair=("native", "prost", "native", "prost"), tls=False, compression="identity",
+                    shape="unary", payload_bytes=12, workers=2, client_workers=1)
+        args = SimpleNamespace(binary="rpc-bench", duration=1)
+        settings = []
+
+        def launch(command, *, stdout, stderr, env):
+            settings.append(env["TOKIO_WORKER_THREADS"])
+            if command[1] == "load":
+                raise RuntimeError("skip client launch")
+            stdout.write("READY addr=127.0.0.1:1\n")
+            stdout.flush()
+            return SimpleNamespace(pid=1, poll=lambda: None, terminate=lambda: None,
+                                   wait=lambda timeout: 0, returncode=0)
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(SMOKE.subprocess, "Popen", launch), \
+                patch.object(SMOKE, "counters", return_value={}):
+            report = SMOKE.run_cell(args, cell, Path(tmp) / "cell")
+            self.assertEqual(settings, ["2", "1"])
+            self.assertEqual(report["client_environment"], {"TOKIO_WORKER_THREADS": "1"})
+            self.assertEqual(report["environment"], {"TOKIO_WORKER_THREADS": "2"})
+            for invalid in [None, True, 0, -1]:
+                with self.assertRaisesRegex(ValueError, "client worker count"):
+                    SMOKE.run_cell(args, dict(cell, client_workers=invalid), Path(tmp) / str(invalid))
+
     @unittest.skipUnless(hasattr(os, "WNOWAIT"), "Linux child accounting")
     def test_resource_delta_excludes_previously_reaped_processes(self):
         import resource
