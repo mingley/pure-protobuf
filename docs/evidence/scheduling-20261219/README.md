@@ -190,6 +190,50 @@ cargo test --locked -p pbrs-grpc --no-fail-fast --test client_upload_flow --test
   --test retry_deadline_boundary -- --test-threads=1
 ```
 
+## Sizing and application failures
+
+The [upload tests](../../../pbrs-grpc/tests/client_upload_flow.rs) at
+b59b2718 exposed five more failures with paused time. Cancelling or
+expiring inside `shared_bytes_len` still allowed one payload encode.
+An encoder returning UNAVAILABLE or CANCELLED could lose its status to
+the timer. An encoder returning DEADLINE_EXCEEDED could report both
+attempt and call cancellation to observers.
+
+At [5a7cedff](https://github.com/mingley/pure-protobuf/commit/5a7cedffebdcc6e14e25ece298bbc735e726431c)
+the upload checks signals before committing an output buffer. A selected
+codec failure retains its origin even when it contains just a code.
+Marking a bare application error allocates the boxed status detail.
+There are 96 combinations in the batch checks. All 48 live streams reset
+with CANCEL before any DATA. In the other 48 the producer closed before
+dispatch. All charges and permits returned to zero. The encoder-error
+cases cover client streaming, where the call selects the error in the
+same poll. A separate bidi writer can still lose the race to the timer.
+
+The same probe failed for a unary call at 80a520a7.
+[c0de9bf3](https://github.com/mingley/pure-protobuf/commit/c0de9bf3fe8b7acc3e62fcd1d5aea9693b30a281)
+checks cancellation and expiry between callbacks for both unary and
+server-streaming requests. The eight cases, including compressed input,
+each observed one cancellation, zero payload encodes and no request
+headers. The callback already executing must return before the check.
+All 75 upload, admission and binary logging tests passed.
+
+## Stream task notifications
+
+At 03127fbf seven [stream tests](../../../pbrs-grpc/src/h2_backend/proto/streams/retirement_tests.rs)
+found a lock held during synchronous notification. They cover received
+HEADERS and DATA, a reset, opening a stream, sending DATA, either ordering
+of stream and connection credit, and EOF with twelve waiting streams.
+At [b2751ec2](https://github.com/mingley/pure-protobuf/commit/b2751ec247e90da11f731b5ef52f958325979bc9)
+the engine removes registrations during the transition and wakes them
+after releasing both locks. A driver and four stream tasks fit inline.
+Larger groups use a temporary vector. All 1,088 library tests passed.
+
+```sh
+cargo test --locked -p pbrs-grpc --lib --test client_upload_flow --test deadline_admission \
+  --test binlog -- --test-threads=1
+cargo clippy --locked -p pbrs-grpc --lib --test client_upload_flow --all-features -- -D warnings
+```
+
 ## Slow readers
 
 At [7d65afde](https://github.com/mingley/pure-protobuf/commit/7d65afde2f2a774a9d754d0404891ae4949841eb)

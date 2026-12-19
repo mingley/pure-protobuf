@@ -1305,9 +1305,12 @@
    "relates": [
     "RX-10aj"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / scans",
-   "evidence": []
+   "evidence": [
+    "03127fbf reproduced seven synchronous callbacks under the engine lock, including reentry after HEADERS and DATA. At b2751ec2 all 1,088 library tests passed. The driver and four stream tasks fit inline, and twelve parked readers woke once at EOF. Replacement of a previous registration is tracked separately.",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "CL-09v",
@@ -1344,9 +1347,12 @@
    "relates": [
     "CL-09u"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / admission",
-   "evidence": []
+   "evidence": [
+    "Five failures at b59b2718 and a unary repro at 80a520a7. At 5a7cedff and c0de9bf3 all 96 upload combinations and eight single-request cases passed with byte, status, retry and reset checks. All 75 focused tests and strict Clippy passed.",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "SV-09v",
