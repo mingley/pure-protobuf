@@ -1,0 +1,143 @@
+diff --git a/src/packed.rs b/src/packed.rs
+index 8261005234a1f13fd2bd3dfa42eafe5835f851d4..30d992cab0b751c385117f2f96f7ea52bc9845bc 100644
+--- a/src/packed.rs
++++ b/src/packed.rs
+@@ -299,6 +299,12 @@ macro_rules! varint_codec {
+                 // Keep short runs inlinable by handling large fields separately.
+                 let mut i = 0;
+                 if buf.len() >= 16 {
++                    if (Self::REUSE_CANONICAL_INT32 || Self::REUSE_CANONICAL_UINT32)
++                        && buf.len() <= 32 && out.capacity() == 0
++                        && crate::wire::decode_short_32(buf, out, |$raw| $from)
++                    {
++                        return Ok(());
++                    }
+                     i = bulk_decode_varints(buf, 0, out, |$raw| $from)?;
+                 }
+                 $(else if buf.len() >= 8 {
+@@ -1080,7 +1086,10 @@ impl<C: PackedCodec> PackedInner<C> {
+         self.decoded.get_or_init(|| {
+             let mut out = Vec::new();
+             if let Some(buf) = wire {
+-                if can_reuse_varints::<C>() && !C::REUSE_CANONICAL_BOOL {
++                // Short 32-bit runs allocate from their decoding mask.
++                if C::REUSE_CANONICAL_VARINTS
++                    || ((C::REUSE_CANONICAL_INT32 || C::REUSE_CANONICAL_UINT32) && buf.len() > 32)
++                {
+                     out = Vec::with_capacity(crate::wire::decoded_capacity(buf));
+                 }
+                 let _ = C::decode(buf, &mut out);
+diff --git a/src/wire.rs b/src/wire.rs
+index 4350575f7f4a6bde22ce0ca1bb494636d325dad8..67449d048ca46f20e0f72d09f20cc4190f991b69 100644
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -495,10 +495,73 @@ pub(crate) fn decoded_capacity(buf: &[u8]) -> usize {
+     } else {
+         count_varints(buf)
+     };
++    value_capacity(count)
++}
++
++const fn value_capacity(count: usize) -> usize {
+     // Match Vec's minimum for four- and eight-byte scalars. Bound the
+     // extra capacity by one eighth of the run, including a partial group.
+-    let count = count.max(4);
+-    count.next_power_of_two().min(count + count.div_ceil(8))
++    let count = if count < 4 { 4 } else { count };
++    let bound = count + count.div_ceil(8);
++    let power = count.next_power_of_two();
++    if bound < power { bound } else { power }
++}
++
++/// Prepare a fresh vector for 16–32 bytes of 32-bit varints. Decode
++/// mixed widths here and leave homogeneous runs in the grouped loop.
++/// On malformed input the ordinary decoder appends the valid prefix.
++#[inline(never)]
++pub(crate) fn decode_short_32<T>(buf: &[u8], out: &mut Vec<T>, conv: impl Fn(u64) -> T) -> bool {
++    let n = buf.len();
++    debug_assert!((16..=32).contains(&n) && out.capacity() == 0);
++    let mask = cont_mask32(buf);
++    if buf[n - 1] >= 128 || validate_tenths(buf, u64::from(mask)).is_err() {
++        return false;
++    }
++    const CAPACITIES: [u8; 33] = {
++        let mut table = [0; 33];
++        let mut i = 0;
++        while i <= 32 {
++            table[i] = value_capacity(i) as u8;
++            i += 1;
++        }
++        table
++    };
++    let mut ends = !mask & (u32::MAX >> (32 - n));
++    let count = ends.count_ones() as usize;
++    *out = Vec::with_capacity(usize::from(CAPACITIES[count]));
++    // Keep pairs and the fixed-width groups in the bulk decoder.
++    // A single-byte value ends at byte zero or just after a terminator.
++    if mask & (mask >> 1) == 0 || ends & ((ends << 1) | 1) == 0 {
++        return false;
++    }
++    // Five groups suffice even for a negative or overlong value. Keep
++    // short final loads inside the input by shifting the last word.
++    const KEEP: [u32; 11] = [
++        0,
++        0x7f,
++        0x3fff,
++        0x1f_ffff,
++        0x0fff_ffff,
++        u32::MAX,
++        u32::MAX,
++        u32::MAX,
++        u32::MAX,
++        u32::MAX,
++        u32::MAX,
++    ];
++    let mut start = 0usize;
++    out.extend((0..count).map(|_| {
++        let end = ends.trailing_zeros() as usize + 1;
++        let at = start.min(n - 8);
++        let word = u64::from_le_bytes(*buf[at..].first_chunk::<8>().unwrap());
++        let lane = (word >> (8 * (start - at))).to_le_bytes();
++        let payload = packed_value::<8>(&lane) as u32 & KEEP[end - start];
++        start = end;
++        ends &= ends - 1;
++        conv(u64::from(payload))
++    }));
++    true
+ }
+
+ fn count_varints(buf: &[u8]) -> usize {
+@@ -521,8 +584,8 @@ fn count_varints(buf: &[u8]) -> usize {
+     count
+ }
+
+-/// Reconstruct one complete varint after its length and range are known.
+-/// Each fixed length lets the compiler unroll the payload shifts.
++/// Compact a known number of payload groups. The eight-byte form
++/// can also span a terminator when the caller masks the high bits.
+ #[inline]
+ fn packed_value<const N: usize>(chunk: &[u8]) -> u64 {
+     const { assert!(N >= 1 && N <= 10) };
+@@ -1960,6 +2023,22 @@ mod tests {
+         assert_eq!(values.capacity(), before);
+     }
+
++    #[test]
++    fn short_mixed_runs_keep_every_payload_bit_through_the_last_byte() {
++        // The ten-byte value can cross the overlap of the two 16-byte
++        // loads. Set every following payload bit to expose mask leaks.
++        for len in 16..=32 {
++            for start in [0, (len - 10) / 2, len - 10] {
++                let mut bytes = [0x7f; 32];
++                bytes[start..start + 9].fill(0xff);
++                for last in [0, 1, 2, 0x80] {
++                    bytes[start + 9] = last;
++                    check_one_varint_input(&bytes[..len]);
++                }
++            }
++        }
++    }
++
+     #[test]
+     fn packed_decode_matches_scalar_at_every_width_and_alignment() {
+         for offset in 0..16 {

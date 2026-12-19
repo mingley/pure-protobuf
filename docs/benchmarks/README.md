@@ -46,6 +46,12 @@ in the eight-block comparison. Fixed `int32` reads of 8 and 256 values
 each lost seven blocks. Shuffled `uint64` lost all eight. The raw
 files label shipping as `before` and the trial as `pbrs`.
 
+A [second trial](../evidence/scheduling-20261219/packed) decoded mixed
+32-bit values from a shared mask of the continuation bits. All four
+eight-value targets improved in every block. They reached 0.77–0.96×
+Prost. Two 256-value reads slowed, and one public vector needed to grow
+on its second edit. This change also stays disabled.
+
 ## Google wire kernel
 
 [Before](https://github.com/mingley/pure-protobuf/commit/94a5e8b813bac9bb33f4ffdcc0e353599e367a85) · [pbrs](https://github.com/mingley/pure-protobuf/commit/3d7b081a2875b8d0c5a945ed710df6961032a6d3) · [Peer versions](../evidence/upload-20261219/kernel-versions.txt) · [14,000 samples](../evidence/upload-20261219/kernel.csv.gz) · [Allocation requests](../evidence/upload-20261219/kernel-alloc.csv)
