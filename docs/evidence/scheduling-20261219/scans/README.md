@@ -20,3 +20,35 @@ The [14-block comparison](repeat-paired.csv) reports median paired CPU time of e
 FASTTABLE still wins eight scans. It skips a null array directly. The Rust getters retain root and storage checks. Against the rebuild, sentinel parse ran at 0.957×, four-element encode at 0.969× and long-element parse at 0.982×. All 106 allocation checks matched. The owner, repeated view and iterator stayed at 64, 32 and 40 bytes on x86-64.
 
 The [first patch](candidate.patch) sped up empty scans more but reduced empty encode to 0.875×. [Moving the empty variant last](second/empty-last.patch) retained the indirect jump in `State::verified`. The inline version restored direct branches. The [iterator alternatives](patches/) slowed UTF-8 scans to 0.803–0.809×. See the [optimized instructions](codegen.txt), [first tests](checks.txt), [alternative tests](second/checks.txt) and [replay](REPLAY.md).
+
+## Full kernel comparison
+
+**Keep the inline patch disabled.** The [ten-block run](full/raw.csv.gz)
+at 7ed36147 compared 280 operations with 7d65afde, direct C upb,
+C upb FASTTABLE and Google Rust. All [allocation counts](full/alloc.csv)
+and requested bytes matched the previous kernel. The candidate led the
+previous kernel in 137 cases, FASTTABLE in 229, direct C in 238 and
+Google Rust in 267. It lost to the previous kernel by more than 5% in
+31 cases, and lost every block in 17. All ten mixed-record clones and
+nine of ten mutable parses had lower paired medians.
+
+| Case | Operation | Candidate vs 7d65afde | Block wins |
+| --- | --- | ---: | ---: |
+| Empty | Scan | 1.472× | 10/10 |
+| Empty | Parse and scan | 1.356× | 9/10 |
+| 1,024 UTF-8 labels | Clone and scan | 1.150× | 10/10 |
+| 1,024 alternating fields per list | Parse | 0.888× | 0/10 |
+| Single eight-byte field | Clone | 0.878× | 0/10 |
+| Small gRPC response | Clone | 0.843× | 0/10 |
+| Typical gRPC request | Clone and compare views | 0.824× | 0/10 |
+
+The [patch](second/inline-header.patch) applied to 7d65afde reproduces
+the measured tree. The [versions](full/versions.txt) pin the source
+and compilers. Use the [five-way build](../../../benchmarks/running.md#google-wire-kernel)
+with this patched checkout and 7d65afde as the second argument to
+`bench/kernel.sh`. Print every row with the following command from the
+repository root.
+
+```sh
+python3 -B bench/tables.py kernel docs/evidence/scheduling-20261219/scans/full/raw.csv.gz --cases
+```

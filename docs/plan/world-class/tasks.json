@@ -1646,9 +1646,13 @@
    "relates": [
     "UK-07am"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / scans",
-   "evidence": []
+   "evidence": [
+    "7ed36147 on 7d65afde passed 27 generated differential tests, 254 shared-consumer tests, and all five conformance counts matched. Empty scans sped up 1.472x. Rejected this layout after 31 of 280 cases fell below 0.95x Before. All ten mixed-record clones also trailed by paired median. All allocation checks matched.",
+    "docs/evidence/scheduling-20261219/scans/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "SB-27x",
