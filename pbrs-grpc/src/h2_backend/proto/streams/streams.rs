@@ -678,7 +678,7 @@ where
         request: &mut client::PendingRequest<'_>,
         end_of_stream: bool,
         cx: &Context<'_>,
-        waiter: &mut Option<std::sync::Arc<atomic_waker::AtomicWaker>>,
+        waiter: &mut Option<proto::Admission>,
     ) -> Poll<Result<(StreamRef<B>, OpaqueStreamRef, bool), crate::h2_backend::Error>> {
         use super::stream::ContentLength;
         use http::Method;
@@ -692,17 +692,31 @@ where
         // implicitly closes the earlier stream IDs.
         //
         // See: hyperium/h2#11
-        let mut inner = self.inner.lock().unwrap();
+        // Cloning a waker can synchronously cancel another request or
+        // change capacity. Clone outside both locks, then check again.
+        let mut replacement = None;
+        let (mut inner, stream_id) = loop {
+            let mut inner = self.inner.lock().unwrap();
+            inner.actions.ensure_no_conn_error()?;
+            let id = inner.actions.send.ensure_next_stream_id()?;
+            if inner.counts.can_reserve_send_stream() {
+                break (inner, id);
+            }
+            if let Some(task) = replacement.take() {
+                inner.counts.wait_send_capacity(task, waiter);
+                return Poll::Pending;
+            }
+            if waiter
+                .as_ref()
+                .is_some_and(|slot| slot.will_wake(cx.waker()))
+            {
+                return Poll::Pending;
+            }
+            drop(inner);
+            replacement = Some(cx.waker().clone());
+        };
         let me = &mut *inner;
         let mut send_buffer = self.send_buffer.inner.lock().unwrap();
-
-        me.actions.ensure_no_conn_error()?;
-        let stream_id = me.actions.send.ensure_next_stream_id()?;
-
-        if !me.counts.can_reserve_send_stream() {
-            me.counts.wait_send_capacity(cx, waiter);
-            return Poll::Pending;
-        }
         if P::r#dyn().is_server() {
             return Poll::Ready(Err(UserError::UnexpectedFrameType.into()));
         }

@@ -91,11 +91,54 @@ impl WakeBatch {
     }
 }
 
+// Only the connection inserts or drains. A canceled request can release
+// its slot independently, without taking the connection lock.
+#[derive(Debug, Default)]
+struct Waiters {
+    round: u64,
+    slots: slab::Slab<Waker>,
+}
+
+type Admissions = std::sync::Mutex<Waiters>;
+
+#[derive(Debug)]
+pub(crate) struct Admission {
+    queue: Arc<Admissions>,
+    round: u64,
+    index: usize,
+}
+
+impl Admission {
+    pub(super) fn will_wake(&self, task: &Waker) -> bool {
+        let queue = self.queue.lock().unwrap();
+        self.round == queue.round
+            && queue
+                .slots
+                .get(self.index)
+                .is_some_and(|old| old.will_wake(task))
+    }
+}
+
+impl Drop for Admission {
+    fn drop(&mut self) {
+        // A drain retires the entire round. A reused index belongs to
+        // another request. Release the lock before dropping a live task.
+        let task = {
+            let mut queue = self.queue.lock().unwrap();
+            if self.round != queue.round {
+                return;
+            }
+            queue.slots.try_remove(self.index)
+        };
+        drop(task);
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct Counts {
     pub(super) wakes: WakeBatch,
-    /// Weak registrations do not retain canceled request futures or tasks.
-    send_capacity_waiters: Vec<std::sync::Weak<atomic_waker::AtomicWaker>>,
+    send_capacity_waiters: Option<Arc<Admissions>>,
+    has_admissions: bool,
     /// Acting as a client or server. This allows us to track which values to
     /// inc / dec.
     peer: peer::Dyn,
@@ -174,7 +217,8 @@ impl Counts {
     pub fn new(peer: peer::Dyn, config: &Config, buffer_idle: Arc<AtomicBool>) -> Self {
         Counts {
             wakes: WakeBatch::default(),
-            send_capacity_waiters: Vec::new(),
+            send_capacity_waiters: None,
+            has_admissions: false,
             peer,
             max_send_streams: config.initial_max_send_streams,
             num_send_streams: 0,
@@ -401,38 +445,47 @@ impl Counts {
         self.num_pending_send_streams -= 1;
     }
 
-    pub fn wait_send_capacity(
-        &mut self,
-        cx: &std::task::Context<'_>,
-        waiter: &mut Option<std::sync::Arc<atomic_waker::AtomicWaker>>,
-    ) {
-        // Each future belongs to one connection. Only the drain below can
-        // consume its registration, under this same lock. A displaced task
-        // therefore proves the weak slot is still queued. Release it after
-        // unlocking, even if the future moved to a different task.
-        let old = waiter.as_deref().and_then(atomic_waker::AtomicWaker::take);
-        let waiter =
-            waiter.get_or_insert_with(|| std::sync::Arc::new(atomic_waker::AtomicWaker::new()));
-        if let Some(old) = old {
-            self.wakes.enqueue(Callback::Release(old));
+    // A future only registers on one connection. Canceling a sibling
+    // cannot move our slot. A drain invalidates every index in one step.
+    pub fn wait_send_capacity(&mut self, task: Waker, waiter: &mut Option<Admission>) {
+        let queue = self.send_capacity_waiters.get_or_insert_with(Arc::default);
+        let mut entries = queue.lock().unwrap();
+        if let Some(slot) = waiter.as_mut()
+            && Arc::ptr_eq(queue, &slot.queue)
+        {
+            if slot.round == entries.round {
+                let old = std::mem::replace(&mut entries.slots[slot.index], task);
+                self.wakes.enqueue(Callback::Release(old));
+                return;
+            }
+            slot.index = entries.slots.insert(task);
+            slot.round = entries.round;
         } else {
-            // Purge cancellations before each insertion, so repolls cannot
-            // grow the list and dead slots cannot accumulate across bursts.
-            self.send_capacity_waiters
-                .retain(|old| old.strong_count() > 0);
-            self.send_capacity_waiters
-                .push(std::sync::Arc::downgrade(waiter));
+            *waiter = Some(Admission {
+                queue: queue.clone(),
+                round: entries.round,
+                index: entries.slots.insert(task),
+            });
         }
-        waiter.register(cx.waker());
+        self.has_admissions = true;
     }
 
-    // Multiple streams can close in one poll. Consume each registration
-    // once, under the same lock as a racing admission check.
     pub fn mark_send_capacity_change(&mut self) {
-        if !self.send_capacity_waiters.is_empty() {
-            for waiter in self.send_capacity_waiters.drain(..) {
-                self.wakes.push(waiter.upgrade().and_then(|w| w.take()));
-            }
+        if !self.has_admissions {
+            return;
+        }
+        self.has_admissions = false;
+        let mut entries = self.send_capacity_waiters.as_ref().unwrap().lock().unwrap();
+        for task in entries.slots.drain() {
+            self.wakes.push(Some(task));
+        }
+        if let Some(next) = entries.round.checked_add(1) {
+            entries.round = next;
+        } else {
+            // Keep stale keys distinct even if the round number runs out.
+            entries.slots = slab::Slab::new();
+            drop(entries);
+            self.send_capacity_waiters = None;
         }
     }
 
@@ -747,6 +800,119 @@ mod tests {
     }
 
     #[test]
+    fn admission_drain_reuses_slots_without_reusing_registrations() {
+        let mut counts = counts();
+        for round in [7, u64::MAX] {
+            let queue = counts
+                .send_capacity_waiters
+                .get_or_insert_with(Arc::default)
+                .clone();
+            queue.lock().unwrap().round = round;
+            let mut stale = None;
+            counts.wait_send_capacity(Waker::noop().clone(), &mut stale);
+            counts.mark_send_capacity_change();
+            std::mem::take(&mut counts.wakes).run();
+
+            let mut next = None;
+            counts.wait_send_capacity(Waker::noop().clone(), &mut next);
+            let current = next.as_ref().unwrap();
+            assert_eq!(current.index, stale.as_ref().unwrap().index);
+            assert_eq!(Arc::ptr_eq(&queue, &current.queue), round != u64::MAX);
+            assert!(!stale.as_ref().unwrap().will_wake(Waker::noop()));
+            drop(stale);
+            assert!(current.will_wake(Waker::noop()));
+            assert_eq!(current.queue.lock().unwrap().slots.len(), 1);
+            counts.mark_send_capacity_change();
+            assert_eq!(counts.wakes.len, 1);
+            std::mem::take(&mut counts.wakes).run();
+        }
+    }
+
+    #[test]
+    fn admission_cancellation_releases_tasks_outside_the_queue_lock() {
+        struct Probe(Arc<Admissions>, Arc<AtomicBool>);
+
+        impl std::task::Wake for Probe {
+            fn wake(self: Arc<Self>) {
+                panic!("canceled waiter woke");
+            }
+        }
+
+        impl Drop for Probe {
+            fn drop(&mut self) {
+                let queue = self.0.try_lock().unwrap();
+                assert!(queue.slots.is_empty());
+                self.1.store(true, Ordering::Release);
+            }
+        }
+
+        let mut counts = counts();
+        let queue = counts
+            .send_capacity_waiters
+            .get_or_insert_with(Arc::default)
+            .clone();
+        let released = Arc::new(AtomicBool::new(false));
+        for _ in 0..257 {
+            released.store(false, Ordering::Release);
+            let mut slot = None;
+            let task = Arc::new(Probe(queue.clone(), released.clone()));
+            counts.wait_send_capacity(Waker::from(task), &mut slot);
+            assert_eq!(slot.as_ref().unwrap().index, 0);
+            drop(slot);
+            assert!(released.load(Ordering::Acquire));
+        }
+        counts.mark_send_capacity_change();
+        assert!(counts.wakes.is_empty());
+    }
+
+    #[test]
+    fn admission_cancel_racing_with_drain_delivers_at_most_once() {
+        use std::sync::atomic::AtomicUsize;
+
+        #[derive(Default)]
+        struct Task(AtomicUsize);
+        impl std::task::Wake for Task {
+            fn wake(self: Arc<Self>) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+
+        let mut counts = counts();
+        let tasks: [Arc<Task>; 257] = std::array::from_fn(|_| Arc::default());
+        let mut cancelled = Vec::new();
+        let mut live = Vec::new();
+        for (i, task) in tasks.iter().enumerate() {
+            let mut slot = None;
+            counts.wait_send_capacity(Waker::from(task.clone()), &mut slot);
+            if i % 2 == 0 {
+                cancelled.push(slot);
+            } else {
+                live.push(slot);
+            }
+        }
+        let start = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                start.wait();
+                drop(cancelled);
+            });
+            start.wait();
+            counts.mark_send_capacity_change();
+            counts.mark_send_capacity_change();
+            std::mem::take(&mut counts.wakes).run();
+        });
+        for (i, task) in tasks.iter().enumerate() {
+            let wakes = task.0.load(Ordering::Relaxed);
+            assert!(wakes <= 1);
+            if i % 2 != 0 {
+                assert_eq!(wakes, 1);
+            }
+            assert_eq!(Arc::strong_count(task), 1);
+        }
+        drop(live);
+    }
+
+    #[test]
     fn admission_waiters_repoll_cancel_and_requeue_once_per_round() {
         use std::sync::atomic::AtomicUsize;
 
@@ -759,27 +925,36 @@ mod tests {
         let mut counts = counts();
         let task = Arc::new(Task(AtomicUsize::new(0)));
         let waker = Waker::from(task.clone());
-        let cx = Context::from_waker(&waker);
-        let mut slots = vec![None; 64];
+        let mut slots: [_; 64] = std::array::from_fn(|_| None);
+        let queued = |counts: &Counts| {
+            counts
+                .send_capacity_waiters
+                .as_ref()
+                .unwrap()
+                .lock()
+                .unwrap()
+                .slots
+                .len()
+        };
         for round in 1..=3 {
             for _ in 0..3 {
                 for slot in &mut slots {
-                    counts.wait_send_capacity(&cx, slot);
+                    counts.wait_send_capacity(waker.clone(), slot);
                     std::mem::take(&mut counts.wakes).run();
                 }
-                assert_eq!(counts.send_capacity_waiters.len(), slots.len());
+                assert_eq!(queued(&counts), slots.len());
             }
             for slot in &mut slots[1..] {
                 *slot = None;
             }
             assert_eq!(Arc::strong_count(&task), 3);
-            counts.wait_send_capacity(&cx, &mut slots[0]);
+            counts.wait_send_capacity(waker.clone(), &mut slots[0]);
             std::mem::take(&mut counts.wakes).run();
-            counts.wait_send_capacity(&cx, &mut slots[1]);
-            assert_eq!(counts.send_capacity_waiters.len(), 2);
+            counts.wait_send_capacity(waker.clone(), &mut slots[1]);
+            assert_eq!(queued(&counts), 2);
             counts.mark_send_capacity_change();
             counts.mark_send_capacity_change();
-            assert!(counts.send_capacity_waiters.is_empty());
+            assert_eq!(queued(&counts), 0);
             assert_eq!(task.0.load(Ordering::Relaxed), (round - 1) * 2);
             std::mem::take(&mut counts.wakes).run();
             assert_eq!(task.0.load(Ordering::Relaxed), round * 2);
