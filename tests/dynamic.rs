@@ -3933,6 +3933,54 @@ fn pk18_pool() -> DescriptorPool {
 }
 
 #[test]
+fn replacing_an_extendee_drops_only_invalidated_extension_names() {
+    let mut pool = pk18_pool();
+    let shared = pool.clone();
+    let key = "protobuf_test_messages.editions.extension_string";
+    let (host, extension) = pool.get_extension(key).unwrap();
+    let name = &host.full_name;
+
+    // Replacing a descriptor with the same schema keeps its declarations.
+    let same = pool.register_message((*host).clone());
+    assert!(std::sync::Arc::ptr_eq(
+        &pool.get_extension(key).unwrap().0,
+        &same
+    ));
+
+    // Reusing the tag for a regular field must not resurrect the old extension.
+    let plain = MessageDescriptor::builder(name)
+        .field(FieldDescriptor::new(
+            "replacement",
+            extension.number,
+            FieldType::Int32,
+            Cardinality::Optional,
+            Presence::Explicit,
+        ))
+        .build();
+    pool.register_message(plain);
+    assert!(pool.get_extension(key).is_none());
+    assert!(pool.extension_numbers_of(name).is_empty());
+    assert!(pool.file_for_extension(name, extension.number).is_none());
+    assert!(
+        pool.get_extension("protobuf_test_messages.proto2.extension_string")
+            .is_some()
+    );
+    assert_eq!(
+        shared.get_extension(key).unwrap().1.number,
+        extension.number
+    );
+    pool.register_message((*host).clone());
+    assert_eq!(
+        pool.extension_numbers_of(name),
+        shared.extension_numbers_of(name)
+    );
+    assert_eq!(
+        pool.file_for_extension(name, extension.number),
+        Some(host.file_name.as_str())
+    );
+}
+
+#[test]
 fn field_by_name_keeps_alias_precedence_and_tracks_mutations() {
     let mut desc = MessageDescriptor::builder("example.Alias").build();
     for (number, name) in [(1, "word"), (2, "other"), (3, "third")] {

@@ -344,8 +344,8 @@ impl MessageDescriptor {
                 field.name == key || field.json_name == key || !key.contains('.')
             }));
         };
-        if let Some((host, _, _)) = pool.and_then(|p| p.inner.extensions_by_name.get(name)) {
-            if host != &self.full_name {
+        if let Some((host, _)) = pool.and_then(|p| p.extension_by_name(name)) {
+            if host.full_name != self.full_name {
                 return Err(ParseError::new("extension belongs to another message"));
             }
         }
@@ -1003,37 +1003,48 @@ impl DescriptorPool {
         &self,
         full_name: &str,
     ) -> Option<(Arc<MessageDescriptor>, FieldDescriptor)> {
-        let key = full_name.trim_start_matches('.');
+        let (host, field) = self.extension_by_name(full_name.trim_start_matches('.'))?;
+        Some((host.clone(), field.clone()))
+    }
+
+    // The file index outlives message replacements. Only expose a declaration
+    // while the current message still contains that exact extension.
+    fn extension_by_name(&self, key: &str) -> Option<(&Arc<MessageDescriptor>, &FieldDescriptor)> {
         let (extendee, number, _) = self.inner.extensions_by_name.get(key)?;
-        let desc = self.get_message(extendee)?;
-        let field = desc.field(*number)?.clone();
-        Some((desc, field))
+        let host = self.inner.messages.get(extendee)?;
+        let field = host.field(*number)?;
+        (field.extension_name.as_deref() == Some(key)).then_some((host, field))
+    }
+
+    fn extension_file(&self, host: &MessageDescriptor, field: &FieldDescriptor) -> Option<&str> {
+        let name = field.extension_name.as_ref()?;
+        let (owner, tag, file) = self.inner.extensions_by_name.get(name)?;
+        (owner == &host.full_name && *tag == field.number).then_some(file)
     }
 
     /// File that declares the extension of `containing_type` numbered `number`.
     pub fn file_for_extension(&self, containing_type: &str, number: u32) -> Option<&str> {
-        let ty = containing_type.trim_start_matches('.');
-        self.inner
-            .extensions_by_name
-            .values()
-            .find(|(extendee, n, _)| extendee == ty && *n == number)
-            .map(|(_, _, file)| file.as_str())
+        let host = self
+            .inner
+            .messages
+            .get(containing_type.trim_start_matches('.'))?;
+        self.extension_file(host, host.field(number)?)
             .filter(|file| !file.is_empty())
     }
 
     /// Field numbers of known extensions of `containing_type`, sorted.
     pub fn extension_numbers_of(&self, containing_type: &str) -> Vec<u32> {
-        let ty = containing_type.trim_start_matches('.');
-        let mut nums: Vec<u32> = self
+        let Some(host) = self
             .inner
-            .extensions_by_name
+            .messages
+            .get(containing_type.trim_start_matches('.'))
+        else {
+            return Vec::new();
+        };
+        host.fields
             .values()
-            .filter(|(extendee, _, _)| extendee == ty)
-            .map(|(_, n, _)| *n)
-            .collect();
-        nums.sort_unstable();
-        nums.dedup();
-        nums
+            .filter_map(|field| self.extension_file(host, field).map(|_| field.number))
+            .collect()
     }
 
     /// Register or replace a message by its fully qualified name and return the pool-owned descriptor.
