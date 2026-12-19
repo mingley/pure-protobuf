@@ -32,7 +32,6 @@ pub struct FramedRead<T> {
     // An oversized allocation can later hold many small frames. Keep its
     // history until the exhausted buffer rolls over.
     oversized: bool,
-    discard_on_idle: bool,
 
     // hpack decoder state
     hpack: hpack::Decoder,
@@ -80,7 +79,6 @@ impl<T> FramedRead<T> {
             buf: BytesMut::with_capacity(INITIAL_READ_BUFFER_CAPACITY),
             terminated: false,
             oversized: false,
-            discard_on_idle: false,
             hpack: hpack::Decoder::new(DEFAULT_SETTINGS_HEADER_TABLE_SIZE),
             max_header_list_size,
             max_continuation_frames,
@@ -503,7 +501,7 @@ impl<T: AsyncRead + Unpin> FramedRead<T> {
             };
             // Record the window before splitting out frames. A held payload
             // can hide the consumed prefix from try_reclaim at the next idle.
-            self.discard_on_idle |= self.buf.capacity() > IDLE_READ_BUFFER_LIMIT;
+            self.decoder.window = self.decoder.window.max(self.buf.capacity());
             if read.is_pending() && self.oversized && self.buf.len() < HEAD_LEN {
                 self.reclaim_idle_buffer();
             }
@@ -518,10 +516,10 @@ impl<T: AsyncRead + Unpin> FramedRead<T> {
         // A consumed prefix can hide most of the allocation. Probe one
         // byte past the limit before deciding whether to keep the buffer.
         let room = IDLE_READ_BUFFER_LIMIT - self.buf.len();
-        if self.discard_on_idle || self.buf.try_reclaim(room + 1) {
+        if self.decoder.window > IDLE_READ_BUFFER_LIMIT || self.buf.try_reclaim(room + 1) {
             self.buf = BytesMut::from(&self.buf[..]);
             self.oversized = false;
-            self.discard_on_idle = false;
+            self.decoder.window = self.buf.capacity();
         } else {
             // Restore the full window at offset zero when possible. A short
             // tail can otherwise double the allocation on the next upload.
@@ -541,7 +539,7 @@ impl<T: AsyncRead + Unpin> FramedRead<T> {
             // the next poll could otherwise pin a multi-MiB idle buffer.
             self.buf.reserve(1);
             self.oversized = self.buf.capacity() > INITIAL_READ_BUFFER_CAPACITY;
-            self.discard_on_idle = false;
+            self.decoder.window = self.buf.capacity();
             return poll_read_buf(Pin::new(&mut self.inner), cx, &mut self.buf);
         }
         // Enough space for small control or DATA frames without allocating
@@ -622,6 +620,8 @@ fn map_err(err: io::Error) -> Error {
 struct H2FrameDecoder {
     max_frame_len: usize,
     state: ReadState,
+    // Conservative bound on the backing allocation, including consumed frames.
+    window: usize,
 }
 
 #[derive(Debug)]
@@ -637,6 +637,7 @@ impl H2FrameDecoder {
         Self {
             max_frame_len,
             state: ReadState::Head,
+            window: INITIAL_READ_BUFFER_CAPACITY,
         }
     }
 }
@@ -667,7 +668,16 @@ impl Decoder for H2FrameDecoder {
                 } else {
                     total.max(INITIAL_READ_BUFFER_CAPACITY)
                 };
-                src.reserve(target - src.len());
+                let additional = target - src.len();
+                if target > self.window || !src.try_reclaim(additional) {
+                    // Growth may keep the consumed prefix, exposing only
+                    // the tail of the new allocation through capacity().
+                    // If the owner changed this overestimates retention
+                    // until the next idle check or buffer rollover.
+                    let prefix = self.window.saturating_sub(src.capacity());
+                    src.reserve(additional);
+                    self.window = prefix.saturating_add(src.capacity());
+                }
             }
             self.state = ReadState::Data(total);
             return Ok(None);
@@ -1035,6 +1045,40 @@ mod tests {
                     Poll::Ready(Ok(n)) if n == ack.len() - split
                 ));
                 assert_eq!(next(&mut reader, &mut cx).as_ref(), ack);
+            }
+        }
+    }
+
+    #[test]
+    fn idle_reader_accounts_for_a_prefix_hidden_during_growth() {
+        use tokio::io::AsyncReadExt;
+
+        // The second frame leaves the start of the third in a used
+        // window. Growing that tail can preserve the 200 KiB offset.
+        for first in [512 * 1024, 600 * 1024] {
+            let last = data_frame(700 * 1024);
+            let mut input = data_frame(first);
+            input.extend(data_frame(200 * 1024));
+            input.extend_from_slice(&last);
+            let (_tx, rx) = tokio::io::duplex(9);
+            let mut reader = FramedRead::new(std::io::Cursor::new(input).chain(rx));
+            let mut cx = Context::from_waker(Waker::noop());
+            let mut next = || match reader.poll_frame(&mut cx) {
+                Poll::Ready(Ok(Some(bytes))) => bytes,
+                other => panic!("expected a frame, got {other:?}"),
+            };
+            assert_eq!(next().len(), first);
+            assert_eq!(next().len(), 200 * 1024);
+            let held = next();
+            assert!(reader.poll_frame(&mut cx).is_pending());
+            assert_eq!(held.as_ref(), last);
+            drop(held);
+            assert!(!reader.buf.try_reclaim(super::IDLE_READ_BUFFER_LIMIT + 1));
+            if first == 512 * 1024 {
+                assert!(
+                    reader.buf.try_reclaim(last.len()),
+                    "retain a bounded window"
+                );
             }
         }
     }
