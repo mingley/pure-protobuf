@@ -32,6 +32,7 @@ fn bench<T: Parse + Clone + Serialize>(
     wire: &[u8],
     n: usize,
     equal: fn(&T, &T) -> bool,
+    read: fn(&T) -> &[u8],
     has_maps: bool,
 ) {
     let parse = || T::parse(black_box(wire)).unwrap();
@@ -48,12 +49,22 @@ fn bench<T: Parse + Clone + Serialize>(
         }
     }
     let source = parse();
+    let checksum = |message: &T| {
+        let bytes = read(message);
+        bytes.len() as u64 + bytes.iter().map(|&b| u64::from(b)).sum::<u64>()
+    };
     match op {
         "parse" => measure(n, || {
             black_box(&parse());
         }),
         "clone" => measure(n, || {
             black_box(&black_box(&source).clone());
+        }),
+        "parse_read" => measure(n, || {
+            black_box(checksum(&parse()));
+        }),
+        "clone_read" => measure(n, || {
+            black_box(checksum(&black_box(&source).clone()));
         }),
         "parse_eq" => measure(n, || {
             assert!(equal(&parse(), black_box(&source)));
@@ -80,22 +91,25 @@ fn main() {
     let wire = std::fs::read(&args[3]).unwrap();
     let n = args[4].parse().unwrap();
     macro_rules! run {
-        ($msg:ty) => {
+        ($msg:ty, $read:expr) => {
             bench::<$msg>(
                 &args[2],
                 &wire,
                 n,
-                protobuf::message_eq,
+                // Compare views to include all materialization work for an
+                // equal message. Owner identity and wire caches cannot shortcut it.
+                |a, b| protobuf::message_eq(&a.as_view(), &b.as_view()),
+                $read,
                 args[1] == "request",
             )
         };
     }
     match args[1].as_str() {
-        "gm1_proto2" => run!(gm1_proto2::GoogleMessage1),
-        "gm1_proto3" => run!(gm1_proto3::GoogleMessage1),
-        "gm2" => run!(gm2::GoogleMessage2),
-        "request" => run!(grpc::SimpleRequest),
-        "response" => run!(grpc::SimpleResponse),
+        "gm1_proto2" => run!(gm1_proto2::GoogleMessage1, |m| m.field1().as_bytes()),
+        "gm1_proto3" => run!(gm1_proto3::GoogleMessage1, |m| m.field1().as_bytes()),
+        "gm2" => run!(gm2::GoogleMessage2, |m| m.field1().as_bytes()),
+        "request" => run!(grpc::SimpleRequest, |m| m.payload().body()),
+        "response" => run!(grpc::SimpleResponse, |m| m.payload().body()),
         _ => panic!("unknown schema"),
     }
 }

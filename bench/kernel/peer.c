@@ -99,10 +99,22 @@ static upb_StringView encode(const upb_Message* msg, upb_Arena* arena) {
   return upb_StringView_FromDataAndSize(buf, size);
 }
 
-enum operation { PARSE, CLONE, SCAN, PARSE_SCAN, CLONE_SCAN, PARSE_EQ, CLONE_EQ,
+// A single field read uses field1 on the Google messages or payload.body
+// on the gRPC messages. Keep the lookup outside the measurement loop.
+static uint64_t record_checksum(const upb_Message* msg) {
+  if (fields[1]) {
+    msg = upb_Message_GetMessage(msg, fields[1]);
+    if (!msg) return 0;
+  }
+  return bytes(upb_Message_GetString(msg, fields[0], (upb_StringView){0}));
+}
+
+enum operation { PARSE, CLONE, SCAN, PARSE_SCAN, CLONE_SCAN, PARSE_READ,
+                 CLONE_READ, PARSE_EQ, CLONE_EQ,
                  ENCODE, FORWARD };
 static const char* names[] = {"parse", "clone", "scan", "parse_scan",
-                              "clone_scan", "parse_eq", "clone_eq", "encode", "forward"};
+                              "clone_scan", "parse_read", "clone_read", "parse_eq",
+                              "clone_eq", "encode", "forward"};
 
 // An optimization barrier keeps the result observable before its arena dies.
 #define observe(x) __asm__ __volatile__("" : : "r"(x) : "memory")
@@ -121,12 +133,15 @@ static void batch(enum operation op, size_t n) {
       observe(out.data);
       observe(out.size);
     } else {
-      const upb_Message* msg = (op == PARSE || op == PARSE_SCAN || op == PARSE_EQ)
+      const upb_Message* msg = (op == PARSE || op == PARSE_SCAN ||
+                                op == PARSE_READ || op == PARSE_EQ)
                                    ? parse(arena)
                                    : upb_Message_DeepClone(source, table, arena);
       if (!msg) abort();
       if (op == PARSE_SCAN || op == CLONE_SCAN) {
         observe(scan(msg));
+      } else if (op == PARSE_READ || op == CLONE_READ) {
+        observe(record_checksum(msg));
       } else if (op == PARSE_EQ || op == CLONE_EQ) {
         if (!upb_Message_IsEqual(msg, source, table, 0)) abort();
       } else {
@@ -187,6 +202,15 @@ static void init_records(char** argv, upb_DefPool* pool, upb_Arena* owner) {
     break;
   }
   if (!table) abort();
+  if (!strcmp(argv[1], "request") || !strcmp(argv[1], "response")) {
+    const int payload = !strcmp(argv[1], "request") ? 3 : 1;
+    fields[1] = upb_MiniTable_FindFieldByNumber(table, payload);
+    if (!fields[1]) abort();
+    fields[0] = upb_MiniTable_FindFieldByNumber(upb_MiniTable_SubMessage(fields[1]), 2);
+  } else {
+    fields[0] = upb_MiniTable_FindFieldByNumber(table, 1);
+  }
+  if (!fields[0]) abort();
   wire_len = read_file(argv[3], wire, sizeof wire);
   const upb_Message* msg = parse(owner);
   for (int i = 0; i < 2; ++i) {
