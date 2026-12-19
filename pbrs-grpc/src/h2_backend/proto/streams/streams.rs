@@ -703,7 +703,9 @@ where
                 break (inner, id);
             }
             if let Some(task) = replacement.take() {
-                inner.counts.wait_send_capacity(task, waiter);
+                let old = inner.counts.wait_send_capacity(task, waiter);
+                drop(inner);
+                drop(old);
                 return Poll::Pending;
             }
             if waiter

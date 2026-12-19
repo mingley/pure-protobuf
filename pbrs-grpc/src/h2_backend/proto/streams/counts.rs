@@ -447,16 +447,20 @@ impl Counts {
 
     // A future only registers on one connection. Canceling a sibling
     // cannot move our slot. A drain invalidates every index in one step.
-    pub fn wait_send_capacity(&mut self, task: Waker, waiter: &mut Option<Admission>) {
+    // Return the previous task so the caller can drop it after unlocking.
+    #[must_use]
+    pub fn wait_send_capacity(
+        &mut self,
+        task: Waker,
+        waiter: &mut Option<Admission>,
+    ) -> Option<Waker> {
         let queue = self.send_capacity_waiters.get_or_insert_with(Arc::default);
         let mut entries = queue.lock().unwrap();
         if let Some(slot) = waiter.as_mut()
             && Arc::ptr_eq(queue, &slot.queue)
         {
             if slot.round == entries.round {
-                let old = std::mem::replace(&mut entries.slots[slot.index], task);
-                self.wakes.enqueue(Callback::Release(old));
-                return;
+                return Some(std::mem::replace(&mut entries.slots[slot.index], task));
             }
             slot.index = entries.slots.insert(task);
             slot.round = entries.round;
@@ -468,6 +472,7 @@ impl Counts {
             });
         }
         self.has_admissions = true;
+        None
     }
 
     pub fn mark_send_capacity_change(&mut self) {
@@ -809,12 +814,12 @@ mod tests {
                 .clone();
             queue.lock().unwrap().round = round;
             let mut stale = None;
-            counts.wait_send_capacity(Waker::noop().clone(), &mut stale);
+            drop(counts.wait_send_capacity(Waker::noop().clone(), &mut stale));
             counts.mark_send_capacity_change();
             std::mem::take(&mut counts.wakes).run();
 
             let mut next = None;
-            counts.wait_send_capacity(Waker::noop().clone(), &mut next);
+            drop(counts.wait_send_capacity(Waker::noop().clone(), &mut next));
             let current = next.as_ref().unwrap();
             assert_eq!(current.index, stale.as_ref().unwrap().index);
             assert_eq!(Arc::ptr_eq(&queue, &current.queue), round != u64::MAX);
@@ -856,7 +861,7 @@ mod tests {
             released.store(false, Ordering::Release);
             let mut slot = None;
             let task = Arc::new(Probe(queue.clone(), released.clone()));
-            counts.wait_send_capacity(Waker::from(task), &mut slot);
+            drop(counts.wait_send_capacity(Waker::from(task), &mut slot));
             assert_eq!(slot.as_ref().unwrap().index, 0);
             drop(slot);
             assert!(released.load(Ordering::Acquire));
@@ -883,7 +888,7 @@ mod tests {
         let mut live = Vec::new();
         for (i, task) in tasks.iter().enumerate() {
             let mut slot = None;
-            counts.wait_send_capacity(Waker::from(task.clone()), &mut slot);
+            drop(counts.wait_send_capacity(Waker::from(task.clone()), &mut slot));
             if i % 2 == 0 {
                 cancelled.push(slot);
             } else {
@@ -939,7 +944,7 @@ mod tests {
         for round in 1..=3 {
             for _ in 0..3 {
                 for slot in &mut slots {
-                    counts.wait_send_capacity(waker.clone(), slot);
+                    drop(counts.wait_send_capacity(waker.clone(), slot));
                     std::mem::take(&mut counts.wakes).run();
                 }
                 assert_eq!(queued(&counts), slots.len());
@@ -948,9 +953,9 @@ mod tests {
                 *slot = None;
             }
             assert_eq!(Arc::strong_count(&task), 3);
-            counts.wait_send_capacity(waker.clone(), &mut slots[0]);
+            drop(counts.wait_send_capacity(waker.clone(), &mut slots[0]));
             std::mem::take(&mut counts.wakes).run();
-            counts.wait_send_capacity(waker.clone(), &mut slots[1]);
+            drop(counts.wait_send_capacity(waker.clone(), &mut slots[1]));
             assert_eq!(queued(&counts), 2);
             counts.mark_send_capacity_change();
             counts.mark_send_capacity_change();
