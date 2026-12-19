@@ -652,7 +652,12 @@ impl<'a> Encoder<'a> {
             },
             FieldKind::Map(p) if !p.is_null() => unsafe {
                 let (key_ty, val_f) = map_fields(f);
-                for (k, v) in (*p).entries.read().iter() {
+                let entries = (*p).entries.read();
+                // Allow for two tagged 64-bit varints and a short outer
+                // header. Cap the hint just as for variable-length runs.
+                self.out
+                    .reserve(entries.len().saturating_mul(24).min(16 * 1024));
+                for (k, v) in entries.iter() {
                     self.delimited(f.number, |encoder| {
                         encode_map_key(key_ty, k, encoder.out);
                         encoder.slot(&val_f, *v, remaining)

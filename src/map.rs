@@ -91,9 +91,16 @@ fn hot_index<'a, K: MapKey, V>(
 /// Compact a small map in place while preserving last-occurrence order.
 /// The caller releases any external storage associated with each old value.
 #[cfg(pbrs_std)]
-pub(crate) fn retain_last_keys<K: Eq, V>(entries: &mut Vec<(K, V)>, mut release: impl FnMut(V)) {
+pub(crate) fn retain_last_keys<K, V>(
+    entries: &mut Vec<(K, V)>,
+    mut release: impl FnMut(V),
+    same: impl Fn(&K, &K) -> bool,
+) {
     for i in (0..entries.len().saturating_sub(1)).rev() {
-        if entries[i + 1..].iter().any(|(key, _)| key == &entries[i].0) {
+        if entries[i + 1..]
+            .iter()
+            .any(|(key, _)| same(key, &entries[i].0))
+        {
             let (_, value) = entries.remove(i);
             release(value);
         }
@@ -587,7 +594,7 @@ impl<K: MapKey, V: MapValue> Map<K, V> {
                 });
             }
         } else {
-            retain_last_keys(entries, drop);
+            retain_last_keys(entries, drop, PartialEq::eq);
         }
         inner.entries
     }
