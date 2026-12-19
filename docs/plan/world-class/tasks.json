@@ -1193,6 +1193,46 @@
  ],
  "tasks": [
   {
+   "id": "SV-09r",
+   "title": "Report peer resets while waiting for a streaming reply",
+   "lane": "SV",
+   "milestone": "M2",
+   "priority": "P1",
+   "executor": "small",
+   "size": "S",
+   "depends_on": [],
+   "read": [
+    "docs/benchmarks/README.md"
+   ],
+   "write": [
+    "pbrs-grpc/src/server/",
+    "pbrs-grpc/src/h2_backend/share.rs",
+    "pbrs-grpc/src/transport/",
+    "docs/evidence/upload-20261219/",
+    "docs/gap-audit.md"
+   ],
+   "deliverable": "Report peer resets while waiting for a streaming reply.",
+   "accept": [
+    "Differentiate peer reset, deadline, local error and connection failure. Ensure cancellation and terminal accounting are recorded once."
+   ],
+   "checks": [
+    "native-rpc",
+    "native-serving",
+    "docs-contract"
+   ],
+   "scoreboard": [
+    "D3",
+    "D4",
+    "F2"
+   ],
+   "relates": [
+    "SV-09h"
+   ],
+   "status": "in_progress",
+   "implementer": "Codex / server",
+   "evidence": []
+  },
+  {
    "id": "PK-14ad",
    "title": "Test alternatives to repeated packed scalar allocation",
    "lane": "PK",
