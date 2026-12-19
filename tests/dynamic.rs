@@ -2745,7 +2745,7 @@ fn edition2024_file_metadata_overrides_reach_nested_symbols() {
     let pool = DescriptorPool::from_file_descriptor_set(&fds).expect("enum features");
     assert_eq!(symbol_feature_values(&pool, "features.Kind"), (2, 2, 0, 2));
 
-    for (default_visibility, top, nested) in [(1, 2, 2), (2, 2, 1), (3, 1, 1)] {
+    for (default_visibility, top, nested) in [(1, 2, 2), (2, 2, 1), (3, 1, 1), (4, 1, 1)] {
         let mut file = Vec::new();
         protobuf_test_encode_string(&mut file, 1, "scoped.proto");
         protobuf_test_encode_string(&mut file, 2, "scoped");
@@ -2791,6 +2791,16 @@ fn edition2024_visibility_consumer(
         "/tests/fixtures/edition2024/fds/visibility.fds"
     ))
     .expect("pinned visibility FDS");
+    add_visibility_consumer(&mut fds, type_name, field_type, dependency);
+    fds
+}
+
+fn add_visibility_consumer(
+    fds: &mut Vec<u8>,
+    type_name: &str,
+    field_type: u64,
+    dependency: Option<&str>,
+) {
     let mut file = Vec::new();
     protobuf_test_encode_string(&mut file, 1, "consumer.proto");
     protobuf_test_encode_string(&mut file, 2, "edition2024.consumer");
@@ -2809,8 +2819,7 @@ fn edition2024_visibility_consumer(
     protobuf_test_encode_string(&mut field, 6, type_name);
     protobuf_test_encode_len(&mut message, 2, &field);
     protobuf_test_encode_len(&mut file, 4, &message);
-    protobuf_test_encode_len(&mut fds, 1, &file);
-    fds
+    protobuf_test_encode_len(fds, 1, &file);
 }
 
 fn edition2024_visibility_service_consumer(input_type: &str) -> Vec<u8> {
@@ -3040,6 +3049,108 @@ fn edition2024_visibility_allows_transitive_public_imports_only() {
             "only a public transitive import exposes the type"
         );
     }
+}
+
+#[test]
+fn edition2024_strict_visibility_checks_exports_and_enum_namespaces() {
+    fn definitions(namespace: &[u8]) -> Vec<u8> {
+        let mut file = Vec::new();
+        protobuf_test_encode_string(&mut file, 1, "strict.proto");
+        protobuf_test_encode_string(&mut file, 2, "strict");
+        protobuf_test_encode_string(&mut file, 12, "editions");
+        protobuf_test_encode_varint(&mut file, 14, 1001);
+        let mut options = Vec::new();
+        protobuf_test_encode_len(&mut options, 50, &[8 << 3, 4]); // default_symbol_visibility = STRICT
+        protobuf_test_encode_len(&mut file, 8, &options);
+        let mut visible = Vec::new();
+        protobuf_test_encode_string(&mut visible, 1, "Visible");
+        protobuf_test_encode_varint(&mut visible, 11, 2);
+        protobuf_test_encode_len(&mut file, 4, &visible);
+        protobuf_test_encode_len(&mut file, 4, namespace);
+        let mut fds = Vec::new();
+        protobuf_test_encode_len(&mut fds, 1, &file);
+        fds
+    }
+
+    let mut value = Vec::new();
+    protobuf_test_encode_string(&mut value, 1, "UNKNOWN");
+    protobuf_test_encode_varint(&mut value, 2, 0);
+    let mut kind = Vec::new();
+    protobuf_test_encode_string(&mut kind, 1, "Kind");
+    protobuf_test_encode_len(&mut kind, 2, &value);
+    protobuf_test_encode_varint(&mut kind, 6, 2); // export enum
+    let mut namespace = Vec::new();
+    protobuf_test_encode_string(&mut namespace, 1, "Space");
+    protobuf_test_encode_len(&mut namespace, 4, &kind);
+    let mut range = Vec::new();
+    protobuf_test_encode_varint(&mut range, 1, 1);
+    protobuf_test_encode_varint(&mut range, 2, 1 << 29); // 1 to max, exclusive end
+    let mut reserved = namespace.clone();
+    protobuf_test_encode_len(&mut reserved, 9, &range);
+
+    for (target, ty, allowed) in [
+        (".strict.Visible", 11, true),
+        (".strict.Space", 11, false),
+        (".strict.Space.Kind", 14, true),
+    ] {
+        let mut fds = definitions(&reserved);
+        add_visibility_consumer(&mut fds, target, ty, Some("strict.proto"));
+        assert_eq!(
+            DescriptorPool::from_file_descriptor_set(&fds).is_ok(),
+            allowed,
+            "{target}"
+        );
+        #[cfg(feature = "codegen")]
+        assert_eq!(
+            pbrs::codegen::generate_from_file_descriptor_set(&fds, &["consumer.proto".into()])
+                .is_ok(),
+            allowed,
+            "{target}"
+        );
+    }
+    let mut local = reserved.clone();
+    protobuf_test_encode_varint(&mut local, 11, 1);
+    assert!(DescriptorPool::from_file_descriptor_set(&definitions(&local)).is_ok());
+
+    let mut exported = reserved.clone();
+    protobuf_test_encode_varint(&mut exported, 11, 2);
+    let mut partial = namespace.clone();
+    let mut limited = Vec::new();
+    protobuf_test_encode_varint(&mut limited, 1, 1);
+    protobuf_test_encode_varint(&mut limited, 2, (1 << 29) - 1);
+    protobuf_test_encode_len(&mut partial, 9, &limited);
+    let mut duplicate = reserved.clone();
+    protobuf_test_encode_len(&mut duplicate, 9, &range);
+    let mut nested = Vec::new();
+    protobuf_test_encode_string(&mut nested, 1, "Outer");
+    protobuf_test_encode_len(&mut nested, 3, &reserved);
+    let mut child = Vec::new();
+    protobuf_test_encode_string(&mut child, 1, "Child");
+    protobuf_test_encode_varint(&mut child, 11, 2);
+    protobuf_test_encode_len(&mut reserved, 3, &child);
+    for (case, invalid) in [
+        ("no range", namespace),
+        ("exported parent", exported),
+        ("partial range", partial),
+        ("multiple ranges", duplicate),
+        ("nested parent", nested),
+        ("nested message", reserved),
+    ] {
+        let fds = definitions(&invalid);
+        assert!(
+            DescriptorPool::from_file_descriptor_set(&fds).is_err(),
+            "{case}"
+        );
+        #[cfg(feature = "codegen")]
+        assert!(
+            pbrs::codegen::generate_from_file_descriptor_set(&fds, &["strict.proto".into()])
+                .is_err(),
+            "{case}"
+        );
+    }
+    assert!(
+        DescriptorPool::from_file_descriptor_set(&edition_feature_fds("file", 8, 4, 1000)).is_err()
+    );
 }
 
 #[test]
@@ -3638,7 +3749,7 @@ fn edition2024_rejects_unresolved_features_and_invalid_targets() {
         ("file", 4, 1),
         ("file", 6, 99),
         ("file", 7, 3),
-        ("file", 8, 4),
+        ("file", 8, 5),
         ("file", 9, 1),
         ("file", 1, u64::from(u32::MAX) + 2),
         ("message", 1, 1),

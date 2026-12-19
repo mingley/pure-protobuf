@@ -904,7 +904,8 @@ impl DescriptorPool {
             .map(|m| m.features.naming_style)
     }
 
-    /// Resolved file default visibility (`EXPORT_ALL = 1`, `EXPORT_TOP_LEVEL = 2`, `LOCAL_ALL = 3`).
+    /// Resolved file default visibility (`EXPORT_ALL = 1`, `EXPORT_TOP_LEVEL = 2`,
+    /// `LOCAL_ALL = 3`, `STRICT = 4`).
     pub fn file_default_symbol_visibility(&self, file_name: &str) -> Option<u32> {
         self.lookup_file_metadata(file_name)
             .map(|m| m.features.default_symbol_visibility)
@@ -2632,6 +2633,7 @@ struct RawFeatures {
 
 const VISIBILITY_LOCAL: u32 = 1;
 const VISIBILITY_EXPORT: u32 = 2;
+const DEFAULT_VISIBILITY_STRICT: u32 = 4;
 
 fn parse_declared_visibility(bytes: &[u8], pos: &mut usize) -> Result<u32, ParseError> {
     match decode_varint(bytes, pos)? {
@@ -2649,7 +2651,7 @@ fn resolve_visibility(declared: u32, default: u32, nested: bool) -> Result<u32, 
             1 => Ok(VISIBILITY_EXPORT),
             2 if nested => Ok(VISIBILITY_LOCAL),
             2 => Ok(VISIBILITY_EXPORT),
-            3 => Ok(VISIBILITY_LOCAL),
+            3 | DEFAULT_VISIBILITY_STRICT => Ok(VISIBILITY_LOCAL),
             _ => Err(ParseError::new("unresolved default symbol visibility")),
         },
         _ => Err(ParseError::new("unknown symbol visibility")),
@@ -2816,6 +2818,7 @@ struct RawMessage {
     extensions: Vec<RawField>,
     extension_ranges: Vec<(u32, u32)>,
     reserved_names: Vec<String>,
+    has_namespace_range: bool,
     file_name: String,
     message_set_wire_format: bool,
     options: Vec<DescriptorOption>,
@@ -2905,7 +2908,7 @@ fn parse_file(bytes: &[u8]) -> Result<RawFile, ParseError> {
                 .push(decode_varint(bytes, &mut pos)? as i32),
             (4, WIRE_LEN) => {
                 let payload = read_len_bytes(bytes, &mut pos)?;
-                file.messages.push(parse_descriptor(payload, "")?);
+                file.messages.push(parse_descriptor(payload, true)?);
             }
             (5, WIRE_LEN) => {
                 let payload = read_len_bytes(bytes, &mut pos)?;
@@ -2948,6 +2951,8 @@ fn parse_file(bytes: &[u8]) -> Result<RawFile, ParseError> {
     if (file.edition > 1001 && file.edition != 9999)
         || (file.syntax == "editions" && !matches!(file.edition, 1000 | 1001 | 9999))
         || (file.edition == 1001 && file.syntax != "editions")
+        || (file.edition != 1001
+            && file.features.default_symbol_visibility == DEFAULT_VISIBILITY_STRICT)
     {
         return Err(ParseError::new("unsupported or missing protobuf edition"));
     }
@@ -3127,10 +3132,23 @@ fn validate_edition2024_message(msg: &RawMessage) -> Result<(), ParseError> {
             Edition2024NameCase::LowerSnake,
         )?;
     }
+    let strict = msg.features.default_symbol_visibility == DEFAULT_VISIBILITY_STRICT;
+    // Upstream SymbolChecker permits a top-level local message reserving
+    // 1 to max to act as a namespace for exported enums.
+    let enum_namespace = msg.has_namespace_range
+        && msg.effective_visibility == VISIBILITY_LOCAL
+        && msg.fields.is_empty()
+        && msg.extension_ranges.is_empty();
     for en in &msg.enums {
+        if strict && !enum_namespace && en.declared_visibility == VISIBILITY_EXPORT {
+            return Err(ParseError::new("STRICT forbids this nested enum export"));
+        }
         validate_edition2024_enum(en)?;
     }
     for nested in &msg.nested {
+        if strict && nested.declared_visibility == VISIBILITY_EXPORT {
+            return Err(ParseError::new("STRICT forbids nested message exports"));
+        }
         validate_edition2024_message(nested)?;
     }
     Ok(())
@@ -3480,8 +3498,10 @@ fn prefix_enums_in_messages(msgs: &mut [RawMessage]) -> Result<(), ParseError> {
     Ok(())
 }
 
-fn parse_descriptor(bytes: &[u8], _parent: &str) -> Result<RawMessage, ParseError> {
+fn parse_descriptor(bytes: &[u8], top_level: bool) -> Result<RawMessage, ParseError> {
     let mut msg = RawMessage::default();
+    let mut reserved_range = None;
+    let mut multiple_ranges = false;
     let mut pos = 0;
     while pos < bytes.len() {
         let (n, w) = decode_tag(bytes, &mut pos)?;
@@ -3493,7 +3513,7 @@ fn parse_descriptor(bytes: &[u8], _parent: &str) -> Result<RawMessage, ParseErro
             }
             (3, WIRE_LEN) => {
                 let payload = read_len_bytes(bytes, &mut pos)?;
-                msg.nested.push(parse_descriptor(payload, "")?);
+                msg.nested.push(parse_descriptor(payload, false)?);
             }
             (4, WIRE_LEN) => {
                 let payload = read_len_bytes(bytes, &mut pos)?;
@@ -3523,6 +3543,10 @@ fn parse_descriptor(bytes: &[u8], _parent: &str) -> Result<RawMessage, ParseErro
                 msg.features = features;
                 msg.options = options;
             }
+            (9, WIRE_LEN) if top_level => {
+                let range = read_len_bytes(bytes, &mut pos)?;
+                multiple_ranges |= reserved_range.replace(range).is_some();
+            }
             (10, WIRE_LEN) => msg.reserved_names.push(read_string(bytes, &mut pos)?),
             (11, WIRE_VARINT) => {
                 msg.declared_visibility = parse_declared_visibility(bytes, &mut pos)?;
@@ -3532,6 +3556,15 @@ fn parse_descriptor(bytes: &[u8], _parent: &str) -> Result<RawMessage, ParseErro
         }
     }
     validate_descriptor_identifier(&msg.name)?;
+    // Inspect a reserved range only for a potential exported enum namespace.
+    if let Some(range) = reserved_range {
+        msg.has_namespace_range = !multiple_ranges
+            && msg
+                .enums
+                .iter()
+                .any(|en| en.declared_visibility == VISIBILITY_EXPORT)
+            && reserves_all_fields(range)?;
+    }
     Ok(msg)
 }
 
@@ -3850,7 +3883,7 @@ fn parse_features(bytes: &[u8], target: FeatureTarget) -> Result<RawFeatures, Pa
             1 => matches!(v, 1..=3),
             2 | 3 | 5 | 6 | 7 => matches!(v, 1 | 2),
             4 => matches!(v, 2 | 3),
-            8 => matches!(v, 1..=3),
+            8 => matches!(v, 1..=DEFAULT_VISIBILITY_STRICT),
             _ => false,
         };
         if !valid {
@@ -3869,6 +3902,20 @@ fn parse_features(bytes: &[u8], target: FeatureTarget) -> Result<RawFeatures, Pa
         }
     }
     Ok(f)
+}
+
+// DescriptorProto.ReservedRange has an exclusive end. Keep only the
+// predicate needed for STRICT visibility, without storing any ranges.
+fn reserves_all_fields(bytes: &[u8]) -> Result<bool, ParseError> {
+    let (mut start, mut end, mut pos) = (0, 0, 0);
+    while pos < bytes.len() {
+        match decode_tag(bytes, &mut pos)? {
+            (1, WIRE_VARINT) => start = decode_varint(bytes, &mut pos)?,
+            (2, WIRE_VARINT) => end = decode_varint(bytes, &mut pos)?,
+            (_, w) => wire::skip_field(bytes, &mut pos, w)?,
+        }
+    }
+    Ok(start == 1 && end == u64::from(wire::MAX_FIELD_NUMBER) + 1)
 }
 
 fn parse_extension_range(bytes: &[u8]) -> Result<Option<(u32, u32)>, ParseError> {
