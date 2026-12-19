@@ -91,6 +91,9 @@ const RETIRED_DATA_LIMIT: usize = 16;
 pub(super) struct RetiredData<B> {
     frames: [Option<frame::Data<Prioritized<B>>>; RETIRED_DATA_LIMIT],
     len: usize,
+    // One inline slot. A ready sender ends this staging pass so its
+    // callback can reenter the connection before we stage another DATA.
+    pub(super) sender: Option<Waker>,
 }
 
 impl<B> RetiredData<B> {
@@ -98,11 +101,12 @@ impl<B> RetiredData<B> {
         Self {
             frames: [const { None }; RETIRED_DATA_LIMIT],
             len: 0,
+            sender: None,
         }
     }
 
     pub(super) fn is_full(&self) -> bool {
-        self.len == RETIRED_DATA_LIMIT
+        self.len == RETIRED_DATA_LIMIT || self.sender.is_some()
     }
 
     pub(super) fn push(&mut self, frame: frame::Data<Prioritized<B>>) {
@@ -711,15 +715,12 @@ impl Prioritize {
         // Reclaim any frame that has previously been written
         self.reclaim_frame(buffer, store, dst, retired);
 
-        // The max frame length
-        let max_frame_len = dst.max_send_frame_size();
-
         loop {
-            if retired.is_full() {
-                return Ok(BufferStatus::RetiredFull);
-            }
             if !dst.has_send_capacity() {
                 return Ok(BufferStatus::CodecFull);
+            }
+            if retired.is_full() {
+                return Ok(BufferStatus::RetiredFull);
             }
 
             // Steady streams never queue an open. The pop is a separate
@@ -734,7 +735,7 @@ impl Prioritize {
 
             // `pop_frame` writes the frame into the codec. Returning it
             // copied the 56-byte enum just so this loop could match DATA.
-            if self.pop_frame(buffer, store, max_frame_len, counts, dst, discarded) {
+            if self.pop_frame(buffer, store, counts, dst, retired, discarded) {
                 // Only a fully encoded small DATA frame occupies the codec
                 // slot. A larger payload stays in `next` and a header block
                 // never sets it, so reclaim would only observe None.
@@ -956,9 +957,9 @@ impl Prioritize {
         &mut self,
         buffer: &mut Buffer<Frame<B>>,
         store: &mut Store,
-        max_len: usize,
         counts: &mut Counts,
         dst: &mut Codec<T, Prioritized<B>>,
+        retired: &mut RetiredData<B>,
         discarded: &mut Vec<Frame<B>>,
     ) -> bool
     where
@@ -1052,6 +1053,7 @@ impl Prioritize {
                             // other stream is waiting. The codec places the
                             // short prefix before the large DATA frame.
                             let credit = stream_capacity.as_size() as usize;
+                            let max_len = dst.max_send_frame_size();
                             let len = if sz > max_len
                                 && sz - max_len <= crate::h2_backend::codec::MAX_DATA_PREFIX
                                 && sz <= credit
@@ -1080,7 +1082,7 @@ impl Prioritize {
                             // Update the flow control
                             // SAFETY: sp is the occupied slot resolved by the current send operation.
                             // Queue/flow updates do not grow the stream slab; close cleanup is last.
-                            unsafe { (*sp).send_data(len, self.max_buffer_size) };
+                            retired.sender = unsafe { (*sp).send_data(len, self.max_buffer_size) };
 
                             // Assign the capacity back to the connection that
                             // was just consumed from the stream in the previous
