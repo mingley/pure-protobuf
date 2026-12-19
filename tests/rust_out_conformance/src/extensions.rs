@@ -54,6 +54,8 @@ fn extension_policy_is_scoped_to_the_generated_message_and_field() {
     {
         use crate::test_messages_edition2023_rust_proto::test_all_types_edition2023::GroupLikeType;
         let mut policies = protobuf::RustOutUtf8Extensions::default();
+        #[cfg(feature = "formats")]
+        check_compiled_extensions(&mut policies);
         #[cfg(feature = "embedded-extensions")]
         {
             crate::upstream::register(&mut policies);
@@ -118,6 +120,37 @@ fn extension_policy_is_scoped_to_the_generated_message_and_field() {
         copy.merge_from(&source);
         assert_eq!(copy.serialize().unwrap(), wire);
     }
+}
+
+// The formats profile combines prepared MiniTables with runtime reflection.
+#[cfg(feature = "formats")]
+fn check_compiled_extensions(policies: &mut protobuf::RustOutUtf8Extensions) {
+    use crate::extension_policy::{
+        __unstable::IMPORTED_EXTENSION_DESCRIPTOR_INFO as ROOT, host::Child, Host,
+    };
+    let pool = protobuf::DescriptorPool::from_rust_out(&[&ROOT]).unwrap();
+    // Tag 103 is bytes on Host but a verified string on its nested Child.
+    assert_eq!(policies.register_from_pool::<Host>(&pool), Ok(0));
+    let mut partial = pool.clone();
+    let mut child = (*pool.get_message("policy_test.Host.Child").unwrap()).clone();
+    let mut imported = child.fields.remove(&103).unwrap();
+    partial.register_message(child.clone());
+    assert_eq!(policies.register_from_pool::<Child>(&partial), Ok(1));
+
+    // The missing declaration above must not hide the compiled check.
+    // A rejected pool must also leave the new tag 104 opaque after install.
+    let mut stale = pool.clone();
+    let mut extra = child.fields.remove(&101).unwrap();
+    extra.number = 104;
+    child.fields.insert(104, extra);
+    imported.utf8_validate = false;
+    for ty in [protobuf::FieldType::String, protobuf::FieldType::Bytes] {
+        imported.field_type = ty;
+        child.fields.insert(103, imported.clone());
+        stale.register_message(child.clone());
+        assert!(policies.register_from_pool::<Child>(&stale).is_err());
+    }
+    assert_eq!(policies.register_from_pool::<Child>(&pool), Ok(2));
 }
 
 #[cfg(feature = "embedded-extensions")]
