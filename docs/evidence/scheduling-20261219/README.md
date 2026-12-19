@@ -18,8 +18,14 @@ either error. Both prepared relocated bindings twice with identical output.
 A single stale copy with the right symbol remains indistinguishable.
 Write failures during the second pass can still leave partial output.
 
+At 94f949e9 the [binding build](../../../tests/rust_out_conformance/build.rs)
+collected descriptors during each of the 14 module compilations.
+The [replay](extensions/replay.sh) and [comparison](extensions/results.csv)
+confirm byte-identical 76,214-byte sets in both modes using static
+registration. The stock and embedded modes emitted no sidecar files.
+
 The [five conformance summaries](../../status.md#protobuf-compatibility)
-at cb9ef76f use Google's v35.1 runner, two required passes and the
+match the first run at cb9ef76f. Both used v35.1, two required passes and the
 recommended pass. The unregistered binary testee still accepts invalid
 UTF-8 in extension 133. Both ways of supplying extension descriptors fix
 that case. The three binary-only modes fail qualification on coverage.

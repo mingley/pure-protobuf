@@ -1268,9 +1268,14 @@
    "relates": [
     "UK-12d"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / extensions",
-   "evidence": []
+   "evidence": [
+    "94f949e9 matched the previous 76,214-byte descriptor set in both registration modes. All 9 binding tests passed. Five v35.1 summaries match cb9ef76f including the recommended stock-only UTF-8 failure and three binary coverage failures.",
+    "docs/evidence/scheduling-20261219/extensions/results.csv",
+    "docs/status.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10ah",
