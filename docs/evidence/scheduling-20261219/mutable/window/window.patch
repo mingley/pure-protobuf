@@ -1,0 +1,488 @@
+diff --git a/bench/kernel/tests/verified/differential.rs b/bench/kernel/tests/verified/differential.rs
+index b6528b0e452db90be456e5e5650debb9853ac621..b3da3fd60955ab72944df978a04b88c15c566151 100644
+--- a/bench/kernel/tests/verified/differential.rs
++++ b/bench/kernel/tests/verified/differential.rs
+@@ -296,6 +296,93 @@ fn groups_and_required_children() {
+     assert_eq!(compare::<Grouped>(&group), None);
+ }
+
++#[test]
++fn verified_windows_in_groups_survive_transfer_cloning_and_retagging() {
++    use gm2::google_message2::Group1;
++
++    let body = |middle: &[u8]| {
++        [
++            fixed(11, &1.0f32.to_le_bytes()),
++            len(14, &[b'a'; 28]),
++            scalar(15, 1),
++            len(22, b"left"),
++            len(22, middle),
++            len(22, b"right"),
++        ]
++        .concat()
++    };
++    let group = |middle: &[u8]| [vec![83], body(middle), vec![84]].concat();
++    let labels = |tag| [len(tag, b"label"), len(tag, b"")].concat();
++    let input = [group(b""), labels(127)].concat();
++    assert_eq!(compare::<Grouped>(&input), Some(true));
++    let mut parent = Grouped::parse(&input).unwrap();
++    drop(input);
++    let donor = Group1::parse(&body(b"donor")).unwrap();
++    assert!(pending(&parent) && pending(&donor));
++    parent.group1_mut().push(donor);
++    let original = parent.clone();
++    parent.set_field128(original.field127());
++    parent
++        .group1_mut()
++        .get_mut(1)
++        .unwrap()
++        .field22_mut()
++        .set(1, "edited");
++    let mut edited = parent.clone();
++    drop(parent);
++    edited
++        .group1_mut()
++        .get_mut(0)
++        .unwrap()
++        .field22_mut()
++        .set(1, "first");
++    exact(
++        &original,
++        &[group(b""), group(b"donor"), labels(127)].concat(),
++    );
++    drop(original);
++    exact(
++        &edited,
++        &[group(b"first"), group(b"edited"), labels(127), labels(128)].concat(),
++    );
++}
++
++#[test]
++fn verified_windows_publish_once_and_merge_only_valid_utf8_prefixes() {
++    use grpc::LoadBalancerStatsRequest as Request;
++
++    let wire = [
++        scalar(1, 1),
++        len(3, &[b'x'; 32]),
++        len(3, b""),
++        len(3, "λ".as_bytes()),
++    ]
++    .concat();
++    assert_eq!(compare::<Request>(&wire), Some(true));
++    let mut msg = Request::parse(&wire).unwrap();
++    assert!(pending(&msg));
++    let start = std::sync::Barrier::new(2);
++    std::thread::scope(|scope| {
++        scope.spawn(|| {
++            start.wait();
++            assert_eq!(
++                msg.metadata_keys().get(2).unwrap().as_bytes(),
++                "λ".as_bytes()
++            );
++        });
++        start.wait();
++        assert_eq!(msg.metadata_keys().get(0).unwrap().as_bytes(), &[b'x'; 32]);
++    });
++    assert!(!pending(&msg));
++    let copy = msg.clone();
++    let extra = len(3, b"valid");
++    let edit = [extra.clone(), len(3, &[0xff])].concat();
++    assert!(msg.merge_from_bytes(&edit).is_err());
++    exact(&copy, &wire);
++    drop(copy);
++    exact(&msg, &[wire, extra].concat());
++}
++
+ #[test]
+ fn maps_preserve_values_and_order() {
+     for keys in [
+diff --git a/src/runtime/byte_run.rs b/src/runtime/byte_run.rs
+index f00e583dbe92d038cee66df45d25133cbd1b1e4e..e114dffd4a566301b2187ba14ca0d786ef7e4cbe 100644
+--- a/src/runtime/byte_run.rs
++++ b/src/runtime/byte_run.rs
+@@ -3,16 +3,17 @@ use super::slots::SharedSlots;
+ use std::ops::Range;
+ use std::sync::{Arc, OnceLock, RwLockReadGuard, RwLockWriteGuard};
+
+-// The decoder validates LEN and any required UTF-8 before copying exactly
+-// this field's run. Fixed records include their canonical wire headers.
+-// Variable records store only checked offsets into the copied span.
++// The decoder validates LEN and any required UTF-8 before publishing
++// a run. Its backing is either field-local or a bounded verified frame.
+ #[derive(Debug, Clone)]
+ pub(crate) struct ByteRun(Run);
+
++const INLINE_RUN: usize = 20;
++
+ #[derive(Debug, Clone)]
+ enum Run {
+     Inline {
+-        wire: [u8; 20],
++        wire: [u8; INLINE_RUN],
+         len: u8,
+         width: u8,
+         prefix: u8,
+@@ -30,6 +31,15 @@ enum Run {
+         ranges: [Range<u8>; 3],
+         canonical: bool,
+     },
++    // Each record has the same tag and a one-byte LEN. Its payload
++    // begins one prefix past the previous end, relative to the run.
++    Window {
++        frame: Arc<[u8]>,
++        start: u16,
++        ends: [u8; 3],
++        prefix: u8,
++        count: u8,
++    },
+     Variable(Arc<Variable>),
+ }
+
+@@ -45,8 +55,8 @@ impl ByteRun {
+         // One-byte tags plus at most two bytes of LEN keep width < 16 KiB + 3.
+         debug_assert!(width <= u16::MAX as usize && prefix <= 3);
+         debug_assert!(wire.len() <= u32::MAX as usize && wire.len() == count * width);
+-        if wire.len() <= 20 {
+-            let mut bytes = [0; 20];
++        if wire.len() <= INLINE_RUN {
++            let mut bytes = [0; INLINE_RUN];
+             bytes[..wire.len()].copy_from_slice(wire);
+             return Self(Run::Inline {
+                 wire: bytes,
+@@ -63,6 +73,56 @@ impl ByteRun {
+         })
+     }
+
++    // Only materialization of a canonical frame may reuse its validation.
++    // The cursor is past the first key. On a miss leave it untouched for
++    // the ordinary run decoder. Never pin more than 1 KiB for a short list.
++    pub(super) fn verified_window(
++        frame: &Arc<[u8]>,
++        number: u32,
++        buf: &[u8],
++        pos: &mut usize,
++    ) -> Option<Self> {
++        if frame.len() > 1024 {
++            return None;
++        }
++        let key = crate::wire::tag_len(number, crate::wire::WIRE_LEN) as usize;
++        let first = pos.checked_sub(key)?;
++        let wire = buf.get(first..)?;
++        let tag = wire.get(..key)?;
++        let prefix = key + 1;
++        let mut ends = [0; 3];
++        let mut end = 0;
++        let mut uniform = true;
++        for count in 1..=ends.len() {
++            let len = *wire.get(end + key)?;
++            if len >= 128 {
++                return None;
++            }
++            uniform &= len == wire[key];
++            end += prefix + usize::from(len);
++            ends[count - 1] = u8::try_from(end).ok()?;
++            if wire.get(end..)?.starts_with(tag) {
++                continue;
++            }
++            let run = if key == 1 && uniform && end <= INLINE_RUN {
++                Self::fixed(&wire[..end], prefix, prefix + usize::from(len), count)
++            } else {
++                let start = wire.as_ptr().addr().checked_sub(frame.as_ptr().addr())?;
++                frame.get(start..)?.get(..end)?;
++                Self(Run::Window {
++                    frame: Arc::clone(frame),
++                    start: start as u16,
++                    ends,
++                    prefix: prefix as u8,
++                    count: count as u8,
++                })
++            };
++            *pos = first + end;
++            return Some(run);
++        }
++        None
++    }
++
+     // Interleaved fields often keep the same payload width. Reuse the
+     // first validated header to canonicalize any padded tags or lengths.
+     // The joined records cannot exceed their disjoint spans in the frame.
+@@ -161,7 +221,7 @@ impl ByteRun {
+                 prefix,
+                 ..
+             } => Some((wire, *width, *prefix)),
+-            Run::Short { .. } | Run::Variable(_) => None,
++            Run::Short { .. } | Run::Window { .. } | Run::Variable(_) => None,
+         }
+     }
+
+@@ -178,6 +238,7 @@ impl ByteRun {
+             Run::Inline { len, width, .. } => usize::from(len / width),
+             Run::Fixed { count, .. } => *count as usize,
+             Run::Short { ranges, .. } => ranges.iter().filter(|range| range.start != 0).count(),
++            Run::Window { count, .. } => usize::from(*count),
+             Run::Variable(values) => values.ranges.len(),
+         }
+     }
+@@ -215,6 +276,21 @@ impl ByteRun {
+                 let range = ranges.get(index).filter(|range| range.start != 0)?;
+                 wire.get(range.start as usize..range.end as usize)
+             }
++            Run::Window {
++                frame,
++                start,
++                ends,
++                prefix,
++                count,
++            } => {
++                if index >= usize::from(*count) {
++                    return None;
++                }
++                let base = usize::from(*start);
++                let previous = if index == 0 { 0 } else { ends[index - 1] };
++                let from = base + usize::from(previous) + usize::from(*prefix);
++                frame.get(from..base + usize::from(ends[index]))
++            }
+             Run::Variable(values) => {
+                 let range = values.ranges.get(index)?;
+                 values.wire.get(range.start as usize..range.end as usize)
+@@ -230,6 +306,16 @@ impl ByteRun {
+             Run::Variable(v) => &v.wire,
+             Run::Fixed { wire, .. } | Run::Short { wire, .. } => wire,
+             Run::Inline { wire, len, .. } => &wire[..usize::from(*len)],
++            Run::Window {
++                frame,
++                start,
++                ends,
++                count,
++                ..
++            } => {
++                let start = usize::from(*start);
++                &frame[start..start + usize::from(ends[usize::from(*count) - 1])]
++            }
+         }
+     }
+
+@@ -241,6 +327,11 @@ impl ByteRun {
+             Run::Short {
+                 canonical: false, ..
+             } => None,
++            Run::Window { .. } => {
++                let wire = self.storage();
++                let tag = crate::wire::decode_tag(wire, &mut 0).ok()?;
++                (tag == (number, crate::wire::WIRE_LEN)).then_some(wire)
++            }
+             _ => {
+                 // An array may have been copied to a different field. The
+                 // complete single-byte tag must match the destination.
+@@ -257,6 +348,7 @@ impl ByteRun {
+         match &self.0 {
+             Run::Inline { wire, .. } => wire.as_ptr().addr(),
+             Run::Fixed { wire, .. } | Run::Short { wire, .. } => wire.as_ptr().addr(),
++            Run::Window { frame, .. } => frame.as_ptr().addr(),
+             Run::Variable(values) => values.wire.as_ptr().addr(),
+         }
+     }
+@@ -491,6 +583,78 @@ mod replay_tests {
+         assert_eq!(run.canonical(16), None);
+     }
+
++    #[test]
++    fn verified_window_limits_leave_the_fallback_cursor_unchanged() {
++        for (lengths, frame_len, fits) in [
++            (&[0][..], 1024, true),
++            (&[127], 1024, true),
++            (&[128], 1024, false),
++            (&[127, 122], 1024, true), // 255 bytes including two tags and lengths
++            (&[127, 123], 1024, false),
++            (&[1, 0, 2], 1025, false),
++            (&[1, 0, 2, 0], 1024, false),
++        ] {
++            let mut wire = Vec::new();
++            for &len in lengths {
++                crate::wire::encode_len_field(&mut wire, 16, &vec![7; len]);
++            }
++            let offset = frame_len - wire.len();
++            let frame = Arc::<[u8]>::from([vec![0; offset], wire].concat());
++            let tail = &frame[offset..];
++            let mut pos = 2;
++            let run = ByteRun::verified_window(&frame, 16, tail, &mut pos);
++            assert_eq!(run.is_some(), fits);
++            assert_eq!(pos, if fits { tail.len() } else { 2 });
++            if let Some(run) = run {
++                assert_eq!(run.owner(), frame.as_ptr().addr());
++                assert_eq!(run.canonical(16), Some(tail));
++                for (i, &len) in lengths.iter().enumerate() {
++                    assert_eq!(run.get(i).unwrap(), vec![7; len]);
++                }
++            }
++        }
++    }
++
++    #[test]
++    fn verified_window_checks_the_full_tag_and_releases_the_frame_after_edits() {
++        // Fields 16 and 32 have the same first tag byte. Only the
++        // first three records can be forwarded as field 16.
++        let frame = Arc::<[u8]>::from([130, 1, 0, 130, 1, 2, 11, 12, 130, 1, 1, 13, 130, 2, 0]);
++        let weak = Arc::downgrade(&frame);
++        let mut pos = 2;
++        let run = ByteRun::verified_window(&frame, 16, &frame, &mut pos).unwrap();
++        assert_eq!(pos, 12);
++        assert_eq!(run.canonical(16), Some(&frame[..pos]));
++        assert_eq!(run.canonical(32), None);
++        assert_eq!(run.len(), 3);
++        assert_eq!(run.get(3), None);
++        assert_eq!(run.get(usize::MAX), None);
++        drop(frame);
++        let items = ArrayItems::parsed(run);
++        items.borrow_mut().swap(0, 2);
++        let copy = items.clone_with(<[FieldKind]>::to_vec);
++        drop(items);
++        check_slots(&copy, &[&[13], &[11, 12], &[]]);
++        drop(copy);
++        assert!(weak.upgrade().is_none());
++    }
++
++    #[test]
++    fn verified_window_preserves_inline_fixed_values() {
++        let frame = Arc::<[u8]>::from([10, 2, 1, 2, 10, 2, 3, 4]);
++        let run = ByteRun::verified_window(&frame, 1, &frame, &mut 1).unwrap();
++        assert_eq!(run.fixed_records(), Some((&frame[..], 4, 2)));
++        assert_eq!(Arc::strong_count(&frame), 1);
++    }
++
++    #[cfg(target_pointer_width = "64")]
++    #[test]
++    fn verified_windows_fit_the_existing_owner_layout() {
++        assert!(size_of::<ByteRun>() <= 24);
++        assert!(size_of::<ArrayItems>() <= 48);
++        assert!(size_of::<crate::runtime::OwnedMessageInner<()>>() <= 64);
++    }
++
+     #[test]
+     fn materialized_indices_survive_moves_and_clone_into_distinct_owners() {
+         let fixed = [10, 1, 1, 10, 1, 2, 10, 1, 3];
+diff --git a/src/runtime/decode.rs b/src/runtime/decode.rs
+index 28b78e44e8f493f763cd098d7bb59ecc00c39215..04dc20857e867e64b5be0d934db38f76d8b31189 100644
+--- a/src/runtime/decode.rs
++++ b/src/runtime/decode.rs
+@@ -273,7 +273,7 @@ fn decode_fields<const VERIFIED: bool>(
+                         verify,
+                         buf,
+                         pos,
+-                        context.arena,
++                        context,
+                         (!VERIFIED).then_some(&mut pending),
+                     )?;
+                 } else {
+diff --git a/src/runtime/decode/strings.rs b/src/runtime/decode/strings.rs
+index 553d36886c116f05f4c76c1cc7eeb9e6308ae16d..580d7ab9eeb21515f19f0e522b2abb2540e3d48a 100644
+--- a/src/runtime/decode/strings.rs
++++ b/src/runtime/decode/strings.rs
+@@ -1,7 +1,7 @@
+ //! Collect repeated strings and bytes, including interleaved occurrences.
+ use super::{
+-    Arena, EMPTY_BYTES, FieldKind, MessagePtr, MiniField, ParseError, WIRE_LEN, consume_same_tag,
+-    read_string_bytes,
++    Arena, DecodeContext, EMPTY_BYTES, FieldKind, MessagePtr, MiniField, ParseError, WIRE_LEN,
++    consume_same_tag, read_string_bytes,
+ };
+ use crate::runtime::byte_run::{ArrayItems, ByteRun};
+ use std::collections::BTreeMap;
+@@ -215,10 +215,11 @@ pub(super) fn decode_repeated_strings(
+     verify: bool,
+     buf: &[u8],
+     pos: &mut usize,
+-    arena: &Arena,
++    context: &DecodeContext<'_>,
+     pending: Option<&mut PendingRuns>,
+ ) -> Result<(), ParseError> {
+     let (idx, field) = field;
++    let arena = context.arena;
+     // SAFETY: the decoder owns the message and every live array during parsing.
+     let existing = unsafe { ptr.get_array_at_index(idx as u32) };
+     if existing.is_some() || buf.len() > u32::MAX as usize {
+@@ -228,7 +229,13 @@ pub(super) fn decode_repeated_strings(
+         let mut items = unsafe { (*arr).items.borrow_mut() };
+         return append_owned_strings(&mut items, arena, field.number, buf, pos, verify);
+     }
+-    let (result, run) = parse_byte_run(field.number, buf, pos, verify);
++    let (result, run) = match context
++        .frame
++        .and_then(|frame| ByteRun::verified_window(frame, field.number, buf, pos))
++    {
++        Some(run) => (Ok(()), Some(run)),
++        None => parse_byte_run(field.number, buf, pos, verify),
++    };
+     // Verified records for one field are contiguous. Ordinary input
+     // can resume the same run after a different field.
+     let items = match (run, pending) {
+diff --git a/src/runtime/decode/tests.rs b/src/runtime/decode/tests.rs
+index 37a69ed98490500c9f7d7cd20af45882b4148079..3abac6ed08648f75cb75a657907edadad778397d 100644
+--- a/src/runtime/decode/tests.rs
++++ b/src/runtime/decode/tests.rs
+@@ -118,6 +118,65 @@ fn generated_utf8_policies_validate_each_string_in_its_own_table() {
+     }
+ }
+
++#[test]
++fn verified_windows_share_only_bounded_frames_during_materialization() {
++    use crate::runtime::{MiniTable, canonical::Frame, kernel_clone_msg};
++    use std::sync::Arc;
++
++    let table = MiniTable::new(
++        vec![
++            MiniField {
++                ty: FieldType::UInt32,
++                ..string_field(false)
++            },
++            MiniField {
++                number: 2,
++                ty: FieldType::Bytes,
++                ..string_field(true)
++            },
++            MiniField {
++                number: 16,
++                ..string_field(true)
++            },
++            MiniField {
++                number: 17,
++                ty: FieldType::Bytes,
++                ..string_field(true)
++            },
++        ],
++        false,
++        true,
++    );
++    for (size, windows) in [(1024, 2), (1025, 0)] {
++        let mut wire = vec![8, 1];
++        crate::wire::encode_len_field(&mut wire, 2, &[0xff; 28]);
++        crate::wire::encode_len_field(&mut wire, 16, b"abc");
++        crate::wire::encode_len_field(&mut wire, 16, b"");
++        // The last field has a two-byte tag and a two-byte length.
++        let padding = vec![0; size - wire.len() - 4];
++        crate::wire::encode_len_field(&mut wire, 17, &padding);
++        assert_eq!(wire.len(), size);
++        let buf = Arc::from(wire);
++        let weak = Arc::downgrade(&buf);
++        let frame = Frame::Shared {
++            field: u16::MAX,
++            start: 0,
++            buf,
++        };
++        let source = Arena::new();
++        let data = source.alloc_msg(MiniTablePtr(&table));
++        materialize(data, &frame, &source).unwrap();
++        drop(frame);
++        assert_eq!(weak.strong_count(), windows);
++        let copy = Arena::new();
++        kernel_clone_msg(data, &copy);
++        drop(source);
++        assert_eq!(weak.strong_count(), windows);
++        drop(copy);
++        assert!(weak.upgrade().is_none());
++    }
++}
++
+ #[test]
+ fn byte_runs_share_only_immutable_headers_across_edits_and_fusion() {
+     use crate::runtime::{MiniTable, kernel_clone_msg, kernel_repeated_set};

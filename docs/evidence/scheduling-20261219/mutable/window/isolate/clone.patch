@@ -1,0 +1,23 @@
+diff --git a/src/runtime/byte_run.rs b/src/runtime/byte_run.rs
+index e114dffd4a566301b2187ba14ca0d786ef7e4cbe..7cbcc57ad556ffee9b5795af97b6ed5d5f9fee1c 100644
+--- a/src/runtime/byte_run.rs
++++ b/src/runtime/byte_run.rs
+@@ -5,9 +5,17 @@ use std::sync::{Arc, OnceLock, RwLockReadGuard, RwLockWriteGuard};
+
+ // The decoder validates LEN and any required UTF-8 before publishing
+ // a run. Its backing is either field-local or a bounded verified frame.
+-#[derive(Debug, Clone)]
++#[derive(Debug)]
+ pub(crate) struct ByteRun(Run);
+
++impl Clone for ByteRun {
++    // Keep repeated storage out of the inline and shared frame clone paths.
++    #[inline(never)]
++    fn clone(&self) -> Self {
++        Self(self.0.clone())
++    }
++}
++
+ const INLINE_RUN: usize = 20;
+
+ #[derive(Debug, Clone)]

@@ -25,6 +25,9 @@ A [separate ownership comparison](transfer/) isolated the empty header
 from transfer of a unique vector. The large unique case improved, but
 small slices and long alternating edits regressed.
 
+[Sharing short repeated strings](window/) reduced the allocation count
+on one editable message but slowed immutable clones in both builds.
+
 ## Full comparison
 
 **Keep the combined layout disabled.** In [ten paired blocks](full/raw.csv.gz)

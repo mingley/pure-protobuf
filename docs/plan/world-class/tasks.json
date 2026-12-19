@@ -1399,9 +1399,13 @@
    "relates": [
     "UK-07ar"
    ],
-   "status": "in_progress",
+   "status": "done",
    "implementer": "Codex / mutable5",
-   "evidence": []
+   "evidence": [
+    "56871d01 cut GM2 requests from 30 to 24 and 128-message live bytes from 592,608 to 546,528. 365 tests and nine Miri checks passed. The full comparison lost 31 cases by over 5%. An isolated clone control lost 78. Both disabled.",
+    "docs/evidence/scheduling-20261219/mutable/window/README.md",
+    "docs/evidence/scheduling-20261219/README.md"
+   ]
   },
   {
    "id": "RX-10am",
