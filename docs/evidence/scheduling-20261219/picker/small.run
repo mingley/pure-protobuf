@@ -1,0 +1,20 @@
+Sat Dec 19 16:29:46 UTC 2026
+usage_usec 33205426785
+user_usec 27054928149
+system_usec 6150498635
+nice_usec 0
+nr_periods 146233
+nr_throttled 35489
+throttled_usec 2799079211
+nr_bursts 0
+burst_usec 0
+usage_usec 33206479749
+user_usec 27055944164
+system_usec 6150535584
+nice_usec 0
+nr_periods 146241
+nr_throttled 35489
+throttled_usec 2799079211
+nr_bursts 0
+burst_usec 0
+Sat Dec 19 16:29:47 UTC 2026
